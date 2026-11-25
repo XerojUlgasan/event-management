@@ -67,7 +67,7 @@ pnpm dev
 
 `apps/supabase` is the local Supabase CLI project, pinned to CLI 3.0.0. `pnpm supabase:start` requires Docker and starts its own Postgres 17 and Studio. Postgres listens on `127.0.0.1:54322`, the API gateway on `54321`, and Studio on `54323`. This stack can run beside `pnpm db:up`.
 
-Run one `pnpm dev` or `pnpm dev:edge` session at a time. Both commands claim UDP port `54321` on loopback for the lifetime of the session. The gateway uses TCP on the same port. If startup reports that another session manages Edge, stop that session before starting a new one.
+Run one `pnpm dev` or `pnpm dev:edge` session at a time. The dev supervisor claims UDP port `54321` on loopback and shuts down its processes if the launcher exits. The gateway uses TCP on the same port. If startup reports that another session manages Edge, stop that session before starting a new one.
 
 The Node API, Prisma, and seeds use the database selected by `SUPABASE_DB_URL`. The example points to Compose PostgreSQL on port 5432. The local Edge function and its background worker connect to the local Supabase database. Application sign-in uses the API's own sessions.
 
@@ -84,7 +84,7 @@ App consumers import `config` from their app's `src/env.ts`. `pnpm check:env` ch
 
 Use the checked-in [API environment example](../../../../apps/api/.env.example) and [web environment example](../../../../apps/web/.env.example) for variable names. Keep `.env`, `.secrets/`, database values, session tokens, and service-account contents out of chat and commits.
 
-- Set `SUPABASE_DB_URL` in `apps/api/.env` for the Node API, standalone worker, Prisma, and type generator. Use a PostgreSQL URI and percent-encode reserved characters in credentials. For `pnpm all`, match the URI to the Compose credentials and published port. Compose and disposable integration tests still use the split `DB_*` settings in the API example. Supabase injects `SUPABASE_DB_URL` into local and hosted Edge functions. The local Node worker uses the host-accessible database URL from Supabase CLI status.
+- Set `SUPABASE_DB_URL` in `apps/api/.env` for the Node API, standalone worker, Prisma, and type generator. Use a PostgreSQL URI and percent-encode reserved characters in credentials. For `pnpm all`, match the URI to the Compose credentials and published port. Compose and disposable integration tests still use the split `DB_*` settings in the API example. Supabase injects `SUPABASE_DB_URL` into local and hosted Edge functions and skips custom `SUPABASE_*` entries in `apps/supabase/.env.functions`. The local Node worker uses the host-accessible database URL from Supabase CLI status.
 - API listener: `API_PORT` defaults to `3000`. Browser/server API URLs remain separately configured; changing the listener port does not rewrite them.
 - Web proxy: optional `API_PROXY_TARGET` points to the Supabase gateway. `pnpm dev` sets it for both Astro config and request-time proxying. The catalog server loader prefers this proxy; otherwise it uses an absolute `PUBLIC_API_URL`, with `http://127.0.0.1:3000/v1` as its server fallback.
 - Browser API: `PUBLIC_API_URL` points to the API including `/v1`. `pnpm dev` sets it to `/v1` on the website origin. `pnpm all` uses the web environment value, which defaults to `http://localhost:3000/v1`.
