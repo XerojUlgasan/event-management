@@ -1,15 +1,14 @@
 import { Icon } from "@event-management/ui";
+import { getDefaultOrganizerBrand } from "../../../lib/services/organizers/branding";
 
 const organizers = [
   {
     slug: "amac",
-    name: "Styled by AMAC",
     image: "/images/dinner.jpg",
     imageAlt: "A dinner table prepared for an event",
   },
   {
     slug: "luna",
-    name: "Luna Events",
     image: "/images/catalog-greenery.jpg",
     imageAlt: "Greenery arranged for a celebration",
   },
@@ -24,7 +23,8 @@ export function OrganizerDirectoryCards({
 }) {
   return (
     <div className="marketing-organizers">
-      {organizers.map(({ slug, name, image, imageAlt }) => {
+      {organizers.map(({ slug, image, imageAlt }) => {
+        const { name } = getDefaultOrganizerBrand(slug);
         const titleId = `organizer-card-${slug}`;
 
         return (

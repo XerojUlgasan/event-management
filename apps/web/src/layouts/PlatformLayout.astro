@@ -94,15 +94,16 @@ if (privatePage) Astro.response.headers.set("Cache-Control", "no-store");
       </div>
     </footer>
     <script>
-      import { platformOrganizerBrand } from "../lib/services/platform/organizer-brand";
+      import { getOrganizerBrand } from "../lib/services/organizers/branding";
 
       document
         .querySelectorAll<HTMLElement>("[data-organizer-brand]")
         .forEach((card) => {
           const slug = card.dataset.organizerBrand;
-          const brand = slug && platformOrganizerBrand(slug);
 
-          if (!brand) return;
+          if (!slug) return;
+
+          const brand = getOrganizerBrand(slug);
 
           card
             .querySelectorAll<HTMLElement>("[data-organizer-name]")

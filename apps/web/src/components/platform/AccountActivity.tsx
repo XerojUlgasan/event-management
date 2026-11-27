@@ -9,18 +9,17 @@ import {
   type AccountBooking,
 } from "../../lib/data/account/activity";
 import { usePagination } from "../../lib/pagination/use-pagination";
-import { platformOrganizerBrand } from "../../lib/services/platform/organizer-brand";
+import { useOrganizerBrand } from "../../lib/services/organizers/use-organizer-brand";
 
 type ActivityPage = Awaited<ReturnType<typeof getAccountBookings>>;
 
 type Result = { kind: "ready"; data: ActivityPage } | { kind: "error" };
 
 function EventRow({ event }: { event: AccountBooking }) {
-  const brand = platformOrganizerBrand(
+  const { name } = useOrganizerBrand(
     event.organizer.slug,
     event.organizer.name,
   );
-  const name = brand?.name ?? event.organizer.name;
   const date = event.requestedDays?.[0]?.date ?? event.preferredDate;
   const title = event.eventType.trim() || "Event inquiry";
 
