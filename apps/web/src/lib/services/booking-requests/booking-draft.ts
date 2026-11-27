@@ -1,3 +1,4 @@
+import { isOrganizerSlug } from "../organizers/branding";
 import type { PublicService } from "../../data/catalog/services";
 
 export type BookingAddon = {
@@ -6,9 +7,16 @@ export type BookingAddon = {
   needsReview?: boolean;
   refreshed?: boolean;
 };
+
 import type { PublicPackage } from "../../data/catalog/packages";
 
-const KEY = "clemora-booking-draft";
+function draftKey() {
+  const [, slug, surface] = window.location.pathname.split("/");
+
+  return slug && surface && isOrganizerSlug(slug)
+    ? `clemora-booking-draft:${slug}`
+    : "clemora-booking-draft";
+}
 
 export type BookingDraftFields = {
   eventType: string;
@@ -29,7 +37,7 @@ export type BookingDraft = {
 
 export function readBookingDraft(): BookingDraft | null {
   try {
-    const draft = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    const draft = JSON.parse(sessionStorage.getItem(draftKey()) || "null");
 
     return draft &&
       typeof draft.item?.id === "string" &&
@@ -45,9 +53,9 @@ export function readBookingDraft(): BookingDraft | null {
 }
 
 export function clearBookingDraft() {
-  sessionStorage.removeItem(KEY);
+  sessionStorage.removeItem(draftKey());
 }
 
 export function saveBookingDraft(draft: BookingDraft) {
-  sessionStorage.setItem(KEY, JSON.stringify(draft));
+  sessionStorage.setItem(draftKey(), JSON.stringify(draft));
 }

@@ -1,3 +1,4 @@
+import { organizerPath } from "../../lib/services/organizers/branding";
 import { CatalogThumbnail } from "@event-management/ui";
 import type { CatalogRecommendation } from "@event-management/contracts/messages";
 import { packageImageSrc } from "../../lib/data/catalog/packages";
@@ -11,13 +12,18 @@ function RecommendationLink({
   recommendation,
   price,
   detail,
+  organizer,
 }: {
   recommendation: CatalogRecommendation;
   price: string;
   detail: string;
+  organizer?: string;
 }) {
   const kind = recommendation.type;
-  const href = `/${kind === "package" ? "packages" : "services"}/${encodeURIComponent(recommendation.slug)}?catalogId=${encodeURIComponent(recommendation.id)}`;
+  const href = organizerPath(
+    organizer,
+    `/${kind === "package" ? "packages" : "services"}/${encodeURIComponent(recommendation.slug)}?catalogId=${encodeURIComponent(recommendation.id)}`,
+  );
 
   return (
     <a
@@ -27,7 +33,9 @@ function RecommendationLink({
       rel="noopener noreferrer"
       aria-label={`View ${kind}: ${recommendation.name} (opens in a new tab)`}
     >
-      <CatalogThumbnail src={packageImageSrc(recommendation.imageUrl)} />
+      <CatalogThumbnail
+        src={packageImageSrc(recommendation.imageUrl, organizer)}
+      />
       <span className="message-catalog-recommendation-copy">
         <strong>{recommendation.name}</strong>
         <span className="message-catalog-recommendation-terms">
@@ -44,8 +52,10 @@ function RecommendationLink({
 
 export function CatalogRecommendations({
   recommendations,
+  organizer,
 }: {
   recommendations?: CatalogRecommendation[];
+  organizer?: string;
 }) {
   if (!recommendations?.length) return null;
 
@@ -59,6 +69,7 @@ export function CatalogRecommendations({
           return (
             <li key={`${recommendation.type}-${recommendation.id}`}>
               <RecommendationLink
+                organizer={organizer}
                 recommendation={recommendation}
                 price={priceLabel(recommendation.price)}
                 detail={`Up to ${recommendation.maxGuests} guests`}
@@ -72,6 +83,7 @@ export function CatalogRecommendations({
         return (
           <li key={`${recommendation.type}-${recommendation.id}`}>
             <RecommendationLink
+              organizer={organizer}
               recommendation={recommendation}
               price={pricing.price}
               detail={pricing.excess ?? ""}

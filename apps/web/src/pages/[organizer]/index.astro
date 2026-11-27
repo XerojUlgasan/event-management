@@ -1,0 +1,10 @@
+---
+import OrganizerHome from "../../components/public/site/OrganizerHome.astro";
+import { loadOrganizer } from "../../lib/server/organizers/load-organizer";
+
+const organizer = await loadOrganizer(Astro.params.organizer ?? "");
+
+if (!organizer) return new Response("Organizer not found", { status: 404 });
+---
+
+<OrganizerHome organizer={organizer} />

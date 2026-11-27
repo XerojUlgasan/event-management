@@ -8,6 +8,11 @@ import type { CSSProperties, ReactNode } from "react";
 import { CatalogThumbnail } from "../atoms/CatalogThumbnail";
 import { Markdown } from "../molecules/Markdown";
 
+type CatalogReferenceHref = (
+  entity: "package" | "service",
+  slug: string,
+) => string;
+
 type WidgetStyle = CSSProperties & { "--catalog-widget-h": number };
 
 export const CATALOG_GRID = {
@@ -102,6 +107,7 @@ export function CatalogWidgetContent({
   servicePlaceholder,
   onOpenService,
   onOpenPackage,
+  referenceHref,
   includedService = false,
 }: {
   widget: CatalogWidget;
@@ -111,6 +117,7 @@ export function CatalogWidgetContent({
   servicePlaceholder?: ReactNode;
   onOpenService?: (id: string) => void;
   onOpenPackage?: (id: string) => void;
+  referenceHref?: CatalogReferenceHref;
 }) {
   const url = widget.media?.url || "";
   const autoplay = !editor && widget.autoplay;
@@ -176,7 +183,10 @@ export function CatalogWidgetContent({
         ) : (
           <a
             className="ui-catalog-reference-card ui-catalog-reference-action"
-            href={`/${entity === "package" ? "packages" : "services"}/${encodeURIComponent(reference.slug)}`}
+            href={
+              referenceHref?.(entity, reference.slug) ??
+              `/${entity === "package" ? "packages" : "services"}/${encodeURIComponent(reference.slug)}`
+            }
             aria-label={`View ${entity}: ${reference.name}`}
           >
             {content}
@@ -245,11 +255,13 @@ export function CatalogSections({
   includedServices = false,
   onOpenService,
   onOpenPackage,
+  referenceHref,
 }: {
   sections: CatalogSection[];
   includedServices?: boolean;
   onOpenService?: (id: string) => void;
   onOpenPackage?: (id: string) => void;
+  referenceHref?: CatalogReferenceHref;
 }) {
   return (
     <>
@@ -285,6 +297,7 @@ export function CatalogSections({
                       includedService={includedServices}
                       onOpenService={onOpenService}
                       onOpenPackage={onOpenPackage}
+                      referenceHref={referenceHref}
                     />
                   </div>
                 );

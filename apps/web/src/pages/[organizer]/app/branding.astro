@@ -1,0 +1,126 @@
+---
+import { BrandingStudio } from "../../../components/workspaces/admin/branding/BrandingStudio";
+import { OrganizerIdentity } from "../../../components/public/site/OrganizerIdentity";
+import { loadBusinessInformation } from "../../../lib/server/business-information/load-business-information";
+import OrganizerBranding from "../../../layouts/OrganizerBranding.astro";
+import {
+  getOrganizerAdminAccess,
+  loadOrganizer,
+} from "../../../lib/server/organizers/load-organizer";
+import {
+  getDefaultOrganizerBrand,
+  organizerPath,
+  organizerBusinessDetails,
+} from "../../../lib/services/organizers/branding";
+import "../../../styles/app.css";
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const organizer = await loadOrganizer(Astro.params.organizer ?? "");
+
+if (!organizer) return new Response("Organizer not found", { status: 404 });
+
+const { slug, name } = organizer;
+
+const brand = getDefaultOrganizerBrand(slug, name);
+
+const access = await getOrganizerAdminAccess(
+  slug,
+  Astro.request.headers.get("cookie") ?? "",
+);
+
+if (access === "signed-out") {
+  const next = encodeURIComponent(organizerPath(slug, "/app/branding"));
+
+  return Astro.redirect(organizerPath(slug, `/login?next=${next}`));
+}
+
+if (access === "forbidden") Astro.response.status = 403;
+
+const publicInformation =
+  access === "admin"
+    ? await loadBusinessInformation(slug).catch(() => null)
+    : null;
+
+const defaultDetails = organizerBusinessDetails(
+  publicInformation?.information ?? null,
+);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Branding studio | {brand.name}</title>
+    <OrganizerBranding
+      slug={slug}
+      fallbackName={name}
+      titlePrefix="Branding studio"
+    />
+  </head>
+  <body>
+    <div class="branding-document">
+      <header class="branding-document-header">
+        <a href={organizerPath(slug, "/app")}>
+          <OrganizerIdentity slug={slug} fallbackName={name} client:load />
+        </a>
+        <a class="button button-link" href={organizerPath(slug, "/")}>
+          View storefront
+        </a>
+      </header>
+      <main>
+        {access === "admin" ? (
+          <BrandingStudio
+            slug={slug}
+            fallbackName={name}
+            defaultDetails={defaultDetails}
+            client:only="react"
+          />
+        ) : (
+          <section class="branding-access-message">
+            <h1>Organizer access required</h1>
+            <p>
+              Sign in with an organizer administrator account to edit this
+              branding.
+            </p>
+            <a
+              class="button button-secondary"
+              href={organizerPath(slug, "/app")}
+            >
+              Back to workspace
+            </a>
+          </section>
+        )}
+      </main>
+    </div>
+  </body>
+</html>
+
+<style>
+  .branding-document {
+    min-height: 100vh;
+    background: var(--surface-subtle);
+  }
+  .branding-document-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem clamp(1rem, 5vw, 5rem);
+    background: var(--surface-base);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .branding-document-header a {
+    text-decoration: none;
+  }
+  .branding-document main {
+    padding: clamp(1.5rem, 5vw, 5rem) clamp(1rem, 5vw, 5rem);
+  }
+  .branding-access-message {
+    max-width: 45rem;
+    margin-inline: auto;
+  }
+</style>

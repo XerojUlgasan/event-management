@@ -1,0 +1,49 @@
+---
+import { organizerPath } from "../../../lib/services/organizers/branding";
+import type { Organizer } from "../../../lib/server/organizers/load-organizer";
+import PublicDocument from "../../../layouts/PublicDocument.astro";
+import { PublicShowcaseDetail } from "./PublicShowcaseDetail";
+import { loadShowcase } from "../../../lib/server/catalog/load-showcases";
+
+interface Props {
+  organizer?: Organizer;
+}
+
+const { organizer } = Astro.props;
+const scope = organizer?.slug;
+
+let unavailable = false;
+
+const item = await loadShowcase(Astro.params.slug ?? "", scope).catch(() => {
+  unavailable = true;
+
+  return null;
+});
+
+if (!item) Astro.response.status = unavailable ? 503 : 404;
+
+const message = unavailable
+  ? "Showcase unavailable right now."
+  : "Showcase not found.";
+---
+
+<PublicDocument
+  organizer={organizer}
+  title={
+    item
+      ? `${item.title} | Showcases${organizer ? "" : " | Styled by AMAC"}`
+      : message
+  }
+  description={item ? item.description : message}
+>
+  <section class="section showcase-detail-page">
+    {item ? (
+      <PublicShowcaseDetail item={item} organizer={scope} client:load />
+    ) : (
+      <p class="catalog-status">
+        {message}{" "}
+        <a href={organizerPath(scope, "/showcases")}>Back to showcases</a>
+      </p>
+    )}
+  </section>
+</PublicDocument>

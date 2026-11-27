@@ -17,7 +17,7 @@ src/
     booking-requests/            cross-workspace booking compositions
     catalog/                     catalog compositions shared by public and workspace
     messages/ notifications/ quotations/
-    public/catalog/ public/site/ public-only composition
+    public/catalog/ public/site/ public-only React and Astro composition
     workspaces/admin/            admin shell and sidebar
       booking-requests/ catalog/ event-days/ ... role-specific screens
     workspaces/customer/         CustomerDashboard role entry
@@ -51,10 +51,11 @@ tests/<domain>/                  tests grouped by affected behavior
 | Functions and variables | camelCase | `durationLabel` |
 | Types | PascalCase | `BookingRequest` |
 | Astro routes | framework route syntax | `pages/packages/[slug].astro` |
+| Public Astro compositions | PascalCase in `components/public/catalog/` or `components/public/site/` | `OrganizerHome.astro` |
 
 A component file with one primary component must name its export to match the filename. Cohesive renderer or display-group modules may export related components or helpers without an identically named primary export: `CatalogContent.tsx`, `PublicCatalogDetail.tsx`, and `BookingRequestDisplay.tsx` are examples. Name new hook files `use-<responsibility>.ts` and export a camelCase `useResponsibility` function. Use `Page` for a screen, `Shell` for a role layout, `Dialog` for a dialog, and `Editor` for an editing composition. Preserve framework entry/configuration names and package-owned naming conventions. Component filenames describe the responsibility (`ServicesPage`, not `ServicesPanel` when it is a page). Avoid aliases and re-exports that exist only to preserve a moved path; migrate callers and remove the old path.
 
-Dependencies flow from route and screen composition to client services or data, then to HTTP and contracts. Services may call data and pure utilities; data may call HTTP and data helpers, but must not depend on components or client services. Pure utilities must not depend on React, HTTP, or storage. Server modules remain server-only and must not enter browser runtime imports; type-only imports do not introduce runtime dependencies. Keep screen state and navigation in the app; API validation, business services, authorization, and SQL remain in `apps/api`. Use [client layers](client-layers.md) for request details and [API synchronization](../../contracts/references/api-type-sync.md) for contracts.
+Dependencies flow from route and screen composition to client services or data, then to HTTP and contracts. Services may call data and pure utilities; data may call HTTP and data helpers, but must not depend on components or client services. Pure utilities must not depend on React, HTTP, or storage. Astro frontmatter can import server modules for server-rendered routes and public compositions. Browser runtime imports, including Astro script blocks, cannot depend on server modules. Type-only imports do not introduce runtime dependencies. Keep screen state and navigation in the app; API validation, business services, authorization, and SQL remain in `apps/api`. Use [client layers](client-layers.md) for request details and [API synchronization](../../contracts/references/api-type-sync.md) for contracts.
 
 ## Preflight and completion audit
 

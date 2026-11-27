@@ -461,3 +461,11 @@ export const LegacyIncludedService: Story = {
     ],
   },
 };
+
+export const ScopedServiceLink: Story = {
+  args: {
+    ...IncludedService.args,
+    referenceHref: (entity, slug) =>
+      `/luna/${entity}s/${encodeURIComponent(slug)}`,
+  },
+};

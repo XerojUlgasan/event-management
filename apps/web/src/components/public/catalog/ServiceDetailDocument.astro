@@ -1,0 +1,61 @@
+---
+import { organizerPath } from "../../../lib/services/organizers/branding";
+import type { Organizer } from "../../../lib/server/organizers/load-organizer";
+import { Toast } from "@event-management/ui";
+import PublicCatalogDetailLayout from "../../../layouts/PublicCatalogDetailLayout.astro";
+import { PublicServiceDetail } from "./PublicCatalogDetail";
+import type { PublicService } from "../../../lib/data/catalog/services";
+import { loadService } from "../../../lib/server/catalog/load-catalog";
+
+interface Props {
+  organizer?: Organizer;
+}
+
+const { organizer } = Astro.props;
+const scope = organizer?.slug;
+
+const slug = Astro.params.slug ?? "";
+
+const catalogId = Astro.url.searchParams.get("catalogId") ?? undefined;
+
+let item: PublicService | null = null;
+let unavailable = false;
+
+try {
+  item = await loadService(slug, catalogId, scope);
+} catch {
+  unavailable = true;
+}
+
+if (!unavailable && !item) Astro.response.status = 404;
+
+if (catalogId && item) {
+  Astro.response.status = 302;
+  Astro.response.headers.set(
+    "Location",
+    organizerPath(scope, `/services/${encodeURIComponent(item.slug)}`),
+  );
+}
+
+const title = item ? item.name : "Service not found";
+
+const description = item?.description || "This service is not available.";
+---
+
+<PublicCatalogDetailLayout
+  organizer={organizer}
+  title={organizer ? title : `${title} | Styled by AMAC`}
+  description={description}
+  catalog="services"
+>
+  {unavailable && (
+    <Toast tone="danger" placement="inline">
+      <span>The catalog is unavailable right now.</span>
+      <a href={`${Astro.url.pathname}${Astro.url.search}`}>Try again</a>
+    </Toast>
+  )}
+  {!unavailable && !item && (
+    <p class="catalog-status">This service is not available.</p>
+  )}
+  {item && <PublicServiceDetail item={item} organizer={scope} />}
+</PublicCatalogDetailLayout>

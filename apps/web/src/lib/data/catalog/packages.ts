@@ -82,5 +82,8 @@ export const deletePackage = (id: string) =>
     "DELETE",
   );
 
-export const packageImageSrc = (imageUrl: string | null): string | undefined =>
-  imageUrl ? catalogMediaSrc(imageUrl) : undefined;
+export const packageImageSrc = (
+  imageUrl: string | null,
+  organizer?: string,
+): string | undefined =>
+  imageUrl ? catalogMediaSrc(imageUrl, organizer) : undefined;

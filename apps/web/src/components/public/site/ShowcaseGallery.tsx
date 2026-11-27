@@ -2,13 +2,13 @@ import type { ShowcaseMediaItem } from "@event-management/contracts/showcase";
 import { MAX_SHOWCASE_PREVIEW_THUMBNAILS } from "@event-management/contracts/limits/showcase";
 import { showcaseMediaSrc } from "../../../lib/data/showcases/showcases";
 
-type Props = { media: ShowcaseMediaItem[] } & (
+type Props = { media: ShowcaseMediaItem[]; organizer?: string } & (
   | { videoMode: "click" }
   | { videoMode: "preview"; detailHref: string; title: string }
 );
 
 export function ShowcaseGallery(props: Props) {
-  const { media } = props;
+  const { media, organizer } = props;
 
   if (media.length === 0) return null;
 
@@ -25,10 +25,14 @@ export function ShowcaseGallery(props: Props) {
         {thumbnails.map((item, index) => (
           <span key={item.id} className="showcase-gallery-thumbnail">
             {item.kind === "image" ? (
-              <img src={showcaseMediaSrc(item.url)} alt="" loading="lazy" />
+              <img
+                src={showcaseMediaSrc(item.url, organizer)}
+                alt=""
+                loading="lazy"
+              />
             ) : (
               <video
-                src={`${showcaseMediaSrc(item.url)}#t=0.001`}
+                src={`${showcaseMediaSrc(item.url, organizer)}#t=0.001`}
                 preload="metadata"
                 playsInline
                 aria-hidden="true"
@@ -57,10 +61,14 @@ export function ShowcaseGallery(props: Props) {
           className={`showcase-gallery-item showcase-gallery-${item.kind}`}
         >
           {item.kind === "image" ? (
-            <img src={showcaseMediaSrc(item.url)} alt="" loading="lazy" />
+            <img
+              src={showcaseMediaSrc(item.url, organizer)}
+              alt=""
+              loading="lazy"
+            />
           ) : (
             <video
-              src={showcaseMediaSrc(item.url)}
+              src={showcaseMediaSrc(item.url, organizer)}
               controls
               preload="metadata"
               playsInline

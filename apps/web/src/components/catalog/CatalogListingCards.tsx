@@ -19,12 +19,14 @@ function CatalogListingCard({
   price,
   secondary,
   action,
+  organizer,
 }: {
   kind: "package" | "service";
   item: Pick<PublicService, "name" | "description" | "imageUrl" | "eventType">;
   price: string;
   secondary?: string;
   action: CardAction;
+  organizer?: string;
 }) {
   const link = "href" in action;
   const actionLabel = (
@@ -35,7 +37,7 @@ function CatalogListingCard({
   const content = (
     <>
       <div className="catalog-card-image">
-        <CatalogThumbnail src={packageImageSrc(item.imageUrl)} />
+        <CatalogThumbnail src={packageImageSrc(item.imageUrl, organizer)} />
         {item.eventType && (
           <span className="catalog-card-event-badge">{item.eventType}</span>
         )}
@@ -74,8 +76,9 @@ function CatalogListingCard({
 
 export function PackageCard({
   item,
+  organizer,
   ...action
-}: { item: PublicPackage } & CardAction) {
+}: { item: PublicPackage; organizer?: string } & CardAction) {
   return (
     <CatalogListingCard
       kind="package"
@@ -83,14 +86,16 @@ export function PackageCard({
       price={priceLabel(item.price)}
       secondary={`Up to ${item.maxGuests} guests`}
       action={action}
+      organizer={organizer}
     />
   );
 }
 
 export function ServiceCard({
   item,
+  organizer,
   ...action
-}: { item: PublicService } & CardAction) {
+}: { item: PublicService; organizer?: string } & CardAction) {
   const pricing = servicePricingLabels(item);
 
   return (
@@ -100,6 +105,7 @@ export function ServiceCard({
       price={pricing.price}
       secondary={pricing.excess ?? undefined}
       action={action}
+      organizer={organizer}
     />
   );
 }

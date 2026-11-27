@@ -1,4 +1,9 @@
 import type { BusinessInformation } from "@event-management/contracts/business-information";
+import type { ReactNode } from "react";
+import {
+  organizerPath,
+  type OrganizerBusinessDetails,
+} from "../../../lib/services/organizers/branding";
 import { Brand } from "@event-management/ui";
 import {
   businessInformationIsEmpty,
@@ -29,8 +34,15 @@ function hasPublicInformation(
 
 export function BusinessInformationFooter({
   information,
+  organizer,
 }: {
   information: BusinessInformation | null;
+  organizer?: {
+    slug: string;
+    name: string;
+    identity: ReactNode;
+    details: OrganizerBusinessDetails;
+  };
 }) {
   const year = new Date().getFullYear();
   const showDetails = hasPublicInformation(information);
@@ -41,23 +53,26 @@ export function BusinessInformationFooter({
   const hours = information?.hours;
 
   const businessName = trimValue(about?.name);
-  const introduction = trimValue(about?.introduction);
-  const phone = trimValue(contact?.phone);
-  const email = trimValue(contact?.email);
+  const introduction = trimValue(
+    organizer ? organizer.details.description : about?.introduction,
+  );
+  const phone = trimValue(organizer ? organizer.details.phone : contact?.phone);
+  const email = trimValue(organizer ? organizer.details.email : contact?.email);
   const facebook = trimValue(contact?.facebook);
   const instagram = trimValue(contact?.instagram);
-  const address = trimValue(location?.address);
+  const address = trimValue(
+    organizer ? organizer.details.address : location?.address,
+  );
   const mapUrl = trimValue(location?.mapUrl);
   const serviceAreas = trimValue(location?.serviceAreas);
   const supportHours = trimValue(hours?.supportHours);
 
   const phoneHref = phone ? telHref(phone) : null;
 
-  const hasContact =
-    showDetails && Boolean(phone || email || facebook || instagram);
-  const hasLocation = showDetails && Boolean(address || mapUrl || serviceAreas);
+  const hasContact = Boolean(phone || email || facebook || instagram);
+  const hasLocation = Boolean(address || mapUrl || serviceAreas);
   const hasHours = showDetails && Boolean(supportHours);
-  const hasAboutCopy = showDetails && Boolean(businessName || introduction);
+  const hasAboutCopy = Boolean((!organizer && businessName) || introduction);
 
   return (
     <footer
@@ -72,10 +87,10 @@ export function BusinessInformationFooter({
           className="business-information-footer-brand"
           aria-label="Business"
         >
-          <Brand light />
+          {organizer?.identity ?? <Brand light />}
           {hasAboutCopy ? (
             <>
-              {businessName ? (
+              {!organizer && businessName ? (
                 <p className="business-information-footer-name">
                   {businessName}
                 </p>
@@ -168,13 +183,13 @@ export function BusinessInformationFooter({
         aria-label="Site information"
       >
         <nav className="business-information-footer-nav" aria-label="Footer">
-          <a href="/packages">Packages</a>
-          <a href="/services">Services</a>
-          <a href="/showcases">Showcases</a>
+          <a href={organizerPath(organizer?.slug, "/packages")}>Packages</a>
+          <a href={organizerPath(organizer?.slug, "/services")}>Services</a>
+          <a href={organizerPath(organizer?.slug, "/showcases")}>Showcases</a>
         </nav>
 
         <small className="business-information-footer-copy">
-          © {year} Styled by AMAC
+          © {year} {organizer?.name ?? "Styled by AMAC"}
         </small>
       </section>
     </footer>

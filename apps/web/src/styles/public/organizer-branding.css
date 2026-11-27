@@ -1,0 +1,100 @@
+html[data-organizer] {
+  --wine: var(--organizer-primary);
+  --wine-dark: color-mix(
+    in srgb,
+    var(--organizer-primary),
+    var(--organizer-primary-shade) 12%
+  );
+  --accent: var(--organizer-primary);
+  --accent-soft: color-mix(
+    in srgb,
+    var(--organizer-tertiary) 42%,
+    var(--surface-base)
+  );
+}
+html[data-organizer] .button-primary {
+  color: var(--organizer-on-primary);
+}
+.organizer-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: min(15rem, 100%);
+  color: var(--text-primary);
+  font-family: var(--font-serif);
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.organizer-identity > img {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  object-fit: contain;
+}
+.organizer-identity > .brand {
+  --brand-width: 8rem;
+}
+.organizer-storefront {
+  --brand-paper: color-mix(
+    in srgb,
+    var(--surface-base) 72%,
+    var(--surface-warm)
+  );
+}
+.organizer-storefront .amac-hero-photo {
+  padding: 0.55rem;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--organizer-secondary, var(--border-default)) 50%,
+      var(--brand-paper)
+    );
+}
+.organizer-storefront .amac-hero-photo img {
+  display: block;
+}
+.organizer-storefront .amac-hero-photo figcaption {
+  padding: 0.7rem 0.25rem 0.15rem;
+}
+.organizer-storefront .packages {
+  background: color-mix(
+    in srgb,
+    var(--organizer-tertiary, var(--surface-warm)) 44%,
+    var(--brand-paper)
+  );
+}
+.organizer-storefront .section-title em,
+.organizer-storefront .amac-hero h1 em {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--organizer-secondary, var(--border-default));
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.12em;
+}
+.organizer-storefront .public-header > a {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.organizer-storefront .header-actions {
+  flex-shrink: 0;
+}
+.organizer-storefront .business-information-footer-contact a {
+  overflow-wrap: anywhere;
+}
+
+.organizer-storefront .public-nav [aria-current],
+.organizer-storefront .public-mobile-nav [aria-current] {
+  text-decoration: underline;
+  text-decoration-color: var(--organizer-secondary, var(--border-strong));
+  text-underline-offset: 0.38em;
+}
+
+.organizer-storefront .organizer-intro {
+  max-width: 44ch;
+  margin: 1.75rem 0 0;
+  color: var(--text-secondary);
+  font-size: clamp(0.9375rem, 1.3vw, 1.0625rem);
+  line-height: 1.8;
+}

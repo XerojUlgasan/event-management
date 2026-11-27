@@ -6,14 +6,19 @@ import { PublicPackageBooking } from "./PublicPackageBooking";
 export function PublicPackageDetail({
   item,
   children,
+  organizer,
 }: {
   item: PublicPackage;
   children?: ReactNode;
+  organizer?: string;
 }) {
   return (
     <PackageCanvas
       item={item}
-      bookingAction={children ?? <PublicPackageBooking item={item} />}
+      organizer={organizer}
+      bookingAction={
+        children ?? <PublicPackageBooking item={item} organizer={organizer} />
+      }
     />
   );
 }

@@ -7,8 +7,10 @@ import { SHOWCASE_LIST_PAGE_SIZE } from "@event-management/contracts/limits/show
 import { publicApiUrl, request } from "../../http/request";
 
 /** Keep SSR and browser media URLs identical for both API origins and proxies. */
-export const showcaseMediaSrc = (url: string): string => {
+export const showcaseMediaSrc = (url: string, organizer?: string): string => {
   if (!url.startsWith("/v1/showcase-media/")) return url;
+
+  if (organizer) return `/${encodeURIComponent(organizer)}${url}`;
 
   return `${publicApiUrl}${url.slice("/v1".length)}`;
 };

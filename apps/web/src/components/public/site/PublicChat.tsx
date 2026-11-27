@@ -1,3 +1,5 @@
+import { organizerPath } from "../../../lib/services/organizers/branding";
+import { useOrganizerBrand } from "../../../lib/services/organizers/use-organizer-brand";
 import {
   AssistantTyping,
   ActionLink,
@@ -48,15 +50,19 @@ import { useAgentProfile } from "../../messages/use-agent-profile";
 import { assertCursorMoved } from "../../../lib/services/messages/older-page";
 import { latestSuggestedReplyMessage } from "../../../lib/services/messages/suggested-replies";
 
-export default function PublicChat() {
+type Props = { organizer?: string; organizerName?: string };
+
+export default function PublicChat(props: Props = {}) {
   return (
     <NotificationProvider>
-      <PublicChatPanel />
+      <PublicChatPanel {...props} />
     </NotificationProvider>
   );
 }
 
-function PublicChatPanel() {
+function PublicChatPanel({ organizer, organizerName }: Props) {
+  const brand = useOrganizerBrand(organizer ?? "amac", organizerName);
+  const name = organizer ? brand.name : "Styled by AMAC";
   const [open, setOpen] = useState(false);
   const agentProfile = useAgentProfile(open);
   const [thread, setThread] = useState<GuestThread | null>(null);
@@ -141,7 +147,10 @@ function PublicChatPanel() {
         updateOutbox(() => ({}));
         const result = await getMyConversation();
         window.location.assign(
-          `/app/messages?conversation=${encodeURIComponent(result.conversation.id)}`,
+          organizerPath(
+            organizer,
+            `/app/messages?conversation=${encodeURIComponent(result.conversation.id)}`,
+          ),
         );
 
         return;
@@ -581,12 +590,12 @@ function PublicChatPanel() {
       {open && (
         <section
           className="chat-panel public-chat-panel"
-          aria-label="Chat with Styled by AMAC"
+          aria-label={`Chat with ${name}`}
         >
           <header className="chat-header">
             <div className="chat-header-copy">
               <strong>Chat with us</strong>
-              <small>Styled by AMAC</small>
+              <small>{name}</small>
             </div>
             <Button
               variant="plain"
@@ -613,7 +622,10 @@ function PublicChatPanel() {
             {admin && (
               <p>
                 You are signed in as an administrator.{" "}
-                <a href="/app/messages">Open Messages</a>.
+                <a href={organizerPath(organizer, "/app/messages")}>
+                  Open Messages
+                </a>
+                .
               </p>
             )}
             {!loading && !admin && !thread && (
@@ -629,7 +641,10 @@ function PublicChatPanel() {
                 {!expired && (
                   <p>
                     <ActionLink
-                      href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      href={organizerPath(
+                        organizer,
+                        `/login?guest=${encodeURIComponent(thread.conversation.id)}`,
+                      )}
                     >
                       Sign in to continue your request
                     </ActionLink>
@@ -804,6 +819,7 @@ function PublicChatPanel() {
                         <>
                           <CatalogRecommendations
                             recommendations={message.catalogRecommendations}
+                            organizer={organizer}
                           />
                           <CatalogBrowseActions
                             message={message}
@@ -837,7 +853,10 @@ function PublicChatPanel() {
                     </p>
                     <a
                       className="button button-primary"
-                      href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      href={organizerPath(
+                        organizer,
+                        `/login?guest=${encodeURIComponent(thread.conversation.id)}`,
+                      )}
                     >
                       Sign in to continue
                     </a>

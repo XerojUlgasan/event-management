@@ -1,0 +1,64 @@
+---
+import { getDefaultOrganizerBrand } from "../lib/services/organizers/branding";
+import "../styles/public/organizer-branding.css";
+
+interface Props {
+  slug: string;
+  fallbackName?: string;
+  titlePrefix?: string;
+}
+
+const { slug, fallbackName, titlePrefix } = Astro.props;
+
+const name = getDefaultOrganizerBrand(slug, fallbackName).name;
+---
+
+<meta
+  name="organizer-branding"
+  content={slug}
+  data-fallback-name={name}
+  data-title-prefix={titlePrefix}
+/>
+
+<script>
+  import {
+    getOrganizerBrand,
+    organizerInk,
+    subscribeToOrganizerBrand,
+  } from "../lib/services/organizers/branding";
+
+  const marker = document.querySelector<HTMLMetaElement>(
+    'meta[name="organizer-branding"]',
+  );
+
+  if (marker) {
+    const slug = marker.content;
+    const root = document.documentElement;
+
+    const applyBrand = () => {
+      const { name, primary, secondary, tertiary } = getOrganizerBrand(
+        slug,
+        marker.dataset.fallbackName,
+      );
+      root.dataset.organizer = slug;
+      root.style.setProperty("--organizer-primary", primary);
+      root.style.setProperty("--organizer-secondary", secondary);
+      root.style.setProperty("--organizer-tertiary", tertiary);
+      const ink = organizerInk(primary);
+      root.style.setProperty("--organizer-on-primary", ink);
+      root.style.setProperty(
+        "--organizer-primary-shade",
+        ink === "#ffffff" ? "#000000" : "#ffffff",
+      );
+
+      if (marker.dataset.titlePrefix !== undefined) {
+        document.title = [marker.dataset.titlePrefix, name]
+          .filter(Boolean)
+          .join(" | ");
+      }
+    };
+
+    applyBrand();
+    subscribeToOrganizerBrand(slug, applyBrand);
+  }
+</script>

@@ -5,6 +5,7 @@ import {
   type CatalogFilters,
   type CatalogKind,
 } from "@event-management/contracts/catalog-filters";
+import { ORGANIZER_SLUG_HEADER } from "../../services/organizers/branding";
 import { getServerApiUrl } from "../http/api-url";
 
 export function readCatalogFilters(
@@ -40,8 +41,14 @@ export function readCatalogFilters(
   };
 }
 
-async function serverGet<T>(path: string): Promise<T | null> {
-  const response = await fetch(`${getServerApiUrl()}${path}`);
+async function serverGet<T>(
+  path: string,
+  organizer?: string,
+): Promise<T | null> {
+  const response = await fetch(
+    `${getServerApiUrl()}${path}`,
+    organizer ? { headers: { [ORGANIZER_SLUG_HEADER]: organizer } } : undefined,
+  );
 
   if (response.status === 404) return null;
 
@@ -81,9 +88,11 @@ export const loadPackagesPage = (
   filters: CatalogFilters = {},
   limit?: number,
   cursor?: string,
+  organizer?: string,
 ): Promise<Page<PublicPackage>> =>
   serverGet<{ packages: PublicPackage[]; nextCursor: string | null }>(
     `/packages?${buildParams(filters, limit, cursor)}`,
+    organizer,
   ).then((r) => ({
     items: r?.packages ?? [],
     nextCursor: r?.nextCursor ?? null,
@@ -93,19 +102,21 @@ export const loadServicesPage = (
   filters: CatalogFilters = {},
   limit?: number,
   cursor?: string,
+  organizer?: string,
 ): Promise<Page<PublicService>> =>
   serverGet<{ services: PublicService[]; nextCursor: string | null }>(
     `/services?${buildParams(filters, limit, cursor)}`,
+    organizer,
   ).then((r) => ({
     items: r?.services ?? [],
     nextCursor: r?.nextCursor ?? null,
   }));
 
-export const loadPackages = async (limit: number) =>
-  (await loadPackagesPage({}, limit)).items;
+export const loadPackages = async (limit: number, organizer?: string) =>
+  (await loadPackagesPage({}, limit, undefined, organizer)).items;
 
-export const loadServices = async (limit: number) =>
-  (await loadServicesPage({}, limit)).items;
+export const loadServices = async (limit: number, organizer?: string) =>
+  (await loadServicesPage({}, limit, undefined, organizer)).items;
 
 export async function loadAllCatalog<T>(
   load: (
@@ -155,16 +166,28 @@ export function catalogPageLinks(
   };
 }
 
-export function loadPackage(slug: string, id?: string) {
+export function loadPackage(slug: string, id?: string, organizer?: string) {
   if (id)
-    return serverGet<PublicPackage>(`/packages/${encodeURIComponent(id)}`);
+    return serverGet<PublicPackage>(
+      `/packages/${encodeURIComponent(id)}`,
+      organizer,
+    );
 
-  return serverGet<PublicPackage>(`/packages/slug/${encodeURIComponent(slug)}`);
+  return serverGet<PublicPackage>(
+    `/packages/slug/${encodeURIComponent(slug)}`,
+    organizer,
+  );
 }
 
-export function loadService(slug: string, id?: string) {
+export function loadService(slug: string, id?: string, organizer?: string) {
   if (id)
-    return serverGet<PublicService>(`/services/${encodeURIComponent(id)}`);
+    return serverGet<PublicService>(
+      `/services/${encodeURIComponent(id)}`,
+      organizer,
+    );
 
-  return serverGet<PublicService>(`/services/slug/${encodeURIComponent(slug)}`);
+  return serverGet<PublicService>(
+    `/services/slug/${encodeURIComponent(slug)}`,
+    organizer,
+  );
 }

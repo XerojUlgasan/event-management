@@ -1,0 +1,23 @@
+---
+import PackageListingDocument from "../../../components/public/catalog/PackageListingDocument.astro";
+import ServiceListingDocument from "../../../components/public/catalog/ServiceListingDocument.astro";
+import ShowcaseListingDocument from "../../../components/public/site/ShowcaseListingDocument.astro";
+import { loadOrganizer } from "../../../lib/server/organizers/load-organizer";
+
+const { catalog } = Astro.params;
+
+if (catalog !== "packages" && catalog !== "services" && catalog !== "showcases")
+  return new Response("Page not found", { status: 404 });
+
+const organizer = await loadOrganizer(Astro.params.organizer ?? "");
+
+if (!organizer) return new Response("Organizer not found", { status: 404 });
+
+const Listing = {
+  packages: PackageListingDocument,
+  services: ServiceListingDocument,
+  showcases: ShowcaseListingDocument,
+}[catalog];
+---
+
+<Listing organizer={organizer} />

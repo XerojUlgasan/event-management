@@ -10,6 +10,7 @@ import type {
   PackageContent,
   PackageAddonService,
 } from "@event-management/contracts/catalog";
+import { organizerPath } from "../../lib/services/organizers/branding";
 import type { ReactNode } from "react";
 import type { ServiceContent } from "../../lib/data/catalog/services";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
@@ -20,16 +21,19 @@ import {
 import "../../styles/catalog/catalog-content.css";
 import { useCatalogNavigation } from "./catalog-navigation-context";
 
-const resolveWidget = (widget: CatalogWidget): CatalogWidget => ({
+const resolveWidget = (
+  widget: CatalogWidget,
+  organizer?: string,
+): CatalogWidget => ({
   ...widget,
   media: widget.media
-    ? { ...widget.media, url: catalogMediaSrc(widget.media.url) }
+    ? { ...widget.media, url: catalogMediaSrc(widget.media.url, organizer) }
     : null,
   package: widget.package
     ? {
         ...widget.package,
         imageUrl: widget.package.imageUrl
-          ? catalogMediaSrc(widget.package.imageUrl)
+          ? catalogMediaSrc(widget.package.imageUrl, organizer)
           : null,
       }
     : widget.package,
@@ -37,17 +41,26 @@ const resolveWidget = (widget: CatalogWidget): CatalogWidget => ({
     ? {
         ...widget.service,
         imageUrl: widget.service.imageUrl
-          ? catalogMediaSrc(widget.service.imageUrl)
+          ? catalogMediaSrc(widget.service.imageUrl, organizer)
           : null,
       }
     : widget.service,
 });
 
-const resolveSections = (sections: CatalogSection[]): CatalogSection[] =>
+const resolveSections = (
+  sections: CatalogSection[],
+  organizer?: string,
+): CatalogSection[] =>
   sections.map((section) => ({
     ...section,
-    widgets: section.widgets.map(resolveWidget),
+    widgets: section.widgets.map((widget) => resolveWidget(widget, organizer)),
   }));
+
+const catalogReferenceHref = (organizer?: string) =>
+  organizer
+    ? (entity: "package" | "service", slug: string) =>
+        organizerPath(organizer, `/${entity}s/${encodeURIComponent(slug)}`)
+    : undefined;
 
 // URL resolution belongs to the app; presentation is shared with public SSR.
 export function WidgetContent({
@@ -75,17 +88,21 @@ export function PackageCanvas({
   item,
   bookingAction,
   historicalAddons,
+  organizer,
 }: {
   item: PackageContent;
   historicalAddons?: PackageAddonService[];
   bookingAction?: ReactNode;
+  organizer?: string;
 }) {
   const openCatalog = useCatalogNavigation();
 
   return (
     <CatalogCanvas>
       <div className="catalog-detail-intro">
-        <span>THE STYLED BY AMAC COLLECTION</span>
+        <span>
+          {organizer ? "Event package" : "THE STYLED BY AMAC COLLECTION"}
+        </span>
         <h1>{item.name || "Untitled package"}</h1>
         {item.description && <p>{item.description}</p>}
         <div className="catalog-detail-meta">
@@ -98,7 +115,8 @@ export function PackageCanvas({
         )}
       </div>
       <CatalogSections
-        sections={resolveSections(item.sections)}
+        sections={resolveSections(item.sections, organizer)}
+        referenceHref={catalogReferenceHref(organizer)}
         includedServices
         onOpenService={
           openCatalog
@@ -161,7 +179,13 @@ export function PackageCanvas({
   );
 }
 
-export function ServiceCanvas({ item }: { item: ServiceContent }) {
+export function ServiceCanvas({
+  item,
+  organizer,
+}: {
+  item: ServiceContent;
+  organizer?: string;
+}) {
   const pricing = servicePricingLabels(item);
   const openCatalog = useCatalogNavigation();
 
@@ -179,7 +203,8 @@ export function ServiceCanvas({ item }: { item: ServiceContent }) {
         </div>
       </div>
       <CatalogSections
-        sections={resolveSections(item.sections)}
+        sections={resolveSections(item.sections, organizer)}
+        referenceHref={catalogReferenceHref(organizer)}
         onOpenService={
           openCatalog
             ? (id) => openCatalog({ entity: "service", id })

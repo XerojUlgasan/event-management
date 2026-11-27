@@ -1,0 +1,190 @@
+---
+import PublicChat from "./PublicChat";
+import PublicDocument from "../../../layouts/PublicDocument.astro";
+import { PackageCards, ServiceCards } from "../catalog/CatalogCards";
+import { ShowcaseCards } from "./ShowcaseCards";
+import { OrganizerDescription } from "./OrganizerDescription";
+import {
+  getDefaultOrganizerBrand,
+  organizerPath,
+} from "../../../lib/services/organizers/branding";
+import type { Organizer } from "../../../lib/server/organizers/load-organizer";
+import { Toast } from "@event-management/ui";
+import {
+  loadPackages,
+  loadServices,
+} from "../../../lib/server/catalog/load-catalog";
+import { loadShowcases } from "../../../lib/server/catalog/load-showcases";
+
+interface Props {
+  organizer: Organizer;
+}
+
+const { organizer } = Astro.props;
+const { slug } = organizer;
+
+const brand = getDefaultOrganizerBrand(slug, organizer.name);
+
+const [packages, services, showcaseItems] = await Promise.all([
+  loadPackages(3, slug).catch(() => null),
+  loadServices(3, slug).catch(() => null),
+  loadShowcases(5, slug).catch(() => null),
+]);
+
+const description =
+  brand.description ||
+  "Explore event packages, services, and past celebrations.";
+---
+
+<PublicDocument
+  title="Event planning"
+  organizer={organizer}
+  description={description}
+>
+  <section class="amac-hero" aria-labelledby="hero-title">
+    <div class="amac-hero-copy">
+      <h1 id="hero-title">
+        {slug === "luna" ? (
+          <>
+            Gather for the <em>good things.</em>
+          </>
+        ) : (
+          <>
+            Creating the best <em>day ever.</em>
+          </>
+        )}
+      </h1>
+      <OrganizerDescription
+        slug={slug}
+        fallbackName={organizer.name}
+        fallbackDescription={description}
+        client:load
+      />
+      <div class="amac-hero-actions">
+        <a
+          class="button button-primary"
+          href={organizerPath(slug, "/packages")}
+        >
+          Explore packages <span aria-hidden="true">↗</span>
+        </a>
+        <PublicChat
+          organizer={slug}
+          organizerName={organizer.name}
+          client:only="react"
+        />
+      </div>
+    </div>
+    <figure class="amac-hero-photo">
+      <img
+        src={slug === "luna" ? "/images/dinner.jpg" : "/images/hero.jpg"}
+        alt={
+          slug === "luna"
+            ? "A dinner table prepared for guests"
+            : "An intimate event setting with softly lit dinner tables"
+        }
+        width="1200"
+        height="1500"
+        fetchpriority="high"
+      />
+    </figure>
+  </section>
+
+  <section class="packages section" id="packages">
+    <div class="section-heading">
+      <div>
+        <h2 class="section-title small">A thoughtful place to begin</h2>
+      </div>
+      <p>
+        Every package can be tailored to your menu, setting, guest count, and
+        service needs.
+      </p>
+    </div>
+    {(!packages || !services) && (
+      <Toast tone="danger" placement="inline">
+        <span>The catalog is unavailable right now.</span>
+        <a href={Astro.url.pathname}>Try again</a>
+      </Toast>
+    )}
+    {packages?.length === 0 && (
+      <p class="catalog-status">No packages are published yet.</p>
+    )}
+    {packages && packages.length > 0 && (
+      <PackageCards items={packages} organizer={slug} />
+    )}
+    <a
+      class="button button-secondary catalog-view-more"
+      href={organizerPath(slug, "/packages")}
+    >
+      View more packages <span aria-hidden="true">↗</span>
+    </a>
+  </section>
+
+  <section
+    class="public-services section"
+    id="services"
+    aria-labelledby="services-title"
+  >
+    <div class="section-heading">
+      <div>
+        <h2 class="section-title small" id="services-title">
+          Explore our services
+        </h2>
+      </div>
+      <p>
+        Discover services for your celebration and discuss the details with our
+        team.
+      </p>
+    </div>
+    {services?.length === 0 && (
+      <p class="catalog-status">
+        Our service catalog is being prepared. Please check back soon.
+      </p>
+    )}
+    {services && services.length > 0 && (
+      <ServiceCards items={services} organizer={slug} />
+    )}
+    <a
+      class="button button-secondary catalog-view-more"
+      href={organizerPath(slug, "/services")}
+    >
+      View more services <span aria-hidden="true">↗</span>
+    </a>
+  </section>
+
+  <section
+    class="showcases section"
+    id="showcases"
+    aria-labelledby="showcases-title"
+  >
+    <div class="section-heading">
+      <div>
+        <h2 class="section-title small" id="showcases-title">
+          Past events
+        </h2>
+      </div>
+      <p>A few celebrations we've styled.</p>
+    </div>
+    {!showcaseItems && (
+      <Toast tone="danger" placement="inline">
+        Showcases unavailable right now.
+      </Toast>
+    )}
+    {showcaseItems && showcaseItems.length > 0 && (
+      <ShowcaseCards items={showcaseItems} organizer={slug} />
+    )}
+    <div class="showcase-cta-row">
+      <a class="catalog-view-more" href={organizerPath(slug, "/showcases")}>
+        View all showcases <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="cta section">
+    <div>
+      <h2 class="section-title">Your table is waiting.</h2>
+    </div>
+    <a class="button button-light" href="#business-information">
+      Contact us <span aria-hidden="true">→</span>
+    </a>
+  </section>
+</PublicDocument>

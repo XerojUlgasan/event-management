@@ -111,14 +111,17 @@ function checkPlacement(path) {
     return;
   }
 
+  const publicAstro =
+    layer === "components" && tail[0] === "public" && extension === ".astro";
+
   if (
-    extension === ".tsx"
+    extension === ".tsx" || publicAstro
       ? !pascal.test(base)
       : ![".ts", ".mjs", ".css"].includes(extension) || !kebab.test(base)
   )
     report(
       path,
-      "Use PascalCase for .tsx and kebab-case for .ts, .mjs, and .css filenames.",
+      "Use PascalCase for components and kebab-case for .ts, .mjs, and .css filenames.",
     );
 
   for (const folder of tail.slice(0, -1))
@@ -126,10 +129,10 @@ function checkPlacement(path) {
       report(path, `Use kebab-case for folder '${folder}'.`);
 
   if (layer === "components") {
-    if (![".tsx", ".ts"].includes(extension))
+    if (![".tsx", ".ts"].includes(extension) && !publicAstro)
       report(
         path,
-        "Use .tsx components or .ts supporting modules in components/.",
+        "Use .tsx components, .ts supporting modules, or public Astro compositions in components/.",
       );
 
     const [group, sub, ...rest] = tail;
@@ -253,7 +256,7 @@ async function resolveReference(from, specifier, resource = false) {
   return false;
 }
 
-function dependencyBoundary(from, target, typeOnly) {
+function dependencyBoundary(from, target, typeOnly, frontmatter) {
   const source = relative(sourceRoot, from).split(sep);
   const dest = relative(sourceRoot, target).split(sep);
 
@@ -281,7 +284,8 @@ function dependencyBoundary(from, target, typeOnly) {
     dest[0] === "lib" &&
     dest[1] === "server" &&
     inside(from, sourceRoot) &&
-    !["pages", "layouts"].includes(source[0]) &&
+    !frontmatter &&
+    !(source[0] === "pages" && extname(from) !== ".astro") &&
     source[0] !== "middleware.ts" &&
     !(source[0] === "lib" && source[1] === "server")
   )
@@ -312,6 +316,7 @@ async function checkReference(
   value,
   resource = false,
   typeOnly = false,
+  frontmatter = false,
 ) {
   const from = relative(sourceRoot, path).split(sep);
 
@@ -340,13 +345,19 @@ async function checkReference(
       line,
     );
   else if (target && inside(target, sourceRoot)) {
-    const error = dependencyBoundary(path, target, typeOnly);
+    const error = dependencyBoundary(path, target, typeOnly, frontmatter);
 
     if (error) report(path, error, line);
   }
 }
 
-async function checkScript(path, source, offset = 0, complete = source) {
+async function checkScript(
+  path,
+  source,
+  offset = 0,
+  complete = source,
+  frontmatter = false,
+) {
   const ast = ts.createSourceFile(
     path,
     source,
@@ -422,7 +433,15 @@ async function checkScript(path, source, offset = 0, complete = source) {
   visit(ast);
 
   for (const [position, value, resource, typeOnly] of references)
-    await checkReference(path, complete, position, value, resource, typeOnly);
+    await checkReference(
+      path,
+      complete,
+      position,
+      value,
+      resource,
+      typeOnly,
+      frontmatter,
+    );
 }
 
 async function checkContents(path) {
@@ -441,6 +460,7 @@ async function checkContents(path) {
         frontmatter[1],
         frontmatter.index + frontmatter[0].indexOf(frontmatter[1]),
         source,
+        true,
       );
 
     // Preserve offsets while excluding frontmatter and HTML comments from markup.

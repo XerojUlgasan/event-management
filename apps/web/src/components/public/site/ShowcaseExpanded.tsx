@@ -1,3 +1,4 @@
+import { organizerPath } from "../../../lib/services/organizers/branding";
 import type { ShowcaseRecord } from "@event-management/contracts/showcase";
 import {
   MAX_SHOWCASE_PREVIEW_DESCRIPTION_LENGTH,
@@ -22,8 +23,17 @@ function previewText(text: string, maxLength: number) {
     .trimEnd()}…`;
 }
 
-export function ShowcaseExpanded({ item }: { item: ShowcaseRecord }) {
-  const detailHref = `/showcases/${item.slug}`;
+export function ShowcaseExpanded({
+  item,
+  organizer,
+}: {
+  item: ShowcaseRecord;
+  organizer?: string;
+}) {
+  const detailHref = organizerPath(
+    organizer,
+    `/showcases/${encodeURIComponent(item.slug)}`,
+  );
   const title = previewText(item.title, MAX_SHOWCASE_PREVIEW_TITLE_LENGTH);
 
   return (
@@ -35,7 +45,7 @@ export function ShowcaseExpanded({ item }: { item: ShowcaseRecord }) {
       >
         <img
           className="showcase-expanded-cover-img"
-          src={showcaseMediaSrc(item.coverUrl)}
+          src={showcaseMediaSrc(item.coverUrl, organizer)}
           alt=""
           loading="lazy"
         />
@@ -52,6 +62,7 @@ export function ShowcaseExpanded({ item }: { item: ShowcaseRecord }) {
         </p>
         <ShowcaseGallery
           media={item.media}
+          organizer={organizer}
           videoMode="preview"
           detailHref={detailHref}
           title={title}

@@ -16,8 +16,10 @@ export const deleteCatalogMedia = (id: string) =>
     "DELETE",
   );
 
-export const catalogMediaSrc = (url: string) => {
+export const catalogMediaSrc = (url: string, organizer?: string) => {
   if (!url.startsWith("/v1/")) return url;
+
+  if (organizer) return `/${encodeURIComponent(organizer)}${url}`;
 
   const base = apiBase();
 

@@ -1,3 +1,4 @@
+import { organizerPath } from "../../../lib/services/organizers/branding";
 import type { ShowcaseRecord } from "@event-management/contracts/showcase";
 import { showcaseMediaSrc } from "../../../lib/data/showcases/showcases";
 
@@ -14,7 +15,13 @@ function countLabel(media: ShowcaseRecord["media"]): string {
     .join(" · ");
 }
 
-export function ShowcaseCard({ item }: { item: ShowcaseRecord }) {
+export function ShowcaseCard({
+  item,
+  organizer,
+}: {
+  item: ShowcaseRecord;
+  organizer?: string;
+}) {
   const label = countLabel(item.media);
   const overlay = (
     <span className="showcase-card-overlay">
@@ -28,13 +35,16 @@ export function ShowcaseCard({ item }: { item: ShowcaseRecord }) {
   return (
     <a
       className="showcase-card"
-      href={`/showcases/${item.slug}`}
+      href={organizerPath(
+        organizer,
+        `/showcases/${encodeURIComponent(item.slug)}`,
+      )}
       aria-label={`View showcase: ${item.title}`}
     >
       <span className="showcase-card-media">
         <img
           className="showcase-card-cover-img"
-          src={showcaseMediaSrc(item.coverUrl)}
+          src={showcaseMediaSrc(item.coverUrl, organizer)}
           alt=""
           loading="lazy"
         />

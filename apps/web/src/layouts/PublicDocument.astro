@@ -5,21 +5,50 @@ import "../styles/showcases/public.css";
 import { Brand, Icon } from "@event-management/ui";
 import { BusinessInformationFooter } from "../components/public/site/BusinessInformationFooter";
 import { loadBusinessInformation } from "../lib/server/business-information/load-business-information";
+import OrganizerBranding from "./OrganizerBranding.astro";
+import { OrganizerFooter } from "../components/public/site/OrganizerFooter";
+import { OrganizerIdentity } from "../components/public/site/OrganizerIdentity";
+import {
+  getDefaultOrganizerBrand,
+  organizerPath,
+} from "../lib/services/organizers/branding";
+import type { Organizer } from "../lib/server/organizers/load-organizer";
 import type { BusinessInformation } from "@event-management/contracts/business-information";
 
 interface Props {
   title: string;
   description: string;
+  organizer?: Organizer;
 }
 
-const { title, description } = Astro.props;
+const { title, description, organizer } = Astro.props;
+
+const name =
+  organizer && getDefaultOrganizerBrand(organizer.slug, organizer.name).name;
+
+const links = [
+  { label: "Packages", path: "/packages" },
+  { label: "Services", path: "/services" },
+  { label: "Showcases", path: "/showcases" },
+] as const;
+
+const currentLink = (path: (typeof links)[number]["path"]) => {
+  const section = organizerPath(organizer?.slug, path);
+
+  if (Astro.url.pathname === section) return "page";
+
+  if (Astro.url.pathname.startsWith(`${section}/`)) return "location";
+
+  return undefined;
+};
 
 Astro.response.headers.set("Cache-Control", "no-store");
 
 let businessInformation: BusinessInformation | null = null;
 
 try {
-  businessInformation = (await loadBusinessInformation()).information;
+  businessInformation = (await loadBusinessInformation(organizer?.slug))
+    .information;
 } catch {
   // Optional footer details must not prevent visitors from browsing the catalog.
 }
@@ -33,7 +62,14 @@ try {
     <meta name="description" content={description} />
     <link rel="canonical" href={Astro.url.href} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>{title}</title>
+    <title>{name ? `${title} | ${name}` : title}</title>
+    {organizer && (
+      <OrganizerBranding
+        slug={organizer.slug}
+        fallbackName={organizer.name}
+        titlePrefix={title}
+      />
+    )}
     <script>
       // Public catalog cards are server-rendered, so React handlers do not run.
       const hideFailedThumbnail = (image: HTMLImageElement) => {
@@ -58,18 +94,37 @@ try {
     </script>
   </head>
   <body>
-    <div class="public-site">
+    <div class:list={["public-site", organizer && "organizer-storefront"]}>
       <header class="public-header">
-        <a href="/" aria-label="Styled by AMAC home">
-          <Brand />
+        <a
+          href={organizerPath(organizer?.slug, "/")}
+          aria-label={organizer ? undefined : "Styled by AMAC home"}
+        >
+          {organizer ? (
+            <OrganizerIdentity
+              slug={organizer.slug}
+              fallbackName={organizer.name}
+              client:load
+            />
+          ) : (
+            <Brand />
+          )}
         </a>
         <nav class="public-nav" aria-label="Primary">
-          <a href="/packages">Packages</a>
-          <a href="/services">Services</a>
-          <a href="/showcases">Showcases</a>
+          {links.map(({ label, path }) => (
+            <a
+              href={organizerPath(organizer?.slug, path)}
+              aria-current={currentLink(path)}
+            >
+              {label}
+            </a>
+          ))}
         </nav>
         <div class="header-actions">
-          <a class="button button-link" href="/login">
+          <a
+            class="button button-link"
+            href={organizerPath(organizer?.slug, "/login")}
+          >
             Sign in
           </a>
           <details class="public-mobile-nav">
@@ -77,9 +132,14 @@ try {
               <Icon name="menu" />
             </summary>
             <nav aria-label="Mobile navigation">
-              <a href="/packages">Packages</a>
-              <a href="/services">Services</a>
-              <a href="/showcases">Showcases</a>
+              {links.map(({ label, path }) => (
+                <a
+                  href={organizerPath(organizer?.slug, path)}
+                  aria-current={currentLink(path)}
+                >
+                  {label}
+                </a>
+              ))}
             </nav>
           </details>
         </div>
@@ -87,7 +147,16 @@ try {
       <main>
         <slot />
       </main>
-      <BusinessInformationFooter information={businessInformation} />
+      {organizer ? (
+        <OrganizerFooter
+          slug={organizer.slug}
+          fallbackName={organizer.name}
+          information={businessInformation}
+          client:load
+        />
+      ) : (
+        <BusinessInformationFooter information={businessInformation} />
+      )}
     </div>
   </body>
 </html>

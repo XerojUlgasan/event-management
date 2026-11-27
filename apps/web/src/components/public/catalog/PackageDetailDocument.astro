@@ -1,0 +1,66 @@
+---
+import { organizerPath } from "../../../lib/services/organizers/branding";
+import type { Organizer } from "../../../lib/server/organizers/load-organizer";
+import { Toast } from "@event-management/ui";
+import PublicCatalogDetailLayout from "../../../layouts/PublicCatalogDetailLayout.astro";
+import { PublicPackageBooking } from "./PublicPackageBooking";
+import { PublicPackageDetail } from "./PublicPackageDetail";
+import type { PublicPackage } from "../../../lib/data/catalog/packages";
+import { loadPackage } from "../../../lib/server/catalog/load-catalog";
+
+interface Props {
+  organizer?: Organizer;
+}
+
+const { organizer } = Astro.props;
+const scope = organizer?.slug;
+
+const slug = Astro.params.slug ?? "";
+
+const catalogId = Astro.url.searchParams.get("catalogId") ?? undefined;
+
+let item: PublicPackage | null = null;
+let unavailable = false;
+
+try {
+  item = await loadPackage(slug, catalogId, scope);
+} catch {
+  unavailable = true;
+}
+
+if (!unavailable && !item) Astro.response.status = 404;
+
+if (catalogId && item) {
+  Astro.response.status = 302;
+  Astro.response.headers.set(
+    "Location",
+    organizerPath(scope, `/packages/${encodeURIComponent(item.slug)}`),
+  );
+}
+
+const title = item ? item.name : "Package not found";
+
+const description = item?.description || "This package is not available.";
+---
+
+<PublicCatalogDetailLayout
+  organizer={organizer}
+  title={organizer ? title : `${title} | Styled by AMAC`}
+  description={description}
+  catalog="packages"
+>
+  {unavailable && (
+    <Toast tone="danger" placement="inline">
+      <span>The catalog is unavailable right now.</span>
+      <a href={`${Astro.url.pathname}${Astro.url.search}`}>Try again</a>
+    </Toast>
+  )}
+  {!unavailable && !item && (
+    <p class="catalog-status">This package is not available.</p>
+  )}
+  {item && (
+    <PublicPackageDetail item={item} organizer={scope}>
+      <PublicPackageBooking item={item} organizer={scope} client:load />
+    </PublicPackageDetail>
+  )}
+</PublicCatalogDetailLayout>

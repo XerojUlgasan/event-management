@@ -1,3 +1,4 @@
+import { organizerPath } from "../../lib/services/organizers/branding";
 import {
   Button,
   FormField,
@@ -137,12 +138,14 @@ function validate(
 
 export function BookingRequestDialog({
   item: initialItem,
+  organizer,
   resume = false,
   onClose,
   conversationId,
   onSubmitted,
 }: {
   item: PublicPackage | null;
+  organizer?: string;
   conversationId?: string;
   onSubmitted?: () => void;
   resume?: boolean;
@@ -511,7 +514,9 @@ export function BookingRequestDialog({
         if (!item) return;
 
         saveBookingDraft({ item, fields, timeZone, addons });
-        window.location.assign("/login?booking=resume");
+        window.location.assign(
+          organizerPath(organizer, "/login?booking=resume"),
+        );
 
         return;
       }

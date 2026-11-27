@@ -1,0 +1,209 @@
+.branding-studio {
+  max-width: 1500px;
+  margin: 0 auto;
+  color: var(--text-primary);
+}
+.branding-studio > .page-head {
+  margin-bottom: 32px;
+}
+.branding-studio__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 0.85fr);
+  align-items: start;
+  gap: clamp(28px, 4vw, 68px);
+}
+.branding-studio__editor {
+  min-width: 0;
+}
+.branding-studio__section {
+  padding: 28px 0 32px;
+  border-top: 1px solid var(--border-default);
+  display: grid;
+  gap: 22px;
+}
+.branding-studio__section-heading h2,
+.branding-studio__preview-heading h2 {
+  margin: 8px 0 4px;
+  font: 400 27px/1.2 var(--font-serif);
+}
+.branding-studio .ui-field {
+  font-size: 13px;
+  font-weight: 600;
+}
+.branding-studio__logo-row {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+.branding-studio__logo-box {
+  display: grid;
+  place-items: center;
+  height: 100px;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.branding-studio__logo-box img {
+  max-height: 100%;
+  object-fit: contain;
+}
+.branding-studio__logo-controls {
+  min-width: 0;
+}
+.branding-studio__logo-controls .ui-control {
+  max-width: 100%;
+}
+.branding-studio__logo-controls > span {
+  display: block;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.branding-studio__colors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.branding-studio__color-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.branding-studio__color-control input[type="color"] {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  padding: 2px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--surface-base);
+  cursor: pointer;
+}
+.branding-studio__color-control .ui-control {
+  min-width: 0;
+  width: 100%;
+}
+.branding-studio__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.branding-studio__full {
+  grid-column: 1 / -1;
+}
+.branding-studio__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+}
+.branding-studio__status {
+  min-height: 1.5em;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.branding-studio__preview {
+  position: sticky;
+  top: 24px;
+  padding: clamp(20px, 3vw, 36px);
+  background: var(--surface-warm);
+}
+.branding-studio__preview-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.branding-studio__preview-heading h2 {
+  margin-bottom: 0;
+}
+.branding-studio__email {
+  background: var(--surface-base);
+  box-shadow: 0 10px 30px
+    color-mix(in srgb, var(--overlay-ink) 8%, var(--transparent));
+  overflow-wrap: anywhere;
+}
+.branding-studio__email-top {
+  height: 8px;
+}
+.branding-studio__email-content {
+  padding: clamp(24px, 4vw, 48px);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+.branding-studio__email-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-primary);
+}
+.branding-studio__email-brand img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+.branding-studio__email-rule {
+  width: 45px;
+  height: 2px;
+  margin: 30px 0;
+}
+.branding-studio__email-content h3 {
+  margin: 10px 0 22px;
+  color: var(--text-primary);
+  font: 400 clamp(25px, 2.5vw, 34px)/1.2 var(--font-serif);
+}
+.branding-studio__email-content p {
+  margin: 0 0 18px;
+  white-space: pre-wrap;
+}
+.branding-studio__email-cta {
+  display: inline-block;
+  margin: 5px 0 28px;
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.branding-studio__email-footer {
+  padding: 20px clamp(24px, 4vw, 48px);
+  border-top: 3px solid;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.branding-studio__preview-note {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+@media (max-width: 1050px) {
+  .branding-studio__layout {
+    grid-template-columns: 1fr;
+  }
+  .branding-studio__preview {
+    position: static;
+  }
+}
+@media (max-width: 560px) {
+  .branding-studio__colors,
+  .branding-studio__fields {
+    grid-template-columns: 1fr;
+  }
+  .branding-studio__full {
+    grid-column: auto;
+  }
+  .branding-studio__logo-row {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .branding-studio__logo-box {
+    height: 72px;
+  }
+  .branding-studio__preview-heading {
+    align-items: start;
+    flex-direction: column;
+  }
+}

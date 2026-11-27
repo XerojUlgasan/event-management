@@ -9,10 +9,12 @@ export function PublicCatalogFilters({
   kind,
   filters,
   count,
+  action = `/${kind}`,
 }: {
   kind: CatalogKind;
   filters: CatalogFilters;
   count: number;
+  action?: string;
 }) {
   const hasFilters = Object.values(filters).some(
     (value) => value !== undefined,
@@ -36,7 +38,7 @@ export function PublicCatalogFilters({
         >
           <Icon name="filter" size={17} />
         </summary>
-        <CatalogFiltersForm kind={kind} filters={filters} action={`/${kind}`} />
+        <CatalogFiltersForm kind={kind} filters={filters} action={action} />
       </details>
     </div>
   );

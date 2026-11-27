@@ -2,17 +2,24 @@
 import PublicDocument from "./PublicDocument.astro";
 import { CatalogDetailSurface } from "../components/catalog/CatalogDetailSurface";
 
+import { organizerPath } from "../lib/services/organizers/branding";
+import type { Organizer } from "../lib/server/organizers/load-organizer";
+
 interface Props {
   title: string;
   description: string;
   catalog: "packages" | "services";
+  organizer?: Organizer;
 }
 
-const { title, description, catalog } = Astro.props;
+const { title, description, catalog, organizer } = Astro.props;
 ---
 
-<PublicDocument title={title} description={description}>
-  <CatalogDetailSurface catalog={catalog}>
+<PublicDocument title={title} description={description} organizer={organizer}>
+  <CatalogDetailSurface
+    catalog={catalog}
+    backHref={organizerPath(organizer?.slug, `/${catalog}`)}
+  >
     <slot />
   </CatalogDetailSurface>
 </PublicDocument>

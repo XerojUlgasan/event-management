@@ -7,9 +7,13 @@ import {
 import { showcasePageLinks } from "../../../lib/pagination/showcase-page-links";
 import { ShowcaseExpanded } from "./ShowcaseExpanded";
 
-type Props = { initialPage: ShowcasePage; initialUrl: string };
+type Props = {
+  initialPage: ShowcasePage;
+  initialUrl: string;
+  organizer?: string;
+};
 
-export function ShowcaseListing({ initialPage, initialUrl }: Props) {
+export function ShowcaseListing({ initialPage, initialUrl, organizer }: Props) {
   const [{ showcases, nextCursor, url }, setPage] = useState({
     ...initialPage,
     url: initialUrl,
@@ -116,7 +120,7 @@ export function ShowcaseListing({ initialPage, initialUrl }: Props) {
       {showcases.length ? (
         <div ref={list} className="showcase-list" aria-busy={loading}>
           {showcases.map((item) => (
-            <ShowcaseExpanded key={item.id} item={item} />
+            <ShowcaseExpanded key={item.id} item={item} organizer={organizer} />
           ))}
         </div>
       ) : (

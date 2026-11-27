@@ -424,6 +424,43 @@ test("linked service cards render on public and private canvases", () => {
   assert.doesNotMatch(card, /₱|PHP|hour|rate|price/i);
 });
 
+test("scoped catalog links keep organizer context through cards, canvas, and booking", () => {
+  const item = {
+    ...packageItem,
+    imageUrl: "/v1/catalog-media/package-image",
+    sections: [
+      {
+        id: "organizer-services",
+        title: "Included",
+        widgets: [
+          {
+            ...serviceWidget,
+            service: {
+              ...serviceWidget.service,
+              imageUrl: "/v1/catalog-media/service-image",
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const cards = render(publicCards.PackageCards, {
+    items: [item],
+    organizer: "luna",
+  });
+  assert.match(cards, /href="\/luna\/packages\//);
+  assert.match(cards, /src="\/luna\/v1\/catalog-media\/package-image"/);
+
+  const detail = render(publicPackage.PublicPackageDetail, {
+    item,
+    organizer: "luna",
+  });
+  assert.match(detail, /href="\/luna\/services\/photo-booth"/);
+  assert.match(detail, /src="\/luna\/v1\/catalog-media\/service-image"/);
+  assert.match(detail, /href="\/luna\/login\?book=/);
+});
+
 test("service card uses one whole-card action for public and workspace contexts", () => {
   const publicCard = render(ui.CatalogWidgetContent, { widget: serviceWidget });
   assert.match(
