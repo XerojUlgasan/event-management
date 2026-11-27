@@ -6,7 +6,7 @@
 
 The platform home at `/` links to the event-organizer directory, pricing, and About. The directory points to the integrated organizer storefronts at `/amac` and `/luna`. These cards use organizer branding from the current browser when a saved override exists.
 
-`/main` uses the existing application session. A signed-in customer’s **My events** requests their inquiries from `GET /v1/account/bookings` and links each inquiry to its organizer workspace. Successful sign-in or registration at the platform login opens My Gather unless an approved return path or booking flow is active.
+`/main` uses the existing application session. A signed-in customer’s **My events** requests their inquiries from `GET /v1/account/bookings` and links each inquiry to its organizer workspace. Successful sign-in or registration at the platform login opens My Gather unless an approved return path or booking flow is active. My Gather also shows **Organizer workspaces** when the account has organizer admin memberships. It loads those links from `GET /v1/account/organizers` alongside the account’s personal event activity.
 
 The Studio and Team plans lead to a browser-local onboarding demo. After activating a plan, submit a sample business verification and open `/super-admin` to review it. Reviewers can start, approve, or decline a sample application. A declined application can be resubmitted. The demo records neither payments nor documents, and sends no requests to Didit or email providers. Demo approval grants no organizer workspace access.
 

@@ -9,6 +9,7 @@ import {
   type OrganizerPlan,
 } from "../../lib/utils/platform/platform";
 import { AccountActivity } from "./AccountActivity";
+import { AccountWorkspaces } from "./AccountWorkspaces";
 import { OrganizerOnboarding } from "./OrganizerOnboarding";
 
 type MainProps = {
@@ -105,7 +106,7 @@ function MainContent({ organizer, plan, next }: MainProps) {
       </header>
       <nav className="gather-account-nav" aria-label="Account">
         <a href="/main" aria-current={organizer ? undefined : "page"}>
-          {profile.role === "customer" ? "Event activity" : "Workspaces"}
+          Event activity
         </a>
         <a href={organizerHref} aria-current={organizer ? "page" : undefined}>
           Organizer setup
@@ -117,21 +118,11 @@ function MainContent({ organizer, plan, next }: MainProps) {
           profileId={profile.id}
           selectedPlan={plan}
         />
-      ) : profile.role === "customer" ? (
-        <AccountActivity key={profile.id} profileId={profile.id} />
       ) : (
-        <section className="gather-surface gather-stack">
-          <h2>Organizer workspaces</h2>
-          <p>Open your organizer’s workspace using this account.</p>
-          <div className="gather-account-actions">
-            <a className="button button-secondary" href="/amac/app">
-              AMAC workspace
-            </a>
-            <a className="button button-secondary" href="/luna/app">
-              Luna workspace
-            </a>
-          </div>
-        </section>
+        <>
+          <AccountWorkspaces key={`workspaces:${profile.id}`} />
+          <AccountActivity key={profile.id} profileId={profile.id} />
+        </>
       )}
     </div>
   );

@@ -113,6 +113,25 @@
   margin-bottom: 16px;
 }
 
+.gather-workspaces {
+  margin-bottom: 32px;
+}
+
+.gather-workspaces li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gather-workspaces .button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.gather-workspaces .button svg {
+  flex: none;
+}
+
 .gather-surface {
   border: 1px solid var(--gather-line);
   border-radius: var(--radius-panel);
