@@ -40,6 +40,7 @@ const domains = new Set([
   "messages",
   "notifications",
   "event-days",
+  "platform",
 ]);
 
 const roles = new Set(["admin", "customer"]);

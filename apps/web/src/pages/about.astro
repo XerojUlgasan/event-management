@@ -1,3 +1,44 @@
 ---
-return Astro.redirect("/#business-information", 301);
+import { Icon } from "@event-management/ui";
+import PlatformLayout from "../layouts/PlatformLayout.astro";
+import { platformName } from "../lib/utils/platform/platform";
+import "../styles/platform/marketing.css";
 ---
+
+<PlatformLayout
+  title="About"
+  description={`Learn how ${platformName} brings event organizers and customers together.`}
+>
+  <section class="marketing-page-head marketing-wrap">
+    <h1>
+      About <em>{platformName}</em>
+    </h1>
+    <p class="marketing-lede">
+      {platformName} brings event organizers and the people planning events into
+      one place.
+    </p>
+  </section>
+  <section class="marketing-split marketing-wrap marketing-section">
+    <div class="marketing-image-frame">
+      <img
+        src="/images/catalog-ballroom.jpg"
+        alt="Tables and floral arrangements in a ballroom"
+      />
+    </div>
+    <div class="marketing-split-copy">
+      <h2>From storefront to inquiry</h2>
+      <p>
+        Start by exploring an organizer’s packages, services, and previous work.
+        When you reach out, you can follow your inquiries with different
+        organizers from the same Gather account.
+      </p>
+      <p>
+        Organizers manage their own listings, answer customer questions, and
+        send quotations from their workspace.
+      </p>
+      <a class="marketing-text-link" href="/event-organizers">
+        Explore organizers <Icon name="arrow" size={16} />
+      </a>
+    </div>
+  </section>
+</PlatformLayout>

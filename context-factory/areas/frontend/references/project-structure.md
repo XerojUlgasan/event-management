@@ -18,6 +18,7 @@ src/
     catalog/                     catalog compositions shared by public and workspace
     messages/ notifications/ quotations/
     public/catalog/ public/site/ public-only React and Astro composition
+    platform/                    Gather account and onboarding demo screens
     workspaces/admin/            admin shell and sidebar
       booking-requests/ catalog/ event-days/ ... role-specific screens
     workspaces/customer/         CustomerDashboard role entry

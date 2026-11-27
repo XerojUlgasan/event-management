@@ -1,0 +1,285 @@
+.gather .marketing-wrap {
+  width: min(var(--gather-max), calc(100% - 2 * var(--gather-gutter)));
+  margin-inline: auto;
+}
+
+.gather .marketing-section {
+  padding-block: clamp(36px, 6vw, 86px);
+}
+
+.gather .marketing-wrap :is(h1, h2, h3) {
+  font-family: var(--gather-serif);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+.gather .marketing-wrap h1 {
+  font-size: clamp(3rem, 6.7vw, 7rem);
+}
+
+.gather .marketing-wrap h1 em {
+  font-weight: inherit;
+}
+
+.gather .marketing-wrap h2 {
+  font-size: clamp(2.2rem, 4.5vw, 4.7rem);
+}
+
+.gather .marketing-lede {
+  max-width: 34rem;
+  font-size: clamp(1rem, 1.3vw, 1.12rem);
+  color: var(--gather-muted);
+  line-height: 1.7;
+}
+
+.gather .marketing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.88fr);
+  gap: clamp(35px, 7vw, 110px);
+  align-items: center;
+  padding-block: clamp(30px, 5vw, 70px);
+}
+
+.gather .marketing-hero h1 {
+  font-size: clamp(3rem, 5.7vw, 6rem);
+}
+
+.gather .marketing-hero h1 em {
+  display: block;
+}
+
+.gather .marketing-hero-copy .marketing-lede {
+  margin-block: 26px;
+}
+
+.gather .marketing-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 25px;
+}
+
+.gather .marketing-button {
+  gap: clamp(12px, 2.4vw, 32px);
+  min-height: 48px;
+}
+
+.gather .marketing-button-light {
+  --surface-base: var(--gather-paper);
+}
+
+.gather .marketing-button-light:hover {
+  background: var(--surface-warm);
+}
+
+.gather .marketing-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding-block: 10px;
+  border-bottom: 1px solid currentColor;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.gather .marketing-text-link:hover {
+  color: var(--gather-accent);
+}
+
+.gather .marketing-hero-image {
+  width: 100%;
+  height: clamp(450px, 49vw, 640px);
+  object-fit: cover;
+}
+
+.gather .marketing-featured {
+  border-top: 1px solid var(--gather-line);
+}
+
+.gather .marketing-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(35px, 9vw, 140px);
+  align-items: center;
+}
+
+.gather .marketing-image-frame img {
+  width: 100%;
+  height: clamp(380px, 45vw, 580px);
+  object-fit: cover;
+}
+
+.gather .marketing-split-copy h2 {
+  max-width: 12ch;
+}
+
+.gather .marketing-split-copy p {
+  margin-block: 20px;
+  color: var(--gather-muted);
+  line-height: 1.7;
+}
+
+.gather .marketing-dark {
+  background: var(--gather-ink);
+  color: var(--gather-paper);
+}
+
+.gather .marketing-dark-inner {
+  padding-block: clamp(48px, 7vw, 96px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);
+  gap: clamp(30px, 10vw, 125px);
+  align-items: center;
+}
+
+.gather .marketing-dark-inner p {
+  max-width: 40ch;
+  color: var(--gather-on-ink);
+  margin-bottom: 22px;
+  line-height: 1.65;
+}
+
+.gather .marketing-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px 25px;
+  margin-bottom: 28px;
+}
+
+.gather .marketing-organizers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(18px, 2vw, 26px);
+}
+
+.gather .marketing-organizer {
+  display: block;
+}
+
+.gather .marketing-organizer-image {
+  overflow: hidden;
+  background: var(--organizer-tertiary, var(--gather-sage));
+}
+
+.gather .marketing-organizer-image > img {
+  width: 100%;
+  aspect-ratio: 1.55;
+  object-fit: cover;
+  transition: transform 0.4s ease;
+}
+
+.gather .marketing-organizer:hover .marketing-organizer-image > img {
+  transform: scale(1.025);
+}
+
+.gather .marketing-organizer-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--organizer-secondary, var(--gather-line));
+}
+
+.gather .marketing-organizer-title :is(h2, h3) {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.6rem, 2.4vw, 2.3rem);
+}
+
+.gather .marketing-organizer-title img {
+  width: auto;
+  max-width: 75px;
+  max-height: 44px;
+  object-fit: contain;
+}
+
+.gather .marketing-organizer-title svg {
+  flex: none;
+  box-shadow: inset 0 -2px var(--organizer-primary, var(--transparent));
+}
+
+.gather .marketing-page-head {
+  padding-block: clamp(38px, 6vw, 85px) clamp(22px, 4vw, 54px);
+  border-bottom: 1px solid var(--gather-line);
+}
+
+.gather .marketing-page-head h1 {
+  font-size: clamp(2.85rem, 6vw, 6.5rem);
+}
+
+.gather .marketing-page-head .marketing-lede {
+  margin-top: 18px;
+}
+
+.gather .marketing-directory,
+.gather .marketing-pricing {
+  padding-top: clamp(22px, 4vw, 54px);
+}
+
+.gather .marketing-pricing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.gather .marketing-plan {
+  background: var(--gather-sage);
+  padding: clamp(24px, 4vw, 52px);
+  min-height: 264px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+}
+
+.gather .marketing-plan > p {
+  max-width: 36ch;
+  margin: 14px 0 26px;
+  line-height: 1.65;
+}
+
+.gather .marketing-plan .marketing-button {
+  margin-top: auto;
+}
+
+.gather .marketing-plan-dark {
+  background: var(--gather-ink);
+  color: var(--gather-paper);
+}
+
+@media (max-width: 760px) {
+  .gather
+    :is(
+      .marketing-hero,
+      .marketing-split,
+      .marketing-dark-inner,
+      .marketing-organizers,
+      .marketing-pricing
+    ) {
+    grid-template-columns: 1fr;
+  }
+
+  .gather .marketing-hero {
+    gap: 26px;
+  }
+
+  .gather .marketing-hero-image {
+    height: clamp(270px, 74vw, 400px);
+  }
+
+  .gather .marketing-image-frame img {
+    height: min(380px, 82vw);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gather :is(.marketing-organizer-image > img, .marketing-button) {
+    transition: none;
+  }
+}
+
+.gather :is(.marketing-dark, .marketing-plan-dark) {
+  --gather-focus: var(--gather-paper);
+}

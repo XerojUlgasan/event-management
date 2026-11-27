@@ -129,3 +129,16 @@
   --font-size-control-small: 12px;
   --field-gap: 6px;
 }
+
+/* Gather platform surfaces. Organizer storefronts own their own palettes. */
+.gather {
+  --gather-paper: #f8f5ed;
+  --gather-ink: #222e23;
+  --gather-muted: #5b6153;
+  --gather-line: #dcd8c9;
+  --gather-accent: #8f492f;
+  --gather-sage: #e8ebdc;
+  --gather-white: #fffdf8;
+  --gather-ink-hover: #394939;
+  --gather-on-ink: #d4ddd4;
+}

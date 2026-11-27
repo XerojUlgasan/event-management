@@ -1,0 +1,53 @@
+---
+import { Icon } from "@event-management/ui";
+import PlatformLayout from "../layouts/PlatformLayout.astro";
+import { organizerPlans } from "../lib/utils/platform/platform";
+import "../styles/platform/marketing.css";
+
+const descriptions = {
+  studio:
+    "For independent organizers who want to showcase their work and manage customer inquiries.",
+  team: "For event teams who share responsibility for inquiries, conversations, and quotations.",
+};
+---
+
+<PlatformLayout
+  title="Pricing"
+  description="Compare demo plans for independent event organizers and teams."
+>
+  <section class="marketing-page-head marketing-wrap">
+    <h1>
+      Plans for <em>event organizers</em>
+    </h1>
+    <p class="marketing-lede">
+      Try a plan in the onboarding demo. There’s no charge.
+    </p>
+  </section>
+  <section
+    class="marketing-wrap marketing-section marketing-pricing"
+    aria-label="Organizer plans"
+  >
+    {(["studio", "team"] as const).map((plan) => (
+      <article
+        class:list={[
+          "marketing-plan",
+          { "marketing-plan-dark": plan === "team" },
+        ]}
+      >
+        <h2>{organizerPlans[plan]}</h2>
+        <p>{descriptions[plan]}</p>
+        <a
+          class:list={[
+            "button marketing-button",
+            plan === "team"
+              ? "button-light marketing-button-light"
+              : "button-primary",
+          ]}
+          href={`/main?view=organizer&plan=${plan}`}
+        >
+          Choose {organizerPlans[plan]} <Icon name="arrow" size={16} />
+        </a>
+      </article>
+    ))}
+  </section>
+</PlatformLayout>

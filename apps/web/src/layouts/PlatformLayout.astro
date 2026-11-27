@@ -1,0 +1,146 @@
+---
+import "../styles/app.css";
+import "../styles/platform/platform.css";
+import { Icon } from "@event-management/ui";
+import { platformName } from "../lib/utils/platform/platform";
+
+interface Props {
+  title: string;
+  description?: string;
+  privatePage?: boolean;
+}
+
+const { title, description, privatePage = false } = Astro.props;
+
+const path = Astro.url.pathname.replace(/\/$/, "") || "/";
+
+const nav = [
+  { label: "Event organizers", href: "/event-organizers" },
+  { label: "Pricing", href: "/pricing" },
+  { label: "About", href: "/about" },
+];
+
+if (privatePage) Astro.response.headers.set("Cache-Control", "no-store");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    {description && <meta name="description" content={description} />}
+    {privatePage && <meta name="robots" content="noindex, nofollow" />}
+    <title>{title} | {platformName}</title>
+  </head>
+  <body class="gather">
+    <a class="gather-skip" href="#main-content">
+      Skip to main content
+    </a>
+    <header class="gather-header">
+      <div class="gather-wrap gather-header-inner">
+        <a class="gather-wordmark" href="/" aria-label={`${platformName} home`}>
+          <Icon name="spark" size={27} />
+          <span>{platformName}</span>
+        </a>
+        <nav class="gather-nav" aria-label="Primary">
+          {nav.map(({ label, href }) => (
+            <a href={href} aria-current={href === path ? "page" : undefined}>
+              {label}
+            </a>
+          ))}
+        </nav>
+        <a
+          class="button button-primary gather-account-link"
+          href="/main"
+          aria-current={path === "/main" ? "page" : undefined}
+        >
+          My {platformName} <Icon name="arrow" size={16} />
+        </a>
+        <details class="gather-mobile-nav">
+          <summary aria-label="Menu">
+            <Icon name="menu" size={23} />
+          </summary>
+          <nav aria-label="Mobile navigation">
+            {nav.map(({ label, href }) => (
+              <a href={href} aria-current={href === path ? "page" : undefined}>
+                {label}
+              </a>
+            ))}
+          </nav>
+        </details>
+      </div>
+    </header>
+    <main id="main-content" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="gather-footer">
+      <div class="gather-wrap gather-footer-inner">
+        <div>
+          <a
+            class="gather-wordmark"
+            href="/"
+            aria-label={`${platformName} home`}
+          >
+            <Icon name="spark" size={23} />
+            <span>{platformName}</span>
+          </a>
+        </div>
+        <nav aria-label="Footer">
+          {nav.map(({ label, href }) => (
+            <a href={href}>{label}</a>
+          ))}
+          <a href="/main">My {platformName}</a>
+        </nav>
+      </div>
+    </footer>
+    <script>
+      import { platformOrganizerBrand } from "../lib/services/platform/organizer-brand";
+
+      document
+        .querySelectorAll<HTMLElement>("[data-organizer-brand]")
+        .forEach((card) => {
+          const slug = card.dataset.organizerBrand;
+          const brand = slug && platformOrganizerBrand(slug);
+
+          if (!brand) return;
+
+          card
+            .querySelectorAll<HTMLElement>("[data-organizer-name]")
+            .forEach((name) => {
+              name.textContent = brand.name;
+            });
+
+          const logo = card.querySelector<HTMLElement>("[data-organizer-logo]");
+
+          if (logo && brand.logoUrl) {
+            const image = document.createElement("img");
+            image.alt = "";
+            image.addEventListener(
+              "error",
+              () => {
+                logo.hidden = true;
+              },
+              { once: true },
+            );
+            image.src = brand.logoUrl;
+            logo.replaceChildren(image);
+            logo.hidden = false;
+          }
+
+          card.style.setProperty("--organizer-primary", brand.primary);
+          card.style.setProperty("--organizer-secondary", brand.secondary);
+          card.style.setProperty("--organizer-tertiary", brand.tertiary);
+        });
+
+      const menu =
+        document.querySelector<HTMLDetailsElement>(".gather-mobile-nav");
+
+      menu?.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && menu.open) {
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }
+      });
+    </script>
+  </body>
+</html>

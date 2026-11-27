@@ -1,0 +1,9 @@
+---
+import PlatformLayout from "../layouts/PlatformLayout.astro";
+import { SuperAdminPage } from "../components/platform/SuperAdminPage";
+import "../styles/platform/super-admin.css";
+---
+
+<PlatformLayout title="Demo review console" privatePage>
+  <SuperAdminPage client:load />
+</PlatformLayout>

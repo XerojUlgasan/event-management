@@ -1,0 +1,26 @@
+---
+import { OrganizerDirectoryCards } from "../components/public/site/OrganizerDirectoryCards";
+import PlatformLayout from "../layouts/PlatformLayout.astro";
+import "../styles/platform/marketing.css";
+---
+
+<PlatformLayout
+  title="Event organizers"
+  description="Explore event organizers and find a partner for your next celebration."
+>
+  <section class="marketing-page-head marketing-wrap">
+    <h1>
+      Event <em>organizers</em>
+    </h1>
+    <p class="marketing-lede">
+      Visit an organizer’s storefront to browse packages, services, and past
+      events.
+    </p>
+  </section>
+  <section
+    class="marketing-wrap marketing-section marketing-directory"
+    aria-label="Organizer storefronts"
+  >
+    <OrganizerDirectoryCards heading="h2" eager />
+  </section>
+</PlatformLayout>
