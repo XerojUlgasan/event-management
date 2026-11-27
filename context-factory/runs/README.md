@@ -14,7 +14,8 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
-| [Gather platform preview](2026-11-28_00-59-10_gather-platform-preview.md) | Public platform and onboarding / chief/v3-platform | complete | Combine branding and operations before integrated acceptance. |
+| [Gather local integration](2026-11-28_01-46-51_gather-local-integration.md) | Integrated preview and seed compatibility / chief/v3-operations | complete | Review the compatibility follow-up before merging. |
+| [Gather platform preview](2026-11-28_00-59-10_gather-platform-preview.md) | Public platform and onboarding / chief/v3-platform | complete | Branding and operations are integrated on local main. |
 | [Supabase chat image worker](2026-11-26_06-04-00_supabase-chat-image-worker.md) | Hosted chat image processing | complete | All three pending production photos received replies. |
 | [Edge Realtime delivery and token renewal](2026-11-25_02-04-00_edge-realtime-token-renewal.md) | Local Edge chat and notifications | complete | Verified two-way delivery and renewal in Chromium. Hosted rollout remains unverified. |
 | [AMAC reference-photo search](2026-11-24_15-04-19_amac-reference-photo-search.md) | Guest and signed-in chat / feat/catalog-search-chat-photo | complete | Await explicit instruction to integrate and verify on main. |

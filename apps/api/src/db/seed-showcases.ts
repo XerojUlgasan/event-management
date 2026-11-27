@@ -68,7 +68,12 @@ export async function seedSampleShowcases(db: Transaction<DB>) {
     const existing = await db
       .selectFrom("showcase_records")
       .select("id")
-      .where((eb) => eb.or([eb("id", "=", sample.id), eb("slug", "=", slug)]))
+      .where((eb) =>
+        eb.or([
+          eb("id", "=", sample.id),
+          eb.and([eb("organizer_id", "is", null), eb("slug", "=", slug)]),
+        ]),
+      )
       .executeTakeFirst();
 
     if (existing) continue;

@@ -27,11 +27,14 @@ test("derived conversation activity preserves history and makes a formerly close
     pool = new Pool({ ...connection, database: name });
     const root = new URL("../prisma/migrations/", import.meta.url);
 
-    for (const entry of (await readdir(root, { withFileTypes: true }))
-      .filter((e) => e.isDirectory() && e.name < migration)
-      .sort((a, b) => a.name.localeCompare(b.name)))
+    const migrations = (await readdir(root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    for (const entry of migrations.filter((name) => name < migration))
       await pool.query(
-        await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
+        await readFile(new URL(`${entry}/migration.sql`, root), "utf8"),
       );
 
     const customer = (
@@ -128,6 +131,13 @@ test("derived conversation activity preserves history and makes a formerly close
       "INSERT INTO conversations(guest_identity_id) VALUES($1)",
       [identity],
     );
+
+    // Keep the historical assertions at their migration boundary, then exercise the current schema.
+    for (const entry of migrations.filter((name) => name > migration))
+      await pool.query(
+        await readFile(new URL(`${entry}/migration.sql`, root), "utf8"),
+      );
+
     setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(name) });
     ({ db: runtime } = await import("../src/db/client.js"));
     const { prepareQuotationService } =

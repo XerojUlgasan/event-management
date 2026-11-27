@@ -9,6 +9,8 @@ pnpm db:seed
 
 The seed runs in one PostgreSQL transaction. It inserts fixtures and uploads local media without provisioning Firebase accounts, sending outbound messages, or calling an AI provider.
 
+The standard seed populates the legacy workspace. Use the [Gather organizer seed](../context-factory/workflows/implement/references/development.md#gather-organizer-fixtures) for the AMAC and Luna organizer workspaces.
+
 ## What it inserts
 
 - **Local accounts and conversations** include the designated System Administrator, five named user fixtures, ten demo customers, and five connected demo conversations with two messages each. New accounts use the shared local fixture password defined in the seed source.

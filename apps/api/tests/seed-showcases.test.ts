@@ -110,6 +110,34 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
   seedDb = db;
   const { app } = await import("../src/app.js");
 
+  const organizer = await db
+    .insertInto("organizers")
+    .values({ slug: "showcase-seed-test", name: "Scoped showcase fixture" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const scopedCover = await db
+    .insertInto("media_assets")
+    .values({
+      organizer_id: organizer.id,
+      kind: "image",
+      source: "sample",
+      url: "/images/wedding.jpg",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const scopedShowcase = await db
+    .insertInto("showcase_records")
+    .values({
+      organizer_id: organizer.id,
+      title: "Organizer's own showcase",
+      slug: "mara-liam-s-garden-wedding",
+      description: "Existing scoped showcase.",
+      cover_media_id: scopedCover.id,
+      published_at: new Date(),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
   const seed = () => db.transaction().execute(seedSampleShowcases);
 
   const counts = await Promise.all([seed(), seed()]);
@@ -176,6 +204,15 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
 
   const original = await showcaseDto(db, { id: fixtures[0]!.id });
   assert.ok(original);
+  assert.equal(original.slug, scopedShowcase.slug);
+  assert.deepEqual(
+    await db
+      .selectFrom("showcase_records")
+      .selectAll()
+      .where("id", "=", scopedShowcase.id)
+      .executeTakeFirstOrThrow(),
+    scopedShowcase,
+  );
 
   const reversed = original.media.map(({ id }) => id).reverse();
 
@@ -218,7 +255,7 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
     .execute();
   assert.equal(
     mediaBefore.length,
-    fixtures.reduce((count, { photos }) => count + photos.length, 0),
+    1 + fixtures.reduce((count, { photos }) => count + photos.length, 0),
   );
   assert.equal(await seed(), 0);
   assert.deepEqual(await showcaseDto(db, { id: original.id }), edited);
