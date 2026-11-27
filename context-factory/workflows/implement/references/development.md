@@ -72,7 +72,7 @@ DOTENV_CONFIG_PATH=/absolute/path/to/local.env pnpm --filter @event-management/a
 DOTENV_CONFIG_PATH=/absolute/path/to/local.env pnpm --filter @event-management/api db:seed-organizers --isolated-local
 ```
 
-The fixture accounts are `admin@amac.gather.test`, `admin@luna.gather.test`, and `customer@gather.test`. All use the initially supplied local password. AMAC and Luna each have a themed published package and service. No shared database or external provider is required for setup.
+The fixture accounts are `admin@amac.gather.test`, `admin@luna.gather.test`, and `customer@gather.test`. All use the initially supplied local password. AMAC and Luna each have a published package, service, and showcase. Each showcase has a cover and an ordered gallery drawn from the bundled preview photos. No shared database or external provider is required for setup.
 
 Run the HTTP acceptance against the Node API or Edge function serving this checkout. It creates labeled synthetic inquiries, conversations, and quotations in the target database. The second check interleaves AMAC, Luna, legacy, and global queries on one PostgreSQL connection.
 
