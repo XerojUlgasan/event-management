@@ -20,8 +20,17 @@ import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-
 import { storedCanvasWidget } from "../../utils/catalog-canvas.js";
 import { listCatalogMediaIdsService } from "./read-catalog-sections.js";
 import { listOwnerMediaIdsData } from "../../data/catalog-media/catalog-media-ownership.js";
+import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 
 export class InvalidCatalogMedia extends Error {}
+
+export async function assertCatalogThumbnailAvailable(
+  db: Transaction<DB>,
+  id?: string | null,
+) {
+  if (id && !(await findCatalogMediaData(db, id)))
+    throw new InvalidCatalogMedia("Selected thumbnail is unavailable");
+}
 
 export async function replaceCatalogSectionsService(
   db: Transaction<DB>,

@@ -30,6 +30,11 @@ import showcaseRoutes from "./controllers/showcase/index.js";
 import businessInformationRoutes from "./controllers/business-information/index.js";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import type { HonoEnv } from "./types/hono.js";
+import organizerRoutes from "./controllers/organizers/index.js";
+import {
+  organizerDatabaseMiddleware,
+  organizerSlugHeader,
+} from "./middleware/organizer.js";
 
 export const app = new OpenAPIHono<HonoEnv>();
 
@@ -41,7 +46,7 @@ app.use(
     origin: (origin) =>
       origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
     credentials: true,
-    allowHeaders: ["Authorization", "Content-Type"],
+    allowHeaders: ["Authorization", "Content-Type", organizerSlugHeader],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
@@ -57,10 +62,10 @@ app.use("/v1/*", async (c, next) => {
     return c.json({ error: "Origin is not allowed" }, 403);
   }
 
-  c.header("Cache-Control", "no-store");
-  c.set("db", db);
   await next();
 });
+
+app.use("/v1/*", organizerDatabaseMiddleware(db));
 
 app.use("/v1/auth/*", bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }));
 app.use(
@@ -96,6 +101,7 @@ app.use(
   bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
 );
 app.route("/v1", healthRoutes);
+app.route("/v1", organizerRoutes);
 app.route("/v1", aiRoutes);
 app.use(
   "/v1/admin/ai/agent-settings",

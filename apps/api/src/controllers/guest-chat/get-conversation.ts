@@ -1,7 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
-import { getCookie } from "hono/cookie";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { GUEST_COOKIE } from "../../utils/guest-chat.js";
+import { getGuestToken } from "../../utils/guest-chat.js";
 import { errors, guestThreadSchema } from "./schemas.js";
 import { idParams, json } from "../messages/http.js";
 import { getGuestChatService } from "../../services/guest-chat/get-conversation.js";
@@ -31,7 +30,7 @@ export const getGuestConversationRouteHandler: AppRouteHandler<
     await getGuestChatService(
       c.get("db"),
       c.req.valid("param").id,
-      getCookie(c, GUEST_COOKIE),
+      getGuestToken(c),
       limit,
       cursor,
     ),

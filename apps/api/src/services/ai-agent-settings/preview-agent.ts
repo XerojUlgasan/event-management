@@ -48,6 +48,7 @@ function sampleReply({
 export async function previewAgentService(
   request: AgentPreview,
   signal: AbortSignal,
+  organizerName?: string,
 ): Promise<AgentPreviewResponse | null> {
   let model: ReturnType<typeof getTextModel>;
 
@@ -69,7 +70,7 @@ export async function previewAgentService(
   try {
     const { text } = await generateText({
       model,
-      system: `${sampleContext}\n\n${buildCustomerServicePrompt(settings)}`,
+      system: `${sampleContext}\n\n${buildCustomerServicePrompt(settings, { organizerName })}`,
       messages,
       maxOutputTokens: 350,
       maxRetries: 0,

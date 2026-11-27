@@ -6,6 +6,7 @@ import {
   userDirectoryStats,
 } from "../../data/auth/list-users.js";
 import { openapiJson as json } from "../../utils/openapi.js";
+import { withGlobalDatabase } from "../../db/organizer-database.js";
 import {
   encodePageCursor,
   parsePageCursor,
@@ -60,12 +61,23 @@ export const listAdminUsersRouteHandler: AppRouteHandler<
 > = async (c) => {
   const { search: rawSearch, cursor, limit } = c.req.valid("query");
   const search = rawSearch.trim().toLowerCase();
-  const scope = JSON.stringify(["customers", search]);
+  const organizerId = c.get("organizer")?.id;
+  const scope = JSON.stringify(
+    organizerId ? ["customers", organizerId, search] : ["customers", search],
+  );
   const position = parsePageCursor(cursor, positionSchema, scope);
-  const [rows, stats] = await Promise.all([
-    listUsersData(c.get("db"), { search, position, limit }),
-    userDirectoryStats(c.get("db")),
-  ]);
+
+  const loadDirectory = () =>
+    Promise.all([
+      listUsersData(c.get("db"), { search, position, limit, organizerId }),
+      userDirectoryStats(c.get("db"), organizerId),
+    ]);
+
+  // The legacy directory checks whether an account has any organizer memberships.
+  // Scoped directories only select records from their own organizer.
+  const [rows, stats] = await (organizerId
+    ? loadDirectory()
+    : withGlobalDatabase(loadDirectory));
 
   const page = createPage(rows, limit, (row) =>
     encodePageCursor(scope, { name: row.cursor_name, id: row.id }),

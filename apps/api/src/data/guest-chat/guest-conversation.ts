@@ -98,7 +98,9 @@ export async function bootstrapGuestConversationData(
     await trx
       .insertInto("guest_chat_identities")
       .values({ token_hash: hash })
-      .onConflict((oc) => oc.column("token_hash").doNothing())
+      .onConflict((oc) =>
+        oc.columns(["organizer_id", "token_hash"]).doNothing(),
+      )
       .execute();
     const identity = await trx
       .selectFrom("guest_chat_identities")

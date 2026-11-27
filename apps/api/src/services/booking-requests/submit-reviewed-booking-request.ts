@@ -30,6 +30,7 @@ export function submitReviewedBookingRequestService({
   callId,
   turnId,
   abortSignal,
+  organizerName,
 }: {
   db: Kysely<DB>;
   scope: BookingDraftScope;
@@ -38,6 +39,7 @@ export function submitReviewedBookingRequestService({
   callId: string;
   turnId: string;
   abortSignal?: AbortSignal;
+  organizerName?: string;
 }) {
   return db.transaction().execute(async (trx) => {
     const conversation = await guardBookingDraftData(trx, scope, abortSignal);
@@ -126,7 +128,11 @@ export function submitReviewedBookingRequestService({
       output: { status: "submitted", bookingId: booking.id },
     });
     const receiptCopy = decision.data.receiptCopy;
-    const body = bookingRequestReceipt(booking.reference, receiptCopy);
+    const body = bookingRequestReceipt(
+      booking.reference,
+      receiptCopy,
+      organizerName,
+    );
     const translatedReply = usableSuggestedReplies([receiptCopy.nextReply]);
     const suggestedReplies =
       receiptCopy.style === "other"

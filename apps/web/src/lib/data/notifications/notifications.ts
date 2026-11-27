@@ -1,4 +1,5 @@
 import { notificationPageSchema } from "@event-management/contracts/notifications";
+import { realtimeTokenResponseSchema } from "@event-management/contracts/realtime-events";
 import { request } from "../../http/request";
 
 export async function getNotifications(
@@ -19,7 +20,7 @@ export async function getNotifications(
 export const markNotificationRead = (id: string) =>
   request<void>(`/notifications/${encodeURIComponent(id)}/read`, {});
 
-export const getNotificationRealtimeToken = () =>
-  request<{ token: string; expiresAt: string }>("/auth/realtime-token", {
-    scope: "notifications",
-  });
+export const getNotificationRealtimeToken = async () =>
+  realtimeTokenResponseSchema.parse(
+    await request<unknown>("/auth/realtime-token", { scope: "notifications" }),
+  );

@@ -32,6 +32,7 @@ export const previewAgentRouteHandler: AppRouteHandler<
   const result = await previewAgentService(
     c.req.valid("json"),
     c.req.raw.signal,
+    c.get("organizer")?.name,
   );
 
   return result

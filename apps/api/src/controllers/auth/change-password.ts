@@ -5,7 +5,7 @@ import { openapiJson } from "../../utils/openapi.js";
 import { jsonError } from "../../utils/service-result.js";
 import { setSessionCookie } from "../../utils/session.js";
 import { currentPasswordSchema, errors, newPasswordSchema } from "./http.js";
-import { errorSchema, profileSchema, toProfile } from "./profile.js";
+import { errorSchema, profileSchema, toWorkspaceProfile } from "./profile.js";
 
 export const changePasswordRoute = createRoute({
   method: "post",
@@ -74,5 +74,5 @@ export const changePasswordRouteHandler: AppRouteHandler<
 
   setSessionCookie(c, result.token, result.expiresAt);
 
-  return c.json(toProfile(result.row), 200);
+  return c.json(await toWorkspaceProfile(c, result.row), 200);
 };

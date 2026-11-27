@@ -1,6 +1,11 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import { APICallError } from "ai";
 import type { DB } from "../../../db/types.js";
+import {
+  assertBackgroundJobLeaseData,
+  type BackgroundJobLease,
+} from "../../../data/background-jobs/assert-job-lease.js";
+import { lockCatalogKnowledgeOwnerData } from "../../../data/ai/lock-catalog-knowledge-owner.js";
 import { findCatalogKnowledgeMediaData } from "../../../data/ai/find-catalog-knowledge-media.js";
 import { saveCatalogKnowledgeEmbeddingData } from "../../../data/ai/save-catalog-knowledge-embedding.js";
 import { setCatalogKnowledgeInputHashData } from "../../../data/ai/set-catalog-knowledge-input-hash.js";
@@ -17,11 +22,13 @@ export async function refreshCatalogEmbeddingsService({
   owner,
   abortSignal,
   chunkKeys,
+  lease,
 }: {
   db: Kysely<DB>;
   owner: CatalogKnowledgeOwner;
   abortSignal?: AbortSignal;
   chunkKeys?: readonly string[];
+  lease?: BackgroundJobLease;
 }) {
   async function refreshTransaction<T>(
     action: (trx: Transaction<DB>) => Promise<T>,
@@ -32,6 +39,12 @@ export async function refreshCatalogEmbeddingsService({
       await sql`SET LOCAL statement_timeout = '10s'`.execute(trx);
       await sql`SET LOCAL lock_timeout = '5s'`.execute(trx);
       abortSignal?.throwIfAborted();
+
+      if (lease) {
+        // Catalog saves and manual scheduling lock the owner before the queue.
+        await lockCatalogKnowledgeOwnerData(trx, owner);
+        await assertBackgroundJobLeaseData(trx, lease, abortSignal);
+      }
 
       return action(trx);
     });

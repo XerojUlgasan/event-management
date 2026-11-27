@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { currentOrganizer, organizerPath, unscopedPath } from "./organizer";
 
 const change = "clemora:navigation";
 
@@ -15,11 +16,15 @@ export function customerBookingRequestPath(id: string) {
 }
 
 export function navigateWorkspace(destination: string, replace = false) {
-  const url = new URL(destination, window.location.href);
+  const url = new URL(organizerPath(destination), window.location.href);
 
   if (
+    url.pathname.endsWith("/app/branding") ||
     url.origin !== window.location.origin ||
-    !(url.pathname === "/app" || url.pathname.startsWith("/app/"))
+    !(
+      unscopedPath(url.pathname, currentOrganizer()) === "/app" ||
+      unscopedPath(url.pathname, currentOrganizer()).startsWith("/app/")
+    )
   ) {
     window.location.assign(url.href);
 
@@ -61,11 +66,12 @@ export function useWorkspaceLocation(initial: string) {
 }
 
 export function interceptWorkspaceLink(event: MouseEvent) {
-  if (!(
-    window.location.pathname === "/app" ||
-    window.location.pathname.startsWith("/app/")
-  ))
-    return;
+  const currentPath = unscopedPath(
+    window.location.pathname,
+    currentOrganizer(),
+  );
+
+  if (!(currentPath === "/app" || currentPath.startsWith("/app/"))) return;
 
   if (
     event.defaultPrevented ||
@@ -87,11 +93,19 @@ export function interceptWorkspaceLink(event: MouseEvent) {
   )
     return;
 
-  const url = new URL(target.href, window.location.href);
+  const targetUrl = new URL(target.href, window.location.href);
+  const url = new URL(
+    organizerPath(`${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`),
+    targetUrl.origin,
+  );
 
   if (
+    url.pathname.endsWith("/app/branding") ||
     url.origin !== window.location.origin ||
-    !(url.pathname === "/app" || url.pathname.startsWith("/app/"))
+    !(
+      unscopedPath(url.pathname, currentOrganizer()) === "/app" ||
+      unscopedPath(url.pathname, currentOrganizer()).startsWith("/app/")
+    )
   )
     return;
 

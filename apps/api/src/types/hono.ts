@@ -4,6 +4,8 @@ import type { DB, Users } from "../db/types.js";
 
 export type Role = "admin" | "customer";
 
+export type OrganizerContext = { id: string; slug: string; name: string };
+
 export type FirebaseUser = {
   uid: string;
   email: string;
@@ -21,6 +23,7 @@ export type SessionContext = {
 export type HonoEnv = {
   Variables: {
     db: Kysely<DB>;
+    organizer: OrganizerContext | null;
     firebase: FirebaseUser;
     session: SessionContext;
   };

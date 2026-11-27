@@ -2,7 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { openapiJson } from "../../utils/openapi.js";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { profileSchema, toProfile } from "./profile.js";
+import { profileSchema, toWorkspaceProfile } from "./profile.js";
 import { credentialsSchema, errors } from "./http.js";
 import { loginUserService } from "../../services/auth/login-user.js";
 import { startSessionService } from "../../services/auth/start-session.js";
@@ -41,5 +41,5 @@ export const loginUserRouteHandler: AppRouteHandler<
 
   await startSessionService(c, result.row.id);
 
-  return c.json(toProfile(result.row), 200);
+  return c.json(await toWorkspaceProfile(c, result.row), 200);
 };

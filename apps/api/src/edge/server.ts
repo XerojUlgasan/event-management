@@ -15,6 +15,10 @@ import {
 } from "../constants/http.js";
 import type { HonoEnv } from "../types/hono.js";
 import {
+  organizerDatabaseMiddleware,
+  organizerSlugHeader,
+} from "../middleware/organizer.js";
+import {
   matchRouteFamily,
   routeFamilies,
   type RouteFamilyId,
@@ -29,6 +33,7 @@ const loaders = {
   "ai-agent-settings": () =>
     import("../controllers/ai-agent-settings/index.js"),
   health: () => import("../controllers/health/index.js"),
+  organizers: () => import("../controllers/organizers/index.js"),
   "business-information": () =>
     import("../controllers/business-information/index.js"),
   "catalog-media": () => import("../controllers/catalog-media/index.js"),
@@ -136,11 +141,7 @@ async function createFamilyApp(id: RouteFamilyId) {
     import("../db/client.js"),
   ]);
   const family = new OpenAPIHono<HonoEnv>();
-  family.use("*", async (c, next) => {
-    c.header("Cache-Control", "no-store");
-    c.set("db", db);
-    await next();
-  });
+  family.use("*", organizerDatabaseMiddleware(db));
 
   for (const limit of bodyLimits[id] ?? [])
     family.use(limit.path, (c, next) =>
@@ -221,7 +222,7 @@ app.use(
     origin: (origin) =>
       origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
     credentials: true,
-    allowHeaders: ["Authorization", "Content-Type"],
+    allowHeaders: ["Authorization", "Content-Type", organizerSlugHeader],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );

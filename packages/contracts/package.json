@@ -8,6 +8,7 @@
     "./messages": "./src/messages.ts",
     "./realtime-events": "./src/realtime-events.ts",
     "./notifications": "./src/notifications.ts",
+    "./organizers": "./src/organizers.ts",
     "./booking-draft": "./src/booking-draft.ts",
     "./booking-requests": "./src/booking-requests.ts",
     "./message-images": "./src/message-images.ts",

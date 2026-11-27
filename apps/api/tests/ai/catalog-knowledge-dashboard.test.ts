@@ -128,6 +128,7 @@ test("coverage requires expected content, input hash and model and detects withd
 test("photo coverage checks metadata and stored digest without fetching bytes", () => {
   const asset = {
     id: "photo-id",
+    organizer_id: null,
     kind: "image",
     source: "sample",
     url: "/images/wedding.jpg",

@@ -1,6 +1,7 @@
 import { MessageProcessingError } from "../messages/message-processing-error.js";
 import type { BackgroundJobLease } from "../../data/background-jobs/assert-job-lease.js";
 import type { Kysely } from "kysely";
+import { withOrganizerDatabase } from "../../db/organizer-database.js";
 import type { DB } from "../../db/types.js";
 import type { QueueJob } from "../../data/background-jobs/types.js";
 import { claimJobData } from "../../data/background-jobs/claim-job.js";
@@ -65,7 +66,7 @@ export async function startOneBackgroundJob(
       )
     : backgroundJobPolicies;
 
-  const job = await claimJobData(db, leaseMs, policies);
+  const job = await claimJobData(db, leaseMs, policies, options.signal);
 
   if (!job || !isBackgroundJobType(job.type)) return undefined;
 
@@ -102,7 +103,13 @@ async function executeClaimedJob(
       if (heartbeatStop.signal.aborted) break;
 
       try {
-        if (!(await heartbeatJobData(db, job, leaseMs))) {
+        const stillOwned = await withOrganizerDatabase(
+          db,
+          job.organizer_id,
+          (scoped) => heartbeatJobData(scoped, job, leaseMs),
+        );
+
+        if (!stillOwned) {
           ownershipLost = true;
           abort();
           break;
@@ -120,9 +127,9 @@ async function executeClaimedJob(
 
   try {
     // Validate persisted JSON even when tests inject a handler.
-    const parsed = jobDefinitions[type].payloadSchema.safeParse(job.payload);
+    const parsed = jobDefinitions[type].safeParse(job.payload);
 
-    if (!parsed.success) outcome = "invalid";
+    if (!parsed || parsed.key !== job.dedupe_key) outcome = "invalid";
     else {
       controller.signal.throwIfAborted();
       // Abort bounds worker ownership even when a buggy handler ignores the signal.
@@ -141,12 +148,14 @@ async function executeClaimedJob(
           Promise.resolve().then(() => {
             controller.signal.throwIfAborted();
 
-            return (options.execute ?? executeJob)(
-              type,
-              parsed.data,
-              db,
-              controller.signal,
-              { jobId: job.id, leaseToken: job.lease_token },
+            return withOrganizerDatabase(db, job.organizer_id, (scoped) =>
+              (options.execute ?? executeJob)(
+                type,
+                parsed.payload,
+                scoped,
+                controller.signal,
+                { jobId: job.id, leaseToken: job.lease_token },
+              ),
             );
           }),
           aborted,
@@ -174,5 +183,7 @@ async function executeClaimedJob(
   }
 
   if (!ownershipLost)
-    await finishJobData(db, job, outcome, backgroundJobPolicies, errorCode);
+    await withOrganizerDatabase(db, job.organizer_id, (scoped) =>
+      finishJobData(scoped, job, outcome, backgroundJobPolicies, errorCode),
+    );
 }

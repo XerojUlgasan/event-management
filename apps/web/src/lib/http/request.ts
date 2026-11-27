@@ -1,4 +1,6 @@
 import { config } from "../../env";
+import { organizerSlugHeader } from "@event-management/contracts/organizers";
+import { currentOrganizer } from "../navigation/organizer";
 
 const { PUBLIC_API_URL = "http://localhost:3000/v1" } = config;
 
@@ -34,10 +36,14 @@ export async function request<T>(
   idToken?: string,
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
 ): Promise<T> {
+  const organizer = path.startsWith("/account/bookings")
+    ? null
+    : currentOrganizer();
   const response = await fetch(`${apiBase()}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     credentials: "include",
     headers: {
+      ...(organizer ? { [organizerSlugHeader]: organizer } : {}),
       ...(body !== undefined && !(body instanceof FormData)
         ? { "Content-Type": "application/json" }
         : {}),

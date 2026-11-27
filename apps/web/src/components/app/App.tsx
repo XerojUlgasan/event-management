@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Brand, Button, NotificationProvider } from "@event-management/ui";
+import { Button, NotificationProvider } from "@event-management/ui";
+import type { Organizer } from "@event-management/contracts/organizers";
+import { WorkspaceBrand, WorkspaceOrganizer } from "../auth/WorkspaceBrand";
 
+import {
+  organizerFromPath,
+  organizerPath,
+  unscopedPath,
+} from "../../lib/navigation/organizer";
 import { claimGuestChat } from "../../lib/data/messages/guest";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
@@ -27,9 +34,11 @@ import {
 export default function App({
   initialPath,
   initialSearch,
+  organizer,
 }: {
   initialPath: string;
   initialSearch: string;
+  organizer?: Organizer;
 }) {
   const location = useWorkspaceLocation(`${initialPath}${initialSearch}`);
   const previousPath = useRef(location.path);
@@ -73,11 +82,15 @@ export default function App({
   return (
     <NotificationProvider>
       <AuthProvider>
-        <Workspace
-          path={normalizePath(location.path)}
-          search={location.search}
-          hash={location.hash}
-        />
+        <WorkspaceOrganizer.Provider value={organizer}>
+          <Workspace
+            path={normalizePath(
+              unscopedPath(location.path, organizerFromPath(location.path)),
+            )}
+            search={location.search}
+            hash={location.hash}
+          />
+        </WorkspaceOrganizer.Provider>
       </AuthProvider>
     </NotificationProvider>
   );
@@ -120,7 +133,9 @@ function Workspace({
         .then(({ conversationId }) => {
           if (active)
             window.location.replace(
-              `/app/messages?conversation=${encodeURIComponent(conversationId)}`,
+              organizerPath(
+                `/app/messages?conversation=${encodeURIComponent(conversationId)}`,
+              ),
             );
         })
         .catch(() => {
@@ -139,6 +154,12 @@ function Workspace({
     const params = new URLSearchParams(search);
     const book = params.get("book");
     const resume = params.get("booking") === "resume";
+    const organizer = organizerFromPath(window.location.pathname);
+    const returnPath = workspaceReturnPath(
+      profile,
+      params.get("next"),
+      organizer,
+    );
 
     if (path === "/login") {
       if (profile.role === "customer" && (book || resume)) {
@@ -148,11 +169,8 @@ function Workspace({
 
         if (resume) next.set("booking", "resume");
 
-        window.location.replace(`/app/home?${next}`);
-      } else
-        window.location.replace(
-          workspaceReturnPath(profile, params.get("next")) ?? home,
-        );
+        window.location.replace(organizerPath(`/app/home?${next}`));
+      } else window.location.replace(organizerPath(returnPath ?? home));
 
       return;
     }
@@ -165,7 +183,7 @@ function Workspace({
   const handleSignOut = async () => {
     try {
       await signOut();
-      window.location.assign("/login");
+      window.location.assign(organizerPath("/login"));
     } catch {
       // Keep the current account visible until the API confirms logout.
     }
@@ -174,7 +192,7 @@ function Workspace({
   if (status === "loading") {
     return (
       <div className="auth-splash">
-        <Brand />
+        <WorkspaceBrand />
         <span>Loading your workspace…</span>
       </div>
     );
@@ -183,11 +201,13 @@ function Workspace({
   if (status !== "signed-in" || !profile) {
     if (path !== "/login") {
       const next = `${path}${search}${hash}`;
-      window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+      window.location.replace(
+        organizerPath(`/login?next=${encodeURIComponent(next)}`),
+      );
 
       return (
         <div className="auth-splash">
-          <Brand />
+          <WorkspaceBrand />
           <span>Loading your workspace…</span>
         </div>
       );
@@ -196,8 +216,13 @@ function Workspace({
     return (
       <AuthPage
         initialMode={mode}
+        globalBrand={!organizerFromPath(window.location.pathname)}
         onBack={() => {
-          window.location.assign("/");
+          window.location.assign(
+            organizerFromPath(window.location.pathname)
+              ? `/${organizerFromPath(window.location.pathname)}`
+              : "/",
+          );
         }}
       />
     );
@@ -206,7 +231,7 @@ function Workspace({
   if (path === "/login" && guestId) {
     return (
       <main className="auth-splash">
-        <Brand />
+        <WorkspaceBrand />
         <span>{claimError || "Continuing your conversation…"}</span>
         {claimError && (
           <>
@@ -215,7 +240,9 @@ function Workspace({
             </Button>
             <Button
               variant="secondary"
-              onClick={() => window.location.assign(appHome(profile))}
+              onClick={() =>
+                window.location.assign(organizerPath(appHome(profile)))
+              }
             >
               Continue to workspace
             </Button>
@@ -225,7 +252,9 @@ function Workspace({
                 void signOut()
                   .then(() =>
                     window.location.assign(
-                      `/login?guest=${encodeURIComponent(guestId)}`,
+                      organizerPath(
+                        `/login?guest=${encodeURIComponent(guestId)}`,
+                      ),
                     ),
                   )
                   .catch(() => {});
@@ -246,7 +275,7 @@ function Workspace({
   ) {
     return (
       <div className="auth-splash">
-        <Brand />
+        <WorkspaceBrand />
         <span>Loading your workspace…</span>
       </div>
     );
@@ -282,7 +311,11 @@ function Workspace({
         path={path}
         search={search}
         onPublic={() => {
-          window.location.assign("/");
+          window.location.assign(
+            organizerFromPath(window.location.pathname)
+              ? `/${organizerFromPath(window.location.pathname)}`
+              : "/",
+          );
         }}
         profileId={profile.id}
         userName={profile.displayName ?? profile.email}

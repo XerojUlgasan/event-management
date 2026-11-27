@@ -18,6 +18,7 @@ import {
   saveAdminBusinessInformation,
 } from "../../../../lib/data/business-information/business-information";
 import { ApiError } from "../../../../lib/http/request";
+import { currentOrganizer } from "../../../../lib/navigation/organizer";
 import { BUSINESS_INFORMATION_FIELD_LABELS } from "../../../../lib/utils/business-information/field-labels";
 import {
   BUSINESS_INFORMATION_GROUPS,
@@ -52,6 +53,7 @@ function parseFieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
 }
 
 export function BusinessInformationPage() {
+  const organizer = currentOrganizer();
   const { notify, notifyError } = useNotifications();
   const [information, setInformation] = useState<BusinessInformation>(
     emptyBusinessInformation(),
@@ -211,7 +213,11 @@ export function BusinessInformationPage() {
         actions={
           <a
             className="button button-secondary"
-            href="/#business-information"
+            href={
+              organizer
+                ? `/${encodeURIComponent(organizer)}#business-information`
+                : "/services#business-information"
+            }
             target="_blank"
             rel="noopener noreferrer"
           >

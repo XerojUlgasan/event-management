@@ -2002,6 +2002,16 @@ test("customer directory searches and pages customers while keeping population s
     "INSERT INTO users(email,display_name,role,password_hash) VALUES ($1, 'Directory admin', 'admin', 'unused')",
     [`${marker}-admin@example.test`],
   );
+  await pool.query(
+    `WITH organizer AS (INSERT INTO organizers (slug, name) VALUES ($1, 'Directory fixture') RETURNING id),
+          customer AS (
+            INSERT INTO users (email, display_name, role, password_hash)
+            VALUES ($1 || '-scoped@example.test', 'Scoped customer', 'customer', 'unused') RETURNING id
+          )
+     INSERT INTO organizer_memberships (organizer_id, user_id, role)
+     SELECT organizer.id, customer.id, 'customer' FROM organizer, customer`,
+    [marker],
+  );
   const base = `/admin/users?search=${marker}&limit=7`;
   const first = await read(
     await call(base, "GET", undefined, adminCookie),

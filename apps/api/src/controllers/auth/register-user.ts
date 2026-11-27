@@ -3,7 +3,7 @@ import { openapiJson } from "../../utils/openapi.js";
 import { jsonError } from "../../utils/service-result.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { profileSchema, toProfile } from "./profile.js";
+import { profileSchema, toWorkspaceProfile } from "./profile.js";
 import { emailSchema, newPasswordSchema, errors } from "./http.js";
 import { registerUserService } from "../../services/auth/register-user.js";
 import { startSessionService } from "../../services/auth/start-session.js";
@@ -57,5 +57,5 @@ export const registerUserRouteHandler: AppRouteHandler<
 
   await startSessionService(c, result.row.id);
 
-  return c.json(toProfile(result.row), 201);
+  return c.json(await toWorkspaceProfile(c, result.row), 201);
 };

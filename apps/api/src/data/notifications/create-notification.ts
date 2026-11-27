@@ -16,7 +16,15 @@ export function createNotificationData(
   const recipients =
     "userId" in recipient
       ? users.where("id", "=", recipient.userId)
-      : users.where("role", "=", recipient.role);
+      : users.where(sql<boolean>`
+          (gather_organizer_access.current_organizer_id() is null and users.role = ${recipient.role})
+          or exists (
+            select 1 from organizer_memberships
+            where organizer_memberships.organizer_id = gather_organizer_access.current_organizer_id()
+              and organizer_memberships.user_id = users.id
+              and organizer_memberships.role = ${recipient.role}
+          )
+        `);
 
   return trx
     .insertInto("notifications")
@@ -31,7 +39,12 @@ export function createNotificationData(
     )
     .onConflict((conflict) =>
       conflict
-        .columns(["recipient_user_id", "type", "source_event_id"])
+        .columns([
+          "organizer_id",
+          "recipient_user_id",
+          "type",
+          "source_event_id",
+        ])
         .doNothing(),
     )
     .execute();

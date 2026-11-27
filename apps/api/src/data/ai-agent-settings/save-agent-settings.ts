@@ -19,6 +19,9 @@ export function saveAgentSettingsData(
       updated_at: sql<Date>`clock_timestamp()`,
     })
     .where("id", "=", 1)
+    .where(
+      sql<boolean>`organizer_id is not distinct from gather_organizer_access.current_organizer_id()`,
+    )
     .where("revision", "=", expectedRevision)
     .returningAll()
     .executeTakeFirst();

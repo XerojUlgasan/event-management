@@ -14,7 +14,7 @@ type RecommendationSelection =
   Parameters<AttachRecommendations>[0]["items"][number];
 
 const catalogLink =
-  /(?<!!)\[([^\]\n]+)\]\((\/(?:packages|services)\/[^()\s]+)\)/gu;
+  /(?<!!)\[([^\]\n]+)\]\((\/(?:[a-z0-9-]+\/)?(?:packages|services)\/[^()\s]+)\)/gu;
 
 export async function attachLinkedPhotoRecommendations({
   db,

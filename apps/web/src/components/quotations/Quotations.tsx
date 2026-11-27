@@ -1,3 +1,4 @@
+import { organizerPath } from "../../lib/navigation/organizer";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
@@ -375,7 +376,11 @@ function QuotationsView({
       )}
       {admin && quotationId && bookingId && (
         <p className="quotation-meta">
-          <a href={`/app/bookings/${encodeURIComponent(bookingId)}`}>
+          <a
+            href={organizerPath(
+              `/app/bookings/${encodeURIComponent(bookingId)}`,
+            )}
+          >
             Open booking quotations to prepare an offer
           </a>
         </p>

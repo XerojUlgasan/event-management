@@ -10,6 +10,7 @@ import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import {
   InvalidCatalogMedia,
+  assertCatalogThumbnailAvailable,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -54,6 +55,7 @@ export async function updateServiceService(
         return error("A service with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
+      await assertCatalogThumbnailAvailable(trx, data.thumbnailMediaId);
       const row = await updateServiceData(trx, id, data, title.slug, now);
 
       if (data.sections !== undefined)

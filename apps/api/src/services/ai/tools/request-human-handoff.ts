@@ -16,7 +16,7 @@ export function createRequestHumanHandoffTool(
 ) {
   return tool({
     description:
-      "Pass this conversation to the AMAC team and pause automated replies. " +
+      "Pass this conversation to the organizer's team and pause automated replies. " +
       "Use when the customer asks for a human (customer_requested), an admin must review " +
       "a decision (needs_admin_review), or you cannot answer with available evidence " +
       "(cannot_answer). Supply a concise factual summary for the admin. The server binds " +

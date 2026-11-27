@@ -105,11 +105,13 @@ function request(
   body?: unknown,
   cookie?: string,
   runtime = app,
+  organizerSlug?: string,
 ) {
   return runtime.request(`/v1${path}`, {
     method,
     headers: {
       ...(cookie ? { Cookie: cookie } : {}),
+      ...(organizerSlug ? { "X-Organizer-Slug": organizerSlug } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -154,6 +156,77 @@ test("settings API returns seeded defaults and public route exposes only profile
     greeting: defaultAgentSettings.greeting,
   });
   assert.deepEqual(Object.keys(rawProfile).sort(), ["displayName", "greeting"]);
+});
+
+test("publishing organizer settings changes only that organizer's public assistant identity", async (t) => {
+  const [first, second] = (
+    await pool!.query<{ id: string; slug: string }>(
+      "INSERT INTO organizers(slug, name) VALUES ('settings-first', 'First Organizer'), ('settings-second', 'Second Organizer') RETURNING id, slug",
+    )
+  ).rows;
+  t.after(async () => {
+    const scopes = [first.id, second.id];
+    await pool!.query(
+      "DELETE FROM organizer_memberships WHERE organizer_id = ANY($1::uuid[])",
+      [scopes],
+    );
+    await pool!.query(
+      "DELETE FROM ai_agent_settings WHERE organizer_id = ANY($1::uuid[])",
+      [scopes],
+    );
+    await pool!.query("DELETE FROM organizers WHERE id = ANY($1::uuid[])", [
+      scopes,
+    ]);
+  });
+  await pool!.query(
+    `INSERT INTO organizer_memberships (organizer_id, user_id, role)
+    SELECT $1, user_id, 'admin' FROM sessions WHERE token_hash = $2`,
+    [first.id, hashSessionToken(adminCookie.slice("em_session=".length))],
+  );
+
+  const readPublic = async (organizerSlug?: string) => {
+    const response = await request(
+      publicPath,
+      "GET",
+      undefined,
+      undefined,
+      edge,
+      organizerSlug,
+    );
+    assert.equal(response.status, 200);
+
+    return agentProfileSchema.parse(await response.json());
+  };
+
+  const initial = await readSettings(
+    await request(adminPath, "GET", undefined, adminCookie, app, first.slug),
+  );
+  const candidate = settings("First Organizer Assistant");
+  const scoped = await readSettings(
+    await request(
+      adminPath,
+      "PUT",
+      { settings: candidate, expectedRevision: initial.revision },
+      adminCookie,
+      app,
+      first.slug,
+    ),
+  );
+  assert.equal(scoped.revision, initial.revision + 1);
+  assert.equal(
+    (await readPublic(first.slug)).displayName,
+    candidate.displayName,
+  );
+  assert.equal((await readPublic(second.slug)).displayName, "Event assistant");
+  assert.equal(
+    (await readPublic()).displayName,
+    defaultAgentSettings.displayName,
+  );
+  assert.equal(
+    (await request(adminPath, "GET", undefined, adminCookie, app, second.slug))
+      .status,
+    403,
+  );
 });
 
 test("admin compare-and-swap permits one concurrent writer and rejects the stale revision", async () => {

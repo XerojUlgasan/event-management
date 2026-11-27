@@ -17,6 +17,7 @@ export function selectConversationColumnsData(db: Database) {
     .leftJoin("packages as p", "p.id", "br.package_id")
     .select((eb) => [
       "c.id",
+      "c.organizer_id",
       "c.guest_identity_id",
       "c.claimed_guest_identity_id",
       conversationActivity().as("last_activity_at"),

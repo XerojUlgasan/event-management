@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { realtimeTokenResponseSchema } from "@event-management/contracts/realtime-events";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { openapiJson } from "../../utils/openapi.js";
 import { jsonError } from "../../utils/service-result.js";
@@ -23,12 +24,7 @@ export const issueRealtimeTokenRoute = createRoute({
   },
   responses: {
     200: {
-      content: openapiJson(
-        z.object({
-          token: z.string(),
-          expiresAt: z.iso.datetime(),
-        }),
-      ),
+      content: openapiJson(realtimeTokenResponseSchema),
       description:
         "A token scoped to one conversation or the signed-in user's notifications",
     },
@@ -42,7 +38,7 @@ export const issueRealtimeTokenRoute = createRoute({
     },
     404: {
       content: openapiJson(errorSchema),
-      description: "Conversation not found",
+      description: "Conversation or organizer membership not found",
     },
     503: {
       content: openapiJson(errorSchema),
@@ -58,10 +54,11 @@ export const issueRealtimeTokenRouteHandler: AppRouteHandler<
     c.get("db"),
     c.get("session"),
     c.req.valid("json"),
+    c.get("organizer")?.id ?? null,
   );
 
   if (result.kind === "not-found")
-    return jsonError(c, "Conversation not found", 404);
+    return jsonError(c, "Realtime subscription not found", 404);
 
   if (result.kind === "session-expired")
     return jsonError(c, "Session expired", 401);
@@ -69,5 +66,8 @@ export const issueRealtimeTokenRouteHandler: AppRouteHandler<
   if (result.kind === "unavailable")
     return jsonError(c, "Realtime authorization is unavailable", 503);
 
-  return c.json({ token: result.token, expiresAt: result.expiresAt }, 200);
+  return c.json(
+    { token: result.token, expiresAt: result.expiresAt, topic: result.topic },
+    200,
+  );
 };

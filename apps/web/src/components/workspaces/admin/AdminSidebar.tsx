@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
-import { Button, Brand, Icon, type IconName } from "@event-management/ui";
+import { Button, Icon, type IconName } from "@event-management/ui";
+import { WorkspaceBrand } from "../../auth/WorkspaceBrand";
 
+import {
+  currentOrganizer,
+  organizerPath,
+} from "../../../lib/navigation/organizer";
 import { adminNav } from "./navigation";
 import type { NavKey } from "../../app/navigation-types";
 
@@ -41,7 +46,7 @@ export function AdminSidebar({
   return (
     <aside className={`sidebar ${collapsed ? "" : "sidebar-open"}`}>
       <div className="sidebar-top">
-        <Brand light />
+        <WorkspaceBrand light />
         <Button
           variant="plain"
           className="sidebar-close"
@@ -68,6 +73,12 @@ export function AdminSidebar({
             {item === "Operations" && <b>3</b>}
           </Button>
         ))}
+        {currentOrganizer() && (
+          <a href={organizerPath("/app/branding")}>
+            <Icon name="settings" />
+            <span>Branding</span>
+          </a>
+        )}
       </nav>
       <div className="sidebar-user">{accountMenu}</div>
     </aside>

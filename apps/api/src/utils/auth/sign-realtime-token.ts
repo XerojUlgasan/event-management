@@ -11,6 +11,7 @@ export async function signRealtimeToken(
   target: RealtimeTokenTarget,
   session: SessionContext,
   { issuedAt, expiresAt }: { issuedAt: number; expiresAt: number },
+  organizerId: string | null = null,
 ) {
   const secret = config.SUP_JWT_KEY;
   const key = new TextEncoder().encode(secret);
@@ -29,6 +30,7 @@ export async function signRealtimeToken(
   return new SignJWT({
     role: "authenticated",
     clemora_session_id: session.sessionId,
+    ...(organizerId && { organizer_id: organizerId }),
     ...scopeClaims,
   })
     .setSubject(session.user.id)

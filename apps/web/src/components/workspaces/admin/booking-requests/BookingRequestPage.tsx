@@ -1,3 +1,4 @@
+import { organizerPath } from "../../../../lib/navigation/organizer";
 import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
 import { AdminBookingStatusHistory } from "./AdminBookingStatusHistory";
 import { BookingStatusEditor } from "./BookingStatusEditor";
@@ -179,7 +180,10 @@ export function BookingRequestPage({
   return (
     <div className="booking-request-page">
       <nav className="booking-request-nav" aria-label="Booking navigation">
-        <a href="/app/bookings" className="booking-request-back">
+        <a
+          href={organizerPath("/app/bookings")}
+          className="booking-request-back"
+        >
           <Icon name="chevron" size={15} />
           Back to booking requests
         </a>
@@ -202,7 +206,9 @@ export function BookingRequestPage({
           {needsSignIn && (
             <a
               className="booking-request-back"
-              href={`/login?next=${encodeURIComponent(window.location.pathname)}`}
+              href={organizerPath(
+                `/login?next=${encodeURIComponent(window.location.pathname)}`,
+              )}
             >
               Sign in again
             </a>

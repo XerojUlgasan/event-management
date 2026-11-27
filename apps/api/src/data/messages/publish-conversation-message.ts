@@ -23,7 +23,6 @@ export async function publishConversationMessageData(
     .where(
       sql<boolean>`
       to_regprocedure('clemora_conversation_events.broadcast_message_added(uuid,jsonb)') is not null
-      and to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null
     `,
     )
     .executeTakeFirst();

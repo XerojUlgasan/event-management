@@ -51,6 +51,8 @@ import {
 import {
   listMyBookingRequestsRoute,
   listMyBookingRequestsRouteHandler,
+  listAccountBookingsRoute,
+  listAccountBookingsRouteHandler,
   listAdminBookingRequestsRoute,
   listAdminBookingRequestsRouteHandler,
 } from "./list-booking-requests.js";
@@ -95,6 +97,7 @@ const customer = createMiddleware<HonoEnv>(async (c, next) => {
 });
 
 routes.use("/booking-requests", requireSession, customer);
+routes.use("/account/bookings", requireSession);
 routes.use("/booking-requests/*", requireSession, customer);
 routes.use("/admin/booking-requests", requireSession, requireSystemAdmin);
 routes.use("/admin/booking-requests/*", requireSession, requireSystemAdmin);
@@ -102,6 +105,7 @@ routes.openapi(saveRequestedDayTimesRoute, saveRequestedDayTimesRouteHandler);
 routes.openapi(createBookingRequestRoute, createBookingRequestRouteHandler);
 routes.openapi(cancelBookingRequestRoute, cancelBookingRequestRouteHandler);
 routes.openapi(listMyBookingRequestsRoute, listMyBookingRequestsRouteHandler);
+routes.openapi(listAccountBookingsRoute, listAccountBookingsRouteHandler);
 routes.openapi(
   listAdminBookingRequestsRoute,
   listAdminBookingRequestsRouteHandler,

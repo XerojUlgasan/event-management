@@ -27,7 +27,9 @@ async function deliveredShortlist(
 ) {
   // The model may reorder, omit or combine search results in its answer.
   const links = [
-    ...reply.replyBody.matchAll(/\]\((\/(?:packages|services)\/[^()\s]+)\)/gu),
+    ...reply.replyBody.matchAll(
+      /\]\((\/(?:[a-z0-9-]+\/)?(?:packages|services)\/[^()\s]+)\)/gu,
+    ),
   ].map((match) => match[1]);
 
   if (!links.length) return undefined;

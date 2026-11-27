@@ -1,6 +1,7 @@
 import { CatalogThumbnail } from "@event-management/ui";
 import type { CatalogRecommendation } from "@event-management/contracts/messages";
 import { packageImageSrc } from "../../lib/data/catalog/packages";
+import { currentOrganizer } from "../../lib/navigation/organizer";
 import {
   priceLabel,
   servicePricingLabels,
@@ -17,7 +18,9 @@ function RecommendationLink({
   detail: string;
 }) {
   const kind = recommendation.type;
-  const href = `/${kind === "package" ? "packages" : "services"}/${encodeURIComponent(recommendation.slug)}?catalogId=${encodeURIComponent(recommendation.id)}`;
+  const organizer = currentOrganizer();
+  const storefront = organizer ? `/${encodeURIComponent(organizer)}` : "";
+  const href = `${storefront}/${kind === "package" ? "packages" : "services"}/${encodeURIComponent(recommendation.slug)}?catalogId=${encodeURIComponent(recommendation.id)}`;
 
   return (
     <a

@@ -14,6 +14,7 @@ export async function readMessageImageService(
   sessionToken?: string,
   guestToken?: string,
   abortSignal?: AbortSignal,
+  organizerId?: string,
 ) {
   const image = await findPrivateMessageImageData(db, id);
 
@@ -23,7 +24,7 @@ export async function readMessageImageService(
   let allowed = false;
 
   if (sessionToken) {
-    const resolved = await resolveSessionService(db, sessionToken);
+    const resolved = await resolveSessionService(db, sessionToken, organizerId);
     allowed =
       resolved.kind === "ok" &&
       (resolved.session.user.role === "admin" ||

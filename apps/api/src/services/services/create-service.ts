@@ -7,6 +7,7 @@ import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js"
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
   InvalidCatalogMedia,
+  assertCatalogThumbnailAvailable,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { error } from "../packages/package-rules.js";
@@ -33,6 +34,7 @@ export async function createServiceService(
       if (await findCatalogTitleData(trx, "services", title))
         return error("A service with this title already exists", 409);
 
+      await assertCatalogThumbnailAvailable(trx, data.thumbnailMediaId);
       const row = await createServiceData(trx, data, title.slug);
       await replaceCatalogSectionsService(
         trx,

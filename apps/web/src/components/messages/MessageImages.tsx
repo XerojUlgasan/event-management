@@ -5,6 +5,7 @@ import {
 } from "@event-management/contracts/limits/messages";
 import { Button, Dialog, Input } from "@event-management/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { currentOrganizer } from "../../lib/navigation/organizer";
 import { apiBase } from "../../lib/http/request";
 import { messageImageUrl } from "../../lib/utils/messages/image-url";
 import type { ChatMessage } from "../../lib/data/messages/conversations";
@@ -114,7 +115,8 @@ export function MessageAttachments({
 
 export function MessageImages({ message }: { message: ChatMessage }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const base = apiBase();
+  const organizer = currentOrganizer();
+  const base = organizer ? `/${encodeURIComponent(organizer)}/v1` : apiBase();
   const images = message.images ?? [];
 
   return (
