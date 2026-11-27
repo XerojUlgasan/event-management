@@ -63,6 +63,26 @@ pnpm dev
 
 `Ctrl+C` in `pnpm all` stops the Node API, worker, and website; Compose PostgreSQL stays running until `pnpm db:down`. Run the seed with R2 media storage configured. On a fresh database, it creates 10 public packages, 10 public services, four showcases, a demo business profile, and AMAC guidance. The catalog and showcases use bundled illustrative photos. Reruns preserve existing listings, including their edits and archive state. See the [seed guide](../../../../docs/SEED.md) for setup, fixture coverage, and optional embedding backfill.
 
+### Gather organizer fixtures
+
+Use a dedicated local PostgreSQL or Supabase project with its own database port. Apply the current migrations, then set `SUPABASE_DB_URL` and a synthetic `GATHER_DEMO_PASSWORD` of at least 12 characters in a gitignored environment file. The organizer seed requires an explicit loopback port outside the default workspace ports. Existing fixture rows and their edits are preserved on reruns.
+
+```sh
+DOTENV_CONFIG_PATH=/absolute/path/to/local.env pnpm --filter @event-management/api db:deploy
+DOTENV_CONFIG_PATH=/absolute/path/to/local.env pnpm --filter @event-management/api db:seed-organizers --isolated-local
+```
+
+The fixture accounts are `admin@amac.gather.test`, `admin@luna.gather.test`, and `customer@gather.test`. All use the initially supplied local password. AMAC and Luna each have a themed published package and service. No shared database or external provider is required for setup.
+
+Run the HTTP acceptance against the Node API or Edge function serving this checkout. It creates labeled synthetic inquiries, conversations, and quotations in the target database. The second check interleaves AMAC, Luna, legacy, and global queries on one PostgreSQL connection.
+
+```sh
+GATHER_TEST_API_URL=http://127.0.0.1:26730/v1 node --env-file=/absolute/path/to/local.env --test apps/api/tests/organizer-http.test.mjs
+pnpm --filter @event-management/api exec tsx --test tests/organizer-database.test.ts
+```
+
+Set `GATHER_TEST_DB_URL` in the test process to the same isolated PostgreSQL URL to enable the connection-reuse case. API connections require a direct or session-pooled PostgreSQL URL because the runtime applies row-level security using session settings. The standard Supabase transaction port `6543` and explicitly transaction-pooled URLs are rejected by the runtime adapter.
+
 ### Local Supabase
 
 `apps/supabase` is the local Supabase CLI project, pinned to CLI 3.0.0. `pnpm supabase:start` requires Docker and starts its own Postgres 17 and Studio. Postgres listens on `127.0.0.1:54322`, the API gateway on `54321`, and Studio on `54323`. This stack can run beside `pnpm db:up`.

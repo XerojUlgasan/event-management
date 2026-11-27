@@ -4,6 +4,7 @@ import type { Content } from "../../controllers/packages/schemas.js";
 import { createPackageData } from "../../data/packages/create-package.js";
 import {
   InvalidCatalogMedia,
+  assertCatalogThumbnailAvailable,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { packageDto } from "./package-response.js";
@@ -27,6 +28,7 @@ export async function createPackageService(
         return error("A package with this title already exists", 409);
 
       const now = new Date();
+      await assertCatalogThumbnailAvailable(trx, content.thumbnailMediaId);
       const row = await createPackageData(trx, content, title.slug, now);
       await replaceCatalogSectionsService(
         trx,

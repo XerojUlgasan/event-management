@@ -1,4 +1,5 @@
 import type { NavKey } from "./navigation-types";
+import { unscopedPath } from "../../lib/navigation/organizer";
 
 export const adminAiPaths = {
   agent: "/app/ai/agent",
@@ -102,15 +103,35 @@ export function allowedWorkspacePath(profile: { role: string }, path: string) {
 export function workspaceReturnPath(
   profile: { role: string },
   value: string | null,
+  organizer?: string | null,
 ) {
-  if (!value?.startsWith("/app/") || value.includes("\\")) return null;
+  if (!value || value.includes("\\")) return null;
+
+  if (value === "/main" || value.startsWith("/main?")) {
+    if (organizer) return null;
+
+    const url = new URL(value, "https://clemora.invalid");
+
+    return url.origin === "https://clemora.invalid" && url.pathname === "/main"
+      ? `${url.pathname}${url.search}${url.hash}`
+      : null;
+  }
+
+  const requested = unscopedPath(value, organizer ?? null);
+
+  if (!requested.startsWith("/app/")) return null;
 
   try {
-    const url = new URL(value, "https://clemora.invalid");
+    const url = new URL(requested, "https://clemora.invalid");
+    const isBrandingStudio =
+      organizer && isSystemAdmin(profile) && url.pathname === "/app/branding";
 
     if (
       url.origin !== "https://clemora.invalid" ||
-      !allowedWorkspacePath(profile, normalizePath(url.pathname))
+      !(
+        isBrandingStudio ||
+        allowedWorkspacePath(profile, normalizePath(url.pathname))
+      )
     )
       return null;
 

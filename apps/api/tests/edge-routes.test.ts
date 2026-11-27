@@ -33,6 +33,8 @@ test("route families follow the longest owned prefix", () => {
   assert.equal(matchRouteFamily("/v1/admin/ai/documents"), "ai");
   assert.equal(matchRouteFamily("/v1/admin/ai/documents/id/retry"), "ai");
   assert.equal(matchRouteFamily("/v1/health"), "health");
+  assert.equal(matchRouteFamily("/v1/organizer"), "organizers");
+  assert.equal(matchRouteFamily("/v1/account/organizers"), "organizers");
   assert.equal(matchRouteFamily("/v1/me"), "auth");
   assert.equal(matchRouteFamily("/v1/auth/login"), "auth");
   assert.equal(matchRouteFamily("/v1/messages"), "messages");
@@ -48,6 +50,7 @@ test("route families follow the longest owned prefix", () => {
     matchRouteFamily("/v1/booking-requests/mine"),
     "booking-requests",
   );
+  assert.equal(matchRouteFamily("/v1/account/bookings"), "booking-requests");
   assert.equal(
     matchRouteFamily("/v1/admin/booking-requests/id/quotations"),
     "booking-requests",

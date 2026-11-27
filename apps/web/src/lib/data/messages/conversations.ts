@@ -1,4 +1,5 @@
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
+import { realtimeTokenResponseSchema } from "@event-management/contracts/realtime-events";
 import { request } from "../../http/request";
 
 type PersistedChatMessage =
@@ -182,10 +183,10 @@ export const updateAdminConversationAi = (
     "PATCH",
   );
 
-export const getRealtimeToken = (conversationId: string) =>
-  request<{ token: string; expiresAt: string }>("/auth/realtime-token", {
-    conversationId,
-  });
+export const getRealtimeToken = async (conversationId: string) =>
+  realtimeTokenResponseSchema.parse(
+    await request<unknown>("/auth/realtime-token", { conversationId }),
+  );
 
 export const markConversationRead = (
   id: string,

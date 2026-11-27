@@ -32,11 +32,14 @@ test("forward migration preserves submitted requests, active drafts and historic
     pool = new Pool({ ...connection, database: name });
     const root = new URL("../prisma/migrations/", import.meta.url);
 
-    for (const entry of (await readdir(root, { withFileTypes: true }))
-      .filter((e) => e.isDirectory() && e.name < migration)
-      .sort((a, b) => a.name.localeCompare(b.name)))
+    const migrations = (await readdir(root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    for (const entry of migrations.filter((name) => name < migration))
       await pool.query(
-        await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
+        await readFile(new URL(`${entry}/migration.sql`, root), "utf8"),
       );
 
     const customer = (
@@ -257,7 +260,15 @@ test("forward migration preserves submitted requests, active drafts and historic
       ),
       { code: "23514" },
     );
-    // Exercise the actual draft reader and customer API against this database.
+
+    // The assertions above isolate the migration under test. The current
+    // runtime needs the subsequent schema and its organizer role grants.
+    for (const entry of migrations.filter((name) => name > migration))
+      await pool.query(
+        await readFile(new URL(`${entry}/migration.sql`, root), "utf8"),
+      );
+
+    // Exercise the current draft reader and customer API against this database.
     setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(name) });
     ({ db: runtime } = await import("../src/db/client.js"));
     const { readBookingDraftData } =

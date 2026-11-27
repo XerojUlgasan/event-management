@@ -60,6 +60,7 @@ export async function retryJobData(
     (
       await sql<{ exists: boolean }>`select exists(
     select 1 from background_jobs where status = 'pending' and type = ${job.type} and dedupe_key = ${job.dedupe_key}
+      and organizer_id is not distinct from ${job.organizer_id}::uuid
   ) as exists`.execute(trx)
     ).rows[0]?.exists;
   const delay = delays[job.attempts - 1];

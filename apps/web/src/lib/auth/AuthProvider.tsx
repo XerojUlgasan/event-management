@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "../http/request";
+import { currentOrganizer } from "../navigation/organizer";
 import { config } from "../../env";
 import {
   addPassword,
@@ -236,7 +237,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let checkSession = false;
 
       try {
-        const nextProfile = await task();
+        let nextProfile = await task();
+
+        if (nextProfile && currentOrganizer()) nextProfile = await getMe();
 
         if (current !== operation.current) return;
 

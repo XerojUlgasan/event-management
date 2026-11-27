@@ -163,15 +163,19 @@ function quoteBookingChatText(value: string | number) {
 export function bookingRequestReceipt(
   reference: string,
   copy?: BookingReceiptCopy,
+  organizerName?: string,
 ) {
   const style = copy?.style ?? "other";
   const changesGuidance = copy?.changesGuidance
     ? copyText.safeParse(copy.changesGuidance).data
     : undefined;
+
   const receipt =
     style === "other"
       ? `${bookingReceiptTemplateSchema.parse(copy?.receipt)} ${changesGuidance ?? englishBookingChangesGuidance}`
-      : receiptPresets[style];
+      : organizerName
+        ? receiptPresets[style].replaceAll("AMAC", () => organizerName)
+        : receiptPresets[style];
 
   return quoteBookingChatText(receipt).replace(
     quoteBookingChatText("[[reference]]"),

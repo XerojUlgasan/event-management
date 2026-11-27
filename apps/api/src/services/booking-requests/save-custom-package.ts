@@ -11,6 +11,7 @@ import { createCustomPackageData } from "../../data/booking-requests/create-cust
 import { listOwnerMediaIdsData } from "../../data/catalog-media/catalog-media-ownership.js";
 import {
   InvalidCatalogMedia,
+  assertCatalogThumbnailAvailable,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
@@ -231,6 +232,7 @@ export async function saveCustomPackageService(
           409,
         );
 
+      await assertCatalogThumbnailAvailable(trx, content.thumbnailMediaId);
       const saved = create
         ? await createCustomPackageData(
             trx,

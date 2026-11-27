@@ -6,6 +6,7 @@ export const routeFamilies = [
     prefixes: ["/v1/admin/ai/agent-settings", "/v1/ai/agent-profile"],
   },
   { id: "health", prefixes: ["/v1/health"] },
+  { id: "organizers", prefixes: ["/v1/organizer", "/v1/account/organizers"] },
   {
     id: "business-information",
     prefixes: ["/v1/business-information", "/v1/admin/business-information"],
@@ -31,6 +32,7 @@ export const routeFamilies = [
       "/v1/admin/booking-requests",
       "/v1/booking-requests",
       "/v1/quotations",
+      "/v1/account/bookings",
     ],
   },
   {

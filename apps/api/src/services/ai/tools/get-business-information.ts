@@ -54,7 +54,7 @@ export function createGetBusinessInformationTool({
 
   return tool({
     description:
-      "Read AMAC’s current public business profile for its name, introduction, contact details, social links, address, map, service areas, or opening hours. Takes no arguments. Returns the saved details shown in the public footer.",
+      "Read the organizer's current public business profile for its name, introduction, contact details, social links, address, map, service areas, or opening hours. Takes no arguments. Returns the saved details shown in the public footer.",
     inputSchema: z.strictObject({}),
     execute: async (input, { toolCallId, abortSignal }) => {
       if (!canRecord()) {

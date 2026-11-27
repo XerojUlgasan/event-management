@@ -33,14 +33,14 @@ const maxStepTokens = 800;
 const maxMultiPhotoReplyTokens = 1_600;
 
 const suggestedReplyInstructions = `## Suggested customer replies
-- Use native tools for actions and lookups, then return a single JSON object with "message" for the complete AMAC message and "suggested_replies" for one to ${MAX_SUGGESTED_REPLIES} distinct customer messages. Write JSON only for the final answer.
+- Use native tools for actions and lookups, then return a single JSON object with "message" for the complete assistant message and "suggested_replies" for one to ${MAX_SUGGESTED_REPLIES} distinct customer messages. Write JSON only for the final answer.
 - Every message needs useful replies the customer can send verbatim. Match the conversation language, including code-switching. Use one line and at most 120 characters per choice. Offer the actual choices from any either/or question, useful follow-up questions, or the next step.
 - When asking for numbers, dates, times, or personal details, offer uncertainty or requests for clarification. Never guess an answer.
-- Never offer permission to submit or change a booking. The customer can type their own answer. Keep the AMAC message complete on its own.`;
+- Never offer permission to submit or change a booking. The customer can type their own answer. Keep the assistant message complete on its own.`;
 
 const structuredReply = Output.object({
   schema: z.object({
-    message: z.string().describe("The complete customer-facing AMAC reply."),
+    message: z.string().describe("The complete customer-facing reply."),
     // The suggestions are validated separately so malformed metadata cannot
     // invalidate a valid customer-facing message.
     suggested_replies: z.unknown().optional(),
@@ -111,6 +111,8 @@ const replyOutput = {
 
 export function createCustomerServiceAgent({
   settings,
+  organizer,
+  teamSpeaker,
   answerOnlyAfter,
   onCatalogBrowseAttached,
   onRecommendationsAttached,
@@ -120,6 +122,8 @@ export function createCustomerServiceAgent({
   ...options
 }: AssistantToolContext & {
   settings: AgentSettings;
+  organizer?: { name: string; slug: string };
+  teamSpeaker: string;
   answerOnlyAfter: number;
   history: Parameters<typeof bookingLanguageSamples>[0];
   copyDeadline: AbortSignal;
@@ -135,6 +139,9 @@ export function createCustomerServiceAgent({
   let resultCharactersRemaining = options.resultCharacterBudget ?? 200_000;
   const instructions = `${buildCustomerServicePrompt(settings, {
     catalogAttachments: true,
+    organizerName: organizer?.name,
+    organizerSlug: organizer?.slug,
+    teamSpeaker,
   })}\n\n${suggestedReplyInstructions}`;
 
   const toolContext = {
@@ -173,6 +180,7 @@ export function createCustomerServiceAgent({
                   signal
                     ? AbortSignal.any([signal, copyDeadline])
                     : copyDeadline,
+                  organizer?.name,
                 ),
             }),
           }
@@ -192,6 +200,7 @@ export function createCustomerServiceAgent({
             searchPublicCatalog: createSearchPublicCatalogTool({
               ...toolContext,
               readPhoto: readCatalogPhoto,
+              organizerSlug: organizer?.slug,
             }),
             getPublicCatalogItem: createGetPublicCatalogItemTool(toolContext),
             attachCatalogRecommendations:

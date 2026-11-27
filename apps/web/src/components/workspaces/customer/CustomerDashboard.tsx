@@ -1,4 +1,8 @@
 import {
+  currentOrganizer,
+  unscopedPath,
+} from "../../../lib/navigation/organizer";
+import {
   reconcileSubmissionRetries,
   retryableSubmissionError,
 } from "../../../lib/services/messages/booking-review";
@@ -7,12 +11,12 @@ import { navigateWorkspace } from "../../../lib/navigation/workspace-navigation"
 import { useEffect, useRef, useState } from "react";
 import {
   Avatar,
-  Brand,
   Button,
   Icon,
   type IconName,
   useNotifications,
 } from "@event-management/ui";
+import { WorkspaceBrand } from "../../auth/WorkspaceBrand";
 
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { photos } from "../../../demo/catalog/photos";
@@ -667,7 +671,9 @@ export function CustomerDashboard({
 
       if (
         selection !== referenceSelection.current ||
-        normalizePath(window.location.pathname) !== customerPaths.Messages
+        normalizePath(
+          unscopedPath(window.location.pathname, currentOrganizer()),
+        ) !== customerPaths.Messages
       )
         return;
 
@@ -734,7 +740,7 @@ export function CustomerDashboard({
           className="customer-brand-button"
           onClick={onPublic}
         >
-          <Brand />
+          <WorkspaceBrand />
         </Button>
         {tab === "Messages" && (
           <h1 className="customer-messages-heading">Messages</h1>

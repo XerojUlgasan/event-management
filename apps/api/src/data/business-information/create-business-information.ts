@@ -8,7 +8,9 @@ export function createBusinessInformationData(
   return db
     .insertInto("business_information")
     .values({ id: 1, information })
-    .onConflict((conflict) => conflict.column("id").doNothing())
+    .onConflict((conflict) =>
+      conflict.columns(["organizer_id", "id"]).doNothing(),
+    )
     .returning(["information", "updated_at"])
     .executeTakeFirst();
 }

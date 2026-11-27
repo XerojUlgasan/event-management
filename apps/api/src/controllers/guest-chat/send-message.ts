@@ -3,9 +3,8 @@ import {
   parseMessageInput,
 } from "../messages/parse-message-input.js";
 import { createRoute, z } from "@hono/zod-openapi";
-import { getCookie } from "hono/cookie";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { GUEST_COOKIE } from "../../utils/guest-chat.js";
+import { getGuestToken } from "../../utils/guest-chat.js";
 import { errors, statusSchema } from "./schemas.js";
 import { idParams, json } from "../messages/http.js";
 import { sendGuestMessageService } from "../../services/guest-chat/send-message.js";
@@ -52,7 +51,7 @@ export const sendGuestMessageRouteHandler: AppRouteHandler<
     await sendGuestMessageService(
       c.get("db"),
       c.req.valid("param").id,
-      getCookie(c, GUEST_COOKIE),
+      getGuestToken(c),
       body,
       requestId!,
       c.req.raw.signal,

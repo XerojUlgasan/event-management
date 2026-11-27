@@ -13,6 +13,7 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
+import { currentOrganizer } from "../../../../lib/navigation/organizer";
 import {
   getAdminUsers,
   type AdminUser,
@@ -202,7 +203,9 @@ export function CustomersPage() {
           <ActivityList
             items={[
               {
-                title: "Account created",
+                title: currentOrganizer()
+                  ? "First organizer activity"
+                  : "Account created",
                 detail: new Date(selectedCustomer.createdAt).toLocaleDateString(
                   "en-PH",
                   { year: "numeric", month: "long", day: "numeric" },

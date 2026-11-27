@@ -185,12 +185,19 @@ after(async () => {
   }
 });
 
-function call(path: string, method = "GET", body?: unknown, cookie?: string) {
+function call(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  cookie?: string,
+  organizerSlug?: string,
+) {
   return app.request(`/v1${path}`, {
     method,
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(cookie ? { Cookie: cookie } : {}),
+      ...(organizerSlug ? { "X-Organizer-Slug": organizerSlug } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -266,14 +273,10 @@ test("Realtime tokens are limited to the live session and requested receive scop
     const response = await issue(id, cookie);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const result = await read(response, 200);
-    const { payload } = await jwtVerify(
-      result.token,
-      key,
-      {
-        algorithms: ["HS256"],
-        audience: "authenticated",
-      },
-    );
+    const { payload } = await jwtVerify(result.token, key, {
+      algorithms: ["HS256"],
+      audience: "authenticated",
+    });
     const session = await db
       .selectFrom("sessions")
       .select(["id", "user_id"])
@@ -289,6 +292,8 @@ test("Realtime tokens are limited to the live session and requested receive scop
     assert.equal(payload.clemora_scope, "conversation_messages");
     assert.equal(payload.clemora_session_id, session.id);
     assert.equal(payload.conversation_id, id);
+    assert.equal(result.topic, `conversation:${id}`);
+    assert.equal(payload.organizer_id, undefined);
     assert.ok(payload.exp && payload.iat);
     assert.equal(payload.exp - payload.iat, 300);
     assert.equal(new Date(result.expiresAt).getTime(), payload.exp * 1000);
@@ -306,6 +311,7 @@ test("Realtime tokens are limited to the live session and requested receive scop
     assert.equal(notificationPayload.clemora_scope, "user_notifications");
     assert.equal(notificationPayload.clemora_session_id, session.id);
     assert.equal(notificationPayload.conversation_id, undefined);
+    assert.equal(notificationResult.topic, `notifications:${session.user_id}`);
     assert.ok(notificationPayload.exp && notificationPayload.iat);
     assert.equal(notificationPayload.exp - notificationPayload.iat, 300);
     assert.equal(
@@ -331,14 +337,86 @@ test("Realtime tokens are limited to the live session and requested receive scop
     await issueNotifications(shortSessionCookie),
     200,
   );
-  const { payload: shortPayload } = await jwtVerify(
-    shortResult.token,
-    key,
-  );
+  const { payload: shortPayload } = await jwtVerify(shortResult.token, key);
   assert.equal(shortPayload.exp, expiration);
 
   await db.deleteFrom("sessions").where("id", "=", shortSession.id).execute();
   await read(await issueNotifications(shortSessionCookie), 401);
+});
+
+test("Realtime binds notifications and conversation tokens to the selected organizer and its membership", async (t) => {
+  const secret = randomUUID();
+  setTestConfig({ SUP_JWT_KEY: secret });
+  t.after(() => setTestConfig({ SUP_JWT_KEY: undefined }));
+
+  const [first, second] = await db
+    .insertInto("organizers")
+    .values([
+      { slug: "realtime-first", name: "First Organizer" },
+      { slug: "realtime-second", name: "Second Organizer" },
+    ])
+    .returning(["id", "slug"])
+    .execute();
+  const conversation = await db
+    .insertInto("conversations")
+    .values({ organizer_id: first.id, customer_id: customerId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  t.after(async () => {
+    const organizerIds = [first.id, second.id];
+    await db
+      .deleteFrom("conversations")
+      .where("id", "=", conversation.id)
+      .execute();
+    await db
+      .deleteFrom("organizer_memberships")
+      .where("organizer_id", "in", organizerIds)
+      .execute();
+    await db
+      .deleteFrom("ai_agent_settings")
+      .where("organizer_id", "in", organizerIds)
+      .execute();
+    await db.deleteFrom("organizers").where("id", "in", organizerIds).execute();
+  });
+
+  const issue = (body: unknown, cookie: string, organizerSlug?: string) =>
+    call("/auth/realtime-token", "POST", body, cookie, organizerSlug);
+
+  const target = { conversationId: conversation.id };
+  const notifications = { scope: "notifications" };
+  await read(await issue(target, adminCookie), 404);
+  await read(await issue(target, adminCookie, first.slug), 404);
+  await read(await issue(target, customerCookie, second.slug), 404);
+  await read(await issue(notifications, customerCookie, second.slug), 404);
+
+  const firstToken = await read(
+    await issue(target, customerCookie, first.slug),
+    200,
+  );
+  const firstNotifications = await read(
+    await issue(notifications, customerCookie, first.slug),
+    200,
+  );
+  assert.equal(firstToken.topic, `conversation:${first.id}:${conversation.id}`);
+  assert.equal(
+    firstNotifications.topic,
+    `notifications:${first.id}:${customerId}`,
+  );
+  const key = new TextEncoder().encode(secret);
+
+  for (const { token } of [firstToken, firstNotifications]) {
+    const { payload } = await jwtVerify(token, key);
+    assert.equal(payload.organizer_id, first.id);
+    assert.equal(payload.sub, customerId);
+  }
+
+  await db
+    .deleteFrom("organizer_memberships")
+    .where("organizer_id", "=", first.id)
+    .where("user_id", "=", customerId)
+    .execute();
+  await read(await issue(target, customerCookie, first.slug), 404);
+  await read(await issue(notifications, customerCookie, first.slug), 404);
 });
 
 test("read receipts mark only incoming messages through a saved keyset boundary", async (t) => {

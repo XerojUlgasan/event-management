@@ -903,7 +903,8 @@ html:has(.public-site) {
   flex-direction: column;
   gap: 4px;
 }
-.side-nav button {
+.side-nav button,
+.side-nav a {
   width: 100%;
   min-height: 42px;
   border: 0;
@@ -915,10 +916,12 @@ html:has(.public-site) {
   color: inherit;
   background: var(--transparent);
   text-align: left;
+  text-decoration: none;
   font-size: 13px;
   font-weight: 500;
 }
-.side-nav button:hover {
+.side-nav button:hover,
+.side-nav a:hover {
   background: var(--surface-raised);
   color: var(--text-primary);
 }

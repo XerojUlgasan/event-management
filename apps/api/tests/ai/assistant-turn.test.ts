@@ -277,11 +277,17 @@ after(async () => {
   }
 });
 
-function call(path: string, cookie: string, body?: unknown) {
+function call(
+  path: string,
+  cookie: string,
+  body?: unknown,
+  organizerSlug?: string,
+) {
   return app.request(`/v1${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: {
       Cookie: cookie,
+      ...(organizerSlug ? { "X-Organizer-Slug": organizerSlug } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -6430,6 +6436,132 @@ test("supporting document lookup distinguishes no matches from an unavailable pr
     assert.equal(failedAudit.assistant_message_id, failed.assistantMessage?.id);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("assistant identity and business, catalog, and document evidence follow the conversation's organizer", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalEmbeddingModel = process.env.EMBEDDING_MODEL;
+  const vector = [1, ...Array<number>(767).fill(0)];
+  setTestConfig({ EMBEDDING_MODEL: "google/gemini-embedding-2" });
+  globalThis.fetch = async () =>
+    Response.json({ embeddings: [vector], warnings: [] });
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    setTestConfig({ EMBEDDING_MODEL: originalEmbeddingModel });
+  });
+
+  const fixtures = await Promise.all(
+    ["Cypress", "Willow"].map(async (name) => {
+      const slug = name.toLowerCase();
+      const organizer = await db
+        .insertInto("organizers")
+        .values({ slug, name: `${name} Events` })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const organizer_id = organizer.id;
+      await db
+        .updateTable("ai_agent_settings")
+        .set({ display_name: `${name} Assistant` })
+        .where("organizer_id", "=", organizer_id)
+        .execute();
+      await db
+        .insertInto("business_information")
+        .values({
+          id: 1,
+          organizer_id,
+          information: { about: { name: `${name} Business` } },
+        })
+        .execute();
+      await db
+        .insertInto("packages")
+        .values({
+          organizer_id,
+          name: `${name} Package`,
+          slug: "same-listing",
+          price: 1000,
+          max_guests: 100,
+        })
+        .execute();
+      const document = await db
+        .insertInto("supporting_documents")
+        .values({
+          organizer_id,
+          original_filename: `${name} Handbook.pdf`,
+          storage_key: `${randomUUID()}.pdf`,
+          mime_type: "application/pdf",
+          byte_size: 500,
+          file_sha256: "a".repeat(64),
+          pipeline_version: "fixture",
+          extraction_status: "complete",
+          page_count: 1,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto("supporting_document_chunks")
+        .values({
+          document_id: document.id,
+          ordinal: 1,
+          page_start: 1,
+          page_end: 1,
+          heading_path: ["Venue"],
+          content_text: `${name} reference passage`,
+          content_hash: "b".repeat(64),
+          embedding: sql<string>`${JSON.stringify(vector)}`,
+          embedding_model: "google/gemini-embedding-2",
+          embedded_at: new Date(),
+        })
+        .execute();
+      const conversation = await db
+        .insertInto("conversations")
+        .values({ organizer_id, customer_id: customer.id })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      return { name, slug, conversationId: conversation.id };
+    }),
+  );
+
+  for (const { name, slug, conversationId } of fixtures) {
+    useToolCalls([
+      { toolName: "searchPublicCatalog", input: { catalogType: "package" } },
+      { toolName: "getBusinessInformation", input: {} },
+      {
+        toolName: "searchSupportingDocuments",
+        input: { query: "venue access" },
+      },
+    ]);
+    const response = await call(
+      "/messages/conversation/messages",
+      customer.cookie,
+      {
+        conversationId,
+        body: "What packages, contact details and venue guidance do you have?",
+      },
+      slug,
+    );
+    assert.equal(response.status, 201, await response.clone().text());
+    const result = customerMessageResultSchema.parse(await response.json());
+    assert.ok(result.assistantMessage);
+    assert.equal(result.assistantError, null);
+    const modelEvidence = JSON.stringify(model.doGenerateCalls[1].prompt);
+
+    for (const expected of [
+      `${name} Events`,
+      `${name} Assistant`,
+      `${name} Package`,
+      `${name} Business`,
+      `${name} reference passage`,
+      `/${slug}/packages/same-listing`,
+    ])
+      assert.ok(modelEvidence.includes(expected), expected);
+
+    for (const other of fixtures.filter((other) => other.slug !== slug))
+      assert.ok(
+        !modelEvidence.includes(other.name),
+        "other organizer leaked to the model",
+      );
   }
 });
 

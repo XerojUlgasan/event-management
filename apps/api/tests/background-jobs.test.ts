@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { Kysely, PostgresDialect, sql } from "kysely";
+import { type Kysely, sql } from "kysely";
 import { Pool } from "pg";
 import type { DB } from "../src/db/types.js";
+import {
+  createOrganizerDatabase,
+  withOrganizerDatabase,
+} from "../src/db/organizer-database.js";
 import { claimJobData } from "../src/data/background-jobs/claim-job.js";
 import { finishJobData } from "../src/data/background-jobs/finish-job.js";
 import { heartbeatJobData } from "../src/data/background-jobs/heartbeat-job.js";
@@ -77,15 +81,19 @@ before(async () => {
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
   const pool = new Pool({ ...connection, database });
-  db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+  db = createOrganizerDatabase({ ...connection, database });
   const root = new URL("../prisma/migrations/", import.meta.url);
 
-  for (const entry of (await readdir(root, { withFileTypes: true }))
-    .filter((e) => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name))) {
-    await pool.query(
-      await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
-    );
+  try {
+    for (const entry of (await readdir(root, { withFileTypes: true }))
+      .filter((e) => e.isDirectory())
+      .sort((a, b) => a.name.localeCompare(b.name))) {
+      await pool.query(
+        await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
+      );
+    }
+  } finally {
+    await pool.end();
   }
 });
 after(async () => {
@@ -156,6 +164,136 @@ test("a hosted catalog invocation claims one catalog job and leaves other jobs q
   assert.equal(other?.status, "pending");
   assert.equal(other?.attempts, 0);
   await clear();
+});
+
+test("the worker deduplicates and processes a catalog job within its persisted organizer", async () => {
+  const [first, second] = await db
+    .insertInto("organizers")
+    .values([
+      { slug: "queue-first", name: "First Organizer" },
+      { slug: "queue-second", name: "Second Organizer" },
+    ])
+    .returning("id")
+    .execute();
+  const listing = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: second.id,
+      name: "Second Organizer Package",
+      slug: "second-organizer-package",
+      max_guests: 100,
+      price: 50_000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const payload = { packageId: listing.id };
+
+  const enqueueFor = (organizerId: string) =>
+    withOrganizerDatabase(db, organizerId, enqueue.bind(null, payload));
+
+  try {
+    await assert.rejects(enqueueFor(first.id));
+    // A pre-existing, misrouted row must still be claimable without access to
+    // the other organizer's listing. Insert it as the fixture operator.
+    const { id: foreignJob } = await db
+      .insertInto("background_jobs")
+      .values({
+        organizer_id: first.id,
+        type: "embed_package",
+        dedupe_key: listing.id,
+        payload,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const ownerJob = await enqueueFor(second.id);
+    assert.ok(foreignJob && ownerJob && foreignJob !== ownerJob);
+    assert.equal(await enqueueFor(second.id), ownerJob);
+
+    const seen: string[] = [];
+
+    const options = {
+      signal,
+      execute: async (_type: string, _payload: unknown, scoped: Kysely<DB>) => {
+        const job = await scoped
+          .selectFrom("background_jobs")
+          .select(["id", "organizer_id"])
+          .where("status", "=", "running")
+          .executeTakeFirstOrThrow();
+        const visible = await scoped
+          .selectFrom("packages")
+          .select("id")
+          .where("id", "=", listing.id)
+          .executeTakeFirst();
+
+        assert.equal(visible?.id, job.id === ownerJob ? listing.id : undefined);
+        seen.push(job.id);
+      },
+    };
+
+    assert.equal(await runOneBackgroundJob(db, options), true);
+    assert.equal(await runOneBackgroundJob(db, options), true);
+    assert.deepEqual(new Set(seen), new Set([foreignJob, ownerJob]));
+    assert.deepEqual(
+      (await rows()).map(({ status }) => status),
+      ["completed", "completed"],
+    );
+  } finally {
+    await clear();
+    await db.deleteFrom("packages").where("id", "=", listing.id).execute();
+    const scopeIds = [first.id, second.id];
+    await db
+      .deleteFrom("ai_agent_settings")
+      .where("organizer_id", "in", scopeIds)
+      .execute();
+    await db.deleteFrom("organizers").where("id", "in", scopeIds).execute();
+  }
+});
+
+test("removing a scoped job's source leaves the worker free to complete and advance", async () => {
+  const scope = await db
+    .insertInto("organizers")
+    .values({ slug: "queue-source-removed", name: "Removed Source Organizer" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const packageId = randomUUID();
+  await db
+    .insertInto("packages")
+    .values({
+      id: packageId,
+      organizer_id: scope.id,
+      name: "Removed Package",
+      slug: "removed-package",
+      max_guests: 100,
+      price: 50_000,
+    })
+    .execute();
+
+  try {
+    const removedJob = await withOrganizerDatabase(db, scope.id, () =>
+      enqueue({ packageId }),
+    );
+
+    await db.deleteFrom("packages").where("id", "=", packageId).execute();
+    const nextJob = await enqueue(pkg());
+    assert.equal(await runOneBackgroundJob(db, { signal }), true);
+    assert.equal(await runOneBackgroundJob(db, { signal }), true);
+    assert.equal(await runOneBackgroundJob(db, { signal }), false);
+    assert.deepEqual(
+      (await rows()).map(({ id, status }) => [id, status]),
+      [
+        [removedJob, "completed"],
+        [nextJob, "completed"],
+      ],
+    );
+  } finally {
+    await clear();
+    await db.deleteFrom("packages").where("id", "=", packageId).execute();
+    await db
+      .deleteFrom("ai_agent_settings")
+      .where("organizer_id", "=", scope.id)
+      .execute();
+    await db.deleteFrom("organizers").where("id", "=", scope.id).execute();
+  }
 });
 
 test("the hosted image worker claims a photo while catalog and document jobs wait", async () => {

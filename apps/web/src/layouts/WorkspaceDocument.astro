@@ -1,6 +1,19 @@
 ---
 import "../styles/app.css";
 import App from "../components/app/App.tsx";
+import type { Organizer } from "@event-management/contracts/organizers";
+import OrganizerBranding from "./OrganizerBranding.astro";
+
+interface Props {
+  organizerStatus?: 200 | 404 | 503;
+  organizer?: Organizer;
+}
+
+const { organizerStatus = 200, organizer } = Astro.props;
+
+const workspaceTitle = Astro.url.pathname.endsWith("/login")
+  ? "Sign in"
+  : "Workspace";
 ---
 
 <!doctype html>
@@ -10,13 +23,31 @@ import App from "../components/app/App.tsx";
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Styled by AMAC</title>
+    <title>{workspaceTitle} | {organizer?.name ?? (Astro.url.pathname === "/login" ? "Gather" : "Styled by AMAC")}</title>
+    {organizer && (
+      <OrganizerBranding
+        slug={organizer.slug}
+        fallbackName={organizer.name}
+        titlePrefix={workspaceTitle}
+      />
+    )}
   </head>
   <body>
-    <App
-      client:only="react"
-      initialPath={Astro.url.pathname}
-      initialSearch={Astro.url.search}
-    />
+    {organizerStatus === 200 ? (
+      <App
+        client:only="react"
+        initialPath={Astro.url.pathname}
+        initialSearch={Astro.url.search}
+        organizer={organizer}
+      />
+    ) : (
+      <main>
+        <h1>
+          {organizerStatus === 404
+            ? "Organizer not found"
+            : "Organizer unavailable"}
+        </h1>
+      </main>
+    )}
   </body>
 </html>

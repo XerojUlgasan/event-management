@@ -13,7 +13,7 @@ export async function seedAgentSettings(db: SeedDb) {
     .values({ id: 1, additional_instructions: additionalInstructions })
     .onConflict((conflict) =>
       conflict
-        .column("id")
+        .columns(["organizer_id", "id"])
         .doUpdateSet((expression) => ({
           additional_instructions: additionalInstructions,
           revision: expression("ai_agent_settings.revision", "+", 1),

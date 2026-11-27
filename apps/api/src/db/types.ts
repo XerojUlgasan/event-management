@@ -30,8 +30,10 @@ export interface AiAgentSettings {
   display_name: Generated<string>;
   greeting: string | null;
   id: number;
+  organizer_id: Generated<string | null>;
   personality: Generated<string>;
   revision: Generated<number>;
+  row_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
 
@@ -59,6 +61,7 @@ export interface AuditEvents {
   entity_type: string;
   id: Generated<string>;
   metadata: Generated<Json>;
+  organizer_id: Generated<string | null>;
 }
 
 export interface BackgroundJobs {
@@ -71,6 +74,7 @@ export interface BackgroundJobs {
   last_error: string | null;
   lease_expires_at: Timestamp | null;
   lease_token: string | null;
+  organizer_id: Generated<string | null>;
   payload: Generated<Json>;
   status: Generated<string>;
   type: string;
@@ -89,6 +93,7 @@ export interface BookingRequests {
   event_type: string | null;
   guest_count: number | null;
   id: Generated<string>;
+  organizer_id: Generated<string | null>;
   out_of_range: boolean;
   package_id: string | null;
   phone_number: string | null;
@@ -117,6 +122,8 @@ export interface BookingRequestStatusHistory {
 export interface BusinessInformation {
   id: number;
   information: Generated<Json>;
+  organizer_id: Generated<string | null>;
+  row_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
 
@@ -145,12 +152,8 @@ export interface Conversations {
   guest_customer_message_count: Generated<number>;
   guest_identity_id: string | null;
   id: Generated<string>;
+  organizer_id: Generated<string | null>;
   updated_at: Generated<Timestamp>;
-}
-
-export interface DeploymentWorkflowTest {
-  created_at: Generated<Timestamp>;
-  id: Generated<string>;
 }
 
 export interface EventsDay {
@@ -168,6 +171,7 @@ export interface EventsDay {
 export interface GuestChatIdentities {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  organizer_id: Generated<string | null>;
   token_hash: string;
 }
 
@@ -188,6 +192,7 @@ export interface MediaAssets {
   id: Generated<string>;
   kind: string;
   mime_type: string | null;
+  organizer_id: Generated<string | null>;
   showcase_record_id: string | null;
   source: string;
   storage_key: string | null;
@@ -224,11 +229,25 @@ export interface Messages {
 export interface Notifications {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  organizer_id: Generated<string | null>;
   payload: Json;
   read_at: Timestamp | null;
   recipient_user_id: string;
   source_event_id: string;
   type: string;
+}
+
+export interface OrganizerMemberships {
+  joined_at: Generated<Timestamp>;
+  organizer_id: string;
+  role: string;
+  user_id: string;
+}
+
+export interface Organizers {
+  id: Generated<string>;
+  name: string;
+  slug: string;
 }
 
 export interface Packages {
@@ -241,6 +260,7 @@ export interface Packages {
   id: Generated<string>;
   max_guests: number;
   name: string;
+  organizer_id: Generated<string | null>;
   package_type: Generated<string>;
   price: number;
   published_at: Generated<Timestamp | null>;
@@ -280,6 +300,7 @@ export interface Services {
   id: Generated<string>;
   included_hours: number | null;
   name: string;
+  organizer_id: Generated<string | null>;
   published_at: Generated<Timestamp>;
   slug: string;
   thumbnail_media_id: string | null;
@@ -300,6 +321,7 @@ export interface ShowcaseRecords {
   created_by: string | null;
   description: string;
   id: Generated<string>;
+  organizer_id: Generated<string | null>;
   published_at: Timestamp | null;
   slug: string;
   title: string;
@@ -328,6 +350,7 @@ export interface SupportingDocuments {
   file_sha256: string;
   id: Generated<string>;
   mime_type: string;
+  organizer_id: Generated<string | null>;
   original_filename: string;
   page_count: number | null;
   pipeline_version: string;
@@ -357,7 +380,6 @@ export interface DB {
   business_information: BusinessInformation;
   catalog_knowledge: CatalogKnowledge;
   conversations: Conversations;
-  deployment_workflow_test: DeploymentWorkflowTest;
   events_day: EventsDay;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
@@ -365,6 +387,8 @@ export interface DB {
   message_images: MessageImages;
   messages: Messages;
   notifications: Notifications;
+  organizer_memberships: OrganizerMemberships;
+  organizers: Organizers;
   packages: Packages;
   quotations: Quotations;
   services: Services;

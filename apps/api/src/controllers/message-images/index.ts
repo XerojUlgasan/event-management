@@ -2,7 +2,7 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { getCookie } from "hono/cookie";
 import type { HonoEnv } from "../../types/hono.js";
 import { SESSION_COOKIE } from "../../utils/session.js";
-import { GUEST_COOKIE } from "../../utils/guest-chat.js";
+import { getGuestToken } from "../../utils/guest-chat.js";
 import { readMessageImageService } from "../../services/messages/read-message-image.js";
 
 const routes = new OpenAPIHono<HonoEnv>();
@@ -24,8 +24,9 @@ routes.openapi(route, async (c) => {
     c.get("db"),
     c.req.valid("param").id,
     getCookie(c, SESSION_COOKIE),
-    getCookie(c, GUEST_COOKIE),
+    getGuestToken(c),
     c.req.raw.signal,
+    c.get("organizer")?.id,
   );
 
   if (result.kind === "not-found")

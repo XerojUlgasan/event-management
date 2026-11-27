@@ -81,7 +81,10 @@ before(async () => {
 
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
-  setTestConfig({ TEXT_MODEL: modelId });
+  setTestConfig({
+    TEXT_MODEL: modelId,
+    EMBEDDING_MODEL: "google/gemini-embedding-2",
+  });
   useReply("Hello from AMAC AI");
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));

@@ -1,19 +1,66 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
+function directoryCustomers(db: Kysely<DB>, organizerId?: string) {
+  const users = db
+    .selectFrom("users")
+    .select(["users.id", "users.display_name", "users.email"]);
+
+  if (organizerId)
+    return users
+      .innerJoin(
+        "organizer_memberships",
+        "organizer_memberships.user_id",
+        "users.id",
+      )
+      .where("organizer_memberships.organizer_id", "=", organizerId)
+      .where("organizer_memberships.role", "=", "customer")
+      .select("organizer_memberships.joined_at as created_at");
+
+  return users
+    .select("users.created_at")
+    .where("users.role", "=", "customer")
+    .where((eb) =>
+      eb.or([
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("organizer_memberships")
+              .select("user_id")
+              .whereRef("user_id", "=", "users.id"),
+          ),
+        ),
+        eb.exists(
+          eb
+            .selectFrom("conversations")
+            .select("customer_id")
+            .whereRef("customer_id", "=", "users.id")
+            .where("organizer_id", "is", null),
+        ),
+        eb.exists(
+          eb
+            .selectFrom("booking_requests")
+            .select("customer_id")
+            .whereRef("customer_id", "=", "users.id")
+            .where("organizer_id", "is", null),
+        ),
+      ]),
+    );
+}
+
 export function listUsersData(
   db: Kysely<DB>,
   input: {
     search: string;
     position?: { name: string; id: string };
     limit: number;
+    organizerId?: string;
   },
 ) {
   let query = db
-    .selectFrom("users")
-    .select(["id", "display_name", "email", "role", "created_at"])
-    .select(sql<string>`coalesce(display_name, '')`.as("cursor_name"))
-    .where("role", "=", "customer");
+    .selectFrom(directoryCustomers(db, input.organizerId).as("customer"))
+    .selectAll("customer")
+    .select(sql<string>`coalesce(display_name, '')`.as("cursor_name"));
 
   if (input.search)
     query = query.where(
@@ -32,14 +79,12 @@ export function listUsersData(
     .execute();
 }
 
-export async function userDirectoryStats(db: Kysely<DB>) {
+export async function userDirectoryStats(db: Kysely<DB>, organizerId?: string) {
   const row = await db
-    .selectFrom("users")
+    .selectFrom(directoryCustomers(db, organizerId).as("customer"))
     .select([
-      sql<number>`count(*) filter (where role = 'customer')::int`.as(
-        "customer_total",
-      ),
-      sql<number>`count(*) filter (where role = 'customer' and date_trunc('month', created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila'))::int`.as(
+      sql<number>`count(*)::int`.as("customer_total"),
+      sql<number>`count(*) filter (where date_trunc('month', created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila'))::int`.as(
         "customer_joined",
       ),
     ])

@@ -355,7 +355,7 @@ export function NotificationBell({ profileId }: { profileId: string }) {
 
         if (stopped) return;
 
-        const subscription = client.channel(`notifications:${profileId}`, {
+        const subscription = client.channel(credentials.topic, {
           config: { private: true },
         });
         channel = subscription;

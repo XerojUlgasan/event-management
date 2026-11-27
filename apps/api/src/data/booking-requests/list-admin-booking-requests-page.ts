@@ -11,6 +11,7 @@ export const listAdminBookingRequestsPageData = (
     status?: string;
     preferredDate?: string;
     customerId?: string;
+    organizerOnly?: boolean;
     position?: { submittedAt: string; id: string };
     limit: number;
   },
@@ -23,6 +24,8 @@ export const listAdminBookingRequestsPageData = (
 
   if (input.customerId)
     query = query.where("customer_id", "=", input.customerId);
+
+  if (input.organizerOnly) query = query.where("organizer_id", "is not", null);
 
   if (input.preferredDate)
     query = query.where(sql<boolean>`(

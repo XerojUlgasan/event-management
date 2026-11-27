@@ -2,6 +2,7 @@ import { organizerPath } from "../../lib/services/organizers/branding";
 import { CatalogThumbnail } from "@event-management/ui";
 import type { CatalogRecommendation } from "@event-management/contracts/messages";
 import { packageImageSrc } from "../../lib/data/catalog/packages";
+import { currentOrganizer } from "../../lib/navigation/organizer";
 import {
   priceLabel,
   servicePricingLabels,
@@ -12,7 +13,7 @@ function RecommendationLink({
   recommendation,
   price,
   detail,
-  organizer,
+  organizer = currentOrganizer() ?? undefined,
 }: {
   recommendation: CatalogRecommendation;
   price: string;

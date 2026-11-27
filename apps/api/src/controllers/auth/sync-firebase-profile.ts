@@ -3,7 +3,7 @@ import { openapiJson } from "../../utils/openapi.js";
 import { jsonError } from "../../utils/service-result.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { errorSchema, profileSchema, toProfile } from "./profile.js";
+import { errorSchema, profileSchema, toWorkspaceProfile } from "./profile.js";
 import { syncFirebaseProfileService } from "../../services/auth/sync-firebase-profile.js";
 import { startSessionService } from "../../services/auth/start-session.js";
 
@@ -80,5 +80,5 @@ export const syncFirebaseProfileRouteHandler: AppRouteHandler<
   // The app profile and role belong to our database, including after linking.
   await startSessionService(c, result.row.id);
 
-  return c.json(toProfile(result.row), 200);
+  return c.json(await toWorkspaceProfile(c, result.row), 200);
 };

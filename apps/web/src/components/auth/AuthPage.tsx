@@ -18,16 +18,19 @@ import {
 } from "@event-management/contracts/person-name";
 import { useState } from "react";
 import type { SubmitEvent } from "react";
-import { Brand, Button, FormField, Icon } from "@event-management/ui";
+import { Button, FormField, Icon } from "@event-management/ui";
+import { WorkspaceBrand } from "./WorkspaceBrand";
 
 import { firebaseConfigured, useAuth } from "../../lib/auth/AuthProvider";
 
 export function AuthPage({
   onBack,
   initialMode = "signin",
+  globalBrand = false,
 }: {
   onBack: () => void;
   initialMode?: "signin" | "register";
+  globalBrand?: boolean;
 }) {
   const { notifyError } = useNotifications();
   const {
@@ -73,7 +76,9 @@ export function AuthPage({
 
       if (!isValidPersonName(name)) {
         setFormError(
-          notifyError(personNameValidationMessage(name) || "Enter a valid name."),
+          notifyError(
+            personNameValidationMessage(name) || "Enter a valid name.",
+          ),
         );
 
         return;
@@ -137,7 +142,7 @@ export function AuthPage({
           <Icon name="arrow" size={16} /> Back to customer site
         </Button>
         <div className="login-visual-content">
-          <Brand light />
+          <WorkspaceBrand platform={globalBrand} light />
           <div className="login-quote">
             One connected workspace, from first inquiry to final service.
           </div>
@@ -158,9 +163,9 @@ export function AuthPage({
             <Button
               variant="plain"
               onClick={onBack}
-              aria-label="Styled by AMAC home"
+              aria-label={globalBrand ? "Gather home" : "Organizer home"}
             >
-              <Brand />
+              <WorkspaceBrand platform={globalBrand} />
             </Button>
           </div>
           <Tabs

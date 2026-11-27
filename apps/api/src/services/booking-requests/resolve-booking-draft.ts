@@ -72,7 +72,7 @@ export async function resolveBookingDraft(
 
   if (outOfRange)
     warnings.push(
-      `Your guest count exceeds this package’s listed capacity of ${pkg.max_guests}. AMAC will review the fit.`,
+      `Your guest count exceeds this package’s listed capacity of ${pkg.max_guests}. The organizer will review the fit.`,
     );
 
   const result = createSchema.safeParse({

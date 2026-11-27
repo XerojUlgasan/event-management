@@ -53,7 +53,11 @@ export const requireSession = createMiddleware<HonoEnv>(async (c, next) => {
     return c.json({ error: "Not signed in" }, 401);
   }
 
-  const result = await resolveSessionService(c.get("db"), token);
+  const result = await resolveSessionService(
+    c.get("db"),
+    token,
+    c.get("organizer")?.id,
+  );
 
   if (result.kind === "not-found") {
     // An in-flight request may still carry the token just replaced by rotation.
@@ -78,7 +82,7 @@ export const requireSession = createMiddleware<HonoEnv>(async (c, next) => {
   await next();
 });
 
-// Administrative privileges come from the saved account role.
+// The session carries the membership role within an organizer workspace.
 export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
   const user = c.get("session").user;
 

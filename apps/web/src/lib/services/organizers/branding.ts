@@ -39,7 +39,8 @@ export function organizerBusinessDetails(
   };
 }
 
-export const ORGANIZER_SLUG_HEADER = "X-Organizer-Slug";
+export { organizerSlugHeader as ORGANIZER_SLUG_HEADER } from "@event-management/contracts/organizers";
+
 export const ORGANIZER_LOGO_ACCEPT = "image/png,image/jpeg,image/webp";
 export const ORGANIZER_LOGO_MAX_BYTES = 512 * 1024;
 

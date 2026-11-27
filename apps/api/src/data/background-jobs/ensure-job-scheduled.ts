@@ -13,6 +13,7 @@ export async function ensureJobScheduledData(
   await lockBackgroundJobsData(trx);
   const active = await sql<{ exists: boolean }>`select exists (
     select 1 from background_jobs where type = ${type} and dedupe_key = ${key}
+      and organizer_id is not distinct from gather_organizer_access.current_organizer_id()
       and status in ('pending', 'running')
   ) as exists`.execute(trx);
 

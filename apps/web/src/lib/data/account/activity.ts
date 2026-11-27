@@ -1,10 +1,8 @@
+import type { OrganizerBooking } from "@event-management/contracts/organizers";
 import type { BookingRequest } from "../booking-requests/requests";
 import { request } from "../../http/request";
 
-export type AccountBooking = BookingRequest & {
-  organizer: { slug: string; name: string };
-  href: string;
-};
+export type AccountBooking = OrganizerBooking<BookingRequest>;
 
 export function getAccountBookings(cursor?: string) {
   const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";

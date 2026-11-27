@@ -108,11 +108,13 @@ export async function searchPublicCatalogService({
   input: rawInput,
   readPhoto,
   abortSignal,
+  organizerSlug,
 }: {
   db: Kysely<DB>;
   input: SearchPublicCatalogInput;
   readPhoto?: CatalogSearchPhotoReader;
   abortSignal?: AbortSignal;
+  organizerSlug?: string;
 }) {
   const input = searchPublicCatalogInputSchema.parse(rawInput);
   const scope = `public-catalog-search-v1:${catalogKnowledgeDigest(
@@ -125,10 +127,14 @@ export async function searchPublicCatalogService({
       input.pax ?? null,
       input.pricingType ?? null,
       ...(input.photoAttachmentId ? [input.photoAttachmentId] : []),
+      ...(organizerSlug ? [{ organizerSlug }] : []),
     ]),
   )}`;
   const position = parsePageCursor(input.cursor, positionSchema, scope);
   const usesEmbedding = !!(input.query || input.photoAttachmentId);
+  const storefront = organizerSlug
+    ? `/${encodeURIComponent(organizerSlug)}`
+    : "";
 
   if (
     position &&
@@ -293,7 +299,7 @@ export async function searchPublicCatalogService({
           type: listing.type,
           name: listing.name,
           description: short(listing.description, 300),
-          url: `/${listing.type === "package" ? "packages" : "services"}/${encodeURIComponent(listing.slug)}`,
+          url: `${storefront}/${listing.type === "package" ? "packages" : "services"}/${encodeURIComponent(listing.slug)}`,
           price: listing.price,
           capacity: listing.capacity,
           evidence,

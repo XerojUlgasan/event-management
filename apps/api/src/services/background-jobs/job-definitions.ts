@@ -30,6 +30,13 @@ function defineJob<S extends z.ZodType>(definition: {
 
       return { payload: parsed, key: definition.dedupeKey(parsed) };
     },
+    safeParse: (payload: unknown) => {
+      const parsed = definition.payloadSchema.safeParse(payload);
+
+      if (!parsed.success) return undefined;
+
+      return { payload: parsed.data, key: definition.dedupeKey(parsed.data) };
+    },
     run: (
       db: Kysely<DB>,
       payload: unknown,
@@ -63,11 +70,12 @@ export const jobDefinitions = {
   embed_package: defineJob({
     payloadSchema: z.object({ packageId: uuid }).strict(),
     dedupeKey: (payload) => payload.packageId,
-    handler: async (db, payload, signal) =>
+    handler: async (db, payload, signal, lease) =>
       (await import("./handlers/embed-package.js")).embedPackageJob(
         db,
         payload,
         signal,
+        lease,
       ),
     retryDelaysMs,
     timeoutMs: 120_000,
@@ -75,11 +83,12 @@ export const jobDefinitions = {
   embed_service: defineJob({
     payloadSchema: z.object({ serviceId: uuid }).strict(),
     dedupeKey: (payload) => payload.serviceId,
-    handler: async (db, payload, signal) =>
+    handler: async (db, payload, signal, lease) =>
       (await import("./handlers/embed-service.js")).embedServiceJob(
         db,
         payload,
         signal,
+        lease,
       ),
     retryDelaysMs,
     timeoutMs: 120_000,

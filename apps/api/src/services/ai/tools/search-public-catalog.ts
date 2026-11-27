@@ -19,7 +19,11 @@ export function createSearchPublicCatalogTool({
   canRecord = () => true,
   canExecute = () => true,
   readPhoto,
-}: AssistantToolContext & { readPhoto?: CatalogSearchPhotoReader }) {
+  organizerSlug,
+}: AssistantToolContext & {
+  readPhoto?: CatalogSearchPhotoReader;
+  organizerSlug?: string;
+}) {
   async function persist<T>(operation: Promise<T>): Promise<T> {
     try {
       return await operation;
@@ -87,6 +91,7 @@ export function createSearchPublicCatalogTool({
               return photo;
             }),
           abortSignal,
+          organizerSlug,
         });
 
         errorCode = "turn_inactive";

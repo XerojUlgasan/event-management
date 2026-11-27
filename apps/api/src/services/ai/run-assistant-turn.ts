@@ -144,7 +144,17 @@ export async function runAssistantTurnService({
   if (history.at(-1)?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
-  const { settings } = await getAgentSettingsService(db);
+  const [{ settings }, organizer] = await Promise.all([
+    getAgentSettingsService(db),
+    conversation.organizer_id
+      ? db
+          .selectFrom("organizers")
+          .select(["name", "slug"])
+          .where("id", "=", conversation.organizer_id)
+          .executeTakeFirstOrThrow()
+      : undefined,
+  ]);
+  const teamSpeaker = organizer ? "Organizer team" : "AMAC team";
   const catalogPhotos = new Map<string, SavedMessageImage>();
 
   if (settings.allowPublicCatalog) {
@@ -310,7 +320,7 @@ export async function runAssistantTurnService({
       role: message.sender_role === "customer" ? "user" : "assistant",
       content:
         message.sender_role === "admin"
-          ? `AMAC team: ${body}`
+          ? `${teamSpeaker}: ${body}`
           : message.sender_role === "assistant"
             ? `Previous assistant reply (unverified historical claims): ${body}`
             : body,
@@ -442,6 +452,7 @@ export async function runAssistantTurnService({
         history,
         signal,
         copyDeadline,
+        organizerName: organizer?.name,
       }));
     bookingConsent = "continue";
 
@@ -462,6 +473,7 @@ export async function runAssistantTurnService({
         callId: call.id,
         turnId,
         abortSignal: signal,
+        organizerName: organizer?.name,
       }).catch(async (error: unknown) => {
         await finishToolCallData(db, {
           id: call.id,
@@ -601,6 +613,8 @@ export async function runAssistantTurnService({
 
   const agent = createCustomerServiceAgent({
     settings,
+    organizer,
+    teamSpeaker,
     history,
     copyDeadline,
     readCatalogPhoto: async (id, toolSignal = signal) => {
@@ -756,7 +770,12 @@ export async function runAssistantTurnService({
     !waitingForServiceChoice &&
     (!researchingCatalog || selectionChanged)
   ) {
-    const copy = await localizeBookingReview(history, signal, copyDeadline);
+    const copy = await localizeBookingReview(
+      history,
+      signal,
+      copyDeadline,
+      organizer?.name,
+    );
     const call = await startToolCallData(db, {
       turnId,
       toolCallId: `automatic-review-${randomUUID()}`,
@@ -824,6 +843,7 @@ export async function runAssistantTurnService({
     candidates: output.suggested_replies,
     history,
     signal: copyDeadline,
+    organizerName: organizer?.name,
   });
 
   signal.throwIfAborted();

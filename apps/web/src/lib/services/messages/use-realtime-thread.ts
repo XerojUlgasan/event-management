@@ -133,7 +133,7 @@ export function useRealtimeThread({
         if (!isCurrent()) return;
 
         let joined = false;
-        const subscription = client.channel(`conversation:${id}`, {
+        const subscription = client.channel(credentials.topic, {
           config: { private: true },
         });
         channel = subscription;

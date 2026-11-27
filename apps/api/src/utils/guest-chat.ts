@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Context } from "hono";
-import { setCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import type { HonoEnv } from "../types/hono.js";
 import { config } from "../env.js";
 
@@ -10,8 +10,18 @@ export function createGuestToken() {
   return randomBytes(32).toString("base64url");
 }
 
+function guestCookieName(c: Context<HonoEnv>) {
+  const slug = c.get("organizer")?.slug;
+
+  return slug ? `${GUEST_COOKIE}_${slug}` : GUEST_COOKIE;
+}
+
+export function getGuestToken(c: Context<HonoEnv>) {
+  return getCookie(c, guestCookieName(c));
+}
+
 export function setGuestCookie(c: Context<HonoEnv>, token: string) {
-  setCookie(c, GUEST_COOKIE, token, {
+  setCookie(c, guestCookieName(c), token, {
     httpOnly: true,
     secure: config.NODE_ENV === "production",
     sameSite: "Lax",

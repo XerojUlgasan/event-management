@@ -38,7 +38,11 @@ export const getShowcaseMediaRouteHandler: AppRouteHandler<
     const token = getCookie(c, SESSION_COOKIE);
 
     if (token) {
-      const resolved = await resolveSessionService(c.get("db"), token);
+      const resolved = await resolveSessionService(
+        c.get("db"),
+        token,
+        c.get("organizer")?.id,
+      );
 
       if (resolved.kind === "ok" && resolved.session.user.role === "admin") {
         media = await findAdminShowcaseMediaData(

@@ -1,0 +1,13 @@
+---
+import WorkspaceDocument from "../../layouts/WorkspaceDocument.astro";
+import { resolveOrganizer } from "../../lib/server/http/organizer-status";
+
+const result = await resolveOrganizer(Astro.params.organizer);
+
+Astro.response.status = result.status;
+---
+
+<WorkspaceDocument
+  organizerStatus={result.status}
+  organizer={result.organizer}
+/>

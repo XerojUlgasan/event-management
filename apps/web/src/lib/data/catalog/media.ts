@@ -1,3 +1,4 @@
+import { currentOrganizer } from "../../navigation/organizer";
 import type { CatalogMedia } from "@event-management/contracts/catalog";
 import { apiBase, request } from "../../http/request";
 
@@ -16,7 +17,10 @@ export const deleteCatalogMedia = (id: string) =>
     "DELETE",
   );
 
-export const catalogMediaSrc = (url: string, organizer?: string) => {
+export const catalogMediaSrc = (
+  url: string,
+  organizer: string | null = currentOrganizer(),
+) => {
   if (!url.startsWith("/v1/")) return url;
 
   if (organizer) return `/${encodeURIComponent(organizer)}${url}`;
