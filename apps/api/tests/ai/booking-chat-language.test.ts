@@ -5,11 +5,13 @@ import {
   bookingLanguageSamples,
   localizeBookingReview,
 } from "../../src/services/ai/localize-booking-chat.js";
+import { localizeHandoff } from "../../src/services/ai/suggested-replies.js";
 import {
   bookingRequestReceipt,
   bookingReviewBody,
   bookingReviewPresets,
 } from "../../src/services/booking-requests/booking-chat-messages.js";
+import { suggestedReplyCopy } from "../../src/services/messages/suggested-reply-copy.js";
 import { setTestConfig } from "../helpers/set-test-config.js";
 
 const history = [
@@ -256,4 +258,114 @@ test("a localized receipt contains the server reference", () => {
     }),
   );
   assert.throws(() => bookingRequestReceipt("BR-ABC", { style: "other" }));
+});
+
+test("handoff uses canonical English for clear requests and preserves other customer languages", async (t) => {
+  const oldProvider = globalThis.AI_SDK_DEFAULT_PROVIDER;
+  const { TEXT_MODEL, AI_GATEWAY_API_KEY } = process.env;
+  const modelId = "fixture/handoff-translation";
+  setTestConfig({ TEXT_MODEL: modelId, AI_GATEWAY_API_KEY: "fixture-key" });
+  t.after(() => {
+    globalThis.AI_SDK_DEFAULT_PROVIDER = oldProvider;
+    setTestConfig({ TEXT_MODEL, AI_GATEWAY_API_KEY });
+  });
+
+  const organizer = "Luna Events Studio";
+  const change =
+    "Can you remove the bilingual host and switch my booking to a larger package?";
+  const spanish = suggestedReplyCopy("es");
+  const taglish = suggestedReplyCopy("taglish");
+  const filipino = suggestedReplyCopy("fil");
+  const german = {
+    acknowledgement: `Ich habe das Gespräch zur Prüfung an das Team von ${organizer} weitergeleitet.`,
+    handoff: ["Welche Informationen kann ich dem Team geben?"],
+  };
+
+  const inOrganizer = (copy: string) => copy.replace("AMAC", organizer);
+
+  const localizedCases = [
+    [
+      ["Can you remove po the host?"],
+      inOrganizer(taglish.acknowledgement),
+      taglish.handoff,
+    ],
+    [
+      ["Puwede bang palitan ang tagapagdaloy?"],
+      inOrganizer(filipino.acknowledgement),
+      filipino.handoff,
+    ],
+    [
+      ["Können Sie die Moderation entfernen?"],
+      german.acknowledgement,
+      german.handoff,
+    ],
+    [
+      ["Please reply in Spanish.", change],
+      inOrganizer(spanish.acknowledgement),
+      spanish.handoff,
+    ],
+    [
+      ["¿Puedes quitar al presentador?"],
+      spanish.acknowledgement,
+      spanish.handoff,
+    ],
+  ] as const;
+
+  const model = new MockLanguageModelV4({
+    doGenerate: localizedCases.map(
+      ([, acknowledgement, suggested_replies]) => ({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ acknowledgement, suggested_replies }),
+          },
+        ],
+        finishReason: { unified: "stop", raw: undefined },
+        usage: {
+          inputTokens: {
+            total: 1,
+            noCache: 1,
+            cacheRead: undefined,
+            cacheWrite: undefined,
+          },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      }),
+    ),
+  });
+
+  globalThis.AI_SDK_DEFAULT_PROVIDER = new MockProviderV4({
+    languageModels: { [modelId]: model },
+  });
+
+  const handoff = (messages: readonly string[], name?: string) =>
+    localizeHandoff(
+      messages.map((body) => ({ sender_role: "customer", body })),
+      AbortSignal.timeout(1000),
+      name,
+    );
+
+  const english = suggestedReplyCopy("en");
+  assert.deepEqual(await handoff([change]), {
+    acknowledgement: english.acknowledgement,
+    suggestedReplies: english.handoff,
+  });
+  assert.deepEqual(
+    await handoff(["Gusto ko pong mag-book.", change], organizer),
+    {
+      acknowledgement: inOrganizer(english.acknowledgement),
+      suggestedReplies: english.handoff,
+    },
+  );
+  assert.equal(model.doGenerateCalls.length, 0);
+
+  for (const [messages, acknowledgement, suggestedReplies] of localizedCases) {
+    assert.deepEqual(await handoff(messages, organizer), {
+      acknowledgement: inOrganizer(acknowledgement),
+      suggestedReplies,
+    });
+  }
+
+  assert.equal(model.doGenerateCalls.length, localizedCases.length);
 });

@@ -92,6 +92,12 @@ const localizedHandoff = Output.object({
   }),
 });
 
+const clearEnglishRequest =
+  /^(?:(?:can|could|would|will|may) (?:you|i|we)|(?:i|we) (?:need|want|would like) to) (?:please )?(?:add|adjust|cancel|change|connect|help|remove|replace|speak|switch|talk|update)\b/iu;
+const mixedFilipino = /\b(?:ito|kasi|muna|paki|po|yung)\b/iu;
+const languagePreference =
+  /\b(?:answer|repl(?:y|ies)|respond|speak|write|translate|use|prefer)\b[^.!?]*\b(?:in +\p{L}|language\b)/iu;
+
 export async function generatedSuggestedReplies({
   reply,
   candidates,
@@ -155,16 +161,30 @@ export async function localizeHandoff(
   organizerName?: string,
 ) {
   const samples = bookingLanguageSamples(history);
-  const fallback = suggestedReplyCopy(fallbackReplyLanguage(samples));
   const source = suggestedReplyCopy();
 
   const acknowledgement = (copy: string) =>
     organizerName ? copy.replace("AMAC", () => organizerName) : copy;
 
+  const latest = samples.at(-1);
+
+  // The default fallback alone cannot tell English from an unrecognized language.
+  if (
+    latest &&
+    clearEnglishRequest.test(latest) &&
+    !mixedFilipino.test(latest) &&
+    fallbackReplyLanguage([latest]) === "en" &&
+    !samples.some((sample) => languagePreference.test(sample))
+  )
+    return {
+      acknowledgement: acknowledgement(source.acknowledgement),
+      suggestedReplies: source.handoff,
+    };
+
   try {
     const { output } = await generateText({
       model: getTextModel(),
-      system: `Translate ${organizerName ? "the assistant's" : "AMAC's"} handoff acknowledgement and customer reply. ${languageInstructions} Preserve the meaning of both strings. The chat will be passed to the team for review. Make no promises or other claims. Use plain text.`,
+      system: `Translate ${organizerName ? "the assistant's" : "AMAC's"} handoff acknowledgement and customer reply. ${languageInstructions} Preserve the meaning of both strings and the exact organizer name. The chat will be passed to the team for review. Make no promises or other claims. Use plain text.`,
       prompt: JSON.stringify({
         samples,
         acknowledgement: acknowledgement(source.acknowledgement),
@@ -178,7 +198,11 @@ export async function localizeHandoff(
     });
     const replies = usableSuggestedReplies(output.suggested_replies);
 
-    if (replies.length && !containsRawToolProtocol(output.acknowledgement))
+    if (
+      replies.length &&
+      output.acknowledgement.includes(organizerName ?? "AMAC") &&
+      !containsRawToolProtocol(output.acknowledgement)
+    )
       return {
         acknowledgement: output.acknowledgement,
         suggestedReplies: replies,
@@ -186,6 +210,8 @@ export async function localizeHandoff(
   } catch {
     // A copy failure must not undo or prevent the handoff.
   }
+
+  const fallback = suggestedReplyCopy(fallbackReplyLanguage(samples));
 
   return {
     acknowledgement: acknowledgement(fallback.acknowledgement),
