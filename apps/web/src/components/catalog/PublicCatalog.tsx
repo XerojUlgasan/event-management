@@ -1,3 +1,4 @@
+import { usePageOrganizerBrand } from "../../lib/services/organizers/use-organizer-brand";
 import { lockCatalogScroll } from "./catalog-scroll-lock";
 import { DEFAULT_PAGE_SIZE } from "@event-management/contracts/pagination";
 import {
@@ -412,6 +413,7 @@ export function CatalogOverlay({
   kind: Kind;
   onClose: () => void;
 }) {
+  const { name: organizerName } = usePageOrganizerBrand();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -452,14 +454,14 @@ export function CatalogOverlay({
         >
           ×
         </Button>
-        <span className="package-preview-brand">Styled by AMAC</span>
+        <span className="package-preview-brand">{organizerName}</span>
         <span className="package-preview-divider" aria-hidden="true" />
         <span className="package-preview-label">The collection</span>
       </header>
       <div className="package-preview-scroll">
         <main className="catalog-overlay-main">
           <span className="package-preview-overline">
-            The Styled by AMAC collection
+            The {organizerName} collection
           </span>
           <h1 id={titleId}>All {kind}</h1>
           <p>Explore {kind} for your gathering.</p>

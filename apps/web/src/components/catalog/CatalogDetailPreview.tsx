@@ -1,3 +1,4 @@
+import { usePageOrganizerBrand } from "../../lib/services/organizers/use-organizer-brand";
 import { lockCatalogScroll } from "./catalog-scroll-lock";
 import { Button, NativeDialog } from "@event-management/ui";
 import { useEffect, useRef } from "react";
@@ -16,6 +17,7 @@ export function CatalogDetailPreview({
   onClose: () => void;
   publicDetailLayout?: "catalog" | "reference";
 }) {
+  const { name: organizerName } = usePageOrganizerBrand();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const title = `${entity[0].toUpperCase()}${entity.slice(1)} preview`;
   useEffect(() => {
@@ -53,7 +55,7 @@ export function CatalogDetailPreview({
         >
           ×
         </Button>
-        <span className="package-preview-brand">Styled by AMAC</span>
+        <span className="package-preview-brand">{organizerName}</span>
         <span className="package-preview-divider" />
         <span className="package-preview-label">{title}</span>
       </header>

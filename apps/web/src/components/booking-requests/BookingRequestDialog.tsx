@@ -1,3 +1,4 @@
+import { usePageOrganizerBrand } from "../../lib/services/organizers/use-organizer-brand";
 import { organizerPath } from "../../lib/services/organizers/branding";
 import {
   Button,
@@ -152,6 +153,7 @@ export function BookingRequestDialog({
   onClose: () => void;
 }) {
   const { notify, notifyError } = useNotifications();
+  const { slug: bookingOrganizer, name: organizerName } = usePageOrganizerBrand(organizer);
   const saved = resume ? readBookingDraft() : null;
   const [item, setItem] = useState(initialItem);
   const [packageChanged, setPackageChanged] = useState(false);
@@ -515,7 +517,7 @@ export function BookingRequestDialog({
 
         saveBookingDraft({ item, fields, timeZone, addons });
         window.location.assign(
-          organizerPath(organizer, "/login?booking=resume"),
+          organizerPath(bookingOrganizer, "/login?booking=resume"),
         );
 
         return;
@@ -599,7 +601,7 @@ export function BookingRequestDialog({
           </Button>
         )}
         <span className="booking-eyebrow">
-          Styled by AMAC / Booking request
+          {organizerName} / Booking request
         </span>
         <h2 id={titleId} ref={heading} tabIndex={-1}>
           {submitted

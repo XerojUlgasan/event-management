@@ -1,3 +1,4 @@
+import { usePageOrganizerBrand } from "../../lib/services/organizers/use-organizer-brand";
 import { lockCatalogScroll } from "./catalog-scroll-lock";
 import {
   Badge,
@@ -31,6 +32,7 @@ export function PackagePreview({
   onClose: () => void;
   publicDetailLayout?: boolean;
 }) {
+  const { slug, name: organizerName } = usePageOrganizerBrand();
   const { notify } = useNotifications();
   const [booking, setBooking] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null),
@@ -79,6 +81,7 @@ export function PackagePreview({
       {item && (
         <PackageCanvas
           item={item}
+          organizer={slug}
           bookingAction={
             showBookingAction ? (
               <Button onClick={book}>Book now</Button>
@@ -109,7 +112,7 @@ export function PackagePreview({
           >
             ×
           </Button>
-          <span className="package-preview-brand">Styled by AMAC</span>
+          <span className="package-preview-brand">{organizerName}</span>
           <span className="package-preview-divider" />
           <span className="package-preview-label" id={titleId}>
             Package preview
