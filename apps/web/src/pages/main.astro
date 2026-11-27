@@ -1,0 +1,21 @@
+---
+import PlatformLayout from "../layouts/PlatformLayout.astro";
+import { PlatformMainPage } from "../components/platform/PlatformMainPage";
+import { organizerPlan, platformName } from "../lib/utils/platform/platform";
+import "../styles/platform/account.css";
+
+const organizer = Astro.url.searchParams.get("view") === "organizer";
+
+const plan = organizerPlan(Astro.url.searchParams.get("plan"));
+
+const next = organizer ? `/main?view=organizer&plan=${plan}` : "/main";
+---
+
+<PlatformLayout title={`My ${platformName}`} privatePage>
+  <PlatformMainPage client:only="react" {organizer} {plan} {next}>
+    <div class="gather-wrap gather-account-body" slot="fallback">
+      <h1>My {platformName}</h1>
+      <p role="status">Loading your account…</p>
+    </div>
+  </PlatformMainPage>
+</PlatformLayout>

@@ -6,7 +6,14 @@ import {
 } from "../lib/server/catalog/load-catalog";
 
 export const GET: APIRoute = async ({ url }) => {
-  let paths = ["/", "/packages", "/services"];
+  let paths = [
+    "/",
+    "/event-organizers",
+    "/pricing",
+    "/about",
+    "/packages",
+    "/services",
+  ];
 
   try {
     const [packages, services] = await Promise.all([

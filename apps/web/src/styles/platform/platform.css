@@ -1,0 +1,199 @@
+.gather {
+  --gather-serif: var(--font-serif);
+  --gather-max: 1320px;
+  --gather-gutter: clamp(20px, 5vw, 74px);
+  --text-primary: var(--gather-ink);
+  --text-muted: var(--gather-muted);
+  --border-default: var(--gather-line);
+  --accent-strong: var(--gather-ink);
+  --accent-hover: var(--gather-ink-hover);
+  --wine: var(--gather-ink);
+  --wine-dark: var(--gather-ink-hover);
+  --ink: var(--gather-ink);
+  --line: var(--gather-line);
+  --surface-base: var(--gather-white);
+  --radius-button: 999px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--gather-ink);
+  background: var(--gather-paper);
+}
+
+.gather-wrap {
+  width: min(100%, calc(var(--gather-max) + var(--gather-gutter) * 2));
+  padding-inline: var(--gather-gutter);
+  margin-inline: auto;
+}
+
+.gather > main {
+  flex: 1;
+}
+
+.gather > main:focus {
+  outline: none;
+}
+
+.gather :focus-visible {
+  outline: 2px solid var(--gather-focus, var(--gather-accent));
+  outline-offset: 4px;
+}
+
+.gather-skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  background: var(--gather-white);
+  transform: translateY(-150%);
+  padding: 10px 14px;
+}
+
+.gather-skip:focus {
+  transform: none;
+}
+
+.gather-header {
+  position: relative;
+  z-index: 3;
+  border-bottom: 1px solid var(--gather-line);
+}
+
+.gather-header-inner {
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 28px;
+}
+
+.gather-wordmark {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  font-family: var(--gather-serif);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.065em;
+}
+
+.gather-wordmark svg {
+  color: var(--gather-accent);
+  flex: none;
+}
+
+.gather-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(22px, 3vw, 48px);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.gather-nav a,
+.gather-footer nav a {
+  text-underline-offset: 5px;
+}
+
+.gather-nav a:hover,
+.gather-nav [aria-current="page"],
+.gather-footer nav a:hover {
+  text-decoration: underline;
+}
+
+.gather-account-link {
+  justify-self: end;
+}
+
+.gather-mobile-nav {
+  display: none;
+}
+
+.gather-footer {
+  padding-block: 34px;
+  border-top: 1px solid var(--gather-line);
+  color: var(--gather-muted);
+}
+
+.gather-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 25px 48px;
+}
+
+.gather-footer .gather-wordmark {
+  color: var(--gather-ink);
+  font-size: 28px;
+}
+
+.gather-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 25px;
+  font-size: 14px;
+}
+
+@media (max-width: 740px) {
+  .gather-header-inner {
+    min-height: 65px;
+    grid-template-columns: 1fr auto auto;
+    gap: 10px;
+  }
+
+  .gather-header .gather-wordmark {
+    font-size: 28px;
+  }
+
+  .gather-header .gather-wordmark svg {
+    width: 20px;
+  }
+
+  .gather-nav {
+    display: none;
+  }
+
+  .gather-account-link svg {
+    display: none;
+  }
+
+  .gather-mobile-nav {
+    display: block;
+  }
+
+  .gather-mobile-nav summary {
+    display: grid;
+    inline-size: 44px;
+    block-size: 44px;
+    place-items: center;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .gather-mobile-nav summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .gather-mobile-nav nav {
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    display: grid;
+    padding: 8px var(--gather-gutter) 16px;
+    background: var(--gather-paper);
+    box-shadow: var(--shadow);
+  }
+
+  .gather-mobile-nav nav a {
+    display: block;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--gather-line);
+  }
+
+  .gather-mobile-nav [aria-current="page"] {
+    font-weight: 700;
+  }
+}
