@@ -10,6 +10,7 @@ import type { DB } from "../../db/types.js";
 import {
   bookingLanguageSamples,
   bookingReceiptTranslationInstructions,
+  hasClearEnglishBookingCopy,
   localizeServerSuggestedReply,
 } from "./localize-booking-chat.js";
 import { getTextModel } from "./models.js";
@@ -84,17 +85,23 @@ export async function completeBookingConsentAssessment({
     throw error;
   });
 
-  if (assessed.intent === "submit" && assessed.receiptCopy.style === "other") {
-    const [nextReply] = await localizeServerSuggestedReply(
-      "receipt",
-      assessed.receiptCopy.nextReply,
-      history,
-      copyDeadline,
-    );
-    assessed.receiptCopy.nextReply = nextReply;
-  } else if (assessed.intent === "submit") {
-    // The server owns the receipt and reply copy for preset languages.
-    assessed.receiptCopy = { style: assessed.receiptCopy.style };
+  if (assessed.intent === "submit") {
+    const style = hasClearEnglishBookingCopy(bookingLanguageSamples(history))
+      ? "en"
+      : assessed.receiptCopy.style;
+
+    if (style === "other") {
+      const [nextReply] = await localizeServerSuggestedReply(
+        "receipt",
+        assessed.receiptCopy.nextReply,
+        history,
+        copyDeadline,
+      );
+      assessed.receiptCopy.nextReply = nextReply;
+    } else {
+      // The server owns the receipt and reply copy for preset languages.
+      assessed.receiptCopy = { style };
+    }
   }
 
   return db.transaction().execute(async (trx) => {

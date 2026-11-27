@@ -8,6 +8,7 @@ import {
 } from "../messages/suggested-reply-copy.js";
 import {
   bookingLanguageSamples,
+  hasClearEnglishBookingCopy,
   languageInstructions,
   suggestionCopySignal,
 } from "./localize-booking-chat.js";
@@ -92,12 +93,6 @@ const localizedHandoff = Output.object({
   }),
 });
 
-const clearEnglishRequest =
-  /^(?:(?:can|could|would|will|may) (?:you|i|we)|(?:i|we) (?:need|want|would like) to) (?:please )?(?:add|adjust|cancel|change|connect|help|remove|replace|speak|switch|talk|update)\b/iu;
-const mixedFilipino = /\b(?:ito|kasi|muna|paki|po|yung)\b/iu;
-const languagePreference =
-  /\b(?:answer|repl(?:y|ies)|respond|speak|write|translate|use|prefer)\b[^.!?]*\b(?:in +\p{L}|language\b)/iu;
-
 export async function generatedSuggestedReplies({
   reply,
   candidates,
@@ -166,16 +161,7 @@ export async function localizeHandoff(
   const acknowledgement = (copy: string) =>
     organizerName ? copy.replace("AMAC", () => organizerName) : copy;
 
-  const latest = samples.at(-1);
-
-  // The default fallback alone cannot tell English from an unrecognized language.
-  if (
-    latest &&
-    clearEnglishRequest.test(latest) &&
-    !mixedFilipino.test(latest) &&
-    fallbackReplyLanguage([latest]) === "en" &&
-    !samples.some((sample) => languagePreference.test(sample))
-  )
+  if (hasClearEnglishBookingCopy(samples))
     return {
       acknowledgement: acknowledgement(source.acknowledgement),
       suggestedReplies: source.handoff,

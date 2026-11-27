@@ -1379,6 +1379,67 @@ test("a migrated oversized note does not hide other draft details from the model
   assert.match(prompt, /specialRequests/);
 });
 
+for (const sample of [
+  {
+    name: "a clear English booking request",
+    request: "I want to book a birthday for 70 guests on December 12, 2099.",
+    acknowledgement: /submitted for AMAC review/u,
+    suggestedReply: "How can I update my request?",
+  },
+  {
+    name: "a mixed English and Filipino booking request",
+    request: "I want to book a birthday for 70 guests sana.",
+    acknowledgement: /para ma\\-review/u,
+    suggestedReply: "Paano ko po maa-update yung request?",
+  },
+  {
+    name: "an explicit language preference",
+    request:
+      "I want to book a birthday for 70 guests. Could you speak Taglish?",
+    acknowledgement: /para ma\\-review/u,
+    suggestedReply: "Paano ko po maa-update yung request?",
+  },
+]) {
+  test(`receipt copy after short assent follows ${sample.name}`, async () => {
+    const id = await conversation();
+    useToolCalls([
+      {
+        toolName: "updateBookingDraft",
+        input: {
+          eventType: "Birthday",
+          durationMode: "one_day",
+          requestedDates: ["2099-12-12"],
+          timeZone: "Asia/Manila",
+          guestCount: 70,
+          contactName: "Test Person",
+          phoneNumber: "09123456789",
+        },
+      },
+    ]);
+    const review = await send(id, sample.request);
+    assert.ok(review.assistantMessage);
+
+    useConsent("taglish");
+    const submitted = await send(id, "Yes, submit", review.assistantMessage.id);
+    assert.equal(submitted.assistantError, null);
+    assert.match(
+      submitted.assistantMessage?.body ?? "",
+      sample.acknowledgement,
+    );
+    assert.deepEqual(submitted.assistantMessage?.suggestedReplies, [
+      sample.suggestedReply,
+    ]);
+    const booking = await db
+      .selectFrom("conversations as c")
+      .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
+      .select(["b.reference", "b.submitted_at"])
+      .where("c.id", "=", id)
+      .executeTakeFirstOrThrow();
+    assert.ok(booking.submitted_at);
+    assert.ok(submitted.assistantMessage?.body.includes(booking.reference));
+  });
+}
+
 test("an invalid consent decision cannot submit and the same saved reply can retry", async () => {
   const id = await conversation();
   useToolCalls([
