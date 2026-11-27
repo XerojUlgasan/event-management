@@ -303,6 +303,41 @@ export function BrandingStudio({
                 </FormField>
               </div>
             </section>
+            <section
+              className="branding-studio__section"
+              aria-labelledby="brand-email-title"
+            >
+              <div className="branding-studio__section-heading">
+                <h2 id="brand-email-title">Email template</h2>
+              </div>
+              <FormField label="Email subject" error={errors.emailSubject}>
+                {(field) => (
+                  <Input
+                    {...field}
+                    required
+                    value={brand.emailSubject}
+                    maxLength={ORGANIZER_BRAND_LIMITS.emailSubject}
+                    onChange={(event) =>
+                      update("emailSubject", event.target.value)
+                    }
+                  />
+                )}
+              </FormField>
+              <FormField label="Email message" error={errors.emailMessage}>
+                {(field) => (
+                  <Textarea
+                    {...field}
+                    required
+                    rows={6}
+                    value={brand.emailMessage}
+                    maxLength={ORGANIZER_BRAND_LIMITS.emailMessage}
+                    onChange={(event) =>
+                      update("emailMessage", event.target.value)
+                    }
+                  />
+                )}
+              </FormField>
+            </section>
             <div className="branding-studio__actions">
               <Button type="submit" disabled={uploading}>
                 Save branding
@@ -340,12 +375,8 @@ export function BrandingStudio({
                   className="branding-studio__email-rule"
                   style={{ backgroundColor: brand.secondary }}
                 />
-                <h3>Let’s create something memorable.</h3>
-                <p>Hello there,</p>
-                <p>
-                  Thank you for thinking of us for your special occasion. We
-                  look forward to bringing your vision to life.
-                </p>
+                {brand.emailSubject.trim() && <h3>{brand.emailSubject}</h3>}
+                {brand.emailMessage.trim() && <p>{brand.emailMessage}</p>}
                 {brand.description && <p>{brand.description}</p>}
                 <span
                   className="branding-studio__email-cta"
