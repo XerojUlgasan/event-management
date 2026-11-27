@@ -17,6 +17,8 @@ export type OrganizerBrand = {
   email: string;
   phone: string;
   address: string;
+  emailSubject: string;
+  emailMessage: string;
 };
 
 export type OrganizerBusinessDetails = Pick<
@@ -50,6 +52,8 @@ export const ORGANIZER_BRAND_LIMITS = {
   email: MAX_EMAIL_LENGTH,
   phone: MAX_BUSINESS_SHORT_TEXT,
   address: MAX_BUSINESS_TEXT,
+  emailSubject: MAX_BUSINESS_SHORT_TEXT,
+  emailMessage: MAX_BUSINESS_TEXT,
 };
 
 const storagePrefix = "gather:organizer-brand:";
@@ -84,6 +88,9 @@ const amacBrand: OrganizerBrand = {
   email: "",
   phone: "",
   address: "",
+  emailSubject: "Let’s create something memorable.",
+  emailMessage:
+    "Hello there,\n\nThank you for thinking of us for your special occasion. We look forward to bringing your vision to life.",
 };
 
 const lunaBrand: OrganizerBrand = {
@@ -155,6 +162,12 @@ export function validateOrganizerBrand(brand: OrganizerBrand) {
 
   if (!brand.name.trim()) errors.name = "Enter an organizer name.";
 
+  if (!brand.emailSubject.trim())
+    errors.emailSubject = "Enter an email subject.";
+
+  if (!brand.emailMessage.trim())
+    errors.emailMessage = "Enter an email message.";
+
   for (const [key, limit] of Object.entries(ORGANIZER_BRAND_LIMITS) as [
     keyof typeof ORGANIZER_BRAND_LIMITS,
     number,
@@ -211,6 +224,8 @@ export function parseOrganizerBrand(
       email,
       phone,
       address,
+      emailSubject,
+      emailMessage,
     } = data as Partial<Record<keyof OrganizerBrand, unknown>>;
 
     if (
@@ -236,9 +251,24 @@ export function parseOrganizerBrand(
       email,
       phone,
       address,
+      emailSubject:
+        typeof emailSubject === "string" ? emailSubject : defaults.emailSubject,
+      emailMessage:
+        typeof emailMessage === "string" ? emailMessage : defaults.emailMessage,
     };
 
-    if (Object.keys(validateOrganizerBrand(brand)).length === 0) return brand;
+    const {
+      emailSubject: subjectError,
+      emailMessage: messageError,
+      ...brandErrors
+    } = validateOrganizerBrand(brand);
+
+    if (Object.keys(brandErrors).length === 0)
+      return {
+        ...brand,
+        emailSubject: subjectError ? defaults.emailSubject : brand.emailSubject,
+        emailMessage: messageError ? defaults.emailMessage : brand.emailMessage,
+      };
   } catch {
     // A stale or malformed browser value falls back to the organizer defaults.
   }
@@ -292,6 +322,8 @@ export function saveOrganizerBrand(slug: OrganizerSlug, brand: OrganizerBrand) {
     email: brand.email.trim(),
     phone: brand.phone.trim(),
     address: brand.address.trim(),
+    emailSubject: brand.emailSubject.trim(),
+    emailMessage: brand.emailMessage.trim(),
   };
 
   try {
