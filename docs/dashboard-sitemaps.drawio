@@ -1537,7 +1537,7 @@
     </mxGraphModel>
   </diagram>
   <diagram id="customer-sitemap" name="Customer">
-    <mxGraphModel dx="1196" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1196" math="0" shadow="0" background="#ffffff" dy="660" pageHeight="660">
+    <mxGraphModel dx="1196" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1196" math="0" shadow="0" background="#ffffff" dy="689" pageHeight="689">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -1548,7 +1548,7 @@
           <mxGeometry x="20" y="54" width="1156" height="19" as="geometry" />
         </mxCell>
         <mxCell id="frame" value="" parent="1" vertex="1" style="shape=rectangle;rounded=0;strokeColor=#000000;strokeWidth=1;fillColor=none;connectable=0;">
-          <mxGeometry x="14" y="83" width="1168" height="561" as="geometry" />
+          <mxGeometry x="14" y="83" width="1168" height="590" as="geometry" />
         </mxCell>
         <mxCell id="dashboard" value="Customer Dashboard" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="522.0" y="98" width="152" height="43" as="geometry" />
@@ -1586,8 +1586,32 @@
         <mxCell id="booking" value="Booking" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="227" y="173" width="142" height="39" as="geometry" />
         </mxCell>
-        <mxCell id="start-request-in-messages" value="Start Request&lt;br&gt;in Messages" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="241" y="225" width="128" height="34" as="geometry" />
+        <mxCell id="booking-package-inquiry" value="Package Inquiry" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="241" y="225" width="128" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-custom-event-request" value="Custom Event&lt;br&gt;Request" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="241" y="260" width="128" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-event-requirements" value="Event Requirements" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
+          <mxGeometry x="241" y="301" width="128" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-event-dates" value="Event Dates" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="255" y="336" width="114" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-venue" value="Venue" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="255" y="371" width="114" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-guest-count" value="Guest Count" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="255" y="406" width="114" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-budget" value="Budget" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="255" y="441" width="114" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="booking-additional-requirements" value="Additional&lt;br&gt;Requirements" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="255" y="476" width="114" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="start-request-in-messages" value="Request via AI&lt;br&gt;in Messages&lt;br&gt;(optional)" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="241" y="522" width="128" height="46" as="geometry" />
         </mxCell>
         <mxCell id="module-4" value="My Events" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="387" y="173" width="182" height="39" as="geometry" />
@@ -1637,14 +1661,17 @@
         <mxCell id="submit-booking-request" value="AI Agent Submits Request&lt;br&gt;for Organizer Review" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
           <mxGeometry as="geometry" x="605" y="478" width="164" height="40" />
         </mxCell>
-        <mxCell id="module-5-1-1" value="Package and Service Inquiries" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="605" y="527" width="164" height="34" as="geometry" />
+        <mxCell id="module-5-1-1" value="Package Inquiry" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="605" y="527" width="164" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="service-questions" value="Service Questions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="605" y="562" width="164" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-1-2" value="Business Information" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="605" y="568" width="164" height="28" as="geometry" />
+          <mxGeometry x="605" y="597" width="164" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-1-3" value="Upload Reference Photo" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="605" y="603" width="164" height="28" as="geometry" />
+          <mxGeometry x="605" y="632" width="164" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-2" value="Conversations" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
           <mxGeometry x="787" y="234" width="182" height="28" as="geometry" />
@@ -1773,10 +1800,66 @@
             </Array>
           </mxGeometry>
         </mxCell>
+        <mxCell id="booking-to-booking-package-inquiry" parent="1" edge="1" source="booking" target="booking-package-inquiry" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.042254;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="233" y="239.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-to-booking-custom-event-request" parent="1" edge="1" source="booking" target="booking-custom-event-request" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.042254;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="233" y="277.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-to-booking-event-requirements" parent="1" edge="1" source="booking" target="booking-event-requirements" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.042254;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="233" y="315.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-event-requirements-to-booking-event-dates" parent="1" edge="1" source="booking-event-requirements" target="booking-event-dates" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.046875;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="247" y="350.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-event-requirements-to-booking-venue" parent="1" edge="1" source="booking-event-requirements" target="booking-venue" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.046875;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="247" y="385.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-event-requirements-to-booking-guest-count" parent="1" edge="1" source="booking-event-requirements" target="booking-guest-count" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.046875;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="247" y="420.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-event-requirements-to-booking-budget" parent="1" edge="1" source="booking-event-requirements" target="booking-budget" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.046875;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="247" y="455.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="booking-event-requirements-to-booking-additional-requirements" parent="1" edge="1" source="booking-event-requirements" target="booking-additional-requirements" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.046875;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="247" y="493.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
         <mxCell id="booking-to-start-request-in-messages" parent="1" edge="1" source="booking" target="start-request-in-messages" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.042254;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="233" y="242.0" />
+              <mxPoint x="233" y="545.0" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -1910,23 +1993,30 @@
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
         <mxCell id="module-5-1-to-module-5-1-1" parent="1" edge="1" source="module-5-1" target="module-5-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry as="geometry" relative="1">
+          <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="593" y="544" />
+              <mxPoint x="593" y="541" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="module-5-1-to-service-questions" parent="1" edge="1" source="module-5-1" target="service-questions" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="593" y="576" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-1-to-module-5-1-2" parent="1" edge="1" source="module-5-1" target="module-5-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry as="geometry" relative="1">
             <Array as="points">
-              <mxPoint x="593" y="582" />
+              <mxPoint x="593" y="611" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-1-to-module-5-1-3" parent="1" edge="1" source="module-5-1" target="module-5-1-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry as="geometry" relative="1">
             <Array as="points">
-              <mxPoint x="593" y="617" />
+              <mxPoint x="593" y="646" />
             </Array>
           </mxGeometry>
         </mxCell>
