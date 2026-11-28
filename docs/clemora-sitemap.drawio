@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="app.diagrams.net" compressed="false">
   <diagram id="clemora-sitemap" name="Clemora sitemap">
-    <mxGraphModel dx="1330" dy="810" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1330" pageHeight="810" math="0" shadow="0" background="#ffffff">
+    <mxGraphModel dx="1330" dy="755" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1330" pageHeight="755" math="0" shadow="0" background="#ffffff">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -35,26 +35,26 @@
         <mxCell id="auth" parent="1" vertex="1" value="&lt;div style=&quot;font-size:17px;font-weight:bold;line-height:1.28;&quot;&gt;Sign in / Create account&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#365573;font-family:monospace;&quot;&gt;/login  ·  /{organizer}/login&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;">
           <mxGeometry x="945" y="223" width="343" height="74" as="geometry" />
         </mxCell>
-        <mxCell id="public-catalog" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Public catalog&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Packages · Services · Showcases&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Listings and detail pages&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Organizer routes and legacy unscoped URLs&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
-          <mxGeometry x="32" y="387" width="340" height="113" as="geometry" />
+        <mxCell id="public-catalog" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Public catalog&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Packages · Services · Showcases&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Listings and detail pages&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
+          <mxGeometry x="32" y="387" width="340" height="85" as="geometry" />
         </mxCell>
-        <mxCell id="customer" parent="1" vertex="1" value="&lt;div style=&quot;font-size:17px;font-weight:bold;line-height:1.28;&quot;&gt;Customer workspace&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#365573;font-family:monospace;&quot;&gt;/{organizer}/app  ·  /app&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;">
+        <mxCell id="customer" parent="1" vertex="1" value="&lt;div style=&quot;font-size:17px;font-weight:bold;line-height:1.28;&quot;&gt;Customer workspace&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#365573;font-family:monospace;&quot;&gt;/{organizer}/app&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;">
           <mxGeometry x="416" y="387" width="380" height="63" as="geometry" />
         </mxCell>
-        <mxCell id="admin" parent="1" vertex="1" value="&lt;div style=&quot;font-size:17px;font-weight:bold;line-height:1.28;&quot;&gt;Organizer admin workspace&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#365573;font-family:monospace;&quot;&gt;/{organizer}/app  ·  /app&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;">
+        <mxCell id="admin" parent="1" vertex="1" value="&lt;div style=&quot;font-size:17px;font-weight:bold;line-height:1.28;&quot;&gt;Organizer admin workspace&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#365573;font-family:monospace;&quot;&gt;/{organizer}/app&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;">
           <mxGeometry x="826" y="387" width="462" height="63" as="geometry" />
         </mxCell>
-        <mxCell id="customer-pages" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Customer pages&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Home · My events · Catalogs · Messages · Profile&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Request details and quotations · Catalog previews&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Message threads&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
-          <mxGeometry x="440" y="476" width="356" height="102" as="geometry" />
+        <mxCell id="customer-pages" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Customer pages&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Home · My events · Catalogs · Messages · Profile&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
+          <mxGeometry x="440" y="476" width="356" height="66" as="geometry" />
         </mxCell>
-        <mxCell id="admin-bookings" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Bookings and customer service&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Bookings · Messages · Customers&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Request details, event days, quotations and message threads&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
-          <mxGeometry x="850" y="476" width="438" height="81" as="geometry" />
+        <mxCell id="admin-bookings" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Customer service&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Bookings &amp;amp; request details · Messages · Customers&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
+          <mxGeometry x="850" y="476" width="438" height="66" as="geometry" />
         </mxCell>
-        <mxCell id="admin-catalog" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Catalog and settings&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Packages · Services · Showcases · Business information&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Account settings&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;AI · Knowledge Catalog, Agent, Supporting Documents&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
-          <mxGeometry x="850" y="573" width="438" height="88" as="geometry" />
+        <mxCell id="admin-catalog" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Catalog and settings&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Packages · Services · Showcases · Business information&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Account settings · AI&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;">
+          <mxGeometry x="850" y="558" width="438" height="78" as="geometry" />
         </mxCell>
-        <mxCell id="admin-demos" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Admin previews&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#775020;&quot;&gt;Overview · Calendar · Branding studio (organizer only)&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#775020;&quot;&gt;Direct URL demos · Inventory, Operations, Reports&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#fff9ee;strokeColor=#a97a3c;dashed=1;dashPattern=5 3;">
-          <mxGeometry x="850" y="677" width="438" height="82" as="geometry" />
+        <mxCell id="admin-demos" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.28;&quot;&gt;Admin previews&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#775020;&quot;&gt;Overview · Calendar · Branding studio&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=14;spacingRight=12;fontFamily=Helvetica;fontColor=#182941;fillColor=#ffffff;strokeColor=#9eafc1;strokeWidth=1;fillColor=#fff9ee;strokeColor=#a97a3c;dashed=1;dashPattern=5 3;">
+          <mxGeometry x="850" y="652" width="438" height="66" as="geometry" />
         </mxCell>
         <mxCell id="home-to-directory" parent="1" edge="1" source="home" target="directory" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=0;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
@@ -127,28 +127,28 @@
         <mxCell id="customer-to-customer-pages" parent="1" edge="1" source="customer" target="customer-pages" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.0316;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="428" y="527" />
+              <mxPoint x="428" y="509" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="admin-to-admin-bookings" parent="1" edge="1" source="admin" target="admin-bookings" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.026;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="838" y="516.5" />
+              <mxPoint x="838" y="509" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="admin-to-admin-catalog" parent="1" edge="1" source="admin" target="admin-catalog" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.026;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="838" y="617" />
+              <mxPoint x="838" y="597" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="admin-to-admin-demos" parent="1" edge="1" source="admin" target="admin-demos" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.026;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="838" y="718" />
+              <mxPoint x="838" y="685" />
             </Array>
           </mxGeometry>
         </mxCell>
