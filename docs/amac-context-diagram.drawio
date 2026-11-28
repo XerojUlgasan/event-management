@@ -1,0 +1,59 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="amac-context" name="AMAC context diagram">
+    <mxGraphModel dx="1170" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1170" pageHeight="700" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" vertex="1" value="AMAC platform context diagram" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontColor=#172C42;fontSize=32;fontStyle=1;">
+          <mxGeometry as="geometry" x="48" y="31" width="900" height="45" />
+        </mxCell>
+        <mxCell id="scope" parent="1" vertex="1" value="Level 0 · Gather snapshot 727947a2 · Demo = browser-local · Proposed = feature list" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontColor=#455B70;fontSize=16;">
+          <mxGeometry as="geometry" x="48" y="81" width="1000" height="27" />
+        </mxCell>
+        <mxCell id="customer" parent="1" vertex="1" value="Customer / User" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=21;fontStyle=1;fontColor=#172C42;fillColor=#F1F5F9;strokeColor=#9AAFC2;strokeWidth=1.5;">
+          <mxGeometry as="geometry" x="48" y="155" width="192" height="132" />
+        </mxCell>
+        <mxCell id="business-admin" parent="1" vertex="1" value="Business Admin" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=21;fontStyle=1;fontColor=#172C42;fillColor=#F1F5F9;strokeColor=#9AAFC2;strokeWidth=1.5;">
+          <mxGeometry as="geometry" x="48" y="321" width="192" height="132" />
+        </mxCell>
+        <mxCell id="super-admin" parent="1" vertex="1" value="Super Admin" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=21;fontStyle=1;fontColor=#172C42;fillColor=#F1F5F9;strokeColor=#9AAFC2;strokeWidth=1.5;">
+          <mxGeometry as="geometry" x="48" y="487" width="192" height="145" />
+        </mxCell>
+        <mxCell id="platform" parent="1" vertex="1" value="&lt;div style=&quot;font-size:17px;color:#C6DBEF;margin-bottom:7px;&quot;&gt;0&lt;/div&gt;&lt;div style=&quot;font-size:25px;font-weight:bold;&quot;&gt;AMAC platform&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=18;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fillColor=#172C42;strokeColor=#172C42;fontColor=#FFFFFF;strokeWidth=1.5;">
+          <mxGeometry as="geometry" x="890" y="135" width="236" height="515" />
+        </mxCell>
+        <mxCell id="customer-to-platform" parent="1" edge="1" source="customer" target="platform" value="&lt;div style=&quot;line-height:1.28;&quot;&gt;&lt;div&gt;Booking inquiries, event details and messages&lt;/div&gt;&lt;div style=&quot;color:#734921;&quot;&gt;&lt;b&gt;Proposed&lt;/b&gt; · Customer complaints&lt;/div&gt;&lt;/div&gt;" style="html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=16;fontColor=#253B53;strokeColor=#526C84;strokeWidth=1.6;startArrow=none;endArrow=block;endFill=1;endSize=8;exitX=1;exitY=0.287879;entryX=0;entryY=0.112621;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="offset" x="0" y="-28" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="customer-from-platform" parent="1" edge="1" source="platform" target="customer" value="&lt;div style=&quot;line-height:1.28;&quot;&gt;&lt;div&gt;Catalogs, past-event showcases and My Events&lt;br&gt;Booking updates, quotations, replies and alerts&lt;/div&gt;&lt;/div&gt;" style="html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=16;fontColor=#253B53;strokeColor=#526C84;strokeWidth=1.6;startArrow=none;endArrow=block;endFill=1;endSize=8;exitX=0;exitY=0.256311;entryX=1;entryY=0.848485;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="offset" x="0" y="-28" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="business-admin-to-platform" parent="1" edge="1" source="business-admin" target="platform" value="&lt;div style=&quot;line-height:1.28;&quot;&gt;&lt;div&gt;Catalog, showcase, booking, schedule and quotation updates&lt;/div&gt;&lt;div style=&quot;color:#19605C;&quot;&gt;&lt;b&gt;Demo&lt;/b&gt; · Plan choice and sample verification&lt;/div&gt;&lt;/div&gt;" style="html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=16;fontColor=#253B53;strokeColor=#526C84;strokeWidth=1.6;startArrow=none;endArrow=block;endFill=1;endSize=8;exitX=1;exitY=0.287879;entryX=0;entryY=0.434951;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="offset" x="0" y="-28" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="business-admin-from-platform" parent="1" edge="1" source="platform" target="business-admin" value="&lt;div style=&quot;line-height:1.28;&quot;&gt;&lt;div&gt;Customer records, inquiries, messages and AI handoffs&lt;/div&gt;&lt;div style=&quot;color:#19605C;&quot;&gt;&lt;b&gt;Demo&lt;/b&gt; · Plan and verification status&lt;/div&gt;&lt;/div&gt;" style="html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=16;fontColor=#253B53;strokeColor=#526C84;strokeWidth=1.6;startArrow=none;endArrow=block;endFill=1;endSize=8;exitX=0;exitY=0.578641;entryX=1;entryY=0.848485;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="offset" x="0" y="-28" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="super-admin-to-platform" parent="1" edge="1" source="super-admin" target="platform" value="&lt;div style=&quot;line-height:1.28;&quot;&gt;&lt;div style=&quot;color:#19605C;&quot;&gt;&lt;b&gt;Demo&lt;/b&gt; · Sample verification decisions&lt;/div&gt;&lt;div style=&quot;color:#734921;&quot;&gt;&lt;b&gt;Proposed&lt;/b&gt; · Business and KYC decisions, case actions, plan and access rules&lt;/div&gt;&lt;/div&gt;" style="html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=16;fontColor=#253B53;strokeColor=#526C84;strokeWidth=1.6;startArrow=none;endArrow=block;endFill=1;endSize=8;exitX=1;exitY=0.262069;entryX=0;entryY=0.757282;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="offset" x="0" y="-28" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="super-admin-from-platform" parent="1" edge="1" source="platform" target="super-admin" value="&lt;div style=&quot;line-height:1.28;&quot;&gt;&lt;div style=&quot;color:#19605C;&quot;&gt;&lt;b&gt;Demo&lt;/b&gt; · Sample verification queue and status&lt;/div&gt;&lt;div style=&quot;color:#734921;&quot;&gt;&lt;b&gt;Proposed&lt;/b&gt; · Metrics, complaint and fraud reports, subscriptions and audit logs&lt;br&gt;&lt;b&gt;Subscribed-business showcase with ratings and feedback&lt;/b&gt;&lt;/div&gt;&lt;/div&gt;" style="html=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=16;fontColor=#253B53;strokeColor=#526C84;strokeWidth=1.6;startArrow=none;endArrow=block;endFill=1;endSize=8;exitX=0;exitY=0.926214;entryX=1;entryY=0.862069;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="offset" x="0" y="-38" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
