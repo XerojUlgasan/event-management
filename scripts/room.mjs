@@ -742,16 +742,13 @@ async function seedSmoke(plan, env, require) {
     join(plan.path, "apps/api/src/db/seed/context.ts"),
     "utf8",
   );
-  const seed = await readFile(
-    join(plan.path, "apps/api/src/db/seed.ts"),
-    "utf8",
-  );
   const password = context.match(
     /export const LOCAL_PASSWORD\s*=\s*"([^"\n]+)"/,
   )?.[1];
-  const email = seed.match(/email:\s*"(admin[^"\n]+)"/)?.[1];
+  const email = "admin@amac.gather.test";
+  const headers = { origin: plan.webUrl, "X-Organizer-Slug": "amac" };
 
-  if (!password || !email)
+  if (!password)
     throw new Error(
       "Cannot discover this revision's seeded admin fixture for the readiness check.",
     );
@@ -786,7 +783,7 @@ async function seedSmoke(plan, env, require) {
 
   const response = await fetch(`${plan.apiUrl}/auth/login`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin: plan.webUrl },
+    headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify({ email, password }),
     signal: AbortSignal.timeout(15000),
   });
@@ -805,7 +802,7 @@ async function seedSmoke(plan, env, require) {
   try {
     for (const path of ["me", "packages", "services"]) {
       const result = await fetch(`${plan.apiUrl}/${path}`, {
-        headers: { cookie, origin: plan.webUrl },
+        headers: { ...headers, cookie },
         signal: AbortSignal.timeout(15000),
       });
 
@@ -838,7 +835,7 @@ async function seedSmoke(plan, env, require) {
   } finally {
     await fetch(`${plan.apiUrl}/auth/logout`, {
       method: "POST",
-      headers: { cookie, origin: plan.webUrl },
+      headers: { ...headers, cookie },
       signal: AbortSignal.timeout(15000),
     });
   }

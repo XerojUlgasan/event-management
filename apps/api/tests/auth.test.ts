@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { Profile } from "../src/controllers/auth/profile.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
-import { startSeedStorage } from "./helpers/seed-storage.js";
 
 const projectId = "demo-event-management";
 
@@ -1026,126 +1025,61 @@ test("OpenAPI describes both account methods and never exposes the password hash
   assert.equal(JSON.stringify(spec).includes("password_hash"), false);
 });
 
-test("db:seed inserts fixtures without changing existing accounts or sessions", async (t) => {
-  const storage = await startSeedStorage();
-  t.after(storage.close);
+test("db:seed preserves an existing fixture email and does not grant it organizer access", async () => {
   const unrelated = await register("unrelated-seed@example.com");
   const collision = await db
     .insertInto("users")
     .values({
-      email: "customer10@example.test",
+      email: "ADMIN@AMAC.GATHER.TEST",
       display_name: "Existing account",
       role: "customer",
       password_hash: "existing-hash",
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-  const plausible = await db
-    .insertInto("users")
-    .values({
-      email: "marcos.reyes@clemora.com",
-      display_name: "Real person",
-      role: "customer",
-      password_hash: "other-hash",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const existingAdmin = await db
-    .insertInto("users")
-    .values({
-      email: "ADMIN1@gmail.com",
-      firebase_uid: "seed-existing-firebase",
-      display_name: "Existing account",
-      role: "customer",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  const organizer = await db
-    .insertInto("organizers")
-    .values({ slug: "seed-fixture-organizer", name: "Scoped fixture" })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const scopedInfo = await db
-    .insertInto("business_information")
-    .values({ id: 1, organizer_id: organizer.id })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const preload = new URL("./helpers/seed-r2-preload.ts", import.meta.url);
 
   const runSeed = () =>
     promisify(execFile)(
       process.execPath,
-      ["--import", "tsx", "--import", preload.href, "src/db/seed.ts"],
+      ["--import", "tsx", "src/db/seed.ts"],
       {
         cwd: fileURLToPath(new URL("../", import.meta.url)),
-        env: {
-          ...process.env,
-          ...storage.env,
-          SEED_TEST_R2_ORIGIN: storage.origin,
-          FIREBASE_PROJECT_ID: "",
-          FIREBASE_CLIENT_EMAIL: "",
-          FIREBASE_PRIVATE_KEY: "",
-          GOOGLE_APPLICATION_CREDENTIALS: "",
-          FIREBASE_AUTH_EMULATOR_HOST: "",
-        },
+        env: { ...process.env, NODE_ENV: "test" },
       },
     );
 
   await runSeed();
-
-  const legacyInfo = await db
-    .selectFrom("business_information")
-    .selectAll()
-    .where("organizer_id", "is", null)
-    .executeTakeFirstOrThrow();
-  assert.notDeepEqual(legacyInfo.information, {});
-
-  for (const original of [collision, plausible, existingAdmin])
-    assert.deepEqual(
-      await db
-        .selectFrom("users")
-        .selectAll()
-        .where("id", "=", original.id)
-        .executeTakeFirstOrThrow(),
-      original,
-    );
-
-  for (const email of [
-    "user1@gmail.com",
-    "user2@gmail.com",
-    "user3@gmail.com",
-    "user4@gmail.com",
-    "user5@gmail.com",
-    "customer1@example.test",
-  ]) {
-    const response = await call("/auth/login", {
-      email,
-      password: "p@ssword01",
-    });
-    const profile = await profileOf(response);
-    assert.equal(profile.role, "customer");
-  }
-
   await runSeed();
 
-  for (const original of [collision, plausible, existingAdmin])
-    assert.deepEqual(
-      await db
-        .selectFrom("users")
-        .selectAll()
-        .where("id", "=", original.id)
-        .executeTakeFirstOrThrow(),
-      original,
-    );
-
-  assert.equal((await call("/me", undefined, unrelated.cookie)).status, 200);
   assert.deepEqual(
     await db
-      .selectFrom("business_information")
+      .selectFrom("users")
       .selectAll()
-      .orderBy("row_id")
-      .execute(),
-    [legacyInfo, scopedInfo].sort((a, b) => a.row_id.localeCompare(b.row_id)),
+      .where("id", "=", collision.id)
+      .executeTakeFirstOrThrow(),
+    collision,
   );
+  assert.deepEqual(
+    await db
+      .selectFrom("organizer_memberships")
+      .selectAll()
+      .where("user_id", "=", collision.id)
+      .execute(),
+    [],
+  );
+  assert.equal((await call("/me", undefined, unrelated.cookie)).status, 200);
+
+  const response = await call(
+    "/auth/login",
+    {
+      email: "admin@luna.gather.test",
+      password: "p@ssword01",
+    },
+    undefined,
+    undefined,
+    { "X-Organizer-Slug": "luna" },
+  );
+  const profile = await profileOf(response);
+
+  assert.equal(profile.role, "admin");
 });

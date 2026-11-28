@@ -8,6 +8,13 @@ export const LOCAL_PASSWORD = "p@ssword01";
 
 export type SeedDb = Transaction<DB>;
 
+export function isLocalSeedTarget(url: URL) {
+  return (
+    config.NODE_ENV !== "production" &&
+    ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+  );
+}
+
 /** Stable UUID for a seed key. Existing rows are never updated. */
 export function scenarioId(key: string) {
   const bytes = createHash("sha256")

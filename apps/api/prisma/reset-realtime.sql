@@ -1,4 +1,4 @@
--- Prisma resets public. Remove the Clemora objects outside public before replaying migrations.
+-- Prisma resets public. Remove application-owned helpers outside it before replaying migrations.
 DO $reset$
 BEGIN
   IF to_regclass('realtime.messages') IS NOT NULL THEN
@@ -23,5 +23,8 @@ BEGIN
   DROP FUNCTION IF EXISTS clemora_conversation_events.broadcast_message_added(uuid, jsonb);
   DROP SCHEMA IF EXISTS clemora_realtime_access;
   DROP SCHEMA IF EXISTS clemora_conversation_events;
+
+  -- The dependent organizer policies and triggers belong to the public tables being reset.
+  DROP SCHEMA IF EXISTS gather_organizer_access CASCADE;
 END;
 $reset$;

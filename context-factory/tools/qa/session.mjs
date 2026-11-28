@@ -7,9 +7,11 @@ import { join } from "node:path";
 async function main() {
   const [email, apiUrl = `http://localhost:${process.env.API_PORT ?? 3000}/v1`, ...extra] = process.argv.slice(2);
   if (email === "--help") return console.log("Usage: node context-factory/tools/qa/session.mjs FIXTURE_EMAIL [LOCAL_API_BASE_URL]");
-  if (extra.length || !/^(?:(?:admin1|user[1-5])@gmail\.com|customer(?:[1-9]|10)@example\.test)$/.test(email ?? "")) {
-    throw new Error("Choose a documented legacy or example.test demo fixture.");
+  const organizer = /^admin@(amac|luna)\.gather\.test$/.exec(email ?? "")?.[1];
+  if (extra.length || (!organizer && email !== "customer@gather.test")) {
+    throw new Error("Choose a documented Gather demo fixture.");
   }
+  const organizerHeader = organizer ? { "X-Organizer-Slug": organizer } : {};
   const target = new URL(apiUrl);
   if (!["http:", "https:"].includes(target.protocol) ||
       !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
@@ -19,7 +21,7 @@ async function main() {
   const baseUrl = target.href.replace(/\/$/, "");
   const response = await fetch(`${baseUrl}/auth/login`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...organizerHeader, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password: "p@ssword01" }),
     redirect: "error",
     signal: AbortSignal.timeout(10000),
@@ -29,12 +31,12 @@ async function main() {
   const cookie = response.headers.getSetCookie().find((value) => value.startsWith("em_session="))?.split(";")[0];
   if (!cookie || profile.email !== email) throw new Error("Login did not return the expected fixture account and session cookie.");
   const me = await fetch(`${baseUrl}/me`, {
-    headers: { Cookie: cookie }, redirect: "error", signal: AbortSignal.timeout(10000),
+    headers: { ...organizerHeader, Cookie: cookie }, redirect: "error", signal: AbortSignal.timeout(10000),
   });
   if (!me.ok || (await me.json()).id !== profile.id) throw new Error("The new cookie did not restore the expected account.");
   const directory = await mkdtemp(join(tmpdir(), "clemora-qa-"));
   const cookieFile = join(directory, "cookie-header");
-  await writeFile(cookieFile, `Cookie: ${cookie}\n`, { mode: 0o600 });
+  await writeFile(cookieFile, `Cookie: ${cookie}\n${organizer ? `X-Organizer-Slug: ${organizer}\n` : ""}`, { mode: 0o600 });
   console.log(JSON.stringify({ email: profile.email, role: profile.role, apiUrl: baseUrl, cookieFile }, null, 2));
 }
 

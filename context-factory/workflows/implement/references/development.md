@@ -54,25 +54,25 @@ pnpm dev
 | `pnpm dev:prepare`                           | Prepare PostgreSQL and apply migrations                                           |
 | `pnpm storybook`                             | Run only Storybook                                                                |
 | `pnpm db:up` / `pnpm db:down`                | Start / stop PostgreSQL; stopping retains its volume                              |
-| `pnpm db:seed`                               | Insert local fixtures, sample catalog data, and the interconnected scenario       |
+| `pnpm db:seed`                               | Insert local AMAC and Luna organizer fixtures                                    |
 | `pnpm supabase:start` / `pnpm supabase:stop` | Start / stop the local Supabase stack in `apps/supabase`                          |
 | `pnpm supabase:status`                       | Show local Supabase URLs                                                          |
 | `pnpm agents:sync`                           | Sync additions across `.agents`, `.agent`, `.claude`, and `.cursor`               |
 
 `pnpm agents:sync` runs once and copies missing entries from any of the four folders into the others, including hidden files, subfolders, and symbolic links. It creates missing folders and preserves existing files. Conflicting contents or entry types at the same relative path are reported and skipped, including descendants of conflicting paths; the command exits with status 1 after syncing unambiguous additions. It does not propagate edits or deletions: a file removed from one folder is restored from another on the next run. Rerun it after adding files to any folder.
 
-`Ctrl+C` in `pnpm all` stops the Node API, worker, and website; Compose PostgreSQL stays running until `pnpm db:down`. Run the seed with R2 media storage configured. On a fresh database, it creates 10 public packages, 10 public services, four showcases, a demo business profile, and AMAC guidance. The catalog and showcases use bundled illustrative photos. Reruns preserve existing listings, including their edits and archive state. See the [seed guide](../../../../docs/SEED.md) for setup, fixture coverage, and optional embedding backfill.
+`Ctrl+C` in `pnpm all` stops the Node API, worker, and website; Compose PostgreSQL stays running until `pnpm db:down`. Run `pnpm db:seed` to populate the AMAC and Luna workspaces. The seed uses bundled images and preserves edits on rerun. See the [seed guide](../../../../docs/SEED.md) for setup, fixture coverage, and optional embedding backfill.
 
 ### Gather organizer fixtures
 
-Use a dedicated local PostgreSQL or Supabase project with its own database port. Apply the current migrations, then set `SUPABASE_DB_URL` and a synthetic `GATHER_DEMO_PASSWORD` of at least 12 characters in a gitignored environment file. The organizer seed requires an explicit loopback port outside the default workspace ports. Existing fixture rows and their edits are preserved on reruns.
+Run `pnpm db:seed` against the migrated local database used by your app to populate `/amac` and `/luna`. To supply a custom fixture password, use a dedicated local PostgreSQL or Supabase project with its own database port. Apply the current migrations, then set `SUPABASE_DB_URL` and a synthetic `GATHER_DEMO_PASSWORD` of at least 12 characters in a gitignored environment file. The standalone command requires an explicit loopback port outside the default workspace ports. Existing fixture rows and their edits are preserved on reruns.
 
 ```sh
 DOTENV_CONFIG_PATH=/absolute/path/to/local.env pnpm --filter @event-management/api db:deploy
 DOTENV_CONFIG_PATH=/absolute/path/to/local.env pnpm --filter @event-management/api db:seed-organizers --isolated-local
 ```
 
-The fixture accounts are `admin@amac.gather.test`, `admin@luna.gather.test`, and `customer@gather.test`. All use the initially supplied local password. AMAC and Luna each have a published package, service, and showcase. Each showcase has a cover and an ordered gallery drawn from the bundled preview photos. No shared database or external provider is required for setup.
+The fixture accounts are `admin@amac.gather.test`, `admin@luna.gather.test`, and `customer@gather.test`. New accounts use the standard seed password or the password supplied to the standalone command, whichever first creates them. AMAC and Luna each have a published package, service, and showcase. Each showcase has a cover and an ordered gallery drawn from the bundled preview photos. The standalone command uses bundled images and needs only the dedicated database.
 
 Run the HTTP acceptance against the Node API or Edge function serving this checkout. It creates labeled synthetic inquiries, conversations, and quotations in the target database. The second check interleaves AMAC, Luna, legacy, and global queries on one PostgreSQL connection.
 
@@ -193,7 +193,7 @@ Password attempts are limited in memory per account; multiple API processes requ
 1. Enable Google and retain Email/Password for existing accounts in Firebase Authentication. Add `localhost` to authorized domains for local development.
 2. Fill in the `PUBLIC_FIREBASE_*` fields in `apps/web/.env` using the web app configuration.
 3. Configure `FIREBASE_PROJECT_ID` on the API and either `GOOGLE_APPLICATION_CREDENTIALS` pointing to a gitignored service-account JSON or `FIREBASE_CLIENT_EMAIL` plus `FIREBASE_PRIVATE_KEY`. Relative credential paths resolve from `apps/api`.
-4. For a Firebase-backed admin, run `pnpm db:seed-admin admin@example.com` after configuring Firebase. The command finds the Firebase user or creates one when `ADMIN_PASSWORD` is supplied, then assigns the database System Administrator role. For local-only fixtures, use `pnpm db:seed` instead.
+4. For a Firebase-backed admin, run `pnpm db:seed-admin admin@example.com` after configuring Firebase. The command finds the Firebase user or creates one when `ADMIN_PASSWORD` is supplied, then assigns the database System Administrator role. For local Gather organizer fixtures, run `pnpm db:seed`.
 
 The API verifies Firebase ID tokens, including revocation/disabled-user checks, before identity exchange or linking. A Firebase token alone does not grant catalog administration.
 
@@ -239,7 +239,7 @@ Migration `20261116155140_anonymous_guest_chat` adds server-only guest identitie
 
 Migration `20261116061207_add_ai_message_replies` makes the message sender nullable only for the new `assistant` role; human sender IDs remain required. It preserves existing messages and conversation lifecycle. Deploy the matching API and browser contracts together.
 
-**`pnpm db:reset` deletes data without a confirmation prompt.** It removes Clemora's Realtime helpers and policies, resets the `public` schema, replays committed migrations, and seeds the configured database. Check the target and use it only for a database whose contents may be discarded.
+**`pnpm db:reset` deletes data without a confirmation prompt.** It removes the application’s Realtime helpers, policies, and Gather organizer-access schema, resets `public`, replays committed migrations, and seeds the configured database. Check the target and use it only for a database whose contents may be discarded.
 
 ### Migration impact
 

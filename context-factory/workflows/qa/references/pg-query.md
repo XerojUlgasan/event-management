@@ -50,7 +50,7 @@ FROM users
 WHERE lower(trim(email)) = $1;
 ```
 
-Bind `["admin1@gmail.com"]` or another fixture email. This proves stored account setup; successful login must still be checked through the API/browser.
+Bind `["admin@amac.gather.test"]` or another fixture email. This proves stored account setup; successful login must still be checked through the API/browser.
 
 ## Inspect an account's active sessions
 
