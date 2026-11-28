@@ -1,0 +1,206 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="event-organizer-admin-sitemap" name="Event Organizer Admin">
+    <mxGraphModel dx="1210" dy="565" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1210" pageHeight="565" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="dashboard" parent="1" vertex="1" value="&lt;div style=&quot;font-size:24px;font-weight:bold;line-height:1.25;&quot;&gt;Event Organizer Admin dashboard&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#244873;strokeColor=#244873;fontColor=#ffffff;">
+          <mxGeometry x="395" y="28" width="420" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="overview" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Overview&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="42" y="158" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="bookings" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Bookings&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="42" y="310" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="messages" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Messages&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="336" y="158" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="customers" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Customers&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="336" y="310" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="account" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Account settings&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="336" y="386" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="packages" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Packages&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="630" y="158" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="services" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Services&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="630" y="234" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="showcases" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Showcases&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="630" y="310" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="business-info" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Business information&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="630" y="386" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="branding" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Branding&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="630" y="462" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="ai" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;AI&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="924" y="158" width="244" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="calendar" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Calendar&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="76" y="234" width="210" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="overview-to-calendar" parent="1" edge="1" source="overview" target="calendar" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.06557;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="58" y="261.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="request" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Booking request&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Details · Package · Quotation&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Event days&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="76" y="386" width="210" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="bookings-to-request" parent="1" edge="1" source="bookings" target="request" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.06557;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="58" y="428.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conversation" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Conversation&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="370" y="234" width="210" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="messages-to-conversation" parent="1" edge="1" source="messages" target="conversation" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.06557;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="352" y="261.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="knowledge" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Knowledge Catalog&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="958" y="234" width="210" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="ai-to-knowledge" parent="1" edge="1" source="ai" target="knowledge" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.06557;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="940" y="261.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="agent" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Agent&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="958" y="310" width="210" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="ai-to-agent" parent="1" edge="1" source="ai" target="agent" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.06557;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="940" y="337.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="documents" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Supporting Documents&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="958" y="386" width="210" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="ai-to-documents" parent="1" edge="1" source="ai" target="documents" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.06557;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="940" y="413.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-overview" parent="1" edge="1" source="dashboard" target="overview" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="27" y="132" />
+              <mxPoint x="27" y="185" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-bookings" parent="1" edge="1" source="dashboard" target="bookings" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="27" y="132" />
+              <mxPoint x="27" y="337" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-messages" parent="1" edge="1" source="dashboard" target="messages" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="321" y="132" />
+              <mxPoint x="321" y="185" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-customers" parent="1" edge="1" source="dashboard" target="customers" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="321" y="132" />
+              <mxPoint x="321" y="337" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-account" parent="1" edge="1" source="dashboard" target="account" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="321" y="132" />
+              <mxPoint x="321" y="413" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-packages" parent="1" edge="1" source="dashboard" target="packages" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="615" y="132" />
+              <mxPoint x="615" y="185" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-services" parent="1" edge="1" source="dashboard" target="services" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="615" y="132" />
+              <mxPoint x="615" y="261" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-showcases" parent="1" edge="1" source="dashboard" target="showcases" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="615" y="132" />
+              <mxPoint x="615" y="337" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-business-info" parent="1" edge="1" source="dashboard" target="business-info" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="615" y="132" />
+              <mxPoint x="615" y="413" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-branding" parent="1" edge="1" source="dashboard" target="branding" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="615" y="132" />
+              <mxPoint x="615" y="489" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dashboard-to-ai" parent="1" edge="1" source="dashboard" target="ai" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="605" y="132" />
+              <mxPoint x="909" y="132" />
+              <mxPoint x="909" y="185" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

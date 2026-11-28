@@ -1,0 +1,42 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="super-admin-sitemap" name="Super Admin">
+    <mxGraphModel dx="840" dy="352" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="840" pageHeight="352" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="dashboard" parent="1" vertex="1" value="&lt;div style=&quot;font-size:24px;font-weight:bold;line-height:1.25;&quot;&gt;Super Admin dashboard&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#244873;strokeColor=#244873;fontColor=#ffffff;">
+          <mxGeometry x="240" y="28" width="360" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="reviews" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Organizer reviews&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;/super-admin&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#edf4fb;strokeColor=#718caa;fontColor=#182941;">
+          <mxGeometry x="240" y="127" width="360" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="summary" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Application summary&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Awaiting review · In review · Decided&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="42" y="240" width="344" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="applications" parent="1" vertex="1" value="&lt;div style=&quot;font-size:16px;font-weight:bold;line-height:1.25;&quot;&gt;Applications&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:1.55;color:#3f536c;&quot;&gt;Start review · Approve · Decline&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=8;spacingRight=8;fontFamily=Helvetica;strokeWidth=1;fillColor=#ffffff;strokeColor=#9eafc1;fontColor=#182941;">
+          <mxGeometry x="454" y="240" width="344" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="dashboard-to-reviews" parent="1" edge="1" source="dashboard" target="reviews" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="reviews-to-summary" parent="1" edge="1" source="reviews" target="summary" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="420" y="216" />
+              <mxPoint x="214" y="216" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="reviews-to-applications" parent="1" edge="1" source="reviews" target="applications" style="edgeStyle=segmentEdgeStyle;rounded=0;orthogonalLoop=1;html=1;strokeWidth=1.2;strokeColor=#748ca5;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="420" y="216" />
+              <mxPoint x="626" y="216" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
