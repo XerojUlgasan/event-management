@@ -1613,10 +1613,10 @@
         <mxCell id="module-5-1" value="AI Assistant&lt;br&gt;&lt;span style=&quot;font-weight: normal; font-size: 11px;&quot;&gt;Configured by the organizer&lt;/span&gt;" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
           <mxGeometry x="427" y="234" width="182" height="42" as="geometry" />
         </mxCell>
-        <mxCell id="package-inquiry" value="Package&lt;br&gt;Inquiry" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
+        <mxCell id="package-booking-request" value="&lt;div style=&quot;line-height: 12px;&quot;&gt;Package&lt;br&gt;Booking&lt;br&gt;Request&lt;/div&gt;" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
           <mxGeometry as="geometry" x="440" y="292" width="68" height="40" />
         </mxCell>
-        <mxCell id="custom-event-request" value="Custom Event&lt;br&gt;Request" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
+        <mxCell id="custom-event-request" value="&lt;div style=&quot;line-height: 12px;&quot;&gt;Custom&lt;br&gt;Booking&lt;br&gt;Request&lt;/div&gt;" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
           <mxGeometry as="geometry" x="515" y="292" width="94" height="40" />
         </mxCell>
         <mxCell id="event-requirements" value="&lt;b&gt;Collect Event Details&lt;/b&gt;&lt;br&gt;Dates, venue, guest count,&lt;br&gt;budget and preferences" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
@@ -1631,7 +1631,7 @@
         <mxCell id="submit-booking-request" value="Assistant Submits Request&lt;br&gt;for Organizer Review" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
           <mxGeometry as="geometry" x="445" y="478" width="164" height="40" />
         </mxCell>
-        <mxCell id="module-5-1-1" value="Package and Service Questions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+        <mxCell id="module-5-1-1" value="Package and Service Inquiries" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
           <mxGeometry x="445" y="527" width="164" height="34" as="geometry" />
         </mxCell>
         <mxCell id="module-5-1-2" value="Business Information" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
@@ -1847,7 +1847,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="module-5-1-to-package-inquiry" parent="1" edge="1" source="module-5-1" target="package-inquiry" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+        <mxCell id="module-5-1-to-package-booking-request" parent="1" edge="1" source="module-5-1" target="package-booking-request" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry as="geometry" relative="1">
             <Array as="points">
               <mxPoint x="518" y="284" />
@@ -1863,7 +1863,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="package-inquiry-to-event-requirements" parent="1" edge="1" source="package-inquiry" target="event-requirements" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+        <mxCell id="package-booking-request-to-event-requirements" parent="1" edge="1" source="package-booking-request" target="event-requirements" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry as="geometry" relative="1">
             <Array as="points">
               <mxPoint x="474" y="339" />
