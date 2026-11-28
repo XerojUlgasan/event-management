@@ -633,7 +633,7 @@
     </mxGraphModel>
   </diagram>
   <diagram id="event-organizer-admin-sitemap" name="Event Organizer Admin">
-    <mxGraphModel dx="1436" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1436" math="0" shadow="0" background="#ffffff" dy="782" pageHeight="782">
+    <mxGraphModel dx="1436" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1436" math="0" shadow="0" background="#ffffff" dy="822" pageHeight="822">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -641,7 +641,7 @@
           <mxGeometry x="20" y="13" width="1396" height="39" as="geometry" />
         </mxCell>
         <mxCell id="frame" value="" parent="1" vertex="1" style="shape=rectangle;rounded=0;strokeColor=#000000;strokeWidth=1;fillColor=none;connectable=0;">
-          <mxGeometry x="14" y="63" width="1408" height="703" as="geometry" />
+          <mxGeometry x="14" y="63" width="1408" height="743" as="geometry" />
         </mxCell>
         <mxCell id="dashboard" value="Event Organizer Admin Dashboard" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="626.0" y="78" width="184" height="43" as="geometry" />
@@ -778,7 +778,7 @@
         <mxCell id="module-4-2-6" value="Quotation Revisions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
           <mxGeometry x="655" y="525" width="154" height="28" as="geometry" />
         </mxCell>
-        <mxCell id="module-5" value="Website Content" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
+        <mxCell id="module-5" value="Public Landing Page" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="827" y="153" width="182" height="39" as="geometry" />
         </mxCell>
         <mxCell id="module-5-1" value="Packages" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
@@ -826,38 +826,38 @@
         <mxCell id="module-5-5-2" value="Brand Colors" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
           <mxGeometry x="855" y="715" width="154" height="28" as="geometry" />
         </mxCell>
-        <mxCell id="module-6" value="AMAC AI" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
+        <mxCell id="module-6" value="AI Assistant" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="1027" y="153" width="182" height="39" as="geometry" />
         </mxCell>
         <mxCell id="module-6-1" value="Agent" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
           <mxGeometry x="1041" y="205" width="168" height="28" as="geometry" />
         </mxCell>
-        <mxCell id="module-6-1-1" value="Agent Settings" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+        <mxCell id="module-6-1-1" value="Agent Settings" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
           <mxGeometry x="1055" y="240" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-1-2" value="Test Chat" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="275" width="154" height="28" as="geometry" />
+          <mxGeometry x="1055" y="315" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-2" value="Knowledge Catalog" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="1041" y="315" width="168" height="28" as="geometry" />
+          <mxGeometry x="1041" y="355" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-2-1" value="Catalog Listings" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="350" width="154" height="28" as="geometry" />
+          <mxGeometry x="1055" y="390" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-2-2" value="Search Knowledge" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="385" width="154" height="28" as="geometry" />
+          <mxGeometry x="1055" y="425" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-2-3" value="Business Information Sources" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="420" width="154" height="40" as="geometry" />
+          <mxGeometry x="1055" y="460" width="154" height="40" as="geometry" />
         </mxCell>
         <mxCell id="module-6-3" value="Supporting Documents" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="1041" y="472" width="168" height="28" as="geometry" />
+          <mxGeometry x="1041" y="512" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-3-1" value="Upload PDF" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="507" width="154" height="28" as="geometry" />
+          <mxGeometry x="1055" y="547" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-3-2" value="Test Document Search" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="542" width="154" height="28" as="geometry" />
+          <mxGeometry x="1055" y="582" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-7" value="AI Website Editor" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
           <mxGeometry x="1227" y="153" width="182" height="39" as="geometry" />
@@ -903,6 +903,12 @@
         </mxCell>
         <mxCell id="module-7-4" value="Publish Site" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
           <mxGeometry x="1241" y="670" width="168" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="module-5-6" value="Share Landing Page Link" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="841" y="755" width="168" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="module-6-1-1-1" value="Set Assistant Name" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="1069" y="275" width="140" height="28" as="geometry" />
         </mxCell>
         <mxCell id="dashboard-to-module-1" parent="1" edge="1" source="dashboard" target="module-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
@@ -1354,56 +1360,56 @@
         <mxCell id="module-6-1-to-module-6-1-2" parent="1" edge="1" source="module-6-1" target="module-6-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="289.0" />
+              <mxPoint x="1047" y="329.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-to-module-6-2" parent="1" edge="1" source="module-6" target="module-6-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1033" y="329.0" />
+              <mxPoint x="1033" y="369.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-2-to-module-6-2-1" parent="1" edge="1" source="module-6-2" target="module-6-2-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="364.0" />
+              <mxPoint x="1047" y="404.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-2-to-module-6-2-2" parent="1" edge="1" source="module-6-2" target="module-6-2-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="399.0" />
+              <mxPoint x="1047" y="439.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-2-to-module-6-2-3" parent="1" edge="1" source="module-6-2" target="module-6-2-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="440.0" />
+              <mxPoint x="1047" y="480.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-to-module-6-3" parent="1" edge="1" source="module-6" target="module-6-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1033" y="486.0" />
+              <mxPoint x="1033" y="526.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-3-to-module-6-3-1" parent="1" edge="1" source="module-6-3" target="module-6-3-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="521.0" />
+              <mxPoint x="1047" y="561.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-3-to-module-6-3-2" parent="1" edge="1" source="module-6-3" target="module-6-3-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="556.0" />
+              <mxPoint x="1047" y="596.0" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -1513,626 +1519,522 @@
             </Array>
           </mxGeometry>
         </mxCell>
+        <mxCell id="module-5-to-module-5-6" parent="1" edge="1" source="module-5" target="module-5-6" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0.000000;entryY=0.500000;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="833" y="769" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="module-6-1-1-to-module-6-1-1-1" parent="1" edge="1" source="module-6-1-1" target="module-6-1-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.038961;exitY=1;entryX=0.000000;entryY=0.500000;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1061" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
   <diagram id="customer-sitemap" name="Customer">
-    <mxGraphModel dx="1236" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1236" math="0" shadow="0" background="#ffffff" dy="667" pageHeight="667">
+    <mxGraphModel dx="1036" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1036" math="0" shadow="0" background="#ffffff" dy="699" pageHeight="699">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="Site Map – Customer Dashboard" parent="1" vertex="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;spacing=0;fontFamily=Times New Roman;fontSize=29;fontStyle=1;fontColor=#000000;strokeColor=none;fillColor=none;">
-          <mxGeometry x="20" y="13" width="1196" height="39" as="geometry" />
+          <mxGeometry x="20" y="13" width="996" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="public-landing-note" parent="1" value="Customers browse packages, services, and showcases on the public landing page linked by their event organizer." vertex="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;spacing=0;fontFamily=Helvetica;fontSize=12;fontColor=#000000;strokeColor=none;fillColor=none;">
+          <mxGeometry x="20" y="54" width="996" height="19" as="geometry" />
         </mxCell>
         <mxCell id="frame" value="" parent="1" vertex="1" style="shape=rectangle;rounded=0;strokeColor=#000000;strokeWidth=1;fillColor=none;connectable=0;">
-          <mxGeometry x="14" y="63" width="1208" height="588" as="geometry" />
+          <mxGeometry x="14" y="83" width="1008" height="600" as="geometry" />
         </mxCell>
         <mxCell id="dashboard" value="Customer Dashboard" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="542.0" y="78" width="152" height="43" as="geometry" />
+          <mxGeometry x="442.0" y="98" width="152" height="43" as="geometry" />
         </mxCell>
         <mxCell id="module-1" value="Home &amp;amp; Notifications" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="27" y="153" width="182" height="39" as="geometry" />
+          <mxGeometry x="27" y="173" width="182" height="39" as="geometry" />
         </mxCell>
         <mxCell id="module-1-1" value="Home" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="41" y="205" width="168" height="28" as="geometry" />
+          <mxGeometry x="41" y="225" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-1-1" value="Upcoming Events" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="240" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="260" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-1-2" value="Pending Booking Actions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="275" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="295" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-1-3" value="Recent Activity" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="310" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="330" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-2" value="Notifications" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="41" y="350" width="168" height="28" as="geometry" />
+          <mxGeometry x="41" y="370" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-2-1" value="Booking Confirmations" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="385" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="405" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-2-2" value="Request Status Changes" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="420" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="440" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-2-3" value="New Quotations" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="455" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="475" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-1-2-4" value="New Messages" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="55" y="490" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2" value="Catalogs &amp;amp; Showcases" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="227" y="153" width="182" height="39" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-1" value="Packages" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="241" y="205" width="168" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-1-1" value="Package Details" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="240" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-1-2" value="Package Pricing" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="275" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-1-3" value="Package Inclusions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="310" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-2" value="Services" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="241" y="350" width="168" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-2-1" value="Service Details" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="385" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-2-2" value="Service Pricing" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="420" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-2-3" value="Service Inclusions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="455" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-3" value="Event Showcases" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="241" y="495" width="168" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-3-1" value="Past Event Photos" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="530" width="154" height="28" as="geometry" />
-        </mxCell>
-        <mxCell id="module-2-3-2" value="Past Event Details" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="255" y="565" width="154" height="28" as="geometry" />
+          <mxGeometry x="55" y="510" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3" value="Booking Inquiries" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="427" y="153" width="182" height="39" as="geometry" />
+          <mxGeometry x="227" y="173" width="182" height="39" as="geometry" />
         </mxCell>
         <mxCell id="module-3-1" value="Package Inquiry" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="441" y="205" width="168" height="28" as="geometry" />
+          <mxGeometry x="241" y="225" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-2" value="Custom Event Request" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="441" y="240" width="168" height="28" as="geometry" />
+          <mxGeometry x="241" y="260" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-3" value="Event Requirements" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="441" y="275" width="168" height="28" as="geometry" />
+          <mxGeometry x="241" y="295" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-3-1" value="Event Dates" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="455" y="310" width="154" height="28" as="geometry" />
+          <mxGeometry x="255" y="330" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-3-2" value="Venue" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="455" y="345" width="154" height="28" as="geometry" />
+          <mxGeometry x="255" y="365" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-3-3" value="Guest Count" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="455" y="380" width="154" height="28" as="geometry" />
+          <mxGeometry x="255" y="400" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-3-4" value="Budget" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="455" y="415" width="154" height="28" as="geometry" />
+          <mxGeometry x="255" y="435" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-3-3-5" value="Additional Requirements" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="455" y="450" width="154" height="28" as="geometry" />
+          <mxGeometry x="255" y="470" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4" value="My Events" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="627" y="153" width="182" height="39" as="geometry" />
+          <mxGeometry x="427" y="173" width="182" height="39" as="geometry" />
         </mxCell>
         <mxCell id="module-4-1" value="Booking History" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="641" y="205" width="168" height="28" as="geometry" />
+          <mxGeometry x="441" y="225" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4-1-1" value="Request Status" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="655" y="240" width="154" height="28" as="geometry" />
+          <mxGeometry x="455" y="260" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4-1-2" value="Request Details" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="655" y="275" width="154" height="28" as="geometry" />
+          <mxGeometry x="455" y="295" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4-2" value="Event Dates &amp;amp; Times" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="641" y="315" width="168" height="28" as="geometry" />
+          <mxGeometry x="441" y="335" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4-2-1" value="Unscheduled Dates" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="655" y="350" width="154" height="28" as="geometry" />
+          <mxGeometry x="455" y="370" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4-2-2" value="Update Event Times" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="655" y="385" width="154" height="28" as="geometry" />
+          <mxGeometry x="455" y="405" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-4-3" value="Cancel Eligible Request" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="641" y="425" width="168" height="28" as="geometry" />
+          <mxGeometry x="441" y="445" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5" value="Messages &amp;amp; Quotations" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="827" y="153" width="182" height="39" as="geometry" />
+          <mxGeometry x="627" y="173" width="182" height="39" as="geometry" />
         </mxCell>
-        <mxCell id="module-5-1" value="AMAC AI" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="841" y="205" width="168" height="28" as="geometry" />
+        <mxCell id="module-5-1" value="AI Assistant" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
+          <mxGeometry x="641" y="225" width="168" height="28" as="geometry" />
         </mxCell>
-        <mxCell id="module-5-1-1" value="Catalog Questions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="240" width="154" height="28" as="geometry" />
+        <mxCell id="module-5-1-1" value="Package and Service Questions" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
+          <mxGeometry x="655" y="260" width="154" height="40" as="geometry" />
         </mxCell>
         <mxCell id="module-5-1-2" value="Business Information" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="275" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="307" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-1-3" value="Upload Reference Photo" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="310" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="342" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-2" value="Conversations" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="841" y="350" width="168" height="28" as="geometry" />
+          <mxGeometry x="641" y="382" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-2-1" value="Inquiry-Linked Messages" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="385" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="417" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-2-2" value="Organizer Messages" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="420" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="452" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-3" value="Proposals &amp;amp; Quotations" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="841" y="460" width="168" height="28" as="geometry" />
+          <mxGeometry x="641" y="492" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-3-1" value="Proposed Package" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="495" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="527" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-3-2" value="Itemized Quotation" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="530" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="562" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-3-3" value="Quotation History" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="565" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="597" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-5-3-4" value="Request Changes" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="855" y="600" width="154" height="28" as="geometry" />
+          <mxGeometry x="655" y="632" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6" value="Account &amp;amp; Support" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=13;fontStyle=1;">
-          <mxGeometry x="1027" y="153" width="182" height="39" as="geometry" />
+          <mxGeometry x="827" y="173" width="182" height="39" as="geometry" />
         </mxCell>
         <mxCell id="module-6-1" value="Account Settings" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="1041" y="205" width="168" height="28" as="geometry" />
+          <mxGeometry x="841" y="225" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-1-1" value="Profile" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="240" width="154" height="28" as="geometry" />
+          <mxGeometry x="855" y="260" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-1-2" value="Sign-in Methods" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="275" width="154" height="28" as="geometry" />
+          <mxGeometry x="855" y="295" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-2" value="Register" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1041" y="315" width="168" height="28" as="geometry" />
+          <mxGeometry x="841" y="335" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-3" value="Sign In" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1041" y="350" width="168" height="28" as="geometry" />
+          <mxGeometry x="841" y="370" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-4" value="Complaints" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;fontStyle=1;">
-          <mxGeometry x="1041" y="385" width="168" height="28" as="geometry" />
+          <mxGeometry x="841" y="405" width="168" height="28" as="geometry" />
         </mxCell>
         <mxCell id="module-6-4-1" value="Submit a Complaint" parent="1" vertex="1" style="shape=rectangle;rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;fontFamily=Helvetica;fontColor=#000000;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;fontSize=12;">
-          <mxGeometry x="1055" y="420" width="154" height="28" as="geometry" />
+          <mxGeometry x="855" y="440" width="154" height="28" as="geometry" />
         </mxCell>
         <mxCell id="dashboard-to-module-1" parent="1" edge="1" source="dashboard" target="module-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="618.0" y="135" />
-              <mxPoint x="118.0" y="135" />
+              <mxPoint x="518.0" y="155" />
+              <mxPoint x="118.0" y="155" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-to-module-1-1" parent="1" edge="1" source="module-1" target="module-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="33" y="219.0" />
+              <mxPoint x="33" y="239.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-1-to-module-1-1-1" parent="1" edge="1" source="module-1-1" target="module-1-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="254.0" />
+              <mxPoint x="47" y="274.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-1-to-module-1-1-2" parent="1" edge="1" source="module-1-1" target="module-1-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="289.0" />
+              <mxPoint x="47" y="309.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-1-to-module-1-1-3" parent="1" edge="1" source="module-1-1" target="module-1-1-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="324.0" />
+              <mxPoint x="47" y="344.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-to-module-1-2" parent="1" edge="1" source="module-1" target="module-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="33" y="364.0" />
+              <mxPoint x="33" y="384.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-2-to-module-1-2-1" parent="1" edge="1" source="module-1-2" target="module-1-2-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="399.0" />
+              <mxPoint x="47" y="419.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-2-to-module-1-2-2" parent="1" edge="1" source="module-1-2" target="module-1-2-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="434.0" />
+              <mxPoint x="47" y="454.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-2-to-module-1-2-3" parent="1" edge="1" source="module-1-2" target="module-1-2-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="469.0" />
+              <mxPoint x="47" y="489.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-1-2-to-module-1-2-4" parent="1" edge="1" source="module-1-2" target="module-1-2-4" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="47" y="504.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="dashboard-to-module-2" parent="1" edge="1" source="dashboard" target="module-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="618.0" y="135" />
-              <mxPoint x="318.0" y="135" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-to-module-2-1" parent="1" edge="1" source="module-2" target="module-2-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="233" y="219.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-1-to-module-2-1-1" parent="1" edge="1" source="module-2-1" target="module-2-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="254.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-1-to-module-2-1-2" parent="1" edge="1" source="module-2-1" target="module-2-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="289.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-1-to-module-2-1-3" parent="1" edge="1" source="module-2-1" target="module-2-1-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="324.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-to-module-2-2" parent="1" edge="1" source="module-2" target="module-2-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="233" y="364.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-2-to-module-2-2-1" parent="1" edge="1" source="module-2-2" target="module-2-2-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="399.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-2-to-module-2-2-2" parent="1" edge="1" source="module-2-2" target="module-2-2-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="434.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-2-to-module-2-2-3" parent="1" edge="1" source="module-2-2" target="module-2-2-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="469.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-to-module-2-3" parent="1" edge="1" source="module-2" target="module-2-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="233" y="509.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-3-to-module-2-3-1" parent="1" edge="1" source="module-2-3" target="module-2-3-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="544.0" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="module-2-3-to-module-2-3-2" parent="1" edge="1" source="module-2-3" target="module-2-3-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="247" y="579.0" />
+              <mxPoint x="47" y="524.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="dashboard-to-module-3" parent="1" edge="1" source="dashboard" target="module-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="618.0" y="135" />
-              <mxPoint x="518.0" y="135" />
+              <mxPoint x="518.0" y="155" />
+              <mxPoint x="318.0" y="155" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-to-module-3-1" parent="1" edge="1" source="module-3" target="module-3-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="433" y="219.0" />
+              <mxPoint x="233" y="239.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-to-module-3-2" parent="1" edge="1" source="module-3" target="module-3-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="433" y="254.0" />
+              <mxPoint x="233" y="274.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-to-module-3-3" parent="1" edge="1" source="module-3" target="module-3-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="433" y="289.0" />
+              <mxPoint x="233" y="309.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-3-to-module-3-3-1" parent="1" edge="1" source="module-3-3" target="module-3-3-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="447" y="324.0" />
+              <mxPoint x="247" y="344.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-3-to-module-3-3-2" parent="1" edge="1" source="module-3-3" target="module-3-3-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="447" y="359.0" />
+              <mxPoint x="247" y="379.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-3-to-module-3-3-3" parent="1" edge="1" source="module-3-3" target="module-3-3-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="447" y="394.0" />
+              <mxPoint x="247" y="414.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-3-to-module-3-3-4" parent="1" edge="1" source="module-3-3" target="module-3-3-4" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="447" y="429.0" />
+              <mxPoint x="247" y="449.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-3-3-to-module-3-3-5" parent="1" edge="1" source="module-3-3" target="module-3-3-5" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="447" y="464.0" />
+              <mxPoint x="247" y="484.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="dashboard-to-module-4" parent="1" edge="1" source="dashboard" target="module-4" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="618.0" y="135" />
-              <mxPoint x="718.0" y="135" />
+              <mxPoint x="518.0" y="155" />
+              <mxPoint x="518.0" y="155" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-to-module-4-1" parent="1" edge="1" source="module-4" target="module-4-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="633" y="219.0" />
+              <mxPoint x="433" y="239.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-1-to-module-4-1-1" parent="1" edge="1" source="module-4-1" target="module-4-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="647" y="254.0" />
+              <mxPoint x="447" y="274.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-1-to-module-4-1-2" parent="1" edge="1" source="module-4-1" target="module-4-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="647" y="289.0" />
+              <mxPoint x="447" y="309.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-to-module-4-2" parent="1" edge="1" source="module-4" target="module-4-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="633" y="329.0" />
+              <mxPoint x="433" y="349.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-2-to-module-4-2-1" parent="1" edge="1" source="module-4-2" target="module-4-2-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="647" y="364.0" />
+              <mxPoint x="447" y="384.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-2-to-module-4-2-2" parent="1" edge="1" source="module-4-2" target="module-4-2-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="647" y="399.0" />
+              <mxPoint x="447" y="419.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-4-to-module-4-3" parent="1" edge="1" source="module-4" target="module-4-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="633" y="439.0" />
+              <mxPoint x="433" y="459.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="dashboard-to-module-5" parent="1" edge="1" source="dashboard" target="module-5" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="618.0" y="135" />
-              <mxPoint x="918.0" y="135" />
+              <mxPoint x="518.0" y="155" />
+              <mxPoint x="718.0" y="155" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-to-module-5-1" parent="1" edge="1" source="module-5" target="module-5-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="833" y="219.0" />
+              <mxPoint x="633" y="239.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-1-to-module-5-1-1" parent="1" edge="1" source="module-5-1" target="module-5-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="254.0" />
+              <mxPoint x="647" y="280.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-1-to-module-5-1-2" parent="1" edge="1" source="module-5-1" target="module-5-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="289.0" />
+              <mxPoint x="647" y="321.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-1-to-module-5-1-3" parent="1" edge="1" source="module-5-1" target="module-5-1-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="324.0" />
+              <mxPoint x="647" y="356.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-to-module-5-2" parent="1" edge="1" source="module-5" target="module-5-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="833" y="364.0" />
+              <mxPoint x="633" y="396.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-2-to-module-5-2-1" parent="1" edge="1" source="module-5-2" target="module-5-2-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="399.0" />
+              <mxPoint x="647" y="431.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-2-to-module-5-2-2" parent="1" edge="1" source="module-5-2" target="module-5-2-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="434.0" />
+              <mxPoint x="647" y="466.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-to-module-5-3" parent="1" edge="1" source="module-5" target="module-5-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="833" y="474.0" />
+              <mxPoint x="633" y="506.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-3-to-module-5-3-1" parent="1" edge="1" source="module-5-3" target="module-5-3-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="509.0" />
+              <mxPoint x="647" y="541.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-3-to-module-5-3-2" parent="1" edge="1" source="module-5-3" target="module-5-3-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="544.0" />
+              <mxPoint x="647" y="576.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-3-to-module-5-3-3" parent="1" edge="1" source="module-5-3" target="module-5-3-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="579.0" />
+              <mxPoint x="647" y="611.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-5-3-to-module-5-3-4" parent="1" edge="1" source="module-5-3" target="module-5-3-4" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="847" y="614.0" />
+              <mxPoint x="647" y="646.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="dashboard-to-module-6" parent="1" edge="1" source="dashboard" target="module-6" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.500000;exitY=1;entryX=0.5;entryY=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="618.0" y="135" />
-              <mxPoint x="1118.0" y="135" />
+              <mxPoint x="518.0" y="155" />
+              <mxPoint x="918.0" y="155" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-to-module-6-1" parent="1" edge="1" source="module-6" target="module-6-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1033" y="219.0" />
+              <mxPoint x="833" y="239.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-1-to-module-6-1-1" parent="1" edge="1" source="module-6-1" target="module-6-1-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="254.0" />
+              <mxPoint x="847" y="274.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-1-to-module-6-1-2" parent="1" edge="1" source="module-6-1" target="module-6-1-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="289.0" />
+              <mxPoint x="847" y="309.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-to-module-6-2" parent="1" edge="1" source="module-6" target="module-6-2" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1033" y="329.0" />
+              <mxPoint x="833" y="349.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-to-module-6-3" parent="1" edge="1" source="module-6" target="module-6-3" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1033" y="364.0" />
+              <mxPoint x="833" y="384.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-to-module-6-4" parent="1" edge="1" source="module-6" target="module-6-4" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.032967;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1033" y="399.0" />
+              <mxPoint x="833" y="419.0" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="module-6-4-to-module-6-4-1" parent="1" edge="1" source="module-6-4" target="module-6-4-1" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;strokeWidth=0.75;strokeColor=#000000;startArrow=none;endArrow=none;exitX=0.035714;exitY=1;entryX=0;entryY=0.5;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1047" y="434.0" />
+              <mxPoint x="847" y="454.0" />
             </Array>
           </mxGeometry>
         </mxCell>
