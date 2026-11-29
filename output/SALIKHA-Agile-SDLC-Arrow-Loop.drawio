@@ -59,8 +59,11 @@
         <mxCell id="review-label" value="Review" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=noWrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Lato;shadow=0;fontSize=43;fontColor=#FFFFFF;fontStyle=1;connectable=0;" parent="review-arrow" vertex="1">
           <mxGeometry as="geometry" x="41.000" y="215.751" width="300.000" height="47.000" />
         </mxCell>
-        <mxCell id="cycle-title" value="Agile SDLC" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=noWrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Lato;shadow=0;fontSize=62;fontColor=#22263C;fontStyle=1;connectable=0;" parent="1" vertex="1">
-          <mxGeometry as="geometry" x="292.000" y="461.000" width="416.000" height="78.000" />
+        <mxCell id="cycle-title-agile" value="Agile" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=noWrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Lato;shadow=0;fontSize=68;fontColor=#22263C;fontStyle=1;connectable=0;" parent="1" vertex="1">
+          <mxGeometry as="geometry" x="292.000" y="431.000" width="416.000" height="66.000" />
+        </mxCell>
+        <mxCell id="cycle-title-sdlc" value="SDLC" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=noWrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Lato;shadow=0;fontSize=68;fontColor=#22263C;fontStyle=1;connectable=0;" parent="1" vertex="1">
+          <mxGeometry as="geometry" x="292.000" y="503.000" width="416.000" height="66.000" />
         </mxCell>
       </root>
     </mxGraphModel>
