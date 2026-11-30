@@ -21,10 +21,6 @@ Removed the selector implementation, registration, forced first step, success ca
 - Restored direct catalog/guest fixtures and added explicit one-generation/no-tool regressions for customers and guests. Proposal reads can execute on the first step.
 - Updated current README and AI guidance; marked the earlier selector decision superseded and preserved its historical run.
 
-## Decisions
-
-[Model-selected tool use](../history/decisions/2026-11-19_model-selected-tool-use.md) records the user's direction and remaining model-dependent limits.
-
 ## Verification
 
 Baseline: all 65 focused tests passed. After removal, all 62 remaining/updated assistant, proposal, tool-audit, and guest tests passed with synthetic providers and disposable local PostgreSQL databases, including direct replies without calls and first-step reads. API types, Edge bundling, guidance checks, nine guidance tests, scoped source/README formatting, and diff whitespace checks passed. The affected AI implementation, narrow TypeScript, repository-guidance, continuation, and decision-record routing scenarios were walked against their current targets. Proposal service/adapter/context types/tests and earlier run records remain byte-for-byte unchanged. No browser, served Edge, hosted deployment, or live-model selection/interpretation was tested.

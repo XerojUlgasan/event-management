@@ -15,10 +15,6 @@ Let a customer describe an event, choose a public package, request extras, corre
 
 Each eligible draft mutation persists in PostgreSQL. Completed drafts generate a structured review. The customer’s signed-in reply to that exact review creates one request under review and returns a receipt. Guest sign-in preserves the conversation. Customer and admin booking details display confirmed preferences and requested services.
 
-## Decisions
-
-The [decision](../history/decisions/2026-11-21_conversational-booking-drafts.md) defines ownership, review and submission. The [specification](../../docs/specs/amac-conversational-booking.md) records the tool contracts, rollout dependencies and acceptance cases.
-
 ## Verification
 
 The combined API suite passed 154 cases with five opt-in live-model cases skipped. It covered catalog changes, guest claim, takeover, concurrent submissions, the existing form, injected failures and receipt replay. The quotation suite passed 22 cases. Four focused web tests passed, including confirmation typed before a newer review arrives. API and Astro type checks, Prisma validation, the isolated Edge build and repository guidance checks passed.

@@ -15,7 +15,7 @@ Deliver four notification types with a shared validated payload and timestamps, 
 
 Booking creation and successful customer or guest handoff write a notification for each current System Administrator. Admin status changes and sent quotation versions notify the owning customer. Domain writes and notification inserts commit together. The private notification channel signals changes after commit. The HTTP API owns the cursor, list, unread count, and mark-read operation.
 
-The bell reuses the existing Button, Icon, Badge, Drawer, and theme tokens. Workspace actions and live subscription state live in the web app. Customer booking and quotation links open the matching details, and administrator links open the exact booking or conversation. See the [README](../../README.md#in-app-notifications) for behavior and [migration impact](../../README.md#migration-impact).
+The bell reuses the existing Button, Icon, Badge, Drawer, and theme tokens. Workspace actions and live subscription state live in the web app. Customer booking and quotation links open the matching details, and administrator links open the exact booking or conversation. See the [notification guide](../business/product.md#in-app-notifications) for behavior.
 
 ## Verification
 
@@ -25,4 +25,4 @@ Passed 79 API and PostgreSQL cases, 25 focused web tests, lint, web and UI check
 
 ## Resume here
 
-Apply both notification migrations and the matching web and API builds when rollout is authorized. Follow the [Realtime configuration](../../README.md#configuration) for the target Supabase project.
+Apply both notification migrations and the matching web and API builds when rollout is authorized. Confirm Realtime settings against the [API environment example](../../apps/api/.env.example) for the target Supabase project.

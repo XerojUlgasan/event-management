@@ -9,7 +9,7 @@ Continues: [Knowledge background indexing](2026-11-19_20-48-44_knowledge-backgro
 
 ## Result
 
-Preparation emits exactly one `text` row per eligible package/service, combining listing facts, complete Markdown across sections, and linked-listing captions in existing reading order. Text is not sliced by widget or length. Photos retain their own keys, context and vectors; video remains excluded. The [accepted decision](../history/decisions/2026-11-19_combined-catalog-text.md) supersedes the former text granularity.
+Preparation emits exactly one `text` row per eligible package/service, combining listing facts, complete Markdown across sections, and linked-listing captions in existing reading order. Text is not sliced by widget or length. Photos retain their own keys, context and vectors; video remains excluded. This supersedes the former text granularity.
 
 Existing freshness assessment withdraws legacy text keys; both searches exclude them. Reconciliation removes them during a save/reindex while unchanged photo embeddings remain reusable. No schema, HTTP shape, UI, or queue policy change was needed. README and seed guidance describe the new format and recovery path.
 

@@ -4,7 +4,7 @@ Started: 2026-11-20T22:28:31+08:00
 Updated: 2026-11-20T22:32:42+08:00
 Status: complete
 Scope: Temporarily hide new package widget creation; preserve saved widgets and service creation. No migration, database writes, commit, push, or deployment.
-Checkout: main at 64beb16a1790307c4991aff4b962c126c5ddc389; pre-existing edits in worktrees.md, scripts/room.mjs, and scripts/room.test.mjs preserved.
+Checkout: main at 64beb16a1790307c4991aff4b962c126c5ddc389; pre-existing edits to room guidance, scripts/room.mjs, and scripts/room.test.mjs preserved.
 Continues: [Package canvas widget](2026-11-17_23-57-38_package-widget.md)
 
 ## Goal

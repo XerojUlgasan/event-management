@@ -15,7 +15,7 @@ Render each saved message once in the recipient's open conversation, preserve re
 
 `em_session` authorizes the token endpoint and messaging API. A short-lived JWT is limited to one conversation. A receive-only RLS policy checks the conversation, current role and live application session at join or renewal. Message writers use the shared client-facing DTO and one validated database Broadcast publisher. The browser validates the inline event and merges by ID using the existing thread logic.
 
-Read acknowledgements use the existing session and role rules and stop at the received message. A visible signed-in thread refreshes every 15 seconds and catches up on focus or rejoin. Inbox and guest polling retain their existing paths. Supabase-specific setup and the bounded session revocation window are documented in the [root README](../../README.md#configuration).
+Read acknowledgements use the existing session and role rules and stop at the received message. A visible signed-in thread refreshes every 15 seconds and catches up on focus or rejoin. Inbox and guest polling retain their existing paths.
 
 ## Verification
 
@@ -27,4 +27,4 @@ Passed 43 API/environment tests, 70 web tests, 11 Edge tests, the web Astro chec
 
 ## Resume here
 
-Use the [environment setup](../../README.md#configuration) and both additive migrations for the intended Supabase project. Hosted signing configuration and rollout remain unverified.
+Check the [API environment example](../../apps/api/.env.example) and both additive migrations for the intended Supabase project. Hosted signing configuration and rollout remain unverified.

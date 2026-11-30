@@ -256,8 +256,6 @@ export async function checkGuidance(root = defaultRoot) {
   mustLink("AGENTS.md", "context-factory/README.md");
   const requiredEdges = {
     "AGENTS.md": ["context-factory/runs/README.md"],
-    "context-factory/agents/senior-developer.md": ["context-factory/README.md"],
-    "context-factory/agents/documentation.md": ["context-factory/README.md"],
     "context-factory/areas/frontend/SKILL.md": [
       "context-factory/areas/packages/SKILL.md",
       "context-factory/areas/frontend/references/project-structure.md",
@@ -274,36 +272,19 @@ export async function checkGuidance(root = defaultRoot) {
       "context-factory/areas/contracts/references/api-type-sync.md",
       "context-factory/areas/contracts/references/shared-limits.md",
     ],
-    "context-factory/workflows/documentation/SKILL.md": [
-      "context-factory/workflows/research/SKILL.md",
-      "context-factory/workflows/documentation/references/recursive-review.md",
-    ],
     "context-factory/workflows/qa/SKILL.md": [
       "accounts",
       "sessions",
       "pg-query",
       "seed-a-table",
     ].map((name) => `context-factory/workflows/qa/references/${name}.md`),
-    "context-factory/history/README.md": [
-      "context-factory/history/decisions/README.md",
-      "context-factory/history/verification/README.md",
-    ],
-    "context-factory/history/decisions/README.md": [
-      "context-factory/history/decisions/TEMPLATE.md",
-    ],
-    "context-factory/history/verification/README.md": [
-      "context-factory/history/verification/TEMPLATE.md",
-    ],
     "context-factory/runs/README.md": ["context-factory/runs/TEMPLATE.md"],
   };
   for (const [from, targets] of Object.entries(requiredEdges))
     for (const target of targets) mustLink(from, target);
   const routerTargets = [
-    "agents/senior-developer.md",
-    "agents/documentation.md",
     "business/README.md",
     "runs/README.md",
-    "history/README.md",
     "areas/packages/references/reuse.md",
     "areas/api/references/auth-and-sessions.md",
     "areas/contracts/references/api-type-sync.md",
@@ -312,12 +293,9 @@ export async function checkGuidance(root = defaultRoot) {
       (name) => `areas/${name}/SKILL.md`,
     ),
     ...[
-      "investigate",
       "implement",
       "review",
       "qa",
-      "documentation",
-      "research",
       "tickets",
       "pull-requests",
     ].map((name) => `workflows/${name}/SKILL.md`),

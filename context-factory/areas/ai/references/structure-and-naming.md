@@ -24,7 +24,7 @@ The assistant stays in `apps/api/src/services/ai/`, alongside its API consumers 
 
 ## Extending the assistant
 
-The assistant can call `updateBookingDraft` to save details for the current conversation. When the customer replies to a current review, the server assesses their intent in context. An approval authorizes the server to revalidate and submit the reviewed row. [Draft tool](../../../../apps/api/src/services/ai/tools/booking-draft.ts) · [Consent assessment](../../../../apps/api/src/services/ai/assess-booking-consent.ts) · [Booking specification](../../../../docs/specs/amac-conversational-booking.md)
+The assistant can call `updateBookingDraft` to save details for the current conversation. When the customer replies to a current review, the server assesses their intent in context. An approval authorizes the server to revalidate and submit the reviewed row. [Draft tool](../../../../apps/api/src/services/ai/tools/booking-draft.ts) · [Consent assessment](../../../../apps/api/src/services/ai/assess-booking-consent.ts)
 
 Customer-only [getMyPackage](../../../../apps/api/src/services/ai/tools/get-my-package.ts) uses an empty input schema and server-bound conversation/customer scope. Its [service](../../../../apps/api/src/services/ai/get-my-package.ts) reuses the owned booking-package read and returns complete sections/widgets as JSON. The SDK adapter preserves full Markdown while auditing bounded result identity/count metadata; the agent shares call and remaining proposal-result character budgets. Guest turns never receive this tool.
 

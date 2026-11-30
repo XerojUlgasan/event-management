@@ -1,6 +1,6 @@
 # AI standards and verification
 
-Use [structure and naming](structure-and-naming.md) for ownership and the [code walkthrough](code-examples.md) for composition. Consult [implementation status](../../../business/product.md#current-implementation) for current capabilities, [configuration](../../../workflows/implement/references/development.md#configuration) for setup, and the [business references](../../../business/README.md) for intended behavior.
+Use [structure and naming](structure-and-naming.md) for ownership and the [code walkthrough](code-examples.md) for composition. Consult [implementation status](../../../business/product.md#current-implementation) for current capabilities, the [API environment example](../../../../apps/api/.env.example) for setup, and the [business references](../../../business/README.md) for intended behavior.
 
 ## Trusted context and access
 
@@ -16,7 +16,7 @@ The model chooses whether to answer directly or call an available tool based on 
 
 Keep earlier assistant messages labeled as historical claims, preserve the customer's intent, and prioritize fresh server context and current tool results for saved facts. Prompt instructions distinguish supplied context, completed lookups, absent records, and unavailable evidence. A sanitized read failure lets the model explain what it could not verify; a tracking failure still blocks publication.
 
-Code enforces access, validated arguments, execution records, activity, and budgets for actual calls. The model chooses sources and interprets their content; code does not prove every source choice or generated sentence correct. Test live source selection separately when authorized, including ordinary questions, implicit references, false prior assistant claims, mixed sources, and unavailable evidence. The [model-selected tool-use decision](../../../history/decisions/2026-11-19_model-selected-tool-use.md) records removal of the mandatory selection step.
+Code enforces access, validated arguments, execution records, activity, and budgets for actual calls. The model chooses sources and interprets their content; code does not prove every source choice or generated sentence correct. Test live source selection separately when authorized, including ordinary questions, implicit references, false prior assistant claims, mixed sources, and unavailable evidence.
 
 <a id="catalog-tool-execution-and-audit-records"></a>
 
@@ -53,7 +53,7 @@ For a new mutation or handoff, first define authorization/consent, ownership, pe
 
 Enforce audience visibility in the query/adapter before evidence enters model context. Catalog ingestion and admin inspection include records that customers cannot see; their eligibility rules cannot authorize public search. The [public search service](../../../../apps/api/src/services/ai/search-public-catalog.ts) and its data query enforce the customer-facing policy while reusing compatible embedding and freshness operations.
 
-Retain source identity and freshness; exclude withdrawn, stale, pending, or incompatible evidence. Model, dimension, or preprocessing changes need an explicit reindex/query transition. Bound excerpts and deduplicate listing results. For durable scheduling, read [background jobs](../../background-jobs/SKILL.md). Read the [catalog implementation](../../../business/product.md#admin-knowledge-catalog) and [ingestion decision](../../../history/decisions/2026-11-16_catalog-embedding-ingestion.md) when changing source preparation or scheduling. New business-information sources require an approved content owner and visibility policy before use.
+Retain source identity and freshness; exclude withdrawn, stale, pending, or incompatible evidence. Model, dimension, or preprocessing changes need an explicit reindex/query transition. Bound excerpts and deduplicate listing results. For durable scheduling, read [background jobs](../../background-jobs/SKILL.md). Read the [catalog implementation](../../../business/product.md#admin-knowledge-catalog) when changing source preparation or scheduling. New business-information sources require an approved content owner and visibility policy before use.
 
 ## Verification
 

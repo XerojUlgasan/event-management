@@ -17,7 +17,7 @@ One nullable Markdown field on the conversation follows the existing guest claim
 
 ## Decisions
 
-See the [accepted decision](../history/decisions/2026-11-21_conversation-memory.md). Notes are limited to 2,000 UTF-16 code units. Their serialized size has a separate allowance that preserves the existing proposal and history limits.
+Notes are limited to 2,000 UTF-16 code units. Their serialized size has a separate allowance that preserves the existing proposal and history limits.
 
 ## Verification
 

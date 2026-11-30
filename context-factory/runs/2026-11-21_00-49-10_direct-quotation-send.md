@@ -9,7 +9,7 @@ Continues: [Inline quotation editing](2026-11-21_00-11-00_inline-quotation-editi
 
 ## Decisions
 
-[Package-owned add-ons and direct quotation sending](../history/decisions/2026-11-21_direct-quotation-send.md) records the authorized workflow. Legacy unsent records are retained and have no active editor.
+Legacy unsent records are retained and have no active editor.
 
 ## Result
 

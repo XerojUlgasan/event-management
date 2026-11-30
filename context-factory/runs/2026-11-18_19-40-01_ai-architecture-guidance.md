@@ -25,7 +25,7 @@ Replaced proposed implementations with source-linked current guidance. The sourc
 
 ## Decisions
 
-No new product or architecture decision. The [accepted search decision](../history/decisions/2026-11-18_catalog-search-and-tool-calls.md) remains historical rationale; current instructions live in the AI area.
+No new product or architecture decision. Current instructions live in the AI area.
 
 ## Verification
 

@@ -30,10 +30,6 @@ Actual local Edge HTTP creation returned 201 with three ready chunks, including 
 
 A second complete backfill generated zero embeddings, retained all 237 unchanged chunks, and reported zero failures.
 
-## Decisions
-
-See [catalog embedding ingestion](../history/decisions/2026-11-16_catalog-embedding-ingestion.md).
-
 ## Remaining work
 
 There are no durable scheduled retries after interruption or provider failure; rerun `pnpm --filter @event-management/api catalog:embed`. Node CLI image reads require Storage configuration; this local backfill supplied credentials transiently from the matching local Supabase status. Hosted rollout remains separate.

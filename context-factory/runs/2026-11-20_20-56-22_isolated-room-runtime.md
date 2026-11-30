@@ -18,7 +18,7 @@ Creating or starting a room must install dependencies, deploy the selected revis
 ## Changes or findings
 
 - [Runner](../../scripts/room.mjs) and [12 tests](../../scripts/room.test.mjs) own lifecycle, private state, port allocation, environment and socket/process ownership checks.
-- The [guide](../workflows/implement/references/worktrees.md), README, package scripts and routing require complete preparation. Node API/worker source changes require stop/start.
+- Room setup requires complete preparation. Node API and worker source changes require stop/start.
 - Selected worktrees supply migrations/seeds/dependencies. Runtime targets their own Supabase database and Storage; ordinary primary startup stays unchanged.
 
 ## Decisions

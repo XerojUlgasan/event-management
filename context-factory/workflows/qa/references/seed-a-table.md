@@ -1,8 +1,8 @@
 # Seed one table
 
-Use this when the task adds seeded rows for one database table. [Database seed](../../../../docs/SEED.md) records what `pnpm db:seed` already inserts. This skill is the procedure for adding a table to that command.
+Use this when the task adds seeded rows for one database table.
 
-`apps/api/src/db/seed.ts` opens one transaction. It inserts the required fixtures, then calls `seedScenario`. Add the new rows inside that transaction. A module receives the parent rows it needs and returns the rows it created, including their ids.
+The [seed entry point](../../../../apps/api/src/db/seed.ts) opens one transaction. It inserts the required fixtures, then calls `seedScenario`. Add the new rows inside that transaction. A module receives the parent rows it needs and returns the rows it created, including their ids.
 
 ## 1. Choose the layer
 
@@ -59,8 +59,8 @@ Run:
 pnpm --filter @event-management/api exec tsx --test tests/seed.test.ts
 ```
 
-Update [database seed](../../../../docs/SEED.md) when the inserted coverage changes. Update the QA account table when a new login is part of the fixture. Leave `seed-admin.ts` unchanged; that command creates a Firebase administrator.
+Update the QA account table when a new login is part of the fixture. Leave `seed-admin.ts` unchanged; that command creates a Firebase administrator.
 
-Done when the seed test passes and the seed guide matches the rows the command inserts.
+Done when the seed test passes and covers the new rows.
 
 Run the seed only against a database whose contents may change. The command does not truncate. Existing scenario ids stay on their old values until that database is empty or those ids are removed.

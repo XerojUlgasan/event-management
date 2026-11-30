@@ -21,7 +21,7 @@ Manual scheduling locks each owner before assessing fresh source and ensuring sc
 
 ## Decisions
 
-The [accepted scheduling decision](../history/decisions/2026-11-19_catalog-index-scheduling.md) replaces manual successor creation and retry resets. Historical implementation records remain intact.
+The accepted scheduling policy replaces manual successor creation and retry resets. Historical implementation records remain intact.
 
 ## Verification
 

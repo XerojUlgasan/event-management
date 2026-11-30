@@ -20,7 +20,6 @@ Implementation, integrated checks, cleanup, and final audit are complete. The si
 - Requests bind their owned active conversation transactionally, preserving history and AI preference. Separate submissions still create a conversation. Catalog fields are nullable; the current private proposal retains its separate owner.
 - Administrators assign catalog packages only when no proposal exists, or create/edit private packages. Quotations require a prepared package; booking confirmation and reservations remain separate.
 - Reused shared controls, the request form, and package editor. Private editor copy and preview stay private. Independent Sol review found an account-switch continuation gap; it was fixed and verified in the browser. Final source and React checklist reviews found no remaining actionable defect.
-- [Accepted design](../history/decisions/2026-11-17_conversation-booking-intake.md).
 
 ## Verification
 

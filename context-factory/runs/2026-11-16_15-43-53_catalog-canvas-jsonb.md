@@ -24,7 +24,7 @@ Store each package/service canvas directly on its owner, preserve catalog/media 
 
 ## Decisions
 
-Accepted [entity-owned JSONB canvas](../history/decisions/2026-11-16_catalog-canvas-jsonb.md), including the user's explicit exclusion of document versioning.
+The user accepted entity-owned JSONB canvases and explicitly excluded document versioning.
 
 ## Verification
 

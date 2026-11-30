@@ -24,7 +24,7 @@ Prepared migration `20261116103220_add_catalog_knowledge`, the matching Prisma m
 
 ## Decisions
 
-See [catalog knowledge storage](../history/decisions/2026-11-16_catalog-knowledge-storage.md). Model selection, chunk splitting, refresh timing, actual-image versus text-only photo embeddings, and sample/video treatment remain unresolved.
+Model selection, chunk splitting, refresh timing, actual-image versus text-only photo embeddings, and sample/video treatment remain unresolved.
 
 ## Verification
 

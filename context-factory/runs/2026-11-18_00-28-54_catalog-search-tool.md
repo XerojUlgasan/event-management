@@ -24,7 +24,7 @@ Implementation, additive local migration, integrated verification, documentation
 
 ## Decisions
 
-See [accepted design](../history/decisions/2026-11-18_catalog-search-and-tool-calls.md). Business-information retrieval and inquiry drafting remain roadmap items; other proposed tools are outside this slice.
+Business-information retrieval and inquiry drafting remain roadmap items. Other proposed tools are outside this slice.
 
 ## Verification
 

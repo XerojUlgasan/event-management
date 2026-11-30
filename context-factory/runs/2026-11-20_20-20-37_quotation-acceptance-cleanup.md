@@ -21,10 +21,6 @@ Current quotation states are `draft`, `sent`, and `superseded`. The forward migr
 - Terra handled API/contracts/seeds, Luna current docs/sketch, and the lead migration/frontend/integration. Independent Sol review found no actionable issues. No model substitutions.
 - Historical migrations and isolated historical migration tests remain unchanged. Current docs and sketch follow the chat/admin revision flow.
 
-## Decisions
-
-[Retire quotation acceptance](../history/decisions/2026-11-20_retire-quotation-acceptance.md) records authorization and historical-data conversion.
-
 ## Verification
 
 Focused API/database suites passed 36/36; web DOM and latest-sent checks passed 29/29; local Edge checks passed 9/9; guidance tests passed 9/9. Schema validation, API/web/UI types, web/Edge builds, lint, environment, guidance links, formatting, and whitespace checks passed. Prisma reports all migrations applied and no schema difference. Browser checks used real components with synthetic data for admin revision, customer chat guidance, keyboard history expansion, and closed-history reads; no fixture writes or browser warnings/errors. Reused existing Badge/Button/FormField/Textarea and theme styles without shared UI changes.

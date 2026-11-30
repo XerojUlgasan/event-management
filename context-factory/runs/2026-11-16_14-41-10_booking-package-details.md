@@ -24,7 +24,7 @@ Migration `20261116063852_derive_booking_package_details` drops only those colum
 
 ## Decisions
 
-[Current package ownership](../history/decisions/2026-11-16_booking-package-details.md) records the user-directed change and supersedes historical snapshot retention.
+The user directed this change to supersede historical snapshot retention.
 
 ## Verification
 

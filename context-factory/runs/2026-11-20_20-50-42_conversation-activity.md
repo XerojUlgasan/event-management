@@ -22,10 +22,6 @@ Migration removes conversation status, closed timestamp, and guest deadline whil
 - Prisma create-only refused its noninteractive environment; used Prisma schema diff to generate SQL, reviewed ownership constraints/indexes, then deployed with Prisma. Types were generated from an isolated migrated database first.
 - Requested routing: Terra medium for API and frontend, Sol high for independent review; actual execution models are unconfirmed. No model substitutions requested.
 
-## Decisions
-
-[Derive conversation availability](../history/decisions/2026-11-20_derive-conversation-availability.md).
-
 ## Verification
 
 139 affected API/database/background tests and 57 frontend checks passed; 9 local Edge checks passed. API/web/UI types, lint, schema validation, web/Edge builds, guidance checks and nine guidance tests passed. Migration has no schema drift. Fingerprints across nine local application tables matched before/after excluding the three retired columns, retaining message/quotation/booking/AI state. Browser confirmed SCN-001's draft controls without sending; no provider call was required. Full workspace check stops at two unchanged catalog thumbnail import-boundary errors. Independent Sol review approved the final diff with no actionable findings; lock-test and rollout-documentation notes were resolved.

@@ -5,7 +5,7 @@ description: Design, implement, investigate, or review AI agents, tools, prompts
 
 # AI
 
-The assistant uses Vercel AI SDK and AI Gateway in `apps/api/src/services/ai/`. This area explains how to extend that implementation. Check the [product reference](../../business/product.md) for approved scope and current capabilities. For setup, see [AI configuration](../../workflows/implement/references/development.md#configuration).
+The assistant uses Vercel AI SDK and AI Gateway in `apps/api/src/services/ai/`. This area explains how to extend that implementation. Check the [product reference](../../business/product.md) for approved scope and current capabilities. For setup, see the [API environment example](../../../apps/api/.env.example).
 
 ## Read for the task
 

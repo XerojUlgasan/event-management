@@ -17,7 +17,7 @@ The table is removed locally and from the Prisma/Kysely schema. Shared package c
 
 ## Decisions
 
-The [removal decision](../history/decisions/2026-11-18_remove-package-service-assignments.md) records user authority, discarded assignment rows, and deployment requirements. Historical migrations and audit metadata remain; earlier decisions are marked partially superseded. Current README, database, seed, and QA guidance are updated.
+The user approved discarding the assignment rows. Historical migrations and audit metadata remain.
 
 ## Verification
 

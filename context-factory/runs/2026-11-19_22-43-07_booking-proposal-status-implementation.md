@@ -5,11 +5,11 @@ Updated: 2026-11-19T22:45:27+08:00
 Status: complete
 Scope: Implement the approved booking-proposal status spec and verify it locally; no shared-data migrations, commits, pushes, or deployment
 Checkout: main at e4ff29442ab7ca112ef0a203b87bf04a03f5416c; prior specification/README/run changes preserved
-Continues: [Status eligibility investigation](2026-11-19_22-20-00_booking-proposal-status-spec.md)
+Continues: [Conversation-based booking intake](2026-11-17_00-55-00_conversation-booking-intake.md)
 
 ## Goal
 
-Implement the [specification](../../docs/specs/booking-proposal-status-eligibility.md): all three open statuses permit admin package/quotation preparation; declined/cancelled requests retain reads and reject writes.
+Allow admin package and quotation preparation for all three open statuses. Preserve reads and reject writes for declined or cancelled requests.
 
 ## Result
 

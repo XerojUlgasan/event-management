@@ -54,7 +54,7 @@ The customer-only [getMyPackage adapter](../../../../apps/api/src/services/ai/to
 4. The model can answer directly or select a tool. For search, the adapter records its start and calls [searchPublicCatalogService](../../../../apps/api/src/services/ai/search-public-catalog.ts). That service composes the current public catalog query and optional compatible, fresh indexed evidence. [data/ai/search-public-catalog.ts](../../../../apps/api/src/data/ai/search-public-catalog.ts) owns listing/filter SQL, while [data/ai/search-catalog-knowledge.ts](../../../../apps/api/src/data/ai/search-catalog-knowledge.ts) owns semantic vector search. The service returns a bounded listing projection.
 5. Each called tool checks activity again and records success or failure. The model can use successful evidence or explain a sanitized read failure. After generation, the entry checks fatal tracking errors and validates the reply; [createAssistantMessageData](../../../../apps/api/src/data/messages/create-assistant-message.ts) rechecks the job lease and AI state, reuses an existing trigger-linked reply, or saves it with completed-call links in one transaction. The unique trigger is shared with handoff acknowledgements. Polling delivers the saved outcome independently of the original send request.
 
-Read [execution-record rules](standards-and-verification.md#tool-call-persistence) before adding another tool. The [accepted search decision](../../../history/decisions/2026-11-18_catalog-search-and-tool-calls.md) records why pagination, public visibility, and execution tracking have these boundaries.
+Read [execution-record rules](standards-and-verification.md#tool-call-persistence) before adding another tool.
 
 ## Conversation memory
 

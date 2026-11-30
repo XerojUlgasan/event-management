@@ -19,7 +19,7 @@ The seed now plans 20 curated packages and 20 services (18 active and two archiv
 
 - `seed/curated-catalog.ts` owns copy and layout construction. Owner initialization remains insert-only; existing or intentionally empty canvases survive reruns. Dependent bookings read stored package state; versioned media IDs avoid legacy orphan collisions.
 - Six attributed Pexels photographs join the four existing samples. Shared validation, Node reads, and Edge bundling consume one allowlist. An additive constraint migration permits the six exact new paths without changing upload restrictions.
-- The assistant recommends through public search and current Markdown details. Preparation indexes overview, Markdown and actual photo bytes; seeded SQL does not schedule embedding refresh. The [seed guide](../../docs/SEED.md#ai-catalog-demo) records demo prompts and the provider-backed backfill boundary.
+- The assistant recommends through public search and current Markdown details. Preparation indexes overview, Markdown and actual photo bytes; seeded SQL does not schedule embedding refresh.
 - Terra investigated, implemented content/assets, and independently reviewed; Luna implemented regressions. The lead integrated and verified the changes. Existing canvas renderers, contracts, and styles were reused.
 
 ## Verification

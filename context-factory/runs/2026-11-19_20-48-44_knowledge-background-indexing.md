@@ -5,11 +5,11 @@ Updated: 2026-11-19T20:56:11+08:00
 Status: complete
 Scope: User-authorized implementation of the approved spec; queue submission returns without awaiting indexing. No live provider calls, application database mutations, migration deployment, commits, or hosted rollout.
 Checkout: main at 4131b0d; extensive pre-existing message, queue, UI, and documentation changes preserved.
-Continues: [Knowledge background indexing specification](2026-11-19_20-43-57_knowledge-background-indexing-spec.md)
+Continues: [Catalog background jobs](2026-11-19_15-53-34_catalog-background-jobs.md)
 
 ## Goal
 
-Implement and verify [the specification](../../docs/specs/knowledge-catalog-background-indexing.md): all pending owner discovery, sequential durable submissions, coordinated API/web feedback, and independent review.
+Implement and verify pending-owner discovery, sequential durable submissions, coordinated API/web feedback, and independent review.
 
 ## Result
 

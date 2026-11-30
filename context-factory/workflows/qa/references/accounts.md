@@ -16,4 +16,4 @@ These are intentionally documented development credentials, not runtime secrets 
 | scenario.user001@clemora.example.test through scenario.user004@clemora.example.test | System Administrator | p@ssword01 |
 | scenario.user005@clemora.example.test through scenario.user100@clemora.example.test | customer | p@ssword01 |
 
-The session helper accepts only the `admin1`/`user1`–`user5` and `customer1`–`customer10` fixture addresses. Other documented fixtures can use normal local login. Read [database seed](../../../../docs/SEED.md) for current coverage, collisions, and insert-only rerun semantics; this account list does not establish current database contents.
+The session helper accepts only the `admin1`/`user1`–`user5` and `customer1`–`customer10` fixture addresses. Other fixtures can use normal local login. Inspect the [seed entry point](../../../../apps/api/src/db/seed.ts) for fixture coverage and verify what exists in the target database.

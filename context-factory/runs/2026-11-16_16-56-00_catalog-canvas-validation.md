@@ -24,7 +24,7 @@ Shared runtime schemas now belong to contracts. The package/service/private-pack
 
 ## Decisions
 
-[Application validation ownership](../history/decisions/2026-11-16_catalog-canvas-application-validation.md) supersedes SQL validation placement only.
+Application validation supersedes SQL validation placement only.
 
 ## Verification
 

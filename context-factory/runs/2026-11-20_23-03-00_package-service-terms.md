@@ -21,10 +21,6 @@ Implemented package-owned included terms and custom-only add-ons, with copied de
 - Reused the picker, pricing controls, Button, Icon, Dialog, FormField and catalog presentation. Updated strict input/stored schemas, package copy/history projections, reference validation, deletion protection and current documentation.
 - Independent Sol review approved after repairing archived-term visibility and contradictory AI instructions. A 390px browser check also prompted a shorter reset label; final review approved that change and the Prisma index representation. No findings remain. React checklist found no additional scoped changes needed. Two review/verification repair cycles were used.
 
-## Decisions
-
-[Package service terms](../history/decisions/2026-11-20_package-service-terms.md) records the approved ownership and defaults policy.
-
 ## Verification
 
 API package/migration suites passed 38/38, booking requests 11/11, quotation regressions 19/19, AI source/projection suites 12/12, web catalog SSR/DOM 30/30, and guidance tests 9/9 (119 focused checks). API suites use distinct disposable local PostgreSQL databases, replay migrations and verify persisted HTTP save/refetch, copied terms, unchanged base/global prices, stale writes, ownership, archive/delete protection and old audit reads.

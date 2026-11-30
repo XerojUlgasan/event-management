@@ -9,7 +9,7 @@ Continues: [Original conversational booking implementation](2026-11-21_23-50-39_
 
 ## Result
 
-The same booking row collects fields, survives guest claim and enters review after confirmation. The composer pins the displayed assistant reply. The server can compare that reply, the current booking revision and catalog facts before submitting. Ordinary messages carry the readable summary and receipt. [Specification](../../docs/specs/amac-conversational-booking.md) · [Decision](../history/decisions/2026-11-22_single-row-booking-drafts.md)
+The same booking row collects fields, survives guest claim and enters review after confirmation. The composer pins the displayed assistant reply. The server can compare that reply, the current booking revision and catalog facts before submitting. Ordinary messages carry the readable summary and receipt.
 
 ## Verification
 

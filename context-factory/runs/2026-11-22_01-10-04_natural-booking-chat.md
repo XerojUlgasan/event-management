@@ -9,7 +9,7 @@ Continues: [Single-row booking drafts](2026-11-22_00-39-41_single-row-booking-dr
 
 ## Result
 
-AMAC saves all details a customer volunteers and uses one missing field to guide its next question. The review takes its wording from recent customer messages and its facts from the saved booking. The signed-in customer can ask a question, correct a detail or approve sending the request in their own words. Submission checks the actual review, its saved details and the assessed reply. A retry keeps its original review and reuses a completed decision. [Booking specification](../../docs/specs/amac-conversational-booking.md)
+AMAC saves all details a customer volunteers and uses one missing field to guide its next question. The review takes its wording from recent customer messages and its facts from the saved booking. The signed-in customer can ask a question, correct a detail or approve sending the request in their own words. Submission checks the actual review, its saved details and the assessed reply. A retry keeps its original review and reuses a completed decision.
 
 ## Verification
 

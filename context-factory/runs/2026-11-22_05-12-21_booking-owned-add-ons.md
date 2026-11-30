@@ -9,7 +9,7 @@ Continues: [Manual booking add-ons](2026-11-22_01-16-37_manual-booking-add-ons.m
 
 ## Result
 
-Booking requests own the editable add-on list. Manual fixed and hourly selections appear in preparation automatically. Admin booking controls use revision-checked writes. Packages supply base price and included service widgets. AMAC reads package inclusions from the proposal and booking add-ons through the request-history tool. New sent versions preserve total booked hours and billed hours alongside the terms. The [ownership decision](../history/decisions/2026-11-22_booking-owned-add-ons.md) records the approved change.
+Booking requests own the editable add-on list. Manual fixed and hourly selections appear in preparation automatically. Admin booking controls use revision-checked writes. Packages supply base price and included service widgets. AMAC reads package inclusions from the proposal and booking add-ons through the request-history tool. New sent versions preserve total booked hours and billed hours alongside the terms.
 
 ## Verification
 

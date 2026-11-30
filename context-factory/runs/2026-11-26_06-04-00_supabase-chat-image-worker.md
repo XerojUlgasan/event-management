@@ -25,4 +25,4 @@ The [production rollout](https://github.com/XerojUlgasan/event-management/action
 
 ## Resume here
 
-For a future incident, check the named Cron schedule, queue attempts, image observations and linked replies together. See [production worker verification](../workflows/implement/references/development.md#production-supabase-deployment).
+For a future incident, check the named Cron schedule, queue attempts, image observations and linked replies together.

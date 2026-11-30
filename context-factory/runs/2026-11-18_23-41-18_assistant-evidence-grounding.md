@@ -21,10 +21,6 @@ The agent now forces an evidence selector before the answer stage. Selected read
 - Selected reads retain their audit records and shared budgets. The selector stores bounded counts rather than private content.
 - Independent review identified guest description/schema inconsistency and uncounted selector-result overhead. Both were corrected and independently re-reviewed; exact-fit and one-character-short combined-result cases cover the budget boundary.
 
-## Decisions
-
-[Evidence before answers](../history/decisions/2026-11-18_assistant-evidence-grounding.md) records rationale and model-dependent limits.
-
 ## Verification
 
 The final serialized run passed 65 tests across `assistant-turn`, `get-my-proposal`, `tool-calls`, and `guest-chat`, using synthetic providers and disposable local PostgreSQL databases. It covers initial and implicit proposal reads, changed booking context, selection bypass/failure/duplicates, guest access, audit linkage, size limits, cancellation, and takeover. API types and Edge bundling pass. Guidance checks, nine guidance tests, affected AI/TypeScript/documentation/continuation routing scenarios, formatting, and the final diff audit pass. Test-only type errors caught during integration were corrected before the final successful typecheck. Source and orchestration checks do not establish real model selection, browser behavior, served Edge, or hosted rollout.

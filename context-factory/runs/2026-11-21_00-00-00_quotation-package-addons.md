@@ -11,10 +11,6 @@ Continues: [Package editor UI](2026-11-20_23-43-08_package-editor-ui.md) and [pa
 
 The first private-package quotation copies its add-ons. The admin can edit prices, rates and hours in labeled dialogs, save a partial draft, or remove a charge. Revisions preserve saved edits and omissions, flag charges covered by the revised base, and retain the sent history. Shared controls and tokens support compact rows with accessible icon actions.
 
-## Decisions
-
-[Quotation package add-ons](../history/decisions/2026-11-21_quotation-package-addons.md) records the pricing, archive and removal rules.
-
 ## Verification
 
 - The quotation suite passed 23 checks with migrations replayed against disposable PostgreSQL. Coverage includes calculated and overridden charges, reopen/revision, removals, archived and newly included services, exact customer delivery, authorization, stale writes, and database constraints.
