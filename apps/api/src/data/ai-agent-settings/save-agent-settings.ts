@@ -18,6 +18,11 @@ export function saveAgentSettingsData(
       revision: (expression) => expression("revision", "+", 1),
       updated_at: sql<Date>`clock_timestamp()`,
     })
+    .where(
+      "organizer_id",
+      "=",
+      sql<string>`current_setting('clemora.organizer_id')::uuid`,
+    )
     .where("id", "=", 1)
     .where("revision", "=", expectedRevision)
     .returningAll()

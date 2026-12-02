@@ -31,7 +31,12 @@ export function createNotificationData(
     )
     .onConflict((conflict) =>
       conflict
-        .columns(["recipient_user_id", "type", "source_event_id"])
+        .columns([
+          "organizer_id",
+          "recipient_user_id",
+          "type",
+          "source_event_id",
+        ])
         .doNothing(),
     )
     .execute();

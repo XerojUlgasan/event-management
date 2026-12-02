@@ -25,6 +25,7 @@ function asset(
 ): Selectable<MediaAssets> {
   return {
     id: "fixture-id",
+    organizer_id: "00000000-0000-4000-8000-000000000001",
     kind: "image",
     source: "upload",
     storage_key: "catalog-media/fixture-id",

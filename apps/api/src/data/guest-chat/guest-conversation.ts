@@ -1,4 +1,4 @@
-import { type Kysely, type Transaction, type Selectable } from "kysely";
+import { sql, type Kysely, type Transaction, type Selectable } from "kysely";
 import type { Conversations, DB } from "../../db/types.js";
 import {
   GUEST_CUSTOMER_MESSAGE_LIMIT,
@@ -78,6 +78,11 @@ export async function lockGuestConversation(
     .selectFrom("guest_chat_identities")
     .select("id")
     .where("id", "=", conversation.guest_identity_id)
+    .where(
+      "organizer_id",
+      "=",
+      sql<string>`current_setting('clemora.organizer_id')::uuid`,
+    )
     .where("token_hash", "=", hashSessionToken(token))
     .executeTakeFirst();
 
@@ -98,11 +103,16 @@ export async function bootstrapGuestConversationData(
     await trx
       .insertInto("guest_chat_identities")
       .values({ token_hash: hash })
-      .onConflict((oc) => oc.column("token_hash").doNothing())
+      .onConflict((oc) => oc.columns(["organizer_id", "token_hash"]).doNothing())
       .execute();
     const identity = await trx
       .selectFrom("guest_chat_identities")
       .select("id")
+      .where(
+        "organizer_id",
+        "=",
+        sql<string>`current_setting('clemora.organizer_id')::uuid`,
+      )
       .where("token_hash", "=", hash)
       .forUpdate()
       .executeTakeFirstOrThrow();
@@ -146,6 +156,11 @@ export async function resolveGuestTokenData(
     await db
       .selectFrom("guest_chat_identities")
       .select("id")
+      .where(
+        "organizer_id",
+        "=",
+        sql<string>`current_setting('clemora.organizer_id')::uuid`,
+      )
       .where("token_hash", "=", hashSessionToken(token))
       .executeTakeFirst(),
   );

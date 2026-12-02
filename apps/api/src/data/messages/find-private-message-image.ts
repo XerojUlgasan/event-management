@@ -1,5 +1,5 @@
 import { guestIsActive } from "../guest-chat/activity.js";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
 export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
@@ -29,6 +29,11 @@ export async function ownsMessageImageGuestData(
     .selectFrom("guest_chat_identities")
     .select("id")
     .where("id", "=", identityId)
+    .where(
+      "organizer_id",
+      "=",
+      sql<string>`current_setting('clemora.organizer_id')::uuid`,
+    )
     .where("token_hash", "=", tokenHash)
     .executeTakeFirst());
 }

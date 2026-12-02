@@ -90,7 +90,7 @@ export async function seedBusinessInformation(db: SeedDb) {
     .values({ id: 1, information: demoBusinessInformation })
     .onConflict((conflict) =>
       conflict
-        .column("id")
+        .columns(["organizer_id", "id"])
         .doUpdateSet((eb) => ({
           information: eb.ref("excluded.information"),
           updated_at: sql<Date>`greatest(clock_timestamp(), business_information.updated_at + interval '1 millisecond')`,

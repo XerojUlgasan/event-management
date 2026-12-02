@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import type { Json } from "../../db/types.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -12,6 +13,11 @@ export async function updateBusinessInformationData(
   return db
     .updateTable("business_information")
     .set({ information, updated_at: updatedAt })
+    .where(
+      "organizer_id",
+      "=",
+      sql<string>`current_setting('clemora.organizer_id')::uuid`,
+    )
     .where("id", "=", SINGLETON_ID)
     .returning(["information", "updated_at"])
     .executeTakeFirstOrThrow();

@@ -3,7 +3,12 @@ import { Pool } from "pg";
 import { databaseUrl } from "./config.js";
 import type { DB } from "./types.js";
 
-const pool = new Pool({ connectionString: databaseUrl });
+// Pin existing single-storefront writes to the organizer created by the migration.
+const initialOrganizerId = "00000000-0000-4000-8000-000000000001";
+const pool = new Pool({
+  connectionString: databaseUrl,
+  options: `-c clemora.organizer_id=${initialOrganizerId}`,
+});
 
 // pg evicts disconnected idle clients before emitting this event.
 pool.on("error", () => {

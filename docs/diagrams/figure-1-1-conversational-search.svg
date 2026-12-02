@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="592" viewBox="0 0 720 592" role="img" aria-labelledby="title description">
+  <title id="title">Conversational search for booking inquiries</title>
+  <desc id="description">An illustrative customer–agent exchange within a selected organizer’s catalog. The customer shares a photo of a floral arch. The agent asks about its curved shape and the customer requests white flowers. The agent retains both details and explains that one package includes the arch and offers white flowers as an optional add-on. These turns illustrate user revealment, mixed initiative, memory, and system revealment. After reviewing the details, the customer authorizes submission. The selected organizer receives a pending inquiry.</desc>
+  <metadata>Figure 1.1. Original diagram applying four selected properties in Radlinski and Craswell (2017), A Theoretical Framework for Conversational Search, section 3.1, doi:10.1145/3020165.3020183. Application and illustrative dialogue based on the CAP101 manuscript, printed pages 6–8, 14–15 and 37–38. Examples represent a proposed interaction.</metadata>
+  <style>
+    text { font-family: 'Liberation Sans', Arial, sans-serif; fill: #182828; }
+    .title { font-size: 29px; font-weight: bold; }
+    .subtitle { font-size: 18px; fill: #394a4a; }
+    .col { font-size: 16px; font-weight: bold; fill: #345b5a; }
+    .stage { font-size: 19px; font-weight: bold; }
+    .line, .detail { font-size: 16.5px; }
+    .property { font-size: 18px; font-weight: bold; fill: #164947; }
+    .credit { font-size: 15px; fill: #394a4a; }
+    .box { fill: #f7f9f8; stroke: #849390; stroke-width: 1.2; }
+    .finish { fill: #eaf1ee; stroke: #456764; stroke-width: 1.5; }
+    .flow { fill: none; stroke: #264845; stroke-width: 1.8; marker-end: url(#arrow); }
+    .link { fill: none; stroke: #81918e; stroke-width: 1.3; stroke-dasharray: 3 3; }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#264845"/>
+    </marker>
+  </defs>
+  <rect width="720" height="592" fill="white"/>
+
+  <g aria-label="Figure heading">
+    <text x="16" y="39" class="title">Conversational search for booking inquiries</text>
+    <text x="16" y="66" class="subtitle">An illustrative exchange within the selected organizer’s catalog</text>
+    <text x="16" y="103" class="col">Customer–agent exchange</text>
+    <text x="456" y="103" class="col">Four selected properties</text>
+    <path d="M16 112 H422 M456 112 H704" stroke="#9ca9a6" stroke-width="1"/>
+  </g>
+
+  <g aria-label="A customer specifies the relevant feature in a reference photo">
+    <rect x="16" y="126" width="406" height="67" rx="6" class="box"/>
+    <text x="31" y="152" class="stage">Customer shares a reference photo</text>
+    <text x="31" y="178" class="line">“I’d like a floral arch like this one.”</text>
+    <path d="M423 159 H448" class="link"/>
+    <text x="456" y="148" class="property">User revealment</text>
+    <text x="456" y="171" class="detail">The customer identifies the arch</text>
+    <text x="456" y="191" class="detail">as the feature of interest.</text>
+  </g>
+  <path d="M219 194 V211" class="flow"/>
+  <g aria-label="The agent and customer each guide the search">
+    <rect x="16" y="214" width="406" height="89" rx="6" class="box"/>
+    <text x="31" y="240" class="stage">Agent and customer refine the request</text>
+    <text x="31" y="265" class="line"><tspan font-weight="bold">Agent</tspan><tspan dx="11">“Should I keep the curved shape?”</tspan></text>
+    <text x="31" y="287" class="line"><tspan font-weight="bold">Customer</tspan><tspan dx="11">“Yes, with white flowers.”</tspan></text>
+    <path d="M423 258 H448" class="link"/>
+    <text x="456" y="244" class="property">Mixed initiative</text>
+    <text x="456" y="267" class="detail">The agent asks about shape.</text>
+    <text x="456" y="287" class="detail">The customer introduces color.</text>
+  </g>
+  <path d="M219 304 V321" class="flow"/>
+  <g aria-label="The result reflects the retained preferences and explains catalog coverage">
+    <rect x="16" y="324" width="406" height="113" rx="6" class="box"/>
+    <text x="31" y="357" class="stage">Agent presents a catalog match</text>
+    <text x="31" y="386" class="line">“This package includes the curved arch.</text>
+    <text x="31" y="409" class="line">White flowers are an optional add-on.”</text>
+    <path d="M423 343 H448 M423 402 H448" class="link"/>
+    <text x="456" y="344" class="property">Memory</text>
+    <text x="456" y="366" class="detail">Shape and color carry forward.</text>
+    <text x="456" y="400" class="property">System revealment</text>
+    <text x="456" y="422" class="detail">The agent shows what the catalog</text>
+    <text x="456" y="442" class="detail">offers and which items are extra.</text>
+  </g>
+
+  <path d="M219 438 V459" class="flow"/>
+  <g aria-label="Customer authorization and pending inquiry">
+    <rect x="16" y="462" width="348" height="88" rx="6" class="finish"/>
+    <text x="31" y="490" class="stage">Customer authorizes submission</text>
+    <text x="31" y="515" class="line">Reviews the package, requested add-on</text>
+    <text x="31" y="536" class="line">and event details before sending.</text>
+    <path d="M365 506 H392" class="flow"/>
+    <rect x="396" y="462" width="308" height="88" rx="6" class="finish"/>
+    <text x="411" y="490" class="stage">Pending inquiry</text>
+    <text x="411" y="515" class="line">The selected organizer receives the</text>
+    <text x="411" y="536" class="line">customer’s request for review.</text>
+  </g>
+
+  <text x="16" y="579" class="credit">The four selected properties are drawn from Radlinski and Craswell (2017, §3.1).</text>
+</svg>

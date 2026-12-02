@@ -16,7 +16,7 @@ export async function enqueueJobData(
   const result = await sql<{ id: string }>`
     insert into background_jobs (type, payload, dedupe_key)
     values (${type}, ${JSON.stringify(payload)}::jsonb, ${key})
-    on conflict (type, dedupe_key) where status = 'pending' and dedupe_key is not null
+    on conflict (organizer_id, type, dedupe_key) where status = 'pending' and dedupe_key is not null
     do update set payload = excluded.payload, attempts = 0, available_at = clock_timestamp(),
       last_error = null, updated_at = clock_timestamp()
     returning id`.execute(trx);

@@ -47,7 +47,14 @@ try {
         .returning(["id", "email", "role"])
         .executeTakeFirst();
 
-      if (row) rows.push(row);
+      if (row) {
+        rows.push(row);
+        if (row.role === "admin") {
+          await sql`insert into organizer_memberships (organizer_id, user_id, role)
+            values (current_setting('clemora.organizer_id')::uuid, ${row.id}::uuid, 'admin')
+            on conflict (organizer_id, user_id) do nothing`.execute(db);
+        }
+      }
     }
 
     await seedBusinessInformation(db);

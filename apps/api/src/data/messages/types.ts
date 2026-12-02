@@ -1,7 +1,7 @@
 import type { Selectable } from "kysely";
 import type { Conversations, Messages } from "../../db/types.js";
 
-type ConversationRow = Omit<Selectable<Conversations>, "conversation_memory">;
+type ConversationRow = Omit<Selectable<Conversations>, "conversation_memory" | "organizer_id">;
 
 export type ConversationWithCustomer = ConversationRow & {
   last_activity_at: Date;
