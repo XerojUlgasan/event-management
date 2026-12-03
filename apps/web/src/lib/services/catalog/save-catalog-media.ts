@@ -13,13 +13,17 @@ export async function uploadPendingCatalogMedia<T extends CatalogContent>(
   content: T,
   files: Record<string, File>,
   onUploaded: (widgetId: string, uploaded: CatalogMedia) => void,
+  organizerSlug?: string,
 ): Promise<T> {
   const next = structuredClone(content);
 
   for (const section of next.sections)
     for (const widget of section.widgets)
       if (files[widget.id]) {
-        const uploaded = await uploadCatalogMedia(files[widget.id]);
+        const uploaded = await uploadCatalogMedia(
+          files[widget.id],
+          organizerSlug,
+        );
         widget.media = uploaded;
         onUploaded(widget.id, uploaded);
       }

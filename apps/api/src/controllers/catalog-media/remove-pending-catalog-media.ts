@@ -25,6 +25,7 @@ export const removePendingCatalogMediaRouteHandler: AppRouteHandler<
     c.get("db"),
     id,
     c.get("session").user.id,
+    c.get("organizer")?.id,
   );
 
   return result

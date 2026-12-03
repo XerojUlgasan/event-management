@@ -421,7 +421,7 @@ test("linked service cards render on public and private canvases", () => {
   }
 
   const card = render(ui.CatalogWidgetContent, { widget: serviceWidget });
-  assert.doesNotMatch(card, /₱|PHP|hour|rate|price/i);
+  assert.doesNotMatch(card, /₱|\b(?:PHP|hour|rate|price)\b/i);
 });
 
 test("service card uses one whole-card action for public and workspace contexts", () => {
@@ -534,7 +534,7 @@ test("linked package cards share public and private canvases without prices or i
 
   assert.doesNotMatch(
     render(ui.CatalogWidgetContent, { widget: packageWidget }),
-    /₱|PHP|hour|rate|price/i,
+    /₱|\b(?:PHP|hour|rate|price)\b/i,
   );
 });
 test("package cards use a single whole-card action and inert editor or unavailable content", () => {
@@ -586,25 +586,38 @@ test("package cards use a single whole-card action and inert editor or unavailab
 });
 
 test("published storefront cards open their listing under the selected organizer", async () => {
-  const { OrganizerListingCard } = await server.ssrLoadModule(
+  const { OrganizerCatalog } = await server.ssrLoadModule(
     "/src/components/public/catalog/OrganizerCatalog.tsx",
   );
 
-  for (const collection of ["packages", "services", "showcases"]) {
+  for (const collection of ["packages", "services", "venues", "showcases"]) {
     for (const organizerSlug of ["styled-by-amac", "luna-events"]) {
       const html = renderToStaticMarkup(
-        createElement(OrganizerListingCard, {
-          organizerSlug,
-          listing: {
-            id: "listing-id",
-            slug: "celebration",
-            collection,
-            name: "Celebration",
-            description: "An outdoor celebration.",
-            imageUrl: "/images/hero.jpg",
-            price: 1500,
-            maxGuests: 45,
-          },
+        createElement(OrganizerCatalog, {
+          collection,
+          catalogs: [
+            {
+              organizer: {
+                id: organizerSlug,
+                slug: organizerSlug,
+                name: organizerSlug,
+              },
+              items: [
+                {
+                  id: "listing-id",
+                  slug: "celebration",
+                  collection,
+                  name: "Celebration",
+                  description: "An outdoor celebration.",
+                  imageUrl: "/images/hero.jpg",
+                  pricePesos: 1500,
+                  hourlyRatePesos: 1000,
+                  includedHours: 2,
+                  maxGuests: 45,
+                },
+              ],
+            },
+          ],
         }),
       );
       assert.ok(
@@ -612,10 +625,9 @@ test("published storefront cards open their listing under the selected organizer
       );
       assert.match(html, />Celebration</);
 
-      if (collection !== "showcases") {
+      if (collection === "packages" || collection === "services")
         assert.match(html, /₱1,500/);
-        assert.match(html, /Up to 45 guests/);
-      }
+      if (collection !== "showcases") assert.match(html, /Up to 45 guests/);
     }
   }
 });

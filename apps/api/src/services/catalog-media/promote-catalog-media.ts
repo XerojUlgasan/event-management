@@ -21,7 +21,7 @@ import {
 /** Promote newly attached uploads after the owner save commits. */
 export async function promoteOwnerCatalogMediaService(
   db: Kysely<DB>,
-  owner: CanvasOwner,
+  owner: CanvasOwner | { kind: "venue"; id: string },
 ) {
   const stats = { promoted: 0, skipped: 0, failed: 0 };
   let ids: string[];
@@ -52,7 +52,13 @@ export async function promoteOwnerCatalogMediaService(
 
         const owners = await findMediaOwnersData(trx, id);
 
-        if (owners.packages.length + owners.services.length !== 1) return null;
+        if (
+          owners.packages.length +
+            owners.services.length +
+            owners.venues.length !==
+          1
+        )
+          return null;
 
         const pkg = owners.packages[0];
         const service = owners.services[0];
@@ -87,6 +93,11 @@ export async function promoteOwnerCatalogMediaService(
             { kind: "service", id: service.id },
             keyMedia,
           );
+        } else if (
+          owner.kind === "venue" &&
+          owners.venues[0]?.id === owner.id
+        ) {
+          target = ownedCatalogMediaKey(owner, keyMedia);
         } else return null;
 
         const pendingKey = pendingCatalogMediaKey(

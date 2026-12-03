@@ -1,5 +1,4 @@
 import { z } from "@hono/zod-openapi";
-import { sectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { bookingDraftFieldsSchema } from "@event-management/contracts/booking-draft";
 import { createSchema } from "../booking-requests/schemas.js";
 import { messageBodySchema } from "../messages/schemas.js";
@@ -18,25 +17,7 @@ export const workspaceSchema = z.object({
   name: z.string(),
 });
 
-export const organizerSchema = workspaceSchema.extend({
-  location: z.string().nullable(),
-  description: z.string().nullable(),
-  imageUrl: z.string().nullable(),
-});
-
-const collection = z.enum(["packages", "services", "showcases"]);
-
-export const catalogItemSchema = z.object({
-  id: z.string().uuid(),
-  slug,
-  collection,
-  name: z.string(),
-  description: z.string(),
-  imageUrl: z.string().nullable(),
-  maxGuests: z.number().int().nullable().optional(),
-  price: z.number().int().nullable().optional(),
-  sections: sectionsSchema.optional(),
-});
+const collection = z.enum(["packages", "services", "venues", "showcases"]);
 
 export const inquirySchema = z
   .strictObject({

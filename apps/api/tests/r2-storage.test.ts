@@ -53,6 +53,7 @@ test("R2 object requests keep key paths, write preconditions and read ranges", a
       assert.deepEqual(Buffer.from(await request.arrayBuffer()), bytes);
     } else if (request.method === "GET") {
       assert.equal(request.headers.get("Range"), "bytes=0-1");
+
       return new Response("vi", { status: 206 });
     }
 
@@ -98,6 +99,29 @@ test("supporting documents use the same R2 bucket as media", async (t) => {
   assert.deepEqual(methods, ["PUT", "GET", "DELETE"]);
 });
 
+test("local R2 sends the signed request through the Docker relay with its body intact", async (t) => {
+  const endpoint = "http://10.236.75.1:8787/cdn-cgi/local/r2/s3";
+  const bytes = Buffer.from("local-r2-fixture");
+
+  configure(t, { S3_API_URL: endpoint, R2_OBJECT_PREFIX: "" });
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, `${endpoint}/room-media/image%20file.png`);
+    assert.equal(init.redirect, "error");
+    const headers = new Headers(init.headers);
+
+    assert.match(
+      headers.get("Authorization") ?? "",
+      /Credential=test-key-id\//,
+    );
+    assert.equal(headers.get("If-None-Match"), "*");
+    assert.deepEqual(init.body, bytes);
+
+    return new Response(null, { status: 200 });
+  });
+
+  await putCatalogMedia("image file.png", bytes, "image/png");
+});
+
 test("file operations do not fall back when R2 is unconfigured", async (t) => {
   configure(t, {
     S3_API_URL: undefined,
@@ -138,6 +162,11 @@ test("invalid R2 settings fail before any storage request", async (t) => {
   await assert.rejects(
     getCatalogMedia("image.png"),
     /endpoint without a bucket path/,
+  );
+  config.S3_API_URL = "http://storage.example.test:8787/cdn-cgi/local/r2/s3";
+  await assert.rejects(
+    getCatalogMedia("image.png"),
+    /local Wrangler S3 endpoint/,
   );
   config.R2_SECRET_ACCESS_KEY = undefined;
   await assert.rejects(getCatalogMedia("image.png"), /R2 storage requires/);

@@ -1,10 +1,10 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import {
+  canAdminReadMessageImageData,
   findPrivateMessageImageData,
   ownsMessageImageGuestData,
 } from "../../data/messages/find-private-message-image.js";
-import { organizerWorkspaces } from "../../data/organizers/organizers.js";
 import { resolveSessionService } from "../auth/resolve-session.js";
 import { hashSessionToken } from "../../utils/session.js";
 import { getCatalogMedia } from "../../utils/catalog-media-storage.js";
@@ -25,13 +25,19 @@ export async function readMessageImageService(
 
   if (sessionToken) {
     const resolved = await resolveSessionService(db, sessionToken);
-    allowed =
-      resolved.kind === "ok" &&
-      (resolved.session.user.id === image.customer_id ||
-        (resolved.session.user.role === "admin" &&
-          !!(await organizerWorkspaces(db, resolved.session.user.id)
-            .where("o.id", "=", image.organizer_id)
-            .executeTakeFirst())));
+
+    if (resolved.kind === "ok") {
+      const { user } = resolved.session;
+      allowed =
+        user.role === "customer"
+          ? user.id === image.customer_id
+          : user.role === "admin" &&
+            (await canAdminReadMessageImageData(
+              db,
+              image.organizer_id,
+              user.id,
+            ));
+    }
   }
 
   if (
@@ -44,6 +50,7 @@ export async function readMessageImageService(
     allowed = await ownsMessageImageGuestData(
       db,
       image.guest_identity_id,
+      image.organizer_id,
       hashSessionToken(guestToken),
     );
 

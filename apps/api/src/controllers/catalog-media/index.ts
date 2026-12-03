@@ -1,6 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
-import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
+import { requireSession, requireCatalogMediaAdmin } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import {
   uploadCatalogMediaRoute,
@@ -22,8 +22,8 @@ const routes = new OpenAPIHono<HonoEnv>({
   },
 });
 
-routes.use("/admin/catalog-media", requireSession, requireSystemAdmin);
-routes.use("/admin/catalog-media/*", requireSession, requireSystemAdmin);
+routes.use("/admin/catalog-media", requireSession, requireCatalogMediaAdmin);
+routes.use("/admin/catalog-media/*", requireSession, requireCatalogMediaAdmin);
 
 routes.openapi(uploadCatalogMediaRoute, uploadCatalogMediaRouteHandler);
 routes.openapi(

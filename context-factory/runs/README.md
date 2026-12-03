@@ -14,7 +14,10 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
+| [SALIKHA rollout and inquiry integration](2026-12-04_00-25-32_salikha-rollout-integration.md) | Combined rollout and PR #61 / main | complete | Continue on local main. |
 | [Customer inquiry and conversation details](2026-12-03_23-04-00_customer-inquiry-and-chat-details.md) | Public inquiry and organizer inbox / codex/customer-inquiry-flow | complete | Try both roles in the isolated local build. |
+| [SALIKHA three-organizer rollout](2026-12-03_20-54-00_salikha-three-organizer-rollout.md) | Persisted roles, venues, and inquiries / main | complete | Open local sign-in with the rollout accounts. |
+| [Venue migration and seed](2026-12-03_19-01-10_venue-migration-and-seed.md) | Organizer-owned venue data / main | complete | Use the venue seed with provisioned organizers when preparing the broader demo dataset. |
 | [SALIKHA frontend standardization](2026-12-03_16-44-52_salikha-frontend-standardization.md) | SALIKHA routing and Catalog / main | complete | Try the organizer Catalog and record links in the local build. |
 | [Organizer test login](2026-12-03_15-53-21_organizer-test-login.md) | SALIKHA preview / main | complete | Use the organizer sign-in to open the Styled by AMAC dashboard. |
 | [SALIKHA customer and organizer navigation](2026-12-03_15-08-33_salikha-navigation-preview.md) | Multi-tenant website prototype / main | complete | Review the customer, organizer and internal staff journeys in the tunneled preview. |

@@ -16,6 +16,7 @@ export function DemoWorkspaceShell({
   homeHref,
   homeLabel,
   organizerNavigation = false,
+  onSignOut,
   children,
 }: {
   title: string;
@@ -24,6 +25,7 @@ export function DemoWorkspaceShell({
   homeHref: string;
   homeLabel: string;
   organizerNavigation?: boolean;
+  onSignOut?: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -87,6 +89,11 @@ export function DemoWorkspaceShell({
                 <a className="demo-muted" href={homeHref}>
                   {homeLabel}
                 </a>
+                {onSignOut && (
+                  <Button variant="plain" onClick={onSignOut}>
+                    Sign out
+                  </Button>
+                )}
                 {organizerNavigation && (
                   <>
                     <a className="demo-muted" href="/app/events">
@@ -124,14 +131,16 @@ export function DemoWorkspaceShell({
               />
               <div className="app-header-title">{title}</div>
             </div>
-            <Badge tone="cream">Demo only</Badge>
+            {!onSignOut && <Badge tone="cream">Demo only</Badge>}
           </header>
         }
       >
         <div className="demo-workspace-content content-stack">
-          <p className="demo-note" role="note">
-            Prototype · Changes are stored in this browser.
-          </p>
+          {!onSignOut && (
+            <p className="demo-note" role="note">
+              Prototype · Changes are stored in this browser.
+            </p>
+          )}
           {children}
         </div>
       </WorkspaceLayout>

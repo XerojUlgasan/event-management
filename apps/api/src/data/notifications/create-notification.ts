@@ -7,22 +7,45 @@ import type { DB } from "../../db/types.js";
 
 export function createNotificationData(
   trx: Transaction<DB>,
-  recipient: { userId: string } | { role: "admin" },
+  recipient:
+    | { userId: string; organizerId?: string }
+    | { role: "admin"; organizerId: string },
   sourceEventId: string,
   content: NotificationContent,
 ) {
   const { type, payload } = notificationContentSchema.parse(content);
   const users = trx.selectFrom("users");
+  const organizerId = recipient.organizerId;
   const recipients =
     "userId" in recipient
       ? users.where("id", "=", recipient.userId)
-      : users.where("role", "=", recipient.role);
+      : users
+          .where("role", "=", recipient.role)
+          .where(
+            "id",
+            "in",
+            trx
+              .selectFrom("organizer_memberships")
+              .select("user_id")
+              .where("organizer_id", "=", recipient.organizerId)
+              .where("role", "=", recipient.role),
+          );
 
   return trx
     .insertInto("notifications")
-    .columns(["recipient_user_id", "type", "source_event_id", "payload"])
+    .columns([
+      "organizer_id",
+      "recipient_user_id",
+      "type",
+      "source_event_id",
+      "payload",
+    ])
     .expression(
       recipients.select([
+        (organizerId
+          ? sql<string>`${organizerId}::uuid`
+          : sql<string>`nullif(current_setting('clemora.organizer_id', true), '')::uuid`
+        ).as("organizer_id"),
         "id",
         sql<string>`${type}::text`.as("type"),
         sql<string>`${sourceEventId}::uuid`.as("source_event_id"),

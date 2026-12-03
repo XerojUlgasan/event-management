@@ -528,6 +528,12 @@
   font-weight: 600;
 }
 @media (min-width: 1100px) {
+  .organizer-thread-details-layout:has(> .conversation-details-sidebar) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 23vw, 340px);
+    align-items: start;
+  }
+
   .messages-workspace:has(> .conversation-details-sidebar) {
     grid-template-columns:
       clamp(210px, 21vw, 290px) minmax(0, 1fr)

@@ -11,7 +11,10 @@ export const listAdminBookingRequestsPageData = (
   input: {
     status?: string;
     preferredDate?: string;
-    viewer: { customerId: string } | { adminUserId: string };
+    viewer:
+      | { customerId: string }
+      | { adminUserId: string }
+      | { organizerId: string };
     position?: { submittedAt: string; id: string };
     limit: number;
   },
@@ -25,7 +28,9 @@ export const listAdminBookingRequestsPageData = (
   query =
     "customerId" in input.viewer
       ? query.where("customer_id", "=", input.viewer.customerId)
-      : query.where(managedBookingScope(input.viewer.adminUserId));
+      : "organizerId" in input.viewer
+        ? query.where("organizer_id", "=", input.viewer.organizerId)
+        : query.where(managedBookingScope(input.viewer.adminUserId));
 
   if (input.preferredDate)
     query = query.where(sql<boolean>`(

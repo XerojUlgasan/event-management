@@ -27,13 +27,13 @@ export function pendingCatalogMediaKey(
 }
 
 export function ownedCatalogMediaKey(
-  owner: { kind: "package" | "service" | "booking"; id: string },
+  owner: { kind: "package" | "service" | "venue" | "booking"; id: string },
   media: { id: string; mime_type: string; kind: string },
 ) {
   const prefix =
     owner.kind === "booking"
       ? `bookings/${owner.id}/custom-package`
-      : `${owner.kind === "package" ? "packages" : "services"}/${owner.id}`;
+      : `${owner.kind}s/${owner.id}`;
   const folder = media.kind === "image" ? "images" : "videos";
 
   return `${prefix}/${folder}/${mediaFilename(media.id, media.mime_type)}`;

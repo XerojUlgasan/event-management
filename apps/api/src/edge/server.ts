@@ -41,6 +41,10 @@ const loaders = {
   messages: () => import("../controllers/messages/index.js"),
   notifications: () => import("../controllers/notifications/index.js"),
   auth: () => import("../controllers/auth/index.js"),
+  platform: () => import("../controllers/platform/index.js"),
+  venues: () => import("../controllers/venues/index.js"),
+  "organizer-operations": () =>
+    import("../controllers/organizer-operations/index.js"),
   users: () => import("../controllers/users/index.js"),
 } satisfies Record<
   RouteFamilyId,
@@ -87,6 +91,10 @@ const bodyLimits: Partial<
   services: [
     { path: "/admin/services", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
     { path: "/admin/services/*", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
+  ],
+  venues: [
+    { path: "/admin/venues", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
+    { path: "/admin/venues/*", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
   ],
   "catalog-media": [
     {
@@ -222,7 +230,7 @@ app.use(
     origin: (origin) =>
       origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
     credentials: true,
-    allowHeaders: ["Authorization", "Content-Type"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Organizer-Slug"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );

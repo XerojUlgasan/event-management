@@ -15,6 +15,7 @@ import {
   findCanvasMediaOwnersData,
   updateStoredCanvasData,
 } from "../../data/catalog-canvas/catalog-canvas-queries.js";
+import { findVenueMediaOwnersData } from "../../data/venues/venue-queries.js";
 import { lockCatalogMediaData } from "../../data/catalog-media/lock-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
 import { storedCanvasWidget } from "../../utils/catalog-canvas.js";
@@ -161,6 +162,7 @@ export async function replaceCatalogSectionsService(
       );
 
     if (
+      (await findVenueMediaOwnersData(db, id)).length ||
       packageRefs.some((r) => owner.kind !== "package" || r.id !== owner.id) ||
       serviceRefs.some((r) => owner.kind !== "service" || r.id !== owner.id)
     )

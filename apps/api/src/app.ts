@@ -29,6 +29,9 @@ import userRoutes from "./controllers/users/index.js";
 import catalogMediaRoutes from "./controllers/catalog-media/index.js";
 import showcaseRoutes from "./controllers/showcase/index.js";
 import businessInformationRoutes from "./controllers/business-information/index.js";
+import platformRoutes from "./controllers/platform/index.js";
+import venueRoutes from "./controllers/venues/index.js";
+import organizerOperationsRoutes from "./controllers/organizer-operations/index.js";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import type { HonoEnv } from "./types/hono.js";
 
@@ -42,7 +45,7 @@ app.use(
     origin: (origin) =>
       origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
     credentials: true,
-    allowHeaders: ["Authorization", "Content-Type"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Organizer-Slug"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
@@ -164,6 +167,17 @@ app.use(
 app.route("/v1", notificationRoutes);
 app.route("/v1", guestChatRoutes);
 app.route("/v1", authRoutes);
+app.route("/v1", platformRoutes);
+app.use(
+  "/v1/admin/venues",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
+app.use(
+  "/v1/admin/venues/*",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
+app.route("/v1", venueRoutes);
+app.route("/v1", organizerOperationsRoutes);
 app.route("/v1", userRoutes);
 app.use(
   "/v1/admin/business-information",

@@ -1,7 +1,7 @@
-import { managedConversationScope } from "../organizers/admin-organizer-access.js";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { SessionContext } from "../../types/hono.js";
+import { canAdminAccessOrganizer } from "./can-admin-access-organizer.js";
 
 export function findRealtimeConversationData(
   db: Kysely<DB>,
@@ -24,7 +24,10 @@ export function findRealtimeConversationData(
       or([
         and([
           eb("users.role", "=", "admin"),
-          managedConversationScope(session.user.id, "conversations"),
+          canAdminAccessOrganizer(
+            sql.ref("conversations.organizer_id"),
+            session.user.id,
+          ),
         ]),
         and([
           eb("users.role", "=", "customer"),

@@ -15,6 +15,7 @@
     "./guest-chat": "./src/guest-chat.ts",
     "./pagination": "./src/pagination.ts",
     "./catalog": "./src/catalog.ts",
+    "./organizer-catalog": "./src/organizer-catalog.ts",
     "./catalog-knowledge": "./src/catalog-knowledge.ts",
     "./supporting-documents": "./src/supporting-documents.ts",
     "./catalog-service-terms": "./src/catalog-service-terms.ts",

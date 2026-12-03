@@ -7,11 +7,11 @@ import {
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_TIME_ZONE_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
-import { storefrontCollections } from "../../data/salikha/storefront";
-import type {
-  StorefrontCollection,
-  StorefrontInquiryRequest,
-} from "../../data/salikha/storefront";
+import {
+  catalogCollections,
+  type OrganizerCatalogCollection as StorefrontCollection,
+} from "@event-management/contracts/organizer-catalog";
+import type { StorefrontInquiryRequest } from "../../data/salikha/storefront";
 import {
   dateError,
   earliestSelectableEventDate,
@@ -80,7 +80,7 @@ export function parseStorefrontIntent(search: string): StorefrontIntent | null {
 
   if (
     !collection ||
-    !Object.hasOwn(storefrontCollections, collection) ||
+    !Object.hasOwn(catalogCollections, collection) ||
     !validSlug(listing)
   )
     return null;

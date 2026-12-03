@@ -28,7 +28,7 @@ export const getOrganizerConversationRouteHandler: AppRouteHandler<
   const conversation = await findConversationData(
     db,
     c.req.valid("param").id,
-    c.get("organizerId"),
+    c.get("organizer").id,
   );
 
   return conversation

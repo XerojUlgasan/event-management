@@ -9,11 +9,15 @@ export async function removePendingCatalogMediaService(
   db: Kysely<DB>,
   id: string,
   actorId: string,
+  organizerId?: string,
 ) {
   return db.transaction().execute(async (trx) => {
     const media = await lockCatalogMediaData(trx, id);
 
-    if (!media || media.source !== "upload" || media.created_by !== actorId)
+    if (
+      !media || media.source !== "upload" || media.created_by !== actorId ||
+      (organizerId !== undefined && media.organizer_id !== organizerId)
+    )
       return { status: 404 as const, message: "Pending upload not found." };
 
     if (await hasCatalogMediaReferenceData(trx, id))

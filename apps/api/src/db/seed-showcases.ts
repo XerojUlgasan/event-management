@@ -1,10 +1,9 @@
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
-import { sql, type Transaction } from "kysely";
+import { sql } from "kysely";
 import { replaceShowcaseGalleryData } from "../data/showcase-records/replace-showcase-gallery.js";
 import { lockAndValidateShowcaseMedia } from "../services/showcase/validate-showcase-media.js";
 import { seedAssetUpload } from "./seed/asset-upload.js";
-import { scenarioId } from "./seed/context.js";
-import type { DB } from "./types.js";
+import { scenarioId, type SeedDb } from "./seed/context.js";
 
 const samples = [
   {
@@ -42,77 +41,80 @@ const samples = [
     ],
     publishedAt: new Date("2025-09-14T10:00:00Z"),
   },
-  {
-    id: "b5f66ec3-856c-5cec-cf03-49f8e3a37265",
-    title: "Sofia's Eighteenth Birthday Dinner",
-    description:
-      "Sofia's family planned an eighteenth-birthday dinner with round tables and garden-style arrangements in a warm brick dining room. A table near the entrance held the evening's flowers and place details, while the open floor made it easy to move between family tables.",
-    cover: "birthday-dining-room.jpg",
-    gallery: ["birthday-round-table.jpg", "birthday-floral-detail.jpg"],
-    publishedAt: null,
-  },
 ];
 
-/** Seed missing showcases and leave existing records and media untouched. */
-export async function seedSampleShowcases(db: Transaction<DB>) {
+/** Seed a showcase for its organizer and preserve existing records and media. */
+export async function seedSampleShowcases(
+  db: SeedDb,
+  {
+    organizerId,
+    sampleIndex,
+    adminId,
+  }: {
+    organizerId: string;
+    sampleIndex: number;
+    adminId: string;
+  },
+) {
   // The cover is required at insert time. Serialize seed runs before any upload.
   await sql`select pg_advisory_xact_lock(hashtextextended('seed:sample-showcases', 0))`.execute(
     db,
   );
 
-  let count = 0;
+  const sample = samples[sampleIndex];
+  const id = scenarioId(`rollout:showcase:${organizerId}:${sample.id}`);
+  const slug = catalogSlug(sample.title);
 
-  for (const sample of samples) {
-    const slug = catalogSlug(sample.title);
+  const existing = await db
+    .selectFrom("showcase_records")
+    .select("id")
+    .where("organizer_id", "=", organizerId)
+    .where((eb) => eb.or([eb("id", "=", id), eb("slug", "=", slug)]))
+    .executeTakeFirst();
 
-    const existing = await db
-      .selectFrom("showcase_records")
-      .select("id")
-      .where((eb) => eb.or([eb("id", "=", sample.id), eb("slug", "=", slug)]))
-      .executeTakeFirst();
+  if (existing) return 0;
 
-    if (existing) continue;
+  const uploadPhoto = (file: string) =>
+    seedAssetUpload(db, {
+      file: `showcases/${file}`,
+      id: scenarioId(`showcase-photo:${id}:${file}`),
+      createdBy: adminId,
+      organizerId,
+    });
 
-    const uploadPhoto = (file: string) =>
-      seedAssetUpload(db, {
-        file: `showcases/${file}`,
-        id: scenarioId(`showcase-photo:${sample.id}:${file}`),
-        createdBy: null,
-      });
+  const coverMediaId = await uploadPhoto(sample.cover);
+  const timestamp = sample.publishedAt;
+  const description = `Demo event. ${sample.description} Photography is illustrative.`;
 
-    const coverMediaId = await uploadPhoto(sample.cover);
-    const timestamp = sample.publishedAt ?? new Date();
-    const description = `Demo event. ${sample.description} Photography is illustrative.`;
+  await db
+    .insertInto("showcase_records")
+    .values({
+      id,
+      organizer_id: organizerId,
+      created_by: adminId,
+      slug,
+      title: sample.title,
+      description,
+      cover_media_id: coverMediaId,
+      published_at: sample.publishedAt,
+      created_at: timestamp,
+      updated_at: timestamp,
+    })
+    .execute();
 
-    await db
-      .insertInto("showcase_records")
-      .values({
-        id: sample.id,
-        slug,
-        title: sample.title,
-        description,
-        cover_media_id: coverMediaId,
-        published_at: sample.publishedAt,
-        created_at: timestamp,
-        updated_at: timestamp,
-      })
-      .execute();
+  const mediaIds = [];
 
-    const mediaIds = [];
+  for (const file of sample.gallery) mediaIds.push(await uploadPhoto(file));
 
-    for (const file of sample.gallery) mediaIds.push(await uploadPhoto(file));
+  const invalid = await lockAndValidateShowcaseMedia(
+    db,
+    { title: sample.title, description, coverMediaId, mediaIds },
+    id,
+  );
 
-    const invalid = await lockAndValidateShowcaseMedia(
-      db,
-      { title: sample.title, description, coverMediaId, mediaIds },
-      sample.id,
-    );
+  if (invalid) throw new Error(`${sample.title}: ${invalid.message}`);
 
-    if (invalid) throw new Error(`${sample.title}: ${invalid.message}`);
+  await replaceShowcaseGalleryData(db, id, mediaIds);
 
-    await replaceShowcaseGalleryData(db, sample.id, mediaIds);
-    count++;
-  }
-
-  return count;
+  return 1;
 }

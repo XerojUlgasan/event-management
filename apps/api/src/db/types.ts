@@ -369,6 +369,22 @@ export interface Users {
   updated_at: Generated<Timestamp>;
 }
 
+export interface Venues {
+  archived_at: Timestamp | null;
+  canvas: Generated<Json>;
+  created_at: Generated<Timestamp>;
+  description: Generated<string>;
+  id: Generated<string>;
+  location: string | null;
+  max_guests: number | null;
+  name: string;
+  organizer_id: Generated<string>;
+  published_at: Timestamp | null;
+  slug: string;
+  thumbnail_media_id: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface DB {
   ai_agent_settings: AiAgentSettings;
   ai_tool_calls: AiToolCalls;
@@ -396,4 +412,5 @@ export interface DB {
   supporting_document_chunks: SupportingDocumentChunks;
   supporting_documents: SupportingDocuments;
   users: Users;
+  venues: Venues;
 }

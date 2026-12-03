@@ -80,5 +80,5 @@ export const linkFirebaseRouteHandler: AppRouteHandler<
 
   await startSessionService(c, result.row.id);
 
-  return c.json(toProfile(result.row), 200);
+  return c.json(await toProfile(c.get("db"), result.row), 200);
 };

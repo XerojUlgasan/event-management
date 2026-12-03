@@ -102,6 +102,7 @@ export function CatalogWidgetContent({
   servicePlaceholder,
   onOpenService,
   onOpenPackage,
+  referenceBase = "",
   includedService = false,
 }: {
   widget: CatalogWidget;
@@ -111,6 +112,7 @@ export function CatalogWidgetContent({
   servicePlaceholder?: ReactNode;
   onOpenService?: (id: string) => void;
   onOpenPackage?: (id: string) => void;
+  referenceBase?: string;
 }) {
   const url = widget.media?.url || "";
   const autoplay = !editor && widget.autoplay;
@@ -176,7 +178,7 @@ export function CatalogWidgetContent({
         ) : (
           <a
             className="ui-catalog-reference-card ui-catalog-reference-action"
-            href={`/${entity === "package" ? "packages" : "services"}/${encodeURIComponent(reference.slug)}`}
+            href={`${referenceBase}/${entity === "package" ? "packages" : "services"}/${encodeURIComponent(reference.slug)}`}
             aria-label={`View ${entity}: ${reference.name}`}
           >
             {content}
@@ -245,11 +247,13 @@ export function CatalogSections({
   includedServices = false,
   onOpenService,
   onOpenPackage,
+  referenceBase = "",
 }: {
   sections: CatalogSection[];
   includedServices?: boolean;
   onOpenService?: (id: string) => void;
   onOpenPackage?: (id: string) => void;
+  referenceBase?: string;
 }) {
   return (
     <>
@@ -285,6 +289,7 @@ export function CatalogSections({
                       includedService={includedServices}
                       onOpenService={onOpenService}
                       onOpenPackage={onOpenPackage}
+                      referenceBase={referenceBase}
                     />
                   </div>
                 );

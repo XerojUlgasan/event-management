@@ -1,0 +1,267 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import {
+  adminVenueSchema,
+  catalogCollectionSchema,
+  organizerCatalogDetailSchema,
+  organizerCatalogSchema,
+  venueInputSchema,
+  venueUpdateSchema,
+} from "@event-management/contracts/organizer-catalog";
+import {
+  requireOrganizerAdmin,
+  requireSession,
+} from "../../middleware/auth.js";
+import type { HonoEnv } from "../../types/hono.js";
+import { openapiJson } from "../../utils/openapi.js";
+import {
+  findAdminVenueData,
+  listAdminVenuesData,
+} from "../../data/venues/venue-queries.js";
+import {
+  adminVenueDto,
+  saveVenueService,
+} from "../../services/venues/save-venue.js";
+import {
+  catalogCard,
+  findStorefrontOrganizer,
+  getPublicCatalogListing,
+  listOrganizerCatalog,
+} from "../../services/venues/organizer-catalog.js";
+
+const routes = new OpenAPIHono<HonoEnv>({
+  defaultHook: (result, c) => {
+    if (!result.success)
+      return c.json(
+        {
+          error: result.error.issues
+            .map(({ path, message }) => `${path.join(".")}: ${message}`)
+            .join("; "),
+        },
+        400,
+      );
+  },
+});
+
+const tags = ["Organizer catalog"];
+
+const jsonResponse = <Schema extends z.ZodType>(
+  schema: Schema,
+  description: string,
+) => ({
+  content: openapiJson(schema),
+  description,
+});
+
+const errors = {
+  400: jsonResponse(z.object({ error: z.string() }), "Invalid input"),
+  401: jsonResponse(z.object({ error: z.string() }), "Sign-in required"),
+  403: jsonResponse(
+    z.object({ error: z.string() }),
+    "Organizer admin access required",
+  ),
+  404: jsonResponse(
+    z.object({ error: z.string() }),
+    "Listing or storefront not found",
+  ),
+  409: jsonResponse(z.object({ error: z.string() }), "Venue conflict"),
+};
+
+const idParams = z.object({ id: z.guid().toLowerCase() });
+
+const slug = z.string().min(1).max(160);
+
+const organizerParams = z.object({ slug });
+
+const venueListSchema = z.object({
+  venues: z.array(adminVenueSchema.omit({ sections: true, updatedAt: true })),
+});
+
+routes.use("/admin/venues", requireSession, requireOrganizerAdmin);
+routes.use("/admin/venues/*", requireSession, requireOrganizerAdmin);
+routes.use("/admin/organizer-catalog", requireSession, requireOrganizerAdmin);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/admin/venues",
+    tags,
+    responses: {
+      200: jsonResponse(venueListSchema, "Organizer venues"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const venues = await listAdminVenuesData(
+      c.get("db"),
+      c.get("organizer").id,
+    );
+
+    return c.json({ venues: venues.map(catalogCard) }, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/admin/venues/{id}",
+    tags,
+    request: { params: idParams },
+    responses: {
+      200: jsonResponse(adminVenueSchema, "Organizer venue"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const db = c.get("db");
+    const venue = await findAdminVenueData(
+      db,
+      c.get("organizer").id,
+      c.req.valid("param").id,
+    );
+
+    if (!venue) return c.json({ error: "Venue not found." }, 404);
+
+    return c.json(await adminVenueDto(db, venue), 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "post",
+    path: "/admin/venues",
+    tags,
+    request: {
+      body: { content: openapiJson(venueInputSchema), required: true },
+    },
+    responses: {
+      201: jsonResponse(adminVenueSchema, "Created venue"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const result = await saveVenueService(
+      c.get("db"),
+      c.get("organizer").id,
+      c.get("session").user.id,
+      c.req.valid("json"),
+    );
+
+    if ("status" in result)
+      return c.json({ error: result.message }, result.status);
+
+    return c.json(result, 201);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "put",
+    path: "/admin/venues/{id}",
+    tags,
+    request: {
+      params: idParams,
+      body: { content: openapiJson(venueUpdateSchema), required: true },
+    },
+    responses: {
+      200: jsonResponse(adminVenueSchema, "Saved venue"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const { expectedUpdatedAt, ...input } = c.req.valid("json");
+    const result = await saveVenueService(
+      c.get("db"),
+      c.get("organizer").id,
+      c.get("session").user.id,
+      input,
+      { id: c.req.valid("param").id, expectedUpdatedAt },
+    );
+
+    if ("status" in result)
+      return c.json({ error: result.message }, result.status);
+
+    return c.json(result, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/admin/organizer-catalog",
+    tags,
+    responses: {
+      200: jsonResponse(organizerCatalogSchema, "Organizer catalog"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const organizer = c.get("organizer");
+    const items = await listOrganizerCatalog(c.get("db"), organizer.id, false);
+
+    return c.json({ organizer, items }, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizers/{slug}/catalog",
+    tags,
+    request: { params: organizerParams },
+    responses: {
+      200: jsonResponse(organizerCatalogSchema, "Published organizer catalog"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const db = c.get("db");
+    const organizer = await findStorefrontOrganizer(
+      db,
+      c.req.valid("param").slug,
+    );
+
+    if (!organizer) return c.json({ error: "Storefront not found." }, 404);
+
+    const items = await listOrganizerCatalog(db, organizer.id, true);
+
+    return c.json({ organizer, items }, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizers/{slug}/catalog/{collection}/{listingSlug}",
+    tags,
+    request: {
+      params: organizerParams.extend({
+        collection: catalogCollectionSchema,
+        listingSlug: slug,
+      }),
+    },
+    responses: {
+      200: jsonResponse(organizerCatalogDetailSchema, "Published listing"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const db = c.get("db");
+    const { slug, collection, listingSlug } = c.req.valid("param");
+    const organizer = await findStorefrontOrganizer(db, slug);
+
+    if (!organizer) return c.json({ error: "Storefront not found." }, 404);
+
+    const listing = await getPublicCatalogListing(
+      db,
+      organizer.id,
+      collection,
+      listingSlug,
+    );
+
+    if (!listing) return c.json({ error: "Listing not found." }, 404);
+
+    return c.json(listing, 200);
+  },
+);
+
+export default routes;

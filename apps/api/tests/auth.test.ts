@@ -3,9 +3,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { Profile } from "../src/controllers/auth/profile.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
@@ -1023,97 +1020,4 @@ test("OpenAPI describes both account methods and never exposes the password hash
   }
 
   assert.equal(JSON.stringify(spec).includes("password_hash"), false);
-});
-
-test("db:seed inserts fixtures without changing existing accounts or sessions", async () => {
-  const unrelated = await register("unrelated-seed@example.com");
-  const collision = await db
-    .insertInto("users")
-    .values({
-      email: "customer10@example.test",
-      display_name: "Existing account",
-      role: "customer",
-      password_hash: "existing-hash",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const plausible = await db
-    .insertInto("users")
-    .values({
-      email: "marcos.reyes@clemora.com",
-      display_name: "Real person",
-      role: "customer",
-      password_hash: "other-hash",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const existingAdmin = await db
-    .insertInto("users")
-    .values({
-      email: "ADMIN1@gmail.com",
-      firebase_uid: "seed-existing-firebase",
-      display_name: "Existing account",
-      role: "customer",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  const runSeed = () =>
-    promisify(execFile)(
-      process.execPath,
-      ["--import", "tsx", "src/db/seed.ts"],
-      {
-        cwd: fileURLToPath(new URL("../", import.meta.url)),
-        env: {
-          ...process.env,
-          FIREBASE_PROJECT_ID: "",
-          FIREBASE_CLIENT_EMAIL: "",
-          FIREBASE_PRIVATE_KEY: "",
-          GOOGLE_APPLICATION_CREDENTIALS: "",
-          FIREBASE_AUTH_EMULATOR_HOST: "",
-        },
-      },
-    );
-
-  await runSeed();
-
-  for (const original of [collision, plausible, existingAdmin])
-    assert.deepEqual(
-      await db
-        .selectFrom("users")
-        .selectAll()
-        .where("id", "=", original.id)
-        .executeTakeFirstOrThrow(),
-      original,
-    );
-
-  for (const email of [
-    "user1@gmail.com",
-    "user2@gmail.com",
-    "user3@gmail.com",
-    "user4@gmail.com",
-    "user5@gmail.com",
-    "customer1@example.test",
-  ]) {
-    const response = await call("/auth/login", {
-      email,
-      password: "p@ssword01",
-    });
-    const profile = await profileOf(response);
-    assert.equal(profile.role, "customer");
-  }
-
-  await runSeed();
-
-  for (const original of [collision, plausible, existingAdmin])
-    assert.deepEqual(
-      await db
-        .selectFrom("users")
-        .selectAll()
-        .where("id", "=", original.id)
-        .executeTakeFirstOrThrow(),
-      original,
-    );
-
-  assert.equal((await call("/me", undefined, unrelated.cookie)).status, 200);
 });

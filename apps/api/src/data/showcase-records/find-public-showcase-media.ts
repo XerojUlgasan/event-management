@@ -1,5 +1,6 @@
-import type { Kysely, Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
@@ -21,6 +22,7 @@ export const findPublicShowcaseMediaData = (db: Database, id: string) =>
             .selectFrom("showcase_records as sr")
             .select("sr.id")
             .where("sr.published_at", "is not", null)
+            .whereRef("sr.organizer_id", "=", "m.organizer_id")
             .where("sr.cover_media_id", "=", eb.ref("m.id")),
         ),
         // Referenced in gallery of a published record.
@@ -29,6 +31,7 @@ export const findPublicShowcaseMediaData = (db: Database, id: string) =>
             .selectFrom("showcase_records as sr")
             .select("sr.id")
             .where("sr.published_at", "is not", null)
+            .whereRef("sr.organizer_id", "=", "m.organizer_id")
             .whereRef("sr.id", "=", "m.showcase_record_id"),
         ),
       ]),
@@ -46,6 +49,7 @@ export const findAdminShowcaseMediaData = (
     .selectFrom("media_assets as m")
     .selectAll("m")
     .where("m.id", "=", id)
+    .where(canAdminAccessOrganizer(sql.ref("m.organizer_id"), actorId))
     .where((eb) =>
       eb.or([
         // Owned by this admin (covers freshly-uploaded orphans before save).

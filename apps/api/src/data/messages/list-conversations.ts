@@ -25,9 +25,7 @@ export async function listConversationsData(
     if (viewer.reference)
       query = query.where("br.reference", "=", viewer.reference);
   } else if ("organizerId" in viewer) {
-    query = query
-      .where("c.organizer_id", "=", viewer.organizerId)
-      .where("br.storefront_request_id", "is not", null);
+    query = query.where("c.organizer_id", "=", viewer.organizerId);
   } else {
     query = query.where(managedConversationScope(viewer.adminUserId));
   }

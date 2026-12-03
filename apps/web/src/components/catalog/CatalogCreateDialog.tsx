@@ -13,7 +13,7 @@ export function CatalogCreateDialog<T extends { name: string }>({
   uploading = false,
   nameMaxLength = MAX_CATALOG_TEXT_LENGTH,
 }: {
-  entity: "package" | "service" | "listing";
+  entity: "package" | "service" | "listing" | "venue";
   privateProposal?: boolean;
   initial: T;
   onClose: () => void;
@@ -37,7 +37,9 @@ export function CatalogCreateDialog<T extends { name: string }>({
           ? "Fill in the details first. Fields marked * are required. Next, add content in the editor. Saving creates a private package for this request."
           : entity === "listing"
             ? "Fill in the details, then arrange the listing’s content in the editor. The demo stores your edits in this browser."
-            : `Fill in the details first. Fields marked * are required. Next, add ${entity === "service" ? "the required service photo and " : ""}content in the editor. Your ${entity} is published only when you save.`
+            : entity === "venue"
+              ? "Fill in the details, then add photos and arrange the venue page in the editor."
+              : `Fill in the details first. Fields marked * are required. Next, add ${entity === "service" ? "the required service photo and " : ""}content in the editor. Your ${entity} is published only when you save.`
       }
       onClose={onClose}
     >

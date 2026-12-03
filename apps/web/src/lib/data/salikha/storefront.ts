@@ -1,39 +1,15 @@
-import type { CatalogSection } from "@event-management/contracts/catalog";
+import type {
+  OrganizerCatalog,
+  OrganizerCatalogItem,
+} from "@event-management/contracts/organizer-catalog";
 import { request } from "../../http/request";
 
-export const storefrontCollections = {
-  packages: "Packages",
-  services: "Services",
-  showcases: "Showcases",
-} as const;
+export type PublicOrganizer = OrganizerCatalog["organizer"];
 
-export type StorefrontCollection = keyof typeof storefrontCollections;
-
-export type PublicOrganizer = {
-  id: string;
-  slug: string;
-  name: string;
-  location: string | null;
-  description: string | null;
-  imageUrl: string | null;
-};
-
-export type StorefrontListing = {
-  id: string;
-  slug: string;
-  collection: StorefrontCollection;
-  name: string;
-  description: string | null;
-  imageUrl: string | null;
-  maxGuests?: number | null;
-  price?: number | null;
-  sections?: CatalogSection[];
-};
-
-export type OrganizerCatalogResponse = {
-  organizer: PublicOrganizer;
-  items: StorefrontListing[];
-};
+export type StorefrontListing = Pick<
+  OrganizerCatalogItem,
+  "id" | "slug" | "collection" | "name"
+>;
 
 export type StorefrontInquiryRequest = {
   requestId: string;
@@ -54,12 +30,8 @@ export type StorefrontInquiryReceipt = {
   conversationId: string;
 };
 
-export function getOrganizerDirectory() {
-  return request<{ organizers: PublicOrganizer[] }>("/organizer-directory");
-}
-
 export function getOrganizerCatalog(slug: string) {
-  return request<OrganizerCatalogResponse>(
+  return request<OrganizerCatalog>(
     `/organizers/${encodeURIComponent(slug)}/catalog`,
   );
 }

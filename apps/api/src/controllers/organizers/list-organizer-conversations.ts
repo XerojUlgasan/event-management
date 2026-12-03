@@ -27,7 +27,7 @@ export const listOrganizerConversationsRouteHandler: AppRouteHandler<
     await listAdminConversationsService(
       c.get("db"),
       limit,
-      { organizerId: c.get("organizerId") },
+      { organizerId: c.get("organizer").id },
       cursor,
     ),
     200,

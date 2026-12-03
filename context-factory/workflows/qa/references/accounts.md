@@ -1,19 +1,45 @@
 # Local fixture accounts
 
-These are intentionally documented development credentials, not runtime secrets or production accounts. Inspect current fixtures before login; use ordinary email/password login rather than Firebase sign-in. Never seed/reset a shared database just to restore a login.
+## SALIKHA rollout
 
-| Email | Role | Password |
-| --- | --- | --- |
-| admin1@gmail.com | System Administrator | p@ssword01 |
-| user1@gmail.com through user5@gmail.com | customer | p@ssword01 |
-| customer1@example.test through customer10@example.test | customer | p@ssword01 |
-| demo.admin@clemora.example.test | System Administrator | p@ssword01 |
-| demo.ana@clemora.example.test | customer | p@ssword01 |
-| demo.ben@clemora.example.test | customer | p@ssword01 |
-| demo.camille@clemora.example.test | customer | p@ssword01 |
-| demo.daniel@clemora.example.test | customer | p@ssword01 |
-| demo.ella@clemora.example.test | customer | p@ssword01 |
-| scenario.user001@clemora.example.test through scenario.user004@clemora.example.test | System Administrator | p@ssword01 |
-| scenario.user005@clemora.example.test through scenario.user100@clemora.example.test | customer | p@ssword01 |
+Open `http://localhost:4321/login` and use the local password stored under `SALIKHA_SEED_PASSWORD` in the ignored file `.secrets/salikha-rollout.env.local`. Keep the file at mode `0600`. The application has no documented default password for these accounts.
 
-The session helper accepts only the `admin1`/`user1`–`user5` and `customer1`–`customer10` fixture addresses. Other fixtures can use normal local login. Inspect the [seed entry point](../../../../apps/api/src/db/seed.ts) for fixture coverage and verify what exists in the target database.
+| Address at `salikha.example.test` | Landing workspace |
+| --- | --- |
+| `super-admin` | Platform dashboard |
+| `amac-admin` | Styled by AMAC |
+| `dapithapon-admin` | Dapithapon Coastal Events |
+| `luntian-admin` | Luntian Studio Events |
+| `customer01` through `customer10` | Customer dashboard |
+
+To provision a new local database, apply `pnpm db:deploy` to the same loopback database used by the local Edge stack. Start local R2 and load its generated settings, then run the standard seed with the private password file. A rerun preserves existing hashes, so keep the same file for that database.
+
+```sh
+( umask 077; set -C
+  mkdir -p .secrets
+  node -e 'process.stdout.write("SALIKHA_SEED_PASSWORD=" + require("node:crypto").randomBytes(24).toString("base64url") + "\n")' > .secrets/salikha-rollout.env.local
+)
+(set -a; . .scratch/local-r2/.env.r2.local; . .secrets/salikha-rollout.env.local; set +a; pnpm db:seed)
+```
+
+See the [local R2 setup](../../../areas/api/references/external-image-urls.md#local-r2-for-seeds-and-edge-functions) for setting up the Edge function environment.
+
+## Test rooms
+
+Start [local R2](../../../areas/api/references/external-image-urls.md#local-r2-for-seeds-and-edge-functions) before creating a room. From the repository root, give each room a private password and a unique prefix in the local bucket:
+
+```sh
+room=seed-check
+(
+  umask 077
+  set -C
+  mkdir -p ".room/.state/$room"
+  {
+    rg -v '^R2_OBJECT_PREFIX=' .scratch/local-r2/.env.r2.local
+    node -e 'const {randomBytes, randomUUID} = require("node:crypto"); console.log("R2_OBJECT_PREFIX=test-rooms/" + process.argv[1] + "/" + randomUUID()); console.log("SALIKHA_SEED_PASSWORD=" + randomBytes(24).toString("base64url"))' "$room"
+  } > ".room/.state/$room/overrides.env"
+)
+pnpm room create "$room"
+```
+
+Run the room command from a checkout with the SALIKHA seed and select a revision with the same seed configuration check. The room deploys migrations and runs `pnpm db:seed` against its isolated PostgreSQL database. Keep local R2 running and retain the room overrides when restarting, since the seed preserves saved passwords and media references. Use the room URL returned after readiness and the same account addresses listed above, with that room's password.

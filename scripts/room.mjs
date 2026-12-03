@@ -32,13 +32,11 @@ const requiredR2Settings = [
   "R2_BUCKET_NAME",
 ];
 
-const r2OverrideNames = [
-  ...requiredR2Settings,
-  "R2_OBJECT_PREFIX",
-];
+const r2OverrideNames = [...requiredR2Settings, "R2_OBJECT_PREFIX"];
 
 const overrideNames = new Set([
   "AI_GATEWAY_API_KEY",
+  "SALIKHA_SEED_PASSWORD",
   "TEXT_MODEL",
   "VISION_MODEL",
   "DECISION_MODEL",
@@ -54,10 +52,21 @@ function validateOverrides(overrides, roomName) {
 
   for (const name of requiredR2Settings) {
     if (!overrides[name]?.trim())
-      throw new Error(`Missing R2 room override: ${name}.`);
+      throw new Error(
+        `Missing R2 room override: ${name}. Set local Wrangler values in .room/.state/${roomName}/overrides.env.`,
+      );
   }
 
+  if (URL.parse(overrides.S3_API_URL.trim())?.protocol !== "http:")
+    throw new Error("Room seeding requires a local Wrangler S3 endpoint.");
+
+  if (!overrides.SALIKHA_SEED_PASSWORD)
+    throw new Error(
+      `Set SALIKHA_SEED_PASSWORD in .room/.state/${roomName}/overrides.env.`,
+    );
+
   const prefix = overrides.R2_OBJECT_PREFIX?.trim() ?? "";
+
   if (
     !prefix.startsWith(`test-rooms/${roomName}/`) ||
     !/^[\w-]+(?:\/[\w-]+)*$/.test(prefix)
@@ -738,24 +747,6 @@ async function readiness(plan, state) {
 }
 
 async function seedSmoke(plan, env, require) {
-  const context = await readFile(
-    join(plan.path, "apps/api/src/db/seed/context.ts"),
-    "utf8",
-  );
-  const seed = await readFile(
-    join(plan.path, "apps/api/src/db/seed.ts"),
-    "utf8",
-  );
-  const password = context.match(
-    /export const LOCAL_PASSWORD\s*=\s*"([^"\n]+)"/,
-  )?.[1];
-  const email = seed.match(/email:\s*"(admin[^"\n]+)"/)?.[1];
-
-  if (!password || !email)
-    throw new Error(
-      "Cannot discover this revision's seeded admin fixture for the readiness check.",
-    );
-
   const { Client } = require("pg");
   const client = new Client({
     host: env.DB_HOST,
@@ -787,7 +778,10 @@ async function seedSmoke(plan, env, require) {
   const response = await fetch(`${plan.apiUrl}/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: plan.webUrl },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({
+      email: "amac-admin@salikha.example.test",
+      password: env.SALIKHA_SEED_PASSWORD,
+    }),
     signal: AbortSignal.timeout(15000),
   });
   const profile = response.ok && (await response.json());
@@ -803,38 +797,50 @@ async function seedSmoke(plan, env, require) {
     );
 
   try {
-    for (const path of ["me", "packages", "services"]) {
-      const result = await fetch(`${plan.apiUrl}/${path}`, {
-        headers: { cookie, origin: plan.webUrl },
-        signal: AbortSignal.timeout(15000),
-      });
+    const headers = { cookie, origin: plan.webUrl };
+    const me = await fetch(`${plan.apiUrl}/me`, {
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    const account = me.ok && (await me.json());
+    const organizer = account?.organizerMemberships?.[0];
 
-      if (!result.ok)
-        throw new Error(`Room readiness check failed for ${path}.`);
+    if (account?.id !== profile.id || !organizer?.slug)
+      throw new Error(
+        "Seeded admin session or organizer membership is missing.",
+      );
 
-      if (path !== "packages") {
-        await result.body?.cancel();
-        continue;
-      }
+    const catalog = await fetch(
+      `${plan.apiUrl}/organizers/${encodeURIComponent(organizer.slug)}/catalog`,
+      { signal: AbortSignal.timeout(15000) },
+    );
+    const page = catalog.ok && (await catalog.json());
 
-      const page = await result.json();
-      const packages = Array.isArray(page) ? page : (page.packages ?? []);
-      const mediaUrl = packages.find(({ imageUrl }) =>
+    if (page?.organizer?.id !== organizer.id || !Array.isArray(page?.items))
+      throw new Error(
+        "Room readiness could not read the seeded organizer catalog.",
+      );
+
+    const mediaUrl = page.items.find(
+      ({ collection, imageUrl }) =>
+        collection === "packages" &&
         /^\/v1\/catalog-media\/[\w-]+$/.test(imageUrl ?? ""),
-      )?.imageUrl;
+    )?.imageUrl;
 
-      if (mediaUrl) {
-        const image = await fetch(new URL(mediaUrl, plan.apiUrl), {
-          signal: AbortSignal.timeout(15000),
-          redirect: "error",
-        });
+    if (!mediaUrl)
+      throw new Error(
+        "Room readiness could not find a published package with a stored image.",
+      );
 
-        if (!image.ok || !(await image.arrayBuffer()).byteLength)
-          throw new Error(
-            "Room readiness could not read a stored package image. Check the storage bucket and object prefix.",
-          );
-      }
-    }
+    const image = await fetch(new URL(mediaUrl, plan.apiUrl), {
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+    });
+
+    if (!image.ok || !(await image.arrayBuffer()).byteLength)
+      throw new Error(
+        "Room readiness could not read a stored package image. Check the storage bucket and object prefix.",
+      );
   } finally {
     await fetch(`${plan.apiUrl}/auth/logout`, {
       method: "POST",
@@ -1001,6 +1007,21 @@ async function supervise(plan, token) {
     // Reject unsafe overrides before any database work.
     validateOverrides(overrides, plan.name);
 
+    if (
+      !(
+        await lstat(
+          join(plan.path, "apps/api/src/db/seed/check-config.ts"),
+        ).catch((error) => {
+          if (error.code === "ENOENT") return null;
+
+          throw error;
+        })
+      )?.isFile()
+    )
+      throw new Error(
+        "Choose a room revision that includes the SALIKHA demo seed.",
+      );
+
     await ensureDirectory(join(plan.stateDir, "project"));
     await ensureDirectory(join(plan.stateDir, "project/supabase"));
     await privateWrite(
@@ -1024,8 +1045,24 @@ async function supervise(plan, token) {
       ),
     );
     const env = runtimeEnvironment(plan, defaults, overrides, status);
-    const baseRuntimeEnv = { ...env };
+    await update({ stage: "checking local seed configuration" });
+    await run(
+      [
+        "--filter",
+        "@event-management/api",
+        "exec",
+        "tsx",
+        "src/db/seed/check-config.ts",
+      ],
+      env,
+      "seed-config",
+    );
+    const privateRuntimeEnv = { ...env };
+    delete privateRuntimeEnv.SALIKHA_SEED_PASSWORD;
+    const baseRuntimeEnv = { ...privateRuntimeEnv };
+
     for (const name of r2OverrideNames) delete baseRuntimeEnv[name];
+
     await privateWrite(
       env.DOTENV_CONFIG_PATH,
       Object.entries(baseRuntimeEnv)
@@ -1052,7 +1089,7 @@ async function supervise(plan, token) {
       const log = await appendLog(plan, label);
       const child = spawn(process.execPath, [runner, "_service", ...args], {
         cwd: plan.path,
-        env: label === "web" ? baseRuntimeEnv : env,
+        env: label === "web" ? baseRuntimeEnv : privateRuntimeEnv,
         detached: true,
         stdio: ["ignore", log.fd, log.fd],
       });

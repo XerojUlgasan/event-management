@@ -1,7 +1,16 @@
 ---
 import { ActionLink, Icon } from "@event-management/ui";
 import { OrganizerDirectory } from "../components/public/site/OrganizerDirectory";
+import { OrganizerCatalog } from "../components/public/catalog/OrganizerCatalog";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
+import { loadOrganizerCatalog } from "../lib/server/catalog/load-organizer-catalog";
+import { loadOrganizerDirectory } from "../lib/server/catalog/load-organizer-directory";
+
+const organizers = await loadOrganizerDirectory();
+
+const catalogs = (
+  await Promise.all(organizers.map(({ slug }) => loadOrganizerCatalog(slug)))
+).filter((catalog) => catalog !== null);
 ---
 
 <SalikhaDocument
@@ -18,9 +27,10 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
         conversation when you find the right fit.
       </p>
       <div class="salikha-actions">
-        <a class="button button-primary salikha-primary" href="/organizers">
-          Browse organizers <Icon name="arrow" size={18} />
+        <a class="button button-primary salikha-primary" href="/#packages">
+          Browse packages <Icon name="arrow" size={18} />
         </a>
+        <ActionLink href="/organizers">Find an organizer</ActionLink>
       </div>
     </div>
     <figure class="salikha-hero-media">
@@ -35,6 +45,11 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
     </figure>
   </section>
 
+  <OrganizerCatalog {catalogs} collection="packages" client:load />
+  <OrganizerCatalog {catalogs} collection="services" client:load />
+  <OrganizerCatalog {catalogs} collection="venues" client:load />
+  <OrganizerCatalog {catalogs} collection="showcases" client:load />
+
   <section
     class="salikha-wrap salikha-section"
     aria-labelledby="featured-title"
@@ -43,7 +58,7 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
       <h2 id="featured-title">Meet the organizers</h2>
       <ActionLink href="/organizers">View the directory</ActionLink>
     </div>
-    <OrganizerDirectory client:load />
+    <OrganizerDirectory {organizers} />
   </section>
 
   <section class="salikha-band">

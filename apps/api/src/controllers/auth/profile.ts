@@ -1,8 +1,15 @@
 import { z } from "@hono/zod-openapi";
-import type { Selectable } from "kysely";
-import type { Users } from "../../db/types.js";
+import type { Kysely, Selectable } from "kysely";
+import type { DB, Users } from "../../db/types.js";
+import { listAdminOrganizerMembershipsData } from "../../data/auth/list-admin-organizer-memberships.js";
 
 export const errorSchema = z.object({ error: z.string() });
+
+export const organizerSummarySchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  name: z.string(),
+});
 
 export const profileSchema = z.object({
   id: z.string().uuid(),
@@ -10,21 +17,32 @@ export const profileSchema = z.object({
   hasPassword: z.boolean(),
   email: z.string(),
   displayName: z.string().nullable(),
-  role: z.enum(["admin", "customer"]),
+  role: z.enum(["admin", "customer", "super_admin"]),
+  organizerMemberships: z.array(organizerSummarySchema),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
 export type Profile = z.infer<typeof profileSchema>;
 
-export function toProfile(row: Selectable<Users>): Profile {
+export async function toProfile(
+  db: Kysely<DB>,
+  row: Selectable<Users>,
+): Promise<Profile> {
+  const role =
+    row.role === "admin" || row.role === "super_admin" ? row.role : "customer";
+
   return {
     id: row.id,
     firebaseUid: row.firebase_uid,
     hasPassword: row.password_hash !== null,
     email: row.email,
     displayName: row.display_name,
-    role: row.role === "admin" ? "admin" : "customer",
+    role,
+    organizerMemberships:
+      role === "admin"
+        ? await listAdminOrganizerMembershipsData(db, row.id)
+        : [],
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   };

@@ -6,11 +6,13 @@ import { cleanupCatalogMediaService } from "./cleanup-catalog-media.js";
 export async function cleanupStaleCatalogMediaService(
   db: Kysely<DB>,
   limit = 100,
+  organizerId?: string,
 ) {
   const rows = await listStaleCatalogMediaData(
     db,
     new Date(Date.now() - 24 * 60 * 60 * 1000),
     limit,
+    organizerId,
   );
   await cleanupCatalogMediaService(
     db,

@@ -1,71 +1,21 @@
-import { useEffect, useState } from "react";
-import {
-  ActionLink,
-  Button,
-  FormField,
-  Input,
-  Toast,
-} from "@event-management/ui";
-import {
-  getOrganizerDirectory,
-  type PublicOrganizer,
-} from "../../../lib/data/salikha/storefront";
-import { packageImageSrc } from "../../../lib/data/catalog/packages";
-import { storefrontHref } from "../../../lib/services/salikha/storefront-intent";
+import { useState } from "react";
+import { ActionLink, FormField, Input } from "@event-management/ui";
+import type { DirectoryOrganizer } from "../../../lib/server/catalog/load-organizer-directory";
+import { catalogMediaSrc } from "../../../lib/data/catalog/media";
 
 export function OrganizerDirectory({
+  organizers,
   searchable = false,
 }: {
+  organizers: DirectoryOrganizer[];
   searchable?: boolean;
 }) {
   const [query, setQuery] = useState("");
 
-  const [organizers, setOrganizers] = useState<PublicOrganizer[] | null>(null);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    setError(false);
-    void getOrganizerDirectory()
-      .then(({ organizers }) => {
-        if (active) setOrganizers(organizers);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
-
-  if (error)
-    return (
-      <div className="salikha-feedback">
-        <Toast tone="danger" placement="inline">
-          We couldn’t load the organizer directory.
-        </Toast>
-        <Button
-          variant="secondary"
-          onClick={() => setAttempt((value) => value + 1)}
-        >
-          Retry
-        </Button>
-      </div>
-    );
-
-  if (!organizers)
-    return (
-      <p role="status" className="salikha-empty">
-        Loading organizers…
-      </p>
-    );
-
   const search = query.trim().toLocaleLowerCase();
 
   const visible = organizers.filter((organizer) =>
-    `${organizer.name} ${organizer.location ?? ""} ${organizer.description ?? ""}`
+    `${organizer.name} ${organizer.location} ${organizer.description}`
       .toLocaleLowerCase()
       .includes(search),
   );
@@ -90,12 +40,11 @@ export function OrganizerDirectory({
       {visible.length ? (
         <div className="salikha-card-grid">
           {visible.map((organizer) => {
-            const href = storefrontHref(organizer.slug);
-            const image = packageImageSrc(organizer.imageUrl);
+            const href = `/o/${encodeURIComponent(organizer.slug)}`;
 
             return (
               <article className="salikha-photo-card" key={organizer.id}>
-                {image && (
+                {organizer.imageUrl && (
                   <a
                     className="salikha-card-image"
                     href={href}
@@ -103,7 +52,7 @@ export function OrganizerDirectory({
                     tabIndex={-1}
                   >
                     <img
-                      src={image}
+                      src={catalogMediaSrc(organizer.imageUrl)}
                       alt=""
                       width="680"
                       height="440"

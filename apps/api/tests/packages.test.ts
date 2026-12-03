@@ -10,6 +10,10 @@ import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/ca
 import { hashSessionToken } from "../src/utils/session.js";
 import { localR2Fetch, r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import {
+  provisionTestOrganizer,
+  testOrganizerOptions,
+} from "./helpers/test-organizer.js";
 
 const database = `em_packages_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -48,7 +52,7 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  pool = new Pool({ ...connection, database });
+  pool = new Pool({ ...connection, database, options: testOrganizerOptions });
   const root = new URL("../prisma/migrations/", import.meta.url);
 
   for (const entry of (await readdir(root, { withFileTypes: true }))
@@ -58,6 +62,8 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
   }
+
+  await provisionTestOrganizer(pool);
 
   storageServer = createServer(async (req, res) => {
     const path = req.url!.split("?")[0]!;
@@ -173,6 +179,7 @@ before(async () => {
 });
 after(async () => {
   globalThis.fetch = originalFetch;
+
   if (storageServer)
     await new Promise<void>((resolve, reject) =>
       storageServer.close((err) => (err ? reject(err) : resolve())),
@@ -3990,4 +3997,229 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
     ).status,
     204,
   );
+});
+
+test("organizer venues isolate records and photos across draft, publish, and edit", async () => {
+  const organizers = await db
+    .insertInto("organizers")
+    .values([
+      { name: "Venue Organizer A", slug: "venue-organizer-a" },
+      { name: "Venue Organizer B", slug: "venue-organizer-b" },
+    ])
+    .returning(["id", "slug"])
+    .execute();
+  const [first, second] = organizers;
+  assert.ok(first && second);
+
+  async function organizerSession(organizerId: string) {
+    const token = randomUUID();
+    const actor = await db
+      .insertInto("users")
+      .values({
+        email: `${token}@example.test`,
+        password_hash: "unused",
+        role: "admin",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("organizer_memberships")
+      .values({
+        organizer_id: organizerId,
+        user_id: actor.id,
+        role: "admin",
+      })
+      .execute();
+    await db
+      .insertInto("sessions")
+      .values({
+        user_id: actor.id,
+        token_hash: hashSessionToken(token),
+        expires_at: new Date(Date.now() + 3600000),
+      })
+      .execute();
+
+    return `em_session=${token}`;
+  }
+
+  const firstAdmin = await organizerSession(first.id);
+  const secondEditor = await organizerSession(first.id);
+  const otherAdmin = await organizerSession(second.id);
+  const draft = {
+    name: "Garden venue",
+    description: "Garden and covered dining room",
+    location: "Cavite",
+    maxGuests: 120,
+    published: false,
+    sections: [],
+  };
+
+  const storefront = (slug: string) => `/organizers/${slug}/catalog`;
+
+  const created = await read(
+    await call("/admin/venues", "POST", draft, firstAdmin),
+    201,
+  );
+  const detail = `${storefront(first.slug)}/venues/${created.slug}`;
+  const adminDetail = `/admin/venues/${created.id}`;
+
+  await read(await call("/admin/venues"), 401);
+  await read(
+    await call("/admin/venues", "GET", undefined, customerCookie),
+    403,
+  );
+  const ownVenue = await read(
+    await call(adminDetail, "GET", undefined, firstAdmin),
+    200,
+  );
+  assert.equal(ownVenue.id, created.id);
+  assert.equal(ownVenue.publishedAt, null);
+  await read(await call(adminDetail, "GET", undefined, otherAdmin), 404);
+  await read(await call(detail), 404);
+  await read(
+    await app.request("/v1/admin/venues", {
+      headers: { Cookie: firstAdmin, "X-Organizer-Slug": second.slug },
+    }),
+    403,
+  );
+
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const ownPhoto = await read(
+    await uploadCanvas(png, "image/png", firstAdmin),
+    201,
+  );
+  const otherPhoto = await read(
+    await uploadCanvas(png, "image/png", otherAdmin),
+    201,
+  );
+
+  const sections = (media: typeof ownPhoto) => [
+    {
+      id: randomUUID(),
+      title: "The garden",
+      columns: CATALOG_COLUMNS,
+      widgets: [
+        {
+          id: randomUUID(),
+          type: "photo",
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 5,
+          markdown: "",
+          media,
+          alt: "Garden",
+          caption: "",
+          autoplay: false,
+        },
+      ],
+    },
+  ];
+
+  const edit = { ...draft, expectedUpdatedAt: created.updatedAt };
+  await read(
+    await call(
+      adminDetail,
+      "PUT",
+      { ...edit, sections: sections(otherPhoto) },
+      firstAdmin,
+    ),
+    400,
+  );
+  await read(
+    await call(adminDetail, "PUT", { ...edit, published: true }, firstAdmin),
+    400,
+  );
+  const saved = await read(
+    await call(
+      adminDetail,
+      "PUT",
+      { ...edit, sections: sections(ownPhoto) },
+      firstAdmin,
+    ),
+    200,
+  );
+  assert.equal(saved.imageUrl, ownPhoto.url);
+  await read(await call(detail), 404);
+  await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
+  await read(
+    await call(`/catalog-media/${ownPhoto.id}`, "GET", undefined, otherAdmin),
+    404,
+  );
+  assert.equal(
+    (
+      await call(
+        `/catalog-media/${ownPhoto.id}`,
+        "GET",
+        undefined,
+        secondEditor,
+      )
+    ).status,
+    200,
+  );
+
+  await read(
+    await call(
+      adminDetail,
+      "PUT",
+      { ...edit, sections: saved.sections },
+      firstAdmin,
+    ),
+    409,
+  );
+  const publishedChange = {
+    ...edit,
+    published: true,
+    expectedUpdatedAt: saved.updatedAt,
+    sections: saved.sections,
+  };
+  await read(await call(adminDetail, "PUT", publishedChange, otherAdmin), 404);
+  const published = await read(
+    await call(adminDetail, "PUT", publishedChange, secondEditor),
+    200,
+  );
+  const listed = await read(await call(detail), 200);
+  assert.equal(listed.location, "Cavite");
+  assert.equal(listed.maxGuests, 120);
+  assert.equal(listed.sections[0].widgets[0].media.url, ownPhoto.url);
+
+  const galleryPhoto = await call(`/catalog-media/${ownPhoto.id}`);
+  assert.equal(galleryPhoto.status, 200);
+  assert.deepEqual(new Uint8Array(await galleryPhoto.arrayBuffer()), png);
+  assert.equal(
+    (await mediaStorageRecord(ownPhoto.id)).storage_key,
+    `venues/${created.id}/images/${ownPhoto.id}.png`,
+  );
+
+  const firstCatalog = await read(await call(storefront(first.slug)), 200);
+  assert.equal(firstCatalog.items[0].id, created.id);
+  const secondCatalog = await read(await call(storefront(second.slug)), 200);
+  assert.deepEqual(secondCatalog.items, []);
+  await read(
+    await call(`${storefront(second.slug)}/venues/${created.slug}`),
+    404,
+  );
+  await read(await call("/admin/venues", "POST", draft, otherAdmin), 201);
+  const adminCatalog = await read(
+    await call("/admin/organizer-catalog", "GET", undefined, otherAdmin),
+    200,
+  );
+  assert.equal(adminCatalog.items.length, 1);
+  assert.equal(adminCatalog.items[0].publishedAt, null);
+
+  await read(
+    await call(
+      adminDetail,
+      "PUT",
+      {
+        ...publishedChange,
+        published: false,
+        expectedUpdatedAt: published.updatedAt,
+      },
+      firstAdmin,
+    ),
+    200,
+  );
+  await read(await call(detail), 404);
+  await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
 });

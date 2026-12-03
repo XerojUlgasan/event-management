@@ -219,7 +219,7 @@ test("continuation URLs carry only a validated storefront and listing path", () 
   for (const search of [
     "?storefront=first-organizer&collection=packages",
     "?storefront=first-organizer&listing=garden",
-    "?storefront=first-organizer&collection=venues&listing=garden",
+    "?storefront=first-organizer&collection=unknown&listing=garden",
     "?storefront=first-organizer&storefront=another",
     "?storefront=..%2F..%2Foutside",
   ])
@@ -354,4 +354,55 @@ test("custom events keep optional details and submit all preferred dates in orde
     { date: "2099-08-18" },
     { date: "2099-08-20" },
   ]);
+});
+
+test("a venue draft can only resume for the same organizer and listing", () => {
+  const scope = {
+    organizerId: "7f2c10dc-1041-48db-9a33-9cbff0e052ba",
+    organizerSlug: "second-events",
+    listingId: "venue-example",
+    listing: { collection: "venues", slug: "hilltop-pavilion" },
+  };
+  const draft = {
+    requestId: "ab3b18d1-c10d-4f55-a6e1-3f514a6a33c6",
+    fields: {
+      eventType: "Graduation",
+      contactName: "Example Customer",
+      phoneNumber: "09171234567",
+      dates: ["2099-03-01"],
+      timeZone: "Asia/Manila",
+      preferredLocation: "",
+      guestCount: "50",
+      budget: "",
+      details: "Seating for 50 guests.",
+    },
+  };
+  const login = new URL(
+    service.storefrontIntentHref(scope),
+    "https://example.test",
+  );
+  const returned = service.parseStorefrontIntent(login.search);
+  assert.equal(
+    service.storefrontResumeHref(returned),
+    "/o/second-events/venues/hilltop-pavilion?inquiry=resume",
+  );
+  assert.equal(service.saveStorefrontInquiryDraft(scope, draft), true);
+  assert.deepEqual(
+    service.readStorefrontInquiryDraft({ ...scope, ...returned }),
+    draft,
+  );
+  assert.equal(
+    service.readStorefrontInquiryDraft({
+      ...scope,
+      organizerSlug: "first-events",
+    }),
+    null,
+  );
+  assert.equal(
+    service.readStorefrontInquiryDraft({
+      ...scope,
+      listingId: "different-venue",
+    }),
+    null,
+  );
 });

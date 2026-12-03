@@ -74,5 +74,5 @@ export const changePasswordRouteHandler: AppRouteHandler<
 
   setSessionCookie(c, result.token, result.expiresAt);
 
-  return c.json(toProfile(result.row), 200);
+  return c.json(await toProfile(c.get("db"), result.row), 200);
 };

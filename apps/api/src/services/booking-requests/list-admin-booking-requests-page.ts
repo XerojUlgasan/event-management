@@ -23,7 +23,10 @@ export async function listAdminBookingRequestsPageService(
   input: {
     status?: Status;
     preferredDate?: string;
-    viewer: { customerId: string } | { adminUserId: string };
+    viewer:
+      | { customerId: string }
+      | { adminUserId: string }
+      | { organizerId: string };
     cursor?: string;
     limit: number;
   },

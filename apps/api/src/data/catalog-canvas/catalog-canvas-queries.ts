@@ -6,12 +6,11 @@ import type { CanvasOwner, Database } from "./catalog-canvas-types.js";
 
 export async function readStoredCanvasData(db: Database, owner: CanvasOwner) {
   const table = owner.kind === "package" ? "packages" : "services";
-  let query = db.selectFrom(table).select("canvas").where("id", "=", owner.id);
-
-  if (owner.organizerId)
-    query = query.where("organizer_id", "=", owner.organizerId);
-
-  const row = await query.executeTakeFirst();
+  const row = await db
+    .selectFrom(table)
+    .select("canvas")
+    .where("id", "=", owner.id)
+    .executeTakeFirst();
 
   return row ? storedSectionsSchema.parse(row.canvas) : [];
 }
@@ -28,7 +27,7 @@ export const listCanvasPackagesData = (
         .where("id", "in", ids)
         .where("package_type", "=", "catalog")
         .where("archived_at", "is", null)
-        .$if(Boolean(organizerId), (query) =>
+        .$if(organizerId !== undefined, (query) =>
           query
             .where("organizer_id", "=", organizerId!)
             .where("published_at", "is not", null),
@@ -47,7 +46,7 @@ export const listCanvasServicesData = (
         .select(["id", "slug", "name", "description", "thumbnail_media_id"])
         .where("id", "in", ids)
         .where("archived_at", "is", null)
-        .$if(Boolean(organizerId), (query) =>
+        .$if(organizerId !== undefined, (query) =>
           query
             .where("organizer_id", "=", organizerId!)
             .where("published_at", "is not", null),
@@ -65,7 +64,7 @@ export const listCanvasAssetsData = (
         .selectFrom("media_assets")
         .selectAll()
         .where("id", "in", ids)
-        .$if(Boolean(organizerId), (query) =>
+        .$if(organizerId !== undefined, (query) =>
           query.where("organizer_id", "=", organizerId!),
         )
         .execute()

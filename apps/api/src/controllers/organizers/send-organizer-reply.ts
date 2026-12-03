@@ -36,7 +36,7 @@ export const sendOrganizerReplyRouteHandler: AppRouteHandler<
       [],
       [],
       false,
-      c.get("organizerId"),
+      c.get("organizer").id,
     );
 
     if (!result) throw new Error("Message persistence failed");

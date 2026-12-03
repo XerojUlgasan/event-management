@@ -6,9 +6,12 @@ export async function startSeedStorage() {
   const bucket = "seed-test";
   const objects = new Map<string, { bytes: Buffer; mimeType: string }>();
   let writes = 0;
+  let deletes = 0;
 
   const server = createServer(async (req, res) => {
-    const prefix = `/${bucket}/`;
+    const prefix = req.url?.startsWith("/cdn-cgi/local/r2/s3/")
+      ? `/cdn-cgi/local/r2/s3/${bucket}/`
+      : `/${bucket}/`;
 
     if (!req.url?.startsWith(prefix)) {
       res.writeHead(404).end();
@@ -36,6 +39,14 @@ export async function startSeedStorage() {
         mimeType: req.headers["content-type"] ?? "application/octet-stream",
       });
       res.writeHead(200).end();
+
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      deletes++;
+      objects.delete(key);
+      res.writeHead(204).end();
 
       return;
     }
@@ -68,9 +79,13 @@ export async function startSeedStorage() {
     get writes() {
       return writes;
     },
+    get deletes() {
+      return deletes;
+    },
     env: { ...r2Fixture, R2_BUCKET_NAME: bucket },
     close: () => {
       globalThis.fetch = originalFetch;
+
       return new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );

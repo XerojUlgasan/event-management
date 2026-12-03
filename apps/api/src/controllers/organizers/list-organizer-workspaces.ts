@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { organizerWorkspaces } from "../../data/organizers/organizers.js";
+import { listAdminOrganizerMembershipsData } from "../../data/auth/list-admin-organizer-memberships.js";
 import { workspaceSchema } from "./schemas.js";
 import { response } from "./http.js";
 import { errors } from "../booking-requests/http.js";
@@ -24,10 +24,10 @@ export const listOrganizerWorkspacesRouteHandler: AppRouteHandler<
   typeof listOrganizerWorkspacesRoute
 > = async (c) => {
   const user = c.get("session").user;
-  const organizers = await organizerWorkspaces(c.get("db"), user.id)
-    .orderBy("o.name")
-    .orderBy("o.slug")
-    .execute();
+  const organizers =
+    user.role === "admin"
+      ? await listAdminOrganizerMembershipsData(c.get("db"), user.id)
+      : [];
 
   if (!organizers.length)
     return jsonError(c, "Organizer admin access required", 403);

@@ -125,11 +125,11 @@ before(async () => {
 
   buyer = await session("Buyer", "customer", { id: alphaId, role: "customer" });
   stranger = await session("Stranger");
-  alphaAdmin = await session("Alpha-admin", "customer", {
+  alphaAdmin = await session("Alpha-admin", "admin", {
     id: alphaId,
     role: "admin",
   });
-  betaAdmin = await session("Beta-admin", "customer", {
+  betaAdmin = await session("Beta-admin", "admin", {
     id: betaId,
     role: "admin",
   });
@@ -197,7 +197,7 @@ test("directory and catalog return only the selected organizer's published listi
     ["celebration", "florals"],
   );
   assert.equal(alpha.items[0].id, alphaPackageId);
-  assert.equal(alpha.items[0].price, 10000);
+  assert.equal(alpha.items[0].pricePesos, 10000);
 
   const beta = await (await request("/organizers/beta/catalog")).json();
   assert.deepEqual(
@@ -297,14 +297,14 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     assert.equal(
       (await request("/organizer-workspaces/alpha/conversations", cookie))
         .status,
-      404,
+      403,
     );
   }
 
   const alphaInboxPath = "/organizer-workspaces/alpha/conversations";
   const betaInboxPath = "/organizer-workspaces/beta/conversations";
   assert.equal((await request(alphaInboxPath)).status, 401);
-  assert.equal((await request(betaInboxPath, alphaAdmin)).status, 404);
+  assert.equal((await request(betaInboxPath, alphaAdmin)).status, 403);
   const alphaInbox = await (
     await request(alphaInboxPath + "?limit=1", alphaAdmin)
   ).json();
@@ -457,7 +457,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   assert.equal(
     (await request("/admin/conversations/" + alpha.conversationId, systemAdmin))
       .status,
-    404,
+    403,
   );
   assert.equal(
     (
@@ -468,12 +468,12 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
         "PATCH",
       )
     ).status,
-    404,
+    403,
   );
   assert.equal(
     (await request("/admin/booking-requests/" + alpha.inquiryId, systemAdmin))
       .status,
-    404,
+    403,
   );
   assert.equal(
     (
@@ -482,7 +482,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
         systemAdmin,
       )
     ).status,
-    404,
+    403,
   );
   assert.equal(
     (
@@ -492,15 +492,13 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     ).status,
     404,
   );
-  assert.deepEqual(
-    (await (await request("/admin/conversations", systemAdmin)).json())
-      .conversations,
-    [],
+  assert.equal(
+    (await request("/admin/conversations", systemAdmin)).status,
+    403,
   );
-  assert.deepEqual(
-    (await (await request("/admin/booking-requests", systemAdmin)).json())
-      .bookingRequests,
-    [],
+  assert.equal(
+    (await request("/admin/booking-requests", systemAdmin)).status,
+    403,
   );
 
   assert.equal(
@@ -519,7 +517,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     Number(
       (await pool.query("select count(*) from notifications")).rows[0].count,
     ),
-    0,
+    5,
   );
 });
 
@@ -545,7 +543,7 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
   );
 });
 
-test("admin booking operations require organizer membership and stay separate from storefront inquiries", async () => {
+test("ordinary bookings remain scoped to their organizer in multi-organizer mode", async () => {
   const {
     requestId: _requestId,
     preferredLocation,
@@ -563,12 +561,8 @@ test("admin booking operations require organizer membership and stay separate fr
 
   const { bookingRequest } = await created.json();
   const bookingPath = "/admin/booking-requests/" + bookingRequest.id;
-  assert.equal((await request(bookingPath, systemAdmin)).status, 404);
-  assert.equal(
-    (await request(bookingPath + "/quotations", systemAdmin)).status,
-    404,
-  );
-  assert.equal((await request(bookingPath, alphaAdmin)).status, 403);
+  assert.equal((await request(bookingPath, systemAdmin)).status, 403);
+  assert.equal((await request(bookingPath, memberSystemAdmin)).status, 403);
   assert.equal(
     (
       await request(
@@ -576,42 +570,23 @@ test("admin booking operations require organizer membership and stay separate fr
         alphaAdmin,
       )
     ).status,
-    404,
-  );
-
-  const adminBookings = await (
-    await request("/admin/booking-requests", memberSystemAdmin)
-  ).json();
-  assert.deepEqual(
-    adminBookings.bookingRequests.map(({ id }: { id: string }) => id),
-    [bookingRequest.id],
-  );
-  assert.equal((await request(bookingPath, memberSystemAdmin)).status, 200);
-  const adminInbox = await (
-    await request("/admin/conversations", memberSystemAdmin)
-  ).json();
-  assert.equal(adminInbox.conversations.length, 1);
-  const [conversation] = adminInbox.conversations;
-  assert.equal(conversation.bookingRequestId, bookingRequest.id);
-  assert.equal(conversation.textOnly, false);
-  const conversationPath = "/admin/conversations/" + conversation.id;
-  assert.equal((await request(conversationPath, systemAdmin)).status, 404);
-  assert.equal(
-    (await request(conversationPath, memberSystemAdmin)).status,
     200,
   );
   assert.equal(
     (
       await request(
-        "/organizer-workspaces/alpha/conversations/" + conversation.id,
-        alphaAdmin,
+        "/organizer-workspaces/beta/inquiries/" + bookingRequest.id,
+        betaAdmin,
       )
     ).status,
     404,
   );
-
-  const eventDaysPath =
-    "/admin/event-days?bookingRequestId=" + bookingRequest.id;
-  assert.equal((await request(eventDaysPath, memberSystemAdmin)).status, 200);
-  assert.equal((await request(eventDaysPath, systemAdmin)).status, 404);
+  const { conversations } = await (
+    await request("/organizer-workspaces/alpha/conversations", alphaAdmin)
+  ).json();
+  const conversation = conversations.find(
+    ({ bookingRequestId }: { bookingRequestId: string }) =>
+      bookingRequestId === bookingRequest.id,
+  );
+  assert.equal(conversation.textOnly, false);
 });

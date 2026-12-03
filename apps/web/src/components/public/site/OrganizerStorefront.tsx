@@ -1,149 +1,89 @@
-import { useEffect, useState } from "react";
 import {
   ActionLink,
   Brand,
-  Button,
   CatalogCanvas,
   CatalogSections,
+  CatalogThumbnail,
   Icon,
   NotificationProvider,
-  Toast,
 } from "@event-management/ui";
 import {
-  getOrganizerCatalog,
-  storefrontCollections,
-  type OrganizerCatalogResponse,
-  type PublicOrganizer,
-  type StorefrontCollection as Collection,
-  type StorefrontListing,
-} from "../../../lib/data/salikha/storefront";
-import { packageImageSrc } from "../../../lib/data/catalog/packages";
-import { showcaseMediaSrc } from "../../../lib/data/showcases/showcases";
+  catalogCollections,
+  type OrganizerCatalog,
+  type OrganizerCatalogCollection,
+  type OrganizerCatalogDetail,
+} from "@event-management/contracts/organizer-catalog";
 import { AuthProvider } from "../../../lib/auth/AuthProvider";
-import { ApiError } from "../../../lib/http/request";
+import { catalogMediaSrc } from "../../../lib/data/catalog/media";
 import {
-  OrganizerListingCard,
-  storefrontListingPrice,
-} from "../catalog/OrganizerCatalog";
-import { storefrontHref } from "../../../lib/services/salikha/storefront-intent";
+  capacityLabel,
+  organizerListingPrice,
+} from "../../../lib/utils/catalog/organizer-catalog";
+import { storefrontIntentHref } from "../../../lib/services/salikha/storefront-intent";
+import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { resolveSections } from "../../catalog/CatalogContent";
+import { ShowcaseCover } from "./ShowcaseCard";
+import { ShowcaseGallery } from "./ShowcaseGallery";
 import { StorefrontInquiry } from "./StorefrontInquiry";
 
-const collections = Object.entries(storefrontCollections) as [
-  Collection,
+const collections = Object.entries(catalogCollections) as [
+  OrganizerCatalogCollection,
   string,
 ][];
 
 export function OrganizerStorefront({
-  slug,
-  path,
+  catalog,
+  collection,
+  listing,
+  unavailable,
   resume,
 }: {
-  slug: string;
-  path: string;
+  catalog: OrganizerCatalog | null;
+  collection?: OrganizerCatalogCollection;
+  listing: OrganizerCatalogDetail | null;
+  unavailable: boolean;
   resume: boolean;
 }) {
-  const [catalog, setCatalog] = useState<OrganizerCatalogResponse | null>(null);
-  const [failure, setFailure] = useState<"missing" | "unavailable" | null>(
-    null,
-  );
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    setFailure(null);
-    void getOrganizerCatalog(slug)
-      .then((result) => {
-        if (active) setCatalog(result);
-      })
-      .catch((cause) => {
-        if (active)
-          setFailure(
-            cause instanceof ApiError && cause.status === 404
-              ? "missing"
-              : "unavailable",
-          );
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [slug, attempt]);
-
-  if (failure)
+  if (!catalog) {
     return (
       <section className="salikha-wrap salikha-section salikha-page-intro">
         <h1>Storefront unavailable</h1>
-        <div className="salikha-feedback">
-          {failure === "missing" ? (
-            <p>This storefront is private or the link has changed.</p>
-          ) : (
-            <>
-              <Toast tone="danger" placement="inline">
-                We couldn’t load this storefront.
-              </Toast>
-              <Button
-                variant="secondary"
-                onClick={() => setAttempt((value) => value + 1)}
-              >
-                Retry
-              </Button>
-            </>
-          )}
-          <ActionLink href="/organizers">Browse organizers</ActionLink>
-        </div>
+        <p>
+          This organizer’s storefront is currently private or the link has
+          changed.
+        </p>
+        <ActionLink href="/organizers">Find an organizer</ActionLink>
       </section>
     );
-
-  if (!catalog || catalog.organizer.slug !== slug)
-    return (
-      <p role="status" className="salikha-wrap salikha-section salikha-empty">
-        Loading storefront…
-      </p>
-    );
-
-  const { organizer, items } = catalog;
-  const base = storefrontHref(slug);
-  const [section, listingSlug, ...rest] = path.split("/").filter(Boolean);
-
-  const collection = collections.find(([key]) => key === section);
-
-  const listing = items.find(
-    (item) => item.collection === collection?.[0] && item.slug === listingSlug,
-  );
-
-  function openListing(collection: Collection, id: string) {
-    const item = items.find(
-      (entry) => entry.collection === collection && entry.id === id,
-    );
-
-    if (item)
-      window.location.assign(
-        storefrontHref(slug, { collection, slug: item.slug }),
-      );
   }
 
-  const organizerImage = packageImageSrc(organizer.imageUrl);
-  const listingImage =
-    listing?.imageUrl &&
-    (listing.collection === "showcases"
-      ? showcaseMediaSrc(listing.imageUrl)
-      : packageImageSrc(listing.imageUrl));
+  const { organizer, items } = catalog;
+  const base = `/o/${encodeURIComponent(organizer.slug)}`;
+  const intent = {
+    organizerSlug: organizer.slug,
+    ...(listing
+      ? { listing: { collection: listing.collection, slug: listing.slug } }
+      : {}),
+  };
+  const loginHref = storefrontIntentHref(intent) ?? "/login";
   const inquiry = (
     <NotificationProvider>
       <AuthProvider revalidateSignedOut>
         <StorefrontInquiry
           organizer={organizer}
-          listing={listing}
+          listing={listing ?? undefined}
           resume={resume}
         />
       </AuthProvider>
     </NotificationProvider>
   );
 
+  const heroImage = items.find(({ imageUrl }) => imageUrl)?.imageUrl;
+
+  const price = listing ? organizerListingPrice(listing) : undefined;
   let content;
 
-  if (rest.length || (section && !collection) || (listingSlug && !listing)) {
+  if (unavailable) {
     content = (
       <section className="salikha-wrap salikha-section salikha-page-intro">
         <h1>Page unavailable</h1>
@@ -151,88 +91,100 @@ export function OrganizerStorefront({
         <ActionLink href={base}>Return to {organizer.name}</ActionLink>
       </section>
     );
-  } else if (listing && collection) {
+  } else if (listing) {
+    const label = catalogCollections[listing.collection];
+    const capacity = capacityLabel(listing.maxGuests);
     content = (
       <article>
         <div className="salikha-wrap salikha-section salikha-listing">
           <div>
-            <ActionLink href={`${base}/${collection[0]}`}>
-              All {collection[1].toLowerCase()}
+            <ActionLink href={`${base}/${listing.collection}`}>
+              All {label.toLowerCase()}
             </ActionLink>
             <h1>{listing.name}</h1>
-            {!!listing.description && <p>{listing.description}</p>}
-            {listing.collection !== "showcases" && (
-              <p className="salikha-card-price">
-                {storefrontListingPrice(listing)}
-                {listing.maxGuests != null &&
-                  ` · Up to ${listing.maxGuests} guests`}
-              </p>
-            )}
+            <p>{listing.description}</p>
+            {listing.location && <p>{listing.location}</p>}
+            {capacity && <p>{capacity}</p>}
+            {price && <p className="salikha-card-price">{price}</p>}
             {inquiry}
           </div>
-          {listingImage && (
-            <img src={listingImage} alt="" width="760" height="760" />
-          )}
+          <CatalogThumbnail
+            src={
+              listing.imageUrl ? catalogMediaSrc(listing.imageUrl) : undefined
+            }
+          />
         </div>
-        {!!listing.sections?.some(({ widgets }) => widgets.length) && (
+        {!!listing.sections.some(({ widgets }) => widgets.length) && (
           <CatalogCanvas>
             <CatalogSections
               sections={resolveSections(listing.sections)}
-              onOpenPackage={(id) => openListing("packages", id)}
-              onOpenService={(id) => openListing("services", id)}
+              includedServices={listing.collection === "packages"}
+              referenceBase={base}
             />
           </CatalogCanvas>
+        )}
+        {!!listing.gallery.length && (
+          <section
+            className="salikha-wrap salikha-section"
+            aria-label="Gallery"
+          >
+            <ShowcaseGallery media={listing.gallery} videoMode="click" />
+          </section>
         )}
       </article>
     );
   } else if (collection) {
     content = (
-      <StorefrontCollection
-        organizer={organizer}
-        collection={collection[0]}
-        items={items}
-      />
+      <StorefrontCollection catalog={catalog} collection={collection} />
     );
   } else {
     content = (
       <>
-        <section
-          className={`amac-hero${organizerImage ? "" : " salikha-hero-without-image"}`}
-        >
+        <section className="amac-hero">
           <div className="amac-hero-copy">
-            {organizer.location && (
-              <span className="salikha-eyebrow">{organizer.location}</span>
+            <h1>{organizer.profile?.tagline || organizer.name}</h1>
+            {organizer.profile?.introduction && (
+              <p>{organizer.profile.introduction}</p>
             )}
-            <h1>{organizer.name}</h1>
-            {!!organizer.description && <p>{organizer.description}</p>}
             <div className="amac-hero-actions">
-              <a className="button button-primary" href={`${base}/packages`}>
-                Explore packages <Icon name="arrow" size={18} />
+              <a
+                className="button button-primary"
+                href={`${base}/${items[0]?.collection ?? "packages"}`}
+              >
+                Explore{" "}
+                {catalogCollections[
+                  items[0]?.collection ?? "packages"
+                ].toLowerCase()}{" "}
+                <Icon name="arrow" size={18} />
               </a>
               {inquiry}
             </div>
           </div>
-          {organizerImage && (
-            <figure className="amac-hero-photo">
-              <img
-                src={organizerImage}
-                width="960"
-                height="1120"
-                alt=""
-                fetchPriority="high"
-              />
-            </figure>
-          )}
+          <figure className="amac-hero-photo">
+            <CatalogThumbnail
+              src={heroImage ? catalogMediaSrc(heroImage) : undefined}
+            />
+            {organizer.profile?.location && (
+              <figcaption>{organizer.profile.location}</figcaption>
+            )}
+          </figure>
         </section>
         {collections.map(([key]) => (
           <StorefrontCollection
             key={key}
-            organizer={organizer}
+            catalog={catalog}
             collection={key}
-            items={items}
             preview
           />
         ))}
+        {organizer.profile?.description && (
+          <section className="salikha-band" id="about">
+            <div className="salikha-wrap salikha-band-inner">
+              <h2>About {organizer.name}</h2>
+              <p>{organizer.profile.description}</p>
+            </div>
+          </section>
+        )}
       </>
     );
   }
@@ -255,20 +207,14 @@ export function OrganizerStorefront({
             <a
               href={`${base}/${key}`}
               key={key}
-              aria-current={section === key ? "page" : undefined}
+              aria-current={collection === key ? "page" : undefined}
             >
               {label}
             </a>
           ))}
         </nav>
         <div className="header-actions">
-          <a
-            href="/organizers"
-            className="button button-link salikha-storefront-directory"
-          >
-            Browse organizers
-          </a>
-          <a href="/login" className="button button-link">
+          <a href={loginHref} className="button button-link">
             Sign in
           </a>
           <details className="public-mobile-nav">
@@ -281,8 +227,7 @@ export function OrganizerStorefront({
                   {label}
                 </a>
               ))}
-              <a href="/organizers">Browse organizers</a>
-              <a href="/login">Sign in</a>
+              <a href={loginHref}>Sign in</a>
             </nav>
           </details>
         </div>
@@ -290,10 +235,7 @@ export function OrganizerStorefront({
       {content}
       <footer className="salikha-footer">
         <div className="salikha-wrap salikha-footer-inner">
-          <div>
-            <strong>{organizer.name}</strong>
-            <p>{organizer.location}</p>
-          </div>
+          <strong>{organizer.name}</strong>
           <nav aria-label="Storefront footer">
             <a href="/organizers">Explore SALIKHA organizers</a>
           </nav>
@@ -304,21 +246,20 @@ export function OrganizerStorefront({
 }
 
 function StorefrontCollection({
-  organizer,
+  catalog,
   collection,
-  items,
   preview = false,
 }: {
-  organizer: PublicOrganizer;
-  collection: Collection;
-  items: StorefrontListing[];
+  catalog: OrganizerCatalog;
+  collection: OrganizerCatalogCollection;
   preview?: boolean;
 }) {
-  const visible = items.filter((item) => item.collection === collection);
+  const items = catalog.items.filter((item) => item.collection === collection);
 
-  const label = storefrontCollections[collection];
+  const label = catalogCollections[collection];
+  const base = `/o/${encodeURIComponent(catalog.organizer.slug)}/${collection}`;
 
-  if (preview && !visible.length) return null;
+  if (preview && !items.length) return null;
 
   return (
     <section
@@ -331,20 +272,43 @@ function StorefrontCollection({
           <h1 className="section-title">{label}</h1>
         )}
         {preview && (
-          <ActionLink href={`/o/${organizer.slug}/${collection}`}>
-            View all {label.toLowerCase()}
-          </ActionLink>
+          <ActionLink href={base}>View all {label.toLowerCase()}</ActionLink>
         )}
       </div>
-      {visible.length ? (
+      {items.length ? (
         <div className="catalog-grid">
-          {(preview ? visible.slice(0, 3) : visible).map((listing) => (
-            <OrganizerListingCard
-              organizerSlug={organizer.slug}
-              listing={listing}
-              key={listing.slug}
-            />
-          ))}
+          {(preview ? items.slice(0, 3) : items).map((item) => {
+            const href = `${base}/${encodeURIComponent(item.slug)}`;
+
+            if (collection === "showcases")
+              return (
+                <ShowcaseCover
+                  key={item.id}
+                  title={item.name}
+                  image={catalogMediaSrc(item.imageUrl ?? "")}
+                  href={href}
+                />
+              );
+
+            return (
+              <CatalogListingCard
+                key={item.id}
+                item={item}
+                kind={
+                  collection === "venues"
+                    ? "venue"
+                    : collection === "packages"
+                      ? "package"
+                      : "service"
+                }
+                price={
+                  organizerListingPrice(item) ?? item.location ?? undefined
+                }
+                secondary={capacityLabel(item.maxGuests)}
+                action={{ href }}
+              />
+            );
+          })}
         </div>
       ) : (
         <p className="salikha-empty">

@@ -1,51 +1,109 @@
+import { useState } from "react";
+import { Button } from "@event-management/ui";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { ShowcaseCover } from "../site/ShowcaseCard";
-import type { StorefrontListing } from "../../../lib/data/salikha/storefront";
-import { showcaseMediaSrc } from "../../../lib/data/showcases/showcases";
-import { storefrontHref } from "../../../lib/services/salikha/storefront-intent";
+import {
+  catalogCollections,
+  type OrganizerCatalog as Catalog,
+  type OrganizerCatalogItem,
+} from "@event-management/contracts/organizer-catalog";
+import { catalogMediaSrc } from "../../../lib/data/catalog/media";
+import {
+  capacityLabel,
+  organizerListingPrice,
+} from "../../../lib/utils/catalog/organizer-catalog";
 
-export function storefrontListingPrice(listing: StorefrontListing) {
-  if (listing.collection === "showcases") return undefined;
-
-  if (listing.price == null) return "Price on request";
-
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 0,
-  }).format(listing.price);
-}
-
-export function OrganizerListingCard({
-  organizerSlug,
+function OrganizerListingCard({
+  organizer,
   listing,
 }: {
-  organizerSlug: string;
-  listing: StorefrontListing;
+  organizer: Catalog["organizer"];
+  listing: OrganizerCatalogItem;
 }) {
-  const href = storefrontHref(organizerSlug, listing);
+  const { collection } = listing;
+  const href = `/o/${encodeURIComponent(organizer.slug)}/${collection}/${encodeURIComponent(listing.slug)}`;
 
-  if (listing.collection === "showcases")
+  if (collection === "showcases")
     return (
       <ShowcaseCover
         title={listing.name}
-        image={listing.imageUrl ? showcaseMediaSrc(listing.imageUrl) : null}
+        image={listing.imageUrl ? catalogMediaSrc(listing.imageUrl) : null}
         href={href}
+        organizerName={organizer.name}
       />
     );
 
+  const kind = {
+    packages: "package",
+    services: "service",
+    venues: "venue",
+  } as const;
+
   return (
     <CatalogListingCard
-      kind={listing.collection === "packages" ? "package" : "service"}
-      item={{ ...listing, description: listing.description ?? "" }}
-      price={storefrontListingPrice(listing)}
-      secondary={
-        listing.maxGuests == null
-          ? undefined
-          : `Up to ${listing.maxGuests} guests`
-      }
+      kind={kind[collection]}
+      item={listing}
+      price={organizerListingPrice(listing)}
+      secondary={capacityLabel(listing.maxGuests)}
+      organizerName={organizer.name}
       action={{ href }}
     />
+  );
+}
+
+export function OrganizerCatalog({
+  catalogs,
+  collection,
+}: {
+  catalogs: Catalog[];
+  collection: OrganizerCatalogItem["collection"];
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const entries = catalogs.flatMap(({ organizer, items }) =>
+    items
+      .filter((listing) => listing.collection === collection)
+      .map((listing) => ({
+        organizer,
+        listing,
+      })),
+  );
+
+  const visible = expanded ? entries : entries.slice(0, 3);
+
+  return (
+    <section
+      className="salikha-wrap salikha-section salikha-catalog"
+      id={collection}
+      aria-labelledby={`${collection}-title`}
+    >
+      <div className="salikha-section-header">
+        <h2 id={`${collection}-title`}>{catalogCollections[collection]}</h2>
+      </div>
+      {entries.length ? (
+        <div className="catalog-grid">
+          {visible.map(({ organizer, listing }) => (
+            <OrganizerListingCard
+              key={`${organizer.id}/${listing.slug}`}
+              organizer={organizer}
+              listing={listing}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="salikha-empty">
+          No {collection} have been published yet.
+        </p>
+      )}
+      {entries.length > 3 && (
+        <Button
+          variant="secondary"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show fewer" : "View all"} {collection}
+        </Button>
+      )}
+    </section>
   );
 }

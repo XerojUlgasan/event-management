@@ -1,23 +1,16 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
-import { createMiddleware } from "hono/factory";
 import {
   BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
   SMALL_JSON_BODY_LIMIT_BYTES,
 } from "../../constants/http.js";
-import { requireSession } from "../../middleware/auth.js";
+import {
+  requireOrganizerAdmin,
+  requireSession,
+} from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
-import { organizerWorkspaces } from "../../data/organizers/organizers.js";
-import {
-  listOrganizerDirectoryRoute,
-  listOrganizerDirectoryRouteHandler,
-} from "./list-organizer-directory.js";
-import {
-  getOrganizerCatalogRoute,
-  getOrganizerCatalogRouteHandler,
-} from "./get-organizer-catalog.js";
 import {
   createOrganizerInquiryRoute,
   createOrganizerInquiryRouteHandler,
@@ -63,20 +56,6 @@ routes.onError((error, c) => {
   return jsonError(c, "Unable to complete organizer request", 500);
 });
 
-const requireOrganizerAdmin = createMiddleware<HonoEnv>(async (c, next) => {
-  const workspace = await organizerWorkspaces(
-    c.get("db"),
-    c.get("session").user.id,
-  )
-    .where("o.slug", "=", c.req.param("slug") ?? "")
-    .executeTakeFirst();
-
-  if (!workspace) return jsonError(c, "Organizer workspace not found", 404);
-
-  c.set("organizerId", workspace.id);
-  await next();
-});
-
 routes.use(
   "/organizers/:slug/inquiries",
   requireSession,
@@ -97,8 +76,6 @@ routes.use(
   }),
 );
 
-routes.openapi(listOrganizerDirectoryRoute, listOrganizerDirectoryRouteHandler);
-routes.openapi(getOrganizerCatalogRoute, getOrganizerCatalogRouteHandler);
 routes.openapi(createOrganizerInquiryRoute, createOrganizerInquiryRouteHandler);
 routes.openapi(
   listOrganizerWorkspacesRoute,

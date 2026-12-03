@@ -7,6 +7,8 @@ import {
   publishedShowcases,
 } from "../../data/organizers/organizers.js";
 import { createBookingRequestInTransaction } from "../booking-requests/create-booking-request.js";
+import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
+import { activeVenues } from "../../data/venues/venue-queries.js";
 import { error } from "../booking-requests/booking-request-rules.js";
 
 export async function createOrganizerInquiry(
@@ -61,11 +63,18 @@ export async function createOrganizerInquiry(
               .where("slug", "=", choice.slug)
               .forUpdate()
               .executeTakeFirst()
-          : publishedShowcases(trx, organizer.id)
-              .select(["id", "title as name"])
-              .where("slug", "=", choice.slug)
-              .forUpdate()
-              .executeTakeFirst());
+          : choice.collection === "venues"
+            ? activeVenues(trx, organizer.id)
+                .select(["id", "name"])
+                .where("slug", "=", choice.slug)
+                .where("published_at", "is not", null)
+                .forUpdate()
+                .executeTakeFirst()
+            : publishedShowcases(trx, organizer.id)
+                .select(["id", "title as name"])
+                .where("slug", "=", choice.slug)
+                .forUpdate()
+                .executeTakeFirst());
 
       if (!listing) return error("Listing is no longer available", 404);
 
@@ -103,19 +112,24 @@ export async function createOrganizerInquiry(
       .where("booking_request_id", "=", row.id)
       .executeTakeFirstOrThrow();
 
-    // Services and showcases provide context without assigning a package or
-    // creating a quoted add-on. Keep the submitted listing in the history.
-    await trx
+    // Keep the selected listing visible in the opening message.
+    const opening = await trx
       .insertInto("messages")
       .values({
         conversation_id: conversation.id,
         sender_id: customerId,
         sender_role: "customer",
-        body: listingName
-          ? `I submitted an inquiry about ${listingName}.`
-          : "I submitted a custom event inquiry.",
+        body: input.details
+          ? listingName
+            ? `${input.details}\n\nListing: ${listingName}`
+            : input.details
+          : listingName
+            ? `I submitted an inquiry about ${listingName}.`
+            : "I submitted a custom event inquiry.",
       })
-      .execute();
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await publishConversationMessageData(trx, conversation.id, opening.id);
 
     return { inquiryId: row.id, conversationId: conversation.id };
   });

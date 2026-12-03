@@ -1,18 +1,18 @@
 # Catalog
 
-The catalog presents the packages and services available from Clemora. It helps customers explore their options, start a booking request for a package, and discuss requirements that call for a custom package.
+The catalog presents each organizer's packages, services, and venues. It helps customers explore their options, start a booking request for a package, and discuss requirements that call for a custom package.
 
 This reference describes intended business behavior. The [current implementation](product.md#current-implementation) records what is available today; describing a workflow here does not mean it is already implemented.
 
 ## Admin
 
-The admin creates and manages the package and service listings that customers browse. As defined in [identity and responsibilities](identity.md), admin means a designated System Administrator.
+The admin creates and manages the listings that customers browse. In the current AMAC catalog, this role is a designated System Administrator. See [identity and responsibilities](identity.md).
 
-The admin receives customer requests for a package or service, discusses the requirements with the customer, and may create a custom package based on those requests. The physical event location is part of the booking request, not a catalog listing. The admin remains responsible for preparing the package and communicating its details to the customer.
+The admin receives customer requests for a package or service, discusses the requirements with the customer, and may create a custom package based on those requests. Venue listings belong to the organizer that publishes them. Inquiries keep a separate free-text event location. The admin remains responsible for preparing the package and communicating its details to the customer.
 
 ## Customer
 
-Customers browse the available packages and services. They can start a booking request from a package and ask the admin for a package or service to be added for their event. They provide the physical event location with their request and explain any requirements that need discussion.
+Customers browse the organizer's packages, services, and venues. They can start a booking request from a package and ask the admin for a package or service to be added for their event. They provide the physical event location with their request and explain any requirements that need discussion.
 
 ## Main workflow and handoffs
 

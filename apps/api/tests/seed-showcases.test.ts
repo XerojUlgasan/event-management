@@ -1,20 +1,21 @@
 import "dotenv/config";
 import { startSeedStorage } from "./helpers/seed-storage.js";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Pool } from "pg";
 import { replaceShowcaseGalleryData } from "../src/data/showcase-records/replace-showcase-gallery.js";
 import { seedSampleShowcases } from "../src/db/seed-showcases.js";
-import { LOCAL_PASSWORD } from "../src/db/seed/context.js";
+import { scenarioId } from "../src/db/seed/context.js";
 import { showcaseDto } from "../src/services/showcase/showcase-dto.js";
 import { hashPassword } from "../src/utils/password.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { testOrganizerId } from "./helpers/test-organizer.js";
 
 const fixtures = [
   {
-    id: "b5f66ec3-856c-5cec-cf03-49f8e3a37262",
+    key: "b5f66ec3-856c-5cec-cf03-49f8e3a37262",
     photos: [
       "garden-ceremony",
       "garden-bouquet",
@@ -23,7 +24,7 @@ const fixtures = [
     ],
   },
   {
-    id: "b5f66ec3-856c-5cec-cf03-49f8e3a37263",
+    key: "b5f66ec3-856c-5cec-cf03-49f8e3a37263",
     photos: [
       "studio-audience",
       "studio-stage",
@@ -32,7 +33,7 @@ const fixtures = [
     ],
   },
   {
-    id: "b5f66ec3-856c-5cec-cf03-49f8e3a37264",
+    key: "b5f66ec3-856c-5cec-cf03-49f8e3a37264",
     photos: [
       "anniversary-long-table",
       "anniversary-dining-room",
@@ -40,16 +41,10 @@ const fixtures = [
       "anniversary-first-course",
     ],
   },
-  {
-    id: "b5f66ec3-856c-5cec-cf03-49f8e3a37265",
-    photos: [
-      "birthday-dining-room",
-      "birthday-round-table",
-      "birthday-floral-detail",
-    ],
-    draft: true,
-  },
-];
+].map(({ key, photos }) => ({
+  photos,
+  id: scenarioId(`rollout:showcase:${testOrganizerId}:${key}`),
+}));
 
 test("showcase seed uploads ordered photos and preserves an edited fixture", async (t) => {
   assert.ok(
@@ -110,7 +105,48 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
   seedDb = db;
   const { app } = await import("../src/app.js");
 
-  const seed = () => db.transaction().execute(seedSampleShowcases);
+  const email = "showcase-admin@example.test";
+  const password = randomBytes(24).toString("base64url");
+  const adminUser = await db
+    .insertInto("users")
+    .values({
+      email,
+      display_name: "Showcase Test Administrator",
+      role: "admin",
+      password_hash: await hashPassword(password),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("organizers")
+    .values({
+      id: testOrganizerId,
+      slug: "showcase-test",
+      name: "Showcase Test Organizer",
+    })
+    .execute();
+  await db
+    .insertInto("organizer_memberships")
+    .values({
+      organizer_id: testOrganizerId,
+      user_id: adminUser.id,
+      role: "admin",
+    })
+    .execute();
+
+  const seed = async () =>
+    db.transaction().execute(async (trx) => {
+      let count = 0;
+
+      for (const sampleIndex of fixtures.keys())
+        count += await seedSampleShowcases(trx, {
+          organizerId: testOrganizerId,
+          sampleIndex,
+          adminId: adminUser.id,
+        });
+
+      return count;
+    });
 
   const counts = await Promise.all([seed(), seed()]);
   assert.deepEqual(
@@ -118,20 +154,10 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
     [0, fixtures.length],
   );
 
-  const email = "showcase-admin@example.test";
-  await db
-    .insertInto("users")
-    .values({
-      email,
-      display_name: "Showcase Test Administrator",
-      role: "admin",
-      password_hash: await hashPassword(LOCAL_PASSWORD),
-    })
-    .execute();
   const login = await app.request("/v1/auth/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password: LOCAL_PASSWORD }),
+    body: JSON.stringify({ email, password }),
   });
   assert.equal(login.status, 200);
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
@@ -142,13 +168,13 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
   const { showcases } = await response.json();
   assert.deepEqual(
     showcases.map(({ id }: { id: string }) => id),
-    fixtures.filter(({ draft }) => !draft).map(({ id }) => id),
+    fixtures.map(({ id }) => id),
   );
 
   for (const fixture of fixtures) {
     const record = await showcaseDto(db, { id: fixture.id });
     assert.ok(record);
-    assert.equal(record.publishedAt === null, fixture.draft === true);
+    assert.ok(record.publishedAt);
 
     const urls = [record.coverUrl, ...record.media.map(({ url }) => url)];
 
@@ -159,12 +185,7 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
       const url = urls[index]!;
       assert.match(url, /^\/v1\/showcase-media\/[^/]+$/);
 
-      if (fixture.draft) assert.equal((await app.request(url)).status, 404);
-
-      const photo = await app.request(
-        url,
-        fixture.draft ? { headers: { cookie } } : {},
-      );
+      const photo = await app.request(url);
       assert.equal(photo.status, 200);
       assert.equal(photo.headers.get("content-type"), "image/jpeg");
       const expected = await readFile(
@@ -194,18 +215,24 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
   });
 
   const edited = await showcaseDto(db, { id: original.id });
-  assert.equal(edited?.title, "Admin's edited title");
+  assert.ok(edited);
+  assert.equal(edited.title, "Admin's edited title");
+  assert.equal((await app.request(edited.coverUrl)).status, 404);
+  assert.equal(
+    (await app.request(edited.coverUrl, { headers: { cookie } })).status,
+    200,
+  );
 
   // Model an existing admin record that already uses one of the fixture slugs.
-  const draft = await showcaseDto(db, { id: fixtures.at(-1)!.id });
-  assert.ok(draft);
+  const existing = await showcaseDto(db, { id: fixtures.at(-1)!.id });
+  assert.ok(existing);
   const manualId = randomUUID();
   await db.transaction().execute(async (trx) => {
-    await replaceShowcaseGalleryData(trx, draft.id, []);
+    await replaceShowcaseGalleryData(trx, existing.id, []);
     await trx
       .updateTable("showcase_records")
       .set({ id: manualId })
-      .where("id", "=", draft.id)
+      .where("id", "=", existing.id)
       .execute();
   });
   const manual = await showcaseDto(db, { id: manualId });

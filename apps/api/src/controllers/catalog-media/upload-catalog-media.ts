@@ -57,6 +57,7 @@ export const uploadCatalogMediaRouteHandler: AppRouteHandler<
     c.get("db"),
     c.get("session").user.id,
     file,
+    c.get("organizer")?.id,
   );
 
   if ("status" in result) return jsonError(c, result.message, result.status);

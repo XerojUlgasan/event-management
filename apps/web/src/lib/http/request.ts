@@ -33,11 +33,13 @@ export async function request<T>(
   body?: unknown,
   idToken?: string,
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  headers?: Record<string, string>,
 ): Promise<T> {
   const response = await fetch(`${apiBase()}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     credentials: "include",
     headers: {
+      ...headers,
       ...(body !== undefined && !(body instanceof FormData)
         ? { "Content-Type": "application/json" }
         : {}),

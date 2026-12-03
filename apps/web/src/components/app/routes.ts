@@ -1,6 +1,18 @@
 import type { NavKey } from "./navigation-types";
 import type { DemoPlan } from "../../demo/salikha/organizers";
-import { organizerInboxPath } from "../../lib/navigation/salikha-routes";
+import type { OrganizerMembership } from "../../lib/data/auth/session";
+import {
+  organizerInboxPath,
+  organizerWorkspaceHref,
+  organizerWorkspaceSegments,
+  organizerWorkspacesPath,
+  platformPath,
+} from "../../lib/navigation/salikha-routes.ts";
+
+type WorkspaceProfile = {
+  role: string;
+  organizerMemberships?: OrganizerMembership[];
+};
 
 export const adminAiPaths = {
   agent: "/app/ai/agent",
@@ -84,30 +96,49 @@ export function isSystemAdmin(profile: { role: string }) {
   return profile.role === "admin";
 }
 
-export function appHome(profile: { role: string }) {
+export function appHome(profile: WorkspaceProfile) {
   if (profile.role === "customer") return "/app/home";
 
-  return "/app/overview";
+  if (profile.role === "super_admin") return platformPath;
+
+  const primary = profile.organizerMemberships?.[0];
+
+  return primary ? organizerWorkspaceHref(primary.id) : "/app/overview";
 }
 
-export function allowedWorkspacePath(profile: { role: string }, path: string) {
+export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
   if (profile.role === "customer")
     return (
-      // The standalone inbox authorizes saved memberships on the server.
-      path === organizerInboxPath ||
       path === "/app/packages" ||
       (Object.values(customerPaths) as string[]).includes(path)
     );
 
-  return (
-    isSystemAdmin(profile) &&
-    (path === organizerInboxPath || adminKey(path) !== null)
-  );
+  if (profile.role === "super_admin")
+    return path === platformPath || path.startsWith(`${platformPath}/`);
+
+  if (!isSystemAdmin(profile)) return false;
+
+  if (path === organizerInboxPath)
+    return Boolean(profile.organizerMemberships?.length);
+
+  if (profile.organizerMemberships?.length) {
+    if (path === organizerWorkspacesPath) return true;
+
+    if (!path.startsWith(`${organizerWorkspacesPath}/`)) return false;
+
+    const [id] = organizerWorkspaceSegments(path);
+
+    return profile.organizerMemberships.some(
+      (membership) => membership.id === id,
+    );
+  }
+
+  return adminKey(path) !== null;
 }
 
 // Login return paths remain local and must belong to the signed-in role.
 export function workspaceReturnPath(
-  profile: { role: string },
+  profile: WorkspaceProfile,
   value: string | null,
 ) {
   if (!value?.startsWith("/app/") || value.includes("\\")) return null;
@@ -199,7 +230,7 @@ export function organizerEntryPath(
 }
 
 export function loginReturnPath(
-  profile: { role: string },
+  profile: WorkspaceProfile,
   search: string,
   storefrontInquiryHref: string | null = null,
 ) {
