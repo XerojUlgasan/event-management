@@ -112,6 +112,17 @@ export function OrganizerStorefront({
     (item) => item.collection === collection?.[0] && item.slug === listingSlug,
   );
 
+  function openListing(collection: Collection, id: string) {
+    const item = items.find(
+      (entry) => entry.collection === collection && entry.id === id,
+    );
+
+    if (item)
+      window.location.assign(
+        storefrontHref(slug, { collection, slug: item.slug }),
+      );
+  }
+
   const organizerImage = packageImageSrc(organizer.imageUrl);
   const listingImage =
     listing?.imageUrl &&
@@ -165,7 +176,11 @@ export function OrganizerStorefront({
         </div>
         {!!listing.sections?.some(({ widgets }) => widgets.length) && (
           <CatalogCanvas>
-            <CatalogSections sections={resolveSections(listing.sections)} />
+            <CatalogSections
+              sections={resolveSections(listing.sections)}
+              onOpenPackage={(id) => openListing("packages", id)}
+              onOpenService={(id) => openListing("services", id)}
+            />
           </CatalogCanvas>
         )}
       </article>

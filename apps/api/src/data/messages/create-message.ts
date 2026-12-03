@@ -40,7 +40,14 @@ export async function createMessageData(
       .$if(Boolean(organizerId), (query) =>
         query
           .where("organizer_id", "=", organizerId!)
-          .where("customer_id", "is not", null)
+          .where(({ exists, selectFrom }) =>
+            exists(
+              selectFrom("booking_requests")
+                .select("id")
+                .whereRef("id", "=", "conversations.booking_request_id")
+                .where("storefront_request_id", "is not", null),
+            ),
+          )
           .where(({ exists, selectFrom }) =>
             exists(
               selectFrom("organizer_memberships")

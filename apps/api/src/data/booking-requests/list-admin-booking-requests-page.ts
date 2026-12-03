@@ -1,4 +1,4 @@
-import { legacyBookingScope } from "../organizers/legacy-scope.js";
+import { managedBookingScope } from "../organizers/admin-organizer-access.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -11,7 +11,7 @@ export const listAdminBookingRequestsPageData = (
   input: {
     status?: string;
     preferredDate?: string;
-    customerId?: string;
+    viewer: { customerId: string } | { adminUserId: string };
     position?: { submittedAt: string; id: string };
     limit: number;
   },
@@ -22,9 +22,10 @@ export const listAdminBookingRequestsPageData = (
 
   if (input.status) query = query.where("status", "=", input.status);
 
-  if (input.customerId)
-    query = query.where("customer_id", "=", input.customerId);
-  else query = query.where(legacyBookingScope());
+  query =
+    "customerId" in input.viewer
+      ? query.where("customer_id", "=", input.viewer.customerId)
+      : query.where(managedBookingScope(input.viewer.adminUserId));
 
   if (input.preferredDate)
     query = query.where(sql<boolean>`(

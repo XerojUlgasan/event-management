@@ -238,7 +238,7 @@ export function MessagesWorkspace({
       ? latestSuggestedReplyMessage(messages)
       : undefined;
   const activeName = isTeam
-    ? (active?.organizerName ?? "Styled by AMAC")
+    ? (active?.organizerName ?? "Organizer")
     : (active?.customerName ?? "Messages");
   const activeDetail = isTeam
     ? active?.eventType || "Events and catering support"
@@ -520,7 +520,7 @@ export function MessagesWorkspace({
             ? conversation.eventType || "General questions"
             : conversation.customerName;
           const conversationAvatar = isTeam
-            ? initialsFromName(conversation.organizerName ?? "Styled by AMAC")
+            ? initialsFromName(conversation.organizerName ?? "Organizer")
             : initialsFromName(conversation.customerName);
 
           return (

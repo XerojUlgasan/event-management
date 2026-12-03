@@ -15,6 +15,10 @@ import {
   type StorefrontListing,
 } from "../../../lib/data/salikha/storefront";
 import { useAuth } from "../../../lib/auth/AuthProvider";
+import {
+  customerBookingRequestPath,
+  customerConversationPath,
+} from "../../../lib/navigation/workspace-navigation";
 import { ApiError } from "../../../lib/http/request";
 import {
   clearStorefrontInquiryDraft,
@@ -219,8 +223,15 @@ export function StorefrontInquiry({
         return;
       }
 
+      if (!saveStorefrontInquiryDraft(context, attempted)) {
+        setError(
+          "This tab couldn’t save your inquiry for retry. Check that browser storage is available.",
+        );
+
+        return;
+      }
+
       setDraft(attempted);
-      saveStorefrontInquiryDraft(context, attempted);
 
       const result = await sendStorefrontInquiry(
         organizer.slug,
@@ -466,12 +477,12 @@ export function StorefrontInquiry({
               <div className="salikha-actions">
                 <ActionLink
                   variant="solid"
-                  href={`/app/messages?conversation=${encodeURIComponent(receipt.conversationId)}`}
+                  href={customerConversationPath(receipt.conversationId)}
                 >
                   Open conversation
                 </ActionLink>
                 <ActionLink
-                  href={`/app/events?inquiry=${encodeURIComponent(receipt.inquiryId)}`}
+                  href={customerBookingRequestPath(receipt.inquiryId)}
                 >
                   View in My Events
                 </ActionLink>

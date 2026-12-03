@@ -1,4 +1,3 @@
-import { requireLegacyConversation } from "../../middleware/legacy-organizer-scope.js";
 import {
   retryCustomerMessageRoute,
   retryCustomerMessageRouteHandler,
@@ -94,8 +93,6 @@ routes.use("/messages", requireSession, customerOnly);
 routes.use("/messages/*", requireSession, customerOnly);
 routes.use("/admin/conversations", requireSession, adminOnly);
 routes.use("/admin/conversations/*", requireSession, adminOnly);
-routes.use("/admin/conversations/:id", requireLegacyConversation);
-routes.use("/admin/conversations/:id/*", requireLegacyConversation);
 
 routes.openapi(
   getCustomerConversationRoute,

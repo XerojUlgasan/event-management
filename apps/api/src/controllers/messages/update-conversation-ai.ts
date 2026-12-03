@@ -1,3 +1,4 @@
+import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import { createRoute } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -8,6 +9,7 @@ import { body, errors, idParams, json } from "./http.js";
 export const updateConversationAiRoute = createRoute({
   method: "patch",
   path: "/admin/conversations/{id}/ai",
+  middleware: [authorizeManagedConversation] as const,
   tags: ["Messages"],
   summary: "Enable or disable automatic AI replies",
   request: { params: idParams, body: body(updateConversationAiSchema) },

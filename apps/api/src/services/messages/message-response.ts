@@ -1,4 +1,3 @@
-import { ORGANIZER_INQUIRY_REFERENCE_PREFIX } from "../../constants/organizers.js";
 import type { ChatMessage } from "@event-management/contracts/messages";
 import { parseAiHandoff } from "../../utils/ai-handoff.js";
 import type { ConversationWithCustomer } from "../../data/messages/types.js";
@@ -41,10 +40,7 @@ export function conversationDto(
   return {
     id: row.id,
     organizerName: row.organizer_name,
-    textOnly:
-      row.booking_request_reference?.startsWith(
-        ORGANIZER_INQUIRY_REFERENCE_PREFIX,
-      ) ?? false,
+    textOnly: row.text_only,
     customerId: row.customer_id,
     customerName: row.customer_display_name ?? row.customer_email ?? "Guest",
     customerEmail: row.customer_email,

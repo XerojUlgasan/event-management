@@ -1,3 +1,4 @@
+import { findManagedEventDay } from "../../data/organizers/admin-organizer-access.js";
 import { createRoute } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import * as service from "../../services/event-days/move-event-day.js";
@@ -16,12 +17,17 @@ export const moveEventDayRoute = createRoute({
 export const moveEventDayRouteHandler: AppRouteHandler<
   typeof moveEventDayRoute
 > = async (c) => {
+  const { id } = c.req.valid("param");
+
+  if (!(await findManagedEventDay(c.get("db"), id, c.get("session").user.id)))
+    return jsonError(c, "Event day not found", 404);
+
   try {
     return c.json(
       {
         eventDay: await service.moveEventDayService(
           c.get("db"),
-          c.req.valid("param").id,
+          id,
           c.req.valid("json"),
         ),
       },

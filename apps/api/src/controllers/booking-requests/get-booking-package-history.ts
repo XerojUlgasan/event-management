@@ -1,3 +1,4 @@
+import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -10,6 +11,7 @@ import { getBookingPackageHistoryService } from "../../services/booking-requests
 export const getAdminBookingPackageHistoryRoute = createRoute({
   method: "get",
   path: "/admin/booking-requests/{id}/package-history",
+  middleware: [authorizeManagedBooking] as const,
   tags: ["Booking requests"],
   request: { params: idParams, query: paginationQuerySchema },
   responses: {

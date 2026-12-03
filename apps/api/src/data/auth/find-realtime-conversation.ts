@@ -1,4 +1,4 @@
-import { legacyConversationScope } from "../organizers/legacy-scope.js";
+import { managedConversationScope } from "../organizers/admin-organizer-access.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { SessionContext } from "../../types/hono.js";
@@ -24,7 +24,7 @@ export function findRealtimeConversationData(
       or([
         and([
           eb("users.role", "=", "admin"),
-          legacyConversationScope("conversations"),
+          managedConversationScope(session.user.id, "conversations"),
         ]),
         and([
           eb("users.role", "=", "customer"),

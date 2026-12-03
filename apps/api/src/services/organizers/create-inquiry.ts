@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { ORGANIZER_INQUIRY_REFERENCE_PREFIX } from "../../constants/organizers.js";
 import type { InquiryInput } from "../../controllers/organizers/schemas.js";
 import {
   publishedPackages,
@@ -26,14 +24,8 @@ export async function createOrganizerInquiry(
 
     if (!organizer) return error("Organizer not found", 404);
 
-    // The existing unique booking reference stores the replay key. Different
-    // customers and organizers may independently reuse a client request ID.
-    const key = createHash("sha256")
-      .update(`${organizer.id}:${customerId}:${input.requestId}`)
-      .digest("hex")
-      .toUpperCase();
-    const reference = ORGANIZER_INQUIRY_REFERENCE_PREFIX + key;
-    await sql`select pg_advisory_xact_lock(hashtextextended(${reference}, 0))`.execute(
+    const submissionKey = `storefront:${organizer.id}:${customerId}:${input.requestId}`;
+    await sql`select pg_advisory_xact_lock(hashtextextended(${submissionKey}, 0))`.execute(
       trx,
     );
 
@@ -45,7 +37,7 @@ export async function createOrganizerInquiry(
           .onRef("c.organizer_id", "=", "b.organizer_id"),
       )
       .select(["b.id as inquiryId", "c.id as conversationId"])
-      .where("b.reference", "=", reference)
+      .where("b.storefront_request_id", "=", input.requestId)
       .where("b.organizer_id", "=", organizer.id)
       .where("b.customer_id", "=", customerId)
       .executeTakeFirst();
@@ -99,7 +91,7 @@ export async function createOrganizerInquiry(
         specialRequests: input.details,
       },
       { budget: input.budget, requestedServices: [] },
-      { organizerId: organizer.id, reference },
+      { organizerId: organizer.id, requestId: input.requestId },
     );
 
     if ("message" in row) return row;

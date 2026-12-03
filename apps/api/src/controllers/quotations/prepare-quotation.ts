@@ -1,3 +1,4 @@
+import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
 import { createRoute } from "@hono/zod-openapi";
 import { prepareQuotationService } from "../../services/quotations/prepare-quotation.js";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -9,6 +10,7 @@ import { idParams } from "./schemas.js";
 export const prepareQuotationRoute = createRoute({
   method: "get",
   path: "/admin/booking-requests/{id}/quotations/prepare",
+  middleware: [authorizeManagedBooking] as const,
   tags: ["Quotations"],
   request: { params: idParams },
   responses: { 200: preparationResult, ...errors },

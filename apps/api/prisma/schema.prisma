@@ -420,6 +420,7 @@ model BookingRequest {
   budget String?
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique
+  storefrontRequestId String? @map("storefront_request_id") @db.Uuid
   customerId String? @map("customer_id") @db.Uuid
   packageId String? @map("package_id") @db.Uuid
   eventType String? @map("event_type")
@@ -449,6 +450,7 @@ model BookingRequest {
   @@index([customerId, createdAt])
   @@index([requestedServices(ops: JsonbPathOps)], type: Gin, map: "booking_requests_requested_services_idx")
   @@unique([organizerId, id])
+  @@unique([organizerId, customerId, storefrontRequestId], map: "booking_requests_storefront_request_key")
   @@map("booking_requests")
 }
 

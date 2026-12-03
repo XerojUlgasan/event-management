@@ -15,6 +15,7 @@ export type ConversationWithCustomer = ConversationRow & {
   package_name: string | null;
   booking_request_id: string | null;
   booking_request_reference: string | null;
+  text_only: boolean;
   package_id: string | null;
   event_type: string | null;
   event_preferred_date: string | null;

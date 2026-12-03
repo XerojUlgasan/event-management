@@ -1,3 +1,4 @@
+import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import { errors as guestErrors } from "../guest-chat/schemas.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { getCookie } from "hono/cookie";
@@ -37,6 +38,7 @@ export const retryCustomerMessageRoute = createRoute({
 export const retryAdminMessageRoute = createRoute({
   ...definition,
   path: "/admin/conversations/{id}/messages/{messageId}/retry",
+  middleware: [authorizeManagedConversation] as const,
 });
 
 export const retryGuestMessageRoute = createRoute({

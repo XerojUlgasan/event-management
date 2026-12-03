@@ -15,7 +15,7 @@ export async function findConversationData(
     .$if(Boolean(organizerId), (query) =>
       query
         .where("c.organizer_id", "=", organizerId!)
-        .where("c.customer_id", "is not", null),
+        .where("br.storefront_request_id", "is not", null),
     )
     .executeTakeFirst();
 }

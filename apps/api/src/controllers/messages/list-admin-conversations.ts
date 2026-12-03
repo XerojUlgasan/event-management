@@ -28,7 +28,12 @@ export const listAdminConversationsRouteHandler: AppRouteHandler<
   const { limit, cursor } = c.req.valid("query");
 
   return c.json(
-    await listAdminConversationsService(c.get("db"), limit, cursor),
+    await listAdminConversationsService(
+      c.get("db"),
+      limit,
+      { adminUserId: c.get("session").user.id },
+      cursor,
+    ),
     200,
   );
 };

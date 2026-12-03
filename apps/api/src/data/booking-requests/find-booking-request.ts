@@ -14,7 +14,10 @@ export const findBookingRequestData = (
 
   if (customerId) query = query.where("customer_id", "=", customerId);
 
-  if (organizerId) query = query.where("organizer_id", "=", organizerId);
+  if (organizerId)
+    query = query
+      .where("organizer_id", "=", organizerId)
+      .where("storefront_request_id", "is not", null);
 
   return query.executeTakeFirst();
 };

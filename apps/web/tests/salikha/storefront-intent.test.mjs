@@ -254,9 +254,38 @@ test("review remains editable and resumes without sending until the customer act
     ),
   );
   assert.ok(
-    container.querySelector('a[href="/app/events?inquiry=saved-inquiry"]'),
+    container.querySelector(
+      'a[href="/app/events?bookingRequest=saved-inquiry"]',
+    ),
   );
   assert.equal(service.readStorefrontInquiryDraft(context), null);
+});
+
+test("send waits until the attempted request can be recovered from the tab", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  await mount();
+  await fillAndReview();
+
+  const storage = Object.getOwnPropertyDescriptor(browser, "sessionStorage");
+  Object.defineProperty(browser, "sessionStorage", {
+    configurable: true,
+    get() {
+      throw new Error("Storage is unavailable");
+    },
+  });
+
+  try {
+    await click("Send inquiry");
+    assert.match(container.textContent, /couldn’t save your inquiry for retry/);
+    assert.equal(posts.length, 0);
+  } finally {
+    if (storage) Object.defineProperty(browser, "sessionStorage", storage);
+    else delete browser.sessionStorage;
+  }
+
+  await click("Send inquiry");
+  assert.equal(posts.length, 1);
+  assert.match(container.textContent, /Under review/);
 });
 
 test("an uncertain submission retries the identical reviewed payload and request ID", async () => {

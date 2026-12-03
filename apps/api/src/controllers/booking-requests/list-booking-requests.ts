@@ -34,7 +34,7 @@ export const listMyBookingRequestsRouteHandler: AppRouteHandler<
   c.json(
     await listAdminBookingRequestsPageService(c.get("db"), {
       ...c.req.valid("query"),
-      customerId: c.get("session").user.id,
+      viewer: { customerId: c.get("session").user.id },
     }),
     200,
   );
@@ -59,9 +59,9 @@ export const listAdminBookingRequestsRouteHandler: AppRouteHandler<
   typeof listAdminBookingRequestsRoute
 > = async (c) =>
   c.json(
-    await listAdminBookingRequestsPageService(
-      c.get("db"),
-      c.req.valid("query"),
-    ),
+    await listAdminBookingRequestsPageService(c.get("db"), {
+      ...c.req.valid("query"),
+      viewer: { adminUserId: c.get("session").user.id },
+    }),
     200,
   );

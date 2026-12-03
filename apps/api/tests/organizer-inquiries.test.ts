@@ -21,6 +21,7 @@ let stranger: string;
 let alphaAdmin: string;
 let betaAdmin: string;
 let systemAdmin: string;
+let memberSystemAdmin: string;
 let alphaPackageId: string;
 
 before(async () => {
@@ -132,7 +133,11 @@ before(async () => {
     id: betaId,
     role: "admin",
   });
-  systemAdmin = await session("Legacy-admin", "admin");
+  systemAdmin = await session("System-admin", "admin");
+  memberSystemAdmin = await session("Alpha-system-admin", "admin", {
+    id: alphaId,
+    role: "admin",
+  });
 });
 
 after(async () => {
@@ -246,6 +251,17 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   );
 
   assert.deepEqual(replay, alpha);
+  const { rows } = await pool.query(
+    `select b.reference,
+      (select count(*) from booking_request_status_history h where h.booking_request_id = b.id)::int as statuses,
+      (select count(*) from messages m where m.conversation_id = c.id)::int as messages
+      from booking_requests b join conversations c on c.booking_request_id = b.id
+      where b.storefront_request_id = $1 and b.organizer_id = $2`,
+    [data.requestId, alphaId],
+  );
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].reference, /^BR-[A-F0-9-]{36}$/);
+  assert.deepEqual([rows[0].statuses, rows[0].messages], [1, 1]);
 
   const betaResponse = await request(betaPath, buyer, data);
   assert.equal(betaResponse.status, 201, await betaResponse.clone().text());
@@ -272,9 +288,9 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   );
 
   assert.equal((await request("/organizer-workspaces", buyer)).status, 403);
-  assert.deepEqual(
-    await (await request("/organizer-workspaces", systemAdmin)).json(),
-    { organizers: [] },
+  assert.equal(
+    (await request("/organizer-workspaces", systemAdmin)).status,
+    403,
   );
 
   for (const cookie of [buyer, systemAdmin]) {
@@ -529,16 +545,16 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
   );
 });
 
-test("legacy admin routes retain access to legacy AMAC records", async () => {
+test("admin booking operations require organizer membership and stay separate from storefront inquiries", async () => {
   const {
     requestId: _requestId,
     preferredLocation,
     details,
     budget: _budget,
-    ...legacy
+    ...fields
   } = submission();
   const created = await request("/booking-requests", buyer, {
-    ...legacy,
+    ...fields,
     durationMode: "one_day",
     preferredVenueLocation: preferredLocation,
     specialRequests: details,
@@ -546,28 +562,56 @@ test("legacy admin routes retain access to legacy AMAC records", async () => {
   assert.equal(created.status, 201, await created.clone().text());
 
   const { bookingRequest } = await created.json();
+  const bookingPath = "/admin/booking-requests/" + bookingRequest.id;
+  assert.equal((await request(bookingPath, systemAdmin)).status, 404);
+  assert.equal(
+    (await request(bookingPath + "/quotations", systemAdmin)).status,
+    404,
+  );
+  assert.equal((await request(bookingPath, alphaAdmin)).status, 403);
+  assert.equal(
+    (
+      await request(
+        "/organizer-workspaces/alpha/inquiries/" + bookingRequest.id,
+        alphaAdmin,
+      )
+    ).status,
+    404,
+  );
+
   const adminBookings = await (
-    await request("/admin/booking-requests", systemAdmin)
+    await request("/admin/booking-requests", memberSystemAdmin)
   ).json();
   assert.deepEqual(
     adminBookings.bookingRequests.map(({ id }: { id: string }) => id),
     [bookingRequest.id],
   );
-  assert.equal(
-    (await request("/admin/booking-requests/" + bookingRequest.id, systemAdmin))
-      .status,
-    200,
-  );
+  assert.equal((await request(bookingPath, memberSystemAdmin)).status, 200);
   const adminInbox = await (
-    await request("/admin/conversations", systemAdmin)
+    await request("/admin/conversations", memberSystemAdmin)
   ).json();
   assert.equal(adminInbox.conversations.length, 1);
   const [conversation] = adminInbox.conversations;
   assert.equal(conversation.bookingRequestId, bookingRequest.id);
   assert.equal(conversation.textOnly, false);
+  const conversationPath = "/admin/conversations/" + conversation.id;
+  assert.equal((await request(conversationPath, systemAdmin)).status, 404);
   assert.equal(
-    (await request("/admin/conversations/" + conversation.id, systemAdmin))
-      .status,
+    (await request(conversationPath, memberSystemAdmin)).status,
     200,
   );
+  assert.equal(
+    (
+      await request(
+        "/organizer-workspaces/alpha/conversations/" + conversation.id,
+        alphaAdmin,
+      )
+    ).status,
+    404,
+  );
+
+  const eventDaysPath =
+    "/admin/event-days?bookingRequestId=" + bookingRequest.id;
+  assert.equal((await request(eventDaysPath, memberSystemAdmin)).status, 200);
+  assert.equal((await request(eventDaysPath, systemAdmin)).status, 404);
 });

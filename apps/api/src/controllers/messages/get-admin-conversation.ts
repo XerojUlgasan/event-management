@@ -1,3 +1,4 @@
+import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import { paginationQuerySchema } from "../../utils/pagination.js";
 import { jsonError } from "../../utils/service-result.js";
 import { createRoute } from "@hono/zod-openapi";
@@ -9,6 +10,7 @@ import { getAdminConversationService } from "../../services/messages/get-admin-c
 export const getAdminConversationRoute = createRoute({
   method: "get",
   path: "/admin/conversations/{id}",
+  middleware: [authorizeManagedConversation] as const,
   tags: ["Messages"],
   summary: "Read a customer conversation as an admin",
   request: { params: idParams, query: paginationQuerySchema },
