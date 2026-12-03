@@ -101,7 +101,7 @@
   align-items: center;
   gap: 20px 28px;
 }
-.amac-hero-actions .button {
+.amac-hero-actions > .button {
   min-height: 48px;
   gap: 16px;
   padding-inline: 24px;

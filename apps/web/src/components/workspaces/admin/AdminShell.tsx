@@ -1,6 +1,13 @@
 import { navigateWorkspace } from "../../../lib/navigation/workspace-navigation";
+import { organizerInboxPath } from "../../../lib/navigation/salikha-routes";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Avatar, Icon, WorkspaceLayout } from "@event-management/ui";
+import {
+  ActionLink,
+  Button,
+  Avatar,
+  Icon,
+  WorkspaceLayout,
+} from "@event-management/ui";
 
 import type { NavKey } from "../../app/navigation-types";
 import type { AdminAiSection } from "../../app/routes";
@@ -254,6 +261,9 @@ export function AdminShell({
             )}
           </div>
           <div className="app-header-actions">
+            {(active === "Messages" || active === "Overview") && (
+              <ActionLink href={organizerInboxPath}>Organizer inbox</ActionLink>
+            )}
             <NotificationBell key={profile.id} profileId={profile.id} />
             <AccountMenu
               name={name}

@@ -5,10 +5,14 @@ import { listBookingRequestDailyCountsData } from "../../data/booking-requests/l
 
 export async function listBookingRequestDailyCountsService(
   db: Kysely<DB>,
+  adminUserId: string,
   month: string,
   status?: Status,
 ) {
-  return (await listBookingRequestDailyCountsData(db, month, status)).map(
-    (row) => ({ preferredDate: row.preferred_date, count: Number(row.count) }),
-  );
+  return (
+    await listBookingRequestDailyCountsData(db, adminUserId, month, status)
+  ).map((row) => ({
+    preferredDate: row.preferred_date,
+    count: Number(row.count),
+  }));
 }

@@ -8,7 +8,10 @@ import {
   postgresTimestampSchema,
 } from "../../utils/pagination.js";
 import { listLastMessagesData } from "../../data/messages/list-last-messages.js";
-import { listConversationsData } from "../../data/messages/list-conversations.js";
+import {
+  listConversationsData,
+  type ConversationViewer,
+} from "../../data/messages/list-conversations.js";
 import { countUnreadMessagesData } from "../../data/messages/count-unread-messages.js";
 import { messageDto, conversationDto } from "./message-response.js";
 
@@ -20,21 +23,13 @@ const cursorSchema = z.object({
 export async function listAdminConversationsService(
   db: Kysely<DB>,
   limit: number,
+  viewer: ConversationViewer,
   cursor?: string,
-  customerId?: string,
-  reference?: string,
 ) {
-  const scope = customerId
-    ? `customer-conversations:${customerId}:${reference ?? ""}`
-    : "admin-conversations";
+  const scope = JSON.stringify(["conversations", viewer]);
+  const role = "customerId" in viewer ? "customer" : "admin";
   const position = parsePageCursor(cursor, cursorSchema, scope);
-  const fetched = await listConversationsData(
-    db,
-    limit,
-    position,
-    customerId,
-    reference,
-  );
+  const fetched = await listConversationsData(db, limit, viewer, position);
 
   const page = createPage(fetched, limit, (row) =>
     encodePageCursor(scope, { updatedAt: row.cursor_updated_at, id: row.id }),
@@ -44,7 +39,7 @@ export async function listAdminConversationsService(
 
   const [last, unread] = await Promise.all([
     listLastMessagesData(db, ids),
-    countUnreadMessagesData(db, ids, customerId ? "customer" : "admin"),
+    countUnreadMessagesData(db, ids, role),
   ]);
 
   return {
@@ -55,7 +50,7 @@ export async function listAdminConversationsService(
         row,
         latest ? messageDto(latest) : null,
         unread.get(row.id) ?? 0,
-        customerId ? "customer" : "admin",
+        role,
       );
     }),
     nextCursor: page.nextCursor,

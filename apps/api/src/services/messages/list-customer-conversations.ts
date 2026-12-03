@@ -14,9 +14,8 @@ export async function listCustomerConversationsService(
   const result = await listAdminConversationsService(
     db,
     limit,
+    { customerId, reference },
     cursor,
-    customerId,
-    reference,
   );
 
   if (!includeLatestBookingDraft) return result;

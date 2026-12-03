@@ -1,3 +1,4 @@
+import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import {
   messageRequestBody,
   parseMessageInput,
@@ -12,6 +13,7 @@ import { sendAdminMessageService } from "../../services/messages/send-admin-mess
 export const sendAdminMessageRoute = createRoute({
   method: "post",
   path: "/admin/conversations/{id}/messages",
+  middleware: [authorizeManagedConversation] as const,
   tags: ["Messages"],
   summary: "Reply to a customer as an admin",
   request: { params: idParams, body: messageRequestBody(messageBodySchema) },

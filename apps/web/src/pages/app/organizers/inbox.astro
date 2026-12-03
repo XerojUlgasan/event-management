@@ -1,0 +1,55 @@
+---
+import { organizerInboxPath } from "../../../lib/navigation/salikha-routes";
+import { getServerApiUrl } from "../../../lib/server/http/api-url";
+import type { OrganizerInboxMembership } from "../../../lib/data/messages/organizer-inbox";
+import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
+import { OrganizerInbox } from "../../../components/workspaces/organizer/operations/OrganizerInbox";
+
+const response = await fetch(`${getServerApiUrl()}/organizer-workspaces`, {
+  headers: { cookie: Astro.request.headers.get("cookie") ?? "" },
+  cache: "no-store",
+}).catch(() => null);
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+if (response?.status === 401) {
+  return Astro.redirect(
+    `/login?next=${encodeURIComponent(organizerInboxPath + Astro.url.search)}`,
+  );
+}
+
+if (!response?.ok) {
+  const forbidden = response?.status === 403;
+
+  return new Response(
+    forbidden
+      ? "Organizer admin access required."
+      : "The organizer inbox is unavailable. Try again.",
+    {
+      status: forbidden ? 403 : 503,
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
+}
+
+const { organizers }: { organizers: OrganizerInboxMembership[] } =
+  await response.json();
+
+const requestedOrganizer = Astro.url.searchParams.get("organizer");
+
+const organizer = requestedOrganizer
+  ? organizers.find(({ slug }) => slug === requestedOrganizer)
+  : organizers[0];
+
+if (requestedOrganizer && !organizer)
+  return new Response("Organizer workspace not found.", {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+const conversationId = Astro.url.searchParams.get("conversation");
+---
+
+<SalikhaWorkspaceDocument title="Organizer inbox">
+  <OrganizerInbox client:load {organizers} {organizer} {conversationId} />
+</SalikhaWorkspaceDocument>

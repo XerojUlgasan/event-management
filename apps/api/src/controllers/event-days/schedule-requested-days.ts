@@ -1,3 +1,4 @@
+import { findManagedBooking } from "../../data/organizers/admin-organizer-access.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import { scheduleRequestedDaysService } from "../../services/event-days/schedule-requested-days.js";
@@ -24,6 +25,15 @@ export const scheduleRequestedDaysRouteHandler: AppRouteHandler<
   typeof scheduleRequestedDaysRoute
 > = async (c) => {
   try {
+    if (
+      !(await findManagedBooking(
+        c.get("db"),
+        c.req.valid("json").bookingRequestId,
+        c.get("session").user.id,
+      ))
+    )
+      return jsonError(c, "Booking request not found", 404);
+
     return c.json(
       {
         eventDays: await scheduleRequestedDaysService(

@@ -17,6 +17,8 @@ export type ChatMessage = Omit<
 
 export type ChatConversation = {
   id: string;
+  organizerName?: string | null;
+  textOnly?: boolean;
   customerId: string | null;
   customerName: string;
   customerEmail: string | null;

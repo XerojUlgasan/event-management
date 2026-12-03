@@ -788,6 +788,9 @@ export function BookingDetails({
         <h2 id="booking-details-title">
           {bookingRequestLabel(item.eventType, item.preferredDate)}
         </h2>
+        {item.organizerName && (
+          <p className="event-timeline-type">{item.organizerName}</p>
+        )}
         <BookingStatusBadge status={item.status} />
         <Tabs
           role="tablist"

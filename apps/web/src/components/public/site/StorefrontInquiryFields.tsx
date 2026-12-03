@@ -1,0 +1,176 @@
+import { Button, FormField, Input, Textarea } from "@event-management/ui";
+import {
+  inquiryFieldLimits,
+  maxInquiryDates,
+  maxInquiryGuests,
+  type InquiryFields,
+} from "../../../lib/services/salikha/storefront-intent";
+import { earliestSelectableEventDate } from "../../../lib/utils/booking-requests/booking-dates";
+
+export function StorefrontInquiryFields({
+  fields,
+  onChange,
+}: {
+  fields: InquiryFields;
+  onChange: (fields: InquiryFields) => void;
+}) {
+  const earliest = earliestSelectableEventDate();
+
+  function update(
+    field: Exclude<keyof InquiryFields, "dates" | "timeZone">,
+    value: string,
+  ) {
+    onChange({ ...fields, [field]: value });
+  }
+
+  return (
+    <>
+      <FormField label="Event type">
+        {(props) => (
+          <Input
+            {...props}
+            name="eventType"
+            required
+            maxLength={inquiryFieldLimits.eventType}
+            value={fields.eventType}
+            onChange={(event) => update("eventType", event.target.value)}
+          />
+        )}
+      </FormField>
+      <fieldset className="salikha-inquiry-dates">
+        <legend>Preferred dates</legend>
+        {fields.dates.map((date, index) => (
+          <div className="salikha-inquiry-date" key={index}>
+            <FormField
+              label={index === 0 ? "Event date" : `Event date ${index + 1}`}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  required
+                  min={earliest}
+                  value={date}
+                  onChange={(event) =>
+                    onChange({
+                      ...fields,
+                      dates: fields.dates.map((value, row) =>
+                        row === index ? event.target.value : value,
+                      ),
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            {index > 0 && (
+              <Button
+                variant="secondary"
+                size="icon"
+                icon="close"
+                aria-label={`Remove event date ${index + 1}`}
+                onClick={() =>
+                  onChange({
+                    ...fields,
+                    dates: fields.dates.filter((_, row) => row !== index),
+                  })
+                }
+              />
+            )}
+          </div>
+        ))}
+        {fields.dates.length < maxInquiryDates && (
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={() =>
+              onChange({ ...fields, dates: [...fields.dates, ""] })
+            }
+          >
+            Add another date
+          </Button>
+        )}
+      </fieldset>
+      <div className="salikha-inquiry-pair">
+        <FormField label="Contact name">
+          {(props) => (
+            <Input
+              {...props}
+              name="contactName"
+              autoComplete="name"
+              required
+              maxLength={inquiryFieldLimits.contactName}
+              value={fields.contactName}
+              onChange={(event) => update("contactName", event.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField label="Phone number">
+          {(props) => (
+            <Input
+              {...props}
+              name="phoneNumber"
+              type="tel"
+              autoComplete="tel"
+              required
+              maxLength={inquiryFieldLimits.phoneNumber}
+              value={fields.phoneNumber}
+              onChange={(event) => update("phoneNumber", event.target.value)}
+            />
+          )}
+        </FormField>
+      </div>
+      <FormField label="Preferred location (optional)">
+        {(props) => (
+          <Input
+            {...props}
+            name="preferredLocation"
+            maxLength={inquiryFieldLimits.preferredLocation}
+            value={fields.preferredLocation}
+            onChange={(event) =>
+              update("preferredLocation", event.target.value)
+            }
+          />
+        )}
+      </FormField>
+      <div className="salikha-inquiry-pair">
+        <FormField label="Guest count (optional)">
+          {(props) => (
+            <Input
+              {...props}
+              name="guestCount"
+              type="number"
+              min={1}
+              max={maxInquiryGuests}
+              step={1}
+              value={fields.guestCount}
+              onChange={(event) => update("guestCount", event.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField label="Budget (optional)">
+          {(props) => (
+            <Input
+              {...props}
+              name="budget"
+              maxLength={inquiryFieldLimits.budget}
+              value={fields.budget}
+              onChange={(event) => update("budget", event.target.value)}
+            />
+          )}
+        </FormField>
+      </div>
+      <FormField label="Event details (optional)">
+        {(props) => (
+          <Textarea
+            {...props}
+            name="details"
+            rows={3}
+            maxLength={inquiryFieldLimits.details}
+            value={fields.details}
+            onChange={(event) => update("details", event.target.value)}
+          />
+        )}
+      </FormField>
+    </>
+  );
+}

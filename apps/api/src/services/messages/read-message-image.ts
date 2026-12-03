@@ -4,6 +4,7 @@ import {
   findPrivateMessageImageData,
   ownsMessageImageGuestData,
 } from "../../data/messages/find-private-message-image.js";
+import { organizerWorkspaces } from "../../data/organizers/organizers.js";
 import { resolveSessionService } from "../auth/resolve-session.js";
 import { hashSessionToken } from "../../utils/session.js";
 import { getCatalogMedia } from "../../utils/catalog-media-storage.js";
@@ -26,8 +27,11 @@ export async function readMessageImageService(
     const resolved = await resolveSessionService(db, sessionToken);
     allowed =
       resolved.kind === "ok" &&
-      (resolved.session.user.role === "admin" ||
-        resolved.session.user.id === image.customer_id);
+      (resolved.session.user.id === image.customer_id ||
+        (resolved.session.user.role === "admin" &&
+          !!(await organizerWorkspaces(db, resolved.session.user.id)
+            .where("o.id", "=", image.organizer_id)
+            .executeTakeFirst())));
   }
 
   if (

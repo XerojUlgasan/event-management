@@ -28,6 +28,7 @@ const loaders = {
   ai: () => import("../controllers/ai/index.js"),
   "ai-agent-settings": () =>
     import("../controllers/ai-agent-settings/index.js"),
+  organizers: () => import("../controllers/organizers/index.js"),
   health: () => import("../controllers/health/index.js"),
   "business-information": () =>
     import("../controllers/business-information/index.js"),

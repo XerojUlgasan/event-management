@@ -1,3 +1,4 @@
+import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
 import { bookingAddonHoursSchema } from "@event-management/contracts/booking-draft";
 import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -35,6 +36,7 @@ const responses = {
 export const addBookingAddonRoute = createRoute({
   method: "post",
   path,
+  middleware: [authorizeManagedBooking] as const,
   tags,
   request: {
     params: idParams,
@@ -65,6 +67,7 @@ export const addBookingAddonRouteHandler: AppRouteHandler<
 export const editBookingAddonRoute = createRoute({
   method: "patch",
   path: itemPath,
+  middleware: [authorizeManagedBooking] as const,
   tags,
   request: { params, body: body(edit) },
   responses,
@@ -91,6 +94,7 @@ export const editBookingAddonRouteHandler: AppRouteHandler<
 export const removeBookingAddonRoute = createRoute({
   method: "delete",
   path: itemPath,
+  middleware: [authorizeManagedBooking] as const,
   tags,
   request: { params, body: body(revision) },
   responses,

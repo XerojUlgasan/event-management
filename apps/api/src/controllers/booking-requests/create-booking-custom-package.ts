@@ -1,3 +1,4 @@
+import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
 import { createRoute } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -9,6 +10,7 @@ import { saveCustomPackageService } from "../../services/booking-requests/save-c
 export const createBookingCustomPackageRoute = createRoute({
   method: "post",
   path: "/admin/booking-requests/{id}/custom-package",
+  middleware: [authorizeManagedBooking] as const,
   tags: ["Booking requests"],
   request: {
     params: idParams,

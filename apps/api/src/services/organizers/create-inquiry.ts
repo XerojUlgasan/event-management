@@ -1,0 +1,122 @@
+import { sql, type Kysely } from "kysely";
+import type { DB } from "../../db/types.js";
+import type { InquiryInput } from "../../controllers/organizers/schemas.js";
+import {
+  publishedPackages,
+  publishedServices,
+  publishedShowcases,
+} from "../../data/organizers/organizers.js";
+import { createBookingRequestInTransaction } from "../booking-requests/create-booking-request.js";
+import { error } from "../booking-requests/booking-request-rules.js";
+
+export async function createOrganizerInquiry(
+  db: Kysely<DB>,
+  slug: string,
+  customerId: string,
+  input: InquiryInput,
+) {
+  return db.transaction().execute(async (trx) => {
+    const organizer = await trx
+      .selectFrom("organizers")
+      .select("id")
+      .where("slug", "=", slug)
+      .executeTakeFirst();
+
+    if (!organizer) return error("Organizer not found", 404);
+
+    const submissionKey = `storefront:${organizer.id}:${customerId}:${input.requestId}`;
+    await sql`select pg_advisory_xact_lock(hashtextextended(${submissionKey}, 0))`.execute(
+      trx,
+    );
+
+    const prior = await trx
+      .selectFrom("booking_requests as b")
+      .innerJoin("conversations as c", (join) =>
+        join
+          .onRef("c.booking_request_id", "=", "b.id")
+          .onRef("c.organizer_id", "=", "b.organizer_id"),
+      )
+      .select(["b.id as inquiryId", "c.id as conversationId"])
+      .where("b.storefront_request_id", "=", input.requestId)
+      .where("b.organizer_id", "=", organizer.id)
+      .where("b.customer_id", "=", customerId)
+      .executeTakeFirst();
+
+    if (prior) return prior;
+
+    const choice = input.listing;
+    let packageId: string | undefined;
+    let listingName: string | undefined;
+
+    if (choice) {
+      const listing = await (choice.collection === "packages"
+        ? publishedPackages(trx, organizer.id)
+            .select(["id", "name"])
+            .where("slug", "=", choice.slug)
+            .forUpdate()
+            .executeTakeFirst()
+        : choice.collection === "services"
+          ? publishedServices(trx, organizer.id)
+              .select(["id", "name"])
+              .where("slug", "=", choice.slug)
+              .forUpdate()
+              .executeTakeFirst()
+          : publishedShowcases(trx, organizer.id)
+              .select(["id", "title as name"])
+              .where("slug", "=", choice.slug)
+              .forUpdate()
+              .executeTakeFirst());
+
+      if (!listing) return error("Listing is no longer available", 404);
+
+      listingName = listing.name;
+
+      if (choice.collection === "packages") packageId = listing.id;
+    }
+
+    const row = await createBookingRequestInTransaction(
+      trx,
+      customerId,
+      {
+        packageId,
+        eventType: input.eventType,
+        durationMode:
+          input.requestedDays.length === 1 ? "one_day" : "multi_day",
+        requestedDays: input.requestedDays,
+        timeZone: input.timeZone,
+        guestCount: input.guestCount,
+        contactName: input.contactName,
+        phoneNumber: input.phoneNumber,
+        preferredVenueLocation: input.preferredLocation,
+        specialRequests: input.details,
+      },
+      { budget: input.budget, requestedServices: [] },
+      { organizerId: organizer.id, requestId: input.requestId },
+    );
+
+    if ("message" in row) return row;
+
+    const conversation = await trx
+      .selectFrom("conversations")
+      .select("id")
+      .where("organizer_id", "=", organizer.id)
+      .where("booking_request_id", "=", row.id)
+      .executeTakeFirstOrThrow();
+
+    // Services and showcases provide context without assigning a package or
+    // creating a quoted add-on. Keep the submitted listing in the history.
+    await trx
+      .insertInto("messages")
+      .values({
+        conversation_id: conversation.id,
+        sender_id: customerId,
+        sender_role: "customer",
+        body: listingName
+          ? `I submitted an inquiry about ${listingName}.`
+          : "I submitted a custom event inquiry.",
+      })
+      .execute();
+
+    return { inquiryId: row.id, conversationId: conversation.id };
+  });
+}

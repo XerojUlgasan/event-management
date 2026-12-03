@@ -72,6 +72,9 @@ async function sendCustomerMessageUnlocked(
     throw new Error("Conversation not found");
   }
 
+  if (imageFiles.length && conversation.text_only)
+    throw new Error("Organizer inquiry replies support text only");
+
   // The message and AI state snapshot share a lock with admin takeover.
   // General conversations reopen here without resetting their AI preference.
   const saved = await serializeMessageRequest(requestId, async () => {

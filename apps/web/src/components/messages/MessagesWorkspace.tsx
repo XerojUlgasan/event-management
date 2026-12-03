@@ -121,8 +121,10 @@ export function MessagesWorkspace({
   requestedQuotationId,
   onBookingSubmitted,
   onBookingClosed,
+  organizerWorkspace,
 }: {
   requestedQuotationId?: string | null;
+  organizerWorkspace?: { slug: string; name: string };
   onBookingSubmitted?: () => void;
   onBookingClosed?: () => void;
   viewerRole: "admin" | "customer";
@@ -173,6 +175,7 @@ export function MessagesWorkspace({
 }) {
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
+  const detailsPanelId = useId();
   const agentProfile = useAgentProfile();
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
@@ -227,13 +230,15 @@ export function MessagesWorkspace({
     !!active?.aiEnabled &&
     (localAiReplyPending || !!active.aiReplyPending);
   const isTeam = viewerRole === "customer";
+  const detailsOpen =
+    context?.conversationId === active?.id && context?.view === "details";
   const composerDisabled = !activeId || (!isTeam && sending) || sendDisabled;
   const suggestedMessage =
     isTeam && active && !composerDisabled && !aiReplyPending
       ? latestSuggestedReplyMessage(messages)
       : undefined;
   const activeName = isTeam
-    ? "Styled by AMAC team"
+    ? (active?.organizerName ?? "Organizer")
     : (active?.customerName ?? "Messages");
   const activeDetail = isTeam
     ? active?.eventType || "Events and catering support"
@@ -243,8 +248,7 @@ export function MessagesWorkspace({
           ? "General inquiry"
           : "Anonymous inquiry"
         : "Choose a conversation to reply");
-  const avatar =
-    active && !isTeam ? initialsFromName(active.customerName) : "CT";
+  const avatar = initialsFromName(activeName);
   const [bookingConversationId, setBookingConversationId] = useState<
     string | null
   >(null);
@@ -516,7 +520,7 @@ export function MessagesWorkspace({
             ? conversation.eventType || "General questions"
             : conversation.customerName;
           const conversationAvatar = isTeam
-            ? "C"
+            ? initialsFromName(conversation.organizerName ?? "Organizer")
             : initialsFromName(conversation.customerName);
 
           return (
@@ -549,9 +553,14 @@ export function MessagesWorkspace({
                 </span>
                 {isTeam && conversation.bookingRequestId && (
                   <small className="conversation-reference">
-                    {conversation.eventPreferredDate
-                      ? `Requested ${bookingDate(conversation.eventPreferredDate)}`
-                      : "Date to be arranged"}
+                    {[
+                      conversation.organizerName,
+                      conversation.eventPreferredDate
+                        ? `Requested ${bookingDate(conversation.eventPreferredDate)}`
+                        : "Date to be arranged",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </small>
                 )}
                 <small className="conversation-preview">
@@ -741,10 +750,28 @@ export function MessagesWorkspace({
                   )}
                 </>
               )}
+              {active.bookingRequestId && (
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  icon="info"
+                  aria-label="Event details"
+                  title="Event details"
+                  aria-expanded={detailsOpen}
+                  aria-controls={detailsOpen ? detailsPanelId : undefined}
+                  onClick={() =>
+                    setContext(
+                      detailsOpen
+                        ? null
+                        : { conversationId: active.id, view: "details" },
+                    )
+                  }
+                />
+              )}
               {active.bookingRequestId &&
+                !organizerWorkspace &&
                 (
                   [
-                    ["details", "info", "View event details"],
                     ["package", "box", "View current package"],
                     ["quotation", "clipboard", "View latest sent quotation"],
                   ] as const
@@ -981,6 +1008,7 @@ export function MessagesWorkspace({
           </span>
           <MessageAttachments
             files={files}
+            textOnly={!!organizerWorkspace || active?.textOnly === true}
             onChange={(next) =>
               activeId &&
               setFileDrafts((previous) => ({ ...previous, [activeId]: next }))
@@ -1064,6 +1092,9 @@ export function MessagesWorkspace({
           conversationId={active.id}
           admin={!isTeam}
           view={context.view}
+          panelId={detailsPanelId}
+          organizerSlug={organizerWorkspace?.slug}
+          organizerName={organizerWorkspace?.name ?? active.organizerName}
           onClose={() => setContext(null)}
         />
       )}

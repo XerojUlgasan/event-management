@@ -23,14 +23,14 @@ export async function listAdminBookingRequestsPageService(
   input: {
     status?: Status;
     preferredDate?: string;
-    customerId?: string;
+    viewer: { customerId: string } | { adminUserId: string };
     cursor?: string;
     limit: number;
   },
 ) {
   const scope = JSON.stringify([
     "booking-requests",
-    input.customerId ?? null,
+    input.viewer,
     input.status ?? null,
     input.preferredDate ?? null,
   ]);
@@ -41,7 +41,10 @@ export async function listAdminBookingRequestsPageService(
   });
 
   const page = createPage(rows, input.limit, (row) =>
-    encodePageCursor(scope, { submittedAt: row.cursor_submitted_at, id: row.id }),
+    encodePageCursor(scope, {
+      submittedAt: row.cursor_submitted_at,
+      id: row.id,
+    }),
   );
 
   return {

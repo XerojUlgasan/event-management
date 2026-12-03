@@ -40,6 +40,7 @@ export const getBookingCalendarRouteHandler: AppRouteHandler<
     {
       dailyCounts: await listBookingRequestDailyCountsService(
         c.get("db"),
+        c.get("session").user.id,
         month,
         status,
       ),

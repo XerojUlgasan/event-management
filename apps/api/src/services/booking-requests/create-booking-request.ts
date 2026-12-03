@@ -46,6 +46,7 @@ export async function createBookingRequestInTransaction(
   customerId: string,
   input: CreateInput,
   extra?: { budget?: string; requestedServices: ReviewedBookingService[] },
+  storefront?: { organizerId: string; requestId: string },
 ) {
   const today = calendarDateInTimeZone(new Date(), input.timeZone);
 
@@ -74,7 +75,11 @@ export async function createBookingRequestInTransaction(
     return error("Conversation is unavailable", 409);
 
   const pkg = input.packageId
-    ? await findAvailablePackageData(trx, input.packageId)
+    ? await findAvailablePackageData(
+        trx,
+        input.packageId,
+        storefront?.organizerId,
+      )
     : undefined;
 
   if (input.packageId && !pkg)
@@ -207,6 +212,8 @@ export async function createBookingRequestInTransaction(
     : await createBookingRequestData(trx, {
         ...values,
         reference: `BR-${randomUUID().toUpperCase()}`,
+        organizer_id: storefront?.organizerId,
+        storefront_request_id: storefront?.requestId,
       });
 
   if (!row) return error("Conversation is unavailable", 409);
@@ -223,13 +230,17 @@ export async function createBookingRequestInTransaction(
     await createBookingConversationData(trx, {
       customer_id: customerId,
       booking_request_id: row.id,
+      ...(storefront
+        ? { organizer_id: storefront.organizerId, ai_enabled: false }
+        : {}),
     });
   }
 
-  await createNotificationData(trx, { role: "admin" }, row.id, {
-    type: "booking_request_created",
-    payload: { bookingRequestId: row.id, bookingReference: row.reference },
-  });
+  if (!storefront)
+    await createNotificationData(trx, { role: "admin" }, row.id, {
+      type: "booking_request_created",
+      payload: { bookingRequestId: row.id, bookingReference: row.reference },
+    });
 
   return row;
 }

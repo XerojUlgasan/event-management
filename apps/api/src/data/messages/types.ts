@@ -1,9 +1,13 @@
 import type { Selectable } from "kysely";
 import type { Conversations, Messages } from "../../db/types.js";
 
-type ConversationRow = Omit<Selectable<Conversations>, "conversation_memory" | "organizer_id">;
+type ConversationRow = Omit<
+  Selectable<Conversations>,
+  "conversation_memory" | "organizer_id"
+>;
 
 export type ConversationWithCustomer = ConversationRow & {
+  organizer_name: string;
   last_activity_at: Date;
   ai_reply_pending: boolean;
   customer_display_name: string | null;
@@ -11,6 +15,7 @@ export type ConversationWithCustomer = ConversationRow & {
   package_name: string | null;
   booking_request_id: string | null;
   booking_request_reference: string | null;
+  text_only: boolean;
   package_id: string | null;
   event_type: string | null;
   event_preferred_date: string | null;

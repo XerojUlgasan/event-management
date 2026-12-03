@@ -75,6 +75,7 @@ export type BookingRequest = Omit<
   budget: string | null;
   id: string;
   reference: string;
+  organizerName?: string | null;
   customerId: string;
   packageId: string | null;
   packageName: string | null;

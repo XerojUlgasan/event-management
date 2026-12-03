@@ -1,32 +1,40 @@
 import type { Kysely } from "kysely";
+import { managedConversationScope } from "../organizers/admin-organizer-access.js";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 import { selectConversationColumnsData } from "./select-conversation-columns.js";
 
+export type ConversationViewer =
+  | { customerId: string; reference?: string }
+  | { organizerId: string }
+  | { adminUserId: string };
+
 export async function listConversationsData(
   db: Kysely<DB>,
   limit: number,
+  viewer: ConversationViewer,
   cursor?: { updatedAt: string; id: string },
-  customerId?: string,
-  reference?: string,
 ) {
   let query = selectConversationColumnsData(db).select(
     utcTimestampSql("c.updated_at").as("cursor_updated_at"),
   );
 
-  if (customerId) query = query.where("c.customer_id", "=", customerId);
+  if ("customerId" in viewer) {
+    query = query.where("c.customer_id", "=", viewer.customerId);
 
-  if (reference) query = query.where("br.reference", "=", reference);
+    if (viewer.reference)
+      query = query.where("br.reference", "=", viewer.reference);
+  } else if ("organizerId" in viewer) {
+    query = query
+      .where("c.organizer_id", "=", viewer.organizerId)
+      .where("br.storefront_request_id", "is not", null);
+  } else {
+    query = query.where(managedConversationScope(viewer.adminUserId));
+  }
 
   if (cursor)
     query = query.where(
-      keysetPredicate(
-        "c.updated_at",
-        "c.id",
-        cursor.updatedAt,
-        cursor.id,
-        "<",
-      ),
+      keysetPredicate("c.updated_at", "c.id", cursor.updatedAt, cursor.id, "<"),
     );
 
   return query

@@ -1,3 +1,4 @@
+import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
@@ -29,6 +30,7 @@ export const markCustomerConversationReadRoute = createRoute({
 export const markAdminConversationReadRoute = createRoute({
   ...definition,
   path: "/admin/conversations/{id}/read",
+  middleware: [authorizeManagedConversation] as const,
 });
 
 export const markCustomerConversationReadRouteHandler: AppRouteHandler<

@@ -30,12 +30,34 @@ export async function createMessageData(
   images: SavedMessageImage[] = [],
   imageHashes = images.map((image) => image.content_hash),
   preflight = false,
+  organizerId?: string,
 ) {
   return db.transaction().execute(async (trx) => {
     const conversation = await trx
       .selectFrom("conversations")
       .selectAll()
       .where("id", "=", conversationId)
+      .$if(Boolean(organizerId), (query) =>
+        query
+          .where("organizer_id", "=", organizerId!)
+          .where(({ exists, selectFrom }) =>
+            exists(
+              selectFrom("booking_requests")
+                .select("id")
+                .whereRef("id", "=", "conversations.booking_request_id")
+                .where("storefront_request_id", "is not", null),
+            ),
+          )
+          .where(({ exists, selectFrom }) =>
+            exists(
+              selectFrom("organizer_memberships")
+                .select("organizer_id")
+                .where("organizer_id", "=", organizerId!)
+                .where("user_id", "=", senderId)
+                .where("role", "=", "admin"),
+            ),
+          ),
+      )
       .forUpdate()
       .executeTakeFirst();
 

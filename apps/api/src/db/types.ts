@@ -104,6 +104,7 @@ export interface BookingRequests {
   special_requests: string | null;
   starts_at: Timestamp | null;
   status: Generated<string>;
+  storefront_request_id: string | null;
   submitted_at: Generated<Timestamp | null>;
   time_zone: string | null;
   updated_at: Generated<Timestamp>;

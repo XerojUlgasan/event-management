@@ -206,9 +206,10 @@ export function AuthPage({
             <p className="login-intro">
               {storefrontInquiry.href ? (
                 <>
-                  Your demo inquiry stays in this browser.{" "}
+                  Sign in with a customer account to return to your inquiry
+                  review.{" "}
                   <ActionLink href={storefrontInquiry.href}>
-                    Continue in demo
+                    Return to inquiry
                   </ActionLink>
                 </>
               ) : (

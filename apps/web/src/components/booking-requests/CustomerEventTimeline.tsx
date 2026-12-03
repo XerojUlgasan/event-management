@@ -103,7 +103,9 @@ export function CustomerEventTimeline({
                         <div className="event-timeline-card-heading">
                           <div>
                             <p className="event-timeline-type">
-                              {item.eventType}
+                              {[item.organizerName, item.eventType]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </p>
                             <h3 id={`event-title-${item.id}`}>
                               {item.packageName ??

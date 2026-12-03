@@ -1,3 +1,4 @@
+import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -8,6 +9,7 @@ import { body, errors, json } from "./http.js";
 export const updateBookingStatusRoute = createRoute({
   method: "patch",
   path: "/admin/booking-requests/{id}/status",
+  middleware: [authorizeManagedBooking] as const,
   tags: ["Booking requests"],
   request: { params: idParams, body: body(updateStatusSchema) },
   responses: {
@@ -31,8 +33,7 @@ export const updateBookingStatusRouteHandler: AppRouteHandler<
     input.reason,
   );
 
-  if ("message" in result)
-    return jsonError(c, result.message, result.status);
+  if ("message" in result) return jsonError(c, result.message, result.status);
 
   return c.json({ bookingRequest: result }, 200);
 };

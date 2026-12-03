@@ -1,5 +1,6 @@
 import type { NavKey } from "./navigation-types";
 import type { DemoPlan } from "../../demo/salikha/organizers";
+import { organizerInboxPath } from "../../lib/navigation/salikha-routes";
 
 export const adminAiPaths = {
   agent: "/app/ai/agent",
@@ -92,11 +93,16 @@ export function appHome(profile: { role: string }) {
 export function allowedWorkspacePath(profile: { role: string }, path: string) {
   if (profile.role === "customer")
     return (
+      // The standalone inbox authorizes saved memberships on the server.
+      path === organizerInboxPath ||
       path === "/app/packages" ||
       (Object.values(customerPaths) as string[]).includes(path)
     );
 
-  return isSystemAdmin(profile) && adminKey(path) !== null;
+  return (
+    isSystemAdmin(profile) &&
+    (path === organizerInboxPath || adminKey(path) !== null)
+  );
 }
 
 // Login return paths remain local and must belong to the signed-in role.
@@ -199,6 +205,9 @@ export function loginReturnPath(
 ) {
   const params = new URLSearchParams(search);
 
+  if (storefrontInquiryHref && isStorefrontInquiryLogin(search))
+    return storefrontInquiryHref;
+
   if (profile.role === "customer") {
     const book = params.get("book");
     const resume = params.get("booking") === "resume";
@@ -212,9 +221,6 @@ export function loginReturnPath(
 
       return `/app/home?${next}`;
     }
-
-    if (storefrontInquiryHref && isStorefrontInquiryLogin(search))
-      return storefrontInquiryHref;
 
     const organizerIntent = parseOrganizerLoginIntent(search);
 

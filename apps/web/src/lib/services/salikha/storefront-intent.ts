@@ -1,176 +1,207 @@
+import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
 import {
-  getDemoListings,
-  storefrontCollections,
-  type DemoCollection,
-} from "../../../demo/salikha/catalog";
-import { getDemoOrganizers, isPublicDemoOrganizer } from "./organizers";
+  MAX_CONTACT_NAME_LENGTH,
+  MAX_EVENT_TYPE_LENGTH,
+  MAX_PHONE_NUMBER_LENGTH,
+  MAX_PREFERRED_VENUE_LOCATION_LENGTH,
+  MAX_SPECIAL_REQUESTS_LENGTH,
+  MAX_TIME_ZONE_LENGTH,
+} from "@event-management/contracts/limits/booking-requests";
+import { storefrontCollections } from "../../data/salikha/storefront";
+import type {
+  StorefrontCollection,
+  StorefrontInquiryRequest,
+} from "../../data/salikha/storefront";
+import {
+  dateError,
+  earliestSelectableEventDate,
+} from "../../utils/booking-requests/booking-dates";
 
-export type DemoStorefrontIntent = {
+type ListingIntent = { collection: StorefrontCollection; slug: string };
+
+export type StorefrontIntent = {
+  organizerSlug: string;
+  listing?: ListingIntent;
+};
+
+export type StorefrontInquiryContext = StorefrontIntent & {
   organizerId: string;
-  collection?: DemoCollection;
-  listingSlug?: string;
+  listingId?: string;
 };
 
-export type StorefrontInquiryFields = {
-  name: string;
-  event: string;
-  details: string;
+export const inquiryFieldLimits = {
+  eventType: MAX_EVENT_TYPE_LENGTH,
+  contactName: MAX_CONTACT_NAME_LENGTH,
+  phoneNumber: MAX_PHONE_NUMBER_LENGTH,
+  preferredLocation: MAX_PREFERRED_VENUE_LOCATION_LENGTH,
+  budget: MAX_EVENT_TYPE_LENGTH,
+  details: MAX_SPECIAL_REQUESTS_LENGTH,
 };
 
-type SavedDraft = {
-  version: 1;
-  intent: DemoStorefrontIntent;
-  fields: StorefrontInquiryFields;
+export type InquiryFields = {
+  [Field in keyof typeof inquiryFieldLimits]: string;
+} & {
+  dates: string[];
+  guestCount: string;
+  timeZone: string;
 };
 
-const draftStoragePrefix = "salikha.demo.storefront-inquiry.v1";
+export type InquiryDraft = {
+  fields: InquiryFields;
+  requestId: string;
+  attemptedBy?: string;
+};
 
-const intentCollections = Object.keys(
-  storefrontCollections,
-) as DemoCollection[];
+export const maxInquiryDates = 366;
+export const maxInquiryGuests = 2147483647;
 
-function isCollection(value: string | null): value is DemoCollection {
-  return value !== null && intentCollections.includes(value as DemoCollection);
+function validSlug(value: string | null): value is string {
+  return (
+    !!value && value.length <= 200 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
+  );
 }
 
-function validatedIntent(
-  value: DemoStorefrontIntent,
-): DemoStorefrontIntent | null {
-  const { collection, listingSlug } = value;
+export function parseStorefrontIntent(search: string): StorefrontIntent | null {
+  const params = new URLSearchParams(search);
+  const organizerSlug = params.get("storefront");
+  const collection = params.get("collection");
+  const listing = params.get("listing");
 
-  const organizer = getDemoOrganizers().find(
-    (item) => item.id === value.organizerId && isPublicDemoOrganizer(item),
-  );
+  if (
+    ["storefront", "collection", "listing"].some(
+      (key) => params.getAll(key).length > 1,
+    )
+  )
+    return null;
 
-  if (!organizer) return null;
+  if (!validSlug(organizerSlug)) return null;
 
-  if ((collection === undefined) !== (listingSlug === undefined)) return null;
+  if (collection === null && listing === null) return { organizerSlug };
 
-  if (collection === undefined) return { organizerId: organizer.id };
-
-  if (!intentCollections.includes(collection)) return null;
-
-  if (!listingSlug || listingSlug.length > 160) return null;
-
-  const listing = getDemoListings(organizer, collection).find(
-    (item) => item.slug === listingSlug,
-  );
-
-  if (!listing) return null;
+  if (
+    !collection ||
+    !Object.hasOwn(storefrontCollections, collection) ||
+    !validSlug(listing)
+  )
+    return null;
 
   return {
-    organizerId: organizer.id,
-    collection,
-    listingSlug: listing.slug,
+    organizerSlug,
+    listing: { collection: collection as StorefrontCollection, slug: listing },
   };
 }
 
-function storageKey(intent: DemoStorefrontIntent): string {
-  return [
-    draftStoragePrefix,
-    encodeURIComponent(intent.organizerId),
-    encodeURIComponent(intent.collection ?? "overview"),
-    encodeURIComponent(intent.listingSlug ?? "_"),
-  ].join(":");
+export function storefrontHref(organizerSlug: string, listing?: ListingIntent) {
+  const base = `/o/${encodeURIComponent(organizerSlug)}`;
+
+  return listing
+    ? `${base}/${listing.collection}/${encodeURIComponent(listing.slug)}`
+    : base;
 }
 
-function paramsFor(intent: DemoStorefrontIntent): URLSearchParams | null {
-  const validated = validatedIntent(intent);
+export function storefrontIntentHref({
+  organizerSlug,
+  listing,
+}: StorefrontIntent) {
+  const params = new URLSearchParams({ storefront: organizerSlug });
 
-  if (!validated) return null;
-
-  const params = new URLSearchParams({ storefront: validated.organizerId });
-
-  if (validated.collection && validated.listingSlug) {
-    params.set("collection", validated.collection);
-    params.set("listing", validated.listingSlug);
+  if (listing) {
+    params.set("collection", listing.collection);
+    params.set("listing", listing.slug);
   }
 
-  return params;
+  return `/login?${params}`;
 }
 
-export function storefrontIntentHref(
-  intent: DemoStorefrontIntent,
-): string | null {
-  const params = paramsFor(intent);
-
-  return params ? `/login?${params}` : null;
+export function storefrontResumeHref({
+  organizerSlug,
+  listing,
+}: StorefrontIntent) {
+  return `${storefrontHref(organizerSlug, listing)}?inquiry=resume`;
 }
 
-export function parseStorefrontIntent(
-  search: string | URLSearchParams,
-): DemoStorefrontIntent | null {
-  let params: URLSearchParams;
+function storageKey({ organizerSlug, listing }: StorefrontIntent) {
+  return `salikha.storefront-inquiry.v1:${storefrontHref(organizerSlug, listing)}`;
+}
 
-  try {
-    params =
-      search instanceof URLSearchParams
-        ? search
-        : new URLSearchParams(
-            search.startsWith("?") ? search.slice(1) : search,
-          );
-  } catch {
-    return null;
+export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
+  if (
+    !fields.eventType.trim() ||
+    !fields.contactName.trim() ||
+    !fields.phoneNumber.trim()
+  )
+    return "Enter an event type, contact name, and phone number.";
+
+  if (!isValidPhoneNumber(fields.phoneNumber))
+    return "Enter a valid phone number.";
+
+  for (const [key, max] of Object.entries(inquiryFieldLimits)) {
+    const value = fields[key as keyof typeof inquiryFieldLimits];
+
+    if (value.length > max)
+      return "Shorten the inquiry details to fit the field limits.";
+
+    if (value.includes("\0"))
+      return "Remove invalid characters from your inquiry.";
   }
 
-  const organizerId = params.get("storefront");
-  const collection = params.get("collection");
-  const listingSlug = params.get("listing");
+  const guests = Number(fields.guestCount);
 
-  if (!organizerId || organizerId.length > 160) return null;
+  if (
+    fields.guestCount &&
+    (!Number.isInteger(guests) || guests < 1 || guests > maxInquiryGuests)
+  )
+    return "Enter a valid whole number of guests.";
 
-  if (collection === null && listingSlug === null)
-    return validatedIntent({ organizerId });
+  if (!fields.dates.length || fields.dates.length > maxInquiryDates)
+    return `Choose between 1 and ${maxInquiryDates} event dates.`;
 
-  if (!isCollection(collection) || !listingSlug) return null;
+  const earliest = earliestSelectableEventDate(now);
 
-  return validatedIntent({ organizerId, collection, listingSlug });
+  for (const [index, date] of fields.dates.entries()) {
+    const error = dateError(date, index, fields.dates, earliest);
+
+    if (error) return error;
+  }
+
+  return "";
 }
 
-export function storefrontResumeHref(
-  intent: DemoStorefrontIntent,
-): string | null {
-  const validated = validatedIntent(intent);
+export function inquiryPayload(
+  context: StorefrontInquiryContext,
+  { fields, requestId }: InquiryDraft,
+): StorefrontInquiryRequest {
+  return {
+    requestId,
+    eventType: fields.eventType.trim(),
+    contactName: fields.contactName.trim(),
+    phoneNumber: fields.phoneNumber.trim(),
+    timeZone: fields.timeZone,
+    requestedDays: [...fields.dates].sort().map((date) => ({ date })),
+    preferredLocation: fields.preferredLocation.trim() || undefined,
+    guestCount: fields.guestCount ? Number(fields.guestCount) : undefined,
+    budget: fields.budget.trim() || undefined,
+    details: fields.details.trim() || undefined,
+    listing: context.listing,
+  };
+}
 
-  if (!validated) return null;
-
-  const organizer = getDemoOrganizers().find(
-    (item) => item.id === validated.organizerId,
-  );
-
-  if (!organizer?.slug) return null;
-
-  const path =
-    validated.collection && validated.listingSlug
-      ? `/o/${encodeURIComponent(organizer.slug)}/${validated.collection}/${encodeURIComponent(validated.listingSlug)}`
-      : `/o/${encodeURIComponent(organizer.slug)}`;
-
-  return `${path}?inquiry=resume`;
+export function inquiryCanSend(role?: string) {
+  return role === "customer";
 }
 
 export function saveStorefrontInquiryDraft(
-  intent: DemoStorefrontIntent,
-  fields: StorefrontInquiryFields,
-): boolean {
-  if (typeof window === "undefined") return false;
-
+  context: StorefrontInquiryContext,
+  draft: InquiryDraft,
+) {
   try {
-    const validated = validatedIntent(intent);
-
-    if (!validated) return false;
-
-    const key = storageKey(validated);
     window.sessionStorage.setItem(
-      key,
+      storageKey(context),
       JSON.stringify({
-        version: 1,
-        intent: validated,
-        fields: {
-          name: fields.name.slice(0, 100),
-          event: fields.event.slice(0, 120),
-          details: fields.details.slice(0, 1500),
-        },
-      } satisfies SavedDraft),
+        organizerId: context.organizerId,
+        listingId: context.listingId,
+        draft,
+      }),
     );
 
     return true;
@@ -179,68 +210,73 @@ export function saveStorefrontInquiryDraft(
   }
 }
 
-export function readStorefrontInquiryDraft(
-  intent: DemoStorefrontIntent,
-): StorefrontInquiryFields | null {
-  if (typeof window === "undefined") return null;
+function validStoredFields(fields: InquiryFields | undefined) {
+  return (
+    fields &&
+    Object.entries(inquiryFieldLimits).every(([key, limit]) => {
+      const value = fields[key as keyof typeof inquiryFieldLimits];
 
+      return typeof value === "string" && value.length <= limit;
+    }) &&
+    typeof fields.guestCount === "string" &&
+    fields.guestCount.length <= 16 &&
+    typeof fields.timeZone === "string" &&
+    fields.timeZone.length > 0 &&
+    fields.timeZone.length <= MAX_TIME_ZONE_LENGTH &&
+    Array.isArray(fields.dates) &&
+    fields.dates.length <= maxInquiryDates &&
+    fields.dates.every(
+      (date) =>
+        typeof date === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        Number.isFinite(Date.parse(`${date}T00:00:00Z`)),
+    )
+  );
+}
+
+export function readStorefrontInquiryDraft(
+  context: StorefrontInquiryContext,
+): InquiryDraft | null {
   try {
-    const key = storageKey(intent);
+    const key = storageKey(context);
     const raw = window.sessionStorage.getItem(key);
 
     if (!raw) return null;
 
-    const validIntent = validatedIntent(intent);
-
-    if (!validIntent) {
-      window.sessionStorage.removeItem(key);
-
-      return null;
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!parsed || typeof parsed !== "object") {
-      window.sessionStorage.removeItem(key);
-
-      return null;
-    }
-
-    const saved = parsed as Partial<SavedDraft>;
-    const fields = saved.fields;
+    const saved = JSON.parse(raw);
 
     if (
-      saved.version !== 1 ||
-      !validIntent ||
-      JSON.stringify(saved.intent) !== JSON.stringify(validIntent) ||
-      !fields ||
-      typeof fields.name !== "string" ||
-      typeof fields.event !== "string" ||
-      typeof fields.details !== "string"
+      saved?.organizerId !== context.organizerId ||
+      saved?.listingId !== context.listingId ||
+      typeof saved.draft?.requestId !== "string" ||
+      !/^[a-f0-9-]{36}$/i.test(saved.draft.requestId) ||
+      (saved.draft.attemptedBy !== undefined &&
+        typeof saved.draft.attemptedBy !== "string") ||
+      !validStoredFields(saved.draft.fields)
     ) {
-      window.sessionStorage.removeItem(key);
+      clearStorefrontInquiryDraft(context);
 
       return null;
     }
 
-    return {
-      name: fields.name.slice(0, 100),
-      event: fields.event.slice(0, 120),
-      details: fields.details.slice(0, 1500),
-    };
+    return saved.draft;
   } catch {
     return null;
   }
 }
 
-export function clearStorefrontInquiryDraft(
-  intent: DemoStorefrontIntent,
-): void {
-  if (typeof window === "undefined") return;
+export function hasStorefrontInquiryDraft(intent: StorefrontIntent) {
+  try {
+    return window.sessionStorage.getItem(storageKey(intent)) !== null;
+  } catch {
+    return false;
+  }
+}
 
+export function clearStorefrontInquiryDraft(intent: StorefrontIntent) {
   try {
     window.sessionStorage.removeItem(storageKey(intent));
   } catch {
-    // Storage may be unavailable; the draft remains scoped to this tab.
+    // Storage can be disabled.
   }
 }

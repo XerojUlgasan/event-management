@@ -1,3 +1,4 @@
+import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { readBookingConversationMemoryData } from "../../data/messages/conversation-memory.js";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -7,6 +8,7 @@ import { errors, idParams, json } from "./http.js";
 export const getAdminConversationMemoryRoute = createRoute({
   method: "get",
   path: "/admin/conversations/{id}/memory",
+  middleware: [authorizeManagedConversation] as const,
   tags: ["Messages"],
   summary: "Read the AI notes for a submitted booking conversation as an admin",
   request: { params: idParams },

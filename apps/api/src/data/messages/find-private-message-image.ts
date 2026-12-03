@@ -13,6 +13,7 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "i.byte_size",
       "i.interpretation",
       "c.customer_id",
+      "c.organizer_id",
       "c.guest_identity_id",
     ])
     .select(guestIsActive().as("guest_active"))

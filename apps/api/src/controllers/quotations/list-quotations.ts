@@ -1,3 +1,4 @@
+import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import { listQuotationService } from "../../services/quotations/list-quotation.js";
@@ -14,6 +15,7 @@ const querySchema = paginationQuerySchema.extend({
 export const listAdminQuotationsRoute = createRoute({
   method: "get",
   path: "/admin/booking-requests/{id}/quotations",
+  middleware: [authorizeManagedBooking] as const,
   tags: ["Quotations"],
   request: { params: idParams, query: querySchema },
   responses: { 200: listResult, ...errors },
@@ -30,9 +32,7 @@ export const listAdminQuotationsRouteHandler: AppRouteHandler<
     c.req.valid("query"),
   );
 
-  return "message" in r
-    ? jsonError(c, r.message, r.status)
-    : c.json(r, 200);
+  return "message" in r ? jsonError(c, r.message, r.status) : c.json(r, 200);
 };
 
 export const listCustomerQuotationsRoute = createRoute({
@@ -54,7 +54,5 @@ export const listCustomerQuotationsRouteHandler: AppRouteHandler<
     c.req.valid("query"),
   );
 
-  return "message" in r
-    ? jsonError(c, r.message, r.status)
-    : c.json(r, 200);
+  return "message" in r ? jsonError(c, r.message, r.status) : c.json(r, 200);
 };
