@@ -43,7 +43,10 @@ import {
   uploadPendingCatalogMedia,
 } from "../../lib/services/catalog/save-catalog-media";
 import { WidgetContent } from "./CatalogContent";
-import { PackageMediaSettings } from "./PackageMediaSettings";
+import {
+  PackageMediaSettings,
+  type CatalogSamplePhoto,
+} from "./PackageMediaSettings";
 import { ServiceTermsDialog } from "./ServiceTermsDialog";
 import { CatalogReferencePickerDialog } from "./CatalogReferencePickerDialog";
 import { CatalogWidgetPalette } from "./CatalogWidgetPalette";
@@ -117,6 +120,8 @@ type ActiveLayout = {
 const HISTORY_LIMIT = 50;
 const TEXT_BURST_MS = 700;
 
+const sampleWidgetTypes: readonly PaletteWidget[] = ["photo", "markdown"];
+
 const isTextField = (target: EventTarget | null) => {
   if (target instanceof HTMLTextAreaElement) return true;
 
@@ -140,7 +145,7 @@ function MediaWidget({
   onSelectFile,
 }: {
   widget: CatalogWidget;
-  onSelectFile: (file?: File) => void;
+  onSelectFile?: (file?: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
 
@@ -150,31 +155,35 @@ function MediaWidget({
         widget={widget}
         editor
         mediaPlaceholder={
-          <Button
-            variant="plain"
-            type="button"
-            className="ui-catalog-empty pe-choose-media"
-            onClick={() => input.current?.click()}
-          >
-            Add a {widget.type === "photo" ? "photo" : "video"}
-          </Button>
+          onSelectFile && (
+            <Button
+              variant="plain"
+              type="button"
+              className="ui-catalog-empty pe-choose-media"
+              onClick={() => input.current?.click()}
+            >
+              Add a {widget.type === "photo" ? "photo" : "video"}
+            </Button>
+          )
         }
       />
-      <Input
-        variant="plain"
-        ref={input}
-        type="file"
-        hidden
-        accept={
-          widget.type === "photo"
-            ? "image/jpeg,image/png,image/webp"
-            : "video/mp4,video/webm"
-        }
-        onChange={(event) => {
-          onSelectFile(event.target.files?.[0]);
-          event.currentTarget.value = "";
-        }}
-      />
+      {onSelectFile && (
+        <Input
+          variant="plain"
+          ref={input}
+          type="file"
+          hidden
+          accept={
+            widget.type === "photo"
+              ? "image/jpeg,image/png,image/webp"
+              : "video/mp4,video/webm"
+          }
+          onChange={(event) => {
+            onSelectFile(event.target.files?.[0]);
+            event.currentTarget.value = "";
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -264,9 +273,10 @@ export function CatalogEditor<T extends CanvasContent>({
   nameMaxLength = MAX_CATALOG_TEXT_LENGTH,
   privateProposal = false,
   nameBadge,
+  samplePhotos,
 }: {
   initial: T;
-  entity: "package" | "service";
+  entity: "package" | "service" | "listing";
   onClose: () => void;
   onSaved: () => void;
   onSave: (content: T) => Promise<void>;
@@ -283,6 +293,8 @@ export function CatalogEditor<T extends CanvasContent>({
   /** Optional small badge shown beside the name in the editor header. */
   nameBadge?: (content: T) => ReactNode;
   privateProposal?: boolean;
+  /** Use built-in art for canvases saved outside the catalog media API. */
+  samplePhotos?: readonly CatalogSamplePhoto[];
 }) {
   const { notify, notifyError } = useNotifications();
   const title = privateProposal
@@ -571,9 +583,16 @@ export function CatalogEditor<T extends CanvasContent>({
       return;
     }
 
+    const next = widget(type, x, y);
+    const sample = type === "photo" && samplePhotos?.[0];
+
+    if (sample) {
+      next.media = { kind: "image", source: "sample", url: sample.url };
+    }
+
     setSection(sectionId, (section) => ({
       ...section,
-      widgets: [...section.widgets, widget(type, x, y)],
+      widgets: [...section.widgets, next],
     }));
     setTargetSection(sectionId);
   };
@@ -785,7 +804,7 @@ export function CatalogEditor<T extends CanvasContent>({
     w: CatalogWidget,
     file?: File,
   ): string | undefined => {
-    if (!file) return;
+    if (!file || samplePhotos) return;
 
     if (w.type === "photo") {
       const photoError = validateImageFile(file);
@@ -1082,6 +1101,7 @@ export function CatalogEditor<T extends CanvasContent>({
           <div className="pe-workspace">
             <CatalogWidgetPalette
               disabled={paletteDisabled}
+              types={samplePhotos ? sampleWidgetTypes : undefined}
               onAdd={(type) => {
                 if (addSectionTarget)
                   addWidget(
@@ -1388,18 +1408,22 @@ export function CatalogEditor<T extends CanvasContent>({
                                         (item) => item.id === w.id,
                                       ) || w
                                   }
-                                  onSelectFile={(file) => {
-                                    if (file) {
-                                      const error = selectFile(
-                                        section.id,
-                                        w,
-                                        file,
-                                      );
-                                      setError(error || "");
+                                  onSelectFile={
+                                    samplePhotos
+                                      ? undefined
+                                      : (file) => {
+                                          if (file) {
+                                            const error = selectFile(
+                                              section.id,
+                                              w,
+                                              file,
+                                            );
+                                            setError(error || "");
 
-                                      if (error) notifyError(error);
-                                    }
-                                  }}
+                                            if (error) notifyError(error);
+                                          }
+                                        }
+                                  }
                                 />
                               )}
                             </div>
@@ -1493,6 +1517,7 @@ export function CatalogEditor<T extends CanvasContent>({
           entity={entity}
           widget={editingMedia}
           fileName={files[editingMedia.id]?.name}
+          samplePhotos={samplePhotos}
           onChange={(patch) =>
             changeWidget(mediaEditing.sectionId, editingMedia.id, patch)
           }

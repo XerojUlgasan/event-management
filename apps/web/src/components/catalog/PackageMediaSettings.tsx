@@ -1,8 +1,10 @@
 import {
   Button,
+  FormField,
   Icon,
   Input,
   NativeDialog,
+  Select,
   useNotifications,
 } from "@event-management/ui";
 import { useEffect, useRef, useState } from "react";
@@ -13,17 +15,21 @@ import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos"
 import type { CatalogWidget } from "@event-management/contracts/catalog";
 import { WidgetContent } from "./CatalogContent";
 
+export type CatalogSamplePhoto = { url: string; label: string };
+
 export function PackageMediaSettings({
   widget,
   fileName,
+  samplePhotos,
   onChange,
   onSelectFile,
   onClose,
   entity = "package",
 }: {
-  entity?: "package" | "service";
+  entity?: "package" | "service" | "listing";
   widget: CatalogWidget;
   fileName?: string;
+  samplePhotos?: readonly CatalogSamplePhoto[];
   onChange: (patch: Partial<CatalogWidget>) => void;
   onSelectFile: (file?: File) => string | undefined;
   onClose: () => void;
@@ -71,36 +77,62 @@ export function PackageMediaSettings({
         <div className="pe-media-settings-preview">
           <WidgetContent widget={widget} editor />
         </div>
-        <label>
-          Upload {isPhoto ? "photo" : "video"}
-          <Input
-            variant="plain"
-            type="file"
-            accept={
-              isPhoto
-                ? "image/jpeg,image/png,image/webp"
-                : "video/mp4,video/webm"
-            }
-            onChange={(event) => {
-              const error = onSelectFile(event.target.files?.[0]);
-              setError(error || "");
-
-              if (error) notifyError(error);
-            }}
-          />
-          <small>
-            {isPhoto ? "JPEG, PNG, or WebP" : "MP4 or WebM"} · Maximum{" "}
-            {Math.floor(
-              (isPhoto ? MAX_IMAGE_SIZE_BYTES : MAX_VIDEO_SIZE_BYTES) /
-                1024 /
-                1024,
-            )}{" "}
-            MiB
-            {fileName && (
-              <span className="pe-media-filename">Selected: {fileName}</span>
+        {samplePhotos ? (
+          <FormField label="Sample photo">
+            {(props) => (
+              <Select
+                {...props}
+                value={widget.media?.url ?? ""}
+                onChange={(event) =>
+                  onChange({
+                    media: {
+                      kind: "image",
+                      source: "sample",
+                      url: event.target.value,
+                    },
+                  })
+                }
+              >
+                {samplePhotos.map(({ url, label }) => (
+                  <option key={url} value={url}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
             )}
-          </small>
-        </label>
+          </FormField>
+        ) : (
+          <label>
+            Upload {isPhoto ? "photo" : "video"}
+            <Input
+              variant="plain"
+              type="file"
+              accept={
+                isPhoto
+                  ? "image/jpeg,image/png,image/webp"
+                  : "video/mp4,video/webm"
+              }
+              onChange={(event) => {
+                const error = onSelectFile(event.target.files?.[0]);
+                setError(error || "");
+
+                if (error) notifyError(error);
+              }}
+            />
+            <small>
+              {isPhoto ? "JPEG, PNG, or WebP" : "MP4 or WebM"} · Maximum{" "}
+              {Math.floor(
+                (isPhoto ? MAX_IMAGE_SIZE_BYTES : MAX_VIDEO_SIZE_BYTES) /
+                  1024 /
+                  1024,
+              )}{" "}
+              MiB
+              {fileName && (
+                <span className="pe-media-filename">Selected: {fileName}</span>
+              )}
+            </small>
+          </label>
+        )}
         {error && (
           <p className="pe-media-error" role="alert">
             {error}

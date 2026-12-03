@@ -1,4 +1,7 @@
-import type { BusinessInformation } from "@event-management/contracts/business-information";
+import {
+  BUSINESS_INFORMATION_FOOTER_ID,
+  type BusinessInformation,
+} from "@event-management/contracts/business-information";
 import { Brand } from "@event-management/ui";
 import {
   businessInformationIsEmpty,
@@ -61,7 +64,7 @@ export function BusinessInformationFooter({
 
   return (
     <footer
-      id="business-information"
+      id={BUSINESS_INFORMATION_FOOTER_ID}
       className="public-footer business-information-footer"
     >
       <section

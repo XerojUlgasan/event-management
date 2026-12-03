@@ -39,7 +39,10 @@ export function AdminSidebar({
   };
 
   return (
-    <aside className={`sidebar ${collapsed ? "" : "sidebar-open"}`}>
+    <aside
+      id="admin-workspace-nav"
+      className={`sidebar ${collapsed ? "" : "sidebar-open"}`}
+    >
       <div className="sidebar-top">
         <Brand light />
         <Button
@@ -52,12 +55,13 @@ export function AdminSidebar({
         </Button>
       </div>
       <div className="workspace-label">Workspace</div>
-      <nav className="side-nav">
+      <nav className="side-nav" aria-label="Workspace navigation">
         {adminNav.map((item) => (
           <Button
             variant="plain"
             key={item}
             className={active === item ? "active" : ""}
+            aria-current={active === item ? "page" : undefined}
             onClick={() => {
               onNavigate(item);
               onClose();

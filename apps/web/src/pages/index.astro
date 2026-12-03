@@ -1,161 +1,79 @@
 ---
-import PublicChat from "../components/public/site/PublicChat";
-import PublicDocument from "../layouts/PublicDocument.astro";
-import {
-  PackageCards,
-  ServiceCards,
-} from "../components/public/catalog/CatalogCards";
-import { ShowcaseCards } from "../components/public/site/ShowcaseCards";
-import { Toast } from "@event-management/ui";
-import { loadPackages, loadServices } from "../lib/server/catalog/load-catalog";
-import { loadShowcases } from "../lib/server/catalog/load-showcases";
-
-const [packages, services, showcaseItems] = await Promise.all([
-  loadPackages(3).catch(() => null),
-  loadServices(3).catch(() => null),
-  loadShowcases(5).catch(() => null),
-]);
-
-const description =
-  "Styled by AMAC connects event planning, customer bookings, and catering operations in one workspace.";
+import { ActionLink, Icon } from "@event-management/ui";
+import { OrganizerDirectory } from "../components/public/site/OrganizerDirectory";
+import { OrganizerCatalog } from "../components/public/catalog/OrganizerCatalog";
+import SalikhaDocument from "../layouts/SalikhaDocument.astro";
 ---
 
-<PublicDocument
-  title="Styled by AMAC | Event management"
-  description={description}
+<SalikhaDocument
+  title="Find your event organizer"
+  description="Discover event organizers, explore their work, and send an inquiry when you find the right fit."
 >
-  <section class="amac-hero" aria-labelledby="hero-title">
-    <div class="amac-hero-copy">
+  <section class="salikha-hero salikha-wrap" aria-labelledby="hero-title">
+    <div class="salikha-hero-copy">
       <h1 id="hero-title">
-        Creating the
-        <br />
-        best <em>day ever.</em>
+        Find the people behind your <em>next celebration.</em>
       </h1>
       <p>
-        Plan celebrations, team gatherings, and milestone occasions with clear
-        packages, shared updates, and seamless coordination.
+        Discover event organizers, see what they create, and start a
+        conversation when you find the right fit.
       </p>
-      <div class="amac-hero-actions">
-        <a class="button button-primary" href="/packages">
-          Explore packages <span aria-hidden="true">↗</span>
+      <div class="salikha-actions">
+        <a class="button button-primary salikha-primary" href="/#packages">
+          Browse packages <Icon name="arrow" size={18} />
         </a>
-        <PublicChat client:only="react" />
+        <ActionLink href="/organizers">Find an organizer</ActionLink>
       </div>
     </div>
-    <figure class="amac-hero-photo">
+    <figure class="salikha-hero-media">
       <img
         src="/images/hero.jpg"
-        alt="An intimate event setting with softly lit dinner tables"
-        width="1200"
-        height="1500"
+        width="960"
+        height="1120"
+        alt="A candlelit table set with flowers for a celebration"
         fetchpriority="high"
       />
-      <figcaption>A setting for your next celebration.</figcaption>
+      <figcaption>Styled by AMAC</figcaption>
     </figure>
   </section>
 
-  <section class="packages section" id="packages">
-    <div class="section-heading">
-      <div>
-        <h2 class="section-title small">A thoughtful place to begin</h2>
-      </div>
-      <p>
-        Every package can be tailored to your menu, setting, guest count, and
-        service needs.
-      </p>
-    </div>
-    {(!packages || !services) && (
-      <Toast tone="danger" placement="inline">
-        <span>The catalog is unavailable right now.</span>
-        <a href={Astro.url.pathname}>Try again</a>
-      </Toast>
-    )}
-    {packages?.length === 0 && (
-      <p class="catalog-status">No packages are published yet.</p>
-    )}
-    {packages && packages.length > 0 && <PackageCards items={packages} />}
-    <a class="button button-secondary catalog-view-more" href="/packages">
-      View more packages <span aria-hidden="true">↗</span>
-    </a>
-  </section>
+  <OrganizerCatalog collection="packages" client:load />
+  <OrganizerCatalog collection="services" client:load />
+  <OrganizerCatalog collection="showcases" client:load />
 
   <section
-    class="public-services section"
-    id="services"
-    aria-labelledby="services-title"
+    class="salikha-wrap salikha-section"
+    aria-labelledby="featured-title"
   >
-    <div class="section-heading">
+    <div class="salikha-section-header">
+      <h2 id="featured-title">Meet the organizers</h2>
+      <ActionLink href="/organizers">View the directory</ActionLink>
+    </div>
+    <OrganizerDirectory client:load />
+  </section>
+
+  <section class="salikha-band">
+    <div class="salikha-wrap salikha-band-inner">
+      <h2>Run an event business?</h2>
       <div>
-        <h2 class="section-title small" id="services-title">
-          Explore our services
-        </h2>
+        <p>
+          Publish a storefront for your work and give your team one place to
+          handle inquiries, messages, and quotations.
+        </p>
+        <a class="button button-light" href="/for-organizers">
+          For organizers <Icon name="arrow" size={18} />
+        </a>
       </div>
-      <p>
-        Discover services for your celebration and discuss the details with our
-        team.
-      </p>
     </div>
-    {services?.length === 0 && (
-      <p class="catalog-status">
-        Our service catalog is being prepared. Please check back soon.
-      </p>
-    )}
-    {services && services.length > 0 && <ServiceCards items={services} />}
-    <a class="button button-secondary catalog-view-more" href="/services">
-      View more services <span aria-hidden="true">↗</span>
-    </a>
   </section>
+</SalikhaDocument>
 
-  <section
-    class="showcases section"
-    id="showcases"
-    aria-labelledby="showcases-title"
-  >
-    <div class="section-heading">
-      <div>
-        <h2 class="section-title small" id="showcases-title">
-          Past events
-        </h2>
-      </div>
-      <p>A few celebrations we've styled.</p>
-    </div>
-    {!showcaseItems && (
-      <Toast tone="danger" placement="inline">
-        Showcases unavailable right now.
-      </Toast>
-    )}
-    {showcaseItems && showcaseItems.length > 0 && (
-      <ShowcaseCards items={showcaseItems} />
-    )}
-    <div class="showcase-cta-row">
-      <a class="catalog-view-more" href="/showcases">
-        View all showcases <span aria-hidden="true">↗</span>
-      </a>
-    </div>
-  </section>
+<script>
+  import {
+    BUSINESS_INFORMATION_FOOTER_ID,
+    BUSINESS_INFORMATION_FOOTER_PATH,
+  } from "@event-management/contracts/business-information";
 
-  <section class="intro section" id="intro">
-    <div>
-      <h2 class="section-title">
-        More than a checklist.
-        <br />
-        One place for every event detail.
-      </h2>
-    </div>
-    <div class="intro-copy">
-      <p>
-        Styled by AMAC connects package discovery, booking requests, schedules,
-        planning updates, and event progress in one simple experience.
-      </p>
-    </div>
-  </section>
-
-  <section class="cta section">
-    <div>
-      <h2 class="section-title">Your table is waiting.</h2>
-    </div>
-    <a class="button button-light" href="#business-information">
-      Contact us <span aria-hidden="true">→</span>
-    </a>
-  </section>
-</PublicDocument>
+  if (window.location.hash === `#${BUSINESS_INFORMATION_FOOTER_ID}`)
+    window.location.replace(BUSINESS_INFORMATION_FOOTER_PATH);
+</script>

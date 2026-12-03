@@ -8,6 +8,11 @@ import {
   allowedWorkspacePath,
   customerPaths,
   customerTab,
+  isStorefrontInquiryLogin,
+  loginReturnPath,
+  organizerEntryPath,
+  organizerLoginHref,
+  parseOrganizerLoginIntent,
   workspaceReturnPath,
 } from "../../src/components/app/routes.ts";
 
@@ -135,4 +140,88 @@ test("sign-in returns to local role-authorized booking links only", () => {
   assert.equal(workspaceReturnPath(customer, detail), null);
   assert.equal(workspaceReturnPath(staff, detail), null);
   assert.equal(workspaceReturnPath(customer, "/app/events"), "/app/events");
+});
+
+test("customer storefront continuation preserves existing sign-in destinations", () => {
+  const storefront =
+    "?storefront=styled-by-amac&collection=packages&listing=garden";
+  const inquiry = "/o/styled-by-amac/packages/garden?inquiry=resume";
+
+  assert.equal(isStorefrontInquiryLogin(storefront), true);
+  assert.equal(
+    isStorefrontInquiryLogin(`${storefront}&guest=existing-chat`),
+    false,
+  );
+  assert.equal(loginReturnPath(customer, storefront, inquiry), inquiry);
+  assert.equal(loginReturnPath(customer, storefront), "/app/home");
+  assert.equal(loginReturnPath(admin, storefront, inquiry), "/app/overview");
+  assert.equal(loginReturnPath(customer, "", inquiry), "/app/home");
+  assert.equal(loginReturnPath(admin, ""), "/app/overview");
+  assert.equal(
+    loginReturnPath(customer, `${storefront}&book=legacy`, inquiry),
+    "/app/home?book=legacy",
+  );
+  assert.equal(
+    loginReturnPath(customer, `${storefront}&booking=resume`, inquiry),
+    "/app/home?booking=resume",
+  );
+  assert.equal(
+    loginReturnPath(customer, `${storefront}&next=%2Fapp%2Fevents`, inquiry),
+    "/app/events",
+  );
+});
+
+test("organizer sign-in returns customers to the resolver or planned account setup", () => {
+  const open = { action: "open" } as const;
+  const create = { action: "create", plan: "studio" } as const;
+
+  assert.equal(organizerLoginHref(open), "/login?organizer=open");
+  assert.equal(
+    organizerLoginHref(create),
+    "/login?organizer=create&plan=studio",
+  );
+  assert.equal(
+    loginReturnPath(customer, "?organizer=open"),
+    "/app/organizers?account=1",
+  );
+  assert.equal(
+    loginReturnPath(customer, "?organizer=create&plan=studio"),
+    "/organizers/start?account=1&plan=studio",
+  );
+  assert.equal(
+    loginReturnPath(customer, "?organizer=create&plan=starter"),
+    "/organizers/start?account=1&plan=starter",
+  );
+  assert.equal(loginReturnPath(admin, "?organizer=open"), "/app/overview");
+  assert.equal(organizerEntryPath(open, false), "/app/organizers");
+  assert.equal(
+    organizerEntryPath(create, false),
+    "/organizers/start?plan=studio",
+  );
+});
+
+test("organizer entries reject unsupported actions, plan values, and competing sign-in intents", () => {
+  for (const search of [
+    "?organizer=review",
+    "?organizer=create&plan=unknown",
+    "?organizer=open&plan=starter",
+    "?organizer=open&organizer=create",
+    "?organizer=create&plan=starter&plan=studio",
+    "?organizer=open&guest=existing-chat",
+    "?organizer=open&storefront=styled-by-amac",
+  ])
+    assert.equal(parseOrganizerLoginIntent(search), null, search);
+
+  assert.equal(
+    loginReturnPath(customer, "?organizer=open&next=%2Fapp%2Fevents"),
+    "/app/events",
+  );
+  assert.equal(
+    loginReturnPath(customer, "?organizer=open&booking=resume"),
+    "/app/home?booking=resume",
+  );
+  assert.equal(
+    loginReturnPath(customer, "?organizer=create&plan=unknown"),
+    "/app/home",
+  );
 });

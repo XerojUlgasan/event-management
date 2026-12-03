@@ -1,5 +1,6 @@
 export const config = {
   PUBLIC_API_URL: import.meta.env?.PUBLIC_API_URL,
+  PUBLIC_DEMO_AMAC_OWNER_ID: import.meta.env?.PUBLIC_DEMO_AMAC_OWNER_ID,
   PUBLIC_SUPABASE_URL: import.meta.env?.PUBLIC_SUPABASE_URL,
   PUBLIC_SUPABASE_PUBLISHABLE_KEY: import.meta.env
     ?.PUBLIC_SUPABASE_PUBLISHABLE_KEY,

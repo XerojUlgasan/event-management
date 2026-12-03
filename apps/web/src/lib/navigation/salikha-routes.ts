@@ -1,0 +1,62 @@
+/** Routes for the standalone organizer and platform workspace documents. */
+export const organizerWorkspacesPath = "/app/organizers";
+export const platformPath = "/app/platform";
+
+export const platformOrganizersPath = `${platformPath}/organizers`;
+
+export function organizerWorkspaceSegments(pathname: string) {
+  const suffix = pathname
+    .slice(organizerWorkspacesPath.length)
+    .replace(/^\//, "")
+    .replace(/\/$/, "");
+
+  if (!suffix) return [];
+
+  return suffix.split("/").map((segment) => {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment;
+    }
+  });
+}
+
+export function organizerWorkspaceHref(id: string) {
+  return `${organizerWorkspacesPath}/${encodeURIComponent(id)}`;
+}
+
+export function platformOrganizerHref(id: string) {
+  return `${platformOrganizersPath}/${encodeURIComponent(id)}`;
+}
+
+export function organizerBookingHref(workspaceHref: string, id: string) {
+  return `${workspaceHref}/bookings/${encodeURIComponent(id)}`;
+}
+
+export function organizerConversationHref(workspaceHref: string, id: string) {
+  return `${workspaceHref}/messages?conversation=${encodeURIComponent(id)}`;
+}
+
+/** Null means no explicit selection; an empty or unknown ID remains explicit. */
+export function organizerRecordSelection(
+  section: "bookings" | "messages",
+  pathname: string,
+  search: string,
+  workspaceHref: string,
+): string | null {
+  const params = new URLSearchParams(search);
+
+  if (section === "messages") return params.get("conversation");
+
+  const segments = organizerWorkspaceSegments(pathname);
+  const workspace = organizerWorkspaceSegments(workspaceHref)[0];
+
+  if (
+    segments[0] === workspace &&
+    segments[1] === "bookings" &&
+    segments.length > 2
+  )
+    return segments[2];
+
+  return params.get("inquiry");
+}

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { MAX_EMAIL_LENGTH } from "./limits/auth.js";
 
+export const BUSINESS_INFORMATION_FOOTER_ID = "business-information";
+
+export const BUSINESS_INFORMATION_FOOTER_PATH = `/packages#${BUSINESS_INFORMATION_FOOTER_ID}`;
+
 export const MAX_BUSINESS_SHORT_TEXT = 200;
 export const MAX_BUSINESS_TEXT = 4000;
 export const MAX_BUSINESS_URL = 2048;

@@ -15,10 +15,34 @@ function countLabel(media: ShowcaseRecord["media"]): string {
 }
 
 export function ShowcaseCard({ item }: { item: ShowcaseRecord }) {
-  const label = countLabel(item.media);
+  return (
+    <ShowcaseCover
+      title={item.title}
+      href={`/showcases/${item.slug}`}
+      image={showcaseMediaSrc(item.coverUrl)}
+      mediaLabel={countLabel(item.media)}
+    />
+  );
+}
+
+export function ShowcaseCover({
+  title,
+  href,
+  image,
+  mediaLabel,
+  organizerName,
+}: {
+  title: string;
+  href: string;
+  image: string;
+  mediaLabel?: string;
+  organizerName?: string;
+}) {
   const overlay = (
     <span className="showcase-card-overlay">
-      {label && <span className="showcase-card-overlay-count">{label}</span>}
+      {mediaLabel && (
+        <span className="showcase-card-overlay-count">{mediaLabel}</span>
+      )}
       <span className="showcase-card-overlay-action">
         View showcase <span aria-hidden="true">→</span>
       </span>
@@ -28,19 +52,24 @@ export function ShowcaseCard({ item }: { item: ShowcaseRecord }) {
   return (
     <a
       className="showcase-card"
-      href={`/showcases/${item.slug}`}
-      aria-label={`View showcase: ${item.title}`}
+      href={href}
+      aria-label={`View showcase: ${title}${organizerName ? ` · ${organizerName}` : ""}`}
     >
       <span className="showcase-card-media">
         <img
           className="showcase-card-cover-img"
-          src={showcaseMediaSrc(item.coverUrl)}
+          src={image}
           alt=""
           loading="lazy"
         />
         {overlay}
       </span>
-      <span className="showcase-card-title">{item.title}</span>
+      <span className="showcase-card-title">
+        {organizerName && (
+          <small className="catalog-card-kicker">{organizerName}</small>
+        )}
+        {title}
+      </span>
     </a>
   );
 }

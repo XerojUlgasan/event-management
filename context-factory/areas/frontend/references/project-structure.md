@@ -1,6 +1,6 @@
 # Frontend project structure
 
-This is the placement and naming contract for `apps/web`. Apply it to new files, moves, and edits; inspect the affected flow and existing owners first. [Frontend](../SKILL.md) and [packages](../../packages/SKILL.md) remain mandatory for UI work. Astro hosts public documents and mounts `components/app/App.tsx` for `/login` and `/app/*`; workspace history is handled by `lib/navigation/workspace-navigation.ts`.
+This is the placement and naming contract for `apps/web`. Apply it to new files, moves, and edits. Inspect the affected flow and existing owners first. [Frontend](../SKILL.md) and [packages](../../packages/SKILL.md) remain mandatory for UI work. See [pages and application structure](pages-and-structure.md) for Astro document entry points and the React workspace history boundary.
 
 ## Placement
 
@@ -18,9 +18,12 @@ src/
     catalog/                     catalog compositions shared by public and workspace
     messages/ notifications/ quotations/
     public/catalog/ public/site/ public-only composition
+    salikha/                     shared SALIKHA workspace presentation and hooks
     workspaces/admin/            admin shell and sidebar
       booking-requests/ catalog/ event-days/ ... role-specific screens
     workspaces/customer/         CustomerDashboard role entry
+    workspaces/organizer/        organizer workspace entry and domain screens
+    workspaces/platform/         platform demo organizer review
   lib/
     auth/ http/ navigation/ pagination/  named infrastructure
     data/<domain>/               direct API calls and their data helpers
@@ -29,13 +32,14 @@ src/
     server/<domain>/             server-only loading and helpers
   demo/<domain>/                 explicit sample data
   styles/<domain>/               app-specific CSS
-    styles/workspaces/<role>/      admin/customer-specific CSS
+    styles/workspaces/navigation.css shared sidebar and menu controls
+    styles/workspaces/<surface>/   workspace-specific CSS
   styles/app.css                 deliberate root stylesheet entry point
 public/                          static assets
 tests/<domain>/                  tests grouped by affected behavior
 ```
 
-`components/workspaces/<role>/` owns the admin or customer shell and navigation, with domain screens in named subfolders. The customer role entry `CustomerDashboard.tsx` is also permitted directly under its role. A component used across roles or by public and workspace views belongs in its domain folder, not a role folder. `components/public/` owns public-only compositions. `components/app/` is limited to the three entry and navigation files above. Keep public URLs in `pages/`; do not invent a parallel route framework or browser controllers. Sample photos and bookings belong under `demo/catalog/` and `demo/booking-requests/`; admin navigation belongs to the admin workspace, not demo data.
+`components/workspaces/<surface>/` owns each workspace shell and navigation, with domain screens in named subfolders. `CustomerDashboard.tsx` and `DemoOrganizerPage.tsx` are direct workspace entries. The surface names govern file placement. The API recognizes the account roles described in [identity and responsibilities](../../../business/identity.md). Shared SALIKHA workspace presentation belongs in `components/salikha/` and its styles in `styles/salikha/`. Components used across other workspaces or by public and workspace views belong in their domain folder. `components/public/` owns public-only compositions. `components/app/` is limited to the three entry and navigation files above. Keep Astro URLs in `pages/`. Sample photos and bookings live under `demo/catalog/` and `demo/booking-requests/`. SALIKHA samples live under `demo/salikha/`, with browser-local storage and mutations under `lib/services/salikha/`.
 
 `lib/data/catalog/{packages,services,media,page-query}.ts` and `lib/data/booking-requests/{requests,packages}.ts` illustrate cohesive responsibility groups. Multiple related operations may share one file; split when responsibilities meaningfully differ, not one file per endpoint. The HTTP wrapper is `lib/http/request.ts`. The `auth`, `http`, `navigation`, and `pagination` infrastructure modules are explicit exceptions to domain grouping inside `lib`. `styles/app.css` is the stylesheet entry exception. Place new app styles under their domain and import them from the appropriate entry. Shared presentation belongs in `packages/ui`, shared tokens in `packages/theme`, and established shared contracts in `packages/contracts`; follow the [reuse workflow](../../packages/references/reuse.md#required-workflow-for-every-ui-change).
 

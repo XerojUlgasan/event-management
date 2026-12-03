@@ -13,17 +13,20 @@ import {
 type CardAction =
   { href: string } | { onPreview: MouseEventHandler<HTMLButtonElement> };
 
-function CatalogListingCard({
+export function CatalogListingCard({
   kind,
   item,
   price,
   secondary,
+  organizerName,
   action,
 }: {
-  kind: "package" | "service";
-  item: Pick<PublicService, "name" | "description" | "imageUrl" | "eventType">;
-  price: string;
+  kind: "package" | "service" | "venue";
+  item: Pick<PublicService, "name" | "description" | "imageUrl"> &
+    Partial<Pick<PublicService, "eventType">>;
+  price?: string;
   secondary?: string;
+  organizerName?: string;
   action: CardAction;
 }) {
   const link = "href" in action;
@@ -41,13 +44,17 @@ function CatalogListingCard({
         )}
       </div>
       <div className="catalog-card-body">
-        <span className="catalog-card-kicker">Event {kind}</span>
+        <span className="catalog-card-kicker">
+          {organizerName ?? `Event ${kind}`}
+        </span>
         <h3>{item.name}</h3>
         <p>{item.description}</p>
-        <div className="catalog-card-meta">
-          <span>{price}</span>
-          {secondary && <span>{secondary}</span>}
-        </div>
+        {(price || secondary) && (
+          <div className="catalog-card-meta">
+            {price && <span>{price}</span>}
+            {secondary && <span>{secondary}</span>}
+          </div>
+        )}
         {link ? (
           <span className="button button-secondary catalog-card-action">
             {actionLabel}

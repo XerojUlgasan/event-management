@@ -1,4 +1,5 @@
 import {
+  ActionLink,
   GoogleMark,
   InputGroup,
   Tabs,
@@ -21,13 +22,18 @@ import type { SubmitEvent } from "react";
 import { Brand, Button, FormField, Icon } from "@event-management/ui";
 
 import { firebaseConfigured, useAuth } from "../../lib/auth/AuthProvider";
+import { organizerEntryPath, type OrganizerLoginIntent } from "../app/routes";
 
 export function AuthPage({
   onBack,
   initialMode = "signin",
+  storefrontInquiry,
+  organizerIntent,
 }: {
   onBack: () => void;
   initialMode?: "signin" | "register";
+  storefrontInquiry?: { href: string | null };
+  organizerIntent?: OrganizerLoginIntent;
 }) {
   const { notifyError } = useNotifications();
   const {
@@ -73,7 +79,9 @@ export function AuthPage({
 
       if (!isValidPersonName(name)) {
         setFormError(
-          notifyError(personNameValidationMessage(name) || "Enter a valid name."),
+          notifyError(
+            personNameValidationMessage(name) || "Enter a valid name.",
+          ),
         );
 
         return;
@@ -134,7 +142,8 @@ export function AuthPage({
         <div className="login-photo"></div>
         <div className="login-photo-overlay"></div>
         <Button variant="ghost" className="login-back" onClick={onBack}>
-          <Icon name="arrow" size={16} /> Back to customer site
+          <Icon name="arrow" size={16} />{" "}
+          {organizerIntent ? "Back to For organizers" : "Back to customer site"}
         </Button>
         <div className="login-visual-content">
           <Brand light />
@@ -158,7 +167,11 @@ export function AuthPage({
             <Button
               variant="plain"
               onClick={onBack}
-              aria-label="Styled by AMAC home"
+              aria-label={
+                organizerIntent
+                  ? "Back to For organizers"
+                  : "Styled by AMAC home"
+              }
             >
               <Brand />
             </Button>
@@ -189,6 +202,33 @@ export function AuthPage({
               ? "Create a customer account to request packages and track your events."
               : "Sign in to manage your events, quotations, and messages."}
           </p>
+          {storefrontInquiry && (
+            <p className="login-intro">
+              {storefrontInquiry.href ? (
+                <>
+                  Your demo inquiry stays in this browser.{" "}
+                  <ActionLink href={storefrontInquiry.href}>
+                    Continue in demo
+                  </ActionLink>
+                </>
+              ) : (
+                <>
+                  This organizer or listing is unavailable.{" "}
+                  <ActionLink href="/organizers">Find an organizer</ActionLink>
+                </>
+              )}
+            </p>
+          )}
+          {organizerIntent && (
+            <p className="login-intro">
+              {organizerIntent.action === "open"
+                ? "Sign in to open your organizer workspace."
+                : "Sign in or create an account to set up your organizer workspace."}{" "}
+              <ActionLink href={organizerEntryPath(organizerIntent, false)}>
+                Continue in demo
+              </ActionLink>
+            </p>
+          )}
 
           <form className="login-form" onSubmit={submit}>
             {mode === "register" && (

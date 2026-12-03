@@ -12,6 +12,7 @@
 @import "./notifications/notifications.css";
 @import "./auth/account-settings.css";
 @import "./workspaces/customer/home.css";
+@import "./workspaces/navigation.css";
 
 html:has(.public-site) {
   scrollbar-gutter: stable;
@@ -860,98 +861,6 @@ html:has(.public-site) {
   font-size: 11px;
 }
 
-/* App shell */
-.sidebar {
-  position: fixed;
-  z-index: 41;
-  inset: 0 auto 0 0;
-  width: 246px;
-  padding: 23px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  color: var(--text-secondary);
-  background: var(--brand-paper);
-  border-right: 1px solid var(--line);
-}
-.sidebar-top {
-  height: 42px;
-  padding: 0 7px;
-  display: flex;
-  align-items: center;
-}
-.sidebar .brand {
-  --brand-width: 168px;
-  flex-shrink: 0;
-}
-.sidebar-close {
-  display: none;
-  margin-left: auto;
-  color: var(--text-primary);
-  border: 0;
-  background: none;
-}
-.workspace-label {
-  margin: 31px 12px 10px;
-  color: var(--text-muted);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-.side-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.side-nav button {
-  width: 100%;
-  min-height: 42px;
-  border: 0;
-  border-radius: 7px;
-  padding: 0 11px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: inherit;
-  background: var(--transparent);
-  text-align: left;
-  font-size: 13px;
-  font-weight: 500;
-}
-.side-nav button:hover {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-}
-.side-nav button.active {
-  color: var(--text-primary);
-  background: var(--accent-soft);
-  font-weight: 700;
-}
-.side-nav button b {
-  margin-left: auto;
-  min-width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  color: var(--surface-base);
-  background: var(--status-danger-text);
-  font-size: 9px;
-}
-.sidebar-user {
-  margin-top: auto;
-  padding: 14px 7px 0;
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.sidebar-user > div:not(.avatar) {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
 .app-header {
   height: 66px;
   padding: 0 32px;
@@ -1020,6 +929,7 @@ html:has(.public-site) {
 }
 .account-menu-trigger:focus-visible,
 .account-menu button:focus-visible,
+.account-menu a:focus-visible,
 .message-back:focus-visible,
 .customer-messages button:focus-visible,
 .thread-input input:focus-visible {
@@ -1040,7 +950,8 @@ html:has(.public-site) {
   background: var(--surface-base);
   box-shadow: var(--shadow);
 }
-.account-menu button {
+.account-menu button,
+.account-menu a {
   min-height: 42px;
   padding: 0 12px;
   color: var(--ink);
@@ -1048,10 +959,16 @@ html:has(.public-site) {
   border-radius: 6px;
   background: none;
   text-align: left;
+  text-decoration: none;
   font-size: 13px;
   cursor: pointer;
 }
-.account-menu button:hover {
+.account-menu a {
+  display: flex;
+  align-items: center;
+}
+.account-menu button:hover,
+.account-menu a:hover {
   color: var(--wine);
   background: var(--cream-soft);
 }
@@ -1094,9 +1011,7 @@ html:has(.public-site) {
   border-radius: 8px;
   background: var(--surface-base);
 }
-.app-menu {
-  display: none;
-}
+
 .demo-note {
   width: fit-content;
   max-width: 100%;
@@ -4739,27 +4654,6 @@ html:has(.public-site) {
   }
   .public-footer {
     grid-template-columns: 1fr 1fr;
-  }
-  .sidebar {
-    transform: translateX(-100%);
-    transition: 0.25s;
-  }
-  .sidebar.sidebar-open {
-    transform: translateX(0);
-  }
-  .sidebar-close {
-    display: block;
-  }
-  .sidebar-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    border: 0;
-    background: color-mix(in srgb, var(--overlay-ink) 35%, var(--transparent));
-  }
-  .app-menu {
-    display: grid;
-    margin-right: 12px;
   }
   .customer-header {
     gap: 18px;

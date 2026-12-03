@@ -1,0 +1,69 @@
+---
+import { ActionLink, Icon } from "@event-management/ui";
+import { organizerLoginHref } from "../components/app/routes";
+import SalikhaDocument from "../layouts/SalikhaDocument.astro";
+
+const steps = [
+  {
+    title: "Set up privately",
+    text: "Create a workspace, add your business details, and preview your storefront.",
+  },
+  {
+    title: "Verify and subscribe",
+    text: "Submit your business for review. After approval, choose a plan and confirm your storefront address during checkout.",
+  },
+  {
+    title: "Publish and share",
+    text: "Publish your storefront when it’s ready and share the link with customers.",
+  },
+];
+---
+
+<SalikhaDocument
+  title="For event organizers"
+  description="Set up your event business, publish a branded storefront, and manage customer inquiries on SALIKHA."
+>
+  <section class="salikha-hero salikha-wrap">
+    <div class="salikha-hero-copy">
+      <h1>
+        A storefront for <em>your event business.</em>
+      </h1>
+      <p>
+        Show what your team does best, from packages and venues to the
+        celebrations you’ve brought to life.
+      </p>
+      <div class="salikha-actions">
+        <a
+          href="/organizers/start"
+          class="button button-primary salikha-primary"
+        >
+          Create workspace <Icon name="arrow" size={18} />
+        </a>
+        <ActionLink href={organizerLoginHref({ action: "open" })}>
+          Open my workspace
+        </ActionLink>
+        <ActionLink href="/pricing">View plans</ActionLink>
+      </div>
+    </div>
+    <figure class="salikha-hero-media">
+      <img
+        src="/images/catalog-ballroom.jpg"
+        width="960"
+        height="1120"
+        alt="A ballroom set for an event"
+        fetchpriority="high"
+      />
+    </figure>
+  </section>
+  <section class="salikha-section salikha-wrap">
+    <h2>From setup to your first inquiry</h2>
+    <ol class="salikha-steps">
+      {steps.map((step) => (
+        <li>
+          <h3>{step.title}</h3>
+          <p>{step.text}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+</SalikhaDocument>

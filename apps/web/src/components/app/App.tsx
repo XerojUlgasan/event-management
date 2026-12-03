@@ -8,6 +8,10 @@ import {
   navigateWorkspace,
   useWorkspaceLocation,
 } from "../../lib/navigation/workspace-navigation";
+import {
+  parseStorefrontIntent,
+  storefrontResumeHref,
+} from "../../lib/services/salikha/storefront-intent";
 import { AdminShell } from "../workspaces/admin/AdminShell";
 import { AuthPage } from "../auth/AuthPage";
 import { CustomerDashboard } from "../workspaces/customer/CustomerDashboard";
@@ -19,9 +23,11 @@ import {
   allowedWorkspacePath,
   appHome,
   customerTab,
+  isStorefrontInquiryLogin,
   isSystemAdmin,
+  loginReturnPath,
   normalizePath,
-  workspaceReturnPath,
+  parseOrganizerLoginIntent,
 } from "./routes";
 
 export default function App({
@@ -95,6 +101,22 @@ function Workspace({
   const { status, profile, signOut } = useAuth();
   const guestId =
     path === "/login" ? new URLSearchParams(search).get("guest") : null;
+  const storefrontLogin = path === "/login" && isStorefrontInquiryLogin(search);
+  const storefrontIntent = storefrontLogin
+    ? parseStorefrontIntent(search)
+    : null;
+  const storefrontInquiryHref = storefrontIntent
+    ? storefrontResumeHref(storefrontIntent)
+    : null;
+  const organizerIntent =
+    path === "/login" ? parseOrganizerLoginIntent(search) : null;
+  let publicReturnHref = "/";
+
+  if (storefrontLogin)
+    publicReturnHref = storefrontInquiryHref ?? "/organizers";
+
+  if (organizerIntent) publicReturnHref = "/for-organizers";
+
   const [claimAttempt, setClaimAttempt] = useState(0);
   const [claimError, setClaimError] = useState("");
   const mode =
@@ -135,32 +157,29 @@ function Workspace({
       };
     }
 
-    const home = appHome(profile);
-    const params = new URLSearchParams(search);
-    const book = params.get("book");
-    const resume = params.get("booking") === "resume";
-
     if (path === "/login") {
-      if (profile.role === "customer" && (book || resume)) {
-        const next = new URLSearchParams();
-
-        if (book) next.set("book", book);
-
-        if (resume) next.set("booking", "resume");
-
-        window.location.replace(`/app/home?${next}`);
-      } else
-        window.location.replace(
-          workspaceReturnPath(profile, params.get("next")) ?? home,
-        );
+      window.location.replace(
+        loginReturnPath(profile, search, storefrontInquiryHref),
+      );
 
       return;
     }
 
+    const home = appHome(profile);
+
     if (path === "/app") navigateWorkspace(`${home}${search}${hash}`, true);
     else if (!allowedWorkspacePath(profile, path))
       navigateWorkspace(home, true);
-  }, [status, profile, path, search, hash, guestId, claimAttempt]);
+  }, [
+    status,
+    profile,
+    path,
+    search,
+    hash,
+    guestId,
+    claimAttempt,
+    storefrontInquiryHref,
+  ]);
 
   const handleSignOut = async () => {
     try {
@@ -171,7 +190,7 @@ function Workspace({
     }
   };
 
-  if (status === "loading") {
+  if (status === "loading" && !storefrontInquiryHref && !organizerIntent) {
     return (
       <div className="auth-splash">
         <Brand />
@@ -196,8 +215,12 @@ function Workspace({
     return (
       <AuthPage
         initialMode={mode}
+        storefrontInquiry={
+          storefrontLogin ? { href: storefrontInquiryHref } : undefined
+        }
+        organizerIntent={organizerIntent ?? undefined}
         onBack={() => {
-          window.location.assign("/");
+          window.location.assign(publicReturnHref);
         }}
       />
     );

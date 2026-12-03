@@ -585,6 +585,28 @@ test("package cards use a single whole-card action and inert editor or unavailab
   );
 });
 
+test("platform catalog sections identify the organizer and open its own storefront listing", async () => {
+  const { OrganizerCatalog } = await server.ssrLoadModule(
+    "/src/components/public/catalog/OrganizerCatalog.tsx",
+  );
+
+  for (const [collection, amac, luna] of [
+    ["packages", "the-garden-reception", "the-coastal-weekend"],
+    ["services", "event-styling", "destination-planning"],
+    ["showcases", "an-evening-in-bloom", "dinner-by-the-sea"],
+  ]) {
+    const html = renderToStaticMarkup(
+      createElement(OrganizerCatalog, { collection }),
+    );
+    assert.ok(html.includes(`id="${collection}"`));
+    assert.ok(html.includes(`href="/o/styled-by-amac/${collection}/${amac}"`));
+    assert.ok(html.includes(`href="/o/luna-events/${collection}/${luna}"`));
+    assert.match(html, />Styled by AMAC</);
+    assert.match(html, />Luna Events</);
+    assert.doesNotMatch(html, /Haraya Gatherings/);
+  }
+});
+
 test("public catalog thumbnails use the brand for absent images and retain dedicated images", () => {
   for (const [component, item] of [
     [publicCards.PackageCards, packageItem],

@@ -140,3 +140,24 @@ test("only ordinary internal workspace links are intercepted", () => {
     false,
   );
 });
+
+test("standalone document destinations are not intercepted or pushed into React history", () => {
+  for (const path of [
+    "/app/organizers",
+    "/app/organizers/a/bookings",
+    "/app/platform",
+    "/app/platform/organizers",
+  ]) {
+    assert.equal(click(new FakeAnchor(`https://clemora.test${path}`)), false);
+  }
+
+  assert.equal(
+    click(new FakeAnchor("https://clemora.test/app/organizers-extra")),
+    true,
+  );
+  const count = browser.entries.length;
+  navigateWorkspace("/app/organizers/a");
+  assert.equal(browser.current.pathname, "/app/organizers/a");
+  assert.equal(browser.entries.length, count);
+  assert.equal(click(new FakeAnchor("https://clemora.test/app/home")), false);
+});

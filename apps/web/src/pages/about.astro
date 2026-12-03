@@ -1,3 +1,5 @@
 ---
-return Astro.redirect("/#business-information", 301);
+import { BUSINESS_INFORMATION_FOOTER_PATH } from "@event-management/contracts/business-information";
+
+return Astro.redirect(BUSINESS_INFORMATION_FOOTER_PATH, 301);
 ---

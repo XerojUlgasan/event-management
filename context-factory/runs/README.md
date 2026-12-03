@@ -14,6 +14,10 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
+| [SALIKHA frontend standardization](2026-12-03_16-44-52_salikha-frontend-standardization.md) | SALIKHA routing and Catalog / main | complete | Try the organizer Catalog and record links in the local build. |
+| [Organizer test login](2026-12-03_15-53-21_organizer-test-login.md) | SALIKHA preview / main | complete | Use the organizer sign-in to open the Styled by AMAC dashboard. |
+| [SALIKHA customer and organizer navigation](2026-12-03_15-08-33_salikha-navigation-preview.md) | Multi-tenant website prototype / main | complete | Review the customer, organizer and internal staff journeys in the tunneled preview. |
+| [SALIKHA navigation and role dashboards](2026-12-03_14-56-58_salikha-navigation-handoff.md) | Multi-tenant website prototype / main | complete | Review the proposed customer, organizer, and staff journeys before editing. |
 | [Supabase chat image worker](2026-11-26_06-04-00_supabase-chat-image-worker.md) | Hosted chat image processing | complete | All three pending production photos received replies. |
 | [Edge Realtime delivery and token renewal](2026-11-25_02-04-00_edge-realtime-token-renewal.md) | Local Edge chat and notifications | complete | Verified two-way delivery and renewal in Chromium. Hosted rollout remains unverified. |
 | [AMAC reference-photo search](2026-11-24_15-04-19_amac-reference-photo-search.md) | Guest and signed-in chat / feat/catalog-search-chat-photo | complete | Await explicit instruction to integrate and verify on main. |

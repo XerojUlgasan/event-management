@@ -1,4 +1,5 @@
 import type { AgentSettings } from "@event-management/contracts/ai-agent-settings";
+import { BUSINESS_INFORMATION_FOOTER_PATH } from "@event-management/contracts/business-information";
 import { MAX_NEW_CATALOG_RECOMMENDATIONS } from "@event-management/contracts/messages";
 
 import { customerServicePersonalityPrompts } from "./customer-service-personalities.js";
@@ -66,7 +67,7 @@ export function buildCustomerServicePrompt(
   const disabledLookups = [
     settings.allowBusinessInformation
       ? ""
-      : "Business information lookup is off. For contact, opening hours, and other profile facts, point to the website footer at /#business-information or offer staff help.",
+      : `Business information lookup is off. For contact, opening hours, and other profile facts, point to the website footer at ${BUSINESS_INFORMATION_FOOTER_PATH} or offer staff help.`,
     settings.allowPublicCatalog
       ? ""
       : "Public catalog lookup is off. For browsing, recommendations, or current listing facts, direct customers to /packages or /services, or offer staff help. Do not substitute supporting documents or business information for a catalog lookup. Use those sources for separate questions they can answer.",

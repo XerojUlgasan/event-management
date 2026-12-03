@@ -1,6 +1,8 @@
 # Pages and application structure
 
-Astro serves public pages and mounts the React application for `/login` and `/app/*`. Inspect `apps/web/src/pages`, the Astro configuration, and `components/app/App.tsx` for current entry points. Same-origin workspace navigation uses `lib/navigation/workspace-navigation.ts`; public and login destinations use document navigation.
+Astro serves public pages and mounts the legacy React application for `/login` and its customer and admin workspace routes under `/app`. `/app/organizers` and `/app/platform` and their descendants are separate Astro documents. Their route files mount the organizer or platform island inside `layouts/SalikhaWorkspaceDocument.astro`. Inspect `apps/web/src/pages`, the Astro configuration, and `components/app/App.tsx` for current entry points.
+
+Same-origin links between legacy React workspace routes use `lib/navigation/workspace-navigation.ts`. Use normal links across document boundaries, including links from the customer workspace to My business. `lib/navigation/salikha-routes.ts` owns SALIKHA document and record paths. Organizer bookings and messages can update the selected record within their own document. An explicit unavailable record URL shows an unavailable state. A bookings or messages URL without a record can use the screen default.
 
 Page-specific composition and behavior belong in `apps/web`; shared presentation belongs in `@event-management/ui`. Follow [project structure](project-structure.md) and the [package reuse workflow](../../packages/references/reuse.md).
 

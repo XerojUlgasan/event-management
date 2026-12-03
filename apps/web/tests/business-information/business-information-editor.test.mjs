@@ -465,7 +465,9 @@ test("409 conflict keeps edits, blocks save, and reload latest replaces form aft
 test("editor shows only the simplified field set with no FAQ or link repeaters", async () => {
   await renderPage();
 
-  const footerLink = document.querySelector('a[href="/#business-information"]');
+  const footerLink = document.querySelector(
+    'a[href="/packages#business-information"]',
+  );
 
   assert.equal(footerLink?.textContent.trim(), "View website footer");
   assert.equal(document.querySelector('a[href="/about"]'), null);

@@ -9,6 +9,7 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import {
+  BUSINESS_INFORMATION_FOOTER_PATH,
   businessInformationSchema,
   emptyBusinessInformation,
   type BusinessInformation,
@@ -211,7 +212,7 @@ export function BusinessInformationPage() {
         actions={
           <a
             className="button button-secondary"
-            href="/#business-information"
+            href={BUSINESS_INFORMATION_FOOTER_PATH}
             target="_blank"
             rel="noopener noreferrer"
           >

@@ -15,6 +15,7 @@ let window,
   act,
   createElement,
   useState,
+  useSyncExternalStore,
   createRoot,
   Terms,
   PackageEditor,
@@ -132,7 +133,8 @@ before(async () => {
 
     return json({ services: [service, second], nextCursor: null });
   };
-  ({ act, createElement, useState } = await import("react"));
+  ({ act, createElement, useState, useSyncExternalStore } =
+    await import("react"));
   ({ createRoot } = await import("react-dom/client"));
   cache = await mkdtemp(join(tmpdir(), "clemora-package-dom-"));
   server = await createServer({
@@ -389,10 +391,12 @@ test("private thumbnail replacement keeps the old image through cancellation and
   const original = "https://example.test/original.png";
   const replacement = "https://example.test/replacement.png";
   const mediaId = "55555555-5555-4555-8555-555555555555";
+
   const imageUrl = () =>
     document
       .querySelector(".thumbnail-field [data-catalog-thumbnail-image]")
       ?.getAttribute("src");
+
   const saves = [];
   await render(PackageEditor, {
     initial: { ...packageItem, imageUrl: original },
@@ -554,6 +558,81 @@ test("the private package palette adds widgets without a section dropdown", asyn
     sections().map((section) => section.querySelectorAll(".pe-widget").length),
     [2, 0, 1],
   );
+});
+
+test("an organizer listing reuses the canvas and persists sample content in this browser", async () => {
+  const { DemoOrganizerCatalog } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/catalog/DemoOrganizerCatalog.tsx",
+  );
+  const { getDemoListings } = await server.ssrLoadModule(
+    "/src/demo/salikha/catalog.ts",
+  );
+  const { getDemoOrganizers, subscribeDemoOrganizers } =
+    await server.ssrLoadModule("/src/lib/services/salikha/organizers.ts");
+  window.localStorage.clear();
+
+  const organizer = getDemoOrganizers().find(
+    ({ id }) => id === "styled-by-amac",
+  );
+
+  const listing = getDemoListings(organizer, "packages")[0];
+
+  function Harness() {
+    const organizers = useSyncExternalStore(
+      subscribeDemoOrganizers,
+      getDemoOrganizers,
+    );
+
+    return createElement(DemoOrganizerCatalog, {
+      organizer: organizers.find(({ id }) => id === organizer.id),
+    });
+  }
+
+  try {
+    await render(Harness);
+    assert.ok(
+      [...document.querySelectorAll("[data-catalog-thumbnail-image]")].some(
+        (image) => image.getAttribute("src") === listing.image,
+      ),
+    );
+    await click(`Edit ${listing.title}`);
+    await click("Add Markdown");
+    await click("Add photo");
+    await click("Photo settings");
+
+    const photoSelect = input("Sample photo");
+    const alternate = photoSelect.options[1].value;
+    await act(async () => {
+      photoSelect.value = alternate;
+      photoSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await click("Done");
+    assert.equal(
+      document.querySelector("dialog.pe-overlay input[type=file]"),
+      null,
+    );
+    await click("Save listing");
+
+    const updated = getDemoListings(
+      getDemoOrganizers().find(({ id }) => id === organizer.id),
+      "packages",
+    ).find(({ slug }) => slug === listing.slug);
+
+    assert.equal(updated.image, listing.image);
+    assert.deepEqual(
+      updated.sections[0].widgets.map(({ type }) => type),
+      ["markdown", "photo"],
+    );
+    assert.equal(updated.sections[0].widgets[1].media.url, alternate);
+    assert.deepEqual(requests, []);
+    await click(`Edit ${listing.title}`);
+    assert.equal(
+      document.querySelectorAll("dialog.pe-overlay .pe-widget").length,
+      2,
+    );
+  } finally {
+    window.localStorage.clear();
+  }
 });
 
 test("Markdown widgets edit in place, render on blur, and save the source", async () => {

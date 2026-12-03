@@ -1,0 +1,17 @@
+---
+import { OrganizerDirectory } from "../../components/public/site/OrganizerDirectory";
+import SalikhaDocument from "../../layouts/SalikhaDocument.astro";
+---
+
+<SalikhaDocument
+  title="Find an organizer"
+  description="Browse event businesses by name or location."
+>
+  <div class="salikha-wrap salikha-section">
+    <header class="salikha-page-intro">
+      <h1>Find an organizer</h1>
+      <p>Explore their packages, services, and past celebrations.</p>
+    </header>
+    <OrganizerDirectory searchable client:load />
+  </div>
+</SalikhaDocument>

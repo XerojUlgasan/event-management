@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { organizerWorkspacesPath, platformPath } from "./salikha-routes";
 
 const change = "clemora:navigation";
 
@@ -14,12 +15,22 @@ export function customerBookingRequestPath(id: string) {
   return `/app/events?bookingRequest=${encodeURIComponent(id)}`;
 }
 
+export function isReactWorkspacePath(path: string) {
+  return (
+    (path === "/app" || path.startsWith("/app/")) &&
+    ![organizerWorkspacesPath, platformPath].some(
+      (root) => path === root || path.startsWith(`${root}/`),
+    )
+  );
+}
+
 export function navigateWorkspace(destination: string, replace = false) {
   const url = new URL(destination, window.location.href);
 
   if (
     url.origin !== window.location.origin ||
-    !(url.pathname === "/app" || url.pathname.startsWith("/app/"))
+    !isReactWorkspacePath(window.location.pathname) ||
+    !isReactWorkspacePath(url.pathname)
   ) {
     window.location.assign(url.href);
 
@@ -61,11 +72,7 @@ export function useWorkspaceLocation(initial: string) {
 }
 
 export function interceptWorkspaceLink(event: MouseEvent) {
-  if (!(
-    window.location.pathname === "/app" ||
-    window.location.pathname.startsWith("/app/")
-  ))
-    return;
+  if (!isReactWorkspacePath(window.location.pathname)) return;
 
   if (
     event.defaultPrevented ||
@@ -91,7 +98,7 @@ export function interceptWorkspaceLink(event: MouseEvent) {
 
   if (
     url.origin !== window.location.origin ||
-    !(url.pathname === "/app" || url.pathname.startsWith("/app/"))
+    !isReactWorkspacePath(url.pathname)
   )
     return;
 

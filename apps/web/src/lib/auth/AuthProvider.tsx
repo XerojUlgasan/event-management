@@ -24,6 +24,8 @@ import type { Profile } from "../data/auth/session";
 
 type Status = "loading" | "signed-out" | "signed-in";
 
+type SessionCheck = "checking" | "verified" | "unauthorized" | "unavailable";
+
 type FirebaseMethod = "google" | "password";
 
 export const firebaseConfigured = Boolean(
@@ -35,6 +37,8 @@ export const firebaseConfigured = Boolean(
 type AuthContextValue = {
   status: Status;
   profile: Profile | null;
+  sessionCheck: SessionCheck;
+  refreshSession: (force?: boolean) => Promise<Profile | null>;
   error: string;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
@@ -112,18 +116,26 @@ async function withFirebase<T>(
   }
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({
+  children,
+  revalidateSignedOut = false,
+}: {
+  children: ReactNode;
+  revalidateSignedOut?: boolean;
+}) {
   const { notify, notifyError } = useNotifications();
   const pendingPasswordChange = useRef<Promise<void> | null>(null);
   const [status, setStatus] = useState<Status>("loading");
+  const [sessionCheck, setSessionCheck] = useState<SessionCheck>("checking");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
   const operation = useRef(0);
   const statusRef = useRef(status);
   statusRef.current = status;
-  const probe = useRef<Promise<void> | null>(null);
+  const probe = useRef<Promise<Profile | null> | null>(null);
   const authBusy = useRef(false);
   const probeFailure = useRef(false);
+  const initialFailure = useRef(false);
 
   useEffect(() => {
     try {
@@ -141,71 +153,87 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [notify]);
 
-  useEffect(() => {
-    const current = ++operation.current;
-    let active = true;
-    void getMe()
-      .then((nextProfile) => {
-        if (!active || current !== operation.current) return;
+  const refreshSession = useCallback(
+    (force = false): Promise<Profile | null> => {
+      if (probe.current && !force) return probe.current;
 
-        setProfile(nextProfile);
-        setStatus("signed-in");
-      })
-      .catch((cause) => {
-        if (!active || current !== operation.current) return;
-
-        if (!(cause instanceof ApiError && cause.status === 401)) {
-          setError(notifyError(messageFor(cause)));
-        }
-
-        setStatus("signed-out");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [notifyError]);
-
-  useEffect(() => {
-    let active = true;
-
-    const revalidate = () => {
-      if (
-        statusRef.current !== "signed-in" ||
-        probe.current ||
-        authBusy.current
-      )
-        return;
-
-      const current = operation.current;
+      const current = force ? ++operation.current : operation.current;
 
       const pending = getMe()
         .then((nextProfile) => {
-          if (!active || current !== operation.current) return;
+          if (current !== operation.current)
+            throw new Error("Session check superseded");
+
+          if (initialFailure.current) {
+            setError("");
+            initialFailure.current = false;
+          }
 
           setProfile(nextProfile);
+          setStatus("signed-in");
+          setSessionCheck("verified");
           probeFailure.current = false;
+
+          return nextProfile;
         })
         .catch((cause) => {
-          if (!active || current !== operation.current) return;
+          if (current === operation.current) {
+            if (cause instanceof ApiError && cause.status === 401) {
+              if (initialFailure.current) {
+                setError("");
+                initialFailure.current = false;
+              }
 
-          if (cause instanceof ApiError && cause.status === 401) {
-            ++operation.current;
-            setProfile(null);
-            setStatus("signed-out");
-          } else if (!probeFailure.current) {
-            probeFailure.current = true;
-            notifyError(
-              cause,
-              "Unable to check your session. Please try again.",
-            );
+              setProfile(null);
+              setStatus("signed-out");
+              setSessionCheck("unauthorized");
+              probeFailure.current = false;
+
+              return null;
+            }
+
+            setSessionCheck("unavailable");
+
+            if (statusRef.current === "loading") setStatus("signed-out");
+
+            if (!probeFailure.current) {
+              probeFailure.current = true;
+
+              if (statusRef.current === "loading") {
+                initialFailure.current = true;
+                setError(notifyError(messageFor(cause)));
+              } else
+                notifyError(
+                  cause,
+                  "Unable to check your session. Please try again.",
+                );
+            }
           }
+
+          throw cause;
         })
         .finally(() => {
           if (probe.current === pending) probe.current = null;
         });
 
       probe.current = pending;
+
+      return pending;
+    },
+    [notifyError],
+  );
+
+  useEffect(() => {
+    void refreshSession().catch(() => {});
+
+    const revalidate = () => {
+      if (
+        !authBusy.current &&
+        (statusRef.current === "signed-in" || revalidateSignedOut)
+      )
+        void refreshSession(
+          revalidateSignedOut && Boolean(probe.current),
+        ).catch(() => {});
     };
 
     const onVisible = () => {
@@ -217,12 +245,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
-      active = false;
+      ++operation.current;
+      probe.current = null;
       window.removeEventListener("clemora:session-check", revalidate);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [notifyError]);
+  }, [refreshSession, revalidateSignedOut]);
 
   const run = useCallback(
     async (
@@ -233,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authBusy.current = true;
       probe.current = null;
       setError("");
+      initialFailure.current = false;
       let checkSession = false;
 
       try {
@@ -250,6 +280,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setProfile(nextProfile);
         setStatus(nextProfile ? "signed-in" : "signed-out");
+        setSessionCheck(nextProfile ? "verified" : "unauthorized");
+        probeFailure.current = false;
       } catch (cause) {
         if (current === operation.current) {
           checkSession =
@@ -338,6 +370,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         status,
         profile,
+        sessionCheck,
+        refreshSession,
         error,
         signIn,
         signUp,

@@ -6,6 +6,7 @@ For contributor-guidance changes, walk each affected row from root AGENTS.md thr
 | --- | --- |
 | Explain package saving, no edits | API structure + frontend client layers. Explain actual request/service/query/result; no changes or invented generated client. |
 | CSS-only adjustment, mock page, shared color | Frontend + packages → project structure + mandatory reuse → relevant styling/theme/UI references. Inspect exports/stories/tokens; complete reuse audit and rendered checks. |
+| Organizer or platform workspace navigation | Frontend + packages → project structure, pages and application structure, and mandatory reuse → implementation and matching identity or messages rules. Walk legacy-to-document links and check direct record URLs, reload, and Back. Check account authorization in the API. |
 | Shared component or registry/shadcn addition | Frontend + packages → reuse + components/Storybook + shadcn when installing. Inspect configured destinations/dependencies; verify consuming views and stories. |
 | Authentication/session permission change | API → auth/sessions + verification; matching identity/business rules. Add frontend auth only for affected browser flow. Check authorization at API boundary. |
 | Message field/file/collection limit | Contracts → shared limits + API type sync; API schema/body caps and relevant frontend hints. Follow authoritative constant and behavior checks; every UI edit still requires reuse. |

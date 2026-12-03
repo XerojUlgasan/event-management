@@ -11,8 +11,9 @@ export function CatalogCreateDialog<T extends { name: string }>({
   renderDetails,
   privateProposal = false,
   uploading = false,
+  nameMaxLength = MAX_CATALOG_TEXT_LENGTH,
 }: {
-  entity: "package" | "service";
+  entity: "package" | "service" | "listing";
   privateProposal?: boolean;
   initial: T;
   onClose: () => void;
@@ -21,6 +22,7 @@ export function CatalogCreateDialog<T extends { name: string }>({
   renderDetails: (content: T, setContent: (content: T) => void) => ReactNode;
   /** When true the Continue button is disabled (e.g. a thumbnail upload is in progress). */
   uploading?: boolean;
+  nameMaxLength?: number;
 }) {
   const [content, setContent] = useState(initial);
   const [error, setError] = useState("");
@@ -33,7 +35,9 @@ export function CatalogCreateDialog<T extends { name: string }>({
       intro={
         privateProposal
           ? "Fill in the details first. Fields marked * are required. Next, add content in the editor. Saving creates a private package for this request."
-          : `Fill in the details first. Fields marked * are required. Next, add ${entity === "service" ? "the required service photo and " : ""}content in the editor. Your ${entity} is published only when you save.`
+          : entity === "listing"
+            ? "Fill in the details, then arrange the listing’s content in the editor. The demo stores your edits in this browser."
+            : `Fill in the details first. Fields marked * are required. Next, add ${entity === "service" ? "the required service photo and " : ""}content in the editor. Your ${entity} is published only when you save.`
       }
       onClose={onClose}
     >
@@ -52,14 +56,14 @@ export function CatalogCreateDialog<T extends { name: string }>({
         <div className="form-grid">
           <FormField
             className="full"
-            label={`${entity === "package" ? "Package" : "Service"} name *`}
+            label={`${entity[0].toUpperCase()}${entity.slice(1)} name *`}
           >
             {(field) => (
               <Input
                 {...field}
                 ref={nameInput}
                 required
-                maxLength={MAX_CATALOG_TEXT_LENGTH}
+                maxLength={nameMaxLength}
                 value={content.name}
                 onChange={(event) =>
                   setContent({ ...content, name: event.target.value })

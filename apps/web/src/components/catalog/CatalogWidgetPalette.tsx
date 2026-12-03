@@ -26,15 +26,21 @@ const pointAt = (event: PointerEvent<HTMLButtonElement>): PalettePoint => ({
 
 export function CatalogWidgetPalette({
   disabled,
+  types,
   onAdd,
   onDrag,
   onDrop,
 }: {
   disabled: boolean;
+  types?: readonly PaletteWidget[];
   onAdd: (type: PaletteWidget) => void;
   onDrag: (point: PalettePoint | null) => void;
   onDrop: (type: PaletteWidget, point: PalettePoint) => void;
 }) {
+  const tools = types
+    ? widgetTools.filter(({ type }) => types.includes(type))
+    : widgetTools;
+
   const gesture = useRef<Gesture | null>(null);
   const suppressClick = useRef(false);
   const [dragging, setDragging] = useState<PaletteWidget | null>(null);
@@ -57,7 +63,7 @@ export function CatalogWidgetPalette({
 
   return (
     <aside className="pe-sidebar" aria-label="Widget palette">
-      {widgetTools.map(({ type, icon, label }) => (
+      {tools.map(({ type, icon, label }) => (
         <Button
           key={type}
           variant="secondary"

@@ -1,0 +1,27 @@
+---
+import { organizerWorkspaceSegments } from "../../../lib/navigation/salikha-routes";
+import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
+import { DemoOrganizerPage } from "../../../components/workspaces/organizer/DemoOrganizerPage";
+
+const [workspaceId, section, ...rest] = organizerWorkspaceSegments(
+  Astro.url.pathname,
+);
+
+const preview =
+  section === "storefront" && rest.length === 1 && rest[0] === "preview";
+
+const inquiryId =
+  section === "bookings" && rest.length === 1 ? rest[0] : undefined;
+---
+
+<SalikhaWorkspaceDocument title="Organizer workspaces">
+  <DemoOrganizerPage
+    client:load
+    workspaceId={workspaceId}
+    accountMode={Astro.url.searchParams.get("account") === "1"}
+    section={section}
+    preview={preview}
+    inquiryId={inquiryId}
+    unmatched={rest.length > 0 && !preview && !inquiryId}
+  />
+</SalikhaWorkspaceDocument>

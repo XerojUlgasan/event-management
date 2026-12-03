@@ -1,0 +1,109 @@
+---
+import { Icon } from "@event-management/ui";
+import "../styles/app.css";
+import "../styles/showcases/public.css";
+import "../styles/public/salikha.css";
+
+interface Props {
+  title: string;
+  description: string;
+  storefront?: boolean;
+  demo?: boolean;
+}
+
+const { title, description, storefront = false, demo = false } = Astro.props;
+
+const links = [
+  { href: "/#packages", label: "Packages" },
+  { href: "/#services", label: "Services" },
+  { href: "/#showcases", label: "Showcases" },
+  { href: "/organizers", label: "Find an organizer" },
+  { href: "/for-organizers", label: "For organizers" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    {(demo || storefront) && <meta name="robots" content="noindex" />}
+    <link rel="icon" href="/salikha-mark.svg" type="image/svg+xml" />
+    <title>{title} · SALIKHA</title>
+  </head>
+  <body>
+    <div class="salikha-site">
+      <a href="#main-content" class="salikha-skip">
+        Skip to content
+      </a>
+      {!storefront && (
+        <header class="salikha-header">
+          <div class="salikha-wrap salikha-header-inner">
+            <a class="salikha-wordmark" href="/" aria-label="SALIKHA home">
+              <Icon name="spark" size={22} /> SALIKHA
+            </a>
+            <nav class="salikha-desktop-nav" aria-label="Main navigation">
+              {links.map(({ href, label }) => (
+                <a
+                  href={href}
+                  aria-current={
+                    Astro.url.pathname === href ? "page" : undefined
+                  }
+                >
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <div class="salikha-header-actions">
+              <a href="/login" class="salikha-sign-in">
+                Sign in
+              </a>
+              <details class="salikha-mobile-nav">
+                <summary aria-label="Open navigation">
+                  <Icon name="menu" />
+                </summary>
+                <nav aria-label="Mobile navigation">
+                  {links.map(({ href, label }) => (
+                    <a href={href}>{label}</a>
+                  ))}
+                  <a href="/login">Sign in</a>
+                </nav>
+              </details>
+            </div>
+          </div>
+        </header>
+      )}
+      <main id="main-content">
+        <slot />
+      </main>
+      {!storefront && (
+        <footer class="salikha-footer">
+          <div class="salikha-wrap salikha-footer-inner">
+            <div>
+              <a class="salikha-wordmark" href="/" aria-label="SALIKHA home">
+                <Icon name="spark" size={22} /> SALIKHA
+              </a>
+              <p>Event organizers and their work, all in one place.</p>
+            </div>
+            <nav aria-label="Footer navigation">
+              <a href="/organizers">Find an organizer</a>
+              <a href="/for-organizers">For organizers</a>
+              <a href="/pricing">View plans</a>
+            </nav>
+          </div>
+        </footer>
+      )}
+    </div>
+    <script>
+      document
+        .querySelectorAll<HTMLDetailsElement>(".salikha-mobile-nav")
+        .forEach((menu) => {
+          menu.addEventListener("click", (event) => {
+            if (event.target instanceof Element && event.target.closest("a"))
+              menu.open = false;
+          });
+        });
+    </script>
+  </body>
+</html>

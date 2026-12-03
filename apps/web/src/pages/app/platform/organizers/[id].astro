@@ -1,0 +1,10 @@
+---
+import SalikhaWorkspaceDocument from "../../../../layouts/SalikhaWorkspaceDocument.astro";
+import { DemoPlatformPage } from "../../../../components/workspaces/platform/organizers/DemoPlatformPage";
+
+const { id } = Astro.params;
+---
+
+<SalikhaWorkspaceDocument title="Organizer review">
+  <DemoPlatformPage client:load page="detail" organizerId={id} />
+</SalikhaWorkspaceDocument>

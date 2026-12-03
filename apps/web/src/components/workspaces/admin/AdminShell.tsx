@@ -23,6 +23,7 @@ import { ReportsPage } from "./reports/ReportsPage";
 import { CustomersPage } from "./users/CustomersPage";
 import { BusinessInformationPage } from "./business-information/BusinessInformationPage";
 import { AdminSidebar } from "./AdminSidebar";
+import { adminDemoPages } from "./navigation";
 import { AccountSettings } from "../../auth/AccountSettings";
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { adminPaths } from "../../app/routes";
@@ -127,6 +128,28 @@ export function AdminShell({
 }) {
   const name = profile.displayName ?? profile.email;
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarTrigger = useRef<HTMLButtonElement>(null);
+
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+    sidebarTrigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+
+    document
+      .querySelector<HTMLButtonElement>("#admin-workspace-nav .sidebar-close")
+      ?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeSidebar();
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
   const [businessInformationVisited, setBusinessInformationVisited] = useState(
     active === "BusinessInformation",
   );
@@ -189,7 +212,7 @@ export function AdminShell({
             active={active}
             onNavigate={go}
             collapsed={!sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
+            onClose={closeSidebar}
             accountMenu={
               <AccountMenu
                 name={name}
@@ -206,7 +229,7 @@ export function AdminShell({
             <Button
               variant="plain"
               className="sidebar-scrim"
-              onClick={() => setSidebarOpen(false)}
+              onClick={closeSidebar}
               aria-label="Close sidebar"
             ></Button>
           )}
@@ -216,9 +239,12 @@ export function AdminShell({
         <header className="app-header">
           <div className="app-header-leading">
             <Button
+              ref={sidebarTrigger}
               variant="plain"
               className="icon-button app-menu"
               aria-label="Open sidebar"
+              aria-expanded={sidebarOpen}
+              aria-controls="admin-workspace-nav"
               onClick={() => setSidebarOpen(true)}
             >
               <Icon name="menu" />
@@ -238,18 +264,11 @@ export function AdminShell({
         </header>
       }
     >
-      {active !== "AI" &&
-        active !== "Bookings" &&
-        active !== "Packages" &&
-        active !== "Services" &&
-        active !== "Showcases" &&
-        active !== "BusinessInformation" &&
-        active !== "Administration" &&
-        active !== "Messages" && (
-          <p className="demo-note" role="note">
-            Demo preview · Changes on this screen are not submitted.
-          </p>
-        )}
+      {adminDemoPages.has(active) && (
+        <p className="demo-note" role="note">
+          Demo preview · Changes on this screen are not submitted.
+        </p>
+      )}
       {body}
       <div hidden={active !== "BusinessInformation"}>
         {businessInformationVisited && <BusinessInformationPage />}

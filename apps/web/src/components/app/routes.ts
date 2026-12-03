@@ -1,4 +1,5 @@
 import type { NavKey } from "./navigation-types";
+import type { DemoPlan } from "../../demo/salikha/organizers";
 
 export const adminAiPaths = {
   agent: "/app/ai/agent",
@@ -118,6 +119,109 @@ export function workspaceReturnPath(
   } catch {
     return null;
   }
+}
+
+function hasLegacyLoginIntent(params: URLSearchParams) {
+  return (
+    !!params.get("guest") ||
+    !!params.get("book") ||
+    params.get("booking") === "resume" ||
+    !!params.get("next")
+  );
+}
+
+export function isStorefrontInquiryLogin(search: string) {
+  const params = new URLSearchParams(search);
+
+  return params.has("storefront") && !hasLegacyLoginIntent(params);
+}
+
+export type OrganizerLoginIntent =
+  { action: "open" } | { action: "create"; plan?: DemoPlan };
+
+export function organizerLoginHref(intent: OrganizerLoginIntent) {
+  const params = new URLSearchParams({ organizer: intent.action });
+
+  if (intent.action === "create" && intent.plan)
+    params.set("plan", intent.plan);
+
+  return `/login?${params}`;
+}
+
+export function parseOrganizerLoginIntent(
+  search: string,
+): OrganizerLoginIntent | null {
+  const params = new URLSearchParams(search);
+  const actions = params.getAll("organizer");
+  const plans = params.getAll("plan");
+
+  if (
+    actions.length !== 1 ||
+    params.has("storefront") ||
+    hasLegacyLoginIntent(params)
+  )
+    return null;
+
+  if (actions[0] === "open" && !plans.length) return { action: "open" };
+
+  if (actions[0] !== "create" || plans.length > 1) return null;
+
+  const plan = plans[0];
+
+  if (!plans.length) return { action: "create" };
+
+  return plan === "starter" || plan === "studio"
+    ? { action: "create", plan }
+    : null;
+}
+
+export function organizerEntryPath(
+  intent: OrganizerLoginIntent,
+  account: boolean,
+) {
+  const params = new URLSearchParams();
+
+  if (account) params.set("account", "1");
+
+  if (intent.action === "create" && intent.plan)
+    params.set("plan", intent.plan);
+
+  const path =
+    intent.action === "open" ? "/app/organizers" : "/organizers/start";
+
+  return params.size ? `${path}?${params}` : path;
+}
+
+export function loginReturnPath(
+  profile: { role: string },
+  search: string,
+  storefrontInquiryHref: string | null = null,
+) {
+  const params = new URLSearchParams(search);
+
+  if (profile.role === "customer") {
+    const book = params.get("book");
+    const resume = params.get("booking") === "resume";
+
+    if (book || resume) {
+      const next = new URLSearchParams();
+
+      if (book) next.set("book", book);
+
+      if (resume) next.set("booking", "resume");
+
+      return `/app/home?${next}`;
+    }
+
+    if (storefrontInquiryHref && isStorefrontInquiryLogin(search))
+      return storefrontInquiryHref;
+
+    const organizerIntent = parseOrganizerLoginIntent(search);
+
+    if (organizerIntent) return organizerEntryPath(organizerIntent, true);
+  }
+
+  return workspaceReturnPath(profile, params.get("next")) ?? appHome(profile);
 }
 
 export function normalizePath(path: string) {

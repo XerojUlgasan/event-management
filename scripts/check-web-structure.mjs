@@ -40,9 +40,15 @@ const domains = new Set([
   "messages",
   "notifications",
   "event-days",
+  "salikha",
 ]);
 
-const roles = new Set(["admin", "customer"]);
+const workspaceSurfaces = new Set([
+  "admin",
+  "customer",
+  "organizer",
+  "platform",
+]);
 
 function report(path, message, line) {
   failures.push(`${relative(root, path)}${line ? `:${line}` : ""}: ${message}`);
@@ -151,18 +157,19 @@ function checkPlacement(path) {
         );
     } else if (group === "workspaces") {
       if (
-        !roles.has(sub) ||
+        !workspaceSurfaces.has(sub) ||
         (rest.length === 1 &&
           !(
             /(?:Shell|Sidebar|Dashboard)\.tsx$/.test(name) ||
-            name === "navigation.ts"
+            name === "navigation.ts" ||
+            (sub === "organizer" && name === "DemoOrganizerPage.tsx")
           )) ||
         rest.length > 2 ||
         rest.length < 1
       )
         report(
           path,
-          "Place workspace shells and navigation at workspaces/<role>/; group pages under a responsibility folder.",
+          "Place workspace shell and entry files at workspaces/<surface>/; group screens under a responsibility folder.",
         );
     } else if (!domains.has(group) || tail.length !== 2)
       report(
@@ -195,11 +202,20 @@ function checkPlacement(path) {
     if (
       !(tail.length === 1 && name === "app.css") &&
       !(tail.length === 2 && kebab.test(tail[0]) && tail[0] !== "workspaces") &&
-      !(tail.length === 3 && tail[0] === "workspaces" && roles.has(tail[1]))
+      !(
+        tail.length === 2 &&
+        tail[0] === "workspaces" &&
+        name === "navigation.css"
+      ) &&
+      !(
+        tail.length === 3 &&
+        tail[0] === "workspaces" &&
+        workspaceSurfaces.has(tail[1])
+      )
     )
       report(
         path,
-        "Place styles under styles/<domain>/ or styles/workspaces/<role>/; app.css is the root entry.",
+        "Place styles under styles/<domain>/ or styles/workspaces/<surface>/; shared workspace navigation uses styles/workspaces/navigation.css.",
       );
   } else if (layer === "demo") {
     if (extension !== ".ts")

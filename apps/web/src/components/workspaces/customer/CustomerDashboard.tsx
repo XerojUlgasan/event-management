@@ -4,7 +4,7 @@ import {
 } from "../../../lib/services/messages/booking-review";
 import { ApiError } from "../../../lib/http/request";
 import { navigateWorkspace } from "../../../lib/navigation/workspace-navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Avatar,
   Brand,
@@ -16,6 +16,12 @@ import {
 
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { photos } from "../../../demo/catalog/photos";
+import {
+  demoAccountOwnerId,
+  getDemoBusinessHref,
+  getManagedDemoOrganizers,
+  subscribeDemoPerson,
+} from "../../../lib/services/salikha/person";
 import { BookingList } from "../../booking-requests/BookingList";
 import { CustomerCatalogPage } from "./catalog/CustomerCatalogPage";
 import { CustomerHomeNextStep } from "./home/CustomerHomeNextStep";
@@ -116,6 +122,14 @@ export function CustomerDashboard({
   };
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const businessOwner = demoAccountOwnerId(profileId);
+
+  const hasManagedBusinesses = useSyncExternalStore(
+    subscribeDemoPerson,
+    () => getManagedDemoOrganizers(businessOwner).length > 0,
+    () => false,
+  );
+
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const [mobilePane, setMobilePane] = useState<"inbox" | "thread" | null>(null);
@@ -775,6 +789,14 @@ export function CustomerDashboard({
             </Button>
             {accountMenuOpen && (
               <div className="account-menu" id="customer-account-menu">
+                {hasManagedBusinesses && (
+                  <a
+                    className="ui-button-plain"
+                    href={getDemoBusinessHref(businessOwner)}
+                  >
+                    My business
+                  </a>
+                )}
                 <Button
                   variant="plain"
                   type="button"
