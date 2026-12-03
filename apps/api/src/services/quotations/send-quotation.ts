@@ -196,7 +196,7 @@ export async function sendQuotationService(
 
       await createNotificationData(
         trx,
-        { userId: booking.customer_id },
+        { userId: booking.customer_id, organizerId: booking.organizer_id },
         row.id,
         {
           type: "quotation_sent",

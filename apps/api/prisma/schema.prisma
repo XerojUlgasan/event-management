@@ -37,6 +37,7 @@ model Organizer {
   notifications Notification[]
   packages Package[]
   services Service[]
+  venues Venue[]
   mediaAssets MediaAsset[]
   supportingDocuments SupportingDocument[]
   auditEvents AuditEvent[]
@@ -274,6 +275,30 @@ model Service {
   @@map("services")
 }
 
+model Venue {
+  organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
+  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  name String
+  slug String
+  description String @default("")
+  location String?
+  maxGuests Int? @map("max_guests")
+  canvas Json @default("[]") @db.JsonB
+  thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
+  // The migration clears only the nullable reference when the parent is deleted.
+  thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([organizerId, slug])
+  @@index([organizerId, thumbnailMediaId])
+  @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "venues_canvas_idx")
+  @@map("venues")
+}
+
 model MediaAsset {
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -289,6 +314,7 @@ model MediaAsset {
   creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   thumbnailPackages Package[] @relation("PackageThumbnail")
   thumbnailServices Service[] @relation("ServiceThumbnail")
+  thumbnailVenues Venue[] @relation("VenueThumbnail")
   knowledge CatalogKnowledge[]
   showcaseCover ShowcaseRecord[] @relation("ShowcaseCover")
   showcaseRecordId String? @map("showcase_record_id") @db.Uuid

@@ -1,4 +1,7 @@
-import { sectionsSchema } from "@event-management/contracts/catalog-canvas";
+import {
+  sectionsSchema,
+  storedSectionsSchema,
+} from "@event-management/contracts/catalog-canvas";
 import type {
   Database,
   CanvasOwner,
@@ -19,7 +22,18 @@ export async function readCatalogSectionsService(
   db: Database,
   owner: CanvasOwner,
 ) {
-  const sections = await readStoredCanvasData(db, owner);
+  return resolveCatalogSectionsService(
+    db,
+    await readStoredCanvasData(db, owner),
+  );
+}
+
+export async function resolveCatalogSectionsService(
+  db: Database,
+  canvas: unknown,
+  organizerId?: string,
+) {
+  const sections = storedSectionsSchema.parse(canvas);
 
   const serviceIds = [
     ...new Set(
@@ -43,10 +57,10 @@ export async function readCatalogSectionsService(
     ),
   ];
 
-  const packages = await listCanvasPackagesData(db, packageIds);
-  const services = await listCanvasServicesData(db, serviceIds);
+  const packages = await listCanvasPackagesData(db, packageIds, organizerId);
+  const services = await listCanvasServicesData(db, serviceIds, organizerId);
   const ids = canvasMediaIds(sections);
-  const assets = await listCanvasAssetsData(db, ids);
+  const assets = await listCanvasAssetsData(db, ids, organizerId);
 
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
 
@@ -61,32 +75,35 @@ export async function readCatalogSectionsService(
   return sectionsSchema.parse(
     sections.map((section) => ({
       ...section,
-      widgets: section.widgets.map(({ mediaId, ...widget }) => {
-        if (widget.type === "package")
+      widgets: section.widgets
+        .filter(({ mediaId }) => !organizerId || !mediaId || byId.has(mediaId))
+        .map(({ mediaId, ...widget }) => {
+          if (widget.type === "package")
+            return {
+              ...widget,
+              media: null,
+              package: packageById.get(widget.packageId ?? "") ?? null,
+            };
+
+          if (widget.type === "service")
+            return {
+              ...widget,
+              media: null,
+              service: serviceById.get(widget.serviceId ?? "") ?? null,
+            };
+
+          if (!mediaId) return { ...widget, media: null };
+
+          const media = byId.get(mediaId);
+
+          if (!media)
+            throw new Error(`Catalog media ${mediaId} is unavailable`);
+
           return {
             ...widget,
-            media: null,
-            package: packageById.get(widget.packageId ?? "") ?? null,
+            media: canvasMedia(media),
           };
-
-        if (widget.type === "service")
-          return {
-            ...widget,
-            media: null,
-            service: serviceById.get(widget.serviceId ?? "") ?? null,
-          };
-
-        if (!mediaId) return { ...widget, media: null };
-
-        const media = byId.get(mediaId);
-
-        if (!media) throw new Error(`Catalog media ${mediaId} is unavailable`);
-
-        return {
-          ...widget,
-          media: canvasMedia(media),
-        };
-      }),
+        }),
     })),
   );
 }

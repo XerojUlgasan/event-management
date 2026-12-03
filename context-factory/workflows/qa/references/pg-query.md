@@ -11,7 +11,7 @@ node context-factory/tools/qa/pg-query.mjs 'SELECT current_database() AS databas
 SQL is the first argument; optional bound parameters are a JSON array in the second. Keep SQL inside single shell quotes so `$1` is passed to PostgreSQL. For multiline SQL, use quoted standard input:
 
 ```sh
-node context-factory/tools/qa/pg-query.mjs - '["user1@gmail.com"]' <<'SQL'
+node context-factory/tools/qa/pg-query.mjs - '["customer01@salikha.example.test"]' <<'SQL'
 SELECT id, email, display_name, role
 FROM users
 WHERE lower(trim(email)) = $1;
@@ -50,7 +50,7 @@ FROM users
 WHERE lower(trim(email)) = $1;
 ```
 
-Bind `["admin1@gmail.com"]` or another fixture email. This proves stored account setup; successful login must still be checked through the API/browser.
+Bind `["amac-admin@salikha.example.test"]` or another fixture email. This proves stored account setup; successful login must still be checked through the API/browser.
 
 ## Inspect an account's active sessions
 

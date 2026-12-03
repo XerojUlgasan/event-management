@@ -1,27 +1,48 @@
 ---
 import { OrganizerStorefront } from "../../../components/public/site/OrganizerStorefront";
-import { seedOrganizers } from "../../../demo/salikha/organizers";
-import { isPublicDemoOrganizer } from "../../../lib/services/salikha/organizers";
+import { catalogCollectionSchema } from "@event-management/contracts/organizer-catalog";
+import {
+  loadOrganizerCatalog,
+  loadOrganizerListing,
+} from "../../../lib/server/catalog/load-organizer-catalog";
 import SalikhaDocument from "../../../layouts/SalikhaDocument.astro";
 
 const slug = Astro.params.slug ?? "";
-const path = Astro.params.path ?? "";
 
-const demo = seedOrganizers.find(
-  (organizer) => organizer.slug === slug && isPublicDemoOrganizer(organizer),
-);
+const [section, listingSlug, ...rest] = (Astro.params.path ?? "")
+  .split("/")
+  .filter(Boolean);
+
+const collection = catalogCollectionSchema.safeParse(section).data;
+
+const validPath = !rest.length && (!section || collection !== undefined);
+
+const [catalog, listing] = await Promise.all([
+  slug ? loadOrganizerCatalog(slug) : null,
+  slug && validPath && collection && listingSlug
+    ? loadOrganizerListing(slug, collection, listingSlug)
+    : null,
+]);
+
+const unavailable = !validPath || (listingSlug !== undefined && !listing);
+
+if (!catalog || unavailable) Astro.response.status = 404;
 ---
 
 <SalikhaDocument
-  title={demo?.name ?? "Organizer storefront"}
+  title={listing?.name ?? catalog?.organizer.name ?? "Organizer storefront"}
   description={
-    demo?.description ?? "Explore the organizer’s work and send an inquiry."
+    listing?.description ||
+    catalog?.organizer.profile?.description ||
+    "Explore the organizer’s work and send an inquiry."
   }
   storefront
 >
   <OrganizerStorefront
-    {slug}
-    {path}
+    {catalog}
+    {collection}
+    {listing}
+    {unavailable}
     resume={Astro.url.searchParams.get("inquiry") === "resume"}
     client:load
   />

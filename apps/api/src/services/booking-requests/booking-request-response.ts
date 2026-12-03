@@ -14,6 +14,18 @@ export async function bookingRequestDtos(
   db: Database,
   rows: (Selectable<BookingRequests> & { revision: string })[],
 ) {
+  if (!rows.length) return [];
+
+  const organizers = new Map(
+    (
+      await db
+        .selectFrom("organizers")
+        .select(["id", "name"])
+        .where("id", "in", [...new Set(rows.map((row) => row.organizer_id))])
+        .execute()
+    ).map((organizer) => [organizer.id, organizer.name]),
+  );
+
   const packages = new Map(
     (
       await listBookingPackagesData(db, [
@@ -57,6 +69,7 @@ export async function bookingRequestDtos(
     return {
       id: r.id,
       reference: r.reference,
+      organizerName: organizers.get(r.organizer_id),
       customerId: r.customer_id,
       packageId: r.package_id,
       packagePrice: pkg

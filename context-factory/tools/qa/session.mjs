@@ -1,26 +1,31 @@
 #!/usr/bin/env node
 import "./config.mjs";
 import { mkdtemp, writeFile } from "node:fs/promises";
+import { isIPv4 } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 async function main() {
   const [email, apiUrl = `http://localhost:${process.env.API_PORT ?? 3000}/v1`, ...extra] = process.argv.slice(2);
   if (email === "--help") return console.log("Usage: node context-factory/tools/qa/session.mjs FIXTURE_EMAIL [LOCAL_API_BASE_URL]");
-  if (extra.length || !/^(?:(?:admin1|user[1-5])@gmail\.com|customer(?:[1-9]|10)@example\.test)$/.test(email ?? "")) {
-    throw new Error("Choose a documented legacy or example.test demo fixture.");
+  if (extra.length || !/^[a-z0-9-]+@salikha\.example\.test$/.test(email ?? "")) {
+    throw new Error("Choose a documented SALIKHA demo fixture.");
   }
   const target = new URL(apiUrl);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
+    (isIPv4(target.hostname) && target.hostname.startsWith("127.77."));
   if (!["http:", "https:"].includes(target.protocol) ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
+      !loopback ||
       target.username || target.password || target.search || target.hash) {
     throw new Error("Use a local API base URL, including /v1. Fixture logins are for local QA.");
   }
+  const password = process.env.SALIKHA_SEED_PASSWORD;
+  if (!password) throw new Error("Load SALIKHA_SEED_PASSWORD from the local fixture settings.");
   const baseUrl = target.href.replace(/\/$/, "");
   const response = await fetch(`${baseUrl}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password: "p@ssword01" }),
+    body: JSON.stringify({ email, password }),
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });

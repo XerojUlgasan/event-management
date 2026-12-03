@@ -1,5 +1,17 @@
 # Catalog media and image migrations
 
+## Local R2 for seeds and Edge Functions
+
+On Linux, `pnpm dev` starts Wrangler's simulated `salikha-local` bucket after starting local Supabase, and stops the R2 process when the dev session ends. Use `pnpm r2:dev` to run R2 on its own after starting Supabase. Wrangler listens on loopback. The S3 relay listens on the Supabase Docker bridge so the same endpoint works from Node and Edge Functions. Wrangler keeps the objects in `.scratch/local-r2/state` between restarts.
+
+The command generates `.scratch/local-r2/.env.r2.local` with the endpoint, local access key, secret, and bucket name. Replace the matching R2 variables in `apps/supabase/.env.functions` for local Edge serving, then restart the local function. Keep the bucket running while the app serves those images. The production deploy command requires a hosted HTTPS R2 endpoint in its function environment.
+
+To run the database seed with the same local storage, load the generated settings for the seed process. Use a local development database with migrations applied.
+
+```sh
+(set -a; . .scratch/local-r2/.env.r2.local; . .secrets/salikha-rollout.env.local; set +a; pnpm db:seed)
+```
+
 ## Shared catalog canvas media
 
 Packages and services store their canvas as ordered section/widget arrays in the owner's `canvas` JSONB column. A widget stores its `mediaId`; `media_assets` remains the authoritative media record for source, kind, optional URL, MIME type, and storage metadata. Uploaded bytes use the owner paths below in the private Cloudflare R2 bucket. Migration `20261116072801_embed_catalog_canvas` does not copy or delete media records or Storage objects. The shared editor uploads one file at a time to `POST /v1/admin/catalog-media`. An upload remains pending until a catalog save references its media ID. The owning administrator can discard an unreferenced upload through `DELETE /v1/admin/catalog-media/{id}`. Saved uploads stream through `GET /v1/catalog-media/{id}`.
@@ -25,9 +37,11 @@ Uploaded canvas images must be JPEG, PNG, or WebP and at most 10 MiB. Videos mus
 
 Photo and video widgets accept uploads only. External image/video URLs and hosted YouTube/Vimeo embeds are rejected. Sample image media uses the checked-in paths allowed by the catalog schema. Migration `20261102140000_upload_only_catalog_media` enforces this in PostgreSQL and refuses to proceed if external media rows remain, preserving those rows for deliberate replacement with uploads.
 
-When a save removes or replaces uploaded media, the API deletes the Storage object and media row only if there are no current references in package or service canvases, their thumbnails, or showcase covers and galleries. Canvas reference checks use JSONB containment against GIN-indexed owner canvases. Cleanup runs after the database save; a failed Storage deletion leaves the unreferenced record and does not undo the save. Each new upload also retries cleanup for up to 10 unreferenced assets older than 24 hours. `pnpm --filter @event-management/api media:cleanup` retries up to 100 unreferenced assets older than 24 hours. Upload row locks and ownership checks remain in place.
+When a save removes or replaces uploaded media, the API deletes the Storage object and media row only if there are no current references in package, service, or venue canvases, their thumbnails, or showcase covers and galleries. Canvas reference checks use JSONB containment against GIN-indexed owner canvases. Cleanup runs after the database save; a failed Storage deletion leaves the unreferenced record and does not undo the save. Each new upload also retries cleanup for up to 10 unreferenced assets older than 24 hours. `pnpm --filter @event-management/api media:cleanup` retries up to 100 unreferenced assets older than 24 hours. Upload row locks and ownership checks remain in place.
 
-Public requests can stream media referenced by the canvas or dedicated thumbnail of a published, non-archived catalog record. A signed-in System Administrator also has a private, no-store fallback for that administrator's pending uploads and uploads referenced by archived records.
+Public requests can stream media referenced by the canvas or dedicated thumbnail of a published, non-archived catalog record. Organizer admin previews and pending-file mutations require access to the media's owning business. Private previews use `Cache-Control: private, no-store`.
+
+Venue photos use `venues/<venue-id>/images/<media-id>.<ext>` keys when seeded or promoted after a save. The public catalog media route streams a venue photo when a published, non-archived venue of the same organizer references it. Cleanup retains same-organizer references from archived and unpublished venues as well.
 
 ## Showcase media
 

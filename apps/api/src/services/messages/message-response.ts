@@ -10,6 +10,7 @@ export type ConversationDto = {
   id: string;
   customerId: string | null;
   customerName: string;
+  organizerName?: string;
   customerEmail: string | null;
   packageId: string | null;
   packageName: string | null;
@@ -38,6 +39,7 @@ export function conversationDto(
   return {
     id: row.id,
     customerId: row.customer_id,
+    ...(row.organizer_name ? { organizerName: row.organizer_name } : {}),
     customerName: row.customer_display_name ?? row.customer_email ?? "Guest",
     customerEmail: row.customer_email,
     packageId: row.package_id,

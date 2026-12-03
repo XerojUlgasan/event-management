@@ -1,44 +1,35 @@
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Button } from "@event-management/ui";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { ShowcaseCover } from "../site/ShowcaseCard";
 import {
-  getDemoListings,
-  storefrontCollections,
-  type DemoCollection,
-  type DemoListing,
-} from "../../../demo/salikha/catalog";
+  catalogCollections,
+  type OrganizerCatalog as Catalog,
+  type OrganizerCatalogItem,
+} from "@event-management/contracts/organizer-catalog";
+import { catalogMediaSrc } from "../../../lib/data/catalog/media";
 import {
-  seedOrganizers,
-  type DemoOrganizer,
-} from "../../../demo/salikha/organizers";
-import {
-  getDemoOrganizers,
-  isPublicDemoOrganizer,
-  subscribeDemoOrganizers,
-} from "../../../lib/services/salikha/organizers";
+  capacityLabel,
+  organizerListingPrice,
+} from "../../../lib/utils/catalog/organizer-catalog";
 
-export function OrganizerListingCard({
+function OrganizerListingCard({
   organizer,
-  collection,
   listing,
-  showOrganizer = false,
 }: {
-  organizer: DemoOrganizer;
-  collection: DemoCollection;
-  listing: DemoListing;
-  showOrganizer?: boolean;
+  organizer: Catalog["organizer"];
+  listing: OrganizerCatalogItem;
 }) {
-  const href = `/o/${organizer.slug}/${collection}/${listing.slug}`;
-  const organizerName = showOrganizer ? organizer.name : undefined;
+  const { collection } = listing;
+  const href = `/o/${encodeURIComponent(organizer.slug)}/${collection}/${encodeURIComponent(listing.slug)}`;
 
   if (collection === "showcases")
     return (
       <ShowcaseCover
-        title={listing.title}
-        image={listing.image}
+        title={listing.name}
+        image={listing.imageUrl ? catalogMediaSrc(listing.imageUrl) : null}
         href={href}
-        organizerName={organizerName}
+        organizerName={organizer.name}
       />
     );
 
@@ -51,39 +42,32 @@ export function OrganizerListingCard({
   return (
     <CatalogListingCard
       kind={kind[collection]}
-      item={{
-        name: listing.title,
-        description: listing.description,
-        imageUrl: listing.image,
-      }}
-      price={listing.summary}
-      organizerName={organizerName}
+      item={listing}
+      price={organizerListingPrice(listing)}
+      secondary={capacityLabel(listing.maxGuests)}
+      organizerName={organizer.name}
       action={{ href }}
     />
   );
 }
 
 export function OrganizerCatalog({
+  catalogs,
   collection,
 }: {
-  collection: "packages" | "services" | "showcases";
+  catalogs: Catalog[];
+  collection: OrganizerCatalogItem["collection"];
 }) {
-  const organizers = useSyncExternalStore(
-    subscribeDemoOrganizers,
-    getDemoOrganizers,
-    () => seedOrganizers,
-  );
-
   const [expanded, setExpanded] = useState(false);
 
-  const entries = organizers
-    .filter(isPublicDemoOrganizer)
-    .flatMap((organizer) =>
-      getDemoListings(organizer, collection).map((listing) => ({
+  const entries = catalogs.flatMap(({ organizer, items }) =>
+    items
+      .filter((listing) => listing.collection === collection)
+      .map((listing) => ({
         organizer,
         listing,
       })),
-    );
+  );
 
   const visible = expanded ? entries : entries.slice(0, 3);
 
@@ -94,7 +78,7 @@ export function OrganizerCatalog({
       aria-labelledby={`${collection}-title`}
     >
       <div className="salikha-section-header">
-        <h2 id={`${collection}-title`}>{storefrontCollections[collection]}</h2>
+        <h2 id={`${collection}-title`}>{catalogCollections[collection]}</h2>
       </div>
       {entries.length ? (
         <div className="catalog-grid">
@@ -102,9 +86,7 @@ export function OrganizerCatalog({
             <OrganizerListingCard
               key={`${organizer.id}/${listing.slug}`}
               organizer={organizer}
-              collection={collection}
               listing={listing}
-              showOrganizer
             />
           ))}
         </div>

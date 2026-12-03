@@ -13,6 +13,7 @@
     "dev:prepare": "node scripts/dev-setup.mjs",
     "dev:web": "pnpm --filter @event-management/web dev",
     "dev:api": "pnpm --filter @event-management/api dev",
+    "r2:dev": "node scripts/dev-r2.mjs",
     "storybook": "pnpm --filter @event-management/ui storybook",
     "build:storybook": "pnpm --filter @event-management/ui build:storybook",
     "build": "pnpm --filter @event-management/web build && pnpm --filter @event-management/api build",

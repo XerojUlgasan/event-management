@@ -45,6 +45,7 @@ export type BookingRequest = Omit<
   | "durationMode"
   | "requestedDays"
 > & {
+  organizerName?: string;
   requestedDays:
     | {
         date: string;

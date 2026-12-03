@@ -233,7 +233,7 @@ export function MessagesWorkspace({
       ? latestSuggestedReplyMessage(messages)
       : undefined;
   const activeName = isTeam
-    ? "Styled by AMAC team"
+    ? (active?.organizerName ?? "Organizer team")
     : (active?.customerName ?? "Messages");
   const activeDetail = isTeam
     ? active?.eventType || "Events and catering support"
@@ -243,8 +243,7 @@ export function MessagesWorkspace({
           ? "General inquiry"
           : "Anonymous inquiry"
         : "Choose a conversation to reply");
-  const avatar =
-    active && !isTeam ? initialsFromName(active.customerName) : "CT";
+  const avatar = initialsFromName(activeName);
   const [bookingConversationId, setBookingConversationId] = useState<
     string | null
   >(null);
@@ -516,7 +515,7 @@ export function MessagesWorkspace({
             ? conversation.eventType || "General questions"
             : conversation.customerName;
           const conversationAvatar = isTeam
-            ? "C"
+            ? initialsFromName(conversation.organizerName ?? "Organizer")
             : initialsFromName(conversation.customerName);
 
           return (
@@ -547,6 +546,11 @@ export function MessagesWorkspace({
                       </Badge>
                     )}
                 </span>
+                {isTeam && conversation.organizerName && (
+                  <small className="conversation-reference">
+                    {conversation.organizerName}
+                  </small>
+                )}
                 {isTeam && conversation.bookingRequestId && (
                   <small className="conversation-reference">
                     {conversation.eventPreferredDate

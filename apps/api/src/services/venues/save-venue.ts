@@ -1,0 +1,183 @@
+import { sql, type Kysely, type Selectable } from "kysely";
+import type { VenueInput } from "@event-management/contracts/organizer-catalog";
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import type { DB, JsonValue, Venues } from "../../db/types.js";
+import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import { lockVenueData } from "../../data/venues/venue-queries.js";
+import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
+import { catalogTitle, duplicateTitle } from "../../utils/catalog-title.js";
+import {
+  canvasMediaIds,
+  storedCanvasWidget,
+} from "../../utils/catalog-canvas.js";
+import { serviceError } from "../../utils/service-result.js";
+import { nextUpdate } from "../packages/package-rules.js";
+import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
+import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
+import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
+import { catalogCard } from "./organizer-catalog.js";
+
+export async function adminVenueDto(db: Database, venue: Selectable<Venues>) {
+  return {
+    ...catalogCard(venue),
+    updatedAt: venue.updated_at.toISOString(),
+    sections: await resolveCatalogSectionsService(
+      db,
+      venue.canvas,
+      venue.organizer_id,
+    ),
+  };
+}
+
+export async function saveVenueService(
+  db: Kysely<DB>,
+  organizerId: string,
+  actorId: string,
+  input: VenueInput,
+  edit?: { id: string; expectedUpdatedAt: string },
+) {
+  const sections = storedSectionsSchema.parse(
+    input.sections.map((section) => ({
+      ...section,
+      id: section.id.toLowerCase(),
+      widgets: section.widgets.map((widget) =>
+        storedCanvasWidget(widget, widget.media?.id?.toLowerCase() ?? null),
+      ),
+    })),
+  );
+
+  const mediaIds = canvasMediaIds(sections);
+
+  const firstPhoto = sections
+    .flatMap((section) => section.widgets)
+    .find((widget) => widget.type === "photo");
+
+  const thumbnailId = firstPhoto?.mediaId ?? null;
+
+  if (input.published && !thumbnailId)
+    return serviceError("Add a photo before publishing this venue.", 400);
+
+  try {
+    const result = await db.transaction().execute(async (trx) => {
+      const previous = edit
+        ? await lockVenueData(trx, organizerId, edit.id)
+        : undefined;
+
+      if (edit && !previous) return serviceError("Venue not found.", 404);
+
+      if (
+        edit &&
+        previous &&
+        previous.updated_at.toISOString() !== edit.expectedUpdatedAt
+      )
+        return serviceError(
+          "This venue changed. Reopen it before saving.",
+          409,
+        );
+
+      const previousMedia = previous
+        ? canvasMediaIds(storedSectionsSchema.parse(previous.canvas))
+        : [];
+
+      if (previous?.thumbnail_media_id)
+        previousMedia.push(previous.thumbnail_media_id);
+
+      const previousIds = new Set(previousMedia);
+      const requestedIds = new Set(mediaIds);
+
+      const ids = [...new Set([...previousIds, ...requestedIds])];
+      const assets = ids.length
+        ? await trx
+            .selectFrom("media_assets")
+            .selectAll()
+            .where("organizer_id", "=", organizerId)
+            .where("id", "in", ids)
+            .orderBy("id")
+            .forUpdate()
+            .execute()
+        : [];
+
+      const byId = new Map(assets.map((asset) => [asset.id, asset]));
+
+      for (const id of requestedIds) {
+        const asset = byId.get(id);
+
+        const mismatchedKind = sections.some(({ widgets }) =>
+          widgets.some(
+            (widget) =>
+              widget.mediaId === id &&
+              asset?.kind !== (widget.type === "video" ? "video" : "image"),
+          ),
+        );
+
+        if (!asset || asset.source !== "upload" || mismatchedKind)
+          return serviceError("Selected media is unavailable.", 400);
+
+        if (
+          !previousIds.has(id) &&
+          (asset.created_by !== actorId ||
+            (await hasCatalogMediaReferenceData(trx, id)))
+        )
+          return serviceError("Selected media is unavailable.", 400);
+      }
+
+      const values = {
+        name: input.name,
+        description: input.description,
+        location: input.location,
+        max_guests: input.maxGuests,
+        thumbnail_media_id: thumbnailId,
+        canvas: sql<JsonValue>`${JSON.stringify(sections)}::jsonb`,
+        published_at: input.published
+          ? (previous?.published_at ?? new Date())
+          : null,
+      };
+      const row = previous
+        ? await trx
+            .updateTable("venues")
+            .set({
+              ...values,
+              updated_at: nextUpdate(previous.updated_at),
+            })
+            .where("id", "=", previous.id)
+            .where("organizer_id", "=", organizerId)
+            .returningAll()
+            .executeTakeFirstOrThrow()
+        : await trx
+            .insertInto("venues")
+            .values({
+              ...values,
+              organizer_id: organizerId,
+              slug: catalogTitle(input.name).slug,
+            })
+            .returningAll()
+            .executeTakeFirstOrThrow();
+
+      return {
+        venue: await adminVenueDto(trx, row),
+        removed: [...previousIds].filter(
+          (id) => byId.has(id) && !requestedIds.has(id),
+        ),
+      };
+    });
+
+    if ("status" in result) return result;
+
+    await cleanupCatalogMediaService(db, result.removed);
+    await promoteOwnerCatalogMediaService(db, {
+      kind: "venue",
+      id: result.venue.id,
+    });
+
+    return result.venue;
+  } catch (cause) {
+    const duplicate = duplicateTitle(
+      cause,
+      "A venue with this name already exists.",
+    );
+
+    if (duplicate) return duplicate;
+
+    throw cause;
+  }
+}

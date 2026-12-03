@@ -41,6 +41,16 @@ export const routeFamilies = [
   { id: "messages", prefixes: ["/v1/admin/conversations", "/v1/messages"] },
   { id: "notifications", prefixes: ["/v1/notifications"] },
   { id: "auth", prefixes: ["/v1/auth", "/v1/me"] },
+  { id: "platform", prefixes: ["/v1/platform", "/v1/organizer-directory"] },
+  {
+    id: "venues",
+    prefixes: [
+      "/v1/admin/venues",
+      "/v1/admin/organizer-catalog",
+      "/v1/organizers",
+    ],
+  },
+  { id: "organizer-operations", prefixes: ["/v1/organizer-operations"] },
   { id: "users", prefixes: ["/v1/admin/users"] },
 ] as const;
 
@@ -57,6 +67,9 @@ function matchesPrefix(pathname: string, prefix: string) {
 }
 
 export function matchRouteFamily(pathname: string): RouteFamilyId | null {
+  if (/^\/v1\/organizers\/[^/]+\/inquiries\/?$/.test(pathname))
+    return "organizer-operations";
+
   return (
     prefixes.find((entry) => matchesPrefix(pathname, entry.prefix))?.id ?? null
   );

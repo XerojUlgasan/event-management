@@ -11,6 +11,7 @@ export const listAdminBookingRequestsPageData = (
     status?: string;
     preferredDate?: string;
     customerId?: string;
+    organizerId?: string;
     position?: { submittedAt: string; id: string };
     limit: number;
   },
@@ -18,6 +19,9 @@ export const listAdminBookingRequestsPageData = (
   let query = selectSubmittedBookings(db).select(
     utcTimestampSql("submitted_at").as("cursor_submitted_at"),
   );
+
+  if (input.organizerId)
+    query = query.where("organizer_id", "=", input.organizerId);
 
   if (input.status) query = query.where("status", "=", input.status);
 

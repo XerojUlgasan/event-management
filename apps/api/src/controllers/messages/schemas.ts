@@ -31,6 +31,7 @@ export const conversationSchema = z.object({
   id: z.string().uuid(),
   customerId: z.string().uuid().nullable(),
   customerName: z.string(),
+  organizerName: z.string().optional(),
   customerEmail: z.string().nullable(),
   packageId: z.string().uuid().nullable(),
   packageName: z.string().nullable(),

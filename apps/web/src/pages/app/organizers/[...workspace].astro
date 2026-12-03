@@ -1,27 +1,87 @@
 ---
-import { organizerWorkspaceSegments } from "../../../lib/navigation/salikha-routes";
+import {
+  organizerWorkspaceHref,
+  organizerWorkspaceSegments,
+} from "../../../lib/navigation/salikha-routes";
+import type { Profile } from "../../../lib/data/auth/session";
+import {
+  workspaceError,
+  workspaceRequest,
+} from "../../../lib/server/http/workspace-request";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
-import { DemoOrganizerPage } from "../../../components/workspaces/organizer/DemoOrganizerPage";
+import {
+  isOrganizerSection,
+  OrganizerShell,
+} from "../../../components/workspaces/organizer/OrganizerShell";
 
-const [workspaceId, section, ...rest] = organizerWorkspaceSegments(
+const response = await workspaceRequest(Astro.request, "/me");
+
+if (response.status === 401) {
+  const next = `${Astro.url.pathname}${Astro.url.search}`;
+
+  return Astro.redirect(`/login?next=${encodeURIComponent(next)}`);
+}
+
+if (!response.ok) return workspaceError(response.status);
+
+const profile: Profile = await response.json();
+
+if (profile.role !== "admin" || !profile.organizerMemberships.length)
+  return workspaceError(403);
+
+const [workspaceId, section = "overview", ...rest] = organizerWorkspaceSegments(
   Astro.url.pathname,
 );
 
-const preview =
-  section === "storefront" && rest.length === 1 && rest[0] === "preview";
+if (!workspaceId) {
+  const redirect = Astro.redirect(
+    organizerWorkspaceHref(profile.organizerMemberships[0].id),
+  );
+  redirect.headers.set("Cache-Control", "private, no-store");
+
+  return redirect;
+}
+
+const organizer = profile.organizerMemberships.find(
+  ({ id }) => id === workspaceId,
+);
+
+if (!organizer || !isOrganizerSection(section)) return workspaceError(404);
 
 const inquiryId =
   section === "bookings" && rest.length === 1 ? rest[0] : undefined;
+
+if (rest.length && !inquiryId) return workspaceError(404);
+
+const conversationId =
+  section === "messages" ? Astro.url.searchParams.get("conversation") : null;
+
+const detailPath = inquiryId
+  ? `/organizer-operations/inquiries/${encodeURIComponent(inquiryId)}`
+  : conversationId
+    ? `/organizer-operations/conversations/${encodeURIComponent(conversationId)}`
+    : null;
+
+if (detailPath) {
+  const detail = await workspaceRequest(
+    Astro.request,
+    detailPath,
+    organizer.slug,
+  );
+
+  if (!detail.ok)
+    return workspaceError(detail.status === 400 ? 404 : detail.status);
+}
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
 ---
 
-<SalikhaWorkspaceDocument title="Organizer workspaces">
-  <DemoOrganizerPage
+<SalikhaWorkspaceDocument title={organizer.name}>
+  <OrganizerShell
     client:load
-    workspaceId={workspaceId}
-    accountMode={Astro.url.searchParams.get("account") === "1"}
-    section={section}
-    preview={preview}
-    inquiryId={inquiryId}
-    unmatched={rest.length > 0 && !preview && !inquiryId}
+    {organizer}
+    {section}
+    {inquiryId}
+    conversationId={conversationId ?? undefined}
   />
 </SalikhaWorkspaceDocument>

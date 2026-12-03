@@ -23,8 +23,8 @@ export const config = {
   TEXT_MODEL: process.env.TEXT_MODEL,
   VISION_MODEL: process.env.VISION_MODEL,
   EMBEDDING_MODEL: process.env.EMBEDDING_MODEL,
+  SALIKHA_SEED_PASSWORD: process.env.SALIKHA_SEED_PASSWORD,
   SEED_CLOCK: process.env.SEED_CLOCK,
-  SEED_RANDOM_SEED: process.env.SEED_RANDOM_SEED,
   ADMIN_EMAIL: process.env.ADMIN_EMAIL,
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
 };

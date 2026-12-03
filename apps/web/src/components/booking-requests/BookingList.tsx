@@ -268,7 +268,7 @@ function BookingCards({
     <div className="customer-events-page">
       <PageHeader
         title="My events"
-        description="Your plans, requested dates, and updates from the Styled by AMAC team."
+        description="Your plans, requested dates, and updates from your organizers."
         actions={
           onExplore ? (
             <Button icon="calendar" onClick={onExplore}>
@@ -832,6 +832,12 @@ export function BookingDetails({
                     <dt>Event type</dt>
                     <dd>{item.eventType}</dd>
                   </div>
+                  {item.organizerName && (
+                    <div>
+                      <dt>Organizer</dt>
+                      <dd>{item.organizerName}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Catalog package</dt>
                     <dd>

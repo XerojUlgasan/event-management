@@ -120,6 +120,12 @@ type ActiveLayout = {
 const HISTORY_LIMIT = 50;
 const TEXT_BURST_MS = 700;
 
+const venueWidgetTypes: readonly PaletteWidget[] = [
+  "photo",
+  "markdown",
+  "video",
+];
+
 const sampleWidgetTypes: readonly PaletteWidget[] = ["photo", "markdown"];
 
 const isTextField = (target: EventTarget | null) => {
@@ -274,9 +280,10 @@ export function CatalogEditor<T extends CanvasContent>({
   privateProposal = false,
   nameBadge,
   samplePhotos,
+  organizerSlug,
 }: {
   initial: T;
-  entity: "package" | "service" | "listing";
+  entity: "package" | "service" | "listing" | "venue";
   onClose: () => void;
   onSaved: () => void;
   onSave: (content: T) => Promise<void>;
@@ -295,6 +302,7 @@ export function CatalogEditor<T extends CanvasContent>({
   privateProposal?: boolean;
   /** Use built-in art for canvases saved outside the catalog media API. */
   samplePhotos?: readonly CatalogSamplePhoto[];
+  organizerSlug?: string;
 }) {
   const { notify, notifyError } = useNotifications();
   const title = privateProposal
@@ -836,7 +844,9 @@ export function CatalogEditor<T extends CanvasContent>({
   const cancel = () => {
     if (busy || !window.confirm("Discard unsaved changes?")) return;
 
-    void Promise.allSettled(pending.current.map(deleteCatalogMedia));
+    void Promise.allSettled(
+      pending.current.map((id) => deleteCatalogMedia(id, organizerSlug)),
+    );
     onClose();
   };
 
@@ -952,6 +962,7 @@ export function CatalogEditor<T extends CanvasContent>({
             return copy;
           });
         },
+        organizerSlug,
       );
 
       const uploadedCanvasError = validateCatalogCanvas(next.sections);
@@ -960,8 +971,8 @@ export function CatalogEditor<T extends CanvasContent>({
 
       await onSave(next);
       void Promise.allSettled(
-        unreferencedUploadIds(next.sections, pending.current).map(
-          deleteCatalogMedia,
+        unreferencedUploadIds(next.sections, pending.current).map((id) =>
+          deleteCatalogMedia(id, organizerSlug),
         ),
       );
       pending.current = [];
@@ -1101,7 +1112,13 @@ export function CatalogEditor<T extends CanvasContent>({
           <div className="pe-workspace">
             <CatalogWidgetPalette
               disabled={paletteDisabled}
-              types={samplePhotos ? sampleWidgetTypes : undefined}
+              types={
+                entity === "venue"
+                  ? venueWidgetTypes
+                  : samplePhotos
+                    ? sampleWidgetTypes
+                    : undefined
+              }
               onAdd={(type) => {
                 if (addSectionTarget)
                   addWidget(

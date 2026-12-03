@@ -1,6 +1,7 @@
 import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 
 export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
   return db
@@ -13,6 +14,7 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "i.byte_size",
       "i.interpretation",
       "c.customer_id",
+      "c.organizer_id",
       "c.guest_identity_id",
     ])
     .select(guestIsActive().as("guest_active"))
@@ -23,17 +25,27 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
 export async function ownsMessageImageGuestData(
   db: Kysely<DB>,
   identityId: string,
+  organizerId: string,
   tokenHash: string,
 ) {
   return !!(await db
     .selectFrom("guest_chat_identities")
     .select("id")
     .where("id", "=", identityId)
-    .where(
-      "organizer_id",
-      "=",
-      sql<string>`current_setting('clemora.organizer_id')::uuid`,
-    )
+    .where("organizer_id", "=", organizerId)
     .where("token_hash", "=", tokenHash)
+    .executeTakeFirst());
+}
+
+export async function canAdminReadMessageImageData(
+  db: Kysely<DB>,
+  organizerId: string,
+  userId: string,
+) {
+  return !!(await db
+    .selectFrom("organizers as o")
+    .select("o.id")
+    .where("o.id", "=", organizerId)
+    .where(canAdminAccessOrganizer(sql.ref("o.id"), userId))
     .executeTakeFirst());
 }

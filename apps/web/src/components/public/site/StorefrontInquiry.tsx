@@ -1,5 +1,6 @@
-import { useEffect, useState, type ChangeEvent, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import {
+  ActionLink,
   Button,
   Dialog,
   FormField,
@@ -7,8 +8,11 @@ import {
   Textarea,
   Toast,
 } from "@event-management/ui";
-import type { DemoOrganizer } from "../../../demo/salikha/organizers";
-import { createDemoInquiry } from "../../../lib/services/salikha/organizers";
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import { getMe } from "../../../lib/data/auth/session";
+import { submitStorefrontInquiry } from "../../../lib/data/booking-requests/organizer-operations";
+import { ApiError } from "../../../lib/http/request";
+import { customerConversationPath } from "../../../lib/navigation/workspace-navigation";
 import {
   clearStorefrontInquiryDraft,
   readStorefrontInquiryDraft,
@@ -18,143 +22,240 @@ import {
   type StorefrontInquiryFields,
 } from "../../../lib/services/salikha/storefront-intent";
 
+const timeZone = "Asia/Manila";
+
+const initialFields = { name: "", event: "", details: "", date: "", phone: "" };
+
 export function StorefrontInquiry({
   organizer,
   listing,
-  intent = { organizerId: organizer.id },
+  intent,
   resume = false,
 }: {
-  organizer: DemoOrganizer;
+  organizer: { id: string; slug: string | null; name: string };
   listing?: string;
   intent?: DemoStorefrontIntent;
   resume?: boolean;
 }) {
-  const initialFields = {
-    name: "",
-    event: listing ?? "",
-    details: "",
-  };
   const [fields, setFields] = useState<StorefrontInquiryFields>(initialFields);
   const [open, setOpen] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [conversationId, setConversationId] = useState<string>();
   const [error, setError] = useState("");
-  const loginHref = storefrontIntentHref(intent);
+  const [session, setSession] = useState<
+    "checking" | "customer" | "signed-out" | "other" | "unavailable"
+  >("checking");
+  const [submitting, setSubmitting] = useState(false);
+  const requestId = useRef<string | undefined>(undefined);
+  const collection = intent?.collection;
+  const listingSlug = intent?.listingSlug;
+  const organizerSlug = organizer.slug ?? "";
+  const liveIntent = {
+    organizerId: organizer.id,
+    organizerSlug,
+    collection,
+    listingSlug,
+  };
+  const loginHref = storefrontIntentHref(liveIntent);
 
   useEffect(() => {
-    const draft = readStorefrontInquiryDraft(intent);
-    setFields(draft ?? initialFields);
-    setOpen(resume && draft !== null);
-  }, [
-    organizer.id,
-    intent.organizerId,
-    intent.collection,
-    intent.listingSlug,
-    listing,
-    resume,
-  ]);
+    if (!resume) return;
 
-  function updateField(field: keyof StorefrontInquiryFields, value: string) {
-    const next = { ...fields, [field]: value };
-    setFields(next);
-    saveStorefrontInquiryDraft(intent, next);
+    const draft = readStorefrontInquiryDraft({
+      organizerId: organizer.id,
+      organizerSlug,
+      collection,
+      listingSlug,
+    });
+
+    if (draft) {
+      setFields(draft);
+      setOpen(true);
+    }
+  }, [resume, organizer.id, organizerSlug, collection, listingSlug]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    let current = true;
+    getMe().then(
+      (profile) => {
+        if (current)
+          setSession(profile.role === "customer" ? "customer" : "other");
+      },
+      (cause: unknown) => {
+        if (current)
+          setSession(
+            cause instanceof ApiError && cause.status === 401
+              ? "signed-out"
+              : "unavailable",
+          );
+      },
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [open]);
+
+  function change(field: keyof StorefrontInquiryFields, value: string) {
+    setFields((previous) => ({ ...previous, [field]: value }));
+    requestId.current = undefined;
+    setError("");
   }
 
-  function handleChange(
-    field: keyof StorefrontInquiryFields,
-    event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) {
-    updateField(field, event.currentTarget.value);
-  }
-
-  function openInquiry() {
-    setFields(readStorefrontInquiryDraft(intent) ?? fields);
-    setOpen(true);
-  }
-
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = fields.name.trim();
-    const eventName = fields.event.trim();
-    const details = fields.details.trim();
 
-    if (!name || !eventName || !details) {
-      setError("Fill in your name, event, and event details.");
+    if (submitting || !loginHref) return;
+
+    if (session === "signed-out") {
+      if (!saveStorefrontInquiryDraft(liveIntent, fields)) {
+        setError(
+          "This tab couldn’t keep your draft. Sign in and reopen the inquiry to enter your details.",
+        );
+
+        return;
+      }
+
+      window.location.assign(loginHref);
 
       return;
     }
 
+    if (session !== "customer") return;
+
+    const id = requestId.current ?? crypto.randomUUID();
+    requestId.current = id;
+    setSubmitting(true);
+    setError("");
+
     try {
-      createDemoInquiry({
-        organizerId: organizer.id,
-        ...(intent.collection && intent.listingSlug
-          ? {
-              collection: intent.collection,
-              listingSlug: intent.listingSlug,
-            }
+      const result = await submitStorefrontInquiry(organizerSlug, {
+        requestId: id,
+        eventType: fields.event,
+        contactName: fields.name,
+        details: fields.details,
+        date: fields.date ?? "",
+        phoneNumber: fields.phone ?? "",
+        timeZone,
+        ...(collection && listingSlug
+          ? { listing: { collection, slug: listingSlug } }
           : {}),
-        name,
-        event: eventName,
-        details,
       });
-      clearStorefrontInquiryDraft(intent);
-      setSent(true);
-      setError("");
-    } catch {
+      clearStorefrontInquiryDraft(liveIntent);
+      setConversationId(result.conversationId);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401)
+        setSession("signed-out");
+
       setError(
-        "This browser couldn't save your inquiry. Check the storefront and try again.",
+        cause instanceof ApiError
+          ? cause.message
+          : "Unable to send your inquiry. Please try again.",
       );
+    } finally {
+      setSubmitting(false);
     }
   }
 
   function close() {
+    if (submitting) return;
+
     setOpen(false);
-
-    if (sent) setFields(initialFields);
-
-    setSent(false);
+    setSession("checking");
     setError("");
+
+    if (conversationId) {
+      setConversationId(undefined);
+      setFields(initialFields);
+      requestId.current = undefined;
+    }
   }
+
+  if (!loginHref) return null;
 
   return (
     <>
-      <Button className="salikha-primary" icon="message" onClick={openInquiry}>
+      <Button
+        className="salikha-primary"
+        icon="message"
+        onClick={() => setOpen(true)}
+      >
         Send an inquiry
       </Button>
       {open && (
         <Dialog
           onClose={close}
-          title={sent ? "Inquiry saved" : `Contact ${organizer.name}`}
+          title={conversationId ? "Inquiry sent" : `Contact ${organizer.name}`}
           intro={
-            sent
-              ? "Your demo inquiry is now in this organizer’s inbox on this browser."
-              : "Tell the organizer a little about your event. Use sample details for this demo."
+            conversationId
+              ? "Open Messages to follow up with the organizer."
+              : listing
+                ? `Inquire about ${listing}.`
+                : undefined
           }
         >
-          {sent ? (
-            <Button onClick={close}>Done</Button>
+          {conversationId ? (
+            <ActionLink
+              variant="solid"
+              href={customerConversationPath(conversationId)}
+            >
+              Open Messages
+            </ActionLink>
           ) : (
-            <form className="salikha-form" onSubmit={submit}>
+            <form
+              className="salikha-form"
+              onSubmit={(event) => void submit(event)}
+            >
               <FormField label="Your name">
                 {(props) => (
                   <Input
                     {...props}
-                    name="name"
+                    autoComplete="name"
                     value={fields.name}
-                    onChange={(event) => handleChange("name", event)}
+                    onChange={(event) => change("name", event.target.value)}
                     required
                     maxLength={100}
+                    disabled={submitting}
                   />
                 )}
               </FormField>
-              <FormField label="Event">
+              <FormField label="Phone number">
                 {(props) => (
                   <Input
                     {...props}
-                    name="event"
+                    type="tel"
+                    autoComplete="tel"
+                    value={fields.phone}
+                    onChange={(event) => change("phone", event.target.value)}
+                    required
+                    maxLength={100}
+                    disabled={submitting}
+                  />
+                )}
+              </FormField>
+              <FormField label="Event type">
+                {(props) => (
+                  <Input
+                    {...props}
                     value={fields.event}
-                    onChange={(event) => handleChange("event", event)}
+                    onChange={(event) => change("event", event.target.value)}
                     required
                     maxLength={120}
+                    disabled={submitting}
+                  />
+                )}
+              </FormField>
+              <FormField label="Preferred date">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="date"
+                    min={calendarDateInTimeZone(new Date(), timeZone)}
+                    value={fields.date}
+                    onChange={(event) => change("date", event.target.value)}
+                    required
+                    disabled={submitting}
                   />
                 )}
               </FormField>
@@ -162,41 +263,46 @@ export function StorefrontInquiry({
                 {(props) => (
                   <Textarea
                     {...props}
-                    name="details"
                     value={fields.details}
-                    onChange={(event) => handleChange("details", event)}
+                    onChange={(event) => change("details", event.target.value)}
                     rows={4}
                     required
                     maxLength={1500}
+                    disabled={submitting}
                   />
                 )}
               </FormField>
-              {loginHref && (
-                <Button
-                  variant="link"
-                  onClick={() => {
-                    if (!saveStorefrontInquiryDraft(intent, fields)) {
-                      setError(
-                        "This browser couldn't save your inquiry details. You can still send the demo inquiry here.",
-                      );
-
-                      return;
-                    }
-
-                    window.location.assign(loginHref);
-                  }}
-                >
-                  Sign in or create an account to continue
-                </Button>
+              {session === "checking" && (
+                <p role="status">Checking your session…</p>
+              )}
+              {session === "other" && (
+                <Toast tone="info" placement="inline">
+                  Sign in with a customer account to submit an inquiry.
+                </Toast>
+              )}
+              {session === "unavailable" && (
+                <Toast tone="danger" placement="inline">
+                  Unable to check your session. Reopen the inquiry to try again.
+                </Toast>
               )}
               {error && (
                 <Toast tone="danger" placement="inline">
                   {error}
                 </Toast>
               )}
-              <Button type="submit" className="salikha-primary">
-                Save demo inquiry
-              </Button>
+              {(session === "signed-out" || session === "customer") && (
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  className="salikha-primary"
+                >
+                  {submitting
+                    ? "Sending…"
+                    : session === "signed-out"
+                      ? "Sign in or create an account"
+                      : "Send inquiry"}
+                </Button>
+              )}
             </form>
           )}
         </Dialog>

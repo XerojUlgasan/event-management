@@ -19,6 +19,7 @@ export type ChatConversation = {
   id: string;
   customerId: string | null;
   customerName: string;
+  organizerName?: string;
   customerEmail: string | null;
   packageId: string | null;
   packageName: string | null;

@@ -3,6 +3,14 @@ import { ActionLink, Icon } from "@event-management/ui";
 import { OrganizerDirectory } from "../components/public/site/OrganizerDirectory";
 import { OrganizerCatalog } from "../components/public/catalog/OrganizerCatalog";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
+import { loadOrganizerCatalog } from "../lib/server/catalog/load-organizer-catalog";
+import { loadOrganizerDirectory } from "../lib/server/catalog/load-organizer-directory";
+
+const organizers = await loadOrganizerDirectory();
+
+const catalogs = (
+  await Promise.all(organizers.map(({ slug }) => loadOrganizerCatalog(slug)))
+).filter((catalog) => catalog !== null);
 ---
 
 <SalikhaDocument
@@ -37,9 +45,10 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
     </figure>
   </section>
 
-  <OrganizerCatalog collection="packages" client:load />
-  <OrganizerCatalog collection="services" client:load />
-  <OrganizerCatalog collection="showcases" client:load />
+  <OrganizerCatalog {catalogs} collection="packages" client:load />
+  <OrganizerCatalog {catalogs} collection="services" client:load />
+  <OrganizerCatalog {catalogs} collection="venues" client:load />
+  <OrganizerCatalog {catalogs} collection="showcases" client:load />
 
   <section
     class="salikha-wrap salikha-section"
@@ -49,7 +58,7 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
       <h2 id="featured-title">Meet the organizers</h2>
       <ActionLink href="/organizers">View the directory</ActionLink>
     </div>
-    <OrganizerDirectory client:load />
+    <OrganizerDirectory {organizers} />
   </section>
 
   <section class="salikha-band">

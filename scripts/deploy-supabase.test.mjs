@@ -16,7 +16,11 @@ const projectRef = "abcdefghijklmnopqrst";
 
 const migrationUrl = `postgresql://postgres.${projectRef}:fixture%23password@aws-0-test.pooler.supabase.com:5432/postgres`;
 
-function deploy(context, url, visionModel = "fixture-vision") {
+function deploy(
+  context,
+  url,
+  { visionModel = "fixture-vision", r2Endpoint = "" } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "clemora-deploy-"));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
@@ -42,6 +46,7 @@ function deploy(context, url, visionModel = "fixture-vision") {
       "AI_GATEWAY_API_KEY=fixture-key",
       "TEXT_MODEL=fixture-text",
       `VISION_MODEL=${visionModel}`,
+      `S3_API_URL=${r2Endpoint}`,
     ].join("\n"),
   );
 
@@ -103,9 +108,20 @@ test("rejects the transaction pooler before starting deployment", (context) => {
 });
 
 test("rejects a missing vision model before deploying or enabling schedules", (context) => {
-  const { result, commands } = deploy(context, migrationUrl, "");
+  const { result, commands } = deploy(context, migrationUrl, {
+    visionModel: "",
+  });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Set VISION_MODEL/);
+  assert.deepEqual(commands, []);
+});
+
+test("rejects local R2 settings before starting a production deployment", (context) => {
+  const { result, commands } = deploy(context, migrationUrl, {
+    r2Endpoint: "http://10.236.75.1:8787/cdn-cgi/local/r2/s3",
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /hosted HTTPS R2 endpoint/);
   assert.deepEqual(commands, []);
 });
 

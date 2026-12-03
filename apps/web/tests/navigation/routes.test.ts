@@ -6,6 +6,7 @@ import {
   adminBookingRequestPath,
   adminKey,
   allowedWorkspacePath,
+  appHome,
   customerPaths,
   customerTab,
   isStorefrontInquiryLogin,
@@ -25,6 +26,35 @@ const customer = { role: "customer" };
 const id = "01c8d471-f0c5-4b16-8594-3bb08e497761";
 
 const detail = `/app/bookings/${id}`;
+
+test("plain login and return paths follow saved platform and organizer access", () => {
+  const platform = { role: "super_admin" };
+  const workspace = `/app/organizers/${id}`;
+  const organizer = {
+    role: "admin",
+    organizerMemberships: [
+      { id, slug: "test-organizer", name: "Test Organizer" },
+    ],
+  };
+
+  assert.equal(loginReturnPath(platform, ""), "/app/platform");
+  assert.equal(loginReturnPath(organizer, ""), workspace);
+  assert.equal(appHome(customer), "/app/home");
+  assert.equal(
+    workspaceReturnPath(organizer, `${workspace}/messages`),
+    `${workspace}/messages`,
+  );
+  assert.equal(
+    workspaceReturnPath(organizer, "/app/organizers/other/messages"),
+    null,
+  );
+  assert.equal(workspaceReturnPath(organizer, "/app/platform"), null);
+  assert.equal(workspaceReturnPath(customer, "/app/platform"), null);
+  assert.equal(
+    workspaceReturnPath(platform, "/app/platform/organizers"),
+    "/app/platform/organizers",
+  );
+});
 
 test("business information is an admin workspace route", () => {
   const path = "/app/business-information";

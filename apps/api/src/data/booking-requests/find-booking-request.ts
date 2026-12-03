@@ -8,8 +8,11 @@ export const findBookingRequestData = (
   db: Database,
   id: string,
   customerId?: string,
+  organizerId?: string,
 ) => {
   let query = selectSubmittedBookings(db).where("id", "=", id);
+
+  if (organizerId) query = query.where("organizer_id", "=", organizerId);
 
   if (customerId) query = query.where("customer_id", "=", customerId);
 

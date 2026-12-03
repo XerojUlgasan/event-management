@@ -3,6 +3,7 @@ import type {
   Database,
   CanvasOwner,
 } from "../catalog-canvas/catalog-canvas-types.js";
+import { findVenueMediaOwnersData } from "../venues/venue-queries.js";
 import { canvasContainsMedia } from "./canvas-reference.js";
 
 export async function findMediaOwnersData(db: Database, id: string) {
@@ -28,11 +29,16 @@ export async function findMediaOwnersData(db: Database, id: string) {
     )
     .execute();
 
-  return { packages, services };
+  const venues = await findVenueMediaOwnersData(db, id);
+
+  return { packages, services, venues };
 }
 
-export async function listOwnerMediaIdsData(db: Database, owner: CanvasOwner) {
-  const table = owner.kind === "package" ? "packages" : "services";
+export async function listOwnerMediaIdsData(
+  db: Database,
+  owner: CanvasOwner | { kind: "venue"; id: string },
+) {
+  const table = `${owner.kind}s`;
   const result = await sql<{ id: string }>`
     SELECT m.id FROM media_assets m
     JOIN ${sql.table(table)} o ON o.id = ${owner.id}::uuid

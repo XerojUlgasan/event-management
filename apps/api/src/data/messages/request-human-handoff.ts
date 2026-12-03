@@ -172,10 +172,15 @@ export function requestHumanHandoffData({
       if (conversation.customer_id)
         await publishConversationMessageData(trx, conversation.id, message.id);
 
-      await createNotificationData(trx, { role: "admin" }, trigger.id, {
-        type: "human_review_requested",
-        payload: { conversationId: conversation.id },
-      });
+      await createNotificationData(
+        trx,
+        { role: "admin", organizerId: conversation.organizer_id },
+        trigger.id,
+        {
+          type: "human_review_requested",
+          payload: { conversationId: conversation.id },
+        },
+      );
     }
 
     return {

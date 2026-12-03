@@ -97,11 +97,12 @@ function localStatus(plan) {
 }
 
 const storageOverrides = {
-  S3_API_URL: "https://example.r2.cloudflarestorage.com",
+  S3_API_URL: "http://127.0.0.1:8787/cdn-cgi/local/r2/s3",
   R2_ACCESS_KEY_ID: "room-test-key",
   R2_SECRET_ACCESS_KEY: "room-test-secret",
   R2_BUCKET_NAME: "test-media",
   R2_OBJECT_PREFIX: "test-rooms/test/fixture",
+  SALIKHA_SEED_PASSWORD: "room-fixture-password",
 };
 
 test("runtime targets use only CLI credentials at assigned room ports and explicit opt-in AI", () => {
@@ -169,6 +170,29 @@ test("R2 room overrides require complete settings and a room-specific prefix", (
         status,
       ),
     /Missing R2 room override: R2_ACCESS_KEY_ID/,
+  );
+  assert.throws(
+    () =>
+      runtimeEnvironment(
+        plan,
+        {},
+        {
+          ...storageOverrides,
+          S3_API_URL: "https://example.r2.cloudflarestorage.com",
+        },
+        status,
+      ),
+    /local Wrangler S3 endpoint/,
+  );
+  assert.throws(
+    () =>
+      runtimeEnvironment(
+        plan,
+        {},
+        { ...storageOverrides, SALIKHA_SEED_PASSWORD: "" },
+        status,
+      ),
+    /Set SALIKHA_SEED_PASSWORD/,
   );
 });
 

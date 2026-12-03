@@ -208,3 +208,39 @@ test("demo inquiries retain the selected listing without crossing organizer inbo
   );
   assert.deepEqual(getDemoInquiries("luna-events"), []);
 });
+
+test("persisted storefront sign-in returns to the same listing and tab draft", () => {
+  const {
+    parseStorefrontIntent,
+    readStorefrontInquiryDraft,
+    saveStorefrontInquiryDraft,
+    storefrontIntentHref,
+    storefrontResumeHref,
+  } = intentService;
+  const intent = {
+    organizerId: "7f2c10dc-1041-48db-9a33-9cbff0e052ba",
+    organizerSlug: "second-events",
+    collection: "venues",
+    listingSlug: "hilltop-pavilion",
+  };
+  const fields = {
+    name: "Example Customer",
+    event: "Graduation",
+    details: "Seating for 50 guests.",
+    date: "2099-03-01",
+    phone: "09171234567",
+  };
+  const login = new URL(storefrontIntentHref(intent), "https://example.test");
+  const returned = parseStorefrontIntent(login.search);
+  assert.equal(
+    storefrontResumeHref(returned),
+    "/o/second-events/venues/hilltop-pavilion?inquiry=resume",
+  );
+  assert.equal(saveStorefrontInquiryDraft(intent, fields), true);
+  assert.deepEqual(readStorefrontInquiryDraft(returned), fields);
+  assert.equal(
+    readStorefrontInquiryDraft({ ...intent, organizerSlug: "first-events" }),
+    null,
+  );
+  assert.equal(parseStorefrontIntent("?storefront=..%2fapp&persisted=1"), null);
+});

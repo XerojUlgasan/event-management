@@ -26,6 +26,7 @@ export async function uploadCatalogMediaService(
   db: Kysely<DB>,
   actorId: string,
   file: File,
+  organizerId?: string,
 ): Promise<CatalogMediaUpload> {
   if (!file.size || file.size > MAX_VIDEO_SIZE_BYTES)
     return {
@@ -67,6 +68,7 @@ export async function uploadCatalogMediaService(
       mime_type: detected.mimeType,
       byte_size: file.size,
       created_by: actorId,
+      ...(organizerId ? { organizer_id: organizerId } : {}),
     });
   } catch (error) {
     await deleteCatalogMedia(key).catch(() => {});
@@ -74,7 +76,7 @@ export async function uploadCatalogMediaService(
   }
 
   // Recover uploads abandoned by a closed tab and retry prior storage cleanup.
-  await cleanupStaleCatalogMediaService(db, 10);
+  await cleanupStaleCatalogMediaService(db, 10, organizerId);
 
   return {
     id,

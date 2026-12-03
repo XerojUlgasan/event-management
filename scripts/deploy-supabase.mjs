@@ -80,6 +80,11 @@ function deploy() {
 
   const secrets = readSettings(functionsEnv);
 
+  if (URL.parse(secrets.S3_API_URL ?? "")?.protocol === "http:")
+    throw new Error(
+      "Use the hosted HTTPS R2 endpoint in apps/supabase/.env.functions before deploying.",
+    );
+
   for (const name of ["AI_GATEWAY_API_KEY", "VISION_MODEL", "TEXT_MODEL"]) {
     if (!secrets[name]?.trim())
       throw new Error(

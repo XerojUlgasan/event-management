@@ -1,0 +1,46 @@
+---
+import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
+import {
+  PlatformWorkspace,
+  type PlatformOrganizer,
+} from "../../../components/workspaces/platform/organizers/PlatformWorkspace";
+import {
+  workspaceError,
+  workspaceRequest,
+} from "../../../lib/server/http/workspace-request";
+
+const response = await workspaceRequest(Astro.request, "/platform/organizers");
+
+if (response.status === 401)
+  return Astro.redirect(
+    `/login?next=${encodeURIComponent(Astro.url.pathname)}`,
+  );
+
+if (!response.ok) return workspaceError(response.status);
+
+const { organizers }: { organizers: PlatformOrganizer[] } =
+  await response.json();
+
+const path = Astro.params.path ?? "";
+
+const [section, organizerId, ...rest] = path.split("/");
+
+const organizer = organizers.find((item) => item.id === organizerId);
+
+if (
+  path &&
+  (section !== "organizers" || rest.length || (organizerId && !organizer))
+)
+  return workspaceError(404);
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+---
+
+<SalikhaWorkspaceDocument title={organizer?.name ?? "Platform dashboard"}>
+  <PlatformWorkspace
+    client:load
+    organizers={organizer ? [] : organizers}
+    {organizer}
+    overview={!path}
+  />
+</SalikhaWorkspaceDocument>

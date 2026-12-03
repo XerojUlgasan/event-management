@@ -26,7 +26,7 @@ export function PackageMediaSettings({
   onClose,
   entity = "package",
 }: {
-  entity?: "package" | "service" | "listing";
+  entity?: "package" | "service" | "listing" | "venue";
   widget: CatalogWidget;
   fileName?: string;
   samplePhotos?: readonly CatalogSamplePhoto[];

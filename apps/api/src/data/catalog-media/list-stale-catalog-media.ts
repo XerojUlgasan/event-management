@@ -8,11 +8,15 @@ export const listStaleCatalogMediaData = (
   db: Database,
   before: Date,
   limit: number,
+  organizerId?: string,
 ) =>
   db
     .selectFrom("media_assets as m")
     .select("m.id")
     .where("m.created_at", "<", before)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("m.organizer_id", "=", organizerId!),
+    )
     .where((eb) => eb.not(catalogMediaHasReference(eb)))
     .orderBy("m.created_at")
     .orderBy("m.id")

@@ -1,12 +1,19 @@
 import { request } from "../../http/request";
 
+export type OrganizerMembership = {
+  id: string;
+  slug: string;
+  name: string;
+};
+
 export type Profile = {
   id: string;
   firebaseUid: string | null;
   hasPassword: boolean;
   email: string;
   displayName: string | null;
-  role: "admin" | "customer";
+  role: "admin" | "customer" | "super_admin";
+  organizerMemberships: OrganizerMembership[];
   createdAt: string;
   updatedAt: string;
 };

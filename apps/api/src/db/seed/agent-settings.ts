@@ -7,10 +7,19 @@ const additionalInstructions = [
   "Make as many relevant tool calls as needed within the turn's limits, including follow-up reads that can close meaningful gaps. Follow the existing booking review and consent rules. Report only verified facts and outcomes confirmed by the server or successful tools.",
 ].join("\n\n");
 
-export async function seedAgentSettings(db: SeedDb) {
+export async function seedAgentSettings(
+  db: SeedDb,
+  organizerId: string,
+  displayName: string,
+) {
   await db
     .insertInto("ai_agent_settings")
-    .values({ id: 1, additional_instructions: additionalInstructions })
+    .values({
+      id: 1,
+      organizer_id: organizerId,
+      display_name: displayName,
+      additional_instructions: additionalInstructions,
+    })
     .onConflict((conflict) =>
       conflict
         .columns(["organizer_id", "id"])

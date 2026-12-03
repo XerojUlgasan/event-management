@@ -3,6 +3,7 @@ import type { ReviewedBookingService } from "@event-management/contracts/booking
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -46,7 +47,9 @@ export async function createBookingRequestInTransaction(
   customerId: string,
   input: CreateInput,
   extra?: { budget?: string; requestedServices: ReviewedBookingService[] },
+  storefront?: { organizerId: string; reference: string },
 ) {
+  const organizerId = storefront?.organizerId ?? initialOrganizerId;
   const today = calendarDateInTimeZone(new Date(), input.timeZone);
 
   if (input.requestedDays.some((day) => day.date < today))
@@ -59,7 +62,12 @@ export async function createBookingRequestInTransaction(
   const conversation = input.conversationId
     ? await trx
         .selectFrom("conversations")
-        .select(["booking_request_id", "customer_id", "guest_identity_id"])
+        .select([
+          "booking_request_id",
+          "customer_id",
+          "guest_identity_id",
+          "organizer_id",
+        ])
         .where("id", "=", input.conversationId)
         .forUpdate()
         .executeTakeFirst()
@@ -69,12 +77,18 @@ export async function createBookingRequestInTransaction(
     input.conversationId &&
     (!conversation ||
       conversation.customer_id !== customerId ||
-      conversation.guest_identity_id)
+      conversation.guest_identity_id ||
+      conversation.organizer_id !== organizerId)
   )
     return error("Conversation is unavailable", 409);
 
   const pkg = input.packageId
-    ? await findAvailablePackageData(trx, input.packageId)
+    ? await findAvailablePackageData(
+        trx,
+        input.packageId,
+        organizerId,
+        storefront !== undefined,
+      )
     : undefined;
 
   if (input.packageId && !pkg)
@@ -96,6 +110,7 @@ export async function createBookingRequestInTransaction(
     const rows = await lockRequestedAddonServices(
       trx,
       addons.map((item) => item.serviceId),
+      organizerId,
     );
 
     const services = new Map(rows.map((row) => [row.id, row]));
@@ -164,6 +179,7 @@ export async function createBookingRequestInTransaction(
     : requestedServices;
 
   const values = {
+    organizer_id: organizerId,
     customer_id: customerId,
     package_id: input.packageId ?? null,
     event_type: input.eventType,
@@ -206,7 +222,7 @@ export async function createBookingRequestInTransaction(
         .executeTakeFirst()
     : await createBookingRequestData(trx, {
         ...values,
-        reference: `BR-${randomUUID().toUpperCase()}`,
+        reference: storefront?.reference ?? `BR-${randomUUID().toUpperCase()}`,
       });
 
   if (!row) return error("Conversation is unavailable", 409);
@@ -223,13 +239,20 @@ export async function createBookingRequestInTransaction(
     await createBookingConversationData(trx, {
       customer_id: customerId,
       booking_request_id: row.id,
+      organizer_id: organizerId,
+      ...(storefront ? { ai_enabled: false } : {}),
     });
   }
 
-  await createNotificationData(trx, { role: "admin" }, row.id, {
-    type: "booking_request_created",
-    payload: { bookingRequestId: row.id, bookingReference: row.reference },
-  });
+  await createNotificationData(
+    trx,
+    { role: "admin", organizerId: row.organizer_id },
+    row.id,
+    {
+      type: "booking_request_created",
+      payload: { bookingRequestId: row.id, bookingReference: row.reference },
+    },
+  );
 
   return row;
 }

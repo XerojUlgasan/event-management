@@ -13,9 +13,14 @@ import { insertIfNew, type SeedDb } from "./context.js";
 
 const assetDirectory = fileURLToPath(new URL("./assets/", import.meta.url));
 
-type SeedAsset = { file: string; id: string; createdBy: string | null };
+type SeedAsset = {
+  file: string;
+  id: string;
+  createdBy: string | null;
+  organizerId: string;
+};
 
-type CatalogOwner = { kind: "package" | "service"; id: string };
+type CatalogOwner = { kind: "package" | "service" | "venue"; id: string };
 
 async function matchesStoredAsset(key: string, bytes: Buffer) {
   const body = await getCatalogMedia(
@@ -49,7 +54,7 @@ async function ensureSeedAssetStored(
 /** Attach the returned ID in the same seed transaction. */
 export async function seedAssetUpload(
   db: SeedDb,
-  { file, id, createdBy }: SeedAsset,
+  { file, id, createdBy, organizerId }: SeedAsset,
   owner?: CatalogOwner,
 ): Promise<string> {
   const path = resolve(assetDirectory, file);
@@ -79,6 +84,7 @@ export async function seedAssetUpload(
     : `showcase-media/${id}`;
   const inserted = await insertIfNew(db, "media_assets", {
     id,
+    organizer_id: organizerId,
     kind,
     source: "upload",
     storage_key: key,
@@ -102,6 +108,7 @@ export async function seedAssetUpload(
       "mime_type",
       "byte_size",
       "created_by",
+      "organizer_id",
     ])
     .where("id", "=", id)
     .executeTakeFirstOrThrow();
@@ -113,6 +120,7 @@ export async function seedAssetUpload(
     existing.mime_type !== mimeType ||
     existing.byte_size !== bytes.length ||
     existing.created_by !== createdBy ||
+    existing.organizer_id !== organizerId ||
     !(await matchesStoredAsset(key, bytes).catch(() => false))
   )
     throw new Error(

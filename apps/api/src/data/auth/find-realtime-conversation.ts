@@ -1,6 +1,7 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { SessionContext } from "../../types/hono.js";
+import { canAdminAccessOrganizer } from "./can-admin-access-organizer.js";
 
 export function findRealtimeConversationData(
   db: Kysely<DB>,
@@ -21,7 +22,13 @@ export function findRealtimeConversationData(
     .where("sessions.expires_at", ">", new Date())
     .where(({ eb, and, or }) =>
       or([
-        eb("users.role", "=", "admin"),
+        and([
+          eb("users.role", "=", "admin"),
+          canAdminAccessOrganizer(
+            sql.ref("conversations.organizer_id"),
+            session.user.id,
+          ),
+        ]),
         and([
           eb("users.role", "=", "customer"),
           eb("conversations.customer_id", "=", session.user.id),

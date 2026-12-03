@@ -40,14 +40,19 @@ export async function updateBookingStatusService(
     );
 
     if (row.customer_id !== actorId)
-      await createNotificationData(trx, { userId: row.customer_id }, event.id, {
-        type: "booking_status_updated",
-        payload: {
-          bookingRequestId: id,
-          bookingReference: row.reference,
-          status,
+      await createNotificationData(
+        trx,
+        { userId: row.customer_id, organizerId: row.organizer_id },
+        event.id,
+        {
+          type: "booking_status_updated",
+          payload: {
+            bookingRequestId: id,
+            bookingReference: row.reference,
+            status,
+          },
         },
-      });
+      );
 
     return (await bookingRequestDtos(trx, [updated]))[0]!;
   });

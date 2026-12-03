@@ -23,10 +23,13 @@ export async function listAdminConversationsService(
   cursor?: string,
   customerId?: string,
   reference?: string,
+  organizerId?: string,
 ) {
   const scope = customerId
     ? `customer-conversations:${customerId}:${reference ?? ""}`
-    : "admin-conversations";
+    : organizerId
+      ? `organizer-conversations:${organizerId}`
+      : "admin-conversations";
   const position = parsePageCursor(cursor, cursorSchema, scope);
   const fetched = await listConversationsData(
     db,
@@ -34,6 +37,7 @@ export async function listAdminConversationsService(
     position,
     customerId,
     reference,
+    organizerId,
   );
 
   const page = createPage(fetched, limit, (row) =>

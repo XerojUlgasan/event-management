@@ -7,6 +7,7 @@ import { getDemoOrganizers, isPublicDemoOrganizer } from "./organizers";
 
 export type DemoStorefrontIntent = {
   organizerId: string;
+  organizerSlug?: string;
   collection?: DemoCollection;
   listingSlug?: string;
 };
@@ -15,6 +16,8 @@ export type StorefrontInquiryFields = {
   name: string;
   event: string;
   details: string;
+  date?: string;
+  phone?: string;
 };
 
 type SavedDraft = {
@@ -36,7 +39,32 @@ function isCollection(value: string | null): value is DemoCollection {
 function validatedIntent(
   value: DemoStorefrontIntent,
 ): DemoStorefrontIntent | null {
-  const { collection, listingSlug } = value;
+  const { collection, listingSlug, organizerSlug } = value;
+
+  if (organizerSlug !== undefined) {
+    const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+    if (organizerSlug.length > 160 || !slug.test(organizerSlug)) return null;
+
+    if (collection === undefined && listingSlug === undefined)
+      return { organizerId: organizerSlug, organizerSlug };
+
+    if (
+      !collection ||
+      !intentCollections.includes(collection) ||
+      !listingSlug ||
+      listingSlug.length > 160 ||
+      !slug.test(listingSlug)
+    )
+      return null;
+
+    return {
+      organizerId: organizerSlug,
+      organizerSlug,
+      collection,
+      listingSlug,
+    };
+  }
 
   const organizer = getDemoOrganizers().find(
     (item) => item.id === value.organizerId && isPublicDemoOrganizer(item),
@@ -67,8 +95,8 @@ function validatedIntent(
 
 function storageKey(intent: DemoStorefrontIntent): string {
   return [
-    draftStoragePrefix,
-    encodeURIComponent(intent.organizerId),
+    intent.organizerSlug ? "salikha.storefront-inquiry.v1" : draftStoragePrefix,
+    encodeURIComponent(intent.organizerSlug ?? intent.organizerId),
     encodeURIComponent(intent.collection ?? "overview"),
     encodeURIComponent(intent.listingSlug ?? "_"),
   ].join(":");
@@ -80,6 +108,8 @@ function paramsFor(intent: DemoStorefrontIntent): URLSearchParams | null {
   if (!validated) return null;
 
   const params = new URLSearchParams({ storefront: validated.organizerId });
+
+  if (validated.organizerSlug) params.set("persisted", "1");
 
   if (validated.collection && validated.listingSlug) {
     params.set("collection", validated.collection);
@@ -116,15 +146,24 @@ export function parseStorefrontIntent(
   const organizerId = params.get("storefront");
   const collection = params.get("collection");
   const listingSlug = params.get("listing");
+  const persisted = params.get("persisted") === "1";
 
   if (!organizerId || organizerId.length > 160) return null;
 
   if (collection === null && listingSlug === null)
-    return validatedIntent({ organizerId });
+    return validatedIntent({
+      organizerId,
+      ...(persisted ? { organizerSlug: organizerId } : {}),
+    });
 
   if (!isCollection(collection) || !listingSlug) return null;
 
-  return validatedIntent({ organizerId, collection, listingSlug });
+  return validatedIntent({
+    organizerId,
+    collection,
+    listingSlug,
+    ...(persisted ? { organizerSlug: organizerId } : {}),
+  });
 }
 
 export function storefrontResumeHref(
@@ -134,16 +173,16 @@ export function storefrontResumeHref(
 
   if (!validated) return null;
 
-  const organizer = getDemoOrganizers().find(
-    (item) => item.id === validated.organizerId,
-  );
+  const slug =
+    validated.organizerSlug ??
+    getDemoOrganizers().find((item) => item.id === validated.organizerId)?.slug;
 
-  if (!organizer?.slug) return null;
+  if (!slug) return null;
 
   const path =
     validated.collection && validated.listingSlug
-      ? `/o/${encodeURIComponent(organizer.slug)}/${validated.collection}/${encodeURIComponent(validated.listingSlug)}`
-      : `/o/${encodeURIComponent(organizer.slug)}`;
+      ? `/o/${encodeURIComponent(slug)}/${validated.collection}/${encodeURIComponent(validated.listingSlug)}`
+      : `/o/${encodeURIComponent(slug)}`;
 
   return `${path}?inquiry=resume`;
 }
@@ -169,6 +208,12 @@ export function saveStorefrontInquiryDraft(
           name: fields.name.slice(0, 100),
           event: fields.event.slice(0, 120),
           details: fields.details.slice(0, 1500),
+          ...(validated.organizerSlug
+            ? {
+                date: fields.date?.slice(0, 10),
+                phone: fields.phone?.slice(0, 100),
+              }
+            : {}),
         },
       } satisfies SavedDraft),
     );
@@ -227,6 +272,16 @@ export function readStorefrontInquiryDraft(
       name: fields.name.slice(0, 100),
       event: fields.event.slice(0, 120),
       details: fields.details.slice(0, 1500),
+      ...(validIntent.organizerSlug
+        ? {
+            date:
+              typeof fields.date === "string" ? fields.date.slice(0, 10) : "",
+            phone:
+              typeof fields.phone === "string"
+                ? fields.phone.slice(0, 100)
+                : "",
+          }
+        : {}),
     };
   } catch {
     return null;

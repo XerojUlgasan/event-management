@@ -15,7 +15,11 @@ export async function readStoredCanvasData(db: Database, owner: CanvasOwner) {
   return row ? storedSectionsSchema.parse(row.canvas) : [];
 }
 
-export const listCanvasPackagesData = (db: Database, ids: string[]) =>
+export const listCanvasPackagesData = (
+  db: Database,
+  ids: string[],
+  organizerId?: string,
+) =>
   ids.length
     ? db
         .selectFrom("packages")
@@ -23,22 +27,47 @@ export const listCanvasPackagesData = (db: Database, ids: string[]) =>
         .where("id", "in", ids)
         .where("package_type", "=", "catalog")
         .where("archived_at", "is", null)
+        .$if(organizerId !== undefined, (query) =>
+          query
+            .where("organizer_id", "=", organizerId!)
+            .where("published_at", "is not", null),
+        )
         .execute()
     : Promise.resolve([]);
 
-export const listCanvasServicesData = (db: Database, ids: string[]) =>
+export const listCanvasServicesData = (
+  db: Database,
+  ids: string[],
+  organizerId?: string,
+) =>
   ids.length
     ? db
         .selectFrom("services")
         .select(["id", "slug", "name", "description", "thumbnail_media_id"])
         .where("id", "in", ids)
         .where("archived_at", "is", null)
+        .$if(organizerId !== undefined, (query) =>
+          query
+            .where("organizer_id", "=", organizerId!)
+            .where("published_at", "is not", null),
+        )
         .execute()
     : Promise.resolve([]);
 
-export const listCanvasAssetsData = (db: Database, ids: string[]) =>
+export const listCanvasAssetsData = (
+  db: Database,
+  ids: string[],
+  organizerId?: string,
+) =>
   ids.length
-    ? db.selectFrom("media_assets").selectAll().where("id", "in", ids).execute()
+    ? db
+        .selectFrom("media_assets")
+        .selectAll()
+        .where("id", "in", ids)
+        .$if(organizerId !== undefined, (query) =>
+          query.where("organizer_id", "=", organizerId!),
+        )
+        .execute()
     : Promise.resolve([]);
 
 export const lockCanvasServiceData = (db: Transaction<DB>, id: string) =>

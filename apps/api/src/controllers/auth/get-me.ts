@@ -23,5 +23,5 @@ export const getMeRoute = createRoute({
 export const getMeRouteHandler: AppRouteHandler<typeof getMeRoute> = async (
   c,
 ) => {
-  return c.json(toProfile(c.get("session").user), 200);
+  return c.json(await toProfile(c.get("db"), c.get("session").user), 200);
 };

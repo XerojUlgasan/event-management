@@ -1,0 +1,55 @@
+import { sql, type Transaction } from "kysely";
+import type { DB } from "../../db/types.js";
+import type { Database } from "../catalog-canvas/catalog-canvas-types.js";
+import { catalogOwnerContainsMedia } from "../catalog-media/canvas-reference.js";
+
+export const activeVenues = (db: Database, organizerId: string) =>
+  db
+    .selectFrom("venues")
+    .where("organizer_id", "=", organizerId)
+    .where("archived_at", "is", null);
+
+export const listAdminVenuesData = (db: Database, organizerId: string) =>
+  activeVenues(db, organizerId)
+    .select([
+      "id",
+      "slug",
+      "name",
+      "description",
+      "location",
+      "max_guests",
+      "thumbnail_media_id",
+      "published_at",
+      "archived_at",
+    ])
+    .orderBy("name")
+    .orderBy("id")
+    .execute();
+
+export const findAdminVenueData = (
+  db: Database,
+  organizerId: string,
+  id: string,
+) =>
+  activeVenues(db, organizerId)
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+
+export const lockVenueData = (
+  db: Transaction<DB>,
+  organizerId: string,
+  id: string,
+) =>
+  activeVenues(db, organizerId)
+    .selectAll()
+    .where("id", "=", id)
+    .forUpdate()
+    .executeTakeFirst();
+
+export const findVenueMediaOwnersData = (db: Database, mediaId: string) =>
+  db
+    .selectFrom("venues as v")
+    .select("v.id")
+    .where(catalogOwnerContainsMedia("v", sql`${mediaId}`))
+    .execute();

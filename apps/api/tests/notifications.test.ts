@@ -16,6 +16,10 @@ import { requestHumanHandoffData } from "../src/data/messages/request-human-hand
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import {
+  provisionTestOrganizer,
+  testOrganizerId,
+} from "./helpers/test-organizer.js";
 
 const database = `em_notification_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -52,6 +56,7 @@ before(async () => {
       ),
     );
 
+  await provisionTestOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ app: edge } = await import("../src/edge/server.js"));
@@ -90,6 +95,16 @@ async function account(role: "admin" | "customer"): Promise<Account> {
       expires_at: new Date(Date.now() + 3_600_000),
     })
     .execute();
+
+  if (role === "admin")
+    await db
+      .insertInto("organizer_memberships")
+      .values({
+        user_id: id,
+        organizer_id: testOrganizerId,
+        role,
+      })
+      .execute();
 
   return { id, cookie: `em_session=${token}` };
 }

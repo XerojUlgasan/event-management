@@ -1,6 +1,7 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import {
+  canAdminReadMessageImageData,
   findPrivateMessageImageData,
   ownsMessageImageGuestData,
 } from "../../data/messages/find-private-message-image.js";
@@ -24,10 +25,14 @@ export async function readMessageImageService(
 
   if (sessionToken) {
     const resolved = await resolveSessionService(db, sessionToken);
-    allowed =
-      resolved.kind === "ok" &&
-      (resolved.session.user.role === "admin" ||
-        resolved.session.user.id === image.customer_id);
+
+    if (resolved.kind === "ok") {
+      const { user } = resolved.session;
+      allowed = user.role === "customer"
+        ? user.id === image.customer_id
+        : user.role === "admin" &&
+          await canAdminReadMessageImageData(db, image.organizer_id, user.id);
+    }
   }
 
   if (
@@ -40,6 +45,7 @@ export async function readMessageImageService(
     allowed = await ownsMessageImageGuestData(
       db,
       image.guest_identity_id,
+      image.organizer_id,
       hashSessionToken(guestToken),
     );
 

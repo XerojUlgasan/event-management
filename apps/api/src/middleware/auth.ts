@@ -4,6 +4,8 @@ import type { HonoEnv } from "../types/hono.js";
 import { getFirebaseAuth } from "../utils/firebase-admin.js";
 import { clearSessionCookie, SESSION_COOKIE } from "../utils/session.js";
 import { resolveSessionService } from "../services/auth/resolve-session.js";
+import { initialOrganizerId } from "../constants/organizers.js";
+import { listAdminOrganizerMembershipsData } from "../data/auth/list-admin-organizer-memberships.js";
 
 export const requireFirebaseAuth = createMiddleware<HonoEnv>(
   async (c, next) => {
@@ -78,12 +80,79 @@ export const requireSession = createMiddleware<HonoEnv>(async (c, next) => {
   await next();
 });
 
-// Administrative privileges come from the saved account role.
+// Legacy administrative handlers assume a single store. Only the
+// membership-scoped handlers can serve a multi-organizer database.
 export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
   const user = c.get("session").user;
 
   if (user.role !== "admin")
     return c.json({ error: "Admin access required" }, 403);
+
+  const otherOrganizer = await c
+    .get("db")
+    .selectFrom("organizers")
+    .select("id")
+    .where("id", "!=", initialOrganizerId)
+    .executeTakeFirst();
+
+  if (otherOrganizer)
+    return c.json({ error: "Open your organizer workspace" }, 403);
+
+  await next();
+});
+
+async function resolveOrganizerAdmin(c: import("hono").Context<HonoEnv>) {
+  const { user } = c.get("session");
+
+  if (user.role !== "admin") return;
+
+  const [organizer] = await listAdminOrganizerMembershipsData(
+    c.get("db"),
+    user.id,
+    c.req.header("X-Organizer-Slug"),
+  );
+
+  return organizer;
+}
+
+export const requireOrganizerAdmin = createMiddleware<HonoEnv>(
+  async (c, next) => {
+    const organizer = await resolveOrganizerAdmin(c);
+
+    if (!organizer)
+      return c.json({ error: "Organizer admin access required" }, 403);
+
+    c.set("organizer", organizer);
+    await next();
+  },
+);
+
+export const requireCatalogMediaAdmin = createMiddleware<HonoEnv>(
+  async (c, next) => {
+    const { user } = c.get("session");
+
+    if (user.role !== "admin")
+      return c.json({ error: "Organizer admin access required" }, 403);
+
+    const organizer = await resolveOrganizerAdmin(c);
+
+    if (organizer) {
+      c.set("organizer", organizer);
+      await next();
+
+      return;
+    }
+
+    if (c.req.header("X-Organizer-Slug") !== undefined)
+      return c.json({ error: "Organizer admin access required" }, 403);
+
+    return requireSystemAdmin(c, next);
+  },
+);
+
+export const requireSuperAdmin = createMiddleware<HonoEnv>(async (c, next) => {
+  if (c.get("session").user.role !== "super_admin")
+    return c.json({ error: "Super Admin access required" }, 403);
 
   await next();
 });

@@ -24,6 +24,7 @@ export async function listAdminBookingRequestsPageService(
     status?: Status;
     preferredDate?: string;
     customerId?: string;
+    organizerId?: string;
     cursor?: string;
     limit: number;
   },
@@ -33,6 +34,7 @@ export async function listAdminBookingRequestsPageService(
     input.customerId ?? null,
     input.status ?? null,
     input.preferredDate ?? null,
+    ...(input.organizerId ? [input.organizerId] : []),
   ]);
   const position = parsePageCursor(input.cursor, positionSchema, scope);
   const rows = await listAdminBookingRequestsPageData(db, {
@@ -41,7 +43,10 @@ export async function listAdminBookingRequestsPageService(
   });
 
   const page = createPage(rows, input.limit, (row) =>
-    encodePageCursor(scope, { submittedAt: row.cursor_submitted_at, id: row.id }),
+    encodePageCursor(scope, {
+      submittedAt: row.cursor_submitted_at,
+      id: row.id,
+    }),
   );
 
   return {

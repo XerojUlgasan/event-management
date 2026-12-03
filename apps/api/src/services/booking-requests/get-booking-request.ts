@@ -7,8 +7,9 @@ export async function getBookingRequestService(
   db: Kysely<DB>,
   id: string,
   customerId?: string,
+  organizerId?: string,
 ) {
-  const row = await findBookingRequestData(db, id, customerId);
+  const row = await findBookingRequestData(db, id, customerId, organizerId);
 
   return row ? (await bookingRequestDtos(db, [row]))[0]! : null;
 }

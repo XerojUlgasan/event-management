@@ -193,6 +193,7 @@ export const cancelSchema = z.object({
 export const idParams = z.object({ id: z.string().uuid() });
 
 export const bookingSchema = z.object({
+  organizerName: z.string().optional(),
   id: z.string().uuid(),
   reference: z.string(),
   customerId: z.string().uuid(),

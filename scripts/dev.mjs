@@ -13,10 +13,18 @@ const isWindows = process.platform === "win32";
 
 const exec = isWindows ? "" : "exec ";
 
+const localR2 = process.platform === "linux";
+
 const stackCommand = [
   "node scripts/dev-supabase.mjs",
   "pnpm build:edge",
-  `${exec}concurrently --names edge,web,jobs --prefix-colors blue,green,magenta "node scripts/dev-edge.mjs" "cross-env PUBLIC_API_URL=/v1 API_PROXY_TARGET=http://127.0.0.1:54321 ASTRO_DEV_BACKGROUND=0 pnpm dev:web" "node scripts/dev-background-jobs.mjs"`,
+  [
+    `${exec}concurrently --names edge,web,jobs${localR2 ? ",r2" : ""} --prefix-colors blue,green,magenta${localR2 ? ",cyan" : ""}`,
+    '"node scripts/dev-edge.mjs"',
+    '"cross-env PUBLIC_API_URL=/v1 API_PROXY_TARGET=http://127.0.0.1:54321 ASTRO_DEV_BACKGROUND=0 pnpm dev:web"',
+    '"node scripts/dev-background-jobs.mjs"',
+    ...(localR2 ? ['"pnpm r2:dev"'] : []),
+  ].join(" "),
 ].join(" && ");
 
 function launch() {

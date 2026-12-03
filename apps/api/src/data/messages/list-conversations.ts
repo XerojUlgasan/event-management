@@ -9,10 +9,13 @@ export async function listConversationsData(
   cursor?: { updatedAt: string; id: string },
   customerId?: string,
   reference?: string,
+  organizerId?: string,
 ) {
   let query = selectConversationColumnsData(db).select(
     utcTimestampSql("c.updated_at").as("cursor_updated_at"),
   );
+
+  if (organizerId) query = query.where("c.organizer_id", "=", organizerId);
 
   if (customerId) query = query.where("c.customer_id", "=", customerId);
 
@@ -20,13 +23,7 @@ export async function listConversationsData(
 
   if (cursor)
     query = query.where(
-      keysetPredicate(
-        "c.updated_at",
-        "c.id",
-        cursor.updatedAt,
-        cursor.id,
-        "<",
-      ),
+      keysetPredicate("c.updated_at", "c.id", cursor.updatedAt, cursor.id, "<"),
     );
 
   return query

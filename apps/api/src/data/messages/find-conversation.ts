@@ -5,8 +5,15 @@ import { selectConversationColumnsData } from "./select-conversation-columns.js"
 
 type Database = Kysely<DB>;
 
-export async function findConversationData(db: Database, id: string) {
+export async function findConversationData(
+  db: Database,
+  id: string,
+  organizerId?: string,
+) {
   return selectConversationColumnsData(db)
     .where("c.id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("c.organizer_id", "=", organizerId!),
+    )
     .executeTakeFirst();
 }

@@ -1,5 +1,21 @@
 import { AwsClient } from "aws4fetch";
+import { isIPv4 } from "node:net";
 import { config } from "../env.js";
+
+const localS3Path = "/cdn-cgi/local/r2/s3";
+
+function isLocalR2Endpoint(url: URL) {
+  const host = url.hostname;
+
+  return (
+    url.protocol === "http:" &&
+    url.port !== "" &&
+    url.pathname === localS3Path &&
+    isIPv4(host) &&
+    (host === "127.0.0.1" ||
+      /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(host))
+  );
+}
 
 export function getR2Storage() {
   const endpoint = config.S3_API_URL?.trim();
@@ -16,20 +32,22 @@ export function getR2Storage() {
   if (!bucket) throw new Error("R2 storage requires R2_BUCKET_NAME");
 
   const url = URL.parse(endpoint);
+  const local = url !== null && isLocalR2Endpoint(url);
 
   if (
     !url ||
-    url.protocol !== "https:" ||
-    !url.hostname.endsWith(".r2.cloudflarestorage.com") ||
-    url.port ||
     url.username ||
     url.password ||
     url.search ||
     url.hash ||
-    url.pathname !== "/"
+    (!local &&
+      (url.protocol !== "https:" ||
+        !url.hostname.endsWith(".r2.cloudflarestorage.com") ||
+        url.port ||
+        url.pathname !== "/"))
   )
     throw new Error(
-      "S3_API_URL must be the HTTPS R2 account endpoint without a bucket path",
+      "S3_API_URL must be the HTTPS R2 account endpoint without a bucket path or the local Wrangler S3 endpoint",
     );
 
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket))
@@ -44,16 +62,27 @@ export function getR2Storage() {
     region: "auto",
     service: "s3",
   });
+  const signingBase = local
+    ? `http://127.0.0.1:${url.port}${localS3Path}`
+    : url.origin;
 
   return {
     async request(key: string, init: RequestInit) {
-      const path = [bucket, ...(prefix?.split("/") ?? []), ...key.split("/")]
+      const path = [bucket, ...(prefix ? prefix.split("/") : []), ...key.split("/")]
         .map(encodeURIComponent)
         .join("/");
-      const request = await client.sign(`${url.origin}/${path}`, {
+      const request = await client.sign(`${signingBase}/${path}`, {
         ...init,
         redirect: "error",
       });
+
+      // The Docker relay presents Wrangler with the loopback host we signed.
+      if (local && url.hostname !== "127.0.0.1")
+        return fetch(`${url.origin}${localS3Path}/${path}`, {
+          ...init,
+          headers: request.headers,
+          redirect: "error",
+        });
 
       return fetch(request);
     },

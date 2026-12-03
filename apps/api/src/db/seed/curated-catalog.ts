@@ -30,7 +30,7 @@ export function buildCatalogCanvas(
   copy: CatalogCopy,
   mediaIds: readonly string[],
   id: (part: string) => string,
-  options: { index: number; title: string; relatedServiceId?: string },
+  options: { index: number; title: string },
 ) {
   const widget = (
     part: string,
@@ -149,18 +149,6 @@ export function buildCatalogCanvas(
 
   if (gallery.length)
     sections.push(section("section-gallery", "More views", gallery));
-
-  if (options.relatedServiceId) {
-    const related: StoredWidget = {
-      ...widget("related-service", 0, 0, 16, SEED_WIDGET_ROWS),
-      type: "service",
-      serviceId: options.relatedServiceId,
-      caption: "Available as a separate service.",
-    };
-    sections.push(
-      section("section-related", "Plan alongside this service", [related]),
-    );
-  }
 
   return storedSectionsSchema.parse(sections);
 }
