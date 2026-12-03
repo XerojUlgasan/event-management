@@ -1,3 +1,4 @@
+import organizerRoutes from "./controllers/organizers/index.js";
 import messageImageRoutes from "./controllers/message-images/index.js";
 import { messageBodyLimit } from "./constants/http.js";
 import {
@@ -96,6 +97,7 @@ app.use(
   bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
 );
 app.route("/v1", healthRoutes);
+app.route("/v1", organizerRoutes);
 app.route("/v1", aiRoutes);
 app.use(
   "/v1/admin/ai/agent-settings",

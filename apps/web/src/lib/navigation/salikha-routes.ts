@@ -1,6 +1,20 @@
 /** Routes for the standalone organizer and platform workspace documents. */
 export const organizerWorkspacesPath = "/app/organizers";
+
+export const organizerInboxPath = `${organizerWorkspacesPath}/inbox`;
+
 export const platformPath = "/app/platform";
+
+export function organizerInboxHref(
+  slug: string,
+  conversationId?: string | null,
+) {
+  const params = new URLSearchParams({ organizer: slug });
+
+  if (conversationId) params.set("conversation", conversationId);
+
+  return `${organizerInboxPath}?${params}`;
+}
 
 export const platformOrganizersPath = `${platformPath}/organizers`;
 

@@ -1,3 +1,4 @@
+import { requireLegacyBooking } from "../../middleware/legacy-organizer-scope.js";
 import {
   attachBookingPackageRoute,
   attachBookingPackageRouteHandler,
@@ -98,6 +99,8 @@ routes.use("/booking-requests", requireSession, customer);
 routes.use("/booking-requests/*", requireSession, customer);
 routes.use("/admin/booking-requests", requireSession, requireSystemAdmin);
 routes.use("/admin/booking-requests/*", requireSession, requireSystemAdmin);
+routes.use("/admin/booking-requests/:id", requireLegacyBooking);
+routes.use("/admin/booking-requests/:id/*", requireLegacyBooking);
 routes.openapi(saveRequestedDayTimesRoute, saveRequestedDayTimesRouteHandler);
 routes.openapi(createBookingRequestRoute, createBookingRequestRouteHandler);
 routes.openapi(cancelBookingRequestRoute, cancelBookingRequestRouteHandler);

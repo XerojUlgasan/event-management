@@ -1,3 +1,4 @@
+import { legacyBookingScope } from "../organizers/legacy-scope.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -17,7 +18,7 @@ export async function listBookingRequestDailyCountsData(
       UNION
       SELECT day->>'date' FROM jsonb_array_elements(br.requested_days) AS requested(day)
     ) AS dates(preferred_date)
-    WHERE br.submitted_at IS NOT NULL AND dates.preferred_date LIKE ${month + "-%"}
+    WHERE ${legacyBookingScope("br")} AND br.submitted_at IS NOT NULL AND dates.preferred_date LIKE ${month + "-%"}
       ${status ? sql`AND br.status = ${status}` : sql``}
     GROUP BY dates.preferred_date ORDER BY dates.preferred_date ASC
   `.execute(db);

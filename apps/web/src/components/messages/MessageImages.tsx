@@ -26,15 +26,24 @@ export function MessageAttachments({
   files,
   onChange,
   disabled,
+  textOnly,
   children,
 }: {
   files: File[];
   onChange: (files: File[]) => void;
   disabled?: boolean;
+  textOnly?: boolean;
   children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
+
+  if (textOnly)
+    return (
+      <div className="message-attachments message-attachments-text-only">
+        {children}
+      </div>
+    );
 
   return (
     <div className="message-attachments">

@@ -43,10 +43,18 @@ export async function readCatalogSectionsService(
     ),
   ];
 
-  const packages = await listCanvasPackagesData(db, packageIds);
-  const services = await listCanvasServicesData(db, serviceIds);
+  const packages = await listCanvasPackagesData(
+    db,
+    packageIds,
+    owner.organizerId,
+  );
+  const services = await listCanvasServicesData(
+    db,
+    serviceIds,
+    owner.organizerId,
+  );
   const ids = canvasMediaIds(sections);
-  const assets = await listCanvasAssetsData(db, ids);
+  const assets = await listCanvasAssetsData(db, ids, owner.organizerId);
 
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
 
@@ -79,6 +87,8 @@ export async function readCatalogSectionsService(
         if (!mediaId) return { ...widget, media: null };
 
         const media = byId.get(mediaId);
+
+        if (!media && owner.organizerId) return { ...widget, media: null };
 
         if (!media) throw new Error(`Catalog media ${mediaId} is unavailable`);
 

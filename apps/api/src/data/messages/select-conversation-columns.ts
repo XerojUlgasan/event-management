@@ -8,6 +8,7 @@ type Database = Kysely<DB>;
 export function selectConversationColumnsData(db: Database) {
   return db
     .selectFrom("conversations as c")
+    .innerJoin("organizers as o", "o.id", "c.organizer_id")
     .leftJoin("users as customer", "customer.id", "c.customer_id")
     .leftJoin("booking_requests as br", (join) =>
       join
@@ -17,6 +18,7 @@ export function selectConversationColumnsData(db: Database) {
     .leftJoin("packages as p", "p.id", "br.package_id")
     .select((eb) => [
       "c.id",
+      "o.name as organizer_name",
       "c.guest_identity_id",
       "c.claimed_guest_identity_id",
       conversationActivity().as("last_activity_at"),

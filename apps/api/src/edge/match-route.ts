@@ -5,6 +5,14 @@ export const routeFamilies = [
     id: "ai-agent-settings",
     prefixes: ["/v1/admin/ai/agent-settings", "/v1/ai/agent-profile"],
   },
+  {
+    id: "organizers",
+    prefixes: [
+      "/v1/organizer-directory",
+      "/v1/organizers",
+      "/v1/organizer-workspaces",
+    ],
+  },
   { id: "health", prefixes: ["/v1/health"] },
   {
     id: "business-information",

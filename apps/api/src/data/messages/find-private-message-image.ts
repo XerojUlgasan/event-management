@@ -1,3 +1,4 @@
+import { legacyConversationScope } from "../organizers/legacy-scope.js";
 import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -16,6 +17,7 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "c.guest_identity_id",
     ])
     .select(guestIsActive().as("guest_active"))
+    .select(legacyConversationScope().as("legacy_admin_access"))
     .where("i.id", "=", id)
     .executeTakeFirst();
 }

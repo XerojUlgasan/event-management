@@ -34,7 +34,7 @@ export function ShowcaseCover({
 }: {
   title: string;
   href: string;
-  image: string;
+  image: string | null;
   mediaLabel?: string;
   organizerName?: string;
 }) {
@@ -56,12 +56,14 @@ export function ShowcaseCover({
       aria-label={`View showcase: ${title}${organizerName ? ` · ${organizerName}` : ""}`}
     >
       <span className="showcase-card-media">
-        <img
-          className="showcase-card-cover-img"
-          src={image}
-          alt=""
-          loading="lazy"
-        />
+        {image && (
+          <img
+            className="showcase-card-cover-img"
+            src={image}
+            alt=""
+            loading="lazy"
+          />
+        )}
         {overlay}
       </span>
       <span className="showcase-card-title">

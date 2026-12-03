@@ -1,22 +1,14 @@
 ---
 import { OrganizerStorefront } from "../../../components/public/site/OrganizerStorefront";
-import { seedOrganizers } from "../../../demo/salikha/organizers";
-import { isPublicDemoOrganizer } from "../../../lib/services/salikha/organizers";
 import SalikhaDocument from "../../../layouts/SalikhaDocument.astro";
 
 const slug = Astro.params.slug ?? "";
 const path = Astro.params.path ?? "";
-
-const demo = seedOrganizers.find(
-  (organizer) => organizer.slug === slug && isPublicDemoOrganizer(organizer),
-);
 ---
 
 <SalikhaDocument
-  title={demo?.name ?? "Organizer storefront"}
-  description={
-    demo?.description ?? "Explore the organizer’s work and send an inquiry."
-  }
+  title="Organizer storefront"
+  description="Explore the organizer’s published work and send an inquiry."
   storefront
 >
   <OrganizerStorefront

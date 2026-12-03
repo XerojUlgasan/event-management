@@ -43,7 +43,7 @@ const resolveWidget = (widget: CatalogWidget): CatalogWidget => ({
     : widget.service,
 });
 
-const resolveSections = (sections: CatalogSection[]): CatalogSection[] =>
+export const resolveSections = (sections: CatalogSection[]): CatalogSection[] =>
   sections.map((section) => ({
     ...section,
     widgets: section.widgets.map(resolveWidget),

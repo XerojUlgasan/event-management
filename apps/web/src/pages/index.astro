@@ -1,7 +1,6 @@
 ---
 import { ActionLink, Icon } from "@event-management/ui";
 import { OrganizerDirectory } from "../components/public/site/OrganizerDirectory";
-import { OrganizerCatalog } from "../components/public/catalog/OrganizerCatalog";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
 ---
 
@@ -19,10 +18,9 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
         conversation when you find the right fit.
       </p>
       <div class="salikha-actions">
-        <a class="button button-primary salikha-primary" href="/#packages">
-          Browse packages <Icon name="arrow" size={18} />
+        <a class="button button-primary salikha-primary" href="/organizers">
+          Browse organizers <Icon name="arrow" size={18} />
         </a>
-        <ActionLink href="/organizers">Find an organizer</ActionLink>
       </div>
     </div>
     <figure class="salikha-hero-media">
@@ -36,10 +34,6 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
       <figcaption>Styled by AMAC</figcaption>
     </figure>
   </section>
-
-  <OrganizerCatalog collection="packages" client:load />
-  <OrganizerCatalog collection="services" client:load />
-  <OrganizerCatalog collection="showcases" client:load />
 
   <section
     class="salikha-wrap salikha-section"

@@ -142,6 +142,13 @@ test("sign-in returns to local role-authorized booking links only", () => {
   assert.equal(workspaceReturnPath(customer, "/app/events"), "/app/events");
 });
 
+test("organizer inbox return can be authorized by a saved membership", () => {
+  const inbox = "/app/organizers/inbox?organizer=styled-by-amac";
+  assert.equal(workspaceReturnPath(admin, inbox), inbox);
+  assert.equal(workspaceReturnPath(customer, inbox), inbox);
+  assert.equal(workspaceReturnPath(staff, inbox), null);
+});
+
 test("customer storefront continuation preserves existing sign-in destinations", () => {
   const storefront =
     "?storefront=styled-by-amac&collection=packages&listing=garden";
@@ -154,7 +161,7 @@ test("customer storefront continuation preserves existing sign-in destinations",
   );
   assert.equal(loginReturnPath(customer, storefront, inquiry), inquiry);
   assert.equal(loginReturnPath(customer, storefront), "/app/home");
-  assert.equal(loginReturnPath(admin, storefront, inquiry), "/app/overview");
+  assert.equal(loginReturnPath(admin, storefront, inquiry), inquiry);
   assert.equal(loginReturnPath(customer, "", inquiry), "/app/home");
   assert.equal(loginReturnPath(admin, ""), "/app/overview");
   assert.equal(

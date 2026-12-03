@@ -26,7 +26,7 @@ export async function readMessageImageService(
     const resolved = await resolveSessionService(db, sessionToken);
     allowed =
       resolved.kind === "ok" &&
-      (resolved.session.user.role === "admin" ||
+      ((resolved.session.user.role === "admin" && image.legacy_admin_access) ||
         resolved.session.user.id === image.customer_id);
   }
 

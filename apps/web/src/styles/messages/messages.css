@@ -30,6 +30,39 @@
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
 }
+.organizer-inbox {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 0;
+  background: var(--surface-base);
+}
+.organizer-inbox-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px clamp(14px, 2.5vw, 32px);
+  border-block-end: 1px solid var(--border-default);
+}
+.organizer-inbox-head h1 {
+  margin: 0;
+  font-size: clamp(1.15rem, 3vw, 1.5rem);
+}
+.organizer-inbox-head span {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.organizer-inbox-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.organizer-inbox-empty {
+  padding: 24px;
+}
 .messages-workspace .messages-sidebar-head {
   position: sticky;
   z-index: 1;
@@ -453,6 +486,53 @@
 }
 .conversation-context-drawer {
   max-width: 480px;
+}
+.messages-workspace .message-attachments-text-only {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.conversation-details-drawer-anchor {
+  display: contents;
+}
+.conversation-details-sidebar {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: var(--surface-base);
+  border-inline-start: 1px solid var(--border-default);
+  scrollbar-width: thin;
+}
+.conversation-details-sidebar-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: var(--message-header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 18px;
+  border-block-end: 1px solid var(--border-default);
+  background: var(--surface-base);
+}
+.conversation-details-sidebar-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.conversation-details-sidebar-body {
+  padding: 18px;
+}
+.conversation-details-organizer {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+@media (min-width: 1100px) {
+  .messages-workspace:has(> .conversation-details-sidebar) {
+    grid-template-columns:
+      clamp(210px, 21vw, 290px) minmax(0, 1fr)
+      clamp(260px, 23vw, 340px);
+  }
 }
 .conversation-details-heading {
   display: flex;

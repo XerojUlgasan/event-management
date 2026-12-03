@@ -9,6 +9,7 @@ import {
   useWorkspaceLocation,
 } from "../../lib/navigation/workspace-navigation";
 import {
+  hasStorefrontInquiryDraft,
   parseStorefrontIntent,
   storefrontResumeHref,
 } from "../../lib/services/salikha/storefront-intent";
@@ -159,7 +160,13 @@ function Workspace({
 
     if (path === "/login") {
       window.location.replace(
-        loginReturnPath(profile, search, storefrontInquiryHref),
+        loginReturnPath(
+          profile,
+          search,
+          storefrontIntent && hasStorefrontInquiryDraft(storefrontIntent)
+            ? storefrontInquiryHref
+            : null,
+        ),
       );
 
       return;

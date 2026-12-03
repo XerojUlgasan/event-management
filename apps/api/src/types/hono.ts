@@ -23,6 +23,7 @@ export type HonoEnv = {
     db: Kysely<DB>;
     firebase: FirebaseUser;
     session: SessionContext;
+    organizerId: string;
   };
 };
 

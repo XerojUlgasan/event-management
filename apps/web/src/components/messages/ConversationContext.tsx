@@ -4,7 +4,6 @@ import {
   Button,
   ActionLink,
   Dialog,
-  Drawer,
   Icon,
   Markdown,
   useNotifications,
@@ -18,6 +17,7 @@ import {
 } from "../../lib/data/booking-requests/requests";
 import { getBookingPackage } from "../../lib/data/booking-requests/packages";
 import { getAdminConversationMemory } from "../../lib/data/messages/conversations";
+import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
 import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
 import {
   bookingDate,
@@ -27,6 +27,7 @@ import {
 import { PackagePreview } from "../catalog/PackagePreview";
 import { QuotationSummaryRead } from "../quotations/Quotations";
 import { adminBookingRequestPath, customerPaths } from "../app/routes";
+import { ConversationDetailsPanel } from "./ConversationDetailsPanel";
 
 export type ConversationContextView = "details" | "package" | "quotation";
 
@@ -82,10 +83,12 @@ function EventDetails({
   booking,
   admin,
   conversationId,
+  scopedOrganizer,
 }: {
   booking: BookingRequest;
   admin: boolean;
   conversationId: string;
+  scopedOrganizer: boolean;
 }) {
   return (
     <div className="conversation-details">
@@ -120,7 +123,9 @@ function EventDetails({
           <dd>{booking.specialRequests || "None provided"}</dd>
         </div>
       </dl>
-      {admin && <ConversationAiNotes conversationId={conversationId} />}
+      {admin && !scopedOrganizer && (
+        <ConversationAiNotes conversationId={conversationId} />
+      )}
       <BookingIntake
         requestedServices={booking.requestedServices}
         budget={booking.budget}
@@ -168,15 +173,17 @@ function EventDetails({
       <p className="conversation-details-note">
         An inquiry does not confirm a booking.
       </p>
-      <ActionLink
-        href={
-          admin
-            ? adminBookingRequestPath(booking.id)
-            : customerPaths["My events"]
-        }
-      >
-        {admin ? "View booking" : "Manage request in My events"}
-      </ActionLink>
+      {!scopedOrganizer && (
+        <ActionLink
+          href={
+            admin
+              ? adminBookingRequestPath(booking.id)
+              : `${customerPaths["My events"]}?bookingRequest=${encodeURIComponent(booking.id)}`
+          }
+        >
+          {admin ? "View inquiry" : "View in My Events"}
+        </ActionLink>
+      )}
     </div>
   );
 }
@@ -187,12 +194,18 @@ export function ConversationContext({
   admin,
   view,
   onClose,
+  panelId,
+  organizerSlug,
+  organizerName,
 }: {
   bookingId: string;
   conversationId: string;
   admin: boolean;
   view: ConversationContextView;
   onClose: () => void;
+  panelId: string;
+  organizerSlug?: string;
+  organizerName?: string | null;
 }) {
   const { notifyError } = useNotifications();
   const [content, setContent] = useState<Content | null>(null);
@@ -209,9 +222,11 @@ export function ConversationContext({
         let result: Content;
 
         if (view === "details") {
-          const response = await (admin
-            ? getAdminBookingRequest(bookingId)
-            : getMyBookingRequest(bookingId));
+          const response = await (organizerSlug
+            ? getOrganizerInquiry(organizerSlug, bookingId)
+            : admin
+              ? getAdminBookingRequest(bookingId)
+              : getMyBookingRequest(bookingId));
           result = { kind: "details", booking: response.bookingRequest };
         } else if (view === "package") {
           const response = await getBookingPackage(bookingId, admin);
@@ -241,7 +256,7 @@ export function ConversationContext({
     return () => {
       active = false;
     };
-  }, [bookingId, admin, view, attempt, notifyError]);
+  }, [bookingId, admin, view, attempt, notifyError, organizerSlug]);
 
   const retry = () => setAttempt((value) => value + 1);
 
@@ -281,11 +296,19 @@ export function ConversationContext({
         </div>
       )}
       {content?.kind === "details" && (
-        <EventDetails
-          booking={content.booking}
-          admin={admin}
-          conversationId={conversationId}
-        />
+        <>
+          {(organizerName || content.booking.organizerName) && (
+            <p className="conversation-details-organizer">
+              {organizerName || content.booking.organizerName}
+            </p>
+          )}
+          <EventDetails
+            booking={content.booking}
+            admin={admin}
+            conversationId={conversationId}
+            scopedOrganizer={!!organizerSlug}
+          />
+        </>
       )}
       {content?.kind === "quotation" &&
         (content.quotation ? (
@@ -310,13 +333,9 @@ export function ConversationContext({
   );
 
   return view === "details" ? (
-    <Drawer
-      title="Event details"
-      onClose={onClose}
-      className="conversation-context-drawer"
-    >
+    <ConversationDetailsPanel id={panelId} onClose={onClose}>
       {body}
-    </Drawer>
+    </ConversationDetailsPanel>
   ) : (
     <Dialog
       title="Latest sent quotation"

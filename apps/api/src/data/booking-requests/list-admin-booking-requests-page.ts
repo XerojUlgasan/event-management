@@ -1,3 +1,4 @@
+import { legacyBookingScope } from "../organizers/legacy-scope.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -23,6 +24,7 @@ export const listAdminBookingRequestsPageData = (
 
   if (input.customerId)
     query = query.where("customer_id", "=", input.customerId);
+  else query = query.where(legacyBookingScope());
 
   if (input.preferredDate)
     query = query.where(sql<boolean>`(

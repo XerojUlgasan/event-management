@@ -1,3 +1,4 @@
+import { legacyConversationScope } from "../organizers/legacy-scope.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { SessionContext } from "../../types/hono.js";
@@ -21,7 +22,10 @@ export function findRealtimeConversationData(
     .where("sessions.expires_at", ">", new Date())
     .where(({ eb, and, or }) =>
       or([
-        eb("users.role", "=", "admin"),
+        and([
+          eb("users.role", "=", "admin"),
+          legacyConversationScope("conversations"),
+        ]),
         and([
           eb("users.role", "=", "customer"),
           eb("conversations.customer_id", "=", session.user.id),
