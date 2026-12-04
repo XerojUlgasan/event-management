@@ -30,6 +30,7 @@ const loaders = {
     import("../controllers/ai-agent-settings/index.js"),
   organizers: () => import("../controllers/organizers/index.js"),
   health: () => import("../controllers/health/index.js"),
+  webhooks: () => import("../controllers/webhooks/index.js"),
   "business-information": () =>
     import("../controllers/business-information/index.js"),
   "catalog-media": () => import("../controllers/catalog-media/index.js"),

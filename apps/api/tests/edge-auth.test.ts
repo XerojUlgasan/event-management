@@ -40,6 +40,13 @@ test("Edge OpenAPI loads every router including auth", async () => {
   assert.equal(response.status, 200, await response.clone().text());
   const document = await response.json();
   assert.ok(document.paths["/v1/auth/login"]);
+  assert.deepEqual(document.paths["/v1/webhooks/xendit"].post.security, [
+    { XenditCallbackToken: [] },
+  ]);
+  assert.equal(
+    document.components.securitySchemes.XenditCallbackToken.name,
+    "x-callback-token",
+  );
   assert.ok(document.paths["/v1/admin/ai/documents"].get);
   assert.ok(document.paths["/v1/admin/ai/documents"].post);
   assert.ok(document.paths["/v1/admin/ai/documents/{id}/retry"].post);

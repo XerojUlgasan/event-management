@@ -26,6 +26,7 @@ These are transport limits enforced only by the API in `apps/api/src/constants/h
 | --- | --- | --- |
 | `BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES` | 2 MiB | Admin business-information saves at `/v1/admin/business-information`, in both Node and Edge. The cap accommodates bounded profile text and FAQs after UTF-8 encoding and JSON escaping. |
 | `SMALL_JSON_BODY_LIMIT_BYTES` | 16 KiB | Auth, customer/admin conversations, booking request updates, and customer quotation actions. |
+| `XENDIT_WEBHOOK_BODY_LIMIT_BYTES` | 1 MiB | Xendit JSON callbacks at `/v1/webhooks/xendit`, after callback token verification. |
 | `BOOKING_CREATE_JSON_BODY_LIMIT_BYTES` | 64 KiB | Submitting a booking request with service selections and UTF-8 request notes. Applies to Node and Edge. |
 | `CATALOG_JSON_BODY_LIMIT_BYTES` | 3 MiB | Admin package/service catalog JSON and booking custom-package JSON. |
 | `QUOTATION_JSON_BODY_LIMIT_BYTES` | 2 MiB | Admin quotation JSON, including full ordered item lists. |

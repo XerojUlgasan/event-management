@@ -16,6 +16,7 @@ export const AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES = 80 * 1024;
 export const SMALL_JSON_BODY_LIMIT_BYTES = 16 * 1024;
 export const BOOKING_CREATE_JSON_BODY_LIMIT_BYTES = 64 * 1024;
 export const CATALOG_JSON_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
+export const XENDIT_WEBHOOK_BODY_LIMIT_BYTES = 1024 * 1024;
 
 // Bounded profile text and FAQs can exceed 1 MiB after JSON escaping.
 export const BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;

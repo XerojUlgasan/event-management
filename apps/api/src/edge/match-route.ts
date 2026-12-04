@@ -12,6 +12,7 @@ export const routeFamilies = [
     ],
   },
   { id: "health", prefixes: ["/v1/health"] },
+  { id: "webhooks", prefixes: ["/v1/webhooks"] },
   {
     id: "business-information",
     prefixes: ["/v1/business-information", "/v1/admin/business-information"],

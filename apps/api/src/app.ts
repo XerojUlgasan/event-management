@@ -32,6 +32,7 @@ import businessInformationRoutes from "./controllers/business-information/index.
 import platformRoutes from "./controllers/platform/index.js";
 import venueRoutes from "./controllers/venues/index.js";
 import organizerOperationsRoutes from "./controllers/organizer-operations/index.js";
+import webhookRoutes from "./controllers/webhooks/index.js";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import type { HonoEnv } from "./types/hono.js";
 
@@ -100,6 +101,7 @@ app.use(
   bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
 );
 app.route("/v1", healthRoutes);
+app.route("/v1", webhookRoutes);
 app.route("/v1", organizerRoutes);
 app.route("/v1", aiRoutes);
 app.use(

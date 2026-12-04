@@ -268,19 +268,6 @@ export interface Packages {
   updated_at: Generated<Timestamp>;
 }
 
-export interface PaymongoWebhookEvents {
-  dedupe_key: string;
-  event_type: string;
-  id: Generated<string>;
-  livemode: boolean;
-  occurred_at: Timestamp | null;
-  payload: Json | null;
-  paymongo_event_id: string | null;
-  processed_at: Timestamp | null;
-  received_at: Generated<Timestamp>;
-  resource_id: string | null;
-}
-
 export interface Quotations {
   adjustments_reviewed: Generated<boolean>;
   base_amount_minor: number;
@@ -398,6 +385,17 @@ export interface Venues {
   updated_at: Generated<Timestamp>;
 }
 
+export interface XenditWebhookEvents {
+  dedupe_key: string;
+  event_type: string;
+  id: Generated<string>;
+  occurred_at: Timestamp | null;
+  payload: Json | null;
+  processed_at: Timestamp | null;
+  received_at: Generated<Timestamp>;
+  resource_id: string | null;
+}
+
 export interface DB {
   ai_agent_settings: AiAgentSettings;
   ai_tool_calls: AiToolCalls;
@@ -418,7 +416,6 @@ export interface DB {
   organizer_memberships: OrganizerMemberships;
   organizers: Organizers;
   packages: Packages;
-  paymongo_webhook_events: PaymongoWebhookEvents;
   quotations: Quotations;
   services: Services;
   sessions: Sessions;
@@ -427,4 +424,5 @@ export interface DB {
   supporting_documents: SupportingDocuments;
   users: Users;
   venues: Venues;
+  xendit_webhook_events: XenditWebhookEvents;
 }
