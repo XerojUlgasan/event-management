@@ -268,6 +268,19 @@ export interface Packages {
   updated_at: Generated<Timestamp>;
 }
 
+export interface PaymongoWebhookEvents {
+  dedupe_key: string;
+  event_type: string;
+  id: Generated<string>;
+  livemode: boolean;
+  occurred_at: Timestamp | null;
+  payload: Json | null;
+  paymongo_event_id: string | null;
+  processed_at: Timestamp | null;
+  received_at: Generated<Timestamp>;
+  resource_id: string | null;
+}
+
 export interface Quotations {
   adjustments_reviewed: Generated<boolean>;
   base_amount_minor: number;
@@ -405,6 +418,7 @@ export interface DB {
   organizer_memberships: OrganizerMemberships;
   organizers: Organizers;
   packages: Packages;
+  paymongo_webhook_events: PaymongoWebhookEvents;
   quotations: Quotations;
   services: Services;
   sessions: Sessions;

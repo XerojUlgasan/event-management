@@ -188,6 +188,23 @@ model BackgroundJob {
   @@map("background_jobs")
 }
 
+// The payload check and RLS live in SQL.
+model PaymongoWebhookEvent {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymongoEventId String?   @map("paymongo_event_id")
+  eventType       String    @map("event_type")
+  livemode        Boolean
+  dedupeKey       String    @map("dedupe_key")
+  resourceId      String?   @map("resource_id")
+  payload         Json?     @db.JsonB
+  occurredAt      DateTime? @map("occurred_at") @db.Timestamptz(6)
+  receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt     DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  @@unique([livemode, dedupeKey], map: "paymongo_webhook_events_livemode_dedupe_key_key")
+  @@map("paymongo_webhook_events")
+}
+
 model Session {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId    String   @map("user_id") @db.Uuid
