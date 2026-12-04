@@ -9,7 +9,7 @@ The command generates `.scratch/local-r2/.env.r2.local` with the endpoint, local
 To run the database seed with the same local storage, load the generated settings for the seed process. Use a local development database with migrations applied.
 
 ```sh
-(set -a; . .scratch/local-r2/.env.r2.local; . .secrets/salikha-rollout.env.local; set +a; pnpm db:seed)
+(set -a; . .scratch/local-r2/.env.r2.local; set +a; pnpm db:seed)
 ```
 
 ## Shared catalog canvas media

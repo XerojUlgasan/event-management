@@ -102,7 +102,6 @@ const storageOverrides = {
   R2_SECRET_ACCESS_KEY: "room-test-secret",
   R2_BUCKET_NAME: "test-media",
   R2_OBJECT_PREFIX: "test-rooms/test/fixture",
-  SALIKHA_SEED_PASSWORD: "room-fixture-password",
 };
 
 test("runtime targets use only CLI credentials at assigned room ports and explicit opt-in AI", () => {
@@ -183,16 +182,6 @@ test("R2 room overrides require complete settings and a room-specific prefix", (
         status,
       ),
     /local Wrangler S3 endpoint/,
-  );
-  assert.throws(
-    () =>
-      runtimeEnvironment(
-        plan,
-        {},
-        { ...storageOverrides, SALIKHA_SEED_PASSWORD: "" },
-        status,
-      ),
-    /Set SALIKHA_SEED_PASSWORD/,
   );
 });
 

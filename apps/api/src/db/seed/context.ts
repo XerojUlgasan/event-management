@@ -5,7 +5,7 @@ import type { DB } from "../types.js";
 
 export type SeedDb = Transaction<DB>;
 
-/** Stable UUID for a seed key. Existing rows are never updated. */
+/** Stable UUID for a seed key. Keep the key when fixture data changes. */
 export function scenarioId(key: string) {
   const bytes = createHash("sha256")
     .update(`clemora-scenario-v1:${key}`)

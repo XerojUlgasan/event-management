@@ -3,15 +3,10 @@
 Read [fixture accounts](accounts.md), then run from the repository root:
 
 ```sh
-(
-  set -a
-  . .secrets/salikha-rollout.env.local
-  set +a
-  node context-factory/tools/qa/session.mjs amac-admin@salikha.example.test
-)
+node context-factory/tools/qa/session.mjs admin1@gmail.com
 ```
 
-The helper loads the API environment privately, logs in through `/v1/auth/login`, checks `/v1/me`, and prints the account identity, local API base, and path to a mode-0600 temporary cookie-header file. It uses `API_PORT` (default 3000); an optional second argument supplies the full local API base including `/v1`. For a room, load its private overrides file and pass the room API base. The helper accepts local API URLs and SALIKHA fixture addresses.
+The helper loads the API environment privately, logs in through `/v1/auth/login`, checks `/v1/me`, and prints the account identity, local API base, and path to a mode-0600 temporary cookie-header file. It uses `API_PORT` (default 3000). An optional second argument supplies the full local API base including `/v1`. For a room, pass the room API base. The helper accepts local API URLs and SALIKHA fixture addresses.
 
 Use the returned file without printing it:
 

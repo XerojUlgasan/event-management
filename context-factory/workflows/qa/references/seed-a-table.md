@@ -12,7 +12,7 @@ Extend the module that owns the table. Pass the saved parent records and require
 
 Derive each fixture ID with `scenarioId` and a stable key. Preserve the existing keys and organizer IDs when editing fixture definitions. Use `insertIfNew` for tables with an `id`, and honor any additional natural key such as an organizer-scoped slug. Read back existing parents before deriving child values. Use `seedClock()` for relative dates and give related inquiries and schedules consistent timestamps.
 
-Pass the organizer explicitly for owned media and listings. Use `seedAssetUpload` for checked-in sample photos. The storage helper can reuse identical objects left by an aborted database transaction. Reruns preserve existing records, accounts, password hashes and sessions.
+Pass the organizer explicitly for owned media and listings. Use `seedAssetUpload` for checked-in sample photos. The storage helper can reuse identical objects left by an aborted database transaction. Reruns preserve existing records and sessions. The account writer upgrades original legacy fixture addresses and their password hashes in place. Subsequent runs preserve the saved accounts.
 
 ## Verify the addition
 
