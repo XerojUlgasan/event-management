@@ -48,6 +48,8 @@ export async function getXenditPayment(paymentId: string) {
 
 const sessionSchema = z.object({
   payment_session_id: z.string().min(1),
+  payment_id: z.string().min(1).nullish(),
+  payment_request_id: z.string().min(1).nullish(),
   reference_id: z.uuid(),
   business_id: z.string().min(1),
   amount: z.number(),

@@ -67,7 +67,7 @@ The public `/packages` and `/services` pages use the same filter fields. Apply a
 
 An organizer admin can read the selected workspace’s subscription through `GET /v1/organizer-operations/subscription` and start or resume a checkout through `POST /v1/organizer-operations/subscription/checkout`. Both operations use the existing workspace membership check. Starter costs PHP 499.50 per month, with manual renewal. The API sets the price and returns a Xendit-hosted checkout link.
 
-A verified Xendit capture activates the subscription or extends it from the later of the capture time and current expiry. Each payment grants one Manila calendar month, clamped to the last day of shorter months. The existing signup and plan screens remain prototypes.
+A verified Xendit capture activates the subscription or extends it from the later of the capture time and current expiry. Each payment grants one Manila calendar month, clamped to the last day of shorter months. If a callback is delayed, the subscription status endpoint checks the organizer's pending checkout with Xendit and applies a verified capture once. The existing signup and plan screens remain prototypes.
 
 Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching Xendit environment. Apply the Prisma migration before deploying the Edge function. Xendit sends capture and Payment Session events to `/functions/v1/api/v1/webhooks/xendit` on the Supabase API host.
 

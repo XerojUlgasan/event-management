@@ -161,6 +161,7 @@ test("subscription endpoints require the selected organizer's admin membership",
 
 type ProviderSession = {
   payment_session_id: string;
+  payment_id?: string;
   reference_id: string;
   business_id: string;
   status: string;
@@ -522,4 +523,37 @@ test("a completed session requires capture and late expiry cannot reverse paymen
   );
   assert.equal((await paymentRow(attempt.paymentId)).status, "paid");
   assert.deepEqual((await subscriptionRow()).expires_at, expiry);
+});
+
+test("reading status recovers a missed callback after verified capture and a later delivery grants no extra time", async () => {
+  const attempt = await checkout(betaAdmin, "beta");
+  const row = await paymentRow(attempt.paymentId);
+  const session = sessions.get(row.xendit_session_id)!;
+  const paid = capture(attempt.paymentId, new Date().toISOString());
+  session.status = "COMPLETED";
+  session.payment_id = paid.data.payment_id;
+
+  const status = () =>
+    request(subscriptionPath, { cookie: betaAdmin, slug: "beta" });
+
+  providerUnavailable = true;
+
+  try {
+    assert.equal((await status()).status, 200);
+    assert.equal((await paymentRow(attempt.paymentId)).status, "pending");
+  } finally {
+    providerUnavailable = false;
+  }
+
+  payments.set(paid.data.payment_id, { ...paid.data, currency: "USD" });
+  await status();
+  assert.equal((await paymentRow(attempt.paymentId)).status, "pending");
+  payments.set(paid.data.payment_id, paid.data);
+  const responses = await Promise.all([status(), status()]);
+  assert.equal((await paymentRow(attempt.paymentId)).status, "paid");
+  const recovered = await responses[0].json();
+  assert.equal(recovered.active, true);
+  assert.deepEqual(await responses[1].json(), recovered);
+  assert.equal((await webhook(paid)).status, 200);
+  assert.deepEqual(await (await status()).json(), recovered);
 });

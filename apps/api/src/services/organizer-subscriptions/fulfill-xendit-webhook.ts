@@ -46,9 +46,13 @@ function addMonth(date: Date) {
   return new Date(shifted.getTime() - 8 * 60 * 60 * 1000);
 }
 
-async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
-  const event = payload.event;
-
+async function applyPaymentUpdate(
+  db: Transaction<DB>,
+  event: unknown,
+  businessId: unknown,
+  data: ObjectValue | undefined,
+  verifiedPayment?: ObjectValue,
+) {
   if (
     event !== "payment.capture" &&
     event !== "payment_session.completed" &&
@@ -56,8 +60,6 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
     event !== "payment_session.canceled"
   )
     return;
-
-  const data = object(payload.data);
 
   if (
     !data ||
@@ -69,9 +71,9 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
   const sessionEvent = event !== "payment.capture";
 
   if (
-    typeof payload.business_id !== "string" ||
-    !payload.business_id ||
-    (data.business_id !== undefined && data.business_id !== payload.business_id)
+    typeof businessId !== "string" ||
+    !businessId ||
+    (data.business_id !== undefined && data.business_id !== businessId)
   )
     return;
 
@@ -116,8 +118,7 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
     payment.status === "paid" ||
     payment.plan_code !== "starter" ||
     payment.currency !== "PHP" ||
-    (payment.xendit_business_id &&
-      payment.xendit_business_id !== payload.business_id) ||
+    (payment.xendit_business_id && payment.xendit_business_id !== businessId) ||
     (sessionEvent &&
       payment.xendit_session_id &&
       payment.xendit_session_id !== data.payment_session_id)
@@ -143,7 +144,7 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
       if (
         session.payment_session_id !== data.payment_session_id ||
         session.reference_id !== payment.id ||
-        session.business_id !== payload.business_id ||
+        session.business_id !== businessId ||
         session.status !== data.status ||
         session.amount !== data.amount ||
         session.currency !== data.currency
@@ -169,7 +170,8 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
   )
     return;
 
-  const verified = object(await getXenditPayment(data.payment_id));
+  const verified =
+    verifiedPayment ?? object(await getXenditPayment(data.payment_id));
 
   if (!verified) return;
 
@@ -182,7 +184,7 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
     !captured.id ||
     verified.payment_id !== data.payment_id ||
     verified.reference_id !== payment.id ||
-    verified.business_id !== payload.business_id ||
+    verified.business_id !== businessId ||
     verified.type !== "PAY" ||
     verified.status !== "SUCCEEDED" ||
     verified.capture_method !== "AUTOMATIC" ||
@@ -219,7 +221,7 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
       status: "paid",
       paid_at: captured.at,
       xendit_payment_id: data.payment_id,
-      xendit_business_id: payload.business_id,
+      xendit_business_id: businessId,
       xendit_session_id:
         payment.xendit_session_id ??
         (sessionEvent ? String(data.payment_session_id) : null),
@@ -251,6 +253,62 @@ async function fulfillXenditWebhook(db: Transaction<DB>, payload: ObjectValue) {
     .execute();
 }
 
+// A status read can recover a captured checkout while its callback is delayed.
+export async function reconcilePendingCheckout(
+  db: Kysely<DB>,
+  organizerId: string,
+) {
+  const pending = await db
+    .selectFrom("organizer_subscription_payments as payment")
+    .innerJoin(
+      "organizer_subscriptions as subscription",
+      "subscription.id",
+      "payment.subscription_id",
+    )
+    .select(["payment.id", "payment.xendit_session_id"])
+    .where("subscription.organizer_id", "=", organizerId)
+    .where("payment.status", "=", "pending")
+    .executeTakeFirst();
+
+  if (!pending?.xendit_session_id) return;
+
+  let session: Awaited<ReturnType<typeof getXenditSession>>;
+  let payment: ObjectValue | undefined;
+
+  try {
+    session = await getXenditSession(pending.xendit_session_id);
+
+    if (
+      session.status !== "COMPLETED" ||
+      session.reference_id !== pending.id ||
+      session.payment_session_id !== pending.xendit_session_id ||
+      !session.payment_id
+    )
+      return;
+
+    payment = object(await getXenditPayment(session.payment_id));
+  } catch {
+    // Keep serving the last recorded entitlement during a provider outage.
+    console.error("Could not refresh pending organizer checkout");
+
+    return;
+  }
+
+  if (!payment) return;
+
+  await db
+    .transaction()
+    .execute((trx) =>
+      applyPaymentUpdate(
+        trx,
+        "payment_session.completed",
+        session.business_id,
+        session,
+        payment,
+      ),
+    );
+}
+
 export async function processXenditWebhook(
   db: Kysely<DB>,
   payload: ObjectValue,
@@ -268,7 +326,12 @@ export async function processXenditWebhook(
 
     if (event.processed_at) return;
 
-    await fulfillXenditWebhook(trx, payload);
+    await applyPaymentUpdate(
+      trx,
+      payload.event,
+      payload.business_id,
+      object(payload.data),
+    );
     await trx
       .updateTable("xendit_webhook_events")
       .set({ processed_at: new Date() })

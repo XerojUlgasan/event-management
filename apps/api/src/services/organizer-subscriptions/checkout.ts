@@ -1,5 +1,6 @@
 import type { Kysely, Selectable } from "kysely";
 import type { DB, OrganizerSubscriptionPayments } from "../../db/types.js";
+import { reconcilePendingCheckout } from "./fulfill-xendit-webhook.js";
 import {
   createXenditSession,
   getXenditSession,
@@ -33,6 +34,8 @@ export async function readOrganizerSubscription(
   db: Kysely<DB>,
   organizerId: string,
 ) {
+  await reconcilePendingCheckout(db, organizerId);
+
   const subscription = await db
     .selectFrom("organizer_subscriptions")
     .select(["plan_code", "expires_at"])
