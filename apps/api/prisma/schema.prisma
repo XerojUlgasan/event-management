@@ -46,6 +46,7 @@ model Organizer {
   businessInformation BusinessInformation[]
   guestChatIdentities GuestChatIdentity[]
   showcaseRecords ShowcaseRecord[]
+  subscriptions OrganizerSubscription[]
 
   @@map("organizers")
 }
@@ -202,7 +203,58 @@ model PaymongoWebhookEvent {
   processedAt     DateTime? @map("processed_at") @db.Timestamptz(6)
 
   @@unique([livemode, dedupeKey], map: "paymongo_webhook_events_livemode_dedupe_key_key")
+  @@index([livemode, resourceId, receivedAt], map: "paymongo_webhook_events_resource_history_idx")
   @@map("paymongo_webhook_events")
+}
+
+// The single-subscription constraint, value checks and RLS live in SQL.
+model OrganizerSubscription {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId            String    @map("organizer_id") @db.Uuid
+  tierKey                String    @map("tier_key")
+  status                 String    @default("incomplete")
+  currentPeriodStart     DateTime? @map("current_period_start") @db.Date
+  currentPeriodEnd       DateTime? @map("current_period_end") @db.Date
+  paymongoSubscriptionId String?   @map("paymongo_subscription_id")
+  paymongoCustomerId     String?   @map("paymongo_customer_id")
+  paymongoPlanId         String    @map("paymongo_plan_id")
+  livemode               Boolean
+  amountCentavos         Int       @map("amount_centavos")
+  currency               String
+  creationRequestedAt    DateTime? @map("creation_requested_at") @db.Timestamptz(6)
+  providerUpdatedAt      DateTime? @map("provider_updated_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  organizer              Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  payments               OrganizerPayment[]
+
+  @@unique([id, livemode], map: "organizer_subscriptions_id_livemode_key")
+  @@unique([livemode, paymongoSubscriptionId], map: "organizer_subscriptions_provider_key")
+  @@unique([livemode, paymongoCustomerId], map: "organizer_subscriptions_customer_key")
+  @@index([organizerId, livemode, createdAt(sort: Desc)], map: "organizer_subscriptions_organizer_history_idx")
+  @@map("organizer_subscriptions")
+}
+
+model OrganizerPayment {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscriptionId         String    @map("subscription_id") @db.Uuid
+  livemode               Boolean
+  paymongoInvoiceId      String    @map("paymongo_invoice_id")
+  paymongoPaymentId      String?   @map("paymongo_payment_id")
+  paymongoPaymentIntentId String?  @map("paymongo_payment_intent_id")
+  amountCentavos         Int       @map("amount_centavos")
+  currency               String
+  status                 String
+  dueDate                DateTime? @map("due_date") @db.Date
+  paidAt                 DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  subscription           OrganizerSubscription @relation(fields: [subscriptionId, livemode], references: [id, livemode], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([livemode, paymongoInvoiceId], map: "organizer_payments_provider_key")
+  @@index([livemode, paymongoPaymentIntentId], map: "organizer_payments_payment_intent_idx")
+  @@index([subscriptionId, dueDate(sort: Desc), createdAt(sort: Desc)], map: "organizer_payments_subscription_history_idx")
+  @@map("organizer_payments")
 }
 
 model Session {

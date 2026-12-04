@@ -23,6 +23,10 @@ import {
 const allowedOrigins = getAllowedWebOrigins();
 
 const loaders = {
+  "paymongo-webhooks": () =>
+    import("../controllers/paymongo-webhooks/index.js"),
+  "organizer-billing": () =>
+    import("../controllers/organizer-billing/index.js"),
   "message-images": () => import("../controllers/message-images/index.js"),
   "guest-chat": () => import("../controllers/guest-chat/index.js"),
   ai: () => import("../controllers/ai/index.js"),
@@ -54,6 +58,9 @@ const loaders = {
 const bodyLimits: Partial<
   Record<RouteFamilyId, ReadonlyArray<{ path: string; maxSize: number }>>
 > = {
+  "paymongo-webhooks": [
+    { path: "/webhooks/paymongo", maxSize: SMALL_JSON_BODY_LIMIT_BYTES },
+  ],
   "ai-agent-settings": [
     { path: "/admin/ai/agent-settings", maxSize: SMALL_JSON_BODY_LIMIT_BYTES },
     {

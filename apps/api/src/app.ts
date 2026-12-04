@@ -1,3 +1,5 @@
+import paymongoWebhookRoutes from "./controllers/paymongo-webhooks/index.js";
+import organizerBillingRoutes from "./controllers/organizer-billing/index.js";
 import organizerRoutes from "./controllers/organizers/index.js";
 import messageImageRoutes from "./controllers/message-images/index.js";
 import { messageBodyLimit } from "./constants/http.js";
@@ -99,6 +101,12 @@ app.use(
   "/v1/admin/packages",
   bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
 );
+app.use(
+  "/v1/webhooks/paymongo",
+  bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
+);
+app.route("/v1", paymongoWebhookRoutes);
+app.route("/v1", organizerBillingRoutes);
 app.route("/v1", healthRoutes);
 app.route("/v1", organizerRoutes);
 app.route("/v1", aiRoutes);

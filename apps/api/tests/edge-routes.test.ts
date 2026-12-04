@@ -33,6 +33,12 @@ test("route families follow the longest owned prefix", () => {
   assert.equal(matchRouteFamily("/v1/admin/ai/documents"), "ai");
   assert.equal(matchRouteFamily("/v1/admin/ai/documents/id/retry"), "ai");
   assert.equal(matchRouteFamily("/v1/health"), "health");
+  assert.equal(matchRouteFamily("/v1/webhooks/paymongo"), "paymongo-webhooks");
+  assert.equal(matchRouteFamily("/v1/organizer/billing"), "organizer-billing");
+  assert.equal(
+    matchRouteFamily("/v1/organizer/billing/checkout"),
+    "organizer-billing",
+  );
   assert.equal(matchRouteFamily("/v1/organizer-directory"), "platform");
   assert.equal(
     matchRouteFamily("/v1/organizers/alpha/inquiries"),

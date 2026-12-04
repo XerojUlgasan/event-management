@@ -1,4 +1,6 @@
 export const routeFamilies = [
+  { id: "paymongo-webhooks", prefixes: ["/v1/webhooks/paymongo"] },
+  { id: "organizer-billing", prefixes: ["/v1/organizer/billing"] },
   { id: "guest-chat", prefixes: ["/v1/guest"] },
   { id: "ai", prefixes: ["/v1/admin/ai/knowledge", "/v1/admin/ai/documents"] },
   {

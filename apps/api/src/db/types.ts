@@ -243,10 +243,45 @@ export interface OrganizerMemberships {
   user_id: string;
 }
 
+export interface OrganizerPayments {
+  amount_centavos: number;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  due_date: Timestamp | null;
+  id: Generated<string>;
+  livemode: boolean;
+  paid_at: Timestamp | null;
+  paymongo_invoice_id: string;
+  paymongo_payment_id: string | null;
+  paymongo_payment_intent_id: string | null;
+  status: string;
+  subscription_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Organizers {
   id: Generated<string>;
   name: string;
   slug: string;
+}
+
+export interface OrganizerSubscriptions {
+  amount_centavos: number;
+  created_at: Generated<Timestamp>;
+  creation_requested_at: Timestamp | null;
+  currency: string;
+  current_period_end: Timestamp | null;
+  current_period_start: Timestamp | null;
+  id: Generated<string>;
+  livemode: boolean;
+  organizer_id: string;
+  paymongo_customer_id: string | null;
+  paymongo_plan_id: string;
+  paymongo_subscription_id: string | null;
+  provider_updated_at: Timestamp | null;
+  status: Generated<string>;
+  tier_key: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Packages {
@@ -416,6 +451,8 @@ export interface DB {
   messages: Messages;
   notifications: Notifications;
   organizer_memberships: OrganizerMemberships;
+  organizer_payments: OrganizerPayments;
+  organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;
   packages: Packages;
   paymongo_webhook_events: PaymongoWebhookEvents;
