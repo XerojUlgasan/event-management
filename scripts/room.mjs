@@ -19,6 +19,7 @@ import {
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import fixtures from "./salikha-fixtures.json" with { type: "json" };
 
 const runner = fileURLToPath(import.meta.url);
 
@@ -36,7 +37,6 @@ const r2OverrideNames = [...requiredR2Settings, "R2_OBJECT_PREFIX"];
 
 const overrideNames = new Set([
   "AI_GATEWAY_API_KEY",
-  "SALIKHA_SEED_PASSWORD",
   "TEXT_MODEL",
   "VISION_MODEL",
   "DECISION_MODEL",
@@ -59,11 +59,6 @@ function validateOverrides(overrides, roomName) {
 
   if (URL.parse(overrides.S3_API_URL.trim())?.protocol !== "http:")
     throw new Error("Room seeding requires a local Wrangler S3 endpoint.");
-
-  if (!overrides.SALIKHA_SEED_PASSWORD)
-    throw new Error(
-      `Set SALIKHA_SEED_PASSWORD in .room/.state/${roomName}/overrides.env.`,
-    );
 
   const prefix = overrides.R2_OBJECT_PREFIX?.trim() ?? "";
 
@@ -779,8 +774,8 @@ async function seedSmoke(plan, env, require) {
     method: "POST",
     headers: { "content-type": "application/json", origin: plan.webUrl },
     body: JSON.stringify({
-      email: "amac-admin@salikha.example.test",
-      password: env.SALIKHA_SEED_PASSWORD,
+      email: fixtures.organizerAdminEmails.amac,
+      password: fixtures.password,
     }),
     signal: AbortSignal.timeout(15000),
   });
@@ -1000,6 +995,8 @@ async function supervise(plan, token) {
       overrides = dotenv.parse(
         await readFile(join(plan.stateDir, "overrides.env")),
       );
+      // Older rooms can retain this obsolete setting in their override file.
+      delete overrides.SALIKHA_SEED_PASSWORD;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -1057,9 +1054,7 @@ async function supervise(plan, token) {
       env,
       "seed-config",
     );
-    const privateRuntimeEnv = { ...env };
-    delete privateRuntimeEnv.SALIKHA_SEED_PASSWORD;
-    const baseRuntimeEnv = { ...privateRuntimeEnv };
+    const baseRuntimeEnv = { ...env };
 
     for (const name of r2OverrideNames) delete baseRuntimeEnv[name];
 
@@ -1089,7 +1084,7 @@ async function supervise(plan, token) {
       const log = await appendLog(plan, label);
       const child = spawn(process.execPath, [runner, "_service", ...args], {
         cwd: plan.path,
-        env: label === "web" ? baseRuntimeEnv : privateRuntimeEnv,
+        env: label === "web" ? baseRuntimeEnv : env,
         detached: true,
         stdio: ["ignore", log.fd, log.fd],
       });

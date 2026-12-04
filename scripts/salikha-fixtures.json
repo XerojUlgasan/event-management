@@ -1,0 +1,21 @@
+{
+  "password": "P@ssword01",
+  "platformAdminEmail": "superadmin1@gmail.com",
+  "organizerAdminEmails": {
+    "amac": "admin1@gmail.com",
+    "dapithapon": "admin2@gmail.com",
+    "luntian": "admin3@gmail.com"
+  },
+  "customerEmails": [
+    "customer1@gmail.com",
+    "customer2@gmail.com",
+    "customer3@gmail.com",
+    "customer4@gmail.com",
+    "customer5@gmail.com",
+    "customer6@gmail.com",
+    "customer7@gmail.com",
+    "customer8@gmail.com",
+    "customer9@gmail.com",
+    "customer10@gmail.com"
+  ]
+}

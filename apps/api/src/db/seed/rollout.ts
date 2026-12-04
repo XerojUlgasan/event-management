@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import fixtures from "../../../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { hashPassword } from "../../utils/password.js";
 import { initialOrganizerId } from "../client.js";
 import { seedAgentSettings } from "./agent-settings.js";
@@ -7,26 +8,31 @@ import { scenarioId, seedClock, type SeedDb } from "./context.js";
 import { seedRolloutCatalog } from "./rollout-catalog.js";
 import { seedRolloutInquiry } from "./rollout-inquiries.js";
 
+const { customerEmails, organizerAdminEmails, platformAdminEmail } = fixtures;
+
 const organizers = [
   {
     id: initialOrganizerId,
     slug: "styled-by-amac",
     name: "Styled by AMAC",
-    adminEmail: "amac-admin@salikha.example.test",
+    adminEmail: organizerAdminEmails.amac,
+    legacyAdminEmail: "amac-admin@salikha.example.test",
     adminName: "Isabel Navarro",
   },
   {
     id: scenarioId("rollout:organizer:dapithapon"),
     slug: "dapithapon-coastal-events",
     name: "Dapithapon Coastal Events",
-    adminEmail: "dapithapon-admin@salikha.example.test",
+    adminEmail: organizerAdminEmails.dapithapon,
+    legacyAdminEmail: "dapithapon-admin@salikha.example.test",
     adminName: "Rafael de Vera",
   },
   {
     id: scenarioId("rollout:organizer:luntian"),
     slug: "luntian-studio-events",
     name: "Luntian Studio Events",
-    adminEmail: "luntian-admin@salikha.example.test",
+    adminEmail: organizerAdminEmails.luntian,
+    legacyAdminEmail: "luntian-admin@salikha.example.test",
     adminName: "Mika Santos",
   },
 ];
@@ -50,8 +56,9 @@ const customerNames = [
   "Bea Ramos",
 ];
 
-async function seedAccount(db: SeedDb, account: Account, password: string) {
-  const id = scenarioId(`rollout:account:${account.email}`);
+async function seedAccount(db: SeedDb, account: Account, legacyEmail: string) {
+  // The original email is part of the stable ID referenced by fixture data.
+  const id = scenarioId(`rollout:account:${legacyEmail}`);
   const columns = ["id", "email", "role", "display_name"] as const;
   const stored = await db
     .selectFrom("users")
@@ -59,15 +66,30 @@ async function seedAccount(db: SeedDb, account: Account, password: string) {
     .where("id", "=", id)
     .executeTakeFirst();
 
-  // Only the stable UUID identifies a fixture, even if its email is later edited.
   if (stored) {
     if (stored.role !== account.role)
       throw new Error(`Rollout account role has changed: ${account.email}`);
 
-    return { ...stored, inserted: false };
+    if (stored.email !== legacyEmail) return { ...stored, inserted: false };
+
+    // Upgrade only untouched legacy addresses. The unique email indexes
+    // reject collisions and the seed transaction rolls back.
+    const updated = await db
+      .updateTable("users")
+      .set({
+        email: account.email,
+        password_hash: await hashPassword(fixtures.password),
+      })
+      .where("id", "=", id)
+      .where("email", "=", legacyEmail)
+      .where("role", "=", account.role)
+      .returning(columns)
+      .executeTakeFirstOrThrow();
+
+    return { ...updated, inserted: false };
   }
 
-  const password_hash = await hashPassword(password);
+  const password_hash = await hashPassword(fixtures.password);
 
   const inserted = await db
     .insertInto("users")
@@ -84,30 +106,35 @@ async function seedAccount(db: SeedDb, account: Account, password: string) {
   return { ...inserted, inserted: true };
 }
 
-export async function seedRollout(db: SeedDb, password: string) {
+export async function seedRollout(db: SeedDb) {
   // Serialize retries before inspecting identities, creating children or uploading.
   await sql`select pg_advisory_xact_lock(hashtextextended('seed:salikha-rollout', 0))`.execute(
     db,
   );
 
-  const createAccount = (account: Account) =>
-    seedAccount(db, account, password);
-
-  const platformAdmin = await createAccount({
-    email: "super-admin@salikha.example.test",
-    display_name: "SALIKHA Platform Admin",
-    role: "super_admin",
-  });
+  const platformAdmin = await seedAccount(
+    db,
+    {
+      email: platformAdminEmail,
+      display_name: "SALIKHA Platform Admin",
+      role: "super_admin",
+    },
+    "super-admin@salikha.example.test",
+  );
   const admins = [];
 
   // Check account/organizer collisions before committing any object writes.
   for (const organizer of organizers) {
     const { id, slug, name } = organizer;
-    const admin = await createAccount({
-      email: organizer.adminEmail,
-      display_name: organizer.adminName,
-      role: "admin",
-    });
+    const admin = await seedAccount(
+      db,
+      {
+        email: organizer.adminEmail,
+        display_name: organizer.adminName,
+        role: "admin",
+      },
+      organizer.legacyAdminEmail,
+    );
     await db
       .insertInto("organizers")
       .values({ id, slug, name })
@@ -150,11 +177,15 @@ export async function seedRollout(db: SeedDb, password: string) {
 
   for (const [index, name] of customerNames.entries()) {
     customers.push(
-      await createAccount({
-        email: `customer${String(index + 1).padStart(2, "0")}@salikha.example.test`,
-        display_name: name,
-        role: "customer",
-      }),
+      await seedAccount(
+        db,
+        {
+          email: customerEmails[index],
+          display_name: name,
+          role: "customer",
+        },
+        `customer${String(index + 1).padStart(2, "0")}@salikha.example.test`,
+      ),
     );
   }
 

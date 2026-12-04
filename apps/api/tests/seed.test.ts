@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Pool } from "pg";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import fixtures from "../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { seedAssetUpload } from "../src/db/seed/asset-upload.js";
 import { startSeedStorage } from "./helpers/seed-storage.js";
 import { scenarioId } from "../src/db/seed/context.js";
@@ -99,7 +100,7 @@ after(async () => {
   await storage?.close();
 });
 
-async function runSeed(target: string, password: string, args: string[] = []) {
+async function runSeed(target: string, args: string[] = []) {
   const preload = new URL("./helpers/seed-r2-preload.ts", import.meta.url);
   await promisify(execFile)("pnpm", ["db:seed", ...args], {
     cwd: workspaceDirectory,
@@ -109,7 +110,6 @@ async function runSeed(target: string, password: string, args: string[] = []) {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${import.meta.resolve("tsx")} --import=${preload.href}`,
       SEED_TEST_R2_ORIGIN: storage.origin,
       S3_API_URL: `${storage.origin}/cdn-cgi/local/r2/s3`,
-      SALIKHA_SEED_PASSWORD: password,
       SUPABASE_DB_URL: testDatabaseUrl(target),
       SEED_CLOCK: "2026-10-31T00:00:00Z",
       FIREBASE_PROJECT_ID: "",
@@ -161,8 +161,7 @@ async function ids() {
 }
 
 test("venue seed streams organizer-owned photos and preserves edited listings on rerun", async () => {
-  const password = randomBytes(24).toString("base64url");
-  await runSeed(database, password);
+  await runSeed(database);
   const { app } = await import("../src/app.js");
   const seededVenues = await db
     .selectFrom("venues")
@@ -300,8 +299,8 @@ test("venue seed streams organizer-owned photos and preserves edited listings on
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      email: "customer01@salikha.example.test",
-      password,
+      email: "customer1@gmail.com",
+      password: fixtures.password,
     }),
   });
   assert.equal(login.status, 200);
@@ -311,7 +310,7 @@ test("venue seed streams organizer-owned photos and preserves edited listings on
 
   const beforeRerun = await ids();
   const writesBeforeRerun = storage.writes;
-  await runSeed(database, randomBytes(24).toString("base64url"));
+  await runSeed(database);
   const me = await app.request("/v1/me", { headers: { Cookie: cookie! } });
   assert.equal(me.status, 200);
   assert.equal((await me.json()).id, customer.id);
@@ -435,13 +434,12 @@ test("standard seed provisions and preserves the three-organizer rollout", async
   const rolloutPool = new Pool({
     connectionString: testDatabaseUrl(rolloutDatabase),
   });
-  const password = randomBytes(24).toString("base64url");
 
   try {
     await applyMigrations(rolloutPool);
     const originalWrites = storage.writes;
     await assert.rejects(
-      runSeed(rolloutDatabase, password, ["--legacy"]),
+      runSeed(rolloutDatabase, ["--legacy"]),
       /Usage: pnpm db:seed/,
     );
     assert.equal(
@@ -452,10 +450,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
 
     await rolloutPool.query(
       "INSERT INTO users (email, display_name, firebase_uid) VALUES ($1, $2, 'unrelated-collision-test')",
-      [" AMAC-ADMIN@SALIKHA.EXAMPLE.TEST ", "Unrelated customer"],
+      [" ADMIN1@GMAIL.COM ", "Unrelated customer"],
     );
     await assert.rejects(
-      runSeed(rolloutDatabase, password),
+      runSeed(rolloutDatabase),
       /Rollout account email or identity is already in use/,
     );
     assert.deepEqual(
@@ -463,7 +461,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         .rows,
       [
         {
-          email: " AMAC-ADMIN@SALIKHA.EXAMPLE.TEST ",
+          email: " ADMIN1@GMAIL.COM ",
           role: "customer",
           display_name: "Unrelated customer",
         },
@@ -481,14 +479,14 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       [testOrganizerId, "reserved-id-collision", "Unrelated organizer"],
     );
     await assert.rejects(
-      runSeed(rolloutDatabase, password),
+      runSeed(rolloutDatabase),
       /Rollout organizer identity is already in use/,
     );
     assert.equal((await rolloutPool.query("SELECT id FROM users")).rowCount, 0);
     assert.equal(storage.writes, originalWrites);
     await rolloutPool.query("DELETE FROM organizers");
 
-    await runSeed(rolloutDatabase, password);
+    await runSeed(rolloutDatabase);
 
     assert.deepEqual(
       (
@@ -513,17 +511,17 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     ).rows;
     assert.deepEqual(memberships, [
       {
-        email: "amac-admin@salikha.example.test",
+        email: "admin1@gmail.com",
         role: "admin",
         slug: "styled-by-amac",
       },
       {
-        email: "dapithapon-admin@salikha.example.test",
+        email: "admin2@gmail.com",
         role: "admin",
         slug: "dapithapon-coastal-events",
       },
       {
-        email: "luntian-admin@salikha.example.test",
+        email: "admin3@gmail.com",
         role: "admin",
         slug: "luntian-studio-events",
       },
@@ -539,7 +537,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     );
 
     for (const { password_hash } of accounts.rows)
-      assert.equal(await verifyPassword(password_hash, password), true);
+      assert.equal(
+        await verifyPassword(password_hash, fixtures.password),
+        true,
+      );
 
     const profileNames = await rolloutPool.query(`
       SELECT o.slug, b.information->'about'->>'name' AS name
@@ -615,22 +616,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       ],
     );
 
-    await rolloutPool.query(
-      "UPDATE organizers SET slug = 'amac-edited' WHERE id = $1",
-      [testOrganizerId],
-    );
-    await rolloutPool.query(
-      "UPDATE packages SET description = 'Edited by an organizer'",
-    );
-    await rolloutPool.query(
-      "UPDATE users SET email = 'edited@example.test' WHERE email = 'amac-admin@salikha.example.test'",
-    );
-    await rolloutPool.query(
-      "INSERT INTO users (email, firebase_uid) VALUES ('unrelated@example.test', 'unrelated-retry-test')",
-    );
-    await rolloutPool.query("UPDATE notifications SET read_at = now()");
-
-    const snapshot = async () => {
+    const snapshot = async (includeUsers = true) => {
       const rows = [];
 
       for (const table of [
@@ -640,6 +626,8 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         "business_information",
         "notifications",
       ]) {
+        if (table === "users" && !includeUsers) continue;
+
         rows.push(
           (
             await rolloutPool.query(
@@ -652,9 +640,101 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       return rows;
     };
 
-    const beforeRetry = await snapshot();
+    const accountIdentity = () =>
+      rolloutPool.query("SELECT id, email, role FROM users ORDER BY id");
+
+    const beforeUpgrade = await accountIdentity();
+    const linkedRows = await snapshot(false);
+    const { hashPassword } = await import("../src/utils/password.js");
+    const legacyHash = await hashPassword(
+      randomBytes(24).toString("base64url"),
+    );
+
+    const legacyAddresses = [
+      [
+        "superadmin1@gmail.com",
+        "super-admin@salikha.example.test",
+        "super_admin",
+      ],
+      ["admin1@gmail.com", "amac-admin@salikha.example.test", "admin"],
+      ["admin2@gmail.com", "dapithapon-admin@salikha.example.test", "admin"],
+      ["admin3@gmail.com", "luntian-admin@salikha.example.test", "admin"],
+      ...Array.from({ length: 10 }, (_, index) => {
+        const number = index + 1;
+
+        return [
+          `customer${number}@gmail.com`,
+          `customer${String(number).padStart(2, "0")}@salikha.example.test`,
+          "customer",
+        ];
+      }),
+    ];
+
+    for (const [email, legacyEmail, role] of legacyAddresses) {
+      const id = scenarioId(`rollout:account:${legacyEmail}`);
+      assert.deepEqual(
+        beforeUpgrade.rows.find((row) => row.email === email),
+        { id, email, role },
+      );
+      await rolloutPool.query(
+        "UPDATE users SET email = $1, password_hash = $2 WHERE id = $3",
+        [legacyEmail, legacyHash, id],
+      );
+    }
+
+    await rolloutPool.query(
+      "INSERT INTO users (email, firebase_uid) VALUES (' CUSTOMER10@GMAIL.COM ', 'legacy-upgrade-collision')",
+    );
+    const withCollision = await snapshot();
     const afterFirstWrites = storage.writes;
-    await runSeed(rolloutDatabase, randomBytes(24).toString("base64url"));
+    await assert.rejects(
+      runSeed(rolloutDatabase),
+      /duplicate key value violates unique constraint/,
+    );
+    assert.deepEqual(await snapshot(), withCollision);
+    assert.equal(storage.writes, afterFirstWrites);
+    await rolloutPool.query(
+      "DELETE FROM users WHERE firebase_uid = 'legacy-upgrade-collision'",
+    );
+
+    await runSeed(rolloutDatabase);
+    assert.deepEqual((await accountIdentity()).rows, beforeUpgrade.rows);
+    assert.deepEqual(await snapshot(false), linkedRows);
+    assert.equal(storage.writes, afterFirstWrites);
+
+    for (const { password_hash } of (
+      await rolloutPool.query<{ password_hash: string }>(
+        "SELECT password_hash FROM users",
+      )
+    ).rows) {
+      assert.equal(
+        await verifyPassword(password_hash, fixtures.password),
+        true,
+      );
+    }
+
+    await rolloutPool.query(
+      "UPDATE organizers SET slug = 'amac-edited' WHERE id = $1",
+      [testOrganizerId],
+    );
+    await rolloutPool.query(
+      "UPDATE packages SET description = 'Edited by an organizer'",
+    );
+    await rolloutPool.query(
+      "UPDATE users SET email = 'edited@example.test', password_hash = $1 WHERE email = 'admin1@gmail.com'",
+      [legacyHash],
+    );
+    await rolloutPool.query(
+      "UPDATE users SET password_hash = $1 WHERE email = 'customer1@gmail.com'",
+      [legacyHash],
+    );
+    await rolloutPool.query(
+      "INSERT INTO users (email, firebase_uid) VALUES ('unrelated@example.test', 'unrelated-retry-test')",
+    );
+    await rolloutPool.query("UPDATE notifications SET read_at = now()");
+
+    const beforeRetry = await snapshot();
+    await runSeed(rolloutDatabase);
     assert.deepEqual(await snapshot(), beforeRetry);
     assert.equal(storage.writes, afterFirstWrites);
   } finally {
