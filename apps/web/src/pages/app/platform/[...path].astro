@@ -1,46 +1,62 @@
 ---
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
-import {
-  PlatformWorkspace,
-  type PlatformOrganizer,
-} from "../../../components/workspaces/platform/organizers/PlatformWorkspace";
+import PlatformWorkspace from "../../../components/workspaces/platform/overview/PlatformWorkspace";
+import { createPlatformSeed } from "../../../demo/salikha/platform";
 import {
   workspaceError,
   workspaceRequest,
 } from "../../../lib/server/http/workspace-request";
+import "../../../styles/workspaces/platform/platform.css";
 
 const response = await workspaceRequest(Astro.request, "/platform/organizers");
 
 if (response.status === 401)
   return Astro.redirect(
-    `/login?next=${encodeURIComponent(Astro.url.pathname)}`,
+    `/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`,
   );
 
 if (!response.ok) return workspaceError(response.status);
 
-const { organizers }: { organizers: PlatformOrganizer[] } =
-  await response.json();
+const [section = "", recordId, ...rest] = Astro.params.path?.split("/") ?? [];
 
-const path = Astro.params.path ?? "";
+const titles = {
+  "": "Platform overview",
+  organizers: "Organizers",
+  subscriptions: "Subscriptions",
+  cases: "Cases",
+  "audit-log": "Audit log",
+} as const;
 
-const [section, organizerId, ...rest] = path.split("/");
+if (rest.length || !Object.hasOwn(titles, section)) return workspaceError(404);
 
-const organizer = organizers.find((item) => item.id === organizerId);
+const view = section as keyof typeof titles;
 
-if (
-  path &&
-  (section !== "organizers" || rest.length || (organizerId && !organizer))
-)
-  return workspaceError(404);
+const seed = createPlatformSeed();
+
+const record =
+  recordId &&
+  (view === "organizers"
+    ? seed.organizers.find((item) => item.id === recordId)
+    : view === "cases"
+      ? seed.cases.find((item) => item.id === recordId)
+      : undefined);
+
+if (recordId !== undefined && !record) return workspaceError(404);
+
+const title = record
+  ? "name" in record
+    ? record.name
+    : record.title
+  : titles[view];
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 ---
 
-<SalikhaWorkspaceDocument title={organizer?.name ?? "Platform dashboard"}>
+<SalikhaWorkspaceDocument {title}>
   <PlatformWorkspace
     client:load
-    organizers={organizer ? [] : organizers}
-    {organizer}
-    overview={!path}
+    {view}
+    {recordId}
+    initialFilter={Astro.url.searchParams.get("filter") ?? "all"}
   />
 </SalikhaWorkspaceDocument>

@@ -18,6 +18,12 @@ export function organizerInboxHref(
 
 export const platformOrganizersPath = `${platformPath}/organizers`;
 
+export const platformSubscriptionsPath = `${platformPath}/subscriptions`;
+
+export const platformCasesPath = `${platformPath}/cases`;
+
+export const platformAuditPath = `${platformPath}/audit-log`;
+
 export function organizerWorkspaceSegments(pathname: string) {
   const suffix = pathname
     .slice(organizerWorkspacesPath.length)
@@ -41,6 +47,10 @@ export function organizerWorkspaceHref(id: string) {
 
 export function platformOrganizerHref(id: string) {
   return `${platformOrganizersPath}/${encodeURIComponent(id)}`;
+}
+
+export function platformCaseHref(id: string) {
+  return `${platformCasesPath}/${encodeURIComponent(id)}`;
 }
 
 export function organizerBookingHref(workspaceHref: string, id: string) {

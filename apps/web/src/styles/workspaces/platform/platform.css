@@ -1,0 +1,479 @@
+.platform-workspace .demo-workspace-content {
+  min-width: 0;
+}
+
+.platform-content {
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+}
+
+.platform-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 1180px) {
+  .platform-overview {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    grid-template-areas:
+      "attention activity"
+      "metrics metrics";
+    align-items: start;
+  }
+
+  .platform-attention {
+    grid-area: attention;
+  }
+
+  .platform-overview-activity {
+    grid-area: activity;
+  }
+
+  .platform-metrics {
+    grid-area: metrics;
+  }
+}
+
+.platform-stack {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.platform-content > *,
+.platform-detail-grid > * {
+  min-width: 0;
+}
+
+.platform-content .page-head .page-title {
+  font-size: clamp(1.65rem, 3.5vw, 2.15rem);
+  text-wrap: balance;
+}
+
+.platform-content .page-head p {
+  font-size: 0.875rem;
+}
+
+.platform-content h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+.platform-demo-note,
+.platform-summary,
+.platform-table-tools,
+.platform-actions,
+.platform-audit-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.platform-demo-note {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.platform-snapshot {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.platform-muted {
+  color: var(--text-muted);
+}
+
+.platform-notice {
+  margin: 0;
+  color: var(--status-success-dark);
+}
+
+.platform-notice:empty {
+  position: absolute;
+}
+
+.platform-skip {
+  position: fixed;
+  z-index: 100;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  background: var(--surface-base);
+  transform: translateY(-200%);
+}
+
+.platform-skip:focus {
+  transform: none;
+}
+
+.platform-queues,
+.platform-documents,
+.platform-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.platform-queues {
+  margin-block-start: 0.65rem;
+}
+
+.platform-queues li + li,
+.platform-documents li + li,
+.platform-timeline li + li {
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.platform-queues a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 60px;
+  padding: 0.55rem 0.4rem;
+  color: var(--text-primary);
+  border-radius: var(--radius-control);
+}
+
+.platform-queues a:hover,
+.platform-queues a:focus-visible {
+  background: var(--surface-subtle);
+}
+
+.platform-queue-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--status-warning-surface);
+  color: var(--status-warning-dark);
+}
+
+.platform-queue-title,
+.platform-cell-stack,
+.platform-record-link {
+  display: grid;
+  gap: 0.2rem;
+  justify-items: start;
+}
+
+.platform-queue-title small,
+.platform-record-link small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.platform-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.platform-metric dl,
+.platform-metric dd,
+.platform-profile p,
+.platform-timeline p {
+  margin: 0;
+}
+
+.platform-metric dt,
+.platform-text-link,
+.platform-documents li {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.platform-metric dt {
+  min-height: 1.25rem;
+  color: var(--text-muted);
+}
+
+.platform-metric dt svg,
+.platform-documents svg {
+  flex: none;
+}
+
+.platform-metric dd {
+  margin-top: 0.2rem;
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.platform-text-link,
+.platform-audit-meta a {
+  color: var(--text-primary);
+  font-weight: 650;
+  text-underline-offset: 0.17em;
+}
+
+.platform-text-link:hover,
+.platform-record-link:hover strong,
+.platform-audit-meta a:hover {
+  text-decoration: underline;
+}
+
+.platform-back {
+  justify-self: start;
+}
+
+.platform-recent {
+  margin-top: 0.7rem;
+}
+
+.platform-recent > span {
+  align-items: flex-start;
+}
+
+.platform-recent strong,
+.platform-recent small {
+  font-size: 0.8125rem;
+}
+
+.platform-filters.tab-row {
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 0.15rem 1rem;
+}
+
+.platform-filters button {
+  align-items: center;
+  min-height: 40px;
+  padding-block: 0.4rem;
+  font-size: 0.8125rem;
+}
+
+.platform-filters button span {
+  font-size: 0.6875rem;
+}
+
+.platform-table-tools {
+  justify-content: space-between;
+  margin-block: 0.85rem;
+}
+
+.platform-table-tools .search-field {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.platform-table-tools p {
+  margin: 0;
+}
+
+.platform-result-count {
+  margin-block: 0.75rem;
+}
+
+.platform-table-panel th:first-child {
+  width: clamp(135px, 24vw, 210px);
+}
+
+.platform-table-panel .button {
+  white-space: normal;
+}
+
+.platform-table-panel .ui-data-table .badge {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.platform-summary {
+  align-items: stretch;
+  gap: 1px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.platform-summary > div {
+  flex: 1 1 130px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface-base);
+}
+
+.platform-summary small {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+
+.platform-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.platform-storefront {
+  display: grid;
+  justify-items: start;
+  gap: 0.3rem;
+  margin-block: 0.85rem;
+  padding: 1.15rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-warm);
+}
+
+.platform-storefront strong {
+  font-family: var(--font-serif);
+  font-size: 1.4rem;
+}
+
+.platform-storefront small {
+  color: var(--text-muted);
+}
+
+.platform-facts {
+  display: grid;
+  gap: 0.7rem;
+  margin-block: 0.85rem;
+}
+
+.platform-facts dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.platform-facts dd {
+  margin: 0.1rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.platform-documents {
+  margin-block: 0.65rem;
+}
+
+.platform-documents li {
+  display: flex;
+  min-height: 43px;
+  padding-block: 0.3rem;
+}
+
+.platform-documents li span:nth-child(2) {
+  flex: 1;
+}
+
+.platform-review-note {
+  padding: 0.65rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.platform-review-actions {
+  margin-block-start: 0.9rem;
+}
+
+.platform-access {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-block-start: 0.85rem;
+}
+
+.platform-action-dialog {
+  overscroll-behavior: contain;
+}
+
+.platform-form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.platform-form .platform-actions {
+  justify-content: flex-end;
+}
+
+.platform-error {
+  color: var(--status-danger-text);
+  margin: 0;
+}
+
+.platform-timeline {
+  margin-block-start: 0.6rem;
+}
+
+.platform-timeline li {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.7rem;
+}
+
+.platform-timeline li:last-child {
+  padding-block-end: 0;
+}
+
+.platform-audit-line {
+  justify-content: space-between;
+}
+
+.platform-audit-line h3 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.platform-audit-line time,
+.platform-audit-meta {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  .platform-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .platform-table-panel th:first-child {
+    width: 136px;
+  }
+}
+
+@media (max-width: 480px) {
+  .platform-workspace .app-content {
+    padding-inline: 0.9rem;
+  }
+
+  .platform-content .panel:not(.table-panel) {
+    padding: 0.8rem;
+  }
+
+  .platform-metrics {
+    gap: 0.45rem;
+  }
+
+  .platform-metric dt {
+    display: grid;
+    align-content: start;
+    font-size: 0.75rem;
+    min-height: 3.65rem;
+  }
+
+  .platform-snapshot {
+    margin-inline-start: 0;
+  }
+
+  .platform-queues a {
+    gap: 0.45rem;
+  }
+}
