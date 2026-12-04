@@ -36,10 +36,13 @@ export async function recordXenditWebhook(
   const data = object(payload.data);
   const sessionEvent =
     payload.event === "payment_session.completed" ||
-    payload.event === "payment_session.expired";
+    payload.event === "payment_session.expired" ||
+    payload.event === "payment_session.canceled";
   const body = sql<Json>`${rawBody}::jsonb`;
   // Payment Session's outer created value describes the delivery attempt and can change on retry.
   const replayBody = sessionEvent ? sql`(${body} - 'created')` : body;
+
+  const key = sql<string>`encode(sha256(convert_to(${replayBody}::text, 'UTF8')), 'hex')`;
 
   await db
     .insertInto("xendit_webhook_events")
@@ -66,9 +69,15 @@ export async function recordXenditWebhook(
           payload.payout_id,
         ) ?? null,
       occurred_at: dateTime(sessionEvent ? data?.updated : payload.paid_at),
-      dedupe_key: sql<string>`encode(sha256(convert_to(${replayBody}::text, 'UTF8')), 'hex')`,
+      dedupe_key: key,
       payload: body,
     })
     .onConflict((conflict) => conflict.column("dedupe_key").doNothing())
     .execute();
+
+  return db
+    .selectFrom("xendit_webhook_events")
+    .select("id")
+    .where("dedupe_key", "=", key)
+    .executeTakeFirstOrThrow();
 }

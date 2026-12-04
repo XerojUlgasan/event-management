@@ -23,7 +23,7 @@ The [messages reference](messages.md) describes intended booking-linked communic
 
 A request does not reserve a date, establish a final price, or confirm a booking. Confirmation rules remain to be agreed and must not be inferred from payment.
 
-**Outside scope:** all payment responsibilities, including gateways, proof uploads, verification, payment records/status, balances, fee calculation or crediting, and receipts; equipment/inventory management; and supplier management or coordination. Existing demo screens do not establish requirements.
+**Outside scope** includes customer event payments, payment records and receipts for bookings, equipment and inventory management, and supplier coordination. Organizer workspace subscriptions have their own checkout and payment history.
 
 **Later work:** menus, additional policy/term configuration, broader AI knowledge maintenance, and reports.
 
@@ -62,6 +62,14 @@ Existing overview, per-widget Markdown, and linked-caption rows become withdrawn
 Customers browse **Catalogs** at `/app/catalogs`, with Packages and Services tabs. Older customer `/app/packages` links open the same catalog. Filters start collapsed and open from the filter icon beside the results count; closing the panel preserves entered values and active filters. Package filters use inclusive total-price ranges in whole PHP pesos and a guest count. Service filters select fixed-price or hourly-only listings, then apply inclusive ranges to the fixed base price or hourly rate, respectively; excess-hour charges are not part of the fixed-price range. An hourly-only price range excludes services without a known rate. Package guest counts match listings with enough capacity. Applying or clearing filters starts at page 1, and Next/Previous returns focus and scroll to the catalog top. Browsing and package inquiries do not confirm a booking or final price.
 
 The public `/packages` and `/services` pages use the same filter fields. Apply and Clear return to the first page, and page links carry the applied filters. The URL can be shared or reloaded to restore the filtered results.
+
+### Organizer subscriptions
+
+An organizer admin can read the selected workspace’s subscription through `GET /v1/organizer-operations/subscription` and start or resume a checkout through `POST /v1/organizer-operations/subscription/checkout`. Both operations use the existing workspace membership check. Starter costs PHP 499.50 per month, with manual renewal. The API sets the price and returns a Xendit-hosted checkout link.
+
+A verified Xendit capture activates the subscription or extends it from the later of the capture time and current expiry. Each payment grants one Manila calendar month, clamped to the last day of shorter months. The existing signup and plan screens remain prototypes.
+
+Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching Xendit environment. Apply the Prisma migration before deploying the Edge function. Xendit sends capture and Payment Session events to `/functions/v1/api/v1/webhooks/xendit` on the Supabase API host.
 
 ### Admin agent settings
 

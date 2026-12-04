@@ -88,6 +88,8 @@ jobs:
           TEXT_MODEL: ${{ secrets.TEXT_MODEL }}
           VISION_MODEL: ${{ secrets.VISION_MODEL }}
           WEB_ORIGIN: ${{ secrets.WEB_ORIGIN }}
+          XENDIT_SECRET_KEY: ${{ secrets.XENDIT_SECRET_KEY }}
+          XENDIT_WEBHOOK_SECRET: ${{ secrets.XENDIT_WEBHOOK_SECRET }}
         run: |
           : "${PROD_SUPABASE_REF:?Missing Edge Functions secret PROD_SUPABASE_REF}"
           : "${SUPABASE_ACCESS_TOKEN:?Missing Edge Functions secret SUPABASE_ACCESS_TOKEN}"
@@ -121,6 +123,8 @@ jobs:
           TEXT_MODEL = "env(TEXT_MODEL)"
           VISION_MODEL = "env(VISION_MODEL)"
           WEB_ORIGIN = "env(WEB_ORIGIN)"
+          XENDIT_SECRET_KEY = "env(XENDIT_SECRET_KEY)"
+          XENDIT_WEBHOOK_SECRET = "env(XENDIT_WEBHOOK_SECRET)"
           TOML
 
           pnpm --filter @event-management/supabase exec -- supabase secrets set \

@@ -14,6 +14,7 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
+| [Organizer Starter checkout](2026-12-05_02-03-00_organizer-subscription-checkout.md) | Payment migration and checkout API / t3/organizer-subscription-checkout | in progress | Integrate and verify Xendit delivery to the configured callback. |
 | [SALIKHA rollout and inquiry integration](2026-12-04_00-25-32_salikha-rollout-integration.md) | Combined rollout and PR #61 / main | complete | Continue on local main. |
 | [Customer inquiry and conversation details](2026-12-03_23-04-00_customer-inquiry-and-chat-details.md) | Public inquiry and organizer inbox / codex/customer-inquiry-flow | complete | Try both roles in the isolated local build. |
 | [SALIKHA three-organizer rollout](2026-12-03_20-54-00_salikha-three-organizer-rollout.md) | Persisted roles, venues, and inquiries / main | complete | Open local sign-in with the rollout accounts. |

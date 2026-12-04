@@ -46,8 +46,42 @@ model Organizer {
   businessInformation BusinessInformation[]
   guestChatIdentities GuestChatIdentity[]
   showcaseRecords ShowcaseRecord[]
+  subscription OrganizerSubscription?
 
   @@map("organizers")
+}
+
+// The status check, price immutability, partial pending-payment index, and RLS live in SQL.
+model OrganizerSubscription {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @unique @map("organizer_id") @db.Uuid
+  planCode String? @map("plan_code")
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  payments OrganizerSubscriptionPayment[]
+
+  @@map("organizer_subscriptions")
+}
+
+model OrganizerSubscriptionPayment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscriptionId String @map("subscription_id") @db.Uuid
+  planCode String @map("plan_code")
+  amountCentavos Int @map("amount_centavos")
+  currency String
+  status String
+  xenditSessionId String? @unique @map("xendit_session_id")
+  xenditPaymentId String? @unique @map("xendit_payment_id")
+  xenditBusinessId String? @map("xendit_business_id")
+  checkoutUrl String? @map("checkout_url")
+  checkoutExpiresAt DateTime @map("checkout_expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  paidAt DateTime? @map("paid_at") @db.Timestamptz(6)
+  subscription OrganizerSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([subscriptionId])
+  @@map("organizer_subscription_payments")
 }
 
 model OrganizerMembership {

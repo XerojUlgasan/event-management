@@ -28,6 +28,12 @@ import {
   listOrganizerScheduleService,
 } from "../../services/booking-requests/list-organizer-operations.js";
 
+import {
+  readOrganizerSubscription,
+  startOrganizerCheckout,
+} from "../../services/organizer-subscriptions/checkout.js";
+import { isXenditCheckoutConfigured } from "../../services/organizer-subscriptions/xendit.js";
+
 const routes = new OpenAPIHono<HonoEnv>({
   defaultHook: (result, c) => {
     if (!result.success)
@@ -334,6 +340,74 @@ routes.openapi(
       },
       200,
     ),
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizer-operations/subscription",
+    tags: ["Organizer operations"],
+    responses: {
+      ...errors,
+      200: success(
+        z.object({
+          planCode: z.string().nullable(),
+          expiresAt: z.iso.datetime().nullable(),
+          active: z.boolean(),
+        }),
+        "Organizer subscription status",
+      ),
+    },
+  }),
+  async (c) =>
+    c.json(
+      await readOrganizerSubscription(c.get("db"), c.get("organizer").id),
+      200,
+    ),
+);
+
+routes.openapi(
+  createRoute({
+    method: "post",
+    path: "/organizer-operations/subscription/checkout",
+    tags: ["Organizer operations"],
+    responses: {
+      ...errors,
+      200: success(
+        z.object({
+          paymentId: z.uuid(),
+          checkoutUrl: z.url(),
+          expiresAt: z.iso.datetime(),
+        }),
+        "Starter hosted checkout",
+      ),
+      503: { ...errors[409], description: "Checkout temporarily unavailable" },
+    },
+  }),
+  async (c) => {
+    if (!isXenditCheckoutConfigured())
+      return jsonError(c, "Checkout is temporarily unavailable", 503);
+
+    try {
+      const checkout = await startOrganizerCheckout(
+        c.get("db"),
+        c.get("organizer").id,
+      );
+
+      if (!checkout)
+        return jsonError(
+          c,
+          "Checkout is being processed. Try again shortly.",
+          409,
+        );
+
+      return c.json(checkout, 200);
+    } catch {
+      console.error("Organizer subscription checkout failed");
+
+      return jsonError(c, "Checkout is temporarily unavailable", 503);
+    }
+  },
 );
 
 export default routes;
