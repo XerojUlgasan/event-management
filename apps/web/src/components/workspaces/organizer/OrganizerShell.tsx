@@ -9,6 +9,7 @@ import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import type { DemoNavItem } from "../../salikha/DemoWorkspaceShell";
 import { WorkspaceSessionShell } from "../../salikha/WorkspaceSessionShell";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
+import { OrganizerBilling } from "./billing/OrganizerBilling";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
 
 const sections = {
@@ -18,6 +19,7 @@ const sections = {
   messages: { label: "Messages", icon: "message" },
   quotations: { label: "Quotations", icon: "clipboard" },
   calendar: { label: "Schedule", icon: "calendar" },
+  billing: { label: "Billing", icon: "chart" },
 } as const;
 
 export type OrganizerSection = keyof typeof sections;
@@ -73,6 +75,8 @@ export function OrganizerShell({
           </Panel>
         ) : section === "catalog" ? (
           <OrganizerCatalogWorkspace organizerSlug={organizer.slug} />
+        ) : section === "billing" ? (
+          <OrganizerBilling organizerSlug={organizer.slug} />
         ) : (
           <OrganizerOperations
             organizerSlug={organizer.slug}

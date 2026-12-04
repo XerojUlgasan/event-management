@@ -14,6 +14,7 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
+| [Monthly organizer subscription](2026-12-04_23-58-48_organizer-monthly-billing.md) | Monthly sample, Edge billing and invoices / main | provider verification blocked | Enable scheduled Maya subscriptions for the test merchant, register the webhook, and repeat the lifecycle. |
 | [SALIKHA rollout and inquiry integration](2026-12-04_00-25-32_salikha-rollout-integration.md) | Combined rollout and PR #61 / main | complete | Continue on local main. |
 | [Customer inquiry and conversation details](2026-12-03_23-04-00_customer-inquiry-and-chat-details.md) | Public inquiry and organizer inbox / codex/customer-inquiry-flow | complete | Try both roles in the isolated local build. |
 | [SALIKHA three-organizer rollout](2026-12-03_20-54-00_salikha-three-organizer-rollout.md) | Persisted roles, venues, and inquiries / main | complete | Open local sign-in with the rollout accounts. |

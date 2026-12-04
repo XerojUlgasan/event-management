@@ -23,7 +23,7 @@ The [messages reference](messages.md) describes intended booking-linked communic
 
 A request does not reserve a date, establish a final price, or confirm a booking. Confirmation rules remain to be agreed and must not be inferred from payment.
 
-**Outside scope:** all payment responsibilities, including gateways, proof uploads, verification, payment records/status, balances, fee calculation or crediting, and receipts; equipment/inventory management; and supplier management or coordination. Existing demo screens do not establish requirements.
+Customer event payments are outside scope, including gateways, proof uploads, verification, payment records/status, balances, fee calculation or crediting, and receipts. Equipment and inventory management and supplier management or coordination are also outside scope. Existing demo screens do not establish requirements.
 
 **Later work:** menus, additional policy/term configuration, broader AI knowledge maintenance, and reports.
 
@@ -34,6 +34,8 @@ Before implementing dependent work, confirm intake fields and real catalog conte
 The SALIKHA homepage links to published packages, services, venues, and showcases from the saved organizer storefronts. Each listing identifies the organizer and opens under `/o/:slug`. The directory is at `/organizers`. Customers choose a listing or describe a custom event, add one or more preferred dates, and review the inquiry. Sign-in returns the customer to the same tab’s review for explicit submission. The server saves the inquiry, initial status history, first message, and organizer notifications together. The saved request ID allows a retry to recover the original receipt, which links to the exact conversation and inquiry in My Events. The existing Styled by AMAC catalog URLs and customer dashboard use the existing application.
 
 Plain `/login` opens the customer dashboard, the organizer admin’s saved workspace, or the Super Admin dashboard. Organizer workspace paths use the membership’s stable organizer ID. The Super Admin dashboard previews Overview, Organizers, Subscriptions, Cases, and Audit Log with sample records. Preview changes stay in the browser. The platform API still provides a read-only directory of saved organizer profiles. The `/for-organizers` plans and onboarding screens remain a prototype.
+
+An existing organizer workspace has a Billing screen with one sample monthly PHP plan. Saved organizer admins can authorize a test subscription through Maya when their platform merchant is enabled, review verified periods and invoices, and cancel. The [organizer membership spec](organizer-membership-spec.md) covers setup and billing behavior. The [organizer subscriptions roadmap](organizer-subscriptions-roadmap.md) records decisions for a live pilot and access rules.
 
 The organizer Catalog displays saved listings in the selected workspace and uses the shared canvas editor for venue creation and editing. The older single-business admin routes remain available on a database provisioned for the initial organizer alone.
 
