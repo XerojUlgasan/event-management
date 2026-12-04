@@ -153,3 +153,25 @@ test("browser mutations validate latest state, persist, notify and record linked
     delete (globalThis as { window?: unknown }).window;
   }
 });
+
+test("blocked browser storage leaves sample records readable and reports failed writes", () => {
+  const browser = new Window({ url: "https://example.test" });
+  Object.defineProperty(browser, "localStorage", {
+    get() {
+      throw new Error("Storage blocked");
+    },
+  });
+  Object.assign(globalThis, { window: browser });
+
+  try {
+    const before = getPlatformState();
+    assert.equal(before.organizers[0]?.verification, "pending");
+    assert.throws(
+      () => reviewOrganizer("aster-events", "verified"),
+      /Check browser storage settings/,
+    );
+    assert.strictEqual(getPlatformState(), before);
+  } finally {
+    delete (globalThis as { window?: unknown }).window;
+  }
+});

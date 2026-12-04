@@ -128,7 +128,10 @@ function PlatformOverview({ state }: { state: PlatformState }) {
           {queues.map(({ title, description, count, href, icon }) => (
             <li key={href}>
               <a href={href}>
-                <span className="platform-queue-icon">
+                <span
+                  className="platform-queue-icon"
+                  data-attention={count > 0 || undefined}
+                >
                   <Icon name={icon} size={18} />
                 </span>
                 <span className="platform-queue-title">

@@ -25,7 +25,13 @@ export function getPlatformSeed(): PlatformState {
 export function getPlatformState(): PlatformState {
   if (typeof window === "undefined") return seed;
 
-  const raw = window.localStorage.getItem(key);
+  let raw: string | null;
+
+  try {
+    raw = window.localStorage.getItem(key);
+  } catch {
+    return seed;
+  }
 
   if (raw === cachedRaw) return cachedState;
 
@@ -141,7 +147,15 @@ function mutate(
   };
   const next = { ...result.state, audit: [audit, ...current.audit] };
   const raw = JSON.stringify(next);
-  window.localStorage.setItem(key, raw);
+
+  try {
+    window.localStorage.setItem(key, raw);
+  } catch {
+    throw new Error(
+      "Could not save this demo change. Check browser storage settings.",
+    );
+  }
+
   cachedRaw = raw;
   cachedState = next;
   window.dispatchEvent(new Event(eventName));

@@ -18,7 +18,7 @@ Customers browse packages and services. They discuss their event with the admin,
 
 ## Super Admin
 
-Super Admins sign in with the saved `super_admin` role and can view the registered businesses at `/app/platform`. Approval and suspension require separate decisions about authority, eligibility, and effects on the business before they can be enabled.
+Super Admins sign in with the saved `super_admin` role to open `/app/platform`. The dashboard uses sample records and stores simulated approvals and restrictions in the browser. The platform API grants read access to the registered-business directory. Live approval and suspension require decisions about authority, eligibility, and effects on the business.
 
 ## Account boundaries
 

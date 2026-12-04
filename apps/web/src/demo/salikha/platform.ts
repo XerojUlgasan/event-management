@@ -269,7 +269,6 @@ export type PlatformOrganizerFilters = {
   search?: string;
   verification?: PlatformVerification | "all";
   subscription?: PlatformSubscriptionStatus | "all";
-  access?: PlatformAccess | "all";
 };
 
 export function filterOrganizers(
@@ -291,10 +290,7 @@ export function filterOrganizers(
         filters.subscription === "all" ||
         getSubscriptionStatus(item) === filters.subscription ||
         (filters.subscription === "within-30" &&
-          getSubscriptionStatus(item) === "within-7")) &&
-      (!filters.access ||
-        filters.access === "all" ||
-        item.access === filters.access),
+          getSubscriptionStatus(item) === "within-7")),
   );
 }
 
@@ -308,10 +304,6 @@ export function getPlatformCounts(state: PlatformState) {
     pendingReview: state.organizers.filter(
       (item) => item.verification === "pending",
     ).length,
-    verified: state.organizers.filter(
-      (item) => item.verification === "verified",
-    ).length,
-    unassigned: countStatus("unassigned"),
     expired: countStatus("expired"),
     expiringWithin7: countStatus("within-7"),
     expiringWithin30: countStatus("within-7") + countStatus("within-30"),
@@ -322,11 +314,7 @@ export function getPlatformCounts(state: PlatformState) {
     liveStorefronts: state.organizers.filter(
       (item) => item.storefront === "live",
     ).length,
-    restricted: state.organizers.filter((item) => item.access === "restricted")
-      .length,
     openCases: state.cases.filter((item) => item.status !== "resolved").length,
-    resolvedCases: state.cases.filter((item) => item.status === "resolved")
-      .length,
   };
 }
 
