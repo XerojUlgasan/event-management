@@ -20,6 +20,7 @@ Follow [AGENTS.md](../AGENTS.md). Select the rows that match the task and open r
 | Implement, refactor, fix a bug, change contracts, use TDD | [Implement](workflows/implement/SKILL.md) |
 | Review a diff, branch, PR, or proposed design | [Review](workflows/review/SKILL.md) |
 | Test accounts, authenticate API checks, inspect SQL, seed one table, benchmark | [QA](workflows/qa/SKILL.md) |
+| Create or retire a worktree, run a local service, or delegate testing | [Local workspace resources](workflows/qa/references/local-workspaces.md) |
 | Write an implementation, bug, spike, or Epic ticket | [Tickets](workflows/tickets/SKILL.md) |
 | Prepare, split, stack, open, or land authorized PR work | [Pull requests](workflows/pull-requests/SKILL.md) |
 

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -331,6 +340,12 @@ test("port allocator detects IPv6-only listeners needed by the Node API", async 
 test("Astro resolves the planned relative config and the API command fails with its process", async () => {
   const plan = roomPlan("/repo", "test", 0);
   const commands = Object.fromEntries(await serviceCommands(plan));
+  const boundCommands = Object.fromEntries(
+    await serviceCommands({ ...plan, version: 2 }),
+  );
+
+  assert.ok(boundCommands.web.includes("--ignore-lock"));
+  assert.ok(!commands.web.includes("--ignore-lock"));
   assert.deepEqual(commands.api, [
     "--filter",
     "@event-management/api",
@@ -502,3 +517,551 @@ test(
     }
   },
 );
+
+// Run the public CLI with real Git, locks, process groups and HTTP listeners.
+function roomFixtureCommand(root) {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const name = path.basename(process.argv[1]);
+  const args = process.argv.slice(2);
+  const events = path.join(root, "events.jsonl");
+  const dockerState = path.join(root, "docker.json");
+  const mode = fs.readFileSync(path.join(root, "mode"), "utf8");
+  const rows = JSON.parse(fs.readFileSync(dockerState, "utf8"));
+
+  if (name === "docker") {
+    for (const kind of ["ps", "volume", "network"].filter(
+      (kind) => args[0] === kind,
+    ))
+      for (const row of rows[kind]) console.log(row.join("\t"));
+
+    return;
+  }
+
+  fs.appendFileSync(
+    events,
+    JSON.stringify({ name, args, cwd: process.cwd(), pid: process.pid }) + "\n",
+  );
+
+  if (name === "supabase") {
+    if (args[0] !== "stop" || args[1] !== "--project-id" || args.length !== 3)
+      throw new Error("Expected an exact, non-destructive stop");
+
+    rows.ps = rows.ps.filter(([project]) => project !== args[2]);
+    rows.network = rows.network.filter(([project]) => project !== args[2]);
+    fs.writeFileSync(dockerState, JSON.stringify(rows));
+
+    return;
+  }
+
+  if (args.includes("--workdir")) {
+    const workdir = args[args.indexOf("--workdir") + 1];
+    const config = fs.readFileSync(
+      path.join(workdir, "supabase/config.toml"),
+      "utf8",
+    );
+    const project = JSON.parse(config.match(/^project_id = (.+)$/m)[1]);
+
+    if (args.includes("start")) {
+      rows.ps.push([project, "supabase_db_" + project, "running"]);
+      rows.volume.push([project, "supabase_db_" + project]);
+      fs.writeFileSync(dockerState, JSON.stringify(rows));
+    } else {
+      const port = (section) =>
+        config.match(new RegExp("\\[" + section + "\\]\\nport = (\\d+)"))[1];
+
+      console.log(
+        JSON.stringify({
+          DB_URL:
+            "postgresql://postgres:fake@127.0.0.1:" + port("db") + "/postgres",
+          API_URL: "http://127.0.0.1:" + port("api"),
+        }),
+      );
+    }
+
+    return;
+  }
+
+  if (args[0] === "db:deploy" && mode === "fail") {
+    process.stderr.write(Buffer.alloc(9 * 1024 * 1024, 0x58));
+    process.exitCode = 1;
+
+    return;
+  }
+
+  if (args[0] === "db:seed" && mode === "cancel") {
+    setInterval(() => {}, 1000);
+
+    return;
+  }
+
+  if (args.includes("astro") || args.includes("start")) {
+    const { createServer } = require("node:http");
+
+    const server = createServer((request, response) => {
+      let data = {};
+
+      switch (request.url) {
+        case "/v1/auth/login":
+          response.setHeader("Set-Cookie", "em_session=fake");
+          data = { id: "admin", role: "admin" };
+          break;
+        case "/v1/me":
+          data = {
+            id: "admin",
+            organizerMemberships: [{ id: "org", slug: "test" }],
+          };
+          break;
+        case "/v1/organizers/test/catalog":
+          data = {
+            organizer: { id: "org" },
+            items: [
+              { collection: "packages", imageUrl: "/v1/catalog-media/test" },
+            ],
+          };
+          break;
+      }
+
+      response.end(JSON.stringify(data));
+    });
+
+    if (args.includes("astro")) {
+      server.listen(
+        Number(args[args.indexOf("--port") + 1]),
+        args[args.indexOf("--host") + 1],
+      );
+    } else {
+      server.listen(
+        Number(process.env.API_PORT),
+        new URL(process.env.PUBLIC_API_URL).hostname,
+      );
+    }
+  }
+}
+
+async function eventually(check) {
+  const deadline = Date.now() + 12000;
+
+  while (Date.now() < deadline) {
+    const value = await check();
+
+    if (value) return value;
+
+    await delay(50);
+  }
+
+  assert.fail("Timed out waiting for room fixture state");
+}
+
+async function roomFixture(context, mode = "ready") {
+  const root = await mkdtemp(join(tmpdir(), "room-cli-"));
+  const primary = join(root, "primary");
+  const bin = join(root, "bin");
+  const dockerFile = join(root, "docker.json");
+  const foreign = ["unrelated", "supabase_db_unrelated", "running"];
+  const roomScript = new URL("./room.mjs", import.meta.url).pathname;
+  const started = [];
+
+  context.after(async () => {
+    for (const child of started)
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill("SIGINT");
+
+    await Promise.all(started.map(({ done }) => done));
+
+    for (const entry of await readdir(join(primary, ".room/.state")).catch(
+      () => [],
+    )) {
+      const state = await readFile(
+        join(primary, ".room/.state", entry, "runtime.json"),
+        "utf8",
+      )
+        .then(JSON.parse)
+        .catch(() => null);
+
+      if (state?.supervisor && (await processIdentity(state.supervisor.pid)))
+        await run(["stop", entry]).done;
+    }
+
+    await rm(root, { recursive: true, force: true });
+  });
+
+  function git(args, cwd = primary) {
+    const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+
+    return result.stdout.trim();
+  }
+
+  await mkdir(primary);
+  await mkdir(bin);
+  await writeFile(join(root, "mode"), mode);
+  await writeFile(join(root, "events.jsonl"), "");
+  await writeFile(
+    dockerFile,
+    JSON.stringify({
+      ps: [foreign],
+      volume: [["unrelated", "supabase_db_unrelated"]],
+      network: [["unrelated", "supabase_network_unrelated"]],
+    }),
+  );
+  const executable = `#!${process.execPath}\n(${roomFixtureCommand.toString()})(${JSON.stringify(root)});\n`;
+  await Promise.all(
+    ["docker", "pnpm"].map((name) =>
+      writeFile(join(bin, name), executable, { mode: 0o700 }),
+    ),
+  );
+
+  git(["init", "-q"]);
+
+  for (const directory of ["apps/api/src/db/seed", "apps/web", "apps/supabase"])
+    await mkdir(join(primary, directory), { recursive: true });
+
+  for (const file of ["package.json", "apps/api/package.json"])
+    await writeFile(join(primary, file), "{}");
+
+  for (const file of [
+    "apps/api/.env.example",
+    "apps/web/.env.example",
+    "apps/api/src/db/seed/check-config.ts",
+  ])
+    await writeFile(join(primary, file), "");
+
+  await writeFile(
+    join(primary, "apps/supabase/config.toml"),
+    'project_id = "dummy"\n[api]\nport = 1000\n[db]\nport = 1001\n',
+  );
+  git(["add", "."]);
+  git([
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-qm",
+    "fixture",
+  ]);
+  const cliDir = join(primary, "apps/supabase/node_modules/.bin");
+  await mkdir(cliDir, { recursive: true });
+  await writeFile(join(cliDir, "supabase"), executable, { mode: 0o700 });
+
+  async function checkout(name) {
+    const path = join(root, name);
+    git(["worktree", "add", "--detach", path, "HEAD"]);
+    const modules = join(path, "apps/api/node_modules");
+
+    for (const module of ["dotenv", "pg"])
+      await mkdir(join(modules, module), { recursive: true });
+
+    await writeFile(
+      join(modules, "dotenv/index.js"),
+      "exports.parse = (value) => require('node:util').parseEnv(value.toString());",
+    );
+    await writeFile(
+      join(modules, "pg/index.js"),
+      "exports.Client = class { async connect() {} async end() {} async query() { return { rowCount: 1, rows: [{ count: 1 }] }; } };",
+    );
+
+    return path;
+  }
+
+  async function prepare(name) {
+    const directory = roomPlan(primary, name, 0).stateDir;
+    await mkdir(directory, { recursive: true });
+    const overrides = {
+      ...storageOverrides,
+      R2_OBJECT_PREFIX: `test-rooms/${name}/fixture`,
+    };
+    await writeFile(
+      join(directory, "overrides.env"),
+      Object.entries(overrides)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n"),
+      { mode: 0o600 },
+    );
+
+    return directory;
+  }
+
+  function run(args, cwd = primary) {
+    const child = spawn(process.execPath, [roomScript, ...args], {
+      cwd,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (data) => {
+      stdout += data;
+    });
+    child.stderr.on("data", (data) => {
+      stderr += data;
+    });
+    child.done = new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) => resolve({ code, stdout, stderr }));
+    });
+    started.push(child);
+
+    return child;
+  }
+
+  return {
+    primary,
+    checkout,
+    prepare,
+    run,
+    dockerFile,
+    foreign,
+    git,
+    readDocker: async () => JSON.parse(await readFile(dockerFile, "utf8")),
+    events: async () =>
+      (await readFile(join(root, "events.jsonl"), "utf8"))
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map(JSON.parse),
+  };
+}
+
+test("inventory and status inspect manifests and footprints without creating or chmodding state", async (context) => {
+  const fixture = await roomFixture(context);
+  const fresh = await fixture.run(["inventory"]).done;
+  assert.equal(fresh.code, 0, fresh.stderr);
+  assert.deepEqual(JSON.parse(fresh.stdout).rooms, []);
+  assert.equal((await fixture.run(["list"]).done).stdout, "");
+  assert.equal((await fixture.run(["status", "unknown"]).done).code, 1);
+  await assert.rejects(lstat(join(fixture.primary, ".room")), /ENOENT/);
+
+  const plan = roomPlan(fixture.primary, "legacy", 0);
+  const unrecorded = roomPlan(fixture.primary, "leftover", 1);
+  await fixture.prepare(plan.name);
+  await fixture.prepare(unrecorded.name);
+  await writeFile(join(plan.stateDir, "room.json"), JSON.stringify(plan));
+  await writeFile(join(plan.stateDir, "api.log"), "private token");
+  const docker = await fixture.readDocker();
+  docker.volume.push(
+    [plan.project, "known-volume"],
+    [unrecorded.project, "unrecorded-volume"],
+  );
+  await writeFile(fixture.dockerFile, JSON.stringify(docker));
+  const stateRoot = join(plan.stateDir, "..");
+  await chmod(stateRoot, 0o755);
+  const checkout = await fixture.checkout("inspection");
+  const result = await fixture.run(["inventory"], checkout).done;
+  assert.equal(result.code, 0, result.stderr);
+  assert.doesNotMatch(
+    result.stdout,
+    /private token|room-test-secret|supabase_db_unrelated/,
+  );
+  const inventory = JSON.parse(result.stdout);
+  assert.equal(inventory.currentCheckout, checkout);
+  assert.equal(inventory.rooms[0].project, plan.project);
+  assert.equal(inventory.rooms[0].state, "worktree unavailable");
+  assert.deepEqual(inventory.rooms[0].volumeNames, ["known-volume"]);
+  assert.deepEqual(inventory.rooms[0].logFiles, [
+    { name: "api.log", bytes: 13 },
+  ]);
+  assert.deepEqual(inventory.unrecordedEntries.statePaths, [
+    unrecorded.stateDir,
+  ]);
+  assert.deepEqual(inventory.unrecordedEntries.roomLikeDockerLabels.volumes, [
+    { project: unrecorded.project, name: "unrecorded-volume" },
+  ]);
+  assert.equal((await fixture.run(["status", plan.name]).done).code, 0);
+  assert.equal((await lstat(stateRoot)).mode & 0o777, 0o755);
+  assert.deepEqual(await fixture.events(), []);
+  const blocked = await fixture.run([
+    "start",
+    unrecorded.name,
+    "--worktree",
+    checkout,
+  ]).done;
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.stderr, /unrecorded project label/);
+  await assert.rejects(lstat(join(unrecorded.stateDir, "room.json")), /ENOENT/);
+});
+
+test(
+  "concurrent starts admit one worktree, recovery refuses its owner, and cancel stops its exact project",
+  { timeout: 25000 },
+  async (context) => {
+    const fixture = await roomFixture(context, "cancel");
+    const alpha = await fixture.checkout("alpha");
+    const beta = await fixture.checkout("beta");
+    await fixture.prepare("alpha");
+    await fixture.prepare("beta");
+    const runners = [
+      ["alpha", alpha, fixture.run(["start", "alpha", "--worktree", alpha])],
+      ["beta", beta, fixture.run(["start", "beta", "--worktree", beta])],
+    ];
+
+    const denied = await Promise.race(
+      runners.map(async ([name, , child]) => ({ name, ...(await child.done) })),
+    );
+
+    assert.equal(denied.code, 1);
+
+    const [name, checkout, child] = runners.find(
+      ([name]) => name !== denied.name,
+    );
+
+    assert.match(
+      denied.stderr,
+      new RegExp(`Managed room ${name} is active or needs recovery`),
+    );
+    const plan = roomPlan(fixture.primary, name, 0);
+
+    const seed = await eventually(async () =>
+      (await fixture.events()).find(({ args }) => args[0] === "db:seed"),
+    );
+
+    assert.equal(seed.cwd, checkout);
+    assert.equal((await fixture.run(["recover", name]).done).code, 1);
+    child.kill("SIGINT");
+    const canceled = await child.done;
+    assert.equal(canceled.code, 1);
+    assert.match(canceled.stderr, /startup was canceled/);
+    assert.equal(await processIdentity(seed.pid), null);
+    assert.equal(
+      JSON.parse((await fixture.run(["status", name]).done).stdout).state,
+      "stopped",
+    );
+    assert.deepEqual((await fixture.readDocker()).ps, [fixture.foreign]);
+    assert.ok(
+      (await fixture.readDocker()).volume.find(
+        ([project]) => project === plan.project,
+      ),
+    );
+    assert.ok((await lstat(checkout)).isDirectory());
+    assert.deepEqual(
+      (await fixture.events())
+        .filter(({ name }) => name === "supabase")
+        .map(({ args }) => args),
+      [["stop", "--project-id", plan.project]],
+    );
+  },
+);
+
+test(
+  "startup failure after Supabase start cleans up and caps both private log generations",
+  { timeout: 25000 },
+  async (context) => {
+    const fixture = await roomFixture(context, "fail");
+    const checkout = await fixture.checkout("failure-checkout");
+    const directory = await fixture.prepare("failure");
+    const run = await fixture.run(["start", "failure", "--worktree", checkout])
+      .done;
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /Room is failed/);
+    const state = JSON.parse(await readFile(join(directory, "runtime.json")));
+    assert.equal(state.supabasePending, false);
+    assert.deepEqual(state.preparing, []);
+    assert.deepEqual((await fixture.readDocker()).ps, [fixture.foreign]);
+    assert.equal((await fixture.readDocker()).volume.length, 2);
+
+    for (const name of ["migrations.log", "migrations.log.1"]) {
+      const stat = await lstat(join(directory, name));
+      assert.equal(stat.mode & 0o777, 0o600);
+      assert.ok(stat.size > 0 && stat.size <= 4 * 1024 * 1024);
+    }
+  },
+);
+
+test(
+  "runtime service exit stops the project and preserves the room registration",
+  { timeout: 25000 },
+  async (context) => {
+    const fixture = await roomFixture(context);
+    const checkout = await fixture.checkout("runtime-checkout");
+    const directory = await fixture.prepare("runtime");
+    const run = await fixture.run(["start", "runtime", "--worktree", checkout])
+      .done;
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.stdout, /"state": "ready"/);
+
+    const service = (await fixture.events()).find(({ args }) =>
+      args.includes("astro"),
+    );
+
+    process.kill(service.pid, "SIGTERM");
+
+    const state = await eventually(async () => {
+      const state = JSON.parse(await readFile(join(directory, "runtime.json")));
+
+      return state.phase === "failed" && state;
+    });
+
+    assert.equal(state.supabasePending, false);
+    assert.deepEqual((await fixture.readDocker()).ps, [fixture.foreign]);
+    assert.equal(
+      JSON.parse(await readFile(join(directory, "room.json"))).path,
+      checkout,
+    );
+  },
+);
+
+test("recover uses the primary CLI for a removed checkout and ignores unrelated and stale identities", async (context) => {
+  const fixture = await roomFixture(context);
+  const checkout = await fixture.checkout("discarded");
+  const plan = {
+    ...roomPlan(fixture.primary, "stranded", 0),
+    version: 2,
+    path: checkout,
+  };
+  const directory = await fixture.prepare(plan.name);
+  fixture.git(["worktree", "remove", "--force", checkout]);
+  await writeFile(join(directory, "room.json"), JSON.stringify(plan));
+  const observer = await processIdentity(process.pid);
+  const orphan = spawn(
+    process.execPath,
+    ["-e", "setInterval(() => {}, 1000)"],
+    {
+      detached: true,
+      stdio: "ignore",
+    },
+  );
+
+  const orphanExited = new Promise((resolve) => orphan.once("exit", resolve));
+
+  context.after(async () => {
+    if (orphan.exitCode === null && orphan.signalCode === null)
+      orphan.kill("SIGKILL");
+
+    await orphanExited;
+  });
+  await writeFile(
+    join(directory, "runtime.json"),
+    JSON.stringify({
+      phase: "starting",
+      supervisor: { ...observer, started: "0" },
+      children: [
+        { ...observer, boot: "previous-boot" },
+        await processIdentity(orphan.pid),
+      ],
+    }),
+  );
+  const docker = await fixture.readDocker();
+  docker.ps.push(
+    [plan.project, "stranded-db", "running"],
+    [plan.project + "-other", "other-db", "running"],
+  );
+  docker.volume.push([plan.project, "stranded-volume"]);
+  await writeFile(fixture.dockerFile, JSON.stringify(docker));
+  const result = await fixture.run(["recover", plan.name]).done;
+  assert.equal(result.code, 0, result.stderr);
+  const status = JSON.parse(result.stdout);
+  assert.equal(status.state, "worktree unavailable");
+  assert.equal(status.runtime.recordedPhase, "stopped");
+  assert.equal(await processIdentity(orphan.pid), null);
+  assert.deepEqual((await fixture.readDocker()).ps, [
+    fixture.foreign,
+    [plan.project + "-other", "other-db", "running"],
+  ]);
+  assert.deepEqual((await fixture.readDocker()).volume, docker.volume);
+  assert.deepEqual(
+    await fixture
+      .events()
+      .then((events) => events.map(({ args, cwd }) => ({ args, cwd }))),
+    [{ args: ["stop", "--project-id", plan.project], cwd: fixture.primary }],
+  );
+});

@@ -5,6 +5,17 @@ import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  ftruncateSync,
+  openSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import {
+  access,
   chmod,
   lstat,
   mkdir,
@@ -25,6 +36,8 @@ const runner = fileURLToPath(import.meta.url);
 
 const blockSize = 16;
 const firstPort = 20000;
+const logBytes = 4 * 1024 * 1024;
+const projectLabel = "com.supabase.cli.project";
 
 const requiredR2Settings = [
   "S3_API_URL",
@@ -161,7 +174,7 @@ export function cleanEnvironment(source = process.env) {
 
   return {
     ...result,
-    CI: "true",
+    CI: source.CI ?? "",
     HUSKY: "0",
     ASTRO_DEV_BACKGROUND: "0",
     NO_COLOR: "1",
@@ -342,7 +355,9 @@ async function ensureDirectory(path) {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
 
-    await mkdir(path, { mode: 0o700 });
+    await mkdir(path, { mode: 0o700 }).catch((error) => {
+      if (error.code !== "EEXIST") throw error;
+    });
   }
 
   if (!(await lstat(path)).isDirectory())
@@ -350,12 +365,20 @@ async function ensureDirectory(path) {
 }
 
 async function json(path) {
+  let content;
+
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    content = await readFile(path, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return null;
 
     throw error;
+  }
+
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw new Error(`Invalid JSON in ${path}.`);
   }
 }
 
@@ -545,59 +568,113 @@ export async function portsAvailable(base, size = blockSize) {
   }
 }
 
-async function stateRoot(primary) {
+async function directoryEntries(path) {
+  try {
+    if (!(await lstat(path)).isDirectory())
+      throw new Error(`Expected directory: ${path}`);
+
+    return await readdir(path, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+
+    throw error;
+  }
+}
+
+function stateRoot(primary) {
+  return join(primary, ".room", ".state");
+}
+
+async function initializeStateRoot(primary) {
   if (process.platform !== "linux")
     throw new Error("Room process ownership currently requires Linux /proc.");
 
   await ensureDirectory(join(primary, ".room"));
-  await ensureDirectory(join(primary, ".room", ".state"));
-  await chmod(join(primary, ".room", ".state"), 0o700);
+  const directory = stateRoot(primary);
+  await ensureDirectory(directory);
+  await chmod(directory, 0o700);
 
-  return join(primary, ".room", ".state");
+  return directory;
 }
 
-async function allocation(primary, name) {
-  const directory = await stateRoot(primary);
+async function recordedPlan(primary, name) {
+  const path = join(stateRoot(primary), name, "room.json");
 
-  return withLock(join(directory, ".allocate.lock"), async () => {
-    await ensureDirectory(join(directory, name));
-    const path = join(directory, name, "room.json");
-    const existing = await json(path);
-
-    if (existing) {
-      const expected = roomPlan(primary, name, existing.slot);
-
-      if (JSON.stringify(existing) !== JSON.stringify(expected))
-        throw new Error("Room allocation has unexpected ownership or paths.");
-
-      return existing;
+  try {
+    for (const directory of [
+      join(primary, ".room"),
+      stateRoot(primary),
+      join(stateRoot(primary), name),
+    ]) {
+      if (!(await lstat(directory)).isDirectory())
+        throw new Error(`Expected directory: ${directory}`);
     }
 
-    const used = new Set();
+    if (!(await lstat(path)).isFile())
+      throw new Error("Room allocation must be a regular file.");
 
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const manifest = await json(path);
+    const expected = roomPlan(primary, name, manifest.slot);
 
-      const manifest = await json(join(directory, entry.name, "room.json"));
-
-      if (manifest) used.add(manifest.slot);
+    if (
+      manifest.version === 2 &&
+      typeof manifest.path === "string" &&
+      resolve(manifest.path) === manifest.path &&
+      !manifest.path.includes("\0")
+    ) {
+      expected.path = manifest.path;
+      expected.version = 2;
     }
 
-    for (let slot = 0; slot < 2750; slot++) {
-      if (
-        used.has(slot) ||
-        !(await portsAvailable(firstPort + slot * blockSize))
-      )
-        continue;
+    if (JSON.stringify(manifest) !== JSON.stringify(expected))
+      throw new Error("Room allocation has unexpected ownership or paths.");
 
-      const plan = roomPlan(primary, name, slot);
-      await atomicJson(path, plan);
+    return expected;
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
 
-      return plan;
+    throw error;
+  }
+}
+
+async function recordedRooms(primary, entries) {
+  return (
+    await Promise.all(
+      entries
+        .filter(
+          (entry) =>
+            entry.isDirectory() &&
+            entry.name.length <= 24 &&
+            /^[a-z][a-z0-9]*(?:-[a-z0-9]+)?$/.test(entry.name),
+        )
+        .map((entry) => recordedPlan(primary, entry.name)),
+    )
+  ).filter(Boolean);
+}
+
+async function allocation(primary, name, path, rooms) {
+  const directory = join(stateRoot(primary), name);
+  await ensureDirectory(directory);
+
+  const used = new Set(rooms.map((room) => room.slot));
+
+  for (let slot = 0; slot < 2750; slot++) {
+    if (used.has(slot) || !(await portsAvailable(firstPort + slot * blockSize)))
+      continue;
+
+    const plan = roomPlan(primary, name, slot);
+
+    if (path !== plan.path) {
+      plan.version = 2;
+      plan.path = path;
     }
 
-    throw new Error("No unused port block is available for this room.");
-  });
+    await atomicJson(join(directory, "room.json"), plan);
+
+    return plan;
+  }
+
+  throw new Error("No unused port block is available for this room.");
 }
 
 async function verifyWorktree(plan) {
@@ -633,11 +710,46 @@ function logPath(plan, name) {
   return join(plan.stateDir, `${name}.log`);
 }
 
-async function appendLog(plan, name) {
-  const handle = await open(logPath(plan, name), "a", 0o600);
-  await handle.chmod(0o600);
+function roomLog(plan, name) {
+  const path = logPath(plan, name);
+  let size;
 
-  return handle;
+  return (data) => {
+    let remaining = Buffer.from(data);
+
+    while (remaining.length) {
+      const fd = openSync(
+        path,
+        constants.O_WRONLY |
+          constants.O_APPEND |
+          constants.O_CREAT |
+          constants.O_NOFOLLOW,
+        0o600,
+      );
+
+      try {
+        if (size === undefined) {
+          fchmodSync(fd, 0o600);
+          size = fstatSync(fd).size;
+
+          if (size > logBytes) ftruncateSync(fd, logBytes);
+        }
+
+        if (size >= logBytes) {
+          renameSync(path, `${path}.1`);
+          size = undefined;
+          continue;
+        }
+
+        const chunk = remaining.subarray(0, logBytes - size);
+        writeFileSync(fd, chunk);
+        size += chunk.length;
+        remaining = remaining.subarray(chunk.length);
+      } finally {
+        closeSync(fd);
+      }
+    }
+  };
 }
 
 async function runPrivate(
@@ -648,19 +760,45 @@ async function runPrivate(
   label,
   active,
   track = async () => {},
+  cwd = plan.path,
 ) {
-  const log = await appendLog(plan, label);
-  let stdout = "";
-  const child = spawn(command, args, {
-    cwd: plan.path,
-    env,
-    detached: true,
-    stdio: ["ignore", "pipe", log.fd],
+  const log = roomLog(plan, label);
+  const stdout = [];
+  let outputBytes = 0;
+  let logError;
+  const child = spawn(
+    process.execPath,
+    [runner, "_command", command, ...args],
+    {
+      cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    },
+  );
+  let commandCode;
+  child.once("message", (code) => {
+    commandCode = code;
   });
+
+  const append = (data) => {
+    try {
+      log(data);
+    } catch (error) {
+      logError = error;
+    }
+  };
+
   child.stdout.on("data", (data) => {
-    stdout += data.toString();
-    log.write(data).catch(() => {});
+    append(data);
+
+    if (label === "supabase-status") {
+      outputBytes += data.length;
+
+      if (outputBytes <= logBytes) stdout.push(data);
+    }
   });
+  child.stderr.on("data", append);
 
   const completion = new Promise((resolve, reject) => {
     child.once("error", () =>
@@ -668,9 +806,9 @@ async function runPrivate(
         new Error(`${label} could not start. See ${logPath(plan, label)}`),
       ),
     );
-    child.once("exit", (code) =>
-      code === 0
-        ? resolve(stdout)
+    child.once("close", () =>
+      commandCode === 0 && !logError && outputBytes <= logBytes
+        ? resolve(Buffer.concat(stdout).toString())
         : reject(new Error(`${label} failed. See ${logPath(plan, label)}`)),
     );
   });
@@ -681,8 +819,6 @@ async function runPrivate(
 
   if (identity) active.add(identity);
 
-  await track(identity ? [identity] : []);
-
   const timeout = setTimeout(
     () => {
       signalOwned(identity, "SIGKILL").catch(() => {});
@@ -691,14 +827,20 @@ async function runPrivate(
   );
 
   try {
+    await track(identity ? [identity] : []);
+
+    if (identity) child.send("start", () => {});
+
     return await completion;
   } finally {
     clearTimeout(timeout);
 
+    if (await signalOwned(identity, "SIGKILL"))
+      await completion.catch(() => {});
+
     if (identity) active.delete(identity);
 
     await track([]);
-    await log.close();
   }
 }
 
@@ -713,6 +855,120 @@ function supabaseArgs(plan, command) {
     command,
     ...(command === "status" ? ["-o", "json"] : []),
   ];
+}
+
+function dockerRows(args, fields) {
+  const query = spawnSync(
+    "docker",
+    [
+      ...args,
+      "--filter",
+      `label=${projectLabel}`,
+      "--format",
+      [`{{.Label "${projectLabel}"}}`, ...fields].join("\t"),
+    ],
+    { env: cleanEnvironment(), encoding: "utf8", timeout: 5000 },
+  );
+
+  if (query.status !== 0) return null;
+
+  return query.stdout
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split("\t"));
+}
+
+function projectContainers() {
+  return dockerRows(["ps", "-a"], ["{{.Names}}", "{{.State}}"]);
+}
+
+function projectNetworks() {
+  return dockerRows(["network", "ls"], ["{{.Name}}"]);
+}
+
+function hasProject(rows, project) {
+  return rows?.some(([label]) => label === project);
+}
+
+function processRecords(state) {
+  return [...(state?.children || []), ...(state?.preparing || [])];
+}
+
+async function terminateProcesses(identities) {
+  const signaled = await Promise.all(
+    identities.map((identity) => signalOwned(identity)),
+  );
+
+  if (!signaled.some(Boolean)) return;
+
+  await delay(1200);
+  await Promise.all(
+    identities.map((identity) => signalOwned(identity, "SIGKILL")),
+  );
+  const deadline = Date.now() + 1500;
+
+  while ((await Promise.all(identities.map(alive))).some(Boolean)) {
+    if (Date.now() >= deadline)
+      throw new Error("Recorded room processes did not stop.");
+
+    await delay(50);
+  }
+}
+
+async function stopProject(plan, active, track) {
+  const paths = [plan.primary];
+
+  try {
+    await verifyWorktree(plan);
+
+    if (plan.path !== plan.primary) paths.unshift(plan.path);
+  } catch {
+    // A deleted worktree is not needed when the CLI receives the exact project ID.
+  }
+
+  let failure = new Error(
+    "Install the repository dependencies to make the Supabase CLI available.",
+  );
+
+  for (const path of paths) {
+    const executable = join(path, "apps/supabase/node_modules/.bin/supabase");
+
+    try {
+      await access(executable, constants.X_OK);
+    } catch {
+      continue;
+    }
+
+    try {
+      await runPrivate(
+        plan,
+        executable,
+        ["stop", "--project-id", plan.project],
+        cleanEnvironment(),
+        "supabase-stop",
+        active,
+        track,
+        path,
+      );
+      const containers = projectContainers();
+      const networks = projectNetworks();
+
+      if (
+        !containers ||
+        !networks ||
+        hasProject(containers, plan.project) ||
+        hasProject(networks, plan.project)
+      )
+        throw new Error(`Could not verify Docker cleanup for ${plan.project}.`);
+
+      return;
+    } catch (error) {
+      failure = error;
+    }
+  }
+
+  throw failure;
 }
 
 async function httpOk(url) {
@@ -862,6 +1118,8 @@ export async function serviceCommands(
         "exec",
         "astro",
         "dev",
+        // The room tracks its own server and can coexist with an existing Astro session.
+        ...(plan.version === 2 ? ["--ignore-lock"] : []),
         "--config",
         relative(join(plan.path, "apps/web"), config),
         "--host",
@@ -877,7 +1135,7 @@ export async function serviceCommands(
 }
 
 /** Keep a verified group leader alive until every service descendant has been terminated. */
-function serviceProcess(args) {
+function serviceProcess(args, command = "pnpm") {
   let stopping = false;
   function finish() {
     if (stopping) return;
@@ -901,19 +1159,25 @@ function serviceProcess(args) {
   }
   process.on("SIGTERM", finish);
   process.on("SIGINT", finish);
-  const child = spawn("pnpm", args, {
+  process.once("disconnect", finish);
+  const child = spawn(command, args, {
     cwd: process.cwd(),
     env: process.env,
     stdio: "inherit",
   });
   child.once("error", finish);
-  child.once("exit", finish);
+  child.once("exit", (code) => {
+    if (process.connected) process.send(code ?? 1, () => {});
+
+    finish();
+  });
 }
 
 async function supervise(plan, token) {
   const active = new Set();
   const children = [];
   let stopping = false;
+  const supervisorLog = roomLog(plan, "supervisor");
   let state = await json(statePath(plan));
   const launchDeadline = Date.now() + 10000;
 
@@ -926,24 +1190,27 @@ async function supervise(plan, token) {
     state = await json(statePath(plan));
   }
 
-  if (state?.token !== token)
+  const identity = await processIdentity(process.pid);
+
+  if (
+    state?.token !== token ||
+    state.supervisor?.pid !== identity?.pid ||
+    state.supervisor?.started !== identity?.started ||
+    state.supervisor?.boot !== identity?.boot
+  )
     throw new Error("Supervisor launch no longer owns this room.");
 
   async function update(patch) {
     state = { ...state, ...patch, updatedAt: new Date().toISOString() };
     await atomicJson(statePath(plan), state);
   }
-  async function cleanup() {
-    await Promise.all([...active].map((identity) => signalOwned(identity)));
-    await delay(1000);
-    await Promise.all(
-      [...active].map((identity) => signalOwned(identity, "SIGKILL")),
-    );
-  }
 
   const stop = () => {
+    if (stopping) return;
+
     stopping = true;
-    cleanup().catch(() => {});
+
+    for (const identity of active) signalOwned(identity).catch(() => {});
   };
 
   process.on("SIGTERM", stop);
@@ -975,14 +1242,32 @@ async function supervise(plan, token) {
     return result;
   };
 
+  let failed = false;
+
   try {
+    await verifyWorktree(plan);
     await update({
-      supervisor: await processIdentity(process.pid),
       phase: "starting",
-      stage: "installing dependencies",
+      stage: "checking checkout dependencies",
       children: [],
     });
-    await run(["install", "--frozen-lockfile"], cleanEnvironment(), "install");
+
+    try {
+      await run(
+        ["--config.verify-deps-before-run=error", "exec", "node", "--version"],
+        cleanEnvironment(),
+        "install",
+      );
+    } catch {
+      assertRunning();
+      await update({ stage: "installing dependencies" });
+      await run(
+        ["install", "--frozen-lockfile"],
+        cleanEnvironment(),
+        "install",
+      );
+    }
+
     const require = createRequire(join(plan.path, "apps/api/package.json"));
     const dotenv = require("dotenv");
     const defaults = {
@@ -1028,7 +1313,10 @@ async function supervise(plan, token) {
         plan,
       ),
     );
-    await update({ stage: "starting isolated Supabase" });
+    await update({
+      stage: "starting isolated Supabase",
+      supabasePending: true,
+    });
     await run(
       supabaseArgs(plan, "start"),
       cleanEnvironment(),
@@ -1074,24 +1362,34 @@ async function supervise(plan, token) {
     const config = join(plan.stateDir, "astro.config.mjs");
     await privateWrite(
       config,
-      `import config from ${JSON.stringify(pathToFileURL(join(plan.path, "apps/web/astro.config.mjs")).href)};\nexport default {...config, server:{...config.server,host:${JSON.stringify(plan.ip)},port:${plan.ports.web}},vite:{...config.vite,envDir:${JSON.stringify(plan.stateDir)},server:{...config.vite?.server,strictPort:true}}};\n`,
+      `import config from ${JSON.stringify(pathToFileURL(join(plan.path, "apps/web/astro.config.mjs")).href)};\nexport default {...config,cacheDir:${JSON.stringify(join(plan.stateDir, "astro-cache"))},server:{...config.server,host:${JSON.stringify(plan.ip)},port:${plan.ports.web}},vite:{...config.vite,cacheDir:${JSON.stringify(join(plan.stateDir, "vite-cache"))},envDir:${JSON.stringify(plan.stateDir)},server:{...config.vite?.server,strictPort:true}}};\n`,
     );
     await update({ stage: "starting room application services" });
     const exits = [];
 
     for (const [label, args] of await serviceCommands(plan, config)) {
       assertRunning();
-      const log = await appendLog(plan, label);
+      const log = roomLog(plan, label);
       const child = spawn(process.execPath, [runner, "_service", ...args], {
         cwd: plan.path,
         env: label === "web" ? baseRuntimeEnv : env,
         detached: true,
-        stdio: ["ignore", log.fd, log.fd],
+        stdio: ["ignore", "pipe", "pipe", "ipc"],
       });
+
+      const append = (data) => {
+        try {
+          log(data);
+        } catch {
+          exits.push(`${label} log`);
+        }
+      };
+
+      child.stdout.on("data", append);
+      child.stderr.on("data", append);
       child.once("error", () => exits.push(label));
       child.once("exit", () => exits.push(label));
       const identity = await processIdentity(child.pid);
-      await log.close();
 
       if (!identity)
         throw new Error(
@@ -1104,6 +1402,10 @@ async function supervise(plan, token) {
       if (stopping) await signalOwned(identity);
 
       await update({ children });
+      assertRunning();
+      child.send("start", (error) => {
+        if (error) exits.push(label);
+      });
     }
 
     const deadline = Date.now() + 180000;
@@ -1163,217 +1465,489 @@ async function supervise(plan, token) {
       await delay(2000);
 
       if (
-        exits.length ||
-        !(await Promise.all(children.map(alive))).every(Boolean)
+        !stopping &&
+        (exits.length ||
+          !(await Promise.all(children.map(alive))).every(Boolean))
       )
         throw new Error("A room service exited. See private service logs.");
     }
+  } catch (error) {
+    failed = !stopping;
 
-    await cleanup();
+    // Exception details can contain connection strings; keep them only in the private supervisor log.
+    try {
+      supervisorLog(`${error.stack || error}\n`);
+    } catch {
+      /* Failure to write logs cannot prevent cleanup. */
+    }
+  }
+
+  try {
+    await update({ phase: "stopping", stage: "stopping room services" });
+    await terminateProcesses([...active]);
+
+    if (state.supabasePending)
+      await stopProject(plan, active, (preparing) => update({ preparing }));
+
     await update({
-      phase: "stopped",
-      stage: "application services stopped",
+      phase: failed ? "failed" : "stopped",
+      stage: failed
+        ? "startup or runtime failed; see private logs"
+        : "stopped; worktree and database preserved",
       children: [],
+      preparing: [],
+      supabasePending: false,
     });
   } catch (error) {
-    await cleanup();
-    // Exception details can contain connection strings; keep them only in the private supervisor log.
-    console.error(error);
     await update({
-      phase: stopping ? "stopped" : "failed",
-      stage: stopping
-        ? "application services stopped"
-        : "startup or runtime failed; see private logs",
-      children: [],
+      phase: "failed",
+      stage: `cleanup incomplete; run pnpm room recover ${plan.name}`,
     });
+    supervisorLog(`${error.stack || error}\n`);
   }
 }
 
-async function startRoom(plan) {
-  const commit = await verifyWorktree(plan);
+async function startRoom(primary, name, { revision, create, worktree }) {
+  const directory = await initializeStateRoot(primary);
   let token;
-  await withLock(join(plan.stateDir, ".operation.lock"), async () => {
-    const state = await json(statePath(plan));
+  let launched = false;
+  let canceled = false;
+  let plan;
 
-    if (state && (await alive(state.supervisor))) {
-      if (["starting", "ready"].includes(state.phase)) {
-        token = state.token;
+  const cancel = () => {
+    canceled = true;
+  };
+
+  process.on("SIGTERM", cancel);
+  process.on("SIGINT", cancel);
+  function assertWaiting() {
+    if (canceled) throw new Error("Room startup was canceled.");
+  }
+
+  try {
+    await withLock(join(directory, ".allocate.lock"), async () => {
+      assertWaiting();
+      const current = await recordedPlan(primary, name);
+      const path = worktree ?? current?.path ?? join(primary, ".room", name);
+
+      if (current && current.path !== path)
+        throw new Error(`Room ${name} is already assigned to ${current.path}.`);
+
+      if (
+        create &&
+        (await lstat(path).catch((error) => {
+          if (error.code === "ENOENT") return null;
+
+          throw error;
+        }))
+      )
+        throw new Error(
+          "Room destination already exists. Use start to prepare an existing room.",
+        );
+
+      const commit = create
+        ? git(primary, [
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            `${revision || "HEAD"}^{commit}`,
+          ])
+        : await verifyWorktree({ primary, path });
+      const rooms = await recordedRooms(
+        primary,
+        await directoryEntries(directory),
+      );
+      const stateDirectory = join(directory, name);
+      await ensureDirectory(stateDirectory);
+      await withLock(join(stateDirectory, ".operation.lock"), async () => {
+        const currentState = current && (await json(statePath(current)));
+
+        if (
+          ["starting", "ready"].includes(currentState?.phase) &&
+          (await alive(currentState.supervisor))
+        ) {
+          plan = current;
+          token = currentState.token;
+
+          return;
+        }
+
+        const containers = projectContainers();
+
+        if (!containers)
+          throw new Error(
+            "Cannot check managed room containers. Check Docker availability.",
+          );
+
+        for (const room of rooms) {
+          const state = await json(statePath(room));
+
+          if (
+            (await alive(state?.supervisor)) ||
+            state?.supabasePending ||
+            (await Promise.all(processRecords(state).map(alive))).some(
+              Boolean,
+            ) ||
+            containers.some(
+              ([project, , status]) =>
+                project === room.project &&
+                !["created", "exited", "dead"].includes(status),
+            )
+          )
+            throw new Error(
+              `Managed room ${room.name} is active or needs recovery. Use pnpm room status ${room.name}, then stop or recover it.`,
+            );
+        }
+
+        assertWaiting();
+
+        if (!current) {
+          const project = roomPlan(primary, name, 0).project;
+          const volumes = dockerRows(["volume", "ls"], ["{{.Name}}"]);
+          const networks = projectNetworks();
+
+          if (!volumes || !networks)
+            throw new Error(
+              "Cannot check for unrecorded room resources. Check Docker availability.",
+            );
+
+          if (hasProject([...containers, ...volumes, ...networks], project))
+            throw new Error(
+              `Docker resources already carry the unrecorded project label ${project}. Choose a new room name.`,
+            );
+        }
+
+        plan = current ?? (await allocation(primary, name, path, rooms));
+
+        if (create) git(primary, ["worktree", "add", "--detach", path, commit]);
+
+        if (!(await portsAvailable(plan.ports.api, 2)))
+          throw new Error(
+            "A room application port is already occupied. Stop its owner before starting this room.",
+          );
+
+        assertWaiting();
+        token = randomUUID();
+        await atomicJson(statePath(plan), {
+          token,
+          commit,
+          phase: "starting",
+          stage: "launching supervisor",
+          children: [],
+          updatedAt: new Date().toISOString(),
+        });
+        launched = true;
+        const child = spawn(
+          process.execPath,
+          [runner, "_supervise", primary, name, token],
+          {
+            cwd: primary,
+            env: cleanEnvironment(),
+            detached: true,
+            stdio: "ignore",
+          },
+        );
+
+        const launch = new Promise((resolve, reject) => {
+          child.once("spawn", resolve);
+          child.once("error", reject);
+        });
+
+        child.unref();
+        await launch;
+        const supervisor = await processIdentity(child.pid);
+
+        if (!supervisor) throw new Error("Could not launch room supervisor.");
+
+        // The supervisor waits for this registration before taking ownership of state writes.
+        const latest = await json(statePath(plan));
+        await atomicJson(statePath(plan), { ...latest, supervisor });
+      });
+    });
+
+    let announced = "";
+
+    while (true) {
+      assertWaiting();
+      const state = await json(statePath(plan));
+
+      if (!state || state.token !== token)
+        throw new Error("Room startup was superseded or stopped.");
+
+      if (state.stage !== announced) {
+        console.log(`[room:${name}] ${state.stage}`);
+        announced = state.stage;
+      }
+
+      if (state.phase === "ready") {
+        if (!(await readiness(plan, state)))
+          throw new Error(
+            `Room did not pass current readiness checks. Private logs: ${plan.stateDir}`,
+          );
+
+        const status = await roomStatus(plan, "ready");
+        assertWaiting();
+        console.log(JSON.stringify(status, null, 2));
 
         return;
       }
 
-      throw new Error(
-        "Room supervisor is still stopping; retry after it exits.",
-      );
-    }
-
-    // Clean up only recorded live owners after an interrupted supervisor.
-    const previous = [...(state?.children || []), ...(state?.preparing || [])];
-
-    if (previous.length) {
-      await Promise.all(previous.map((identity) => signalOwned(identity)));
-      await delay(1200);
-      await Promise.all(
-        previous.map((identity) => signalOwned(identity, "SIGKILL")),
-      );
-    }
-
-    if (!(await portsAvailable(plan.ports.api, 2)))
-      throw new Error(
-        "A room application port is already occupied. Stop its owner before starting this room.",
-      );
-
-    token = randomUUID();
-    await atomicJson(statePath(plan), {
-      token,
-      commit,
-      phase: "starting",
-      stage: "launching supervisor",
-      children: [],
-      updatedAt: new Date().toISOString(),
-    });
-    const log = await appendLog(plan, "supervisor");
-    const child = spawn(
-      process.execPath,
-      [runner, "_supervise", plan.primary, plan.name, token],
-      {
-        cwd: plan.primary,
-        env: cleanEnvironment(),
-        detached: true,
-        stdio: ["ignore", log.fd, log.fd],
-      },
-    );
-    const identity = await processIdentity(child.pid);
-    await log.close();
-    child.unref();
-
-    if (!identity) throw new Error("Could not launch room supervisor.");
-
-    // The supervisor waits for this registration before taking ownership of state writes.
-    const latest = await json(statePath(plan));
-
-    if (latest.token === token)
-      await atomicJson(statePath(plan), { ...latest, supervisor: identity });
-  });
-  let announced = "";
-
-  while (true) {
-    const state = await json(statePath(plan));
-
-    if (!state || state.token !== token)
-      throw new Error("Room startup was superseded or stopped.");
-
-    if (state.stage !== announced) {
-      console.log(`[room:${plan.name}] ${state.stage}`);
-      announced = state.stage;
-    }
-
-    if (state.phase === "ready") {
-      if (!(await readiness(plan, state)))
+      if (
+        ["failed", "stopped"].includes(state.phase) ||
+        !(await alive(state.supervisor))
+      )
         throw new Error(
-          `Room did not pass current readiness checks. Private logs: ${plan.stateDir}`,
+          `Room is ${state.phase === "starting" ? "interrupted" : state.phase}. Private logs: ${plan.stateDir}`,
         );
 
-      await printStatus(plan);
+      await delay(250);
+    }
+  } catch (error) {
+    if (launched) {
+      await withLock(join(plan.stateDir, ".operation.lock"), async () => {
+        const state = await json(statePath(plan));
 
-      return;
+        if (state?.token !== token) return;
+
+        if (
+          ["failed", "stopped"].includes(state.phase) &&
+          !state.supabasePending &&
+          !processRecords(state).length
+        )
+          return;
+
+        await stopRoomRuntime(plan, state, false);
+      });
     }
 
-    if (
-      ["failed", "stopped"].includes(state.phase) ||
-      (state.supervisor && !(await alive(state.supervisor)))
-    )
-      throw new Error(
-        `Room is ${state.phase === "starting" ? "interrupted" : state.phase}. Private logs: ${plan.stateDir}`,
-      );
-
-    await delay(1000);
+    throw error;
+  } finally {
+    process.off("SIGTERM", cancel);
+    process.off("SIGINT", cancel);
   }
 }
 
-async function stopRoom(plan) {
-  await verifyWorktree(plan);
-  await withLock(join(plan.stateDir, ".operation.lock"), async () => {
-    const state = await json(statePath(plan));
+async function stopRoomRuntime(plan, state, recover) {
+  if (await alive(state?.supervisor)) {
+    if (recover)
+      throw new Error(
+        "Room has an active supervisor. Use pnpm room stop to stop it.",
+      );
 
-    if (state?.supervisor && (await alive(state.supervisor))) {
-      await signalOwned(state.supervisor);
-      const deadline = Date.now() + 15000;
+    await signalOwned(state.supervisor);
+    const deadline = Date.now() + 60000;
 
-      while ((await alive(state.supervisor)) && Date.now() < deadline)
-        await delay(200);
-
-      await signalOwned(state.supervisor, "SIGKILL");
-    }
-
-    for (const identity of [
-      ...(state?.children || []),
-      ...(state?.preparing || []),
-    ]) {
-      await signalOwned(identity);
+    while ((await alive(state.supervisor)) && Date.now() < deadline)
       await delay(200);
-      await signalOwned(identity, "SIGKILL");
-    }
 
+    await terminateProcesses([state.supervisor]);
+    // The supervisor may have recorded more children or completed cleanup after our first read.
+    state = await json(statePath(plan));
+  }
+
+  await terminateProcesses(processRecords(state));
+  const containers = projectContainers();
+  const networks = projectNetworks();
+
+  if (
+    state?.supabasePending ||
+    !containers ||
+    !networks ||
+    hasProject(containers, plan.project) ||
+    hasProject(networks, plan.project)
+  ) {
     const active = new Set();
-    await runPrivate(
-      plan,
-      "pnpm",
-      [...supabaseArgs(plan, "stop"), "--project-id", plan.project],
-      cleanEnvironment(),
-      "supabase-stop",
-      active,
-    );
-    await atomicJson(statePath(plan), {
-      ...state,
-      phase: "stopped",
-      stage: "stopped; worktree and database preserved",
-      children: [],
-      supervisor: null,
-      updatedAt: new Date().toISOString(),
-    });
+
+    try {
+      await stopProject(plan, active, async (preparing) => {
+        state = { ...state, preparing, supabasePending: true };
+        await atomicJson(statePath(plan), state);
+      });
+    } catch (error) {
+      await atomicJson(statePath(plan), {
+        ...state,
+        phase: "failed",
+        stage: `cleanup incomplete; run pnpm room recover ${plan.name}`,
+        supabasePending: true,
+      });
+
+      throw error;
+    }
+  }
+
+  await atomicJson(statePath(plan), {
+    ...state,
+    phase: "stopped",
+    stage: "stopped; worktree and database preserved",
+    children: [],
+    preparing: [],
+    supervisor: null,
+    supabasePending: false,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+async function stopRoom(plan, recover) {
+  await withLock(join(plan.stateDir, ".operation.lock"), async () => {
+    await stopRoomRuntime(plan, await json(statePath(plan)), recover);
   });
   await printStatus(plan);
 }
 
-async function printStatus(plan) {
+async function roomStatus(plan, checkedPhase) {
   const state = await json(statePath(plan));
-  let phase = state?.phase || "unprepared";
+  let phase = checkedPhase ?? state?.phase ?? "unprepared";
+  const supervisorAlive = await alive(state?.supervisor);
 
-  if (phase === "ready" && !(await readiness(plan, state))) phase = "unhealthy";
-
-  if (
-    phase === "starting" &&
-    state.supervisor &&
-    !(await alive(state.supervisor))
-  )
+  if (["starting", "stopping"].includes(phase) && !supervisorAlive)
     phase = "interrupted";
 
   let commit = state?.commit || null;
 
   try {
     commit = await verifyWorktree(plan);
+
+    if (!checkedPhase && phase === "ready" && !(await readiness(plan, state)))
+      phase = "unhealthy";
   } catch {
     phase = "worktree unavailable";
   }
 
+  return {
+    name: plan.name,
+    state: phase,
+    stage: state?.stage,
+    path: plan.path,
+    commit,
+    web: plan.webUrl,
+    api: plan.apiUrl,
+    studio: `http://127.0.0.1:${plan.ports.studio}`,
+    ports: plan.ports,
+    project: plan.project,
+    ai: state?.ai
+      ? "configured in room overrides"
+      : "unavailable (no room provider key)",
+    logs: plan.stateDir,
+    runtime: {
+      recordedPhase: state?.phase ?? null,
+      startedCommit: state?.commit ?? null,
+      supervisorAlive,
+      liveProcessIds: (
+        await Promise.all(
+          processRecords(state).map(async (record) =>
+            (await alive(record)) ? record.pid : null,
+          ),
+        )
+      ).filter(Boolean),
+      supabaseCleanupPending: state?.supabasePending ?? null,
+    },
+  };
+}
+
+async function printStatus(plan) {
+  console.log(JSON.stringify(await roomStatus(plan), null, 2));
+}
+
+async function inventory(primary, roots, entries, rooms) {
+  const containers = projectContainers();
+  const volumes = dockerRows(["volume", "ls"], ["{{.Name}}"]);
+  const networks = projectNetworks();
+
+  const projects = new Set(rooms.map((room) => room.project));
+
+  const recordedNames = new Set(rooms.map((room) => room.name));
+
+  const recordedPaths = new Set(rooms.map((room) => room.path));
+
+  const forProject = (rows, project) =>
+    rows?.filter(([label]) => label === project).map((row) => row.slice(1)) ??
+    null;
+
+  const unrecorded = (rows) =>
+    rows?.filter(
+      ([label]) => label.startsWith("room-") && !projects.has(label),
+    ) ?? null;
+
+  const roomStatuses = await Promise.all(
+    rooms.map(async (room) => {
+      const files = await directoryEntries(room.stateDir);
+
+      const logSizes = await Promise.all(
+        files
+          .filter(
+            (entry) =>
+              entry.isFile() &&
+              /^(?:supervisor|install|supabase-start|supabase-status|supabase-stop|seed-config|migrations|seed|api|web|worker)\.log(?:\.1)?$/.test(
+                entry.name,
+              ),
+          )
+          .map(async (entry) => {
+            const file = await lstat(join(room.stateDir, entry.name)).catch(
+              (error) => {
+                if (error.code === "ENOENT") return null;
+
+                throw error;
+              },
+            );
+
+            return file?.isFile()
+              ? { name: entry.name, bytes: file.size }
+              : null;
+          }),
+      );
+
+      return {
+        ...(await roomStatus(room)),
+        logFiles: logSizes.filter(Boolean),
+        containers:
+          forProject(containers, room.project)?.map(([name, state]) => ({
+            name,
+            state,
+          })) ?? null,
+        volumeNames: forProject(volumes, room.project)?.flat() ?? null,
+        networkNames: forProject(networks, room.project)?.flat() ?? null,
+      };
+    }),
+  );
+
   console.log(
     JSON.stringify(
       {
-        name: plan.name,
-        state: phase,
-        stage: state?.stage,
-        path: plan.path,
-        commit,
-        web: plan.webUrl,
-        api: plan.apiUrl,
-        studio: `http://127.0.0.1:${plan.ports.studio}`,
-        ports: plan.ports,
-        project: plan.project,
-        ai: state?.ai
-          ? "configured in room overrides"
-          : "unavailable (no room provider key)",
-        logs: plan.stateDir,
+        primary,
+        currentCheckout: git(process.cwd(), ["rev-parse", "--show-toplevel"]),
+        rooms: roomStatuses,
+        unrecordedEntries: {
+          roomPaths: roots
+            .map((entry) => join(primary, ".room", entry.name))
+            .filter(
+              (path) => path !== stateRoot(primary) && !recordedPaths.has(path),
+            ),
+          statePaths: entries
+            .filter(
+              (entry) =>
+                !entry.name.startsWith(".") && !recordedNames.has(entry.name),
+            )
+            .map((entry) => join(stateRoot(primary), entry.name)),
+          // Label observations only. A room-like label does not establish ownership.
+          roomLikeDockerLabels: {
+            containers:
+              unrecorded(containers)?.map(([project, name, state]) => ({
+                project,
+                name,
+                state,
+              })) ?? null,
+            volumes:
+              unrecorded(volumes)?.map(([project, name]) => ({
+                project,
+                name,
+              })) ?? null,
+            networks:
+              unrecorded(networks)?.map(([project, name]) => ({
+                project,
+                name,
+              })) ?? null,
+          },
+        },
       },
       null,
       2,
@@ -1382,95 +1956,90 @@ async function printStatus(plan) {
 }
 
 export async function main(args = process.argv.slice(2)) {
-  const [command, name, revision] = args;
+  const [command, name, third, fourth] = args;
 
-  if (command === "_service") {
-    serviceProcess(args.slice(1));
+  if (command === "_service" || command === "_command") {
+    const start = () =>
+      command === "_service"
+        ? serviceProcess(args.slice(1))
+        : serviceProcess(args.slice(2), name);
+
+    if (process.send) process.once("message", start);
+    else start();
 
     return;
   }
 
   if (command === "_supervise") {
     const primary = await realpath(name);
-    const plan = await allocation(primary, validateName(revision));
-    await verifyWorktree(plan);
-    await supervise(plan, args[3]);
+    const plan = await recordedPlan(primary, validateName(third));
+
+    if (!plan) throw new Error("Supervisor has no recorded allocation.");
+
+    await supervise(plan, fourth);
 
     return;
   }
 
+  const overview = ["list", "inventory"].includes(command);
+  const worktreeOption =
+    command === "start" &&
+    third === "--worktree" &&
+    fourth &&
+    args.length === 4;
+
   if (
-    !["create", "start", "stop", "status", "list"].includes(command) ||
-    (command === "list"
+    ![
+      "create",
+      "start",
+      "stop",
+      "recover",
+      "status",
+      "list",
+      "inventory",
+    ].includes(command) ||
+    (overview
       ? args.length !== 1
-      : args.length < 2 || args.length > (command === "create" ? 3 : 2))
+      : !worktreeOption &&
+        (args.length < 2 || args.length > (command === "create" ? 3 : 2)))
   )
     throw new Error(
-      "Usage: pnpm room create NAME [REVISION] | start NAME | stop NAME | status NAME | list",
+      "Usage: pnpm room create NAME [REVISION] | start NAME [--worktree PATH] | stop NAME | recover NAME | status NAME | list | inventory",
     );
 
   const primary = await primaryRoot();
 
-  if (command === "list") {
-    const directory = await stateRoot(primary);
+  if (overview) {
+    const roots = await directoryEntries(join(primary, ".room"));
+    const entries = await directoryEntries(stateRoot(primary));
+    const rooms = await recordedRooms(primary, entries);
 
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-
-      const manifest = await json(join(directory, entry.name, "room.json"));
-
-      if (manifest) await printStatus(manifest);
-    }
+    if (command === "inventory")
+      await inventory(primary, roots, entries, rooms);
+    else for (const room of rooms) await printStatus(room);
 
     return;
   }
 
   validateName(name);
 
-  if (command === "create") {
-    const destination = join(primary, ".room", name);
-
-    try {
-      await lstat(destination);
-      throw new Error(
-        "Room destination already exists. Use start to prepare an existing room.",
-      );
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-
-    const commit = git(primary, [
-      "rev-parse",
-      "--verify",
-      "--end-of-options",
-      `${revision || "HEAD"}^{commit}`,
-    ]);
-    const plan = await allocation(primary, name);
-    git(primary, ["worktree", "add", "--detach", destination, commit]);
-    await startRoom(plan);
+  if (command === "create" || command === "start") {
+    await startRoom(primary, name, {
+      create: command === "create",
+      revision: third,
+      worktree: worktreeOption ? resolve(fourth) : undefined,
+    });
 
     return;
   }
 
-  // Read-only commands and stop never allocate or adopt an unknown room.
-  const directory = await stateRoot(primary);
-  const current = await json(join(directory, name, "room.json"));
-  const plan =
-    current || (command === "start" ? await allocation(primary, name) : null);
+  const plan = await recordedPlan(primary, name);
 
   if (!plan)
     throw new Error("Room has no runtime allocation; run start NAME first.");
 
-  const expected = roomPlan(primary, name, plan.slot);
-
-  if (JSON.stringify(expected) !== JSON.stringify(plan))
-    throw new Error("Room allocation has unexpected ownership or paths.");
-
-  await verifyWorktree(plan);
-
-  if (command === "start") await startRoom(plan);
-  else if (command === "stop") await stopRoom(plan);
-  else await printStatus(plan);
+  if (command === "status") await printStatus(plan);
+  else await stopRoom(plan, command === "recover");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === runner) {
