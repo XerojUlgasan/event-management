@@ -1,5 +1,12 @@
 import { useId, useState } from "react";
-import { Button, FormField, Input, Tabs } from "@event-management/ui";
+import {
+  Button,
+  FormField,
+  Icon,
+  Input,
+  InputGroup,
+  Tabs,
+} from "@event-management/ui";
 import { catalogCollections } from "@event-management/contracts/organizer-catalog";
 import {
   MAX_BOOKING_ADDON_HOURS,
@@ -33,6 +40,13 @@ export function StorefrontInquirySelections({
       : "packages",
   );
   const [search, setSearch] = useState("");
+  const searchQuery = search.trim().toLowerCase();
+
+  const results = items.filter(
+    (item) =>
+      item.collection === collection &&
+      item.name.toLowerCase().includes(searchQuery),
+  );
 
   const tabs = collections.map((value) => ({
     value,
@@ -42,7 +56,7 @@ export function StorefrontInquirySelections({
   }));
 
   return (
-    <div className="salikha-inquiry-selection-layout">
+    <>
       <InquirySelectionSummary selections={selections} onChange={onChange} />
       <section
         aria-label="Organizer catalog"
@@ -51,6 +65,7 @@ export function StorefrontInquirySelections({
         <Tabs
           role="tablist"
           aria-label="Offering types"
+          variant="segmented"
           items={tabs}
           active={collection}
           onChange={(value) => {
@@ -64,6 +79,7 @@ export function StorefrontInquirySelections({
         {tabs.map(({ value, id: tabId, panelId, label }) => (
           <div
             key={value}
+            className="salikha-inquiry-catalog-panel"
             role="tabpanel"
             aria-labelledby={tabId}
             id={panelId}
@@ -71,36 +87,38 @@ export function StorefrontInquirySelections({
           >
             {collection === value && (
               <>
-                <FormField label={`Search ${label.toLowerCase()}`}>
-                  {(props) => (
-                    <Input
-                      {...props}
-                      type="search"
-                      autoComplete="off"
-                      name="catalogSearch"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  )}
-                </FormField>
-                <OfferingList
-                  items={items.filter(
-                    (item) =>
-                      item.collection === collection &&
-                      item.name
-                        .toLowerCase()
-                        .includes(search.trim().toLowerCase()),
-                  )}
-                  collection={collection}
-                  selections={selections}
-                  onChange={onChange}
-                />
+                <InputGroup leading={<Icon name="search" size={17} />}>
+                  <Input
+                    variant="plain"
+                    aria-label={`Search ${label.toLowerCase()}`}
+                    placeholder={`Search ${label.toLowerCase()}…`}
+                    type="search"
+                    autoComplete="off"
+                    name="catalogSearch"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </InputGroup>
+                {results.length > 0 ? (
+                  <OfferingList
+                    items={results}
+                    collection={collection}
+                    selections={selections}
+                    onChange={onChange}
+                  />
+                ) : (
+                  <p className="salikha-inquiry-empty" role="status">
+                    {searchQuery
+                      ? `No ${label.toLowerCase()} match your search.`
+                      : `No ${label.toLowerCase()} listed yet.`}
+                  </p>
+                )}
               </>
             )}
           </div>
         ))}
       </section>
-    </div>
+    </>
   );
 }
 
@@ -121,40 +139,54 @@ function OfferingList({
     collection === "services" &&
     selections.services.length >= MAX_BOOKING_ADDON_SERVICES;
 
-  if (!items.length)
-    return <p className="salikha-note">No matching listings.</p>;
-
   return (
-    <ul className="salikha-inquiry-offerings">
-      {items.map((item) => {
-        const isService = collection === "services";
+    <>
+      {serviceLimit && (
+        <p className="salikha-note" role="status">
+          Remove a service before adding another. You can request up to{" "}
+          {MAX_BOOKING_ADDON_SERVICES}.
+        </p>
+      )}
+      <ul className="salikha-inquiry-offerings">
+        {items.map((item) => {
+          const isService = collection === "services";
 
-        const selected = isService
-          ? selections.services.some(({ id }) => id === item.id)
-          : single?.id === item.id;
+          const selected = isService
+            ? selections.services.some(({ id }) => id === item.id)
+            : single?.id === item.id;
 
-        const action = selected
-          ? "Selected"
-          : !isService && single
-            ? "Replace"
-            : "Add";
+          const action = selected
+            ? "Selected"
+            : !isService && single
+              ? "Replace"
+              : "Add";
 
-        return (
-          <li key={item.id}>
-            <span>{item.name}</span>
-            <Button
-              size="small"
-              variant="secondary"
-              disabled={selected || serviceLimit}
-              aria-label={`${action} ${item.name}`}
-              onClick={() => onChange(selectInquiryListing(selections, item))}
-            >
-              {action}
-            </Button>
-          </li>
-        );
-      })}
-    </ul>
+          return (
+            <li key={item.id} data-selected={selected || undefined}>
+              <span>{item.name}</span>
+              <Button
+                size="small"
+                variant={selected ? "plain" : "secondary"}
+                className={selected ? "salikha-inquiry-selected" : undefined}
+                aria-disabled={selected || undefined}
+                disabled={!selected && serviceLimit}
+                tabIndex={selected ? -1 : undefined}
+                icon={action === "Add" ? "plus" : undefined}
+                aria-label={`${action} ${item.name}`}
+                onClick={
+                  selected
+                    ? undefined
+                    : () => onChange(selectInquiryListing(selections, item))
+                }
+              >
+                {selected && <Icon name="check" size={15} />}
+                {action}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -172,12 +204,17 @@ export function InquirySelectionSummary({
     <section className="salikha-inquiry-selections" aria-labelledby={headerId}>
       <h3 id={headerId}>Your selections</h3>
       {!pkg && !venue && !services.length ? (
-        <p className="salikha-note">You can continue with a custom request.</p>
+        <p className="salikha-note">
+          {onChange
+            ? "Add something from the catalog or continue with a custom request."
+            : "This is a custom request."}
+        </p>
       ) : (
         <ul>
           {pkg && (
             <li>
-              <span>Package · {pkg.name}</span>
+              <span className="salikha-inquiry-kind">Package</span>
+              <strong>{pkg.name}</strong>
               {onChange && (
                 <Remove
                   name={pkg.name}
@@ -190,7 +227,8 @@ export function InquirySelectionSummary({
           )}
           {venue && (
             <li>
-              <span>Venue · {venue.name}</span>
+              <span className="salikha-inquiry-kind">Venue</span>
+              <strong>{venue.name}</strong>
               {onChange && (
                 <Remove
                   name={venue.name}
@@ -201,14 +239,23 @@ export function InquirySelectionSummary({
           )}
           {services.map(({ id, name, requestedHours }) => (
             <li key={id}>
+              <span className="salikha-inquiry-kind">Service</span>
               <div>
-                <span>Service · {name}</span>
+                <strong>{name}</strong>
                 {onChange ? (
-                  <FormField label={`Requested hours for ${name} (optional)`}>
+                  <FormField
+                    label={
+                      <>
+                        Requested hours
+                        <span className="sr-only"> for {name}</span> (optional)
+                      </>
+                    }
+                  >
                     {(props) => (
                       <Input
                         {...props}
                         name={`requestedHours-${id}`}
+                        autoComplete="off"
                         type="number"
                         min={1}
                         max={MAX_BOOKING_ADDON_HOURS}
@@ -230,7 +277,9 @@ export function InquirySelectionSummary({
                     )}
                   </FormField>
                 ) : (
-                  requestedHours && <span> · {requestedHours} hr</span>
+                  requestedHours && (
+                    <span className="salikha-note">{requestedHours} hr</span>
+                  )
                 )}
               </div>
               {onChange && (
@@ -255,9 +304,9 @@ export function InquirySelectionSummary({
 function Remove({ name, onClick }: { name: string; onClick: () => void }) {
   return (
     <Button
-      variant="secondary"
-      size="icon"
+      variant="plain"
       icon="close"
+      className="salikha-inquiry-remove"
       aria-label={`Remove ${name}`}
       onClick={onClick}
     />

@@ -1,10 +1,11 @@
 import "../../../styles/public/storefront-inquiry.css";
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 import {
   ActionLink,
   Badge,
   Button,
   Dialog,
+  Icon,
   Toast,
   useNotifications,
 } from "@event-management/ui";
@@ -44,6 +45,15 @@ import {
 } from "./StorefrontInquirySelections";
 
 type Stage = "selections" | "details" | "review" | "receipt";
+
+const stageTitles: Record<Stage, string> = {
+  selections: "Event inquiry",
+  details: "Tell us about your event",
+  review: "Review your inquiry",
+  receipt: "Inquiry sent",
+};
+
+const stageSteps = { selections: 1, details: 2, review: 3 };
 
 const bookLabels = {
   packages: "Book a package",
@@ -123,7 +133,9 @@ export function StorefrontInquiry({
   const [signInOpen, setSignInOpen] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
   const busy = useRef(false);
-  const stageSummary = useRef<HTMLElement | null>(null);
+  const stageTitle = useRef<HTMLSpanElement>(null);
+  const stageBody = useRef<HTMLDivElement>(null);
+  const detailsFormId = useId();
   const context = inquiry?.context;
   const draft = inquiry?.draft;
   const customerAccount = profile ? canUseCustomerWorkspace(profile) : false;
@@ -171,7 +183,9 @@ export function StorefrontInquiry({
   }, [resume, autoOpen]);
 
   useEffect(() => {
-    if (stage) stageSummary.current?.focus();
+    if (stageBody.current) stageBody.current.scrollTop = 0;
+
+    if (stage) stageTitle.current?.focus({ preventScroll: true });
   }, [stage]);
 
   function save(next: InquiryDraft) {
@@ -322,13 +336,6 @@ export function StorefrontInquiry({
 
   if ((!current || unavailableIntent) && !hasSaved && !stage) return null;
 
-  const stageTitle = {
-    selections: "Event inquiry",
-    details: "Tell us about your event",
-    review: "Review your inquiry",
-    receipt: "Inquiry sent",
-  };
-
   return (
     <>
       {(current || hasSaved) && (
@@ -347,6 +354,7 @@ export function StorefrontInquiry({
       {stage && context && draft && (
         <Dialog
           className="salikha-inquiry"
+          initialFocus={stageTitle}
           onClose={() => {
             if (busy.current) return;
 
@@ -354,185 +362,214 @@ export function StorefrontInquiry({
             setReceipt(null);
             setError("");
           }}
-          title={stageTitle[stage]}
+          title={
+            <span ref={stageTitle} tabIndex={-1}>
+              {stageTitles[stage]}
+            </span>
+          }
+          intro={
+            <>
+              To <strong>{context.organizerName}</strong>
+            </>
+          }
+          actions={
+            <>
+              {error && (
+                <Toast
+                  className="salikha-inquiry-error"
+                  tone="danger"
+                  placement="inline"
+                >
+                  {error}
+                </Toast>
+              )}
+              {stage !== "receipt" && (
+                <span className="salikha-inquiry-progress">
+                  Step {stageSteps[stage]} of 3
+                </span>
+              )}
+              <div className="salikha-inquiry-actions">
+                {stage === "selections" && (
+                  <Button
+                    className="salikha-primary"
+                    onClick={() => {
+                      const invalid = inquirySelectionError(draft.selections);
+
+                      if (invalid) setError(invalid);
+                      else edit("details");
+                    }}
+                  >
+                    Continue to event details
+                    <Icon name="arrow" size={16} />
+                  </Button>
+                )}
+                {stage === "details" && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={() => edit("selections")}
+                    >
+                      Edit selections
+                    </Button>
+                    <Button
+                      className="salikha-primary"
+                      type="submit"
+                      form={detailsFormId}
+                    >
+                      Review inquiry
+                    </Button>
+                  </>
+                )}
+                {stage === "review" && (
+                  <>
+                    {!draft.attempt &&
+                      (current ? (
+                        <>
+                          <Button
+                            variant="secondary"
+                            disabled={pending}
+                            onClick={() => edit("selections")}
+                          >
+                            Edit selections
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={pending}
+                            onClick={() => edit("details")}
+                          >
+                            Edit details
+                          </Button>
+                        </>
+                      ) : (
+                        <ActionLink
+                          href={storefrontHref(context.organizerSlug)}
+                        >
+                          Return to storefront
+                        </ActionLink>
+                      ))}
+                    {status === "loading" || sessionCheck === "checking" ? (
+                      <p role="status">Checking your session…</p>
+                    ) : sessionCheck === "unavailable" ? (
+                      <Button
+                        onClick={() =>
+                          void refreshSession(true).catch(() => {})
+                        }
+                      >
+                        Retry session check
+                      </Button>
+                    ) : customerAccount && !accountMismatch ? (
+                      <Button
+                        className="salikha-primary"
+                        pending={pending}
+                        disabled={
+                          Boolean(draft.rejection) ||
+                          (!current && !draft.attempt)
+                        }
+                        onClick={() => void send()}
+                      >
+                        Send inquiry
+                      </Button>
+                    ) : (
+                      <Button
+                        className="salikha-primary"
+                        pending={pending}
+                        onClick={() =>
+                          void continueToSignIn(status === "signed-in")
+                        }
+                      >
+                        {status === "signed-in"
+                          ? "Sign in with another account"
+                          : "Sign in to continue"}
+                      </Button>
+                    )}
+                  </>
+                )}
+                {stage === "receipt" && receipt && (
+                  <>
+                    <ActionLink
+                      variant="solid"
+                      href={customerConversationPath(receipt.conversationId)}
+                    >
+                      Open conversation
+                    </ActionLink>
+                    <ActionLink
+                      href={customerBookingRequestPath(receipt.inquiryId)}
+                    >
+                      View in My Events
+                    </ActionLink>
+                  </>
+                )}
+              </div>
+            </>
+          }
         >
-          <p
-            className="salikha-note salikha-inquiry-recipient"
-            tabIndex={-1}
-            ref={(element) => {
-              stageSummary.current = element;
-            }}
-          >
-            To <strong>{context.organizerName}</strong>
-          </p>
-          {stage === "selections" && (
-            <div className="salikha-inquiry-review">
+          <div className="salikha-inquiry-body" ref={stageBody}>
+            {stage === "selections" && (
               <StorefrontInquirySelections
                 items={items}
                 selections={draft.selections}
                 initialCollection={listing?.collection}
                 onChange={(selections) => save({ ...draft, selections })}
               />
-              {error && (
-                <Toast tone="danger" placement="inline">
-                  {error}
-                </Toast>
-              )}
-              <div className="salikha-actions">
-                <Button
-                  className="salikha-primary"
-                  onClick={() => {
-                    const invalid = inquirySelectionError(draft.selections);
-
-                    if (invalid) setError(invalid);
-                    else edit("details");
-                  }}
-                >
-                  Continue to event details
-                </Button>
-              </div>
-            </div>
-          )}
-          {stage === "details" && (
-            <form
-              className="salikha-form salikha-inquiry-form"
-              onSubmit={review}
-            >
-              <InquirySelectionSummary selections={draft.selections} />
-              <StorefrontInquiryFields
-                fields={draft.fields}
-                catalogVenue={draft.selections.venue?.name}
-                onChange={(fields) => save({ ...draft, fields })}
-              />
-              {error && (
-                <Toast tone="danger" placement="inline">
-                  {error}
-                </Toast>
-              )}
-              <div className="salikha-actions">
-                <Button variant="secondary" onClick={() => edit("selections")}>
-                  Edit selections
-                </Button>
-                <Button className="salikha-primary" type="submit">
-                  Review inquiry
-                </Button>
-              </div>
-            </form>
-          )}
-          {stage === "review" && (
-            <div className="salikha-inquiry-review">
-              <InquirySelectionSummary selections={draft.selections} />
-              <InquiryFieldReview draft={draft} />
-              <p className="salikha-note">
-                The organizer will review your plans and discuss availability
-                with you.
-              </p>
-              {draft.attempt && !error && (
+            )}
+            {stage === "details" && (
+              <form
+                id={detailsFormId}
+                className="salikha-inquiry-form"
+                onSubmit={review}
+              >
+                <InquirySelectionSummary selections={draft.selections} />
+                <StorefrontInquiryFields
+                  fields={draft.fields}
+                  catalogVenue={draft.selections.venue?.name}
+                  onChange={(fields) => save({ ...draft, fields })}
+                />
+              </form>
+            )}
+            {stage === "review" && (
+              <>
+                <InquirySelectionSummary selections={draft.selections} />
+                <InquiryFieldReview draft={draft} />
                 <p className="salikha-note">
-                  Send again to check whether your earlier attempt went through.
+                  The organizer will review your plans and discuss availability
+                  with you.
                 </p>
-              )}
-              {status === "signed-in" && !customerAccount && (
-                <p role="status">
-                  Use a customer account to send this inquiry.
-                </p>
-              )}
-              {status === "signed-in" && customerAccount && accountMismatch && (
-                <p role="status">
-                  Return to the customer account that first sent this inquiry to
-                  retry.
-                </p>
-              )}
-              {error && (
-                <Toast tone="danger" placement="inline">
-                  {error}
-                </Toast>
-              )}
-              <div className="salikha-actions">
-                {!draft.attempt &&
-                  (current ? (
-                    <>
-                      <Button
-                        variant="secondary"
-                        disabled={pending}
-                        onClick={() => edit("selections")}
-                      >
-                        Edit selections
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={pending}
-                        onClick={() => edit("details")}
-                      >
-                        Edit details
-                      </Button>
-                    </>
-                  ) : (
-                    <ActionLink href={storefrontHref(context.organizerSlug)}>
-                      Return to storefront
-                    </ActionLink>
-                  ))}
-                {status === "loading" || sessionCheck === "checking" ? (
-                  <p role="status">Checking your session…</p>
-                ) : sessionCheck === "unavailable" ? (
-                  <Button
-                    onClick={() => void refreshSession(true).catch(() => {})}
-                  >
-                    Retry session check
-                  </Button>
-                ) : customerAccount && !accountMismatch ? (
-                  <Button
-                    className="salikha-primary"
-                    pending={pending}
-                    disabled={
-                      Boolean(draft.rejection) || (!current && !draft.attempt)
-                    }
-                    onClick={() => void send()}
-                  >
-                    Send inquiry
-                  </Button>
-                ) : (
-                  <Button
-                    className="salikha-primary"
-                    pending={pending}
-                    onClick={() =>
-                      void continueToSignIn(status === "signed-in")
-                    }
-                  >
-                    {status === "signed-in"
-                      ? "Sign in with another account"
-                      : "Sign in to continue"}
-                  </Button>
+                {draft.attempt && !error && (
+                  <p className="salikha-note">
+                    Send again to check whether your earlier attempt went
+                    through.
+                  </p>
                 )}
-              </div>
-            </div>
-          )}
-          {stage === "receipt" && receipt && (
-            <div className="salikha-inquiry-review">
-              <p>
-                <Badge tone="info">Under review</Badge>
-              </p>
-              <p>Reference {receipt.reference}</p>
-              <InquirySelectionSummary selections={draft.selections} />
-              <p>
-                {context.organizerName} received your inquiry. Follow its
-                progress in My Events or message the organizer about your plans.
-              </p>
-              <div className="salikha-actions">
-                <ActionLink
-                  variant="solid"
-                  href={customerConversationPath(receipt.conversationId)}
-                >
-                  Open conversation
-                </ActionLink>
-                <ActionLink
-                  href={customerBookingRequestPath(receipt.inquiryId)}
-                >
-                  View in My Events
-                </ActionLink>
-              </div>
-            </div>
-          )}
+                {status === "signed-in" && !customerAccount && (
+                  <p role="status">
+                    Use a customer account to send this inquiry.
+                  </p>
+                )}
+                {status === "signed-in" &&
+                  customerAccount &&
+                  accountMismatch && (
+                    <p role="status">
+                      Return to the customer account that first sent this
+                      inquiry to retry.
+                    </p>
+                  )}
+              </>
+            )}
+            {stage === "receipt" && receipt && (
+              <>
+                <div className="salikha-inquiry-reference">
+                  <Badge tone="info">Under review</Badge>
+                  <span>Reference {receipt.reference}</span>
+                </div>
+                <InquirySelectionSummary selections={draft.selections} />
+                <p>
+                  {context.organizerName} received your inquiry. Follow its
+                  progress in My Events or message the organizer about your
+                  plans.
+                </p>
+              </>
+            )}
+          </div>
         </Dialog>
       )}
       {signInOpen && (
@@ -542,7 +579,7 @@ export function StorefrontInquiry({
           onClose={() => setSignInOpen(false)}
           onAuthenticated={() => {
             setSignInOpen(false);
-            requestAnimationFrame(() => stageSummary.current?.focus());
+            requestAnimationFrame(() => stageTitle.current?.focus());
           }}
         />
       )}
@@ -585,7 +622,7 @@ function InquiryFieldReview({
   ];
 
   return (
-    <dl>
+    <dl className="salikha-inquiry-field-review">
       {rows
         .filter(([, value]) => value.trim())
         .map(([label, value]) => (
