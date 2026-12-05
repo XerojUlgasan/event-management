@@ -11,7 +11,7 @@ export async function listOrganizerDirectoryData(
     .leftJoin("business_information as b", (join) =>
       join.onRef("b.organizer_id", "=", "o.id").on("b.id", "=", 1),
     )
-    .select(["o.id", "o.slug", "o.name", "b.information"])
+    .select(["o.id", "o.slug", "o.name", "o.published_at", "b.information"])
     .select((eb) =>
       eb
         .selectFrom("venues as v")
@@ -32,18 +32,21 @@ export async function listOrganizerDirectoryData(
     .orderBy("o.id")
     .execute();
 
-  return rows.map(({ id, slug, name, information, cover_id }) => {
+  return rows.map(({ id, slug, name, published_at, information, cover_id }) => {
     const { data } = businessInformationSchema.safeParse(information ?? {});
 
     return {
-      id,
-      slug,
-      name,
-      location: [data?.location.city, data?.location.province]
-        .filter(Boolean)
-        .join(", "),
-      description: data?.about.description || data?.about.introduction || "",
-      imageUrl: cover_id ? `/v1/catalog-media/${cover_id}` : null,
+      profile: {
+        id,
+        slug,
+        name,
+        location: [data?.location.city, data?.location.province]
+          .filter(Boolean)
+          .join(", "),
+        description: data?.about.description || data?.about.introduction || "",
+        imageUrl: cover_id ? `/v1/catalog-media/${cover_id}` : null,
+      },
+      publishedAt: published_at?.toISOString() ?? null,
     };
   });
 }

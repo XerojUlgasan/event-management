@@ -32,6 +32,7 @@
     "test:guest-chat": "tsx --test tests/guest-chat.test.ts",
     "test:organizer-subscriptions": "tsx --test tests/organizer-subscriptions.test.ts",
     "test:organizer-inquiries": "tsx --test tests/organizer-inquiries.test.ts",
+    "test:platform": "tsx --test tests/platform.test.ts",
     "test:messages": "tsx --test tests/messages.test.ts tests/chat-images.test.ts tests/image-message-jobs-migration.test.ts tests/conversation-activity-migration.test.ts",
     "test:notifications": "tsx --test tests/notifications.test.ts",
     "test:booking-requests": "tsx --test tests/booking-requests.test.ts tests/booking-request-service-offers-migration.test.ts",
