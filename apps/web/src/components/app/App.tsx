@@ -319,7 +319,7 @@ function Workspace({
           window.location.assign("/");
         }}
         profileId={profile.id}
-        organizer={profile.organizerMemberships[0]}
+        hasOrganizerWorkspace={profile.organizerMemberships.length > 0}
         userName={profile.displayName ?? profile.email}
         userEmail={profile.email}
         onSignOut={handleSignOut}

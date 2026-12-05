@@ -442,10 +442,18 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const memberships = await (
     await request("/organizer-workspaces", alphaAdmin)
   ).json();
-  assert.deepEqual(
-    memberships.organizers.map(({ id }: { id: string }) => id),
-    [alphaId],
-  );
+  assert.deepEqual(memberships.organizers, [
+    { id: alphaId, slug: "alpha", name: "Alpha Events" },
+  ]);
+  const profile = await (await request("/me", memberSystemAdmin)).json();
+  assert.deepEqual(profile.organizerMemberships, [
+    {
+      ...memberships.organizers[0],
+      role: "admin",
+      isPublic: true,
+      setupRequired: false,
+    },
+  ]);
 
   assert.equal((await request("/organizer-workspaces", buyer)).status, 403);
   assert.equal(

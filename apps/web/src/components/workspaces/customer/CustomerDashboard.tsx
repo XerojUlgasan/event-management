@@ -16,12 +16,7 @@ import {
 
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { photos } from "../../../demo/catalog/photos";
-import type { OrganizerMembership } from "../../../lib/data/auth/session";
-import {
-  organizerPricingPath,
-  organizerSetupHref,
-  organizerWorkspaceHref,
-} from "../../../lib/navigation/salikha-routes";
+import { organizerPricingPath } from "../../../lib/navigation/salikha-routes";
 import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
 import { StarterCheckoutDialog } from "./billing/StarterCheckoutDialog";
 import { BookingList } from "../../booking-requests/BookingList";
@@ -79,7 +74,7 @@ export function CustomerDashboard({
   search,
   onPublic,
   profileId,
-  organizer,
+  hasOrganizerWorkspace,
   userName,
   userEmail,
   onSignOut,
@@ -88,7 +83,7 @@ export function CustomerDashboard({
   search: string;
   onPublic: () => void;
   profileId: string;
-  organizer?: OrganizerMembership;
+  hasOrganizerWorkspace: boolean;
   userName: string;
   userEmail: string;
   onSignOut: () => void;
@@ -129,11 +124,6 @@ export function CustomerDashboard({
   const checkoutParams = new URLSearchParams(search);
   const showCheckout =
     path === customerPaths.Home && checkoutParams.get("checkout") === "starter";
-  const organizerHref = organizer?.setupRequired
-    ? organizerSetupHref(organizer.id)
-    : organizer
-      ? organizerWorkspaceHref(organizer.id)
-      : null;
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
@@ -772,12 +762,8 @@ export function CustomerDashboard({
             </Button>
           ))}
         </nav>
-        {organizerHref && (
-          <WorkspaceModeSwitch
-            active="customer"
-            accountId={profileId}
-            organizerHref={organizerHref}
-          />
+        {hasOrganizerWorkspace && (
+          <WorkspaceModeSwitch active="customer" accountId={profileId} />
         )}
         <div className="customer-header-actions">
           <NotificationBell key={profileId} profileId={profileId} />
@@ -801,7 +787,7 @@ export function CustomerDashboard({
             </Button>
             {accountMenuOpen && (
               <div className="account-menu" id="customer-account-menu">
-                {!organizerHref && (
+                {!hasOrganizerWorkspace && (
                   <a className="ui-button-plain" href={organizerPricingPath}>
                     Set up an event business
                   </a>

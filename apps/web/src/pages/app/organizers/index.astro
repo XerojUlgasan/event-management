@@ -1,0 +1,129 @@
+---
+import { Badge, Icon, PageHeader } from "@event-management/ui";
+import { WorkspaceModeSwitch } from "../../../components/salikha/WorkspaceModeSwitch";
+import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
+import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
+import { loadWorkspaceProfile } from "../../../lib/server/organizers/load-workspace-profile";
+
+const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
+
+if (profile instanceof Response) return profile;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+---
+
+<SalikhaWorkspaceDocument title="Organizer workspaces">
+  <a class="sr-only focus:not-sr-only" href="#organizer-picker">
+    Skip to workspaces
+  </a>
+  <header class="organizer-picker-header">
+    <span class="demo-wordmark" translate="no">
+      SALIKHA
+    </span>
+    <WorkspaceModeSwitch
+      client:load
+      active="organizer"
+      accountId={profile.id}
+    />
+  </header>
+  <main class="organizer-picker" id="organizer-picker" tabindex="-1">
+    <PageHeader title="Choose an organizer workspace" />
+    <ul class="organizer-picker-list" role="list">
+      {profile.organizerMemberships.map((organizer) => (
+        <li>
+          <a
+            class="organizer-picker-card"
+            href={organizerWorkspaceHref(organizer.id)}
+          >
+            <span class="organizer-picker-name">{organizer.name}</span>
+            <Badge tone="neutral" className="organizer-picker-role">
+              {organizer.role === "owner" ? "Owner" : "Admin"}
+            </Badge>
+            <Icon className="organizer-picker-arrow" name="arrow" size={20} />
+          </a>
+        </li>
+      ))}
+    </ul>
+  </main>
+</SalikhaWorkspaceDocument>
+
+<style>
+  .organizer-picker-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 1rem clamp(1rem, 4vw, 3rem);
+    border-bottom: 1px solid var(--border-default);
+    background: var(--surface-base);
+  }
+
+  .organizer-picker {
+    width: min(100%, 54rem);
+    margin-inline: auto;
+    padding: clamp(2rem, 6vw, 4.5rem) 1rem 2rem;
+  }
+
+  .organizer-picker-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .organizer-picker :global(.page-title) {
+    text-wrap: balance;
+  }
+
+  .organizer-picker-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr auto;
+    justify-items: start;
+    align-items: start;
+    gap: 0.75rem;
+    min-block-size: 7.5rem;
+    height: 100%;
+    padding: 1.125rem;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-panel);
+    background: var(--surface-base);
+    color: var(--text-primary);
+    text-decoration: none;
+    touch-action: manipulation;
+  }
+
+  .organizer-picker-card:hover {
+    border-color: var(--border-emphasis);
+    background: var(--surface-subtle);
+  }
+
+  .organizer-picker-card:focus-visible {
+    outline: 2px solid var(--brand-taupe-text);
+    outline-offset: 3px;
+  }
+
+  .organizer-picker-name {
+    font-size: 1.125rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .organizer-picker-card :global(.organizer-picker-role) {
+    font-size: var(--font-size-control-small);
+  }
+
+  .organizer-picker-card :global(.organizer-picker-arrow) {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+  }
+
+  @media (max-width: 42rem) {
+    .organizer-picker-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

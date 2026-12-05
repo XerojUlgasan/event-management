@@ -627,6 +627,11 @@ test("Starter onboarding grants one private workspace only after verified captur
   assert.ok(draft);
   assert.equal(draft.published_at, null);
   assert.equal(draft.activated_at, null);
+
+  const customerProfile = async () =>
+    (await request("/me", { cookie: customer })).json();
+
+  assert.deepEqual((await customerProfile()).organizerMemberships, []);
   await assert.rejects(
     pool.query(
       `insert into organizer_memberships (organizer_id, user_id, role)
@@ -705,13 +710,10 @@ test("Starter onboarding grants one private workspace only after verified captur
   assert.deepEqual(await activation(), activatedAt);
   assert.equal((await start()).status, 409);
 
-  const profile = async () =>
-    (await request("/me", { cookie: customer })).json();
-
-  const profileResponse = await profile();
+  const profileResponse = await customerProfile();
   assert.equal(profileResponse.role, "customer");
   assert.deepEqual(profileResponse.organizerMemberships, [
-    { ...setup.organizer, isPublic: false, setupRequired: true },
+    { ...setup.organizer, role: "owner", isPublic: false, setupRequired: true },
   ]);
   assert.equal(
     (await request(subscriptionPath, { cookie: customer, slug: draft.slug }))
@@ -743,8 +745,13 @@ test("Starter onboarding grants one private workspace only after verified captur
     status: "complete",
     ...saved,
   });
-  assert.deepEqual((await profile()).organizerMemberships, [
-    { ...saved.organizer, isPublic: false, setupRequired: false },
+  assert.deepEqual((await customerProfile()).organizerMemberships, [
+    {
+      ...saved.organizer,
+      role: "owner",
+      isPublic: false,
+      setupRequired: false,
+    },
   ]);
   assert.equal(
     (await request(`/organizers/${draft.slug}/catalog`)).status,

@@ -14,6 +14,7 @@ export function listAdminOrganizerMembershipsData(
       "o.id",
       "o.slug",
       "o.name",
+      "m.role",
       sql<boolean>`o.published_at is not null`.as("isPublic"),
       sql<boolean>`m.role = 'owner' and o.published_at is null and o.business_named_at is null`.as(
         "setupRequired",
@@ -21,6 +22,7 @@ export function listAdminOrganizerMembershipsData(
     ])
     .where("m.user_id", "=", userId)
     .where(activeOrganizerManager("m"))
+    .$narrowType<{ role: "admin" | "owner" }>()
     .orderBy("m.created_at")
     .orderBy("o.id");
 

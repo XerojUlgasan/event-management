@@ -4,6 +4,7 @@ export type OrganizerMembership = {
   id: string;
   slug: string;
   name: string;
+  role: "admin" | "owner";
   isPublic?: boolean;
   setupRequired?: boolean;
 };

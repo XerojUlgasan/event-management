@@ -4,44 +4,24 @@ import {
   organizerWorkspaceHref,
   organizerWorkspaceSegments,
 } from "../../../lib/navigation/salikha-routes";
-import type { Profile } from "../../../lib/data/auth/session";
 import {
   workspaceError,
   workspaceRequest,
 } from "../../../lib/server/http/workspace-request";
+import { loadWorkspaceProfile } from "../../../lib/server/organizers/load-workspace-profile";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
 import {
   isOrganizerSection,
   OrganizerShell,
 } from "../../../components/workspaces/organizer/OrganizerShell";
 
-const response = await workspaceRequest(Astro.request, "/me");
+const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
 
-if (response.status === 401) {
-  const next = `${Astro.url.pathname}${Astro.url.search}`;
-
-  return Astro.redirect(`/login?next=${encodeURIComponent(next)}`);
-}
-
-if (!response.ok) return workspaceError(response.status);
-
-const profile: Profile = await response.json();
-
-if (profile.role === "super_admin" || !profile.organizerMemberships.length)
-  return workspaceError(403);
+if (profile instanceof Response) return profile;
 
 const [workspaceId, section = "overview", ...rest] = organizerWorkspaceSegments(
   Astro.url.pathname,
 );
-
-if (!workspaceId) {
-  const redirect = Astro.redirect(
-    organizerWorkspaceHref(profile.organizerMemberships[0].id),
-  );
-  redirect.headers.set("Cache-Control", "private, no-store");
-
-  return redirect;
-}
 
 const organizer = profile.organizerMemberships.find(
   ({ id }) => id === workspaceId,
