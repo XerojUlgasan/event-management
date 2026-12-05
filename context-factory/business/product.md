@@ -67,7 +67,7 @@ The public `/packages` and `/services` pages use the same filter fields. Apply a
 
 Starter costs PHP 499.50 per month, with manual renewal. Choosing Starter on the public plans page opens the account dialog for a signed-out visitor. Sign-in or registration lands at the customer dashboard with the Starter checkout dialog open. The API sets the price and returns a Xendit-hosted checkout link. The checkout return checks payment status before opening organizer setup.
 
-The onboarding routes are `GET /v1/organizer-onboarding`, `POST /v1/organizer-onboarding/checkout`, and `PATCH /v1/organizer-onboarding/business`. A verified first capture activates Starter and grants organizer membership for one private workspace. Setup asks for the business name. The storefront stays private pending the separate verification and publication workflow.
+The onboarding routes are `GET /v1/organizer-onboarding`, `POST /v1/organizer-onboarding/checkout`, and `PATCH /v1/organizer-onboarding/business`. A customer can start or resume one pending owner membership for a private workspace. A verified first capture activates Starter and the owner membership together. The owner saves the business name, which completes setup for that business. The storefront stays private pending the separate verification and publication workflow.
 
 The organizer workspace’s **Billing** page reads `GET /v1/organizer-operations/subscription` and renews through `POST /v1/organizer-operations/subscription/checkout`. Renewal runs from the later of the capture time and current expiry. Each payment grants one Manila calendar month, clamped to the last day of shorter months. When a callback is delayed, the status endpoints can recover a verified Xendit capture and apply it once.
 

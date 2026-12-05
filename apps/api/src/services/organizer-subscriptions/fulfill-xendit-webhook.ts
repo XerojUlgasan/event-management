@@ -256,32 +256,23 @@ async function applyPaymentUpdate(
     .where("id", "=", subscription.id)
     .execute();
 
-  // The first verified payment grants the purchasing account its workspace.
-  // The payment, subscription and membership commit together on either path.
-  if (!subscription.plan_code) {
-    const owner = await db
-      .selectFrom("organizer_onboardings as onboarding")
-      .innerJoin("users as owner", "owner.id", "onboarding.user_id")
-      .select("onboarding.user_id")
-      .where("onboarding.organizer_id", "=", subscription.organizer_id)
-      .where("owner.role", "in", ["customer", "admin"])
-      .executeTakeFirst();
-
-    if (owner)
-      await db
-        .insertInto("organizer_memberships")
-        .values({
-          organizer_id: subscription.organizer_id,
-          user_id: owner.user_id,
-          role: "admin",
-        })
-        .onConflict((conflict) =>
-          conflict
-            .columns(["organizer_id", "user_id"])
-            .doUpdateSet({ role: "admin" }),
-        )
-        .execute();
-  }
+  // Activate the pending owner in the same transaction as the first capture.
+  if (!subscription.plan_code)
+    await db
+      .updateTable("organizer_memberships")
+      .set({ activated_at: captured.at })
+      .where("organizer_id", "=", subscription.organizer_id)
+      .where("role", "=", "owner")
+      .where("activated_at", "is", null)
+      .where(
+        "user_id",
+        "in",
+        db
+          .selectFrom("users")
+          .select("id")
+          .where("role", "in", ["customer", "admin"]),
+      )
+      .execute();
 }
 
 // A status read can recover a captured checkout while its callback is delayed.

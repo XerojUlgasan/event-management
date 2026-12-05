@@ -117,7 +117,8 @@ before(async () => {
 
     if (membership)
       await pool.query(
-        "insert into organizer_memberships (organizer_id, user_id, role) values ($1, $2, $3)",
+        `insert into organizer_memberships (organizer_id, user_id, role, activated_at)
+         values ($1, $2, $3, case when $3 = 'owner' then now() end)`,
         [membership.id, user.id, membership.role],
       );
 
@@ -128,7 +129,7 @@ before(async () => {
   stranger = await session("Stranger");
   alphaAdmin = await session("Alpha-admin", "admin", {
     id: alphaId,
-    role: "admin",
+    role: "owner",
   });
   betaAdmin = await session("Beta-admin", "admin", {
     id: betaId,

@@ -1,5 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
 
 export function organizerAdminMembership(
   userId: string,
@@ -9,7 +10,7 @@ export function organizerAdminMembership(
     select 1 from organizer_memberships membership
     where membership.organizer_id = ${sql.ref(organizerColumn)}
       and membership.user_id = ${userId}
-      and membership.role = 'admin'
+      and ${activeOrganizerManager("membership")}
   )`;
 }
 

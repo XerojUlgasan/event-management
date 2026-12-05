@@ -237,19 +237,15 @@ export interface Notifications {
 }
 
 export interface OrganizerMemberships {
+  activated_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   organizer_id: string;
   role: string;
   user_id: string;
 }
 
-export interface OrganizerOnboardings {
-  business_named_at: Timestamp | null;
-  organizer_id: string;
-  user_id: string;
-}
-
 export interface Organizers {
+  business_named_at: Timestamp | null;
   id: Generated<string>;
   name: string;
   published_at: Timestamp | null;
@@ -445,7 +441,6 @@ export interface DB {
   messages: Messages;
   notifications: Notifications;
   organizer_memberships: OrganizerMemberships;
-  organizer_onboardings: OrganizerOnboardings;
   organizer_subscription_payments: OrganizerSubscriptionPayments;
   organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;

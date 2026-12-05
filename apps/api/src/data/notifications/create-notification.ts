@@ -4,6 +4,7 @@ import {
 } from "@event-management/contracts/notifications";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
 
 export function createNotificationData(
   trx: Transaction<DB>,
@@ -28,7 +29,7 @@ export function createNotificationData(
               .selectFrom("organizer_memberships")
               .select("user_id")
               .where("organizer_id", "=", recipient.organizerId)
-              .where("role", "=", recipient.role),
+              .where(activeOrganizerManager("organizer_memberships")),
           );
 
   return trx

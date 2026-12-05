@@ -6,7 +6,7 @@ This reference describes how the roles should work. Some workflows are still pla
 
 ## Admin
 
-An organizer administrator has an admin membership for the business. The same account can use the customer workspace and manage customer relationships and events in its own business.
+An organizer can have one owner and several admins. The account buying Starter receives a pending owner membership. Confirmed payment activates the owner, who can finish business setup and use the same organizer tools as an admin. Existing admin memberships continue to grant access. Owners and admins can also use the customer workspace with the same sign-in.
 
 - Communicates with customers, gathers their requirements, and discusses package choices and changes.
 - Handles requests for a custom package or service to be added to the customer's package, agreeing on the details and physical event location with the customer.

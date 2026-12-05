@@ -103,9 +103,30 @@ function request(path: string, cookie: string, slug?: string) {
 
 test("customer and legacy admin identities use ownership and organizer membership independently", async () => {
   const customer = await account("customer", alpha);
+  const owner = await account("customer");
+  const pendingOwner = await account("customer");
   const admin = await account("admin", beta);
   const stranger = await account("admin");
   const superAdmin = await account("super_admin", alpha);
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role, activated_at) values ($1, $2, 'owner', now()), ($3, $4, 'owner', null)",
+    [alpha, owner.id, beta, pendingOwner.id],
+  );
+  assert.equal(
+    (await request("/organizer-operations/inquiries", owner.cookie, "alpha"))
+      .status,
+    200,
+  );
+  assert.equal(
+    (
+      await request(
+        "/organizer-operations/inquiries",
+        pendingOwner.cookie,
+        "beta",
+      )
+    ).status,
+    403,
+  );
   assert.equal(
     (await request("/organizer-workspaces", customer.cookie)).status,
     200,
@@ -152,6 +173,7 @@ test("customer and legacy admin identities use ownership and organizer membershi
   for (const [actor, expected] of [
     [customer, true],
     [admin, true],
+    [owner, true],
     [stranger, false],
     [superAdmin, false],
   ] as const) {
@@ -177,6 +199,34 @@ test("customer and legacy admin identities use ownership and organizer membershi
       client.release();
     }
   }
+
+  const {
+    rows: [otherConversation],
+  } = await pool.query(
+    "insert into conversations (organizer_id, customer_id) values ($1, $2) returning id",
+    [beta, customer.id],
+  );
+  const claims = JSON.stringify({
+    role: "authenticated",
+    clemora_scope: "conversation_messages",
+    clemora_session_id: pendingOwner.session,
+    sub: pendingOwner.id,
+    conversation_id: otherConversation.id,
+  });
+  const client = await pool.connect();
+
+  try {
+    await client.query("select set_config('request.jwt.claims', $1, false)", [
+      claims,
+    ]);
+    const result = await client.query(
+      "select clemora_realtime_access.can_receive_conversation($1) as allowed",
+      [`conversation:${otherConversation.id}`],
+    );
+    assert.equal(result.rows[0].allowed, false);
+  } finally {
+    client.release();
+  }
 });
 
 test("unpaid onboarding shells do not disable the legacy single-store workspace", async () => {
@@ -190,7 +240,7 @@ test("unpaid onboarding shells do not disable the legacy single-store workspace"
     beta,
   ]);
   await pool.query(
-    "insert into organizer_onboardings (user_id, organizer_id) values ($1, $2)",
+    "insert into organizer_memberships (user_id, organizer_id, role) values ($1, $2, 'owner')",
     [onboardingOwner.id, beta],
   );
   assert.equal(
@@ -203,7 +253,7 @@ test("unpaid onboarding shells do not disable the legacy single-store workspace"
     403,
   );
   await pool.query(
-    "insert into organizer_memberships (user_id, organizer_id, role) values ($1, $2, 'admin')",
+    "update organizer_memberships set activated_at = now() where user_id = $1 and organizer_id = $2",
     [onboardingOwner.id, beta],
   );
   assert.equal(

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Kysely, Selectable } from "kysely";
+import { sql, type Kysely, type Selectable } from "kysely";
 import { listAdminOrganizerMembershipsData } from "../../data/auth/list-admin-organizer-memberships.js";
 import type { DB, Organizers } from "../../db/types.js";
 import { startOrganizerCheckout } from "./checkout.js";
@@ -13,14 +13,19 @@ type OnboardingStatus =
 
 const summary = ({ id, slug, name }: OrganizerSummary) => ({ id, slug, name });
 
-function findOnboarding(db: Kysely<DB>, userId: string) {
+function ownerMemberships(db: Kysely<DB>, userId: string) {
   return db
-    .selectFrom("organizer_onboardings as onboarding")
-    .innerJoin(
-      "organizers as organizer",
-      "organizer.id",
-      "onboarding.organizer_id",
-    )
+    .selectFrom("organizer_memberships as owner")
+    .where("owner.user_id", "=", userId)
+    .where("owner.role", "=", "owner")
+    .orderBy(sql`owner.activated_at ASC NULLS FIRST`)
+    .orderBy("owner.created_at")
+    .orderBy("owner.organizer_id");
+}
+
+function findOnboarding(db: Kysely<DB>, userId: string) {
+  return ownerMemberships(db, userId)
+    .innerJoin("organizers as organizer", "organizer.id", "owner.organizer_id")
     .leftJoin(
       "organizer_subscriptions as subscription",
       "subscription.organizer_id",
@@ -31,22 +36,16 @@ function findOnboarding(db: Kysely<DB>, userId: string) {
         .onRef("payment.subscription_id", "=", "subscription.id")
         .on("payment.status", "=", "pending"),
     )
-    .leftJoin("organizer_memberships as membership", (join) =>
-      join
-        .onRef("membership.organizer_id", "=", "organizer.id")
-        .onRef("membership.user_id", "=", "onboarding.user_id")
-        .on("membership.role", "=", "admin"),
-    )
     .select([
       "organizer.id",
       "organizer.slug",
       "organizer.name",
-      "onboarding.business_named_at",
+      "organizer.business_named_at",
+      "organizer.published_at",
       "subscription.plan_code",
       "payment.id as pending_payment_id",
-      "membership.user_id as admin_user_id",
-    ])
-    .where("onboarding.user_id", "=", userId);
+      "owner.activated_at",
+    ]);
 }
 
 export async function readOrganizerOnboarding(
@@ -65,21 +64,27 @@ export async function readOrganizerOnboarding(
 
   if (!onboarding.plan_code && onboarding.pending_payment_id) {
     await reconcilePendingCheckout(db, onboarding.id);
-    onboarding = await findOnboarding(db, userId).executeTakeFirst();
+    onboarding = await findOnboarding(db, userId)
+      .where("organizer.id", "=", onboarding.id)
+      .executeTakeFirst();
 
     if (!onboarding) return null;
   }
 
-  if (!onboarding.plan_code)
+  if (!onboarding.activated_at) {
+    if (onboarding.plan_code) return null;
+
     return {
       status: onboarding.pending_payment_id ? "pending" : "ready",
       organizer: null,
     };
-
-  if (!onboarding.admin_user_id) return null;
+  }
 
   return {
-    status: onboarding.business_named_at ? "complete" : "setup",
+    status:
+      onboarding.business_named_at || onboarding.published_at
+        ? "complete"
+        : "setup",
     organizer: summary(onboarding),
   };
 }
@@ -101,7 +106,10 @@ export async function startOrganizerOnboardingCheckout(
 
     const onboarding = await findOnboarding(trx, userId).executeTakeFirst();
 
-    if (onboarding) return onboarding.plan_code ? null : onboarding.id;
+    if (onboarding)
+      return onboarding.plan_code || onboarding.activated_at
+        ? null
+        : onboarding.id;
 
     const [existing] = await listAdminOrganizerMembershipsData(trx, userId);
 
@@ -113,8 +121,8 @@ export async function startOrganizerOnboardingCheckout(
       .values({ id, slug: `starter-${id}`, name: "Starter workspace" })
       .execute();
     await trx
-      .insertInto("organizer_onboardings")
-      .values({ user_id: userId, organizer_id: id })
+      .insertInto("organizer_memberships")
+      .values({ user_id: userId, organizer_id: id, role: "owner" })
       .execute();
 
     return id;
@@ -131,33 +139,26 @@ export async function nameOrganizerBusiness(
   name: string,
 ) {
   return db.transaction().execute(async (trx) => {
-    const link = await trx
-      .selectFrom("organizer_onboardings")
-      .select("user_id")
-      .where("user_id", "=", userId)
+    const link = await ownerMemberships(trx, userId)
+      .select("owner.organizer_id")
       .forUpdate()
       .executeTakeFirst();
 
     if (!link) return null;
 
-    const onboarding = await findOnboarding(
-      trx,
-      userId,
-    ).executeTakeFirstOrThrow();
+    const onboarding = await findOnboarding(trx, userId)
+      .where("organizer.id", "=", link.organizer_id)
+      .executeTakeFirstOrThrow();
 
-    if (!onboarding?.plan_code || !onboarding.admin_user_id) return null;
+    if (!onboarding.activated_at) return null;
 
-    if (onboarding.business_named_at) return summary(onboarding);
+    if (onboarding.business_named_at || onboarding.published_at)
+      return summary(onboarding);
 
     await trx
       .updateTable("organizers")
-      .set({ name })
+      .set({ name, business_named_at: new Date() })
       .where("id", "=", onboarding.id)
-      .execute();
-    await trx
-      .updateTable("organizer_onboardings")
-      .set({ business_named_at: new Date() })
-      .where("user_id", "=", userId)
       .execute();
 
     return summary({ ...onboarding, name });

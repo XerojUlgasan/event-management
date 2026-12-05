@@ -618,14 +618,31 @@ test("Starter onboarding grants one private workspace only after verified captur
   const {
     rows: [draft],
   } = await pool.query(
-    `select organizer_id as id, o.slug, o.published_at
-    from organizer_onboardings onboarding
-    join organizers o on o.id = onboarding.organizer_id
-    join users u on u.id = onboarding.user_id
-    where u.email = 'customer@example.test'`,
+    `select membership.organizer_id as id, o.slug, o.published_at, membership.activated_at
+    from organizer_memberships membership
+    join organizers o on o.id = membership.organizer_id
+    join users u on u.id = membership.user_id
+    where u.email = 'customer@example.test' and membership.role = 'owner'`,
   );
   assert.ok(draft);
   assert.equal(draft.published_at, null);
+  assert.equal(draft.activated_at, null);
+  await assert.rejects(
+    pool.query(
+      `insert into organizer_memberships (organizer_id, user_id, role)
+       select $1, id, 'owner' from users where email = 'beta-admin@example.test'`,
+      [draft.id],
+    ),
+    { constraint: "organizer_memberships_one_owner_per_organizer_idx" },
+  );
+  await assert.rejects(
+    pool.query(
+      `insert into organizer_memberships (organizer_id, user_id, role)
+       select $1, id, 'owner' from users where email = 'customer@example.test'`,
+      [betaId],
+    ),
+    { constraint: "organizer_memberships_one_pending_owner_per_user_idx" },
+  );
   assert.equal(
     (await request("/organizer-workspaces", { cookie: customer })).status,
     403,
@@ -671,9 +688,21 @@ test("Starter onboarding grants one private workspace only after verified captur
   assert.deepEqual(await recovered[0].json(), setup);
   assert.deepEqual(await recovered[1].json(), setup);
   assert.equal((await paymentRow(replacement.paymentId)).status, "paid");
+
+  const activation = async () =>
+    (
+      await pool.query(
+        "select activated_at from organizer_memberships where organizer_id = $1 and role = 'owner'",
+        [draft.id],
+      )
+    ).rows[0].activated_at;
+
+  const activatedAt = await activation();
+  assert.ok(activatedAt instanceof Date);
   const expiry = (await subscriptionRow(draft.id)).expires_at;
   assert.equal((await webhook(verified)).status, 200);
   assert.deepEqual((await subscriptionRow(draft.id)).expires_at, expiry);
+  assert.deepEqual(await activation(), activatedAt);
   assert.equal((await start()).status, 409);
 
   const profile = async () =>
@@ -721,22 +750,32 @@ test("Starter onboarding grants one private workspace only after verified captur
     (await request(`/organizers/${draft.slug}/catalog`)).status,
     404,
   );
-  assert.equal(
+  assert.ok(
     (
       await pool.query(
-        "select organizer_id from organizer_onboardings where organizer_id = $1",
+        "select business_named_at from organizers where id = $1",
         [draft.id],
       )
-    ).rowCount,
-    1,
+    ).rows[0].business_named_at instanceof Date,
   );
-  assert.equal(
+  await pool.query(
+    `insert into organizer_memberships (organizer_id, user_id, role)
+     select $1, id, 'admin' from users where email in ('alpha-admin@example.test', 'beta-admin@example.test')`,
+    [draft.id],
+  );
+  assert.deepEqual(
     (
       await pool.query(
-        "select user_id from organizer_memberships where organizer_id = $1 and role = 'admin'",
+        "select role from organizer_memberships where organizer_id = $1 order by role",
         [draft.id],
       )
-    ).rowCount,
-    1,
+    ).rows.map(({ role }) => role),
+    ["admin", "admin", "owner"],
   );
+  assert.equal(
+    (await request(subscriptionPath, { cookie: betaAdmin, slug: draft.slug }))
+      .status,
+    200,
+  );
+  assert.equal((await name(betaAdmin)).status, 409);
 });

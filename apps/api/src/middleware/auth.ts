@@ -7,6 +7,7 @@ import { clearSessionCookie, SESSION_COOKIE } from "../utils/session.js";
 import { resolveSessionService } from "../services/auth/resolve-session.js";
 import { initialOrganizerId } from "../constants/organizers.js";
 import { listAdminOrganizerMembershipsData } from "../data/auth/list-admin-organizer-memberships.js";
+import { activeOrganizerManager } from "../data/auth/can-admin-access-organizer.js";
 
 export const requireFirebaseAuth = createMiddleware<HonoEnv>(
   async (c, next) => {
@@ -110,8 +111,8 @@ export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
     .where(
       sql<boolean>`not (
       organizers.published_at is null
-      and exists (select 1 from organizer_onboardings onboarding where onboarding.organizer_id = organizers.id)
-      and not exists (select 1 from organizer_memberships membership where membership.organizer_id = organizers.id and membership.role = 'admin')
+      and exists (select 1 from organizer_memberships owner where owner.organizer_id = organizers.id and owner.role = 'owner' and owner.activated_at is null)
+      and not exists (select 1 from organizer_memberships membership where membership.organizer_id = organizers.id and ${activeOrganizerManager("membership")})
       and not exists (select 1 from organizer_subscriptions subscription where subscription.organizer_id = organizers.id and subscription.plan_code is not null)
     )`,
     )
