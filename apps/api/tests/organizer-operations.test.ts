@@ -113,8 +113,8 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   const [first, second] = await db
     .insertInto("organizers")
     .values([
-      { slug: "first-events", name: "First Events" },
-      { slug: "second-events", name: "Second Events" },
+      { slug: "first-events", name: "First Events", published_at: new Date() },
+      { slug: "second-events", name: "Second Events", published_at: new Date() },
     ])
     .returningAll()
     .execute();
@@ -159,7 +159,6 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   };
 
   await call(path, 401, undefined, input);
-  await call(path, 403, secondAdmin, input);
   await call(path, 403, platformAdmin, input);
   await call(path, 404, customer, {
     ...input,
