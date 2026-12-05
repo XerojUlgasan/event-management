@@ -13,6 +13,7 @@ import {
   type OrganizerCatalogCollection,
   type OrganizerCatalogDetail,
 } from "@event-management/contracts/organizer-catalog";
+import type { OrganizerDetails } from "@event-management/contracts/organizer-details";
 import { AuthProvider } from "../../../lib/auth/AuthProvider";
 import { catalogMediaSrc } from "../../../lib/data/catalog/media";
 import {
@@ -23,6 +24,11 @@ import { storefrontIntentHref } from "../../../lib/services/salikha/storefront-i
 import { AccountLink } from "../../auth/PublicAccountLink";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { resolveSections } from "../../catalog/CatalogContent";
+import {
+  hasOrganizerContact,
+  organizerContactId,
+  OrganizerStorefrontFooter,
+} from "./OrganizerStorefrontFooter";
 import { ShowcaseCover } from "./ShowcaseCard";
 import { ShowcaseGallery } from "./ShowcaseGallery";
 import { StorefrontInquiry } from "./StorefrontInquiry";
@@ -34,6 +40,7 @@ const collections = Object.entries(catalogCollections) as [
 
 type OrganizerStorefrontProps = {
   catalog: OrganizerCatalog | null;
+  details?: OrganizerDetails | null;
   collection?: OrganizerCatalogCollection;
   listing: OrganizerCatalogDetail | null;
   unavailable: boolean;
@@ -52,6 +59,7 @@ export function OrganizerStorefront(props: OrganizerStorefrontProps) {
 
 function OrganizerStorefrontContent({
   catalog,
+  details = null,
   collection,
   listing,
   unavailable,
@@ -71,6 +79,9 @@ function OrganizerStorefrontContent({
   }
 
   const { organizer, items } = catalog;
+  const contactLink = hasOrganizerContact(details) ? (
+    <a href={`#${organizerContactId}`}>Contact</a>
+  ) : null;
   const base = `/o/${encodeURIComponent(organizer.slug)}`;
   const intent = {
     organizerSlug: organizer.slug,
@@ -221,6 +232,7 @@ function OrganizerStorefrontContent({
               {label}
             </a>
           ))}
+          {contactLink}
         </nav>
         <div className="header-actions">
           <AccountLink loginHref={loginHref} className="button button-link" />
@@ -234,19 +246,24 @@ function OrganizerStorefrontContent({
                   {label}
                 </a>
               ))}
+              {contactLink && (
+                <a
+                  href={`#${organizerContactId}`}
+                  onClick={(event) =>
+                    event.currentTarget
+                      .closest("details")
+                      ?.removeAttribute("open")
+                  }
+                >
+                  Contact
+                </a>
+              )}
             </nav>
           </details>
         </div>
       </header>
       {content}
-      <footer className="salikha-footer">
-        <div className="salikha-wrap salikha-footer-inner">
-          <strong>{organizer.name}</strong>
-          <nav aria-label="Storefront footer">
-            <a href="/organizers">Explore SALIKHA organizers</a>
-          </nav>
-        </div>
-      </footer>
+      <OrganizerStorefrontFooter name={organizer.name} details={details} />
     </div>
   );
 }

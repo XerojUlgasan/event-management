@@ -43,6 +43,14 @@ test("route families follow the longest owned prefix", () => {
     matchRouteFamily("/v1/organizer-workspaces/alpha/conversations"),
     "organizers",
   );
+  assert.equal(
+    matchRouteFamily("/v1/public/organizers/alpha/details"),
+    "organizers",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/organizer-workspaces/alpha/details"),
+    "organizers",
+  );
   assert.equal(matchRouteFamily("/v1/me"), "auth");
   assert.equal(matchRouteFamily("/v1/auth/login"), "auth");
   assert.equal(matchRouteFamily("/v1/messages"), "messages");

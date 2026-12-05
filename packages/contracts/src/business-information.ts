@@ -3,6 +3,20 @@ import { MAX_EMAIL_LENGTH } from "./limits/auth.js";
 
 export const BUSINESS_INFORMATION_FOOTER_ID = "business-information";
 
+// Organizer Details is stored alongside the legacy profile, but is not part of
+// the legacy public or admin contract.
+export function legacyBusinessInformation(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return value;
+
+  const { organizerDetails: _details, ...legacy } = value as Record<
+    string,
+    unknown
+  >;
+
+  return legacy;
+}
+
 export const BUSINESS_INFORMATION_FOOTER_PATH = `/packages#${BUSINESS_INFORMATION_FOOTER_ID}`;
 
 export const MAX_BUSINESS_SHORT_TEXT = 200;

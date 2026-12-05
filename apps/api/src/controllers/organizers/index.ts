@@ -4,6 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import {
   BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
   SMALL_JSON_BODY_LIMIT_BYTES,
+  BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES,
 } from "../../constants/http.js";
 import {
   requireOrganizerAdmin,
@@ -11,6 +12,14 @@ import {
 } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
+import {
+  getDetailsRoute,
+  getDetailsHandler,
+  saveDetailsRoute,
+  saveDetailsHandler,
+  getPublicDetailsRoute,
+  getPublicDetailsHandler,
+} from "./organizer-details.js";
 import {
   createOrganizerInquiryRoute,
   createOrganizerInquiryRouteHandler,
@@ -69,11 +78,23 @@ routes.use(
   requireSession,
   requireOrganizerAdmin,
 );
+routes.use("/organizer-workspaces/:slug/details", async (c, next) => {
+  const selected = c.req.header("X-Organizer-Slug");
+
+  if (selected !== undefined && selected !== c.get("organizer").slug)
+    return jsonError(c, "Selected organizer does not match workspace", 403);
+
+  await next();
+});
 routes.use(
   "/organizer-workspaces/:slug/conversations/:id/messages",
   bodyLimit({
     maxSize: SMALL_JSON_BODY_LIMIT_BYTES,
   }),
+);
+routes.use(
+  "/organizer-workspaces/:slug/details",
+  bodyLimit({ maxSize: BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES }),
 );
 
 routes.openapi(createOrganizerInquiryRoute, createOrganizerInquiryRouteHandler);
@@ -91,5 +112,8 @@ routes.openapi(
 );
 routes.openapi(sendOrganizerReplyRoute, sendOrganizerReplyRouteHandler);
 routes.openapi(getOrganizerInquiryRoute, getOrganizerInquiryRouteHandler);
+routes.openapi(getDetailsRoute, getDetailsHandler);
+routes.openapi(saveDetailsRoute, saveDetailsHandler);
+routes.openapi(getPublicDetailsRoute, getPublicDetailsHandler);
 
 export default routes;

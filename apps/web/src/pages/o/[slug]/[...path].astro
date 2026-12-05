@@ -5,6 +5,7 @@ import {
   loadOrganizerCatalog,
   loadOrganizerListing,
 } from "../../../lib/server/catalog/load-organizer-catalog";
+import { loadPublicOrganizerDetails } from "../../../lib/server/organizers/load-public-organizer-details";
 import SalikhaDocument from "../../../layouts/SalikhaDocument.astro";
 
 const slug = Astro.params.slug ?? "";
@@ -17,11 +18,12 @@ const collection = catalogCollectionSchema.safeParse(section).data;
 
 const validPath = !rest.length && (!section || collection !== undefined);
 
-const [catalog, listing] = await Promise.all([
+const [catalog, listing, details] = await Promise.all([
   slug ? loadOrganizerCatalog(slug) : null,
   slug && validPath && collection && listingSlug
     ? loadOrganizerListing(slug, collection, listingSlug)
     : null,
+  slug && validPath ? loadPublicOrganizerDetails(slug) : null,
 ]);
 
 const unavailable = !validPath || (listingSlug !== undefined && !listing);
@@ -40,6 +42,7 @@ if (!catalog || unavailable) Astro.response.status = 404;
 >
   <OrganizerStorefront
     {catalog}
+    details={unavailable || !catalog ? null : details}
     {collection}
     {listing}
     {unavailable}

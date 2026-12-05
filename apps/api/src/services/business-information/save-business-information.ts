@@ -1,5 +1,6 @@
 import {
   businessInformationSchema,
+  legacyBusinessInformation,
   type SaveBusinessInformation,
 } from "@event-management/contracts/business-information";
 import type { Kysely } from "kysely";
@@ -27,7 +28,19 @@ export async function saveBusinessInformationService(
 
     const now = nextBusinessInformationUpdate(current.updated_at);
 
-    return updateBusinessInformationData(trx, body.information, now);
+    const stored = current.information;
+    const details =
+      stored && typeof stored === "object" && !Array.isArray(stored)
+        ? stored.organizerDetails
+        : undefined;
+
+    return updateBusinessInformationData(
+      trx,
+      details === undefined
+        ? body.information
+        : { ...body.information, organizerDetails: details },
+      now,
+    );
   });
 
   if (!row)
@@ -37,7 +50,9 @@ export async function saveBusinessInformationService(
     );
 
   return {
-    information: businessInformationSchema.parse(row.information ?? {}),
+    information: businessInformationSchema.parse(
+      legacyBusinessInformation(row.information ?? {}),
+    ),
     updatedAt: row.updated_at.toISOString(),
   };
 }

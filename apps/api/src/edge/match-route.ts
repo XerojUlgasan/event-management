@@ -7,9 +7,7 @@ export const routeFamilies = [
   },
   {
     id: "organizers",
-    prefixes: [
-      "/v1/organizer-workspaces",
-    ],
+    prefixes: ["/v1/organizer-workspaces", "/v1/public/organizers"],
   },
   { id: "health", prefixes: ["/v1/health"] },
   { id: "webhooks", prefixes: ["/v1/webhooks"] },

@@ -1,4 +1,7 @@
-import { businessInformationSchema } from "@event-management/contracts/business-information";
+import {
+  businessInformationSchema,
+  legacyBusinessInformation,
+} from "@event-management/contracts/business-information";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -33,7 +36,9 @@ export async function listOrganizerDirectoryData(
     .execute();
 
   return rows.map(({ id, slug, name, published_at, information, cover_id }) => {
-    const { data } = businessInformationSchema.safeParse(information ?? {});
+    const { data } = businessInformationSchema.safeParse(
+      legacyBusinessInformation(information ?? {}),
+    );
 
     return {
       profile: {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NotificationProvider, PageHeader } from "@event-management/ui";
 import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
 import type { OrganizerMembership } from "../../../lib/data/auth/session";
@@ -7,6 +8,7 @@ import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
 import { OrganizerOverview } from "./overview/OrganizerOverview";
+import { OrganizerDetailsPage } from "./settings/OrganizerDetailsPage";
 import { OrganizerBilling } from "./settings/OrganizerBilling";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
@@ -17,6 +19,7 @@ const sections = {
   messages: { label: "Messages", icon: "message" },
   quotations: { label: "Quotations", icon: "clipboard" },
   calendar: { label: "Schedule", icon: "calendar" },
+  details: { label: "Organizer Details", icon: "settings" },
   billing: { label: "Billing", icon: "chart" },
   setup: { label: "Set up your business", icon: "settings" },
 } as const;
@@ -42,6 +45,7 @@ export function OrganizerShell({
   inquiryId?: string;
   conversationId?: string;
 }) {
+  const [name, setName] = useState(organizer.name);
   const base = organizerWorkspaceHref(organizer.id);
   const isOverview = section === "overview";
   const storefront =
@@ -61,7 +65,7 @@ export function OrganizerShell({
   return (
     <NotificationProvider>
       <WorkspaceSessionShell
-        title={organizer.setupRequired ? "Organizer workspace" : organizer.name}
+        title={organizer.setupRequired ? "Organizer workspace" : name}
         nav={nav}
         activeHref={section === "overview" ? base : `${base}/${section}`}
         homeHref={storefront ?? "/organizers"}
@@ -70,9 +74,20 @@ export function OrganizerShell({
           <WorkspaceModeSwitch active="organizer" accountId={accountId} />
         }
       >
-        {isOverview ? null : <PageHeader title={sections[section].label} />}
+        {!isOverview && (
+          <PageHeader
+            title={sections[section].label}
+            description={
+              section === "details"
+                ? "Manage the business and contact details customers see on your storefront."
+                : undefined
+            }
+          />
+        )}
         {section === "setup" ? (
           <OrganizerSetup organizerId={organizer.id} />
+        ) : section === "details" ? (
+          <OrganizerDetailsPage slug={organizer.slug} onSaved={setName} />
         ) : section === "billing" ? (
           <OrganizerBilling
             organizerSlug={organizer.slug}

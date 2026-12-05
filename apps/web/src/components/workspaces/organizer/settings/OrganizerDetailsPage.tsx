@@ -1,0 +1,490 @@
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import {
+  Button,
+  FormField,
+  Input,
+  Panel,
+  Select,
+  Textarea,
+  Toast,
+} from "@event-management/ui";
+import {
+  organizerDetailsLimits as limits,
+  organizerDetailsSaveSchema,
+  type OrganizerDetails,
+  type OrganizerDetailsResponse,
+} from "@event-management/contracts/organizer-details";
+import {
+  loadOrganizerDetails,
+  saveOrganizerDetails,
+} from "../../../../lib/data/organizers/organizer-details";
+import { ApiError } from "../../../../lib/http/request";
+import "../../../../styles/workspaces/organizer/details.css";
+
+const contactLabels = {
+  email: "Email",
+  phone: "Phone",
+  url: "Direct messaging link",
+} as const;
+
+const contactInputs = {
+  email: { type: "email", autoComplete: "email", maxLength: limits.email },
+  phone: { type: "tel", autoComplete: "tel", maxLength: limits.text },
+  url: { type: "url", autoComplete: "off", maxLength: limits.url },
+} as const;
+
+type Contact = OrganizerDetails["primaryContact"];
+
+type ContactKey = "primaryContact" | "backupContact";
+
+type TextKey = {
+  [Key in keyof OrganizerDetails]: OrganizerDetails[Key] extends string
+    ? Key
+    : never;
+}[keyof OrganizerDetails];
+
+type TextField = {
+  key: TextKey;
+  label: string;
+  description?: string;
+  multiline?: boolean;
+  required?: boolean;
+  type?: "url";
+  autoComplete?: string;
+};
+
+const businessFields: TextField[] = [
+  {
+    key: "name",
+    label: "Public business name",
+    autoComplete: "organization",
+    required: true,
+  },
+  {
+    key: "introduction",
+    label: "Short introduction",
+    description: "Introduce your business and the events you work on.",
+    multiline: true,
+    required: true,
+  },
+];
+
+const inquiryFields: TextField[] = [
+  {
+    key: "inquiryHours",
+    label: "Inquiry hours",
+    description: "For example, Monday–Friday, 9 AM–5 PM PHT.",
+    multiline: true,
+  },
+  {
+    key: "replyTime",
+    label: "Typical reply time",
+    description:
+      "Use a timeframe you can usually meet, such as within two business days.",
+  },
+];
+
+const serviceFields: TextField[] = [
+  {
+    key: "serviceArea",
+    label: "Service area",
+    description: "List the cities or regions you usually serve.",
+    multiline: true,
+    required: true,
+  },
+  {
+    key: "outOfTownGuidance",
+    label: "Out-of-town guidance",
+    description:
+      "Tell customers what to ask about for events outside your usual area.",
+    multiline: true,
+  },
+];
+
+const officeFields: TextField[] = [
+  { key: "officeAddress", label: "Public office address", multiline: true },
+  { key: "mapUrl", label: "Public map link", type: "url" },
+  {
+    key: "appointmentInstructions",
+    label: "Public appointment instructions",
+    multiline: true,
+  },
+];
+
+export function OrganizerDetailsPage({
+  slug,
+  onSaved,
+}: {
+  slug: string;
+  onSaved: (name: string) => void;
+}) {
+  const [saved, setSaved] = useState<OrganizerDetailsResponse>();
+  const [draft, setDraft] = useState<OrganizerDetails>();
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<"saved" | "conflict" | "error" | null>(
+    null,
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const form = useRef<HTMLFormElement>(null);
+  const addSocialLink = useRef<HTMLButtonElement>(null);
+  const dirty = Boolean(
+    saved && JSON.stringify(saved.details) !== JSON.stringify(draft),
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    loadOrganizerDetails(slug).then(
+      (result) => {
+        if (!active) return;
+
+        setSaved(result);
+        setDraft(result.details);
+      },
+      () => {
+        if (active) setLoadError(true);
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [slug, loadAttempt]);
+
+  useEffect(() => {
+    if (!dirty) return;
+
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+
+    window.addEventListener("beforeunload", warn);
+
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  function edit<Key extends keyof OrganizerDetails>(
+    key: Key,
+    value: OrganizerDetails[Key],
+  ) {
+    setDraft((current) => current && { ...current, [key]: value });
+    setStatus((current) => (current === "saved" ? null : current));
+    setErrors((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(
+          ([path]) => path !== key && !path.startsWith(`${key}.`),
+        ),
+      ),
+    );
+  }
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (saving || !draft || !saved) return;
+
+    const result = organizerDetailsSaveSchema.safeParse({
+      details: draft,
+      expectedVersion: saved.version,
+    });
+
+    setStatus(null);
+
+    if (!result.success) {
+      const nextErrors: Record<string, string> = {};
+
+      for (const issue of result.error.issues) {
+        const path = issue.path.slice(1).join(".");
+        nextErrors[path] ??= issue.message;
+      }
+
+      setErrors(nextErrors);
+      requestAnimationFrame(() => {
+        const invalid = form.current?.querySelector<HTMLElement>(
+          "[aria-invalid='true']",
+        );
+        invalid?.focus();
+      });
+
+      return;
+    }
+
+    setSaving(true);
+    setErrors({});
+
+    try {
+      const next = await saveOrganizerDetails(slug, result.data);
+      setSaved(next);
+      setDraft(next.details);
+      setStatus("saved");
+      onSaved(next.details.name);
+    } catch (error) {
+      setStatus(
+        error instanceof ApiError && error.status === 409
+          ? "conflict"
+          : "error",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!draft || !saved) {
+    return loadError ? (
+      <Panel className="organizer-details">
+        <p role="alert">
+          Organizer details couldn’t load. Check your connection and try again.
+        </p>
+        <Button
+          onClick={() => {
+            setLoadError(false);
+            setLoadAttempt((attempt) => attempt + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </Panel>
+    ) : (
+      <p role="status">Loading organizer details…</p>
+    );
+  }
+
+  function renderField({
+    key,
+    label,
+    description,
+    multiline,
+    required,
+    type,
+    autoComplete,
+  }: TextField) {
+    const Control = multiline ? Textarea : Input;
+
+    return (
+      <FormField
+        key={key}
+        label={label}
+        description={description}
+        error={errors[key]}
+      >
+        {(field) => (
+          <Control
+            {...field}
+            name={key}
+            type={type}
+            autoComplete={autoComplete ?? "off"}
+            maxLength={
+              key === "name"
+                ? limits.name
+                : type === "url"
+                  ? limits.url
+                  : multiline
+                    ? limits.prose
+                    : limits.text
+            }
+            required={required}
+            value={draft?.[key]}
+            onChange={(event) => edit(key, event.target.value)}
+          />
+        )}
+      </FormField>
+    );
+  }
+
+  function renderContact(key: ContactKey, contact: Contact) {
+    const primary = key === "primaryContact";
+    const label = primary ? "Preferred contact" : "Backup contact";
+    const type = contact?.type ?? (primary ? "email" : "");
+    const valuePath = `${key}.value`;
+
+    return (
+      <>
+        <FormField
+          label={`${label} method`}
+          error={errors[key] ?? errors[`${key}.type`]}
+          description={
+            primary
+              ? "Choose a business contact you check regularly."
+              : undefined
+          }
+        >
+          {(field) => (
+            <Select
+              {...field}
+              autoComplete="off"
+              name={key}
+              value={type}
+              onChange={(event) => {
+                const nextType = event.target.value as
+                  NonNullable<Contact>["type"] | "";
+                edit(key, nextType ? { type: nextType, value: "" } : null);
+              }}
+            >
+              {!primary && <option value="">No backup contact</option>}
+              {Object.entries(contactLabels).map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </Select>
+          )}
+        </FormField>
+        {type && (
+          <FormField
+            label={`${label} ${contactLabels[type].toLowerCase()}`}
+            error={errors[valuePath]}
+          >
+            {(field) => (
+              <Input
+                {...field}
+                {...contactInputs[type]}
+                name={valuePath}
+                spellCheck={false}
+                required={primary}
+                value={contact?.value ?? ""}
+                onChange={(event) =>
+                  edit(key, { type, value: event.target.value })
+                }
+              />
+            )}
+          </FormField>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <form
+      ref={form}
+      className="organizer-details"
+      noValidate
+      onSubmit={(event) => void submit(event)}
+    >
+      <fieldset
+        className="organizer-details-fields"
+        disabled={saving}
+        aria-label="Public organizer details"
+        aria-busy={saving}
+      >
+        <Panel as="section" title={<h2>Business</h2>}>
+          {businessFields.map(renderField)}
+        </Panel>
+        <Panel as="section" title={<h2>Contact</h2>}>
+          {renderContact("primaryContact", draft.primaryContact)}
+          {renderContact("backupContact", draft.backupContact)}
+          {inquiryFields.map(renderField)}
+        </Panel>
+        <Panel as="section" title={<h2>Service Area</h2>}>
+          {serviceFields.map(renderField)}
+        </Panel>
+        <Panel
+          as="section"
+          title={<h2>Office Visits</h2>}
+          description="Fill in only the details you want customers to see."
+        >
+          {officeFields.map(renderField)}
+        </Panel>
+        <Panel as="section" title={<h2>Social Links</h2>}>
+          {draft.socialLinks.map((link, index) => (
+            <fieldset className="organizer-details-social" key={index}>
+              <legend>Link {index + 1}</legend>
+              {(["label", "url"] as const).map((key) => {
+                const path = `socialLinks.${index}.${key}`;
+
+                return (
+                  <FormField
+                    key={key}
+                    label={key === "label" ? "Profile name" : "Profile link"}
+                    error={errors[path]}
+                  >
+                    {(field) => (
+                      <Input
+                        {...field}
+                        name={path}
+                        type={key === "url" ? "url" : "text"}
+                        autoComplete="off"
+                        maxLength={limits[key === "url" ? "url" : "text"]}
+                        required
+                        value={link[key]}
+                        onChange={(event) =>
+                          edit(
+                            "socialLinks",
+                            draft.socialLinks.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, [key]: event.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    )}
+                  </FormField>
+                );
+              })}
+              <Button
+                variant="link"
+                onClick={() => {
+                  edit(
+                    "socialLinks",
+                    draft.socialLinks.filter(
+                      (_, itemIndex) => itemIndex !== index,
+                    ),
+                  );
+                  requestAnimationFrame(() => addSocialLink.current?.focus());
+                }}
+                aria-label={`Remove social link ${index + 1}`}
+              >
+                Remove link
+              </Button>
+            </fieldset>
+          ))}
+          <Button
+            ref={addSocialLink}
+            variant="secondary"
+            disabled={draft.socialLinks.length >= limits.socialLinks}
+            onClick={() => {
+              const name = `socialLinks.${draft.socialLinks.length}.label`;
+              edit("socialLinks", [
+                ...draft.socialLinks,
+                { label: "", url: "" },
+              ]);
+              requestAnimationFrame(() => {
+                const field = form.current?.elements.namedItem(name);
+
+                if (field instanceof HTMLElement) field.focus();
+              });
+            }}
+          >
+            Add social link
+          </Button>
+        </Panel>
+      </fieldset>
+      <div className="organizer-details-actions">
+        <div aria-live="polite">
+          {Object.keys(errors).length > 0 && (
+            <p>Check the highlighted fields and save again.</p>
+          )}
+          {status === "saved" && (
+            <Toast tone="success" placement="inline">
+              Organizer details saved.
+            </Toast>
+          )}
+          {status === "error" && (
+            <Toast tone="danger" placement="inline">
+              Organizer details couldn’t save. Try again.
+            </Toast>
+          )}
+          {status === "conflict" && (
+            <Toast tone="danger" placement="inline">
+              Someone saved newer details. Copy any edits you want to keep, then
+              reload to review the latest version.
+            </Toast>
+          )}
+        </div>
+        <Button type="submit" pending={saving}>
+          {saving ? "Saving…" : "Save changes"}
+        </Button>
+      </div>
+    </form>
+  );
+}

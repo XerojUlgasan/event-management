@@ -172,6 +172,113 @@ function request(
   });
 }
 
+test("organizer details enforce tenant access, preserve legacy profile and detect stale saves", async () => {
+  const path = "/organizer-workspaces/alpha/details";
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await request(path, stranger)).status, 403);
+  assert.equal((await request(path, buyer)).status, 403);
+  assert.equal((await request(path, betaAdmin)).status, 403);
+  const token = alphaAdmin.slice("em_session=".length);
+  const membership = await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role) select $1, user_id, 'admin' from sessions where token_hash = $2 returning user_id",
+    [betaId, hashSessionToken(token)],
+  );
+  const mismatch = await app.request(`/v1${path}`, {
+    headers: { cookie: alphaAdmin, "X-Organizer-Slug": "beta" },
+  });
+  assert.equal(mismatch.status, 403);
+  await pool.query(
+    "delete from organizer_memberships where organizer_id = $1 and user_id = $2",
+    [betaId, membership.rows[0].user_id],
+  );
+  const original = await (await request(path, alphaAdmin)).json();
+  assert.equal(original.details.name, "Alpha Events");
+  assert.equal(original.details.introduction, "Alpha public profile");
+  const payload = {
+    details: {
+      ...original.details,
+      name: "Alpha Updated",
+      primaryContact: { type: "email", value: "  hello@example.com  " },
+      introduction: "Visible details",
+      serviceArea: "Davao Region",
+    },
+    expectedVersion: original.version,
+  };
+  const invalid = await request(
+    path,
+    alphaAdmin,
+    {
+      ...payload,
+      details: { ...payload.details, mapUrl: "javascript:alert(1)" },
+    },
+    "PUT",
+  );
+  assert.equal(invalid.status, 400);
+  const saved = await request(path, alphaAdmin, payload, "PUT");
+  assert.equal(saved.status, 200);
+  const result = await saved.json();
+  assert.equal(result.details.primaryContact.value, "hello@example.com");
+  assert.equal((await request(path, alphaAdmin, payload, "PUT")).status, 409);
+  const publicDetails = await (
+    await request("/public/organizers/alpha/details")
+  ).json();
+  assert.deepEqual(publicDetails, { details: result.details });
+  const persisted = await pool.query(
+    "select information from business_information where organizer_id = $1",
+    [alphaId],
+  );
+  assert.equal(
+    persisted.rows[0].information.about.description,
+    "Alpha public profile",
+  );
+  assert.equal(persisted.rows[0].information.location.city, "Davao");
+  await pool.query(
+    "update organizers set name = 'Concurrent rename' where id = $1",
+    [alphaId],
+  );
+  assert.equal(
+    (
+      await request(
+        path,
+        alphaAdmin,
+        { details: result.details, expectedVersion: result.version },
+        "PUT",
+      )
+    ).status,
+    409,
+  );
+  await pool.query(
+    "update organizers set name = 'Alpha Events' where id = $1",
+    [alphaId],
+  );
+  const betaPath = "/organizer-workspaces/beta/details";
+  const empty = await (await request(betaPath, betaAdmin)).json();
+  const firstSave = {
+    details: {
+      ...empty.details,
+      introduction: "Beta public profile",
+      serviceArea: "Cebu",
+      primaryContact: { type: "phone", value: "0917 123 4567" },
+    },
+    expectedVersion: empty.version,
+  };
+  const attempts = await Promise.all([
+    request(betaPath, betaAdmin, firstSave, "PUT"),
+    request(betaPath, betaAdmin, firstSave, "PUT"),
+  ]);
+  assert.deepEqual(attempts.map((item) => item.status).sort(), [200, 409]);
+  const privateId = randomUUID();
+  await pool.query(
+    "insert into organizers (id, slug, name) values ($1, 'details-private', 'Private')",
+    [privateId],
+  );
+  assert.equal(
+    (await request("/public/organizers/details-private/details")).status,
+    404,
+  );
+  await pool.query("delete from organizers where id = $1", [privateId]);
+});
+
 const submission = () => ({
   requestId: randomUUID(),
   eventType: "Anniversary",

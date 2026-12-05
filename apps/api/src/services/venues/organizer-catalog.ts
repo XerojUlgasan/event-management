@@ -1,4 +1,7 @@
-import { businessInformationSchema } from "@event-management/contracts/business-information";
+import {
+  businessInformationSchema,
+  legacyBusinessInformation,
+} from "@event-management/contracts/business-information";
 import type { Selectable } from "kysely";
 import type {
   OrganizerCatalogCollection,
@@ -134,7 +137,9 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
   if (!row) return;
 
   const { information, ...organizer } = row;
-  const result = businessInformationSchema.safeParse(information);
+  const result = businessInformationSchema.safeParse(
+    legacyBusinessInformation(information),
+  );
 
   if (!result.success) return organizer;
 
