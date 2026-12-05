@@ -1,4 +1,5 @@
 import type { ShowcaseRecord } from "@event-management/contracts/showcase";
+import { ListingCard } from "@event-management/ui";
 import { showcaseMediaSrc } from "../../../lib/data/showcases/showcases";
 
 function countLabel(media: ShowcaseRecord["media"]): string {
@@ -38,40 +39,25 @@ export function ShowcaseCover({
   mediaLabel?: string;
   organizerName?: string;
 }) {
-  const overlay = (
-    <span className="showcase-card-overlay">
-      {mediaLabel && (
-        <span className="showcase-card-overlay-count">{mediaLabel}</span>
-      )}
-      <span className="showcase-card-overlay-action">
-        View showcase <span aria-hidden="true">→</span>
-      </span>
-    </span>
-  );
-
   return (
-    <a
-      className="showcase-card"
-      href={href}
-      aria-label={`View showcase: ${title}${organizerName ? ` · ${organizerName}` : ""}`}
-    >
-      <span className="showcase-card-media">
-        {image && (
-          <img
-            className="showcase-card-cover-img"
-            src={image}
-            alt=""
-            loading="lazy"
-          />
-        )}
-        {overlay}
-      </span>
-      <span className="showcase-card-title">
-        {organizerName && (
-          <small className="catalog-card-kicker">{organizerName}</small>
-        )}
-        {title}
-      </span>
-    </a>
+    <ListingCard
+      variant="showcase"
+      title={title}
+      image={image}
+      eyebrow={organizerName}
+      metadata={mediaLabel}
+      mediaOverlay={
+        <>
+          {mediaLabel && <span>{mediaLabel}</span>}
+          <strong>
+            View showcase <span aria-hidden="true">→</span>
+          </strong>
+        </>
+      }
+      link={{
+        href,
+        label: `View showcase: ${title}${organizerName ? ` · ${organizerName}` : ""}`,
+      }}
+    />
   );
 }

@@ -1,4 +1,4 @@
-import { Button, Icon } from "@event-management/ui";
+import { Button, Icon, ListingCard } from "@event-management/ui";
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
 import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
 import {
@@ -79,92 +79,86 @@ export function CustomerEventTimeline({
               <ul className="event-timeline-list">
                 {group.events.map(({ item, date, dayCount }) => (
                   <li key={item.id}>
-                    <article
-                      className="event-timeline-card"
-                      aria-labelledby={`event-title-${item.id}`}
-                    >
-                      <div className="event-timeline-date" aria-hidden="true">
-                        {date ? (
-                          <>
-                            <span>
-                              {new Intl.DateTimeFormat("en-PH", {
-                                month: "short",
-                                timeZone: "UTC",
-                              }).format(new Date(`${date}T00:00:00Z`))}
-                            </span>
-                            <strong>{Number(date.slice(8, 10))}</strong>
-                            <span>{date.slice(0, 4)}</span>
-                          </>
-                        ) : (
-                          <Icon name="calendar" size={25} />
-                        )}
-                      </div>
-                      <div className="event-timeline-content">
-                        <div className="event-timeline-card-heading">
-                          <div>
-                            <p className="event-timeline-type">
-                              {[item.organizerName, item.eventType]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                            <h3 id={`event-title-${item.id}`}>
-                              {item.packageName ??
-                                "No catalog package selected"}
-                            </h3>
-                          </div>
-                          <BookingStatusBadge status={item.status} />
+                    <ListingCard
+                      title={item.packageName ?? "No catalog package selected"}
+                      titleId={`event-title-${item.id}`}
+                      media={
+                        <div className="event-timeline-date" aria-hidden="true">
+                          {date ? (
+                            <>
+                              <span>
+                                {new Intl.DateTimeFormat("en-PH", {
+                                  month: "short",
+                                  timeZone: "UTC",
+                                }).format(new Date(`${date}T00:00:00Z`))}
+                              </span>
+                              <strong>{Number(date.slice(8, 10))}</strong>
+                              <span>{date.slice(0, 4)}</span>
+                            </>
+                          ) : (
+                            <Icon name="calendar" size={25} />
+                          )}
                         </div>
-                        <p className="event-timeline-schedule">
-                          <Icon name="calendar" size={15} />
-                          <span>
-                            {date ? (
-                              <>
-                                {dayCount > 1 &&
-                                (group.key === "upcoming" ||
-                                  group.key === "today")
-                                  ? "Next requested"
-                                  : "Requested"}{" "}
-                                {bookingDate(date)}
-                                {dayCount > 1
-                                  ? ` · ${dayCount} requested days`
-                                  : ""}
-                              </>
-                            ) : (
-                              "Date to be arranged"
-                            )}
-                            <span className="event-timeline-zone">
-                              {requestedTime(item, date)} · {item.timeZone}
+                      }
+                      eyebrow={[item.organizerName, item.eventType]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      metadata={
+                        <div>
+                          <span className="event-timeline-schedule">
+                            <Icon name="calendar" size={15} />
+                            <span>
+                              {date ? (
+                                <>
+                                  {dayCount > 1 &&
+                                  (group.key === "upcoming" ||
+                                    group.key === "today")
+                                    ? "Next requested"
+                                    : "Requested"}{" "}
+                                  {bookingDate(date)}
+                                  {dayCount > 1
+                                    ? ` · ${dayCount} requested days`
+                                    : ""}
+                                </>
+                              ) : (
+                                "Date to be arranged"
+                              )}
+                              <span className="event-timeline-zone">
+                                {requestedTime(item, date)} · {item.timeZone}
+                              </span>
                             </span>
                           </span>
-                        </p>
-                        {item.status === "needs_details" && (
-                          <p className="event-timeline-attention">
-                            The team needs more details. Open chat to follow up.
-                          </p>
-                        )}
-                        <div className="event-timeline-footer">
-                          <div className="event-timeline-actions">
-                            {onOpenChat && (
-                              <Button
-                                variant="light"
-                                icon="message"
-                                onClick={() => onOpenChat(item.reference)}
-                                aria-label={`Open chat for ${bookingRequestLabel(item.eventType, date)}`}
-                              >
-                                Open chat
-                              </Button>
-                            )}
-                            <Button
-                              variant="secondary"
-                              onClick={() => onDetails(item)}
-                              aria-label={`View details for ${bookingRequestLabel(item.eventType, date)}`}
-                            >
-                              View details <Icon name="arrow" size={15} />
-                            </Button>
-                          </div>
+                          {item.status === "needs_details" && (
+                            <span className="event-timeline-attention">
+                              The team needs more details. Open chat to follow
+                              up.
+                            </span>
+                          )}
                         </div>
-                      </div>
-                    </article>
+                      }
+                      badge={<BookingStatusBadge status={item.status} />}
+                      actions={
+                        <div className="event-timeline-actions">
+                          {onOpenChat && (
+                            <Button
+                              variant="light"
+                              icon="message"
+                              onClick={() => onOpenChat(item.reference)}
+                              aria-label={`Open chat for ${bookingRequestLabel(item.eventType, date)}`}
+                            >
+                              Open chat
+                            </Button>
+                          )}
+                          <Button
+                            variant="secondary"
+                            onClick={() => onDetails(item)}
+                            aria-label={`View details for ${bookingRequestLabel(item.eventType, date)}`}
+                          >
+                            View details <Icon name="arrow" size={15} />
+                          </Button>
+                        </div>
+                      }
+                    />
                   </li>
                 ))}
               </ul>

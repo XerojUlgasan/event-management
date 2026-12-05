@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { ActionLink, Badge } from "@event-management/ui";
+import { ActionLink, Badge, ListingCard } from "@event-management/ui";
 import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
@@ -105,24 +105,33 @@ export function ScheduleAgenda({
                   className="organizer-schedule-row"
                   data-next={isNext || undefined}
                 >
-                  <div className="organizer-schedule-details">
-                    <div className="organizer-schedule-event-heading">
-                      <h4>{eventType}</h4>
+                  <ListingCard
+                    title={eventType}
+                    titleAs="h4"
+                    icon="calendar"
+                    description={
+                      day.contactName?.trim() || "Contact not recorded"
+                    }
+                    metadata={<ScheduledTime day={day} />}
+                    badge={
                       <Badge tone={isNext ? "accent" : "neutral"}>
                         {isNext ? "Next scheduled this month" : "Scheduled"}
                       </Badge>
-                    </div>
-                    <p>{day.contactName?.trim() || "Contact not recorded"}</p>
-                    <ScheduledTime day={day} />
-                  </div>
-                  <ActionLink
-                    href={organizerBookingHref(workspaceHref, day.inquiryId)}
-                  >
-                    Open inquiry
-                    <span className="sr-only">
-                      {` for ${eventType} on ${bookingDate(date)}`}
-                    </span>
-                  </ActionLink>
+                    }
+                    actions={
+                      <ActionLink
+                        href={organizerBookingHref(
+                          workspaceHref,
+                          day.inquiryId,
+                        )}
+                      >
+                        Open inquiry
+                        <span className="sr-only">
+                          {` for ${eventType} on ${bookingDate(date)}`}
+                        </span>
+                      </ActionLink>
+                    }
+                  />
                 </li>
               );
             })}

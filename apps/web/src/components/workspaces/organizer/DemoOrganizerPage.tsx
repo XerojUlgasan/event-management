@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ActionLink,
   Badge,
+  ListingCard,
   PageHeader,
   Panel,
   FormField,
@@ -345,28 +346,28 @@ function DemoOrganizerPageContent({
                 </FormField>
               </details>
             )}
-            <div className="demo-grid">
+            <div className="demo-grid demo-managed-workspaces">
               {managed.map((item) => (
-                <Panel
-                  className="demo-organizer-card"
-                  as="article"
-                  title={<h2>{item.name}</h2>}
+                <ListingCard
                   key={item.id}
-                >
-                  <div className="demo-stack">
-                    {item.image && <img src={item.image} alt="" />}
-                    <div className="demo-actions">
+                  title={item.name}
+                  titleAs="h2"
+                  image={item.image}
+                  description={
+                    item.tagline || item.location || "Organizer workspace"
+                  }
+                  metadata={`Open ${item.name}`}
+                  badge={
+                    <>
                       <VerificationBadge status={item.verification} />
                       {item.suspended && <Badge tone="danger">Suspended</Badge>}
-                    </div>
-                    <p>
-                      {item.tagline || item.location || "Organizer workspace"}
-                    </p>
-                    <ActionLink href={organizerWorkspaceHref(item.id)}>
-                      Open {item.name}
-                    </ActionLink>
-                  </div>
-                </Panel>
+                    </>
+                  }
+                  link={{
+                    href: organizerWorkspaceHref(item.id),
+                    label: `Open ${item.name}`,
+                  }}
+                />
               ))}
             </div>
           </>

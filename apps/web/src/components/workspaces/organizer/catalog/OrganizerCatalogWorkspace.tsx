@@ -207,6 +207,7 @@ function OrganizerCatalogContent({
 
               return (
                 <CatalogCard
+                  variant="organizer-catalog"
                   key={`${item.collection}/${item.id}`}
                   image={
                     item.imageUrl ? catalogMediaSrc(item.imageUrl) : undefined

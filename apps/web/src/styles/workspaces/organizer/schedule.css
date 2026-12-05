@@ -50,53 +50,74 @@
 }
 
 .organizer-schedule-list {
+  display: grid;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.organizer-schedule-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: 1rem;
-  padding: 0.75rem;
-  border-top: 1px solid var(--border-default);
-}
-
-.organizer-schedule-row[data-next] {
-  border-radius: var(--radius-button);
-  border-top-color: var(--accent-border);
+.organizer-schedule-row[data-next] .ui-listing-card {
+  border-color: var(--accent-border);
   background: var(--surface-warm);
 }
 
-.organizer-schedule-details {
-  flex: 1 1 14rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.organizer-schedule-event-heading {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.5rem;
-}
-
-.organizer-schedule-event-heading h4 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.organizer-schedule-details p {
-  margin: 0.25rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.875rem;
-}
-
 .organizer-schedule-time {
+  margin: 0;
   font-variant-numeric: tabular-nums;
+}
+
+@media (width > 620px) {
+  .organizer-schedule-list {
+    gap: 0;
+  }
+  .organizer-schedule-row .ui-listing-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    border: 0;
+    border-top: 1px solid var(--border-default);
+    border-radius: 0;
+    background: var(--transparent);
+  }
+  .organizer-schedule-row[data-next] .ui-listing-card {
+    border-top-color: var(--accent-border);
+    border-radius: var(--radius-button);
+    background: var(--surface-warm);
+  }
+  .organizer-schedule-row .ui-listing-card-main {
+    flex: 1 1 14rem;
+    padding: 0.75rem;
+  }
+  .organizer-schedule-row .ui-listing-card-media {
+    display: none;
+  }
+  .organizer-schedule-row .ui-listing-card-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.5rem;
+  }
+  .organizer-schedule-row .ui-listing-card-title {
+    display: block;
+    overflow: visible;
+    font: 700 1rem / 1.4 var(--font-sans);
+  }
+  .organizer-schedule-row .ui-listing-card-badge {
+    order: 1;
+    margin: 0;
+  }
+  .organizer-schedule-row .ui-listing-card-description,
+  .organizer-schedule-row .ui-listing-card-meta {
+    order: 2;
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 0.875rem;
+  }
+  .organizer-schedule-row .ui-listing-card-actions {
+    border: 0;
+    padding: 0.75rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

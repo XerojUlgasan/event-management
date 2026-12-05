@@ -289,7 +289,7 @@ function StorefrontCollection({
 
   return (
     <section
-      className={`section ${collection === "packages" ? "packages" : ""}`}
+      className={`section${collection === "packages" ? " packages" : ""}${preview ? " salikha-discovery" : ""}`}
     >
       <div className="section-heading">
         {preview ? (

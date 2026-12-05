@@ -61,58 +61,55 @@
 }
 
 .organizer-overview-list {
+  display: grid;
+  gap: 0.5rem;
   list-style: none;
   margin: 0.35rem 0 0;
   padding: 0;
 }
 
-.organizer-overview-list li {
-  border-top: 1px solid var(--line);
-}
-
-.organizer-overview-list a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  column-gap: 0.75rem;
-  row-gap: 0.45rem;
-  padding: 0.8rem 0.25rem;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.organizer-overview-list a:hover {
-  background: var(--surface-subtle);
-}
-
-.organizer-overview-list a:is(:hover, :focus-visible) strong {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.organizer-overview-row-copy {
-  display: grid;
-  gap: 0.15rem;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.organizer-overview-row-copy strong {
-  color: var(--ink);
-  font-size: 0.95rem;
-}
-
-.organizer-overview-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.organizer-overview-list a svg {
-  flex: none;
-  color: var(--muted);
+@media (width > 620px) {
+  .organizer-overview-list {
+    gap: 0;
+  }
+  .organizer-overview-list .ui-listing-card {
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--transparent);
+  }
+  .organizer-overview-list .ui-listing-card-main {
+    padding: 0.8rem 0.25rem;
+  }
+  .organizer-overview-list .ui-listing-card-media {
+    display: none;
+  }
+  .organizer-overview-list .ui-listing-card-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.15rem 0.75rem;
+    color: var(--muted);
+  }
+  .organizer-overview-list .ui-listing-card-title,
+  .organizer-overview-list .ui-listing-card-description {
+    display: block;
+    overflow: visible;
+  }
+  .organizer-overview-list .ui-listing-card-title {
+    font: 700 0.95rem / 1.4 var(--font-sans);
+  }
+  .organizer-overview-list .ui-listing-card-description,
+  .organizer-overview-list .ui-listing-card-meta {
+    grid-column: 1;
+    margin: 0;
+    font-size: 0.875rem;
+  }
+  .organizer-overview-list .ui-listing-card-badge {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+    margin: 0;
+  }
 }
 
 .organizer-overview-state,

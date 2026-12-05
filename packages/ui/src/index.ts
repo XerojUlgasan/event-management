@@ -23,6 +23,8 @@ export { Brand } from "./molecules/Brand";
 export { BRAND_LOGO_URL } from "./assets/brand";
 export { StatCard } from "./molecules/StatCard";
 export { Panel } from "./molecules/Panel";
+export { ListingCard } from "./molecules/ListingCard";
+export type { ListingCardProps } from "./molecules/ListingCard";
 export { SearchField } from "./molecules/SearchField";
 export { Tabs } from "./molecules/Tabs";
 export type { TabItem } from "./molecules/Tabs";

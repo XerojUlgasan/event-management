@@ -13,8 +13,7 @@
   justify-content: space-between;
   gap: 12px;
 }
-.pe-list h1,
-.pe-card h2 {
+.pe-list h1 {
   font-family: var(--font-serif);
 }
 .pe-list-head p {
@@ -37,61 +36,12 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
 }
-.pe-card {
-  background: var(--surface-base);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.pe-card-image-wrap > .ui-catalog-thumbnail {
-  width: 100%;
-  height: 210px;
-  object-fit: cover;
-}
-.pe-card-body {
-  padding: 20px;
-}
-.pe-card-body > span {
-  color: var(--status-danger-dark);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.pe-card h2 {
-  font-size: 23px;
-  margin: 10px 0;
-}
-.pe-card-body > p {
-  color: var(--text-muted);
-  min-height: 42px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.pe-card-meta {
-  display: flex;
-  gap: 30px;
-  border-top: 1px solid var(--accent-soft);
-  padding: 16px 0;
-}
-.pe-card-meta small,
-.pe-card-meta strong {
-  display: block;
-}
-.pe-card-meta small {
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
 .pe-card-actions {
-  border-top: 1px solid var(--accent-soft);
-  padding-top: 14px;
+  width: 100%;
   flex-wrap: wrap;
 }
-.pe-card-actions span {
-  margin-right: auto;
-}
 .pe-card-actions button {
+  min-height: 44px;
   padding: 7px 9px;
   font-size: 12px;
 }
@@ -562,6 +512,10 @@ dialog.pe-overlay::backdrop {
   position: relative;
 }
 .pe-actions-menu summary {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
   list-style: none;
   cursor: pointer;
   border: 1px solid var(--border-default);
@@ -764,56 +718,10 @@ dialog.pe-media-dialog::backdrop {
   outline: 2px solid var(--accent-strong);
   outline-offset: -3px;
 }
-.pe-card-image-placeholder {
-  height: 210px;
-  display: grid;
-  place-items: center;
-  background: var(--accent-soft);
-  color: var(--text-muted);
-  font-size: 13px;
-}
-.pe-card-meta > div {
-  min-width: 0;
-}
-.pe-card-meta strong {
-  overflow-wrap: anywhere;
-}
 .pe-actions-menu summary:focus-visible,
 .pe-card-actions button:focus-visible {
   outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
-}
-.pe-card {
-  display: flex;
-  flex-direction: column;
-}
-.pe-card-image-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-.pe-card-event-badge {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  padding: 3px 9px;
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--overlay-black) 52%, var(--transparent));
-  color: var(--surface-base);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  backdrop-filter: blur(4px);
-  pointer-events: none;
-  line-height: 1.5;
-}
-.pe-card-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-}
-.pe-card-meta {
-  margin-top: auto;
 }
 .pe-list-head > div {
   min-width: 0;

@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Input,
+  ListingCard,
   MonthCalendar,
   Panel,
   Textarea,
@@ -413,16 +414,18 @@ export function DemoOrganizerOperations({
             date ? "Inquiries for the selected date" : "Inquiries in this month"
           }
         >
-          <div className="demo-stack">
+          <div className="demo-stack demo-calendar-records">
             {matchingDates.length ? (
               matchingDates.map((item) => (
-                <article className="demo-record" key={item.id}>
-                  <strong>{item.event}</strong>
-                  <p>
-                    {item.name} · {dateLabel(item.date)}
-                  </p>
-                  <a href={bookingHref(item.id)}>View inquiry</a>
-                </article>
+                <ListingCard
+                  key={item.id}
+                  title={item.event}
+                  titleAs="span"
+                  description={`${item.name} · ${dateLabel(item.date)}`}
+                  metadata="View inquiry"
+                  icon="calendar"
+                  link={{ href: bookingHref(item.id), label: "View inquiry" }}
+                />
               ))
             ) : (
               <Empty>No inquiries received in this selection.</Empty>
@@ -448,19 +451,23 @@ export function DemoOrganizerOperations({
           {conversationList.filter((item) =>
             item.name.toLowerCase().includes(search.toLowerCase()),
           ).length ? (
-            <div className="demo-grid">
+            <div className="demo-grid demo-customer-records">
               {conversationList
                 .filter((item) =>
                   item.name.toLowerCase().includes(search.toLowerCase()),
                 )
                 .map((item) => (
-                  <article className="demo-record" key={item.id ?? item.name}>
-                    <h3>{item.name}</h3>
-                    <p>{item.subject}</p>
-                    <a href={messageHref(item.id ?? item.name)}>
-                      View conversation
-                    </a>
-                  </article>
+                  <ListingCard
+                    key={item.id ?? item.name}
+                    title={item.name}
+                    description={item.subject}
+                    metadata="View conversation"
+                    icon="users"
+                    link={{
+                      href: messageHref(item.id ?? item.name),
+                      label: "View conversation",
+                    }}
+                  />
                 ))}
             </div>
           ) : (

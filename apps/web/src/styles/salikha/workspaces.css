@@ -107,6 +107,88 @@
   border-bottom: 0;
 }
 
+@media (width > 620px) {
+  .demo-managed-workspaces .ui-listing-card-main {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+  }
+  .demo-managed-workspaces .ui-listing-card-body {
+    display: contents;
+  }
+  .demo-managed-workspaces .ui-listing-card-title {
+    grid-row: 1;
+  }
+  .demo-managed-workspaces .ui-listing-card-media {
+    grid-row: 2;
+    width: 100%;
+    aspect-ratio: 16 / 7;
+  }
+  .demo-managed-workspaces .ui-listing-card-media:not(:has(img)) {
+    display: none;
+  }
+  .demo-managed-workspaces .ui-listing-card-badge {
+    grid-row: 3;
+    margin: 0;
+  }
+  .demo-managed-workspaces .ui-listing-card-description {
+    grid-row: 4;
+    margin: 0;
+  }
+  .demo-managed-workspaces .ui-listing-card-meta {
+    grid-row: 5;
+    margin: 0;
+  }
+  .demo-managed-workspaces .ui-listing-card-chevron {
+    display: none;
+  }
+  .demo-managed-workspaces .ui-listing-card-title,
+  .demo-managed-workspaces .ui-listing-card-description {
+    display: block;
+    overflow: visible;
+  }
+
+  .demo-calendar-records .ui-listing-card,
+  .demo-customer-records .ui-listing-card {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--transparent);
+  }
+  .demo-calendar-records .ui-listing-card-main,
+  .demo-customer-records .ui-listing-card-main {
+    padding: 0.7rem 0;
+  }
+  .demo-calendar-records .ui-listing-card-media,
+  .demo-customer-records .ui-listing-card-media,
+  .demo-calendar-records .ui-listing-card-chevron,
+  .demo-customer-records .ui-listing-card-chevron {
+    display: none;
+  }
+  .demo-calendar-records .ui-listing-card-body,
+  .demo-customer-records .ui-listing-card-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .demo-calendar-records .ui-listing-card-title,
+  .demo-customer-records .ui-listing-card-title,
+  .demo-calendar-records .ui-listing-card-description,
+  .demo-customer-records .ui-listing-card-description {
+    display: block;
+    overflow: visible;
+  }
+  .demo-calendar-records .ui-listing-card-description,
+  .demo-customer-records .ui-listing-card-description,
+  .demo-calendar-records .ui-listing-card-meta,
+  .demo-customer-records .ui-listing-card-meta {
+    margin: 0;
+    font-size: inherit;
+  }
+}
+
 .demo-workspace .demo-muted,
 .demo-workspace .demo-status {
   color: var(--muted);
@@ -126,7 +208,6 @@
   overflow-wrap: anywhere;
 }
 
-.demo-organizer-card img,
 .demo-storefront-preview img {
   width: 100%;
   aspect-ratio: 16 / 7;

@@ -1,8 +1,7 @@
-import { Button, Panel } from "@event-management/ui";
+import { Button, ListingCard } from "@event-management/ui";
 import type { KnowledgeSummary } from "@event-management/contracts/catalog-knowledge";
 import { KnowledgeHelp, knowledgeCoverageHelp } from "./KnowledgeDisplay";
 
-// KPI tiles compose Panel because StatCard requires an unrelated menu and detail.
 function Metric({
   label,
   indexed,
@@ -21,44 +20,53 @@ function Metric({
   const ratio = total ? indexed / total : 0;
 
   return (
-    <Panel
+    <div
       className={`knowledge-metric${attention && indexed ? " knowledge-metric-alert" : ""}${selected ? " knowledge-metric-selected" : ""}`}
     >
-      <div className="knowledge-metric-label">
-        {label}{" "}
-        <KnowledgeHelp
-          text={
-            attention
-              ? "Eligible listings that are partial, pending, or need refresh. Select to filter the table."
-              : knowledgeCoverageHelp
-          }
-        />
-      </div>
-      {onClick ? (
-        <Button
-          variant="plain"
-          className="knowledge-metric-button"
-          aria-pressed={selected}
-          onClick={onClick}
-        >
-          <strong>{indexed}</strong>
-          <span> / {total}</span>
-        </Button>
-      ) : (
-        <div className="knowledge-metric-value">
-          <strong>{total ? `${(ratio * 100).toFixed(1)}%` : "—"}</strong>
-          <span>
-            {indexed} / {total}
-          </span>
-        </div>
-      )}
-      <div className="knowledge-target">
-        <span>Target {attention ? "0" : "100%"}</span>
-      </div>
-      <div className="knowledge-track" aria-hidden="true">
-        <span style={{ width: `${ratio * 100}%` }} />
-      </div>
-    </Panel>
+      <ListingCard
+        title={label}
+        titleAs="span"
+        icon={attention ? "alert" : "chart"}
+        metadata={
+          <div className="knowledge-metric-details">
+            <KnowledgeHelp
+              text={
+                attention
+                  ? "Eligible listings that are partial, pending, or need refresh. Select to filter the table."
+                  : knowledgeCoverageHelp
+              }
+            />
+            {!onClick && (
+              <div className="knowledge-metric-value">
+                <strong>{total ? `${(ratio * 100).toFixed(1)}%` : "—"}</strong>
+                <span>
+                  {indexed} / {total}
+                </span>
+              </div>
+            )}
+            <div className="knowledge-target">
+              Target {attention ? "0" : "100%"}
+            </div>
+            <div className="knowledge-track" aria-hidden="true">
+              <span style={{ width: `${ratio * 100}%` }} />
+            </div>
+          </div>
+        }
+        actions={
+          onClick && (
+            <Button
+              variant="plain"
+              className="knowledge-metric-button"
+              aria-pressed={selected}
+              onClick={onClick}
+            >
+              <strong>{indexed}</strong>
+              <span> / {total}</span>
+            </Button>
+          )
+        }
+      />
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Button, CatalogThumbnail } from "@event-management/ui";
+import { Badge, Button, ListingCard } from "@event-management/ui";
 import type { MouseEventHandler } from "react";
 import {
   packageImageSrc,
@@ -29,53 +29,44 @@ export function CatalogListingCard({
   organizerName?: string;
   action: CardAction;
 }) {
-  const link = "href" in action;
-  const actionLabel = (
-    <>
-      View {kind} <span aria-hidden="true">↗</span>
-    </>
-  );
-  const content = (
-    <>
-      <div className="catalog-card-image">
-        <CatalogThumbnail src={packageImageSrc(item.imageUrl)} />
-        {item.eventType && (
-          <span className="catalog-card-event-badge">{item.eventType}</span>
-        )}
-      </div>
-      <div className="catalog-card-body">
-        <span className="catalog-card-kicker">
-          {organizerName ?? `Event ${kind}`}
-        </span>
-        <h3>{item.name}</h3>
-        <p>{item.description}</p>
-        {(price || secondary) && (
-          <div className="catalog-card-meta">
-            {price && <span>{price}</span>}
-            {secondary && <span>{secondary}</span>}
-          </div>
-        )}
-        {link ? (
-          <span className="button button-secondary catalog-card-action">
-            {actionLabel}
-          </span>
-        ) : (
-          <Button
-            variant="secondary"
-            className="catalog-card-action"
-            onClick={action.onPreview}
-          >
-            {actionLabel}
-          </Button>
-        )}
-      </div>
-    </>
-  );
+  const preview = "onPreview" in action ? action.onPreview : undefined;
 
   return (
-    <article className="catalog-card">
-      {link ? <a href={action.href}>{content}</a> : content}
-    </article>
+    <ListingCard
+      variant="catalog"
+      title={item.name}
+      image={packageImageSrc(item.imageUrl)}
+      eyebrow={organizerName ?? `Event ${kind}`}
+      description={preview ? item.description : undefined}
+      metadata={
+        (price || secondary) && (
+          <>
+            {price && <span>{price}</span>}
+            {secondary && <span>{secondary}</span>}
+          </>
+        )
+      }
+      badge={item.eventType && <Badge tone="neutral">{item.eventType}</Badge>}
+      link={
+        "href" in action
+          ? {
+              href: action.href,
+              cue: (
+                <>
+                  View {kind} <span>↗</span>
+                </>
+              ),
+            }
+          : undefined
+      }
+      actions={
+        preview && (
+          <Button variant="secondary" onClick={preview}>
+            View {kind} <span aria-hidden="true">↗</span>
+          </Button>
+        )
+      }
+    />
   );
 }
 
