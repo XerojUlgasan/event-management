@@ -16,6 +16,12 @@ const quotationCursor = z.object({
   id: z.uuid(),
 });
 
+const contactName = sql<
+  string | null
+>`coalesce(b.inquiry_details #>> '{contact,name}', b.contact_name)`.as(
+  "contactName",
+);
+
 function organizerQuotations(db: Kysely<DB>, organizerId: string) {
   return db
     .selectFrom("quotations as q")
@@ -26,7 +32,7 @@ function organizerQuotations(db: Kysely<DB>, organizerId: string) {
       "q.id",
       "b.id as inquiryId",
       "b.event_type as eventType",
-      "b.contact_name as contactName",
+      contactName,
       "q.version",
       "q.status",
       "q.total_amount_minor as amountMinor",
@@ -148,7 +154,7 @@ export async function listOrganizerScheduleService(
       "e.ends_at as endsAt",
       "b.time_zone as timeZone",
       "b.event_type as eventType",
-      "b.contact_name as contactName",
+      contactName,
       "e.status",
     ])
     .orderBy("e.day", "asc")

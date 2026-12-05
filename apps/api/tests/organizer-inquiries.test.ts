@@ -928,11 +928,18 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
 
   assert.deepEqual(retry, receipt);
   const { rows } = await pool.query(
-    "select preferred_date, requested_days, inquiry_details, venue_id, requested_services from booking_requests where id = $1",
+    `select preferred_date, requested_days, inquiry_details, venue_id, requested_services,
+      contact_name, phone_number, preferred_venue_location, special_requests, budget
+      from booking_requests where id = $1`,
     [receipt.inquiryId],
   );
   assert.equal(rows[0].preferred_date, null);
   assert.equal(rows[0].requested_days, null);
+  assert.equal(rows[0].contact_name, null);
+  assert.equal(rows[0].phone_number, null);
+  assert.equal(rows[0].preferred_venue_location, null);
+  assert.equal(rows[0].special_requests, null);
+  assert.equal(rows[0].budget, null);
   assert.equal(rows[0].venue_id, venue.rows[0].id);
   assert.deepEqual(
     rows[0].requested_services.map(

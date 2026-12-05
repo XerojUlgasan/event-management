@@ -56,6 +56,7 @@ export async function createBookingRequestInTransaction(
   storefront?: { organizerId: string; submissionKey: string },
 ) {
   const organizerId = storefront?.organizerId ?? initialOrganizerId;
+  const inquiryDetails = extra?.inquiryDetails;
   const today = calendarDateInTimeZone(new Date(), input.timeZone);
 
   if (input.requestedDays.some((day) => day.date < today))
@@ -199,14 +200,14 @@ export async function createBookingRequestInTransaction(
     ends_at: null,
     time_zone: input.timeZone,
     guest_count: input.guestCount ?? null,
-    contact_name: input.contactName,
-    phone_number: input.phoneNumber,
-    preferred_venue_location: input.preferredVenueLocation ?? null,
-    special_requests: input.specialRequests || null,
-    budget: extra?.budget ?? null,
-    inquiry_details: extra?.inquiryDetails
-      ? JSON.stringify(extra.inquiryDetails)
-      : null,
+    contact_name: inquiryDetails ? null : input.contactName,
+    phone_number: inquiryDetails ? null : input.phoneNumber,
+    preferred_venue_location: inquiryDetails
+      ? null
+      : (input.preferredVenueLocation ?? null),
+    special_requests: inquiryDetails ? null : input.specialRequests || null,
+    budget: inquiryDetails ? null : (extra?.budget ?? null),
+    inquiry_details: inquiryDetails ? JSON.stringify(inquiryDetails) : null,
     requested_services: services.length ? JSON.stringify(services) : null,
     status: "under_review",
     out_of_range:

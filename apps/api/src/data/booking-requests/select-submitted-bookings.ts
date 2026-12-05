@@ -14,7 +14,5 @@ export function selectSubmittedBookings(db: Kysely<DB>) {
       customer_id: NotNull;
       event_type: NotNull;
       time_zone: NotNull;
-      contact_name: NotNull;
-      phone_number: NotNull;
     }>();
 }

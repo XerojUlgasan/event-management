@@ -16,6 +16,7 @@ export function InquirySelections({
         : null);
 
   if (
+    !details.dateFlexible &&
     !details.package &&
     !venue &&
     !details.venueDetails &&

@@ -45,13 +45,24 @@ export async function bookingRequestDtos(
   );
 
   return rows.map((r) => {
+    const inquiryDetails =
+      r.inquiry_details == null
+        ? null
+        : inquiryDetailsSchema.parse(r.inquiry_details);
+    const contactName = inquiryDetails
+      ? inquiryDetails.contact.name
+      : r.contact_name;
+    const phoneNumber = inquiryDetails
+      ? inquiryDetails.contact.phoneNumber
+      : r.phone_number;
+
     if (
       !r.submitted_at ||
       r.event_type == null ||
       r.time_zone == null ||
       r.customer_id == null ||
-      r.contact_name == null ||
-      r.phone_number == null
+      contactName == null ||
+      phoneNumber == null
     )
       throw new Error("Expected a submitted booking request");
 
@@ -83,10 +94,7 @@ export async function bookingRequestDtos(
       packageName: pkg?.name ?? null,
       eventType: r.event_type,
       preferredDate: r.preferred_date,
-      inquiryDetails:
-        r.inquiry_details == null
-          ? null
-          : inquiryDetailsSchema.parse(r.inquiry_details),
+      inquiryDetails,
       requestedDays:
         days?.map((day) => {
           let schedule = day.eventDayId
@@ -136,14 +144,18 @@ export async function bookingRequestDtos(
       endsAt: r.ends_at?.toISOString() ?? null,
       timeZone,
       guestCount: r.guest_count,
-      contactName: r.contact_name,
-      phoneNumber: r.phone_number,
-      preferredVenueLocation: r.preferred_venue_location,
-      specialRequests: r.special_requests,
+      contactName,
+      phoneNumber,
+      preferredVenueLocation: inquiryDetails
+        ? inquiryDetails.venueDetails
+        : r.preferred_venue_location,
+      specialRequests: inquiryDetails
+        ? inquiryDetails.notes
+        : r.special_requests,
       requestedServices: reviewedServiceSchema
         .array()
         .parse(r.requested_services ?? []),
-      budget: r.budget,
+      budget: inquiryDetails ? inquiryDetails.budget : r.budget,
       status: r.status as Status,
       outOfRange: r.out_of_range,
       submittedAt: r.submitted_at.toISOString(),

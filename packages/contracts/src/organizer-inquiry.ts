@@ -84,7 +84,7 @@ export const organizerInquirySchema = z
   });
 
 export const inquiryDetailsSchema = z.object({
-  contact: z.object({ name: z.string(), phoneNumber: z.string() }).optional(),
+  contact: z.object({ name: z.string(), phoneNumber: z.string() }),
   dateFlexible: z.boolean(),
   datePreference: z.string().nullable(),
   package: z.object({ id, name: z.string() }).nullable(),
