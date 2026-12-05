@@ -79,6 +79,7 @@ function OrganizerStorefrontContent({
   }
 
   const { organizer, items } = catalog;
+  const introduction = details?.introduction || organizer.profile?.introduction;
   const contactLink = hasOrganizerContact(details) ? (
     <a href={`#${organizerContactId}`}>Contact</a>
   ) : null;
@@ -163,9 +164,7 @@ function OrganizerStorefrontContent({
         <section className="amac-hero">
           <div className="amac-hero-copy">
             <h1>{organizer.profile?.tagline || organizer.name}</h1>
-            {organizer.profile?.introduction && (
-              <p>{organizer.profile.introduction}</p>
-            )}
+            {introduction && <p>{introduction}</p>}
             <div className="amac-hero-actions">
               <a
                 className="button button-primary"
@@ -263,7 +262,11 @@ function OrganizerStorefrontContent({
         </div>
       </header>
       {content}
-      <OrganizerStorefrontFooter name={organizer.name} details={details} />
+      <OrganizerStorefrontFooter
+        name={organizer.name}
+        details={details}
+        showIntroduction={Boolean(collection || listing)}
+      />
     </div>
   );
 }

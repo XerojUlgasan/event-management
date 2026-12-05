@@ -34,9 +34,11 @@ function ContactLink({
 export function OrganizerStorefrontFooter({
   name,
   details,
+  showIntroduction,
 }: {
   name: string;
   details: OrganizerDetails | null;
+  showIntroduction: boolean;
 }) {
   const hasContact = hasOrganizerContact(details);
   const hasServiceArea = details?.serviceArea || details?.outOfTownGuidance;
@@ -50,7 +52,9 @@ export function OrganizerStorefrontFooter({
       <div className="salikha-wrap organizer-storefront-footer-details">
         <div>
           <strong>{name}</strong>
-          {details?.introduction && <p>{details.introduction}</p>}
+          {showIntroduction && details?.introduction && (
+            <p>{details.introduction}</p>
+          )}
         </div>
         {details && hasContact && (
           <section aria-labelledby={organizerContactId}>
