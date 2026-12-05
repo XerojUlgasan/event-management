@@ -1,0 +1,173 @@
+.organizer-quotations {
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.organizer-quotations .panel.organizer-quote-list {
+  padding: 0;
+}
+
+.organizer-quote-list > ul,
+.organizer-quote-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.organizer-quote-list-head {
+  display: none;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border-start-start-radius: var(--radius-panel);
+  border-start-end-radius: var(--radius-panel);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.organizer-quote-columns {
+  padding: 1rem;
+}
+
+.organizer-quote-row {
+  display: grid;
+  gap: 0.75rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.organizer-quote-row + .organizer-quote-row,
+.organizer-quote-items li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.organizer-quote-context,
+.organizer-quote-list-total {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.organizer-quote-context > span,
+.organizer-quote-context > p,
+.organizer-quote-total-label,
+.organizer-quote-status time {
+  color: var(--text-muted);
+}
+
+.organizer-quote-context > span,
+.organizer-quote-total-label,
+.organizer-quote-status {
+  font-size: 0.875rem;
+}
+
+.organizer-quote-list-total,
+.organizer-quote-amounts dd,
+.organizer-quote-items strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.organizer-quote-status,
+.organizer-quote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.organizer-quote-total-accessible {
+  display: none;
+}
+
+@container (min-width: 34rem) {
+  .organizer-quote-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 52rem) {
+  .organizer-quote-columns {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 0.85fr)
+      13rem;
+    gap: 1rem;
+  }
+
+  .organizer-quote-row {
+    border-block-start: 1px solid var(--line);
+  }
+
+  .organizer-quote-total-label {
+    display: none;
+  }
+
+  .organizer-quote-total-accessible {
+    display: block;
+  }
+}
+
+.drawer-backdrop:has(> .organizer-quote-drawer) {
+  overflow: hidden;
+}
+
+.detail-drawer.organizer-quote-drawer {
+  box-sizing: border-box;
+  width: min(100%, 31rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  overscroll-behavior: contain;
+}
+
+.organizer-quote-detail {
+  display: grid;
+  gap: 1.5rem;
+  margin-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.organizer-quote-detail h3,
+.organizer-quote-detail p,
+.organizer-quote-amounts,
+.organizer-quote-amounts dd {
+  margin: 0;
+}
+
+.organizer-quote-detail h3 {
+  font-size: 1rem;
+}
+
+.organizer-quote-amounts {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.organizer-quote-amounts > div,
+.organizer-quote-items > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem;
+  padding-block: 0.5rem;
+  align-items: baseline;
+}
+
+.organizer-quote-amounts > div + div {
+  border-block-start: 1px solid var(--line);
+}
+
+.organizer-quote-items {
+  margin-block-start: 0.5rem;
+}
+
+.organizer-quote-items li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2.5rem;
+}
+
+.organizer-quote-items li > span {
+  white-space: pre-wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .organizer-quote-drawer {
+    animation: none;
+  }
+}

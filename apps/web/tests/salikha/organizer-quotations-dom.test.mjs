@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
+import { createServer } from "vite";
+
+const workspaceHref = "/app/organizers/organizer-one";
+const organizerSlug = "organizer-one";
+const listPath = "/v1/organizer-operations/quotations";
+const inquiryId = "inquiry-one";
+const conversationId = "conversation-one";
+const sentAt = "2026-12-04T04:00:00.000Z";
+
+const sent = {
+  id: "sent-version",
+  inquiryId,
+  eventType: "Wedding",
+  contactName: "Customer Example",
+  version: 3,
+  status: "sent",
+  amountMinor: 150000,
+  currency: "PHP",
+  sentAt,
+};
+
+const replaced = {
+  ...sent,
+  id: "replaced-version",
+  version: 2,
+  status: "superseded",
+  amountMinor: 87450,
+};
+
+const legacy = {
+  ...sent,
+  id: "legacy-version",
+  version: 1,
+  status: "draft",
+  amountMinor: 100000,
+  sentAt: null,
+};
+
+let browser, server, cache, act, createElement, root, Operations;
+const nativeFetch = globalThis.fetch;
+
+before(async () => {
+  browser = new Window({
+    url: `http://localhost${workspaceHref}/quotations?existing=1`,
+  });
+
+  for (const name of [
+    "window",
+    "document",
+    "navigator",
+    "HTMLElement",
+    "Element",
+    "Node",
+    "Event",
+  ]) {
+    Object.defineProperty(globalThis, name, {
+      value: browser[name],
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  ({ act, createElement } = await import("react"));
+  const { createRoot } = await import("react-dom/client");
+  root = createRoot(document.body);
+  cache = await mkdtemp(join(tmpdir(), "salikha-quotations-"));
+  server = await createServer({
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    cacheDir: cache,
+    configFile: false,
+    appType: "custom",
+    server: { middlewareMode: true },
+    esbuild: { jsx: "automatic" },
+    resolve: {
+      noExternal: ["@uiw/react-markdown-preview"],
+      external: ["@babel/runtime"],
+    },
+    ssr: {
+      noExternal: [
+        "@uiw/react-markdown-preview",
+        "@uiw/react-md-editor",
+        "@event-management/ui",
+      ],
+    },
+    logLevel: "silent",
+  });
+  ({ OrganizerOperations: Operations } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerOperations.tsx",
+  ));
+});
+
+after(async () => {
+  if (root) await act(async () => root.unmount());
+
+  globalThis.fetch = nativeFetch;
+  await server?.close();
+  browser?.close();
+
+  if (cache) await rm(cache, { recursive: true, force: true });
+});
+
+async function click(label) {
+  const button = [...document.querySelectorAll("button")].find(
+    (node) =>
+      node.textContent.trim() === label ||
+      node.getAttribute("aria-label")?.startsWith(label),
+  );
+
+  assert.ok(button, `Missing button "${label}"`);
+  await act(async () => {
+    button.focus();
+    button.click();
+  });
+
+  return button;
+}
+
+function detail(quotation, fields) {
+  return {
+    ...quotation,
+    conversationId,
+    baseAmountMinor: 100000,
+    previousVersion: null,
+    revisionReason: null,
+    supersededAt: null,
+    items: [],
+    ...fields,
+  };
+}
+
+test("pages saved versions and keeps delayed responses out of the next drawer", async () => {
+  let resolveDelayed;
+  let sentOpens = 0;
+  let legacyOpens = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.credentials, "include");
+    assert.equal(options.headers["X-Organizer-Slug"], organizerSlug);
+    const { pathname, searchParams } = new URL(url);
+
+    switch (pathname) {
+      case listPath:
+        return Response.json(
+          searchParams.get("cursor") === "page-two"
+            ? { quotations: [legacy], nextCursor: null }
+            : { quotations: [sent, replaced], nextCursor: "page-two" },
+        );
+      case `${listPath}/${sent.id}`:
+        if (++sentOpens === 1) {
+          return new Promise((resolve) => {
+            resolveDelayed = () => resolve(Response.json(detail(sent)));
+          });
+        }
+
+        return Response.json(
+          detail(sent, {
+            previousVersion: 2,
+            revisionReason: "Updated guest count",
+          }),
+        );
+      case `${listPath}/${replaced.id}`:
+        return Response.json(
+          detail(replaced, {
+            items: [
+              {
+                id: "saved-line",
+                direction: "deduct",
+                description: "Early planning discount",
+                amountMinor: 12550,
+              },
+            ],
+          }),
+        );
+      case `${listPath}/${legacy.id}`:
+        if (++legacyOpens === 1)
+          return Response.json(
+            { error: "Quotation not found" },
+            { status: 404 },
+          );
+
+        return Response.json(detail(legacy, { conversationId: null }));
+      default:
+        assert.fail(`Unexpected request ${pathname}`);
+    }
+  };
+  await act(async () =>
+    root.render(
+      createElement(Operations, {
+        section: "quotations",
+        organizerSlug,
+        workspaceHref,
+      }),
+    ),
+  );
+  assert.match(
+    document.body.textContent,
+    /Wedding.*Customer Example.*₱1,500.00/,
+  );
+  const opener = await click("View version 3");
+  assert.equal(document.querySelector("dialog")?.open, true);
+  assert.match(document.querySelector("dialog").textContent, /Loading…/);
+  await click("Close panel");
+  assert.equal(document.activeElement, opener);
+  await click("View version 2");
+  await act(async () => resolveDelayed());
+  const drawer = document.querySelector("dialog");
+  assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
+  assert.match(drawer.textContent, /Early planning discount.*−₱125.50/);
+  assert.equal(
+    drawer.querySelector("a").getAttribute("href"),
+    `${workspaceHref}/bookings/${inquiryId}`,
+  );
+  assert.equal(
+    drawer.querySelectorAll("a")[1].getAttribute("href"),
+    `${workspaceHref}/messages?conversation=${conversationId}`,
+  );
+
+  await act(async () =>
+    drawer.dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
+  assert.equal(document.querySelector("dialog"), null);
+  await click("Next");
+  assert.match(document.body.textContent, /Legacy unsent/);
+  await click("View version 1");
+  assert.match(
+    document.querySelector("dialog").textContent,
+    /Quotation not found/,
+  );
+  await click("Try again");
+  assert.match(
+    document.querySelector("dialog").textContent,
+    /No sent date recorded/,
+  );
+  assert.equal(document.querySelectorAll("dialog a").length, 1);
+  await click("Close panel");
+  await click("Previous");
+  await click("View version 3");
+  assert.match(
+    document.querySelector("dialog").textContent,
+    /Revision of version 2.*Updated guest count/,
+  );
+  assert.equal(sentOpens, 2);
+  assert.equal(window.location.search, "?existing=1");
+});

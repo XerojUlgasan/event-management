@@ -1,5 +1,9 @@
 import { request } from "../../http/request";
 import type {
+  Quotation,
+  QuotationItem,
+} from "@event-management/contracts/quotations";
+import type {
   ChatConversation,
   ChatThread,
   ChatMessage,
@@ -15,7 +19,18 @@ export type OrganizerQuotation = {
   status: string;
   amountMinor: number;
   currency: string;
+  sentAt: Quotation["sentAt"];
 };
+
+export type OrganizerQuotationDetail = OrganizerQuotation &
+  Pick<Quotation, "baseAmountMinor" | "revisionReason" | "supersededAt"> & {
+    conversationId: string | null;
+    previousVersion: Quotation["version"] | null;
+    items: Pick<
+      QuotationItem,
+      "id" | "description" | "direction" | "amountMinor"
+    >[];
+  };
 
 export type OrganizerEventDay = {
   id: string;
@@ -84,6 +99,12 @@ export const getOrganizerQuotations = (slug: string, cursor?: string) =>
   operation<{ quotations: OrganizerQuotation[]; nextCursor: string | null }>(
     slug,
     `/quotations${cursorQuery(cursor)}`,
+  );
+
+export const getOrganizerQuotation = (slug: string, id: string) =>
+  operation<OrganizerQuotationDetail>(
+    slug,
+    `/quotations/${encodeURIComponent(id)}`,
   );
 
 export const getOrganizerSchedule = (slug: string, month: string) =>

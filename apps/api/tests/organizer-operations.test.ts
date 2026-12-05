@@ -317,6 +317,50 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       base_amount_minor: 100000,
       total_amount_minor: 100000,
       created_by: secondAdmin.id,
+      created_at: new Date("2099-01-01T00:00:00.000Z"),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const firstSent = new Date("2099-01-02T01:00:00.000Z");
+  const replacementSent = new Date("2099-01-03T01:00:00.000Z");
+  const deduction = {
+    id: randomUUID(),
+    kind: "deduction",
+    direction: "deduct",
+    description: "Early planning discount",
+    amountMinor: 12550,
+  };
+  const replaced = await db
+    .insertInto("quotations")
+    .values({
+      booking_request_id: inquiryId,
+      offered_package_id: pkg.id,
+      version: 2,
+      base_amount_minor: 100000,
+      total_amount_minor: 87450,
+      items: JSON.stringify([deduction]),
+      status: "superseded",
+      created_by: secondAdmin.id,
+      created_at: firstSent,
+      sent_at: firstSent,
+      superseded_at: replacementSent,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const sent = await db
+    .insertInto("quotations")
+    .values({
+      booking_request_id: inquiryId,
+      offered_package_id: pkg.id,
+      version: 3,
+      base_amount_minor: 150000,
+      total_amount_minor: 150000,
+      status: "sent",
+      created_by: secondAdmin.id,
+      created_at: replacementSent,
+      sent_at: replacementSent,
+      previous_quotation_id: replaced.id,
+      revision_reason: "Updated package for the larger guest list",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -330,16 +374,104 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const { quotations } = await call(
-    `${organizerPath}/quotations`,
+  const quotePath = `${organizerPath}/quotations`;
+  const list = await call(
+    `${quotePath}?limit=2`,
     200,
     secondAdmin,
+    undefined,
+    second.slug,
   );
-  assert.equal(quotations[0].id, quotation.id);
+  const summary = {
+    id: sent.id,
+    inquiryId,
+    eventType: input.eventType,
+    contactName: input.contactName,
+    version: 3,
+    status: "sent",
+    amountMinor: 150000,
+    currency: "PHP",
+    sentAt: replacementSent.toISOString(),
+  };
+  assert.deepEqual(list.quotations, [
+    summary,
+    {
+      ...summary,
+      id: replaced.id,
+      version: 2,
+      status: "superseded",
+      amountMinor: 87450,
+      sentAt: firstSent.toISOString(),
+    },
+  ]);
+  assert.ok(list.nextCursor);
+  const next = `${quotePath}?limit=2&cursor=${encodeURIComponent(list.nextCursor)}`;
+  const legacy = {
+    ...summary,
+    id: quotation.id,
+    version: 1,
+    status: "draft",
+    amountMinor: 100000,
+    sentAt: null,
+  };
+  assert.deepEqual(await call(next, 200, secondAdmin), {
+    quotations: [legacy],
+    nextCursor: null,
+  });
+  await call(next, 400, firstAdmin);
+  assert.deepEqual((await call(quotePath, 200, firstAdmin)).quotations, []);
+  const currentPath = `${quotePath}/${sent.id}`;
+  const currentDetail = {
+    ...summary,
+    baseAmountMinor: 150000,
+    conversationId,
+    previousVersion: 2,
+    revisionReason: "Updated package for the larger guest list",
+    supersededAt: null,
+    items: [],
+  };
+  assert.deepEqual(await call(currentPath, 200, secondAdmin), currentDetail);
   assert.deepEqual(
-    (await call(`${organizerPath}/quotations`, 200, firstAdmin)).quotations,
-    [],
+    await call(currentPath, 200, secondAdmin, undefined, second.slug, edge),
+    currentDetail,
   );
+  assert.deepEqual(
+    await call(`${quotePath}/${replaced.id}`, 200, secondAdmin),
+    {
+      ...list.quotations[1],
+      baseAmountMinor: 100000,
+      conversationId,
+      previousVersion: null,
+      revisionReason: null,
+      supersededAt: replacementSent.toISOString(),
+      items: [
+        {
+          id: deduction.id,
+          direction: deduction.direction,
+          description: deduction.description,
+          amountMinor: deduction.amountMinor,
+        },
+      ],
+    },
+  );
+  assert.deepEqual(
+    await call(`${quotePath}/${quotation.id}`, 200, secondAdmin),
+    {
+      ...legacy,
+      baseAmountMinor: 100000,
+      conversationId,
+      previousVersion: null,
+      revisionReason: null,
+      supersededAt: null,
+      items: [],
+    },
+  );
+  await call(currentPath, 401);
+  await call(currentPath, 403, customer, undefined, second.slug);
+  await call(currentPath, 403, firstAdmin, undefined, second.slug);
+  await call(currentPath, 404, firstAdmin, undefined, first.slug, edge);
+  await call(`${quotePath}/${randomUUID()}`, 404, secondAdmin);
+  await call(`${quotePath}/invalid`, 400, secondAdmin);
   const schedulePath = `${organizerPath}/schedule?month=2099-03-01`;
   const { eventDays } = await call(schedulePath, 200, secondAdmin);
   assert.equal(eventDays[0].id, eventDay.id);
