@@ -29,6 +29,7 @@ export const getOrganizerInquiryRouteHandler: AppRouteHandler<
     c.req.valid("param").id,
     undefined,
     c.get("organizer").id,
+    c.get("organizer").inquiryOnly,
   );
 
   return bookingRequest

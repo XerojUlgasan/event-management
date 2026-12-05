@@ -44,71 +44,80 @@ export type OrganizerEventDay = {
   status: string;
 };
 
-function operation<T>(organizerSlug: string, path: string, body?: unknown) {
+function operation<T>(
+  scope: { "X-Organizer-Id": string } | { "X-Organizer-Slug": string },
+  path: string,
+  body?: unknown,
+) {
   return request<T>(
     `/organizer-operations${path}`,
     body,
     undefined,
     undefined,
-    {
-      "X-Organizer-Slug": organizerSlug,
-    },
+    scope,
   );
 }
 
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getOrganizerInquiries = (slug: string, cursor?: string) =>
+export const getOrganizerInquiries = (organizerId: string, cursor?: string) =>
   operation<{ bookingRequests: BookingRequest[]; nextCursor: string | null }>(
-    slug,
+    { "X-Organizer-Id": organizerId },
     `/inquiries${cursorQuery(cursor)}`,
   );
 
-export const getOrganizerInquiry = (slug: string, id: string) =>
+export const getOrganizerInquiry = (organizerId: string, id: string) =>
   operation<{ bookingRequest: BookingRequest; conversationId: string | null }>(
-    slug,
+    { "X-Organizer-Id": organizerId },
     `/inquiries/${encodeURIComponent(id)}`,
   );
 
-export const getOrganizerConversations = (slug: string, cursor?: string) =>
+export const getOrganizerConversations = (
+  organizerId: string,
+  cursor?: string,
+) =>
   operation<{ conversations: ChatConversation[]; nextCursor: string | null }>(
-    slug,
+    { "X-Organizer-Id": organizerId },
     `/conversations${cursorQuery(cursor)}`,
   );
 
-export const getOrganizerThread = (slug: string, id: string, cursor?: string) =>
+export const getOrganizerThread = (
+  organizerId: string,
+  id: string,
+  cursor?: string,
+) =>
   operation<ChatThread>(
-    slug,
+    { "X-Organizer-Id": organizerId },
     `/conversations/${encodeURIComponent(id)}${cursorQuery(cursor)}`,
   );
 
 export const replyToOrganizerThread = (
-  slug: string,
+  organizerId: string,
   id: string,
   body: string,
   requestId: string,
 ) =>
   operation<{ message: ChatMessage }>(
-    slug,
+    { "X-Organizer-Id": organizerId },
     `/conversations/${encodeURIComponent(id)}/messages`,
     { body, requestId },
   );
 
 export const getOrganizerQuotations = (slug: string, cursor?: string) =>
   operation<{ quotations: OrganizerQuotation[]; nextCursor: string | null }>(
-    slug,
+    { "X-Organizer-Slug": slug },
     `/quotations${cursorQuery(cursor)}`,
   );
 
 export const getOrganizerQuotation = (slug: string, id: string) =>
   operation<OrganizerQuotationDetail>(
-    slug,
+    { "X-Organizer-Slug": slug },
     `/quotations/${encodeURIComponent(id)}`,
   );
 
 export const getOrganizerSchedule = (slug: string, month: string) =>
   operation<{ eventDays: OrganizerEventDay[] }>(
-    slug,
+    { "X-Organizer-Slug": slug },
     `/schedule?month=${encodeURIComponent(month)}-01`,
   );

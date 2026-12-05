@@ -33,8 +33,14 @@ async function performSend(
   imageFiles: CheckedMessageImage[] = [],
   abortSignal?: AbortSignal,
   organizerId?: string,
+  storefrontOnly = false,
 ): Promise<SendAdminMessageResult> {
-  const conversation = await findConversationData(db, id, organizerId);
+  const conversation = await findConversationData(
+    db,
+    id,
+    organizerId,
+    storefrontOnly,
+  );
 
   if (!conversation) return { kind: "not-found" };
 
@@ -52,6 +58,7 @@ async function performSend(
       imageFiles.map((image) => image.contentHash),
       true,
       organizerId,
+      storefrontOnly,
     );
 
     images = replay
@@ -70,6 +77,7 @@ async function performSend(
         undefined,
         false,
         organizerId,
+        storefrontOnly,
       ));
 
     if (!saved) throw new Error("Message persistence failed");

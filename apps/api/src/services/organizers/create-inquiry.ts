@@ -9,26 +9,15 @@ import {
 import { createBookingRequestInTransaction } from "../booking-requests/create-booking-request.js";
 import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
 import { activeVenues } from "../../data/venues/venue-queries.js";
-import { error } from "../booking-requests/booking-request-rules.js";
 
 export async function createOrganizerInquiry(
   db: Kysely<DB>,
-  slug: string,
+  organizerId: string,
   customerId: string,
   input: InquiryInput,
 ) {
   return db.transaction().execute(async (trx) => {
-    const organizer = await trx
-      .selectFrom("organizers")
-      .select("id")
-      .where("slug", "=", slug)
-      .where("published_at", "is not", null)
-      .forShare()
-      .executeTakeFirst();
-
-    if (!organizer) return error("Organizer not found", 404);
-
-    const submissionKey = `storefront:${organizer.id}:${customerId}:${input.requestId}`;
+    const submissionKey = `storefront:${organizerId}:${customerId}:${input.requestId}`;
     await sql`select pg_advisory_xact_lock(hashtextextended(${submissionKey}, 0))`.execute(
       trx,
     );
@@ -38,15 +27,30 @@ export async function createOrganizerInquiry(
       .innerJoin("conversations as c", (join) =>
         join
           .onRef("c.booking_request_id", "=", "b.id")
-          .onRef("c.organizer_id", "=", "b.organizer_id"),
+          .onRef("c.organizer_id", "=", "b.organizer_id")
+          .onRef("c.customer_id", "=", "b.customer_id"),
       )
-      .select(["b.id as inquiryId", "c.id as conversationId"])
+      .select(["b.id as inquiryId", "c.id as conversationId", "b.reference"])
       .where("b.storefront_request_id", "=", input.requestId)
-      .where("b.organizer_id", "=", organizer.id)
+      .where("b.organizer_id", "=", organizerId)
       .where("b.customer_id", "=", customerId)
       .executeTakeFirst();
 
     if (prior) return prior;
+
+    const organizer = await trx
+      .selectFrom("organizers")
+      .select("id")
+      .where("id", "=", organizerId)
+      .where("published_at", "is not", null)
+      .forShare()
+      .executeTakeFirst();
+
+    if (!organizer)
+      return {
+        message: "This organizer is unavailable for new inquiries.",
+        code: "storefront_closed",
+      } as const;
 
     const choice = input.listing;
     let packageId: string | undefined;
@@ -56,29 +60,34 @@ export async function createOrganizerInquiry(
       const listing = await (choice.collection === "packages"
         ? publishedPackages(trx, organizer.id)
             .select(["id", "name"])
-            .where("slug", "=", choice.slug)
+            .where("id", "=", choice.id)
             .forUpdate()
             .executeTakeFirst()
         : choice.collection === "services"
           ? publishedServices(trx, organizer.id)
               .select(["id", "name"])
-              .where("slug", "=", choice.slug)
+              .where("id", "=", choice.id)
               .forUpdate()
               .executeTakeFirst()
           : choice.collection === "venues"
             ? activeVenues(trx, organizer.id)
                 .select(["id", "name"])
-                .where("slug", "=", choice.slug)
+                .where("id", "=", choice.id)
                 .where("published_at", "is not", null)
                 .forUpdate()
                 .executeTakeFirst()
             : publishedShowcases(trx, organizer.id)
                 .select(["id", "title as name"])
-                .where("slug", "=", choice.slug)
+                .where("id", "=", choice.id)
                 .forUpdate()
                 .executeTakeFirst());
 
-      if (!listing) return error("Listing is no longer available", 404);
+      if (!listing)
+        return {
+          message:
+            "This listing is no longer available. Choose another listing to review your saved details.",
+          code: "listing_unavailable",
+        } as const;
 
       listingName = listing.name;
 
@@ -133,6 +142,10 @@ export async function createOrganizerInquiry(
       .executeTakeFirstOrThrow();
     await publishConversationMessageData(trx, conversation.id, opening.id);
 
-    return { inquiryId: row.id, conversationId: conversation.id };
+    return {
+      inquiryId: row.id,
+      conversationId: conversation.id,
+      reference: row.reference,
+    };
   });
 }

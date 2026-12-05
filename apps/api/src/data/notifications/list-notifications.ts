@@ -2,6 +2,8 @@ import { sql, type Kysely } from "kysely";
 import { jsonArrayFrom } from "kysely/helpers/postgres";
 import type { DB } from "../../db/types.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
+import { visibleNotification } from "./notification-access.js";
+import { isOrganizerMember } from "../organizers/storefront-conversation.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 export function listNotificationsData(
@@ -9,10 +11,19 @@ export function listNotificationsData(
   userId: string,
   limit: number,
   cursor?: { createdAt: string; id: string },
+  organizerId?: string,
 ) {
   const owned = db
     .selectFrom("notifications")
-    .where("recipient_user_id", "=", userId);
+    .where("recipient_user_id", "=", userId)
+    .where(visibleNotification(userId))
+    .$if(Boolean(organizerId), (query) =>
+      query
+        .where("organizer_id", "=", organizerId!)
+        .where("type", "=", "booking_request_created")
+        .where(sql<boolean>`payload ? 'organizerId'`),
+    );
+
   let page = owned
     .select(["id", "type", "payload", "source_event_id"])
     .select(utcTimestampSql("created_at").as("cursor_created_at"))
@@ -52,15 +63,21 @@ export function listNotificationBookingsData(
     .$narrowType<{ event_type: string; preferred_date: string }>()
     .where("id", "in", ids);
 
-  if (viewer.role === "super_admin") return [];
-
   query = query.where((eb) =>
     eb.or([
-      eb("customer_id", "=", viewer.id),
-      canAdminAccessOrganizer(
-        sql.ref("booking_requests.organizer_id"),
-        viewer.id,
-      ),
+      eb.and([
+        eb("storefront_request_id", "is not", null),
+        isOrganizerMember(sql.ref("booking_requests.organizer_id"), viewer.id),
+      ]),
+      ...(viewer.role === "super_admin"
+        ? []
+        : [
+            eb("customer_id", "=", viewer.id),
+            canAdminAccessOrganizer(
+              sql.ref("booking_requests.organizer_id"),
+              viewer.id,
+            ),
+          ]),
     ]),
   );
 

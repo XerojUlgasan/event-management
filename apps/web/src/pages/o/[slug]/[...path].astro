@@ -46,6 +46,17 @@ if (!catalog || unavailable) Astro.response.status = 404;
     {collection}
     {listing}
     {unavailable}
+    inquiryIntent={
+      validPath && (!listingSlug || collection)
+        ? {
+            organizerSlug: slug,
+            listing:
+              collection && listingSlug
+                ? { collection, slug: listingSlug }
+                : undefined,
+          }
+        : undefined
+    }
     resume={Astro.url.searchParams.get("inquiry") === "resume"}
     client:load
   />

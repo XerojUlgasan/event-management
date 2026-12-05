@@ -10,18 +10,21 @@ export function createNotificationData(
   trx: Transaction<DB>,
   recipient:
     | { userId: string; organizerId?: string }
-    | { role: "admin"; organizerId: string },
+    | { role: "admin" | "member"; organizerId: string },
   sourceEventId: string,
   content: NotificationContent,
 ) {
   const { type, payload } = notificationContentSchema.parse(content);
   const users = trx.selectFrom("users");
   const organizerId = recipient.organizerId;
+
   const recipients =
     "userId" in recipient
       ? users.where("id", "=", recipient.userId)
       : users
-          .where("role", "!=", "super_admin")
+          .$if(recipient.role === "admin", (query) =>
+            query.where("role", "!=", "super_admin"),
+          )
           .where(
             "id",
             "in",
@@ -29,7 +32,9 @@ export function createNotificationData(
               .selectFrom("organizer_memberships")
               .select("user_id")
               .where("organizer_id", "=", recipient.organizerId)
-              .where(activeOrganizerManager("organizer_memberships")),
+              .$if(recipient.role === "admin", (query) =>
+                query.where(activeOrganizerManager("organizer_memberships")),
+              ),
           );
 
   return trx

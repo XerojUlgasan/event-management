@@ -7,7 +7,7 @@ export type OrganizerSummary = {
 };
 
 export type OrganizerMembership = OrganizerSummary & {
-  role: "admin" | "owner";
+  role: "admin" | "owner" | "customer";
   isPublic?: boolean;
   setupRequired?: boolean;
 };
@@ -20,6 +20,7 @@ export type Profile = {
   displayName: string | null;
   role: "admin" | "customer" | "super_admin";
   organizerMemberships: OrganizerMembership[];
+  organizerInquiryMemberships?: OrganizerMembership[];
   createdAt: string;
   updatedAt: string;
 };

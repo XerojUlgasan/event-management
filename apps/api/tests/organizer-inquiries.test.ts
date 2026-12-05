@@ -24,6 +24,9 @@ let systemAdmin: string;
 let memberSystemAdmin: string;
 let platformAdmin: string;
 let alphaPackageId: string;
+let betaPackageId: string;
+let archivedPackageId: string;
+let alphaServiceId: string;
 
 before(async () => {
   assert.ok(
@@ -72,21 +75,28 @@ before(async () => {
   );
 
   const alphaPackage = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Alpha Package', 'celebration', 50, 10000) returning id",
+    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Garden Wedding', 'celebration', 50, 10000) returning id",
     [alphaId],
   );
   alphaPackageId = alphaPackage.rows[0].id;
-  await pool.query(
+  const otherPackages = await pool.query(
     `insert into packages (organizer_id, name, slug, max_guests, price, published_at, archived_at)
      values ($1, 'Archived', 'archived', 50, 10000, now(), now()),
-       ($2, 'Beta Package', 'celebration', 80, 20000, now(), null),
-       ($2, 'Beta Exclusive', 'beta-exclusive', 80, 20000, now(), null)`,
+       ($2, 'Garden Wedding', 'celebration', 80, 20000, now(), null),
+       ($2, 'Beta Exclusive', 'beta-exclusive', 80, 20000, now(), null) returning id, slug`,
     [alphaId, betaId],
   );
-  await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Alpha Florals', 'florals', 'Fresh flowers', 1000)",
+  archivedPackageId = otherPackages.rows.find(
+    ({ slug }) => slug === "archived",
+  ).id;
+  betaPackageId = otherPackages.rows.find(
+    ({ slug }) => slug === "celebration",
+  ).id;
+  const alphaService = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Alpha Florals', 'florals', 'Fresh flowers', 1000) returning id",
     [alphaId],
   );
+  alphaServiceId = alphaService.rows[0].id;
   const cover = await pool.query(
     "insert into media_assets (organizer_id, kind, source, url) values ($1, 'image', 'sample', '/images/wedding.jpg') returning id",
     [betaId],
@@ -359,7 +369,7 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     assert.equal((await request(path)).status, 404, path);
 
   assert.equal(
-    (await request("/organizers/private/inquiries", buyer, submission()))
+    (await request(`/organizers/${privateId}/inquiries`, buyer, submission()))
       .status,
     404,
   );
@@ -479,10 +489,10 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const data = submission();
   const selected = {
     ...data,
-    listing: { collection: "packages", slug: "celebration" },
+    listing: { collection: "packages", id: alphaPackageId },
   };
-  const alphaPath = "/organizers/alpha/inquiries";
-  const betaPath = "/organizers/beta/inquiries";
+  const alphaPath = `/organizers/${alphaId}/inquiries`;
+  const betaPath = `/organizers/${betaId}/inquiries`;
 
   assert.equal((await request(alphaPath, undefined, selected)).status, 401);
   assert.equal((await request(alphaPath, platformAdmin, selected)).status, 403);
@@ -490,7 +500,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     (
       await request(alphaPath, buyer, {
         ...data,
-        listing: { collection: "packages", slug: "beta-exclusive" },
+        listing: { collection: "packages", id: betaPackageId },
       })
     ).status,
     404,
@@ -499,7 +509,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     (
       await request(alphaPath, buyer, {
         ...data,
-        listing: { collection: "packages", slug: "archived" },
+        listing: { collection: "packages", id: archivedPackageId },
       })
     ).status,
     404,
@@ -530,14 +540,17 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   assert.match(rows[0].reference, /^BR-[A-F0-9-]{36}$/);
   assert.deepEqual([rows[0].statuses, rows[0].messages], [1, 1]);
 
-  const betaResponse = await request(betaPath, buyer, data);
+  const betaResponse = await request(betaPath, buyer, {
+    ...data,
+    listing: { collection: "packages", id: betaPackageId },
+  });
   assert.equal(betaResponse.status, 201, await betaResponse.clone().text());
   const beta = await betaResponse.json();
   assert.notEqual(beta.inquiryId, alpha.inquiryId);
 
   const serviceResponse = await request(alphaPath, buyer, {
     ...submission(),
-    listing: { collection: "services", slug: "florals" },
+    listing: { collection: "services", id: alphaServiceId },
   });
   assert.equal(
     serviceResponse.status,
@@ -562,13 +575,13 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     },
   ]);
 
-  assert.equal((await request("/organizer-workspaces", buyer)).status, 403);
+  assert.equal((await request("/organizer-workspaces", buyer)).status, 200);
   assert.equal(
     (await request("/organizer-workspaces", systemAdmin)).status,
     403,
   );
 
-  for (const cookie of [buyer, systemAdmin]) {
+  for (const cookie of [stranger, systemAdmin, platformAdmin]) {
     assert.equal(
       (await request("/organizer-workspaces/alpha/conversations", cookie))
         .status,
@@ -644,7 +657,9 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const { bookingRequest: betaBooking } = await (
     await request(betaBookingPath, betaAdmin)
   ).json();
-  assert.equal(betaBooking.packageId, null);
+  assert.equal(betaBooking.packageId, betaPackageId);
+  assert.equal(alphaBooking.packageName, "Garden Wedding");
+  assert.equal(betaBooking.packageName, alphaBooking.packageName);
   assert.equal(betaBooking.specialRequests, "Garden setup");
   const serviceThread = await (
     await request(`${alphaInboxPath}/${service.conversationId}`, alphaAdmin)
@@ -792,7 +807,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     Number(
       (await pool.query("select count(*) from notifications")).rows[0].count,
     ),
-    5,
+    7,
   );
 });
 
@@ -812,7 +827,7 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
   const documentation = await edge.request("/openapi.json");
   assert.equal(documentation.status, 200);
   const { paths } = await documentation.json();
-  assert.ok(paths["/v1/organizers/{slug}/inquiries"].post);
+  assert.ok(paths["/v1/organizers/{organizerId}/inquiries"].post);
   assert.ok(
     paths["/v1/organizer-workspaces/{slug}/conversations/{id}/messages"].post,
   );
@@ -866,4 +881,191 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   );
 
   assert.equal(conversation.textOnly, false);
+});
+
+test("closed storefront replay, atomic recovery, and member inbox notification revocation", async () => {
+  const path = `/organizers/${alphaId}/inquiries`;
+  const memberPath = `/organizer-workspaces/${alphaId}`;
+  const operationsPath = "/organizer-operations";
+  const memberId = (await (await request("/me", buyer)).json()).id;
+  const platformId = (await (await request("/me", platformAdmin)).json()).id;
+  const input = {
+    ...submission(),
+    listing: { collection: "packages", id: alphaPackageId },
+  };
+
+  const operations = (suffix: string, cookie: string, id = alphaId) =>
+    app.request(`/v1${operationsPath}${suffix}`, {
+      headers: { cookie, "X-Organizer-Id": id },
+    });
+
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role) values ($1, $2, 'customer'), ($3, $4, 'customer')",
+    [betaId, memberId, alphaId, platformId],
+  );
+
+  // Force the linked conversation insert to fail inside this submission's transaction.
+  await pool.query(`
+    create function fail_inquiry_conversation() returns trigger language plpgsql as $$
+    begin
+      raise exception 'fixture rejects conversation write';
+    end $$;
+    create trigger fail_inquiry_conversation before insert on conversations
+      for each row execute function fail_inquiry_conversation();
+  `);
+
+  assert.equal(
+    (await request(path, buyer, { ...input, expectedCustomerId: randomUUID() }))
+      .status,
+    403,
+  );
+
+  const before = await pool.query("select count(*) from notifications");
+
+  try {
+    assert.equal((await request(path, buyer, input)).status, 500);
+    assert.equal(
+      (
+        await pool.query(
+          "select id from booking_requests where storefront_request_id = $1",
+          [input.requestId],
+        )
+      ).rowCount,
+      0,
+    );
+    assert.deepEqual(
+      (await pool.query("select count(*) from notifications")).rows,
+      before.rows,
+    );
+  } finally {
+    await pool.query(
+      "drop trigger fail_inquiry_conversation on conversations; drop function fail_inquiry_conversation()",
+    );
+  }
+
+  const response = await request(path, buyer, input);
+  assert.equal(response.status, 201, await response.clone().text());
+  const receipt = await response.json();
+
+  const customerFollowUp = await request(
+    "/messages/conversation/messages",
+    buyer,
+    {
+      conversationId: receipt.conversationId,
+      requestId: randomUUID(),
+      body: "We now expect 75 guests.",
+    },
+  );
+  assert.equal(customerFollowUp.status, 201);
+
+  await pool.query(
+    "update organizers set published_at = null, slug = 'alpha-renamed', name = 'Alpha Events Renamed' where id = $1",
+    [alphaId],
+  );
+  await pool.query("update packages set archived_at = now() where id = $1", [
+    alphaPackageId,
+  ]);
+
+  const retry = await request(path, buyer, input);
+  assert.equal(retry.status, 201);
+  assert.deepEqual(await retry.json(), receipt);
+
+  for (const [cookie, body] of [
+    [buyer, { ...input, requestId: randomUUID() }],
+    [stranger, input],
+  ] as const) {
+    const closed = await request(path, cookie, body);
+    assert.equal(closed.status, 404);
+    assert.equal((await closed.json()).code, "storefront_closed");
+  }
+
+  const customerRecord = await (
+    await request(`/booking-requests/${receipt.inquiryId}`, buyer)
+  ).json();
+  assert.equal(customerRecord.bookingRequest.reference, receipt.reference);
+  assert.equal(
+    customerRecord.bookingRequest.organizerName,
+    "Alpha Events Renamed",
+  );
+  assert.equal(customerRecord.bookingRequest.specialRequests, input.details);
+  const inquiry = await operations(`/inquiries/${receipt.inquiryId}`, buyer);
+  assert.equal(inquiry.status, 200);
+  assert.equal(
+    (await inquiry.json()).bookingRequest.reference,
+    receipt.reference,
+  );
+  assert.equal(
+    (await operations(`/inquiries/${receipt.inquiryId}`, buyer, betaId)).status,
+    404,
+  );
+  assert.equal(
+    (await operations(`/inquiries/${receipt.inquiryId}`, betaAdmin)).status,
+    403,
+  );
+  assert.equal(
+    (await operations(`/inquiries/${receipt.inquiryId}`, platformAdmin)).status,
+    200,
+  );
+  assert.equal(
+    (await operations("/schedule?month=2099-08-01", buyer)).status,
+    403,
+  );
+  assert.equal((await request(`${memberPath}/details`, buyer)).status, 403);
+
+  const threadPath = `${memberPath}/conversations/${receipt.conversationId}`;
+  assert.equal((await request(threadPath, stranger)).status, 403);
+  const thread = await (await request(threadPath, buyer)).json();
+  assert.equal(thread.conversation.bookingRequestReference, receipt.reference);
+  assert.equal(thread.messages.at(-1).body, "We now expect 75 guests.");
+  const reply = { requestId: randomUUID(), body: "We received your update." };
+  assert.equal(
+    (await request(`${threadPath}/messages`, platformAdmin, reply)).status,
+    201,
+  );
+
+  const customerThread = await (
+    await request(`/messages/conversations/${receipt.conversationId}`, buyer)
+  ).json();
+  assert.equal(customerThread.messages.at(-1).body, reply.body);
+
+  const notificationsPath = `/notifications?organizerId=${alphaId}&includeBookingDetails=1`;
+  const notifications = await (await request(notificationsPath, buyer)).json();
+
+  const notification = notifications.notifications.find(
+    (item: { payload: { bookingRequestId?: string } }) =>
+      item.payload.bookingRequestId === receipt.inquiryId,
+  );
+
+  assert.equal(notification.payload.organizerId, alphaId);
+  assert.equal(notification.payload.bookingReference, receipt.reference);
+  assert.equal(notification.booking.eventType, input.eventType);
+  const unrelated = await (await request(notificationsPath, betaAdmin)).json();
+  assert.deepEqual(unrelated, {
+    notifications: [],
+    unreadCount: 0,
+    nextCursor: null,
+  });
+
+  await pool.query(
+    "delete from organizer_memberships where organizer_id = $1 and user_id = $2",
+    [alphaId, memberId],
+  );
+  assert.equal((await operations("/inquiries", buyer)).status, 403);
+  assert.equal((await request(threadPath, buyer)).status, 403);
+  assert.equal(
+    (await request(`${threadPath}/messages`, buyer, reply)).status,
+    403,
+  );
+  assert.equal(
+    (await request(`/notifications/${notification.id}/read`, buyer, {})).status,
+    404,
+  );
+  assert.deepEqual(
+    await (await request(notificationsPath, buyer)).json(),
+    unrelated,
+  );
+  assert.equal(
+    (await request(`/booking-requests/${receipt.inquiryId}`, buyer)).status,
+    200,
+  );
 });

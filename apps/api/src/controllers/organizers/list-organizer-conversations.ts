@@ -27,7 +27,10 @@ export const listOrganizerConversationsRouteHandler: AppRouteHandler<
     await listAdminConversationsService(
       c.get("db"),
       limit,
-      { organizerId: c.get("organizer").id },
+      {
+        organizerId: c.get("organizer").id,
+        storefrontOnly: c.get("organizer").inquiryOnly || undefined,
+      },
       cursor,
     ),
     200,

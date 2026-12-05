@@ -71,6 +71,8 @@ import { ScheduleAgenda } from "./ScheduleAgenda";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
 
+type InquiryScope = { organizerId: string; workspaceHref: string };
+
 type Section = "bookings" | "messages" | "quotations" | "calendar";
 
 function messageHref(workspaceHref: string, id: string) {
@@ -166,21 +168,21 @@ function PageControls({
 }
 
 function InquiryList({
-  organizerSlug,
+  organizerId,
   workspaceHref,
   selectedId,
   onNavigate,
   onPageChange,
-}: Scope & {
+}: InquiryScope & {
   selectedId?: string;
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, id?: string) => void;
   onPageChange: () => void;
 }) {
-  const page = usePagination(organizerSlug);
+  const page = usePagination(organizerId);
 
   const operation = useOperation(
-    () => getOrganizerInquiries(organizerSlug, page.cursor),
-    JSON.stringify([organizerSlug, page.cursor]),
+    () => getOrganizerInquiries(organizerId, page.cursor),
+    JSON.stringify([organizerId, page.cursor]),
   );
 
   return (
@@ -225,17 +227,17 @@ function InquiryList({
 }
 
 function InquiryDetail({
-  organizerSlug,
+  organizerId,
   workspaceHref,
   id,
   onBack,
-}: Scope & {
+}: InquiryScope & {
   id: string;
   onBack: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const operation = useOperation(
-    () => getOrganizerInquiry(organizerSlug, id),
-    JSON.stringify([organizerSlug, id]),
+    () => getOrganizerInquiry(organizerId, id),
+    JSON.stringify([organizerId, id]),
   );
 
   return (
@@ -265,10 +267,10 @@ function InquiryDetail({
 }
 
 function OrganizerInquiries({
-  organizerSlug,
+  organizerId,
   workspaceHref,
   inquiryId,
-}: Scope & { inquiryId?: string }) {
+}: InquiryScope & { inquiryId?: string }) {
   const [selectedId, setSelectedId] = useState(inquiryId);
   const previousId = useRef(inquiryId);
   const queue = useRef<HTMLDivElement>(null);
@@ -335,7 +337,7 @@ function OrganizerInquiries({
           aria-label="Inquiry queue"
         >
           <InquiryList
-            organizerSlug={organizerSlug}
+            organizerId={organizerId}
             workspaceHref={workspaceHref}
             selectedId={selectedId}
             onNavigate={navigate}
@@ -351,7 +353,7 @@ function OrganizerInquiries({
           >
             <InquiryDetail
               key={selectedId}
-              organizerSlug={organizerSlug}
+              organizerId={organizerId}
               workspaceHref={workspaceHref}
               id={selectedId}
               onBack={navigate}
@@ -371,20 +373,20 @@ const inboxTimeOptions: Intl.DateTimeFormatOptions = {
 };
 
 function OrganizerMessages({
-  organizerSlug,
+  organizerId,
   workspaceHref,
   conversationId,
-}: Scope & { conversationId?: string }) {
+}: InquiryScope & { conversationId?: string }) {
   const [activeId, setActiveId] = useState(conversationId ?? null);
   const [readMessages, setReadMessages] = useState<Record<string, string>>({});
   const inboxPane = useRef<HTMLElement>(null);
   const threadPane = useRef<HTMLElement>(null);
   const previousId = useRef(activeId);
-  const page = usePagination(organizerSlug);
+  const page = usePagination(organizerId);
 
   const operation = useOperation(
-    () => getOrganizerConversations(organizerSlug, page.cursor),
-    `${organizerSlug}:${page.cursor ?? ""}`,
+    () => getOrganizerConversations(organizerId, page.cursor),
+    `${organizerId}:${page.cursor ?? ""}`,
   );
 
   const inboxHref = `${workspaceHref}/messages`;
@@ -609,7 +611,7 @@ function OrganizerMessages({
               <OrganizerThread
                 key={activeId}
                 id={activeId}
-                organizerSlug={organizerSlug}
+                organizerId={organizerId}
                 workspaceHref={workspaceHref}
                 onRead={noteRead}
                 onReply={refreshInboxAfterReply}
@@ -622,21 +624,21 @@ function OrganizerMessages({
   );
 }
 
-type OrganizerThreadProps = Scope & {
+type OrganizerThreadProps = InquiryScope & {
   id: string;
   onRead: (conversation: ChatConversation) => void;
   onReply: () => void;
 };
 
 function OrganizerThread(props: OrganizerThreadProps) {
-  const { organizerSlug, id } = props;
+  const { organizerId, id } = props;
 
   const operation = useOperation(
     () =>
       id
-        ? getOrganizerThread(organizerSlug, id)
+        ? getOrganizerThread(organizerId, id)
         : Promise.reject(new Error("This conversation is unavailable.")),
-    `${organizerSlug}:${id}`,
+    `${organizerId}:${id}`,
   );
 
   return (
@@ -647,7 +649,7 @@ function OrganizerThread(props: OrganizerThreadProps) {
 }
 
 function OrganizerThreadContent({
-  organizerSlug,
+  organizerId,
   workspaceHref,
   id,
   onRead,
@@ -702,7 +704,7 @@ function OrganizerThreadContent({
     setOlderError("");
 
     try {
-      const older = await getOrganizerThread(organizerSlug, id, nextCursor);
+      const older = await getOrganizerThread(organizerId, id, nextCursor);
       assertCursorMoved(older.nextCursor, nextCursor);
       const pane = historyPane.current;
 
@@ -739,7 +741,7 @@ function OrganizerThreadContent({
 
     try {
       const { message } = await replyToOrganizerThread(
-        organizerSlug,
+        organizerId,
         id,
         draft.trim(),
         idempotencyKey,
@@ -892,7 +894,7 @@ function OrganizerThreadContent({
           admin
           conversationId={id}
           bookingId={conversation.bookingRequestId}
-          organizerSlug={organizerSlug}
+          organizerId={organizerId}
           organizerName={conversation.organizerName}
           panelId={detailsId}
           onClose={() => setDetailsOpen(false)}
@@ -1226,11 +1228,17 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
 export function OrganizerOperations({
   section,
   organizerSlug,
+  organizerId,
   workspaceHref,
   inquiryId,
   conversationId,
-}: Scope & { section: Section; inquiryId?: string; conversationId?: string }) {
-  const scope = { organizerSlug, workspaceHref };
+}: Scope &
+  InquiryScope & {
+    section: Section;
+    inquiryId?: string;
+    conversationId?: string;
+  }) {
+  const scope = { organizerSlug, organizerId, workspaceHref };
 
   switch (section) {
     case "bookings":

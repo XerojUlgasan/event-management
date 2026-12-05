@@ -9,7 +9,9 @@ import { createServer } from "vite";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 
-const workspaceHref = "/app/organizers/synthetic";
+const organizerId = "8376376e-a29c-47dd-bec6-675f0382e890";
+
+const workspaceHref = `/app/organizers/${organizerId}`;
 
 const inboxPath = `${workspaceHref}/messages`;
 
@@ -114,7 +116,7 @@ before(async () => {
     "/src/components/workspaces/organizer/operations/OrganizerOperations.tsx",
   ));
   globalThis.fetch = async (input, options) => {
-    assert.equal(options.headers["X-Organizer-Slug"], "synthetic");
+    assert.equal(options.headers["X-Organizer-Id"], organizerId);
     const url = new URL(input);
     const path = url.pathname.replace("/v1/organizer-operations", "");
     const cursor = url.searchParams.get("cursor");
@@ -195,6 +197,7 @@ async function mount(id) {
     root.render(
       createElement(Operations, {
         section: "messages",
+        organizerId,
         organizerSlug: "synthetic",
         workspaceHref,
         conversationId: id,

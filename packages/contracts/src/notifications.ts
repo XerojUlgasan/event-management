@@ -8,7 +8,10 @@ const bookingPayload = {
 
 const bookingRequestCreated = z.strictObject({
   type: z.literal("booking_request_created"),
-  payload: z.strictObject(bookingPayload),
+  payload: z.strictObject({
+    ...bookingPayload,
+    organizerId: z.uuid().optional(),
+  }),
 });
 
 const bookingStatusUpdated = z.strictObject({

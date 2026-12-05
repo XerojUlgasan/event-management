@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { listOrganizerInquiryMembershipsData } from "../data/auth/list-organizer-inquiry-memberships.js";
 import { sql } from "kysely";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -152,6 +154,45 @@ export const requireOrganizerAdmin = createMiddleware<HonoEnv>(
       return c.json({ error: "Organizer admin access required" }, 403);
 
     c.set("organizer", organizer);
+    await next();
+  },
+);
+
+export const requireOrganizerInquiryMember = createMiddleware<HonoEnv>(
+  async (c, next) => {
+    const { user } = c.get("session");
+    const path = c.req.param("slug");
+    const id = c.req.header("X-Organizer-Id");
+    const slug = c.req.header("X-Organizer-Slug");
+    const selected = path ?? id ?? slug;
+
+    if (!selected || (id !== undefined && !z.uuid().safeParse(id).success))
+      return c.json({ error: "Organizer membership required" }, 403);
+
+    const byId = z.uuid().safeParse(selected).success;
+    let query = listOrganizerInquiryMembershipsData(
+      c.get("db"),
+      user.id,
+      user.role,
+    ).where(
+      byId ? "o.id" : "o.slug",
+      "=",
+      byId ? selected.toLowerCase() : selected,
+    );
+
+    if (slug !== undefined) query = query.where("o.slug", "=", slug);
+
+    if (id !== undefined) query = query.where("o.id", "=", id);
+
+    const organizer = await query.executeTakeFirst();
+
+    if (!organizer)
+      return c.json({ error: "Organizer membership required" }, 403);
+
+    c.set("organizer", {
+      ...organizer,
+      inquiryOnly: organizer.role === "customer",
+    });
     await next();
   },
 );

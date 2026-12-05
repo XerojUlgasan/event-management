@@ -17,11 +17,14 @@ export const workspaceSchema = z.object({
   name: z.string(),
 });
 
+export const inquiryParams = z.object({ organizerId: requestId });
+
 const collection = z.enum(["packages", "services", "venues", "showcases"]);
 
 export const inquirySchema = z
   .strictObject({
     requestId,
+    expectedCustomerId: requestId.optional(),
     eventType: createSchema.shape.eventType,
     contactName: createSchema.shape.contactName,
     phoneNumber: createSchema.shape.phoneNumber,
@@ -36,7 +39,7 @@ export const inquirySchema = z
     guestCount: createSchema.shape.guestCount,
     budget: bookingDraftFieldsSchema.shape.budget,
     details: createSchema.shape.specialRequests,
-    listing: z.strictObject({ collection, slug }).optional(),
+    listing: z.strictObject({ collection, id: requestId }).optional(),
   })
   .refine(
     (input) =>

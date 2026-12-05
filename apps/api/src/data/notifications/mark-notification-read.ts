@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { visibleNotification } from "./notification-access.js";
 import type { DB } from "../../db/types.js";
 
 export async function markNotificationReadData(
@@ -10,6 +11,7 @@ export async function markNotificationReadData(
     .updateTable("notifications")
     .set({ read_at: sql<Date>`now()` })
     .where("recipient_user_id", "=", userId)
+    .where(visibleNotification(userId))
     .where("id", "=", id)
     .where("read_at", "is", null)
     .returning("id")
@@ -21,6 +23,7 @@ export async function markNotificationReadData(
       .selectFrom("notifications")
       .select("id")
       .where("recipient_user_id", "=", userId)
+      .where(visibleNotification(userId))
       .where("id", "=", id)
       .executeTakeFirst()
   );

@@ -25,8 +25,8 @@ import "../../../../styles/workspaces/organizer/overview.css";
 const previewSize = 3;
 const scheduleTimeZone = "Asia/Manila";
 
-async function loadRecentInquiries(slug: string) {
-  const { bookingRequests } = await getOrganizerInquiries(slug);
+async function loadRecentInquiries(organizerId: string) {
+  const { bookingRequests } = await getOrganizerInquiries(organizerId);
 
   return bookingRequests.slice(0, previewSize);
 }
@@ -164,7 +164,7 @@ export function OrganizerOverview({
           title={<h2 id="organizer-overview-inquiries">Recent inquiries</h2>}
         >
           <OverviewPreview
-            slug={organizer.slug}
+            slug={organizer.id}
             load={loadRecentInquiries}
             loading="Loading recent inquiries…"
             failure="Couldn’t load recent inquiries. Open Review inquiries to try again."

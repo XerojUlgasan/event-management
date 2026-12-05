@@ -23,8 +23,12 @@ export async function loadWorkspaceProfile(
 
   const profile: Profile = await response.json();
 
-  if (profile.role === "super_admin" || !profile.organizerMemberships.length)
-    return workspaceError(403);
+  const organizerMemberships = [
+    ...profile.organizerMemberships,
+    ...(profile.organizerInquiryMemberships ?? []),
+  ];
 
-  return profile;
+  if (!organizerMemberships.length) return workspaceError(403);
+
+  return { ...profile, organizerMemberships };
 }

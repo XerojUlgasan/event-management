@@ -125,7 +125,7 @@ test("customer and legacy admin identities use ownership and organizer membershi
         "beta",
       )
     ).status,
-    403,
+    200,
   );
   assert.equal(
     (await request("/organizer-workspaces", customer.cookie)).status,
@@ -153,7 +153,7 @@ test("customer and legacy admin identities use ownership and organizer membershi
         "alpha",
       )
     ).status,
-    403,
+    200,
   );
   assert.equal(
     (await request("/booking-requests/mine", admin.cookie)).status,

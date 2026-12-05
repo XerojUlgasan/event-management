@@ -34,9 +34,21 @@ const inquiryId =
 
 if (rest.length && !inquiryId) return workspaceError(404);
 
-const setupRequired = organizer.setupRequired ?? false;
+const inquiryOnly = organizer.role === "customer";
 
-if (setupRequired !== (section === "setup")) {
+if (inquiryOnly && section === "overview")
+  return Astro.redirect(`${organizerWorkspaceHref(organizer.id)}/bookings`);
+
+if (inquiryOnly && section !== "bookings" && section !== "messages")
+  return workspaceError(403);
+
+const setupRequired = !inquiryOnly && (organizer.setupRequired ?? false);
+
+if (
+  setupRequired !== (section === "setup") &&
+  section !== "bookings" &&
+  section !== "messages"
+) {
   const redirect = Astro.redirect(
     setupRequired
       ? organizerSetupHref(organizer.id)
@@ -60,7 +72,8 @@ if (detailPath) {
   const detail = await workspaceRequest(
     Astro.request,
     detailPath,
-    organizer.slug,
+    undefined,
+    organizer.id,
   );
 
   if (!detail.ok)

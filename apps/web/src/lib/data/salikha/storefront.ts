@@ -13,6 +13,7 @@ export type StorefrontListing = Pick<
 
 export type StorefrontInquiryRequest = {
   requestId: string;
+  expectedCustomerId?: string;
   eventType: string;
   contactName: string;
   phoneNumber: string;
@@ -22,26 +23,21 @@ export type StorefrontInquiryRequest = {
   guestCount?: number;
   budget?: string;
   details?: string;
-  listing?: Pick<StorefrontListing, "collection" | "slug">;
+  listing?: Pick<StorefrontListing, "collection" | "id">;
 };
 
 export type StorefrontInquiryReceipt = {
   inquiryId: string;
   conversationId: string;
+  reference: string;
 };
 
-export function getOrganizerCatalog(slug: string) {
-  return request<OrganizerCatalog>(
-    `/organizers/${encodeURIComponent(slug)}/catalog`,
-  );
-}
-
 export function sendStorefrontInquiry(
-  slug: string,
+  organizerId: string,
   inquiry: StorefrontInquiryRequest,
 ) {
   return request<StorefrontInquiryReceipt>(
-    `/organizers/${encodeURIComponent(slug)}/inquiries`,
+    `/organizers/${encodeURIComponent(organizerId)}/inquiries`,
     inquiry,
   );
 }

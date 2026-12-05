@@ -84,13 +84,25 @@ async function account(
       .values({ user_id: id, organizer_id: organizerId, role: "admin" })
       .execute();
 
-  return { id, cookie: `em_session=${token}` };
+  const organizer =
+    organizerId &&
+    (await db
+      .selectFrom("organizers")
+      .select("slug")
+      .where("id", "=", organizerId)
+      .executeTakeFirst());
+
+  return {
+    id,
+    cookie: `em_session=${token}`,
+    organizerSlug: organizer ? organizer.slug : undefined,
+  };
 }
 
 async function call(
   path: string,
   status: number,
-  viewer?: { cookie: string },
+  viewer?: { cookie: string; organizerSlug?: string },
   body?: unknown,
   slug?: string,
   runtime = app,
@@ -100,6 +112,9 @@ async function call(
     headers: {
       ...(viewer ? { Cookie: viewer.cookie } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(slug || !viewer?.organizerSlug
+        ? {}
+        : { "X-Organizer-Slug": viewer.organizerSlug }),
       ...(slug ? { "X-Organizer-Slug": slug } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -114,7 +129,11 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     .insertInto("organizers")
     .values([
       { slug: "first-events", name: "First Events", published_at: new Date() },
-      { slug: "second-events", name: "Second Events", published_at: new Date() },
+      {
+        slug: "second-events",
+        name: "Second Events",
+        published_at: new Date(),
+      },
     ])
     .returningAll()
     .execute();
@@ -127,7 +146,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       account("super_admin"),
     ]);
   const venueName = "Hilltop Pavilion";
-  await db
+  const venue = await db
     .insertInto("venues")
     .values({
       organizer_id: second.id,
@@ -135,17 +154,19 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       name: venueName,
       published_at: new Date(),
     })
-    .execute();
-  await db
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const privateVenue = await db
     .insertInto("venues")
     .values({
       organizer_id: first.id,
       slug: "private-hall",
       name: "Private Hall",
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const organizerPath = "/organizer-operations";
-  const path = `/organizers/${second.slug}/inquiries`;
+  const path = `/organizers/${second.id}/inquiries`;
   const requestedDate = "2099-03-01";
   const input = {
     requestId: randomUUID(),
@@ -155,20 +176,20 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     details: "We’re planning a gathering for 50 guests.",
     requestedDays: [{ date: requestedDate }],
     timeZone: "Asia/Manila",
-    listing: { collection: "venues", slug: "hilltop-pavilion" },
+    listing: { collection: "venues", id: venue.id },
   };
 
   await call(path, 401, undefined, input);
   await call(path, 403, platformAdmin, input);
   await call(path, 404, customer, {
     ...input,
-    listing: { collection: "venues", slug: "unavailable" },
+    listing: { collection: "venues", id: randomUUID() },
   });
 
-  await call(`/organizers/${first.slug}/inquiries`, 404, customer, input);
-  await call(`/organizers/${first.slug}/inquiries`, 404, customer, {
+  await call(`/organizers/${first.id}/inquiries`, 404, customer, input);
+  await call(`/organizers/${first.id}/inquiries`, 404, customer, {
     ...input,
-    listing: { collection: "venues", slug: "private-hall" },
+    listing: { collection: "venues", id: privateVenue.id },
   });
 
   const initialMessage = `${input.details}\n\nListing: ${venueName}`;
@@ -478,7 +499,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.deepEqual((await call(schedulePath, 200, firstAdmin)).eventDays, []);
 
   const secondReceipt = await call(
-    `/organizers/${first.slug}/inquiries`,
+    `/organizers/${first.id}/inquiries`,
     201,
     customer,
     { ...input, requestId: randomUUID(), listing: undefined },

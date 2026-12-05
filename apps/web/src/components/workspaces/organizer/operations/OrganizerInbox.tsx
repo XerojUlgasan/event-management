@@ -12,6 +12,7 @@ import {
   sendOrganizerReply,
   type OrganizerInboxMembership,
 } from "../../../../lib/data/messages/organizer-inbox";
+import { ApiError } from "../../../../lib/http/request";
 import { endSession } from "../../../../lib/data/auth/session";
 import { organizerInboxHref } from "../../../../lib/navigation/salikha-routes";
 import { useConversationList } from "../../../../lib/services/messages/use-conversation-list";
@@ -39,8 +40,8 @@ function OrganizerThreads({
   const current = thread?.conversation.id === activeId ? thread : null;
 
   const load = useCallback(
-    (cursor?: string) => getOrganizerInbox(organizer.slug, cursor),
-    [organizer.slug],
+    (cursor?: string) => getOrganizerInbox(organizer.id, cursor),
+    [organizer.id],
   );
 
   const inbox = useConversationList(load);
@@ -68,7 +69,7 @@ function OrganizerThreads({
       pending = true;
 
       try {
-        const next = await getOrganizerConversation(organizer.slug, id);
+        const next = await getOrganizerConversation(organizer.id, id);
 
         if (!currentRequest) return;
 
@@ -77,10 +78,14 @@ function OrganizerThreads({
           previous?.conversation.id === id ? mergeThread(previous, next) : next,
         );
       } catch (cause) {
-        if (currentRequest)
-          setError(
-            conversationLoadError(cause, "Unable to open this conversation."),
-          );
+        if (!currentRequest) return;
+
+        if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
+          setThread(null);
+
+        setError(
+          conversationLoadError(cause, "Unable to open this conversation."),
+        );
       } finally {
         pending = false;
       }
@@ -96,12 +101,12 @@ function OrganizerThreads({
       currentRequest = false;
       window.clearInterval(timer);
     };
-  }, [activeId, organizer.slug, revision]);
+  }, [activeId, organizer.id, revision]);
 
   function select(id: string | null) {
     setActiveId(id);
     setError("");
-    history.pushState(null, "", organizerInboxHref(organizer.slug, id));
+    history.pushState(null, "", organizerInboxHref(organizer.id, id));
   }
 
   async function loadOlder() {
@@ -113,7 +118,7 @@ function OrganizerThreads({
     setOlderError("");
 
     try {
-      const older = await getOrganizerConversation(organizer.slug, id, cursor);
+      const older = await getOrganizerConversation(organizer.id, id, cursor);
       setThread((previous) =>
         previous?.conversation.id === id && previous.nextCursor === cursor
           ? prependOlder(previous, older)
@@ -160,7 +165,7 @@ function OrganizerThreads({
         if (!current || !activeId) return;
 
         const { message } = await sendOrganizerReply(
-          organizer.slug,
+          organizer.id,
           activeId,
           body,
           requestId,
@@ -210,15 +215,15 @@ export function OrganizerInbox({
               <label>
                 <span className="sr-only">Switch organizer</span>
                 <Select
-                  value={organizer?.slug}
+                  value={organizer?.id}
                   onChange={(event) =>
                     location.assign(
                       organizerInboxHref(event.currentTarget.value),
                     )
                   }
                 >
-                  {organizers.map(({ id, slug, name }) => (
-                    <option key={id} value={slug}>
+                  {organizers.map(({ id, name }) => (
+                    <option key={id} value={id}>
                       {name}
                     </option>
                   ))}

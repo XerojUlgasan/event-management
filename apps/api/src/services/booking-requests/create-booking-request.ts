@@ -247,11 +247,15 @@ export async function createBookingRequestInTransaction(
 
   await createNotificationData(
     trx,
-    { role: "admin", organizerId: row.organizer_id },
+    { role: storefront ? "member" : "admin", organizerId: row.organizer_id },
     row.id,
     {
       type: "booking_request_created",
-      payload: { bookingRequestId: row.id, bookingReference: row.reference },
+      payload: {
+        bookingRequestId: row.id,
+        bookingReference: row.reference,
+        ...(storefront ? { organizerId: row.organizer_id } : {}),
+      },
     },
   );
 

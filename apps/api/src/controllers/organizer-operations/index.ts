@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { SMALL_JSON_BODY_LIMIT_BYTES } from "../../constants/http.js";
 import {
   requireOrganizerAdmin,
+  requireOrganizerInquiryMember,
   requireSession,
 } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
@@ -69,7 +70,25 @@ const success = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
 });
 
-routes.use("/organizer-operations/*", requireSession, requireOrganizerAdmin);
+routes.use("/organizer-operations/*", requireSession);
+
+for (const path of [
+  "inquiries",
+  "inquiries/*",
+  "conversations",
+  "conversations/*",
+])
+  routes.use(`/organizer-operations/${path}`, requireOrganizerInquiryMember);
+
+for (const path of [
+  "quotations",
+  "quotations/*",
+  "schedule",
+  "subscription",
+  "subscription/*",
+])
+  routes.use(`/organizer-operations/${path}`, requireOrganizerAdmin);
+
 routes.post(
   "/organizer-operations/conversations/:id/messages",
   bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
@@ -96,7 +115,10 @@ routes.openapi(
     c.json(
       await listAdminBookingRequestsPageService(c.get("db"), {
         ...c.req.valid("query"),
-        viewer: { organizerId: c.get("organizer").id },
+        viewer: {
+          organizerId: c.get("organizer").id,
+          storefrontOnly: c.get("organizer").inquiryOnly || undefined,
+        },
       }),
       200,
     ),
@@ -128,6 +150,7 @@ routes.openapi(
       bookingId,
       undefined,
       organizerId,
+      c.get("organizer").inquiryOnly,
     );
 
     if (!bookingRequest) return jsonError(c, "Inquiry not found", 404);
@@ -137,6 +160,7 @@ routes.openapi(
       .select("id")
       .where("organizer_id", "=", organizerId)
       .where("booking_request_id", "=", bookingId)
+      .where("customer_id", "=", bookingRequest.customerId)
       .executeTakeFirst();
 
     return c.json(
@@ -164,7 +188,10 @@ routes.openapi(
       await listAdminConversationsService(
         c.get("db"),
         limit,
-        { organizerId: c.get("organizer").id },
+        {
+          organizerId: c.get("organizer").id,
+          storefrontOnly: c.get("organizer").inquiryOnly || undefined,
+        },
         cursor,
       ),
       200,
@@ -189,6 +216,7 @@ routes.openapi(
       db,
       c.req.valid("param").id,
       c.get("organizer").id,
+      c.get("organizer").inquiryOnly,
     );
 
     if (!conversation) return jsonError(c, "Conversation not found", 404);
@@ -234,6 +262,7 @@ routes.openapi(
       [],
       c.req.raw.signal,
       c.get("organizer").id,
+      c.get("organizer").inquiryOnly,
     ).catch((error: unknown) => {
       if (
         error instanceof Error &&
