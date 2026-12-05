@@ -35,7 +35,8 @@ import {
 } from "../../lib/utils/booking-requests/booking-dates";
 import { ApiError } from "../../lib/http/request";
 import { priceLabel } from "../../lib/utils/formatting/money";
-import { getMe } from "../../lib/data/auth/session";
+import { AuthProvider } from "../../lib/auth/AuthProvider";
+import { getMe, type Profile } from "../../lib/data/auth/session";
 import { createBookingRequest } from "../../lib/data/booking-requests/requests";
 import {
   getPackage,
@@ -48,6 +49,8 @@ import {
   type BookingDraftFields,
 } from "../../lib/services/booking-requests/booking-draft";
 
+import { canUseCustomerWorkspace } from "../app/routes";
+import { AuthDialog } from "../auth/AuthDialog";
 import {
   BookingAddons,
   includedServiceIds,
@@ -213,6 +216,7 @@ export function BookingRequestDialog({
     "loading" | "customer" | "signed-out" | "admin" | "error"
   >("loading");
   const [busy, setBusy] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
 
   const [noteOpen, setNoteOpen] = useState(() => !!fields.specialRequests);
 
@@ -241,29 +245,41 @@ export function BookingRequestDialog({
     };
   }, []);
 
+  const applyProfile = (profile: Profile, afterSignIn = false) => {
+    const isCustomer = canUseCustomerWorkspace(profile);
+    setAuth(isCustomer ? "customer" : "admin");
+    const name =
+      currentFields.current.contactName.trim() ||
+      (!nameEdited.current ? profile.displayName?.trim() : "") ||
+      "";
+
+    if (name && !currentFields.current.contactName.trim())
+      setFields((current) => ({ ...current, contactName: name }));
+
+    if (!isCustomer) return;
+
+    if (name) {
+      if (afterSignIn) {
+        setError("");
+        setStep(4);
+      }
+
+      return;
+    }
+
+    if (!resume && !afterSignIn) return;
+
+    setStep(2);
+    setError("Please add a contact person before submitting your request.");
+    requestAnimationFrame(() =>
+      document.getElementById(`${prefix}-contactName`)?.focus(),
+    );
+  };
+
   const checkAuth = () => {
     setAuth("loading");
     getMe()
-      .then((profile) => {
-        setAuth(profile.role === "customer" ? "customer" : "admin");
-        const name =
-          currentFields.current.contactName.trim() ||
-          (!nameEdited.current ? profile.displayName?.trim() : "") ||
-          "";
-
-        if (name && !currentFields.current.contactName.trim())
-          setFields((current) => ({ ...current, contactName: name }));
-
-        if (profile.role === "customer" && !name && resume) {
-          setStep(2);
-          setError(
-            "Please add a contact person before submitting your request.",
-          );
-          requestAnimationFrame(() =>
-            document.getElementById(`${prefix}-contactName`)?.focus(),
-          );
-        }
-      })
+      .then((profile) => applyProfile(profile))
       .catch((cause) => {
         setAuth(
           cause instanceof ApiError && cause.status === 401
@@ -511,7 +527,7 @@ export function BookingRequestDialog({
         if (!item) return;
 
         saveBookingDraft({ item, fields, timeZone, addons });
-        window.location.assign("/login?booking=resume");
+        setSignInOpen(true);
 
         return;
       }
@@ -569,7 +585,7 @@ export function BookingRequestDialog({
     onBlur: () => setTouched((current) => ({ ...current, [key]: true })),
   });
 
-  return createPortal(
+  const booking = createPortal(
     <NativeDialog
       ref={dialog}
       className="booking-dialog"
@@ -1098,5 +1114,24 @@ export function BookingRequestDialog({
       </div>
     </NativeDialog>,
     document.body,
+  );
+
+  return (
+    <>
+      {booking}
+      {signInOpen && (
+        <AuthProvider>
+          <AuthDialog
+            title="Continue your booking request"
+            intro="Sign in with a customer account to review your request."
+            onClose={() => setSignInOpen(false)}
+            onAuthenticated={(profile) => {
+              setSignInOpen(false);
+              applyProfile(profile, true);
+            }}
+          />
+        </AuthProvider>
+      )}
+    </>
   );
 }

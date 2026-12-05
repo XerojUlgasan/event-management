@@ -4,7 +4,7 @@ import {
 } from "../../../lib/services/messages/booking-review";
 import { ApiError } from "../../../lib/http/request";
 import { navigateWorkspace } from "../../../lib/navigation/workspace-navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Avatar,
   Brand,
@@ -16,12 +16,14 @@ import {
 
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { photos } from "../../../demo/catalog/photos";
+import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import {
-  demoAccountOwnerId,
-  getDemoBusinessHref,
-  getManagedDemoOrganizers,
-  subscribeDemoPerson,
-} from "../../../lib/services/salikha/person";
+  organizerPricingPath,
+  organizerSetupHref,
+  organizerWorkspaceHref,
+} from "../../../lib/navigation/salikha-routes";
+import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
+import { StarterCheckoutDialog } from "./billing/StarterCheckoutDialog";
 import { BookingList } from "../../booking-requests/BookingList";
 import { CustomerCatalogPage } from "./catalog/CustomerCatalogPage";
 import { CustomerHomeNextStep } from "./home/CustomerHomeNextStep";
@@ -77,6 +79,7 @@ export function CustomerDashboard({
   search,
   onPublic,
   profileId,
+  organizer,
   userName,
   userEmail,
   onSignOut,
@@ -85,6 +88,7 @@ export function CustomerDashboard({
   search: string;
   onPublic: () => void;
   profileId: string;
+  organizer?: OrganizerMembership;
   userName: string;
   userEmail: string;
   onSignOut: () => void;
@@ -122,13 +126,14 @@ export function CustomerDashboard({
   };
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const businessOwner = demoAccountOwnerId(profileId);
-
-  const hasManagedBusinesses = useSyncExternalStore(
-    subscribeDemoPerson,
-    () => getManagedDemoOrganizers(businessOwner).length > 0,
-    () => false,
-  );
+  const checkoutParams = new URLSearchParams(search);
+  const showCheckout =
+    path === customerPaths.Home && checkoutParams.get("checkout") === "starter";
+  const organizerHref = organizer?.setupRequired
+    ? organizerSetupHref(organizer.id)
+    : organizer
+      ? organizerWorkspaceHref(organizer.id)
+      : null;
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
@@ -767,6 +772,13 @@ export function CustomerDashboard({
             </Button>
           ))}
         </nav>
+        {organizerHref && (
+          <WorkspaceModeSwitch
+            active="customer"
+            accountId={profileId}
+            organizerHref={organizerHref}
+          />
+        )}
         <div className="customer-header-actions">
           <NotificationBell key={profileId} profileId={profileId} />
           <div className="customer-account-menu" ref={accountMenuRef}>
@@ -789,12 +801,9 @@ export function CustomerDashboard({
             </Button>
             {accountMenuOpen && (
               <div className="account-menu" id="customer-account-menu">
-                {hasManagedBusinesses && (
-                  <a
-                    className="ui-button-plain"
-                    href={getDemoBusinessHref(businessOwner)}
-                  >
-                    My business
+                {!organizerHref && (
+                  <a className="ui-button-plain" href={organizerPricingPath}>
+                    Set up an event business
                   </a>
                 )}
                 <Button
@@ -815,6 +824,15 @@ export function CustomerDashboard({
           </div>
         </div>
       </header>
+
+      {showCheckout && (
+        <StarterCheckoutDialog
+          key={profileId}
+          accountId={profileId}
+          returningFromPayment={checkoutParams.get("return") === "payment"}
+          onClose={() => navigateWorkspace(customerPaths.Home, true)}
+        />
+      )}
 
       <main className="customer-main">
         {tab === "Home" && (

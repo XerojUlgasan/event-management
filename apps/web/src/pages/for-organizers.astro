@@ -5,16 +5,16 @@ import SalikhaDocument from "../layouts/SalikhaDocument.astro";
 
 const steps = [
   {
-    title: "Set up privately",
-    text: "Create a workspace, add your business details, and preview your storefront.",
+    title: "Choose Starter",
+    text: "Sign in with your SALIKHA account and complete your first monthly payment.",
   },
   {
-    title: "Verify and subscribe",
-    text: "Submit your business for review. After approval, choose a plan and confirm your storefront address during checkout.",
+    title: "Set up your business",
+    text: "Name your workspace and prepare your storefront privately.",
   },
   {
-    title: "Publish and share",
-    text: "Publish your storefront when it’s ready and share the link with customers.",
+    title: "Get ready to publish",
+    text: "Complete business verification before sharing your storefront with customers.",
   },
 ];
 ---
@@ -33,16 +33,12 @@ const steps = [
         celebrations you’ve brought to life.
       </p>
       <div class="salikha-actions">
-        <a
-          href="/organizers/start"
-          class="button button-primary salikha-primary"
-        >
-          Create workspace <Icon name="arrow" size={18} />
+        <a href="/pricing" class="button button-primary salikha-primary">
+          View plans <Icon name="arrow" size={18} />
         </a>
         <ActionLink href={organizerLoginHref({ action: "open" })}>
           Open my workspace
         </ActionLink>
-        <ActionLink href="/pricing">View plans</ActionLink>
       </div>
     </div>
     <figure class="salikha-hero-media">

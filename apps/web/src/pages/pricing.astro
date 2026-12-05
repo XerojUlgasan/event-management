@@ -1,41 +1,39 @@
 ---
 import { Icon, Panel } from "@event-management/ui";
-import { demoPlans } from "../demo/salikha/organizers";
+import { StarterPlanLink } from "../components/public/site/StarterPlanLink";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
+import { starterPlanPrice } from "../lib/services/salikha/starter-plan";
+
+const features = [
+  "Branded storefront for your event business",
+  "Packages, services, venues, and showcases",
+  "Inquiry inbox, quotations, and scheduling",
+];
 ---
 
 <SalikhaDocument
   title="Organizer plans"
-  description="Compare the Starter and Studio organizer plans."
+  description="Get a SALIKHA organizer workspace and storefront with Starter."
 >
-  <section class="salikha-wrap salikha-section">
+  <section class="salikha-wrap salikha-section salikha-pricing">
     <header class="salikha-page-intro">
-      <h1>Plans for event organizers</h1>
-      <p>
-        Set up your workspace and preview your storefront before choosing a
-        plan. Plan activation is simulated in this demo.
-      </p>
+      <h1>Starter for event organizers</h1>
+      <p>Show your work, manage inquiries, and keep your events organized.</p>
     </header>
-    <div class="salikha-plan-grid">
-      {demoPlans.map((plan) => (
-        <Panel className="salikha-plan">
-          <h2>{plan.name}</h2>
-          <p>{plan.description}</p>
-          <ul>
-            {plan.features.map((feature) => (
-              <li>
-                <Icon name="check" size={17} /> {feature}
-              </li>
-            ))}
-          </ul>
-          <a
-            class="button button-primary salikha-primary"
-            href={`/organizers/start?plan=${plan.id}`}
-          >
-            Start with {plan.name}
-          </a>
-        </Panel>
-      ))}
-    </div>
+    <Panel className="salikha-plan">
+      <h2>Starter</h2>
+      <p class="salikha-plan-price">
+        <strong>{starterPlanPrice}</strong> <span>per month</span>
+      </p>
+      <p>You choose when to renew.</p>
+      <ul>
+        {features.map((feature) => (
+          <li>
+            <Icon name="check" size={17} /> {feature}
+          </li>
+        ))}
+      </ul>
+      <StarterPlanLink client:load />
+    </Panel>
   </section>
 </SalikhaDocument>

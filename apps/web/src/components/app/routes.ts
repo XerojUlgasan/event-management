@@ -1,6 +1,7 @@
 import type { NavKey } from "./navigation-types";
 import type { DemoPlan } from "../../demo/salikha/organizers";
 import type { OrganizerMembership } from "../../lib/data/auth/session";
+import { readWorkspaceMode } from "../../lib/navigation/workspace-mode.ts";
 import {
   organizerInboxPath,
   organizerWorkspaceHref,
@@ -10,6 +11,7 @@ import {
 } from "../../lib/navigation/salikha-routes.ts";
 
 type WorkspaceProfile = {
+  id?: string;
   role: string;
   organizerMemberships?: OrganizerMembership[];
 };
@@ -96,27 +98,46 @@ export function isSystemAdmin(profile: { role: string }) {
   return profile.role === "admin";
 }
 
-export function appHome(profile: WorkspaceProfile) {
-  if (profile.role === "customer") return "/app/home";
+export function canUseCustomerWorkspace(profile: WorkspaceProfile) {
+  return (
+    profile.role === "customer" ||
+    (profile.role === "admin" && Boolean(profile.organizerMemberships?.length))
+  );
+}
 
+export function isCustomerWorkspacePath(path: string) {
+  return (
+    path === "/app/packages" ||
+    (Object.values(customerPaths) as string[]).includes(path)
+  );
+}
+
+export function appHome(profile: WorkspaceProfile) {
   if (profile.role === "super_admin") return platformPath;
 
   const primary = profile.organizerMemberships?.[0];
 
-  return primary ? organizerWorkspaceHref(primary.id) : "/app/overview";
+  if (primary) {
+    const preference = readWorkspaceMode(profile.id);
+
+    if (
+      preference === "organizer" ||
+      (preference === null && profile.role === "admin")
+    )
+      return organizerWorkspaceHref(primary.id);
+
+    return "/app/home";
+  }
+
+  return profile.role === "customer" ? "/app/home" : "/app/overview";
 }
 
 export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
-  if (profile.role === "customer")
-    return (
-      path === "/app/packages" ||
-      (Object.values(customerPaths) as string[]).includes(path)
-    );
-
   if (profile.role === "super_admin")
     return path === platformPath || path.startsWith(`${platformPath}/`);
 
-  if (!isSystemAdmin(profile)) return false;
+  if (canUseCustomerWorkspace(profile) && isCustomerWorkspacePath(path))
+    return true;
 
   if (path === organizerInboxPath)
     return Boolean(profile.organizerMemberships?.length);
@@ -133,7 +154,7 @@ export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
     );
   }
 
-  return adminKey(path) !== null;
+  return isSystemAdmin(profile) && adminKey(path) !== null;
 }
 
 // Login return paths remain local and must belong to the signed-in role.
@@ -239,7 +260,7 @@ export function loginReturnPath(
   if (storefrontInquiryHref && isStorefrontInquiryLogin(search))
     return storefrontInquiryHref;
 
-  if (profile.role === "customer") {
+  if (canUseCustomerWorkspace(profile)) {
     const book = params.get("book");
     const resume = params.get("booking") === "resume";
 
@@ -255,7 +276,14 @@ export function loginReturnPath(
 
     const organizerIntent = parseOrganizerLoginIntent(search);
 
-    if (organizerIntent) return organizerEntryPath(organizerIntent, true);
+    if (
+      organizerIntent?.action === "open" &&
+      profile.organizerMemberships?.length
+    )
+      return organizerWorkspacesPath;
+
+    if (organizerIntent && profile.role === "customer")
+      return organizerEntryPath(organizerIntent, true);
   }
 
   return workspaceReturnPath(profile, params.get("next")) ?? appHome(profile);

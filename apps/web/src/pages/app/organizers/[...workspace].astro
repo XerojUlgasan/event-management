@@ -1,5 +1,6 @@
 ---
 import {
+  organizerSetupHref,
   organizerWorkspaceHref,
   organizerWorkspaceSegments,
 } from "../../../lib/navigation/salikha-routes";
@@ -26,7 +27,7 @@ if (!response.ok) return workspaceError(response.status);
 
 const profile: Profile = await response.json();
 
-if (profile.role !== "admin" || !profile.organizerMemberships.length)
+if (profile.role === "super_admin" || !profile.organizerMemberships.length)
   return workspaceError(403);
 
 const [workspaceId, section = "overview", ...rest] = organizerWorkspaceSegments(
@@ -52,6 +53,19 @@ const inquiryId =
   section === "bookings" && rest.length === 1 ? rest[0] : undefined;
 
 if (rest.length && !inquiryId) return workspaceError(404);
+
+const setupRequired = organizer.setupRequired ?? false;
+
+if (setupRequired !== (section === "setup")) {
+  const redirect = Astro.redirect(
+    setupRequired
+      ? organizerSetupHref(organizer.id)
+      : organizerWorkspaceHref(organizer.id),
+  );
+  redirect.headers.set("Cache-Control", "private, no-store");
+
+  return redirect;
+}
 
 const conversationId =
   section === "messages" ? Astro.url.searchParams.get("conversation") : null;
@@ -80,6 +94,7 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
   <OrganizerShell
     client:load
     {organizer}
+    accountId={profile.id}
     {section}
     {inquiryId}
     conversationId={conversationId ?? undefined}

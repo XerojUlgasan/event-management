@@ -186,10 +186,6 @@ export function inquiryPayload(
   };
 }
 
-export function inquiryCanSend(role?: string) {
-  return role === "customer";
-}
-
 export function saveStorefrontInquiryDraft(
   context: StorefrontInquiryContext,
   draft: InquiryDraft,

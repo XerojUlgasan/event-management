@@ -56,6 +56,14 @@
   gap: 12px;
 }
 
+.organizer-setup-panel {
+  width: min(100%, 34rem);
+}
+
+.organizer-setup-panel > p {
+  margin-top: 0;
+}
+
 .demo-workspace-content .demo-note {
   margin: 0;
 }

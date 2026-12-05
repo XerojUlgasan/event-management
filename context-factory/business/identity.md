@@ -6,7 +6,7 @@ This reference describes how the roles should work. Some workflows are still pla
 
 ## Admin
 
-An organizer administrator has the saved `admin` account role and an admin membership for the business. The administrator manages customer relationships and events within that business.
+An organizer administrator has an admin membership for the business. The same account can use the customer workspace and manage customer relationships and events in its own business.
 
 - Communicates with customers, gathers their requirements, and discusses package choices and changes.
 - Handles requests for a custom package or service to be added to the customer's package, agreeing on the details and physical event location with the customer.
@@ -22,6 +22,6 @@ Super Admins sign in with the saved `super_admin` role to open `/app/platform`. 
 
 ## Account boundaries
 
-Signing in proves who a person is. The server checks the saved account role, organizer membership, and record ownership for workspace access. Connecting another sign-in method preserves the account and its permissions. Matching email addresses do not automatically combine accounts. Customers cannot change their own role.
+Signing in proves who a person is. The server checks organizer membership for business operations, customer record ownership for personal operations, and the saved role for platform access. The workspace switch stores the preferred landing view for the signed-in account in the local browser. Connecting another sign-in method preserves the account and its permissions. Matching email addresses do not automatically combine accounts.
 
 The [product scope](product.md#product-scope) governs quotation, confirmation, and other business rules beyond these responsibilities.

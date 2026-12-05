@@ -56,6 +56,27 @@ test("plain login and return paths follow saved platform and organizer access", 
   );
 });
 
+test("a saved organizer membership unlocks both modes without changing the account role", () => {
+  const workspace = `/app/organizers/${id}`;
+  const memberships = [{ id, slug: "test-organizer", name: "Test Organizer" }];
+
+  for (const role of ["admin", "customer"]) {
+    const profile = { role, organizerMemberships: memberships };
+
+    assert.equal(allowedWorkspacePath(profile, "/app/events"), true);
+    assert.equal(allowedWorkspacePath(profile, `${workspace}/billing`), true);
+    assert.equal(allowedWorkspacePath(profile, "/app/organizers/other"), false);
+    assert.equal(allowedWorkspacePath(profile, "/app/ai/agent"), false);
+    assert.equal(allowedWorkspacePath(profile, "/app/platform"), false);
+    assert.equal(
+      loginReturnPath(profile, "?next=%2Fapp%2Fhome%3Fcheckout%3Dstarter"),
+      "/app/home?checkout=starter",
+    );
+  }
+
+  assert.equal(allowedWorkspacePath(customer, workspace), false);
+});
+
 test("business information is an admin workspace route", () => {
   const path = "/app/business-information";
   assert.equal(adminKey(path), "BusinessInformation");

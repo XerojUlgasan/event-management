@@ -5,6 +5,9 @@ export const organizerInboxPath = `${organizerWorkspacesPath}/inbox`;
 
 export const platformPath = "/app/platform";
 
+export const organizerPricingPath = "/pricing";
+export const starterCheckoutPath = "/app/home?checkout=starter";
+
 export function organizerInboxHref(
   slug: string,
   conversationId?: string | null,
@@ -43,6 +46,14 @@ export function organizerWorkspaceSegments(pathname: string) {
 
 export function organizerWorkspaceHref(id: string) {
   return `${organizerWorkspacesPath}/${encodeURIComponent(id)}`;
+}
+
+export function organizerSetupHref(id: string) {
+  return `${organizerWorkspaceHref(id)}/setup`;
+}
+
+export function organizerBillingHref(id: string) {
+  return `${organizerWorkspaceHref(id)}/billing`;
 }
 
 export function platformOrganizerHref(id: string) {

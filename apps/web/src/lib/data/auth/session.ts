@@ -4,6 +4,8 @@ export type OrganizerMembership = {
   id: string;
   slug: string;
   name: string;
+  isPublic?: boolean;
+  setupRequired?: boolean;
 };
 
 export type Profile = {

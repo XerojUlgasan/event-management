@@ -11,7 +11,9 @@
 @import "./business-information/business-information.css";
 @import "./notifications/notifications.css";
 @import "./auth/account-settings.css";
+@import "./auth/auth-dialog.css";
 @import "./workspaces/customer/home.css";
+@import "./workspaces/customer/checkout.css";
 @import "./workspaces/navigation.css";
 
 html:has(.public-site) {
