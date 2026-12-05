@@ -86,7 +86,10 @@ export function OrganizerShell({
             storefrontHref={storefront}
           />
         ) : section === "catalog" ? (
-          <OrganizerCatalogWorkspace organizerSlug={organizer.slug} />
+          <OrganizerCatalogWorkspace
+            organizerSlug={organizer.slug}
+            storefrontPublic={organizer.isPublic === true}
+          />
         ) : (
           <OrganizerOperations
             organizerSlug={organizer.slug}
