@@ -14,6 +14,7 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
+| [Organizer social links and storefront footer](2026-12-05_14-16-33_organizer-social-footer.md) | Platform links and storefront footer / main | complete locally | Retest on the matching API and web release. |
 | [Organizer Details](2026-12-05_13-54-49_organizer-details.md) | Public business profile and contact / main | complete locally | Retest on the matching API and web release. |
 | [Organizer workspace picker](2026-12-05_11-07-00_organizer-workspace-picker.md) | Organizer mode, membership roles, and selected setup / main | complete locally | Retest after the matching web and API release. |
 | [Organizer owner memberships](2026-12-05_10-39-30_organizer-owner-memberships.md) | Checkout ownership, activation, and permissions / main | complete locally | Apply the migration with the matching API release. |
