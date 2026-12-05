@@ -1,9 +1,4 @@
-import {
-  ActionLink,
-  NotificationProvider,
-  PageHeader,
-  Panel,
-} from "@event-management/ui";
+import { NotificationProvider, PageHeader } from "@event-management/ui";
 import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
 import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import type { DemoNavItem } from "../../salikha/DemoWorkspaceShell";
@@ -11,6 +6,7 @@ import { WorkspaceSessionShell } from "../../salikha/WorkspaceSessionShell";
 import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
+import { OrganizerOverview } from "./overview/OrganizerOverview";
 import { OrganizerBilling } from "./settings/OrganizerBilling";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
@@ -47,8 +43,9 @@ export function OrganizerShell({
   conversationId?: string;
 }) {
   const base = organizerWorkspaceHref(organizer.id);
+  const isOverview = section === "overview";
   const storefront =
-    organizer.isPublic === false
+    organizer.isPublic === false || (isOverview && organizer.isPublic !== true)
       ? null
       : `/o/${encodeURIComponent(organizer.slug)}`;
 
@@ -73,11 +70,7 @@ export function OrganizerShell({
           <WorkspaceModeSwitch active="organizer" accountId={accountId} />
         }
       >
-        <PageHeader
-          title={
-            section === "overview" ? organizer.name : sections[section].label
-          }
-        />
+        {isOverview ? null : <PageHeader title={sections[section].label} />}
         {section === "setup" ? (
           <OrganizerSetup organizerId={organizer.id} />
         ) : section === "billing" ? (
@@ -86,22 +79,12 @@ export function OrganizerShell({
             organizerName={organizer.name}
           />
         ) : section === "overview" ? (
-          <Panel title="Organizer workspace">
-            <div className="demo-stack">
-              <ActionLink href={`${base}/bookings`}>
-                Review inquiries
-              </ActionLink>
-              <ActionLink href={`${base}/catalog`}>Manage catalog</ActionLink>
-              {storefront ? (
-                <ActionLink href={storefront}>Open storefront</ActionLink>
-              ) : (
-                <p className="demo-muted">
-                  Your storefront is private while your business is being set
-                  up.
-                </p>
-              )}
-            </div>
-          </Panel>
+          <OrganizerOverview
+            key={organizer.id}
+            organizer={organizer}
+            workspaceHref={base}
+            storefrontHref={storefront}
+          />
         ) : section === "catalog" ? (
           <OrganizerCatalogWorkspace organizerSlug={organizer.slug} />
         ) : (
