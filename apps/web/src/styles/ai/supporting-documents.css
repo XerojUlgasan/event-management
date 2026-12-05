@@ -15,6 +15,26 @@
   gap: 8px;
 }
 
+.supporting-documents--organizer .supporting-documents-actions {
+  flex-wrap: wrap;
+}
+
+.supporting-documents-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.supporting-documents-filters .search-field {
+  flex: 1 1 12rem;
+  max-width: 20rem;
+}
+
+.supporting-documents-filters select {
+  width: auto;
+}
+
 .supporting-documents-table thead th:first-child,
 .supporting-documents-table tbody th:first-child {
   width: 55%;

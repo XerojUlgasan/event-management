@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
+import { prepareLegacyOrganizer } from "./helpers/legacy-admin-fixture.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -25,7 +27,11 @@ test("standalone worker resumes after an idle database disconnect and exits on S
 
   try {
     await admin.query(`CREATE DATABASE "${database}"`);
-    const databasePool = new Pool({ ...connection, database });
+    const databasePool = new Pool({
+      ...connection,
+      database,
+      options: testOrganizerOptions,
+    });
     pool = databasePool;
     const migrations = new URL("../prisma/migrations/", import.meta.url);
 
@@ -39,6 +45,8 @@ test("standalone worker resumes after an idle database disconnect and exits on S
         ),
       );
     }
+
+    await prepareLegacyOrganizer(databasePool);
 
     const insert = async () =>
       (

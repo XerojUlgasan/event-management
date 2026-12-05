@@ -12,13 +12,23 @@ import {
 /** Enqueue jobs for freshly inserted owners with distinct keys. */
 export async function enqueueNewBackgroundJobsService<
   T extends BackgroundJobType,
->(trx: Transaction<DB>, type: T, payloads: BackgroundJobPayload<T>[]) {
+>(
+  trx: Transaction<DB>,
+  type: T,
+  payloads: BackgroundJobPayload<T>[],
+  organizerId?: string,
+) {
   if (!payloads.length) return;
 
   const jobs = payloads.map((payload) => {
     const parsed = jobDefinitions[type].parse(payload);
 
-    return { type, dedupe_key: parsed.key, payload: parsed.payload };
+    return {
+      type,
+      dedupe_key: parsed.key,
+      payload: parsed.payload,
+      organizer_id: organizerId,
+    };
   });
 
   await enqueueNewBackgroundJobsData(trx, jobs);
@@ -28,16 +38,28 @@ export function enqueueBackgroundJobService<T extends BackgroundJobType>(
   trx: Transaction<DB>,
   type: T,
   payload: BackgroundJobPayload<T>,
+  organizerId?: string,
 ) {
   const parsed = jobDefinitions[type].parse(payload);
 
-  return enqueueJobData(trx, type, parsed.payload, parsed.key);
+  return enqueueJobData(trx, type, parsed.payload, parsed.key, organizerId);
 }
 
 export function ensureBackgroundJobScheduledService<
   T extends BackgroundJobType,
->(trx: Transaction<DB>, type: T, payload: BackgroundJobPayload<T>) {
+>(
+  trx: Transaction<DB>,
+  type: T,
+  payload: BackgroundJobPayload<T>,
+  organizerId?: string,
+) {
   const parsed = jobDefinitions[type].parse(payload);
 
-  return ensureJobScheduledData(trx, type, parsed.payload, parsed.key);
+  return ensureJobScheduledData(
+    trx,
+    type,
+    parsed.payload,
+    parsed.key,
+    organizerId,
+  );
 }

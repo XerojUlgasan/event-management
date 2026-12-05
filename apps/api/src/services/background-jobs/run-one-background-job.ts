@@ -146,7 +146,11 @@ async function executeClaimedJob(
               parsed.data,
               db,
               controller.signal,
-              { jobId: job.id, leaseToken: job.lease_token },
+              {
+                jobId: job.id,
+                leaseToken: job.lease_token,
+                organizerId: job.organizer_id,
+              },
             );
           }),
           aborted,

@@ -1,4 +1,9 @@
 import "dotenv/config";
+import { prepareLegacyOrganizer } from "../helpers/legacy-admin-fixture.js";
+import {
+  testOrganizerId,
+  testOrganizerOptions,
+} from "../helpers/test-organizer.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -207,7 +212,7 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  pool = new Pool({ ...connection, database });
+  pool = new Pool({ ...connection, database, options: testOrganizerOptions });
   const root = new URL("../../prisma/migrations/", import.meta.url);
 
   for (const entry of (await readdir(root, { withFileTypes: true }))
@@ -217,6 +222,12 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
   }
+
+  await prepareLegacyOrganizer(pool);
+  await pool.query(
+    "insert into ai_agent_settings (id, organizer_id) values (1, $1)",
+    [testOrganizerId],
+  );
 
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
@@ -6241,9 +6252,15 @@ test(
 
 test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async () => {
   const originalFetch = globalThis.fetch;
+  const sourceOrganizer = await db
+    .insertInto("organizers")
+    .values({ slug: "document-source", name: "Document Source" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const document = await db
     .insertInto("supporting_documents")
     .values({
+      organizer_id: sourceOrganizer.id,
       original_filename: "Venue handbook.pdf",
       storage_key: `${randomUUID()}.pdf`,
       mime_type: "application/pdf",
@@ -6374,6 +6391,10 @@ test("supporting document and business lookups reach the customer model and reta
     await db
       .deleteFrom("supporting_documents")
       .where("id", "=", document.id)
+      .execute();
+    await db
+      .deleteFrom("organizers")
+      .where("id", "=", sourceOrganizer.id)
       .execute();
   }
 });

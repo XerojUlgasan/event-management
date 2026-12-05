@@ -10,6 +10,7 @@ export async function searchSupportingDocumentsService(
   db: Kysely<DB>,
   query: string,
   abortSignal: AbortSignal,
+  organizerId?: string,
 ): Promise<SupportingDocumentSearchResponse> {
   let vector: Awaited<ReturnType<typeof embedCatalogContent>>;
 
@@ -28,6 +29,7 @@ export async function searchSupportingDocumentsService(
     db,
     vector.embedding,
     vector.model,
+    organizerId,
   );
 
   return {

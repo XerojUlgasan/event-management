@@ -2,6 +2,7 @@ export type JobRetryPolicies = Readonly<Record<string, readonly number[]>>;
 
 export type QueueJob = {
   id: string;
+  organizer_id: string;
   type: string;
   payload: unknown;
   dedupe_key: string | null;

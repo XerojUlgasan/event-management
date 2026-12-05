@@ -15,7 +15,7 @@ export async function finishJobData(
   return db.transaction().execute(async (trx) => {
     await boundBackgroundJobTransactionData(trx);
     const fresh =
-      await sql<QueueJob>`select id, type, payload, dedupe_key, attempts, lease_token from background_jobs
+      await sql<QueueJob>`select id, organizer_id, type, payload, dedupe_key, attempts, lease_token from background_jobs
       where id = ${job.id}::uuid and status = 'running' and lease_token = ${job.lease_token}::uuid
       and lease_expires_at > clock_timestamp()`.execute(trx);
     const current = fresh.rows[0];
