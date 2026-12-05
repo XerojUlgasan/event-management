@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
   type SubmitEvent,
 } from "react";
@@ -14,6 +15,7 @@ import {
   Button,
   DataTable,
   FormField,
+  Icon,
   MonthCalendar,
   Panel,
   Pagination,
@@ -32,10 +34,9 @@ import {
 import { ConversationContext } from "../../../messages/ConversationContext";
 import "../../../../styles/messages/messages.css";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
-import {
-  BookingStatusBadge,
-  bookingDate,
-} from "../../../booking-requests/BookingRequestDisplay";
+import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
+import { organizerWorkspaceSegments } from "../../../../lib/navigation/salikha-routes";
+import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
 
@@ -133,54 +134,62 @@ function PageControls({
   );
 }
 
-function InquiryList({ organizerSlug, workspaceHref }: Scope) {
+function InquiryList({
+  organizerSlug,
+  workspaceHref,
+  selectedId,
+  onNavigate,
+  onPageChange,
+}: Scope & {
+  selectedId?: string;
+  onNavigate: (event: MouseEvent<HTMLAnchorElement>, id?: string) => void;
+  onPageChange: () => void;
+}) {
   const page = usePagination(organizerSlug);
 
   const operation = useOperation(
     () => getOrganizerInquiries(organizerSlug, page.cursor),
-    `${organizerSlug}:${page.cursor ?? ""}`,
+    JSON.stringify([organizerSlug, page.cursor]),
   );
 
   return (
-    <OperationResult operation={operation}>
-      {({ bookingRequests, nextCursor }) => (
-        <div className="demo-stack">
-          <DataTable
-            label="Booking inquiries"
-            emptyMessage="No booking inquiries yet."
-            rows={bookingRequests}
-            rowKey={(row) => row.id}
-            columns={[
-              {
-                key: "event",
-                header: "Event",
-                cell: (row) => (
-                  <a href={inquiryHref(workspaceHref, row.id)}>
-                    {row.eventType}
-                  </a>
-                ),
-              },
-              {
-                key: "customer",
-                header: "Customer",
-                cell: (row) => row.contactName,
-              },
-              {
-                key: "date",
-                header: "Requested date",
-                cell: (row) => bookingDate(row.preferredDate),
-              },
-              {
-                key: "status",
-                header: "Status",
-                cell: (row) => <BookingStatusBadge status={row.status} />,
-              },
-            ]}
-          />
-          <PageControls pagination={page} nextCursor={nextCursor} />
-        </div>
-      )}
-    </OperationResult>
+    <Panel className="inquiry-list">
+      <OperationResult operation={operation}>
+        {({ bookingRequests, nextCursor }) => (
+          <>
+            {bookingRequests.length ? (
+              <InquiryRows
+                inquiries={bookingRequests}
+                selectedId={selectedId}
+                hrefFor={(id) => inquiryHref(workspaceHref, id)}
+                onOpen={onNavigate}
+              />
+            ) : (
+              <p className="inquiry-empty">
+                {page.page === 1
+                  ? "No inquiries yet."
+                  : "No inquiries on this page."}
+              </p>
+            )}
+            {(page.page > 1 || nextCursor) && (
+              <Pagination
+                label="Inquiry pages"
+                page={page.page}
+                hasNextPage={nextCursor !== null}
+                onPrevious={() => {
+                  onPageChange();
+                  page.previous();
+                }}
+                onNext={() => {
+                  onPageChange();
+                  page.next(nextCursor);
+                }}
+              />
+            )}
+          </>
+        )}
+      </OperationResult>
+    </Panel>
   );
 }
 
@@ -188,66 +197,137 @@ function InquiryDetail({
   organizerSlug,
   workspaceHref,
   id,
-}: Scope & { id: string }) {
+  onBack,
+}: Scope & {
+  id: string;
+  onBack: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
   const operation = useOperation(
     () => getOrganizerInquiry(organizerSlug, id),
-    `${organizerSlug}:${id}`,
+    JSON.stringify([organizerSlug, id]),
   );
 
   return (
-    <div className="demo-stack">
-      <ActionLink href={`${workspaceHref}/bookings`}>
+    <Panel className="inquiry-detail">
+      <a
+        className="inquiry-back"
+        href={`${workspaceHref}/bookings`}
+        onClick={onBack}
+      >
+        <Icon className="inquiry-back-icon" name="chevron" size={16} />
         Back to inquiries
-      </ActionLink>
+      </a>
       <OperationResult operation={operation}>
-        {({ bookingRequest: inquiry, conversationId }) => (
-          <Panel title={inquiry.eventType}>
-            <div className="demo-stack">
-              <div>
-                <BookingStatusBadge status={inquiry.status} />
-              </div>
-              <dl>
-                <dt>Customer</dt>
-                <dd>{inquiry.contactName}</dd>
-                <dt>Phone number</dt>
-                <dd>{inquiry.phoneNumber}</dd>
-                <dt>Requested dates</dt>
-                <dd>
-                  {(
-                    inquiry.requestedDays?.map(({ date }) => date) ?? [
-                      inquiry.preferredDate,
-                    ]
-                  )
-                    .map(bookingDate)
-                    .join(", ")}
-                </dd>
-                {inquiry.packageName && (
-                  <>
-                    <dt>Package</dt>
-                    <dd>{inquiry.packageName}</dd>
-                  </>
-                )}
-                {inquiry.specialRequests && (
-                  <>
-                    <dt>Event details</dt>
-                    <dd>{inquiry.specialRequests}</dd>
-                  </>
-                )}
-              </dl>
-              {conversationId && (
-                <div>
-                  <ActionLink
-                    variant="solid"
-                    href={messageHref(workspaceHref, conversationId)}
-                  >
-                    Open conversation
-                  </ActionLink>
-                </div>
-              )}
-            </div>
-          </Panel>
+        {({ bookingRequest, conversationId }) => (
+          <InquiryRecord
+            inquiry={bookingRequest}
+            conversationHref={
+              conversationId
+                ? messageHref(workspaceHref, conversationId)
+                : undefined
+            }
+          />
         )}
       </OperationResult>
+    </Panel>
+  );
+}
+
+function OrganizerInquiries({
+  organizerSlug,
+  workspaceHref,
+  inquiryId,
+}: Scope & { inquiryId?: string }) {
+  const [selectedId, setSelectedId] = useState(inquiryId);
+  const previousId = useRef(inquiryId);
+  const queue = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLElement>(null);
+  const listHref = `${workspaceHref}/bookings`;
+
+  useEffect(() => {
+    function restoreSelection() {
+      const path = window.location.pathname;
+
+      if (path === listHref || path.startsWith(`${listHref}/`))
+        setSelectedId(organizerWorkspaceSegments(path)[2]);
+    }
+
+    // Read the URL once as well, in case the island hydrated after traversal.
+    restoreSelection();
+    window.addEventListener("popstate", restoreSelection);
+
+    return () => window.removeEventListener("popstate", restoreSelection);
+  }, [listHref]);
+
+  useEffect(() => {
+    const previous = previousId.current;
+    previousId.current = selectedId;
+
+    if (previous === selectedId) return;
+
+    if (selectedId) {
+      detail.current?.focus({ preventScroll: true });
+      detail.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    } else {
+      const row = document.getElementById(`inquiry-view-${previous}`);
+      (row ?? queue.current)?.focus();
+    }
+  }, [selectedId]);
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, id?: string) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+
+    event.preventDefault();
+
+    if (id === selectedId) return;
+
+    window.history.pushState(null, "", event.currentTarget.href);
+    setSelectedId(id);
+  }
+
+  return (
+    <div className="organizer-inquiries">
+      <div className="inquiry-layout" data-detail-open={Boolean(selectedId)}>
+        <div
+          className="inquiry-queue"
+          ref={queue}
+          tabIndex={-1}
+          role="region"
+          aria-label="Inquiry queue"
+        >
+          <InquiryList
+            organizerSlug={organizerSlug}
+            workspaceHref={workspaceHref}
+            selectedId={selectedId}
+            onNavigate={navigate}
+            onPageChange={() => queue.current?.focus()}
+          />
+        </div>
+        {selectedId && (
+          <section
+            className="inquiry-selection"
+            ref={detail}
+            tabIndex={-1}
+            aria-label="Inquiry details"
+          >
+            <InquiryDetail
+              key={selectedId}
+              organizerSlug={organizerSlug}
+              workspaceHref={workspaceHref}
+              id={selectedId}
+              onBack={navigate}
+            />
+          </section>
+        )}
+      </div>
     </div>
   );
 }
@@ -606,10 +686,12 @@ export function OrganizerOperations({
 
   switch (section) {
     case "bookings":
-      return inquiryId ? (
-        <InquiryDetail key={inquiryId} id={inquiryId} {...scope} />
-      ) : (
-        <InquiryList key={organizerSlug} {...scope} />
+      return (
+        <OrganizerInquiries
+          key={workspaceHref}
+          inquiryId={inquiryId}
+          {...scope}
+        />
       );
     case "messages":
       return conversationId ? (
