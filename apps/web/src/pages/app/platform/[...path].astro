@@ -1,21 +1,19 @@
 ---
-import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
 import PlatformWorkspace from "../../../components/workspaces/platform/overview/PlatformWorkspace";
-import { createPlatformSeed } from "../../../demo/salikha/platform";
+import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
+import type {
+  PlatformOrganizerResponse,
+  PlatformSubscriptionResponse,
+} from "../../../lib/data/salikha/platform";
 import {
   workspaceError,
   workspaceRequest,
 } from "../../../lib/server/http/workspace-request";
+import {
+  platformSubscriptionStatus,
+  type PlatformSubscriptionRow,
+} from "../../../lib/services/salikha/platform-subscriptions";
 import "../../../styles/workspaces/platform/platform.css";
-
-const response = await workspaceRequest(Astro.request, "/platform/organizers");
-
-if (response.status === 401)
-  return Astro.redirect(
-    `/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`,
-  );
-
-if (!response.ok) return workspaceError(response.status);
 
 const [section = "", recordId, ...rest] = Astro.params.path?.split("/") ?? [];
 
@@ -27,36 +25,74 @@ const titles = {
   "audit-log": "Audit log",
 } as const;
 
-if (rest.length || !Object.hasOwn(titles, section)) return workspaceError(404);
-
 const view = section as keyof typeof titles;
 
-const seed = createPlatformSeed();
-
-const record =
-  recordId &&
-  (view === "organizers"
-    ? seed.organizers.find((item) => item.id === recordId)
-    : view === "cases"
-      ? seed.cases.find((item) => item.id === recordId)
-      : undefined);
-
-if (recordId !== undefined && !record) return workspaceError(404);
-
-const title = record
-  ? "name" in record
-    ? record.name
-    : record.title
-  : titles[view];
+const loginHref = `/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`;
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const path =
+  view === "subscriptions" ? "/platform/subscriptions" : "/platform/organizers";
+
+const response = await workspaceRequest(Astro.request, path);
+
+if (response.status === 401) return Astro.redirect(loginHref);
+
+if (!response.ok) return workspaceError(response.status);
+
+if (
+  rest.length ||
+  !Object.hasOwn(titles, view) ||
+  (recordId !== undefined && view !== "organizers")
+)
+  return workspaceError(404);
+
+const { organizers }: PlatformOrganizerResponse =
+  view === "" || view === "organizers"
+    ? await response.json()
+    : { organizers: [] };
+
+const organizer = organizers.find(({ id }) => id === recordId);
+
+if (recordId !== undefined && !organizer) return workspaceError(404);
+
+let subscriptionResponse: PlatformSubscriptionResponse | undefined;
+
+if (view === "subscriptions") {
+  subscriptionResponse = await response.json();
+} else if (view === "" || organizer) {
+  const result = await workspaceRequest(
+    Astro.request,
+    "/platform/subscriptions",
+  );
+
+  if (result.status === 401) return Astro.redirect(loginHref);
+
+  if (!result.ok) return workspaceError(result.status);
+
+  subscriptionResponse = await result.json();
+}
+
+const asOf = Date.parse(subscriptionResponse?.asOf ?? "");
+
+const subscriptions =
+  subscriptionResponse?.subscriptions
+    .filter(({ organizerId }) => !organizer || organizer.id === organizerId)
+    .map<PlatformSubscriptionRow>((entry) => ({
+      ...entry,
+      status: platformSubscriptionStatus(entry, asOf),
+    })) ?? [];
+
+const title = organizer?.name ?? titles[view];
 ---
 
 <SalikhaWorkspaceDocument {title}>
   <PlatformWorkspace
     client:load
     {view}
-    {recordId}
+    {organizer}
+    organizers={organizer ? [] : organizers}
+    {subscriptions}
     initialFilter={Astro.url.searchParams.get("filter") ?? "all"}
   />
 </SalikhaWorkspaceDocument>

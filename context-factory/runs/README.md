@@ -17,6 +17,7 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 | [Organizer Supporting Documents](2026-12-05_15-00-14_organizer-supporting-documents.md) | Organizer library, indexing ownership, and test search / main | complete locally | Retest on the matching API, web, and worker release. |
 | [Organizer social links and storefront footer](2026-12-05_14-16-33_organizer-social-footer.md) | Platform links and storefront footer / main | complete locally | Retest on the matching API and web release. |
 | [Organizer Details](2026-12-05_13-54-49_organizer-details.md) | Public business profile and contact / main | complete locally | Retest on the matching API and web release. |
+| [Super Admin saved reads](2026-12-05_13-25-52_super-admin-live-reads.md) | Saved organizer profiles and plans / main | complete locally | Verify after matching API and web deployment. |
 | [Organizer workspace picker](2026-12-05_11-07-00_organizer-workspace-picker.md) | Organizer mode, membership roles, and selected setup / main | complete locally | Retest after the matching web and API release. |
 | [Organizer owner memberships](2026-12-05_10-39-30_organizer-owner-memberships.md) | Checkout ownership, activation, and permissions / main | complete locally | Apply the migration with the matching API release. |
 | [Starter checkout and workspace switching](2026-12-05_10-12-06_starter-organizer-onboarding.md) | Customer-to-organizer subscription and workspace switch / main | complete locally | Confirm provider-initiated callback delivery during rollout. |

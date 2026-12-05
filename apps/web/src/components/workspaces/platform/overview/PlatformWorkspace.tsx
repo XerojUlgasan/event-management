@@ -1,4 +1,3 @@
-import { useRef, useState, useSyncExternalStore } from "react";
 import {
   Badge,
   Icon,
@@ -6,11 +5,7 @@ import {
   Panel,
   type IconName,
 } from "@event-management/ui";
-import {
-  DEMO_TODAY,
-  getPlatformCounts,
-  type PlatformState,
-} from "../../../../demo/salikha/platform";
+import type { PlatformOrganizer } from "../../../../lib/data/salikha/platform";
 import {
   platformAuditPath,
   platformCasesPath,
@@ -19,18 +14,14 @@ import {
   platformSubscriptionsPath,
 } from "../../../../lib/navigation/salikha-routes";
 import {
-  getPlatformSeed,
-  getPlatformState,
-  subscribePlatformState,
-} from "../../../../lib/services/salikha/platform-demo";
+  matchesSubscriptionFilter,
+  type PlatformSubscriptionRow,
+} from "../../../../lib/services/salikha/platform-subscriptions";
 import { WorkspaceSessionShell } from "../../../salikha/WorkspaceSessionShell";
 import {
-  PlatformAuditLog,
-  RecentPlatformActivity,
-} from "../audit/PlatformActivity";
-import { platformDate } from "../records/PlatformRecords";
-import { PlatformCases } from "../cases/PlatformCases";
-import { PlatformOrganizers } from "../organizers/PlatformOrganizers";
+  PlatformOrganizerDetails,
+  PlatformOrganizers,
+} from "../organizers/PlatformOrganizers";
 import { PlatformSubscriptions } from "../subscriptions/PlatformSubscriptions";
 
 const navigation = {
@@ -69,84 +60,58 @@ const navigation = {
   { href: string; label: string; icon: IconName; title: string }
 >;
 
-function PlatformOverview({ state }: { state: PlatformState }) {
-  const counts = getPlatformCounts(state);
-  const queues = [
-    {
-      title: "Pending verification",
-      description: "Review submitted organizer documents",
-      count: counts.pendingReview,
-      href: platformOrganizersPath + "?filter=pending",
-      icon: "clipboard",
-    },
-    {
-      title: "Expiring plans",
-      description: "Subscriptions ending within 30 days",
-      count: counts.expiringWithin30,
-      href: platformSubscriptionsPath + "?filter=within-30",
-      icon: "calendar",
-    },
-    {
-      title: "Expired plans",
-      description: "Subscriptions past their end date",
-      count: counts.expired,
-      href: platformSubscriptionsPath + "?filter=expired",
-      icon: "card",
-    },
-    {
-      title: "Open cases",
-      description: "Reports awaiting resolution",
-      count: counts.openCases,
-      href: platformCasesPath + "?filter=unresolved",
-      icon: "alert",
-    },
-  ] satisfies {
-    title: string;
-    description: string;
-    count: number;
-    href: string;
-    icon: IconName;
-  }[];
+const subscriptionQueues = [
+  {
+    title: "Expiring plans",
+    description: "Subscriptions ending within 30 days",
+    filter: "within-30",
+    icon: "calendar",
+  },
+  {
+    title: "Expired plans",
+    description: "Subscriptions that have reached their expiry",
+    filter: "expired",
+    icon: "card",
+  },
+] satisfies {
+  title: string;
+  description: string;
+  filter: string;
+  icon: IconName;
+}[];
+
+function PlatformOverview({
+  organizers,
+  subscriptions,
+}: {
+  organizers: PlatformOrganizer[];
+  subscriptions: PlatformSubscriptionRow[];
+}) {
   const metrics = [
     {
       label: "Registered organizers",
-      value: counts.totalOrganizers,
+      value: organizers.length,
       icon: "users",
     },
-    { label: "Live storefronts", value: counts.liveStorefronts, icon: "box" },
-    { label: "Active plans", value: counts.activePlans, icon: "card" },
+    {
+      label: "Published storefronts",
+      value: organizers.filter(({ publishedAt }) => publishedAt).length,
+      icon: "box",
+    },
+    {
+      label: "Active plans",
+      value: subscriptions.filter(
+        ({ status }) =>
+          status === "active" ||
+          status === "within-7" ||
+          status === "within-30",
+      ).length,
+      icon: "card",
+    },
   ] satisfies { label: string; value: number; icon: IconName }[];
 
   return (
-    <div className="platform-overview">
-      <Panel
-        as="section"
-        className="platform-attention"
-        title={<h2>Needs attention</h2>}
-      >
-        <ul className="platform-queues">
-          {queues.map(({ title, description, count, href, icon }) => (
-            <li key={href}>
-              <a href={href}>
-                <span
-                  className="platform-queue-icon"
-                  data-attention={count > 0 || undefined}
-                >
-                  <Icon name={icon} size={18} />
-                </span>
-                <span className="platform-queue-title">
-                  <strong>{title}</strong>
-                  <small>{description}</small>
-                </span>
-                <Badge tone={count ? "warning" : "neutral"} variant="counter">
-                  {count}
-                </Badge>
-                <Icon name="chevron" size={16} />
-              </a>
-            </li>
-          ))}
-        </ul>
-      </Panel>
+    <>
       <div className="platform-metrics">
         {metrics.map(({ label, value, icon }) => (
           <Panel key={label} className="platform-metric">
@@ -160,51 +125,53 @@ function PlatformOverview({ state }: { state: PlatformState }) {
           </Panel>
         ))}
       </div>
-      <Panel
-        as="section"
-        className="platform-overview-activity"
-        title={<h2>Recent activity</h2>}
-        action={
-          <a className="platform-text-link" href={platformAuditPath}>
-            View audit log <Icon name="arrow" size={15} />
-          </a>
-        }
-      >
-        <RecentPlatformActivity
-          state={state}
-          entries={state.audit.slice(0, 4)}
-        />
+      <Panel as="section" title={<h2>Needs attention</h2>}>
+        <ul className="platform-queues">
+          {subscriptionQueues.map(({ title, description, filter, icon }) => {
+            const count = subscriptions.filter((row) =>
+              matchesSubscriptionFilter(row, filter),
+            ).length;
+
+            return (
+              <li key={filter}>
+                <a href={`${platformSubscriptionsPath}?filter=${filter}`}>
+                  <span
+                    className="platform-queue-icon"
+                    data-attention={count > 0 || undefined}
+                  >
+                    <Icon name={icon} size={18} />
+                  </span>
+                  <span className="platform-queue-title">
+                    <strong>{title}</strong>
+                    <small>{description}</small>
+                  </span>
+                  <Badge tone={count ? "warning" : "neutral"} variant="counter">
+                    {count}
+                  </Badge>
+                  <Icon name="chevron" size={16} />
+                </a>
+              </li>
+            );
+          })}
+        </ul>
       </Panel>
-    </div>
+    </>
   );
 }
 
 export default function PlatformWorkspace({
   view,
-  recordId,
+  organizer,
+  organizers,
+  subscriptions,
   initialFilter,
 }: {
   view: keyof typeof navigation;
-  recordId?: string;
+  organizer?: PlatformOrganizer;
+  organizers: PlatformOrganizer[];
+  subscriptions: PlatformSubscriptionRow[];
   initialFilter: string;
 }) {
-  const state = useSyncExternalStore(
-    subscribePlatformState,
-    getPlatformState,
-    getPlatformSeed,
-  );
-  const [notice, setNotice] = useState("");
-  const noticeRef = useRef<HTMLParagraphElement>(null);
-  const isDetail = Boolean(recordId);
-
-  function notify(message: string) {
-    setNotice(message);
-    // A successful action can remove its opener from the filtered queue.
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body) noticeRef.current?.focus();
-    });
-  }
-
   return (
     <div className="platform-workspace">
       <a className="platform-skip" href="#platform-content">
@@ -222,50 +189,49 @@ export default function PlatformWorkspace({
           id="platform-content"
           tabIndex={-1}
         >
-          <div className="platform-demo-note">
-            <Badge tone="cream">Demo data</Badge>
-            <span>Changes stay in this browser.</span>
-            {(view === "" || view === "subscriptions") && (
-              <span className="platform-snapshot">
-                Snapshot{" "}
-                <time dateTime={DEMO_TODAY}>{platformDate(DEMO_TODAY)}</time>
-              </span>
-            )}
-          </div>
-          {!isDetail && <PageHeader title={navigation[view].title} />}
-          <p
-            className="platform-notice"
-            role="status"
-            ref={noticeRef}
-            tabIndex={-1}
-          >
-            {notice}
-          </p>
-          {view === "" && <PlatformOverview state={state} />}
-          {view === "organizers" && (
-            <PlatformOrganizers
-              state={state}
-              recordId={recordId}
-              initialFilter={initialFilter}
-              notify={notify}
+          {!organizer && <PageHeader title={navigation[view].title} />}
+          {view === "" && (
+            <PlatformOverview
+              organizers={organizers}
+              subscriptions={subscriptions}
             />
           )}
+          {view === "organizers" &&
+            (organizer ? (
+              <PlatformOrganizerDetails
+                organizer={organizer}
+                subscription={subscriptions.find(
+                  ({ organizerId }) => organizerId === organizer.id,
+                )}
+              />
+            ) : (
+              <PlatformOrganizers
+                organizers={organizers}
+                initialFilter={initialFilter}
+              />
+            ))}
           {view === "subscriptions" && (
             <PlatformSubscriptions
-              state={state}
+              subscriptions={subscriptions}
               initialFilter={initialFilter}
-              notify={notify}
             />
           )}
           {view === "cases" && (
-            <PlatformCases
-              state={state}
-              recordId={recordId}
-              initialFilter={initialFilter}
-              notify={notify}
-            />
+            <Panel as="section">
+              <p className="platform-unavailable">
+                Case intake, assignment, investigation, and organizer access
+                restrictions are unavailable in the platform workspace.
+              </p>
+            </Panel>
           )}
-          {view === "audit-log" && <PlatformAuditLog state={state} />}
+          {view === "audit-log" && (
+            <Panel as="section">
+              <p className="platform-unavailable">
+                The platform audit log is unavailable. Platform staff actions do
+                not have a saved audit history yet.
+              </p>
+            </Panel>
+          )}
         </div>
       </WorkspaceSessionShell>
     </div>

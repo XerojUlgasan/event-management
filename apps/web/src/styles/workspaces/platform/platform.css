@@ -10,34 +10,6 @@
   font-size: 0.875rem;
 }
 
-.platform-overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-}
-
-@media (min-width: 1180px) {
-  .platform-overview {
-    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-    grid-template-areas:
-      "attention activity"
-      "metrics metrics";
-    align-items: start;
-  }
-
-  .platform-attention {
-    grid-area: attention;
-  }
-
-  .platform-overview-activity {
-    grid-area: activity;
-  }
-
-  .platform-metrics {
-    grid-area: metrics;
-  }
-}
-
 .platform-stack {
   display: grid;
   gap: 1rem;
@@ -65,38 +37,16 @@
   text-wrap: balance;
 }
 
-.platform-demo-note,
 .platform-summary,
-.platform-table-tools,
-.platform-actions,
-.platform-audit-line {
+.platform-table-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.625rem;
 }
 
-.platform-demo-note {
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-}
-
-.platform-snapshot {
-  margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
-}
-
 .platform-muted {
   color: var(--text-muted);
-}
-
-.platform-notice {
-  margin: 0;
-  color: var(--status-success-dark);
-}
-
-.platform-notice:empty {
-  position: absolute;
 }
 
 .platform-skip {
@@ -115,9 +65,7 @@
   transform: none;
 }
 
-.platform-queues,
-.platform-documents,
-.platform-timeline {
+.platform-queues {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -127,9 +75,7 @@
   margin-block-start: 0.65rem;
 }
 
-.platform-queues li + li,
-.platform-documents li + li,
-.platform-timeline li + li {
+.platform-queues li + li {
   border-block-start: 1px solid var(--border-subtle);
 }
 
@@ -187,13 +133,12 @@
 .platform-metric dl,
 .platform-metric dd,
 .platform-profile p,
-.platform-timeline p {
+.platform-unavailable {
   margin: 0;
 }
 
 .platform-metric dt,
-.platform-text-link,
-.platform-documents li {
+.platform-text-link {
   display: inline-flex;
   gap: 0.4rem;
   align-items: center;
@@ -204,8 +149,7 @@
   color: var(--text-muted);
 }
 
-.platform-metric dt svg,
-.platform-documents svg {
+.platform-metric dt svg {
   flex: none;
 }
 
@@ -216,34 +160,19 @@
   font-weight: 650;
 }
 
-.platform-text-link,
-.platform-audit-meta a {
+.platform-text-link {
   color: var(--text-primary);
   font-weight: 650;
   text-underline-offset: 0.17em;
 }
 
 .platform-text-link:hover,
-.platform-record-link:hover strong,
-.platform-audit-meta a:hover {
+.platform-record-link:hover strong {
   text-decoration: underline;
 }
 
 .platform-back {
   justify-self: start;
-}
-
-.platform-recent {
-  margin-top: 0.7rem;
-}
-
-.platform-recent > span {
-  align-items: flex-start;
-}
-
-.platform-recent strong,
-.platform-recent small {
-  font-size: 0.8125rem;
 }
 
 .platform-filters.tab-row {
@@ -286,10 +215,6 @@
   width: clamp(135px, 24vw, 210px);
 }
 
-.platform-table-panel .button {
-  white-space: normal;
-}
-
 .platform-table-panel .ui-data-table .badge {
   max-width: 100%;
   white-space: normal;
@@ -327,25 +252,6 @@
   gap: 1rem;
 }
 
-.platform-storefront {
-  display: grid;
-  justify-items: start;
-  gap: 0.3rem;
-  margin-block: 0.85rem;
-  padding: 1.15rem;
-  border-radius: var(--radius-control);
-  background: var(--surface-warm);
-}
-
-.platform-storefront strong {
-  font-family: var(--font-serif);
-  font-size: 1.4rem;
-}
-
-.platform-storefront small {
-  color: var(--text-muted);
-}
-
 .platform-facts {
   display: grid;
   gap: 0.7rem;
@@ -361,87 +267,6 @@
 .platform-facts dd {
   margin: 0.1rem 0 0;
   overflow-wrap: anywhere;
-}
-
-.platform-documents {
-  margin-block: 0.65rem;
-}
-
-.platform-documents li {
-  display: flex;
-  min-height: 43px;
-  padding-block: 0.3rem;
-}
-
-.platform-documents li span:nth-child(2) {
-  flex: 1;
-}
-
-.platform-review-note {
-  padding: 0.65rem;
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-}
-
-.platform-review-actions {
-  margin-block-start: 0.9rem;
-}
-
-.platform-access {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-block-start: 0.85rem;
-}
-
-.platform-action-dialog {
-  overscroll-behavior: contain;
-}
-
-.platform-form {
-  display: grid;
-  gap: 0.8rem;
-}
-
-.platform-form .platform-actions {
-  justify-content: flex-end;
-}
-
-.platform-error {
-  color: var(--status-danger-text);
-  margin: 0;
-}
-
-.platform-timeline {
-  margin-block-start: 0.6rem;
-}
-
-.platform-timeline li {
-  display: grid;
-  gap: 0.25rem;
-  padding-block: 0.7rem;
-}
-
-.platform-timeline li:last-child {
-  padding-block-end: 0;
-}
-
-.platform-audit-line {
-  justify-content: space-between;
-}
-
-.platform-audit-line h3 {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-.platform-audit-line time,
-.platform-audit-meta {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 680px) {
@@ -472,10 +297,6 @@
     align-content: start;
     font-size: 0.75rem;
     min-height: 3.65rem;
-  }
-
-  .platform-snapshot {
-    margin-inline-start: 0;
   }
 
   .platform-queues a {

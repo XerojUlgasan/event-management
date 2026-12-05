@@ -23,7 +23,7 @@ src/
       booking-requests/ catalog/ event-days/ ... role-specific screens
     workspaces/customer/         CustomerDashboard role entry
     workspaces/organizer/        organizer workspace entry and domain screens
-    workspaces/platform/         platform demo organizer review
+    workspaces/platform/         Super Admin overview, organizer, and subscription screens
   lib/
     auth/ http/ navigation/ pagination/  named infrastructure
     data/<domain>/               direct API calls and their data helpers

@@ -15,7 +15,7 @@ The [identity reference](identity.md) defines these responsibilities. Admin mean
 
 1. The customer submits a booking request and explains what they need, either selecting a [catalog package](catalog.md) or choosing to discuss a custom package. Submission from an existing general conversation binds the request to that same conversation.
 2. The admin reviews the request, discusses missing details or changes with the customer, and updates its status as the review progresses.
-3. After accepting the request for processing, the admin schedules requested days that have customer-supplied start and end times. The `POST /admin/event-days/schedule-requested-days` operation takes `bookingRequestId` and `expectedUpdatedAt`; the request revision prevents scheduling from stale details.
+3. After accepting the request for processing, the admin can [schedule ready requested days](event-days.md#main-workflow-and-handoffs).
 4. The admin can create, move, or cancel operational event days and continues customer communication in the linked conversation.
 
 ## Booking through AMAC AI

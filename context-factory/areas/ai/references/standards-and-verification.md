@@ -53,7 +53,9 @@ For a new mutation or handoff, first define authorization/consent, ownership, pe
 
 Enforce audience visibility in the query/adapter before evidence enters model context. Catalog ingestion and admin inspection include records that customers cannot see; their eligibility rules cannot authorize public search. The [public search service](../../../../apps/api/src/services/ai/search-public-catalog.ts) and its data query enforce the customer-facing policy while reusing compatible embedding and freshness operations.
 
-Retain source identity and freshness; exclude withdrawn, stale, pending, or incompatible evidence. Model, dimension, or preprocessing changes need an explicit reindex/query transition. Bound excerpts and deduplicate listing results. For durable scheduling, read [background jobs](../../background-jobs/SKILL.md). Read the [catalog implementation](../../../business/product.md#admin-knowledge-catalog) when changing source preparation or scheduling. New business-information sources require an approved content owner and visibility policy before use.
+Retain source identity and freshness. Exclude withdrawn, stale, pending, or incompatible evidence. Model, dimension, or preprocessing changes need an explicit reindex/query transition. Bound excerpts and deduplicate listing results. New business-information sources require an approved content owner and visibility policy before use.
+
+Catalog ingestion creates one combined text entry per eligible listing, plus one entry per photo. Saves reconcile entries and schedule embedding work. **Index pending** queues eligible listings with stale or missing knowledge, including older text formats. **Refresh** reads coverage. Check the [source preparation](../../../../apps/api/src/services/ai/workflows/prepare-catalog-knowledge.ts), [manual scheduling](../../../../apps/api/src/services/ai/workflows/index-pending-catalog-knowledge.ts), and [background jobs](../../background-jobs/SKILL.md) before changing ingestion or retries.
 
 ## Verification
 

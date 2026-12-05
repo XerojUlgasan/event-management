@@ -60,10 +60,6 @@ export function platformOrganizerHref(id: string) {
   return `${platformOrganizersPath}/${encodeURIComponent(id)}`;
 }
 
-export function platformCaseHref(id: string) {
-  return `${platformCasesPath}/${encodeURIComponent(id)}`;
-}
-
 export function organizerBookingHref(workspaceHref: string, id: string) {
   return `${workspaceHref}/bookings/${encodeURIComponent(id)}`;
 }

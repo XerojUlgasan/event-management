@@ -1,60 +1,36 @@
 import { useState } from "react";
 import {
-  Badge,
-  Button,
   DataTable,
-  Icon,
   PageHeader,
   Panel,
   SearchField,
 } from "@event-management/ui";
-import {
-  filterOrganizers,
-  type PlatformOrganizer,
-  type PlatformState,
-  type PlatformVerification,
-} from "../../../../demo/salikha/platform";
+import type { PlatformOrganizer } from "../../../../lib/data/salikha/platform";
 import { platformOrganizersPath } from "../../../../lib/navigation/salikha-routes";
-import { reviewOrganizer } from "../../../../lib/services/salikha/platform-demo";
-import { RecentPlatformActivity } from "../audit/PlatformActivity";
+import type { PlatformSubscriptionRow } from "../../../../lib/services/salikha/platform-subscriptions";
+import { storefrontHref } from "../../../../lib/services/salikha/storefront-intent";
+import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import {
-  AccessBadge,
   FilterTabs,
   OrganizerLink,
-  PlatformActionDialog,
   StorefrontBadge,
-  SubscriptionBadge,
-  VerificationBadge,
-  planNames,
+  SubscriptionPlan,
 } from "../records/PlatformRecords";
 
-const verificationFilters = [
+const storefrontFilters = [
   { value: "all", label: "All organizers" },
-  { value: "pending", label: "Pending review" },
-  { value: "verified", label: "Verified" },
-  { value: "changes-requested", label: "Changes requested" },
-  { value: "rejected", label: "Rejected" },
+  { value: "published", label: "Published" },
+  { value: "private", label: "Private" },
 ];
 
-const decisions = [
-  { value: "verified", label: "Approve" },
-  { value: "changes-requested", label: "Request changes" },
-  { value: "rejected", label: "Reject" },
-] as const;
-
-type ReviewDecision = (typeof decisions)[number];
-
-function OrganizerReview({
+export function PlatformOrganizerDetails({
   organizer,
-  state,
-  notify,
+  subscription,
 }: {
   organizer: PlatformOrganizer;
-  state: PlatformState;
-  notify: (message: string) => void;
+  subscription?: PlatformSubscriptionRow;
 }) {
-  const [decision, setDecision] = useState<ReviewDecision>();
-  const profile = organizer.profile;
+  const { slug, name, publishedAt, location, description } = organizer;
 
   return (
     <>
@@ -64,148 +40,91 @@ function OrganizerReview({
       >
         ← Organizers
       </a>
-      <PageHeader title={organizer.name} description={organizer.slug} />
+      <PageHeader title={name} description={slug} />
       <div className="platform-summary">
         <div>
-          <small>Verification</small>
-          <VerificationBadge value={organizer.verification} />
-        </div>
-        <div>
-          <small>Plan</small>
-          <span>
-            {organizer.plan ? planNames[organizer.plan] : "Unassigned"}
-          </span>
-          <SubscriptionBadge organizer={organizer} />
-        </div>
-        <div>
           <small>Storefront</small>
-          <StorefrontBadge organizer={organizer} />
+          <StorefrontBadge publishedAt={publishedAt} />
         </div>
         <div>
-          <small>Access</small>
-          <AccessBadge organizer={organizer} />
+          <small>Subscription</small>
+          {subscription ? (
+            <SubscriptionPlan subscription={subscription} />
+          ) : (
+            <span>No subscription record</span>
+          )}
         </div>
       </div>
       <div className="platform-detail-grid">
         <Panel
           as="section"
-          title={<h2>Public profile preview</h2>}
+          title={<h2>Storefront profile</h2>}
           className="platform-profile"
         >
-          <div className="platform-storefront">
-            <Icon name="box" size={20} />
-            <strong>{organizer.name}</strong>
-            <small translate="no">salikha.example/o/{organizer.slug}</small>
-          </div>
-          <p>{profile.description}</p>
+          {description && <p>{description}</p>}
           <dl className="platform-facts">
             <div>
-              <dt>Business address</dt>
-              <dd>{profile.address}</dd>
+              <dt>Location</dt>
+              <dd>{location || "No location saved"}</dd>
             </div>
-            <div>
-              <dt>Public contact</dt>
-              <dd>
-                {profile.email}
-                <br />
-                {profile.phone}
-              </dd>
-            </div>
-            <div>
-              <dt>Organizer admin</dt>
-              <dd>
-                {organizer.admin.name}
-                <br />
-                {organizer.admin.email}
-              </dd>
-            </div>
+            {publishedAt && (
+              <div>
+                <dt>Published</dt>
+                <dd>
+                  <time dateTime={publishedAt}>
+                    {formatEnPhDate(new Date(publishedAt), "Asia/Manila")}
+                  </time>
+                </dd>
+              </div>
+            )}
           </dl>
+          {publishedAt && (
+            <a className="platform-text-link" href={storefrontHref(slug)}>
+              Visit storefront
+            </a>
+          )}
         </Panel>
         <Panel as="section" title={<h2>Verification review</h2>}>
-          <ul className="platform-documents">
-            {organizer.documents.map(({ name, status }) => (
-              <li key={name}>
-                <Icon name="clipboard" size={18} />
-                <span>{name}</span>
-                <Badge>{status}</Badge>
-              </li>
-            ))}
-          </ul>
-          {organizer.verificationNote && (
-            <p className="platform-review-note">{organizer.verificationNote}</p>
-          )}
-          <div className="platform-actions platform-review-actions">
-            {decisions.map((item) => (
-              <Button
-                key={item.value}
-                variant={item.value === "verified" ? "primary" : "secondary"}
-                disabled={organizer.verification === item.value}
-                onClick={() => setDecision(item)}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </div>
+          <p className="platform-unavailable">
+            Document review, approval, and storefront publication controls are
+            not available in the platform workspace yet.
+          </p>
         </Panel>
       </div>
-      <Panel as="section" title={<h2>Organizer activity</h2>}>
-        <RecentPlatformActivity
-          state={state}
-          entries={state.audit
-            .filter(({ organizerId }) => organizerId === organizer.id)
-            .slice(0, 6)}
-        />
-      </Panel>
-      {decision && (
-        <PlatformActionDialog
-          title={decision.label}
-          intro={organizer.name}
-          submitLabel={decision.label}
-          optionalReason={decision.value === "verified"}
-          danger={decision.value === "rejected"}
-          onClose={() => setDecision(undefined)}
-          onSubmit={(_, reason) => {
-            reviewOrganizer(organizer.id, decision.value, reason);
-            notify("Verification review saved.");
-          }}
-        />
-      )}
     </>
   );
 }
 
 export function PlatformOrganizers({
-  state,
-  recordId,
+  organizers,
   initialFilter,
-  notify,
 }: {
-  state: PlatformState;
-  recordId?: string;
+  organizers: PlatformOrganizer[];
   initialFilter: string;
-  notify: (message: string) => void;
 }) {
   const [search, setSearch] = useState("");
-
-  const organizer = state.organizers.find(({ id }) => id === recordId);
-
-  if (organizer)
-    return (
-      <OrganizerReview organizer={organizer} state={state} notify={notify} />
-    );
+  const query = search.trim().toLocaleLowerCase("en-PH");
 
   return (
     <Panel className="platform-table-panel">
       <FilterTabs
         initial={initialFilter}
-        items={verificationFilters}
-        label="Verification status"
+        items={storefrontFilters}
+        label="Storefront status"
       >
         {(filter) => {
-          const rows = filterOrganizers(state.organizers, {
-            search,
-            verification: filter as PlatformVerification | "all",
-          });
+          const rows = organizers.filter(
+            ({ name, slug, location, publishedAt }) => {
+              const status = publishedAt ? "published" : "private";
+
+              return (
+                (filter === "all" || filter === status) &&
+                [name, slug, location].some((field) =>
+                  field.toLocaleLowerCase("en-PH").includes(query),
+                )
+              );
+            },
+          );
 
           return (
             <>
@@ -213,8 +132,8 @@ export function PlatformOrganizers({
                 <SearchField
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search name or slug…"
-                  ariaLabel="Search organizers by name or slug"
+                  placeholder="Search by name, slug, or location…"
+                  ariaLabel="Search organizers"
                   type="search"
                 />
                 <p className="platform-muted" role="status">
@@ -227,40 +146,31 @@ export function PlatformOrganizers({
                   {
                     key: "organizer",
                     header: "Organizer",
-                    cell: (row) => <OrganizerLink organizer={row} />,
-                  },
-                  {
-                    key: "verification",
-                    header: "Verification",
-                    cell: (row) => (
-                      <VerificationBadge value={row.verification} />
+                    cell: ({ id, name, slug }) => (
+                      <OrganizerLink id={id} name={name} slug={slug} />
                     ),
                   },
                   {
-                    key: "plan",
-                    header: "Plan",
-                    cell: (row) => (
-                      <span className="platform-cell-stack">
-                        {row.plan && <strong>{planNames[row.plan]}</strong>}
-                        <SubscriptionBadge organizer={row} />
-                      </span>
-                    ),
+                    key: "location",
+                    header: "Location",
+                    cell: ({ location }) => location || "—",
                   },
                   {
                     key: "storefront",
                     header: "Storefront",
-                    cell: (row) => <StorefrontBadge organizer={row} />,
-                  },
-                  {
-                    key: "access",
-                    header: "Access",
-                    cell: (row) => <AccessBadge organizer={row} />,
+                    cell: ({ publishedAt }) => (
+                      <StorefrontBadge publishedAt={publishedAt} />
+                    ),
                   },
                 ]}
                 rows={rows}
                 rowKey={(row) => row.id}
-                emptyMessage="No organizers match these filters."
-                minWidth={660}
+                emptyMessage={
+                  organizers.length
+                    ? "No organizers match these filters."
+                    : "No organizers registered yet."
+                }
+                minWidth={410}
               />
             </>
           );

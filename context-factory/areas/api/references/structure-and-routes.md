@@ -13,6 +13,12 @@ Inspect the affected route, service, data query, tests, and callers for the curr
 
 [`src/env.ts`](../../../../apps/api/src/env.ts) exports `config` and captures raw environment values for Node, Edge, Prisma, and seeds. Runtime entry points must populate the environment before this module loads. Consumers handle parsing and defaults for the settings they use. Optional Firebase, Storage, and AI settings are checked when used. Node entry points load dotenv. Supabase injects the Edge environment, and the Edge build replaces `dotenv/config` with an empty module. `pnpm check:env` checks direct environment reads in app source, excluding tests and generated bundles.
 
+### Organizer subscription checkout
+
+First checkout and private business setup use `/v1/organizer-onboarding`. Status, renewal checkout, and payment attempts use `/v1/organizer-operations/subscription` and its subroutes for the selected workspace. The server prices Starter at PHP 499.50. Each verified capture grants one Manila calendar month from the later of capture and current expiry. Status reads can reconcile a delayed callback. [Onboarding routes](../../../../apps/api/src/controllers/organizer-onboarding/index.ts) · [Billing routes](../../../../apps/api/src/controllers/organizer-operations/index.ts)
+
+Apply the subscription migrations before deploying the Edge bundle. Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching environment. On Supabase, the Xendit callback path is `/functions/v1/api/v1/webhooks/xendit`. Checkout returns use the configured HTTPS `WEB_ORIGIN`. [API environment example](../../../../apps/api/.env.example) · [Callback handler](../../../../apps/api/src/controllers/webhooks/index.ts)
+
 ## Cross-domain safeguards
 
 - Requested-day scheduling and event-day create/move/cancel routes are registered through the event-day router; quotation routes through the booking-request router. Check both the router and operation middleware before assuming ordinary booking-read access grants administrative access.
