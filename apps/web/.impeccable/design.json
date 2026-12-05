@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-11-14T05:58:58Z",
-  "title": "Design System: Styled by AMAC",
+  "title": "Styled by AMAC layout and shared controls",
   "extensions": {
     "colorMeta": {
       "charcoal": {
@@ -131,23 +131,13 @@
       "description": "Compact status label that keeps operational meaning distinct.",
       "html": "<span class=\"ds-badge ds-badge-success\">Available</span>",
       "css": ".ds-badge { display: inline-flex; padding: 5px 9px; border-radius: 999px; font: 700 11px 'DM Sans', sans-serif; } .ds-badge-success { color: #26735b; background: #e7f3ed; }"
-    },
-    {
-      "name": "Public Catalog Row",
-      "kind": "card",
-      "description": "Open public catalog card treatment in the responsive three/two/one column grid.",
-      "html": "<article class=\"ds-catalog-row\"><h3>Package name</h3><p>Explore the details</p></article>",
-      "css": ".ds-catalog-row { padding: 24px 0; border: 0; border-bottom: 1px solid #d7d1cd; border-radius: 0; color: #3a3937; background: transparent; font-family: 'DM Sans', sans-serif; } .ds-catalog-row h3 { margin: 0; font: 600 24px 'Playfair Display', serif; } .ds-catalog-row p { color: #514d49; }"
     }
   ],
   "narrative": {
-    "northStar": "A calm, editorial welcome",
-    "overview": "The approved identity uses the actual supplied AMAC logo with a charcoal, off-white, and taupe palette. Public pages use spacious serif-led composition and a open catalog card presentation in a responsive three/two/one column grid. The same brand theme carries through login and administrator, customer, and staff workspaces, where information density follows the task. Shared controls and theme values are owned by packages/ui and packages/theme; app-specific public composition lives in apps/web/src/styles/public/site.css.",
+    "overview": "These examples cover the Styled by AMAC layout and shared controls. SALIKHA public pages and organizer and platform workspaces have their own layouts and styles. Use DESIGN.md to find the affected surface and token source.",
     "keyCharacteristics": [
-      "Quiet, spacious public presentation with serif display headings.",
-      "Sans-serif text and controls for reading and operational tasks.",
-      "Charcoal, paper, and taupe identity with distinct readable taupe text.",
-      "Operational status colors and information density remain clear in workspaces."
+      "Styled by AMAC public pages use serif display headings.",
+      "Shared controls use sans-serif text and distinct operational status colors."
     ],
     "rules": [
       {
@@ -166,9 +156,7 @@
       "Preserve the operational status palette and clarity of dense workspace tasks."
     ],
     "donts": [
-      "Do not redraw, recolor, or distort the supplied logo.",
-      "Do not apply public-page density to information-heavy workspace workflows.",
-      "Do not treat visual choices as changes to product policy or scope."
+      "Do not redraw, recolor, or distort the supplied logo."
     ]
   }
 }

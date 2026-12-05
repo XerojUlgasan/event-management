@@ -17,4 +17,3 @@ Load references for the affected work:
 - Visual design, styling, or catalog canvas: [design](references/design.md) and [styling and verification](references/styling-and-verification.md).
 - Selecting or extending shared controls: [Clemora UI usage](references/clemora-ui.md).
 - Mirrored form or upload constraints: [contracts](../contracts/SKILL.md).
-- Business behavior: [business domain router](../../business/README.md); confirm implemented behavior in source.

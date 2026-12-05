@@ -7,6 +7,25 @@ import { fileURLToPath } from "node:url";
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const slash = (path) => path.split(sep).join("/");
 
+const obsoleteDirectories = [
+  "api",
+  "frontend",
+  "packages",
+  "limits",
+  "business-logic",
+  "QA",
+  "engineering",
+  "shared",
+  "business",
+  "runs",
+  "history",
+];
+
+const obsoletePath = new RegExp(
+  `\\bcontext-factory/(?:${obsoleteDirectories.join("|")})(?![\\w-])`,
+  "g",
+);
+
 async function walk(directory) {
   try {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -178,23 +197,12 @@ export async function checkGuidance(root = defaultRoot) {
         problems.push(`${local(file)}: missing target ${href}`);
       }
     }
-    if (!local(file).startsWith("context-factory/history/")) {
-      for (const match of source.matchAll(
-        /\bcontext-factory\/(?:api|frontend|packages|limits|business-logic|QA|engineering|shared)(?=\/|\b)/g,
-      ))
-        problems.push(`${local(file)}: stale path ${match[0]}`);
-    }
+
+    for (const match of source.matchAll(obsoletePath))
+      problems.push(`${local(file)}: stale path ${match[0]}`);
   }
-  for (const old of [
-    "api",
-    "frontend",
-    "packages",
-    "limits",
-    "business-logic",
-    "QA",
-    "engineering",
-    "shared",
-  ]) {
+
+  for (const old of obsoleteDirectories) {
     try {
       await stat(resolve(root, "context-factory", old));
       problems.push(`context-factory/${old}: obsolete guidance path exists`);
@@ -255,7 +263,6 @@ export async function checkGuidance(root = defaultRoot) {
   };
   mustLink("AGENTS.md", "context-factory/README.md");
   const requiredEdges = {
-    "AGENTS.md": ["context-factory/runs/README.md"],
     "context-factory/areas/frontend/SKILL.md": [
       "context-factory/areas/packages/SKILL.md",
       "context-factory/areas/frontend/references/project-structure.md",
@@ -278,18 +285,16 @@ export async function checkGuidance(root = defaultRoot) {
       "pg-query",
       "seed-a-table",
     ].map((name) => `context-factory/workflows/qa/references/${name}.md`),
-    "context-factory/runs/README.md": ["context-factory/runs/TEMPLATE.md"],
   };
   for (const [from, targets] of Object.entries(requiredEdges))
     for (const target of targets) mustLink(from, target);
   const routerTargets = [
-    "business/README.md",
-    "runs/README.md",
+    "routing-checks.md",
     "areas/packages/references/reuse.md",
     "areas/api/references/auth-and-sessions.md",
     "areas/contracts/references/api-type-sync.md",
     "areas/contracts/references/shared-limits.md",
-    ...["api", "frontend", "packages", "contracts"].map(
+    ...["ai", "api", "background-jobs", "frontend", "packages", "contracts"].map(
       (name) => `areas/${name}/SKILL.md`,
     ),
     ...[
@@ -345,51 +350,10 @@ export async function checkGuidance(root = defaultRoot) {
     for (const target of edges.get(file) ?? []) visit(target);
   }
   visit(router);
-  const runReachable = new Set();
-  function visitRun(file) {
-    if (runReachable.has(file)) return;
-    runReachable.add(file);
-    for (const target of edges.get(file) ?? []) {
-      if (local(target).startsWith("context-factory/runs/")) visitRun(target);
-    }
-  }
-  visitRun(resolve(root, "context-factory/runs/README.md"));
-  for (const [file, source] of documents) {
-    const path = local(file);
-    if (
-      !path.startsWith("context-factory/runs/") ||
-      ["README.md", "TEMPLATE.md"].includes(path.split("/").at(-1))
-    )
-      continue;
-    const name = path.split("/").at(-1);
-    if (
-      !/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(
-        name,
-      )
-    )
-      problems.push(`${path}: invalid run filename`);
-    for (const field of [
-      "Started",
-      "Updated",
-      "Status",
-      "Scope",
-      "Checkout",
-      "Continues",
-    ]) {
-      if (!new RegExp(`^${field}:[ \t]*\\S`, "m").test(source))
-        problems.push(`${path}: missing run metadata ${field}`);
-    }
-    if (!/^##[ \t]+Resume here[ \t]*$/m.test(source))
-      problems.push(`${path}: missing Resume here section`);
-    if (!runReachable.has(file))
-      problems.push(`${path}: unreachable from runs index`);
-  }
   for (const file of documents.keys()) {
     const path = local(file);
     if (
       !path.startsWith("context-factory/") ||
-      path.startsWith("context-factory/history/") ||
-      path.startsWith("context-factory/runs/") ||
       path.startsWith("context-factory/tools/")
     )
       continue;

@@ -12,7 +12,7 @@ Use after the requested change and affected flow are understood. Select the owni
 1. Turn the full requested outcome into observable acceptance criteria. Capture a useful baseline and identify constraints, consumers, risky unknowns, and the proof each requires.
 2. Sequence coherent units with a before/change/after check. Keep inseparable contracts and callers together; temporary local breakage must be reversible and closed before delivery. Isolate independent writers.
 3. Make the smallest sufficient change at the established owner. Verify each unit before dependent work; an inconclusive result is not a pass. Inspect real output and revise the approach when evidence contradicts it.
-4. Audit the integrated artifact against every acceptance criterion, affected current docs, the final diff, and selected area requirements. Report actual checks and gaps. Retain a [run](../../runs/README.md) for multi-session work.
+4. Audit the integrated artifact against every acceptance criterion, affected current docs, the final diff, and selected area requirements. Report actual checks and gaps. For multi-session work, leave a handoff with the checkout, verified results, remaining work, and authorization limits.
 
 ## Additional reading
 

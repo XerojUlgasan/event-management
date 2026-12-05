@@ -9,7 +9,7 @@ Outcome: [customer need and expected observable behavior].
 Authorized scope: [implementation/review/investigation, affected capability, allowed side effects].
 
 Start with AGENTS.md and context-factory/README.md. Read the AI area's structure,
-current code walkthrough, and standards; select API/business/auth/contracts/UI
+source walkthrough, and standards; select API/auth/contracts/UI
 references only when their task conditions apply. Verify current branch, diff,
 source, callers, configuration, and tests; preserve unrelated work.
 
@@ -25,7 +25,7 @@ Capability contract:
 
 Follow the existing explicit tool registration and execution-record lifecycle when
 adding a callable tool. Let the model choose whether it needs tools for the message.
-Keep domain behavior in services and SQL in data. Resolve missing business decisions
+Keep domain behavior in services and SQL in data. Resolve missing scope or permission decisions
 before enabling dependent behavior.
 
 Acceptance: [representative success, access, invalid input, failure, cancellation,
