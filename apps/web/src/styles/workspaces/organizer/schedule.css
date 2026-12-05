@@ -1,0 +1,111 @@
+.organizer-schedule {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.organizer-schedule-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+@container (min-width: 50rem) {
+  .organizer-schedule-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+}
+
+.organizer-schedule-layout > .panel {
+  min-width: 0;
+}
+
+.organizer-schedule .ui-month-calendar-day > span {
+  white-space: nowrap;
+}
+
+.organizer-schedule .ui-month-calendar-heat-0 > strong {
+  display: none;
+}
+
+.organizer-schedule .panel-title h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.organizer-schedule-summary {
+  margin: 0.5rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.organizer-schedule-group {
+  margin-top: 1.25rem;
+}
+
+.organizer-schedule-group h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.organizer-schedule-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.organizer-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 1rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border-default);
+}
+
+.organizer-schedule-row[data-next] {
+  border-radius: var(--radius-button);
+  border-top-color: var(--accent-border);
+  background: var(--surface-warm);
+}
+
+.organizer-schedule-details {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.organizer-schedule-event-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+}
+
+.organizer-schedule-event-heading h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.organizer-schedule-details p {
+  margin: 0.25rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.organizer-schedule-time {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .organizer-schedule .cl-action-link,
+  .organizer-schedule .cl-action-link__arrow {
+    transition: none;
+  }
+
+  .organizer-schedule .cl-action-link:hover .cl-action-link__arrow {
+    transform: none;
+  }
+}

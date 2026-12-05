@@ -66,8 +66,8 @@ import {
   formatSignedPesosFromMinor,
 } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
-import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
+import { ScheduleAgenda } from "./ScheduleAgenda";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
 
@@ -1153,6 +1153,8 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
 }
 
 function Schedule({ organizerSlug, workspaceHref }: Scope) {
+  const agendaId = useId();
+
   const [month, setMonth] = useState(() =>
     calendarDateInTimeZone(new Date(), "Asia/Manila").slice(0, 7),
   );
@@ -1170,63 +1172,53 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
     counts[day] = (counts[day] ?? 0) + 1;
 
   return (
-    <div className="demo-grid">
-      <MonthCalendar
-        month={month}
-        onMonthChange={(value) => {
-          setMonth(value);
-          setSelectedDate("");
-        }}
-        selectedDate={selectedDate}
-        onDateSelect={(value) =>
-          setSelectedDate(value === selectedDate ? "" : value)
-        }
-        counts={counts}
-        countLabel="event"
-      />
-      <Panel
-        title={selectedDate ? bookingDate(selectedDate) : "Scheduled events"}
-      >
-        <OperationResult operation={operation}>
-          {({ eventDays }) => {
-            const visible = eventDays.filter(
-              ({ day }) => !selectedDate || day === selectedDate,
-            );
-
-            if (!visible.length)
-              return <p>No events scheduled for this selection.</p>;
-
-            return (
-              <div className="demo-stack">
-                {visible.map((day) => {
-                  const time = new Intl.DateTimeFormat("en-PH", {
-                    timeStyle: "short",
-                    timeZone: day.timeZone ?? "Asia/Manila",
-                  });
-
-                  return (
-                    <article className="demo-record" key={day.id}>
-                      <strong>
-                        <a href={inquiryHref(workspaceHref, day.inquiryId)}>
-                          {day.eventType ?? "Event inquiry"}
-                        </a>
-                      </strong>
-                      <p>
-                        {bookingDate(day.day)} ·{" "}
-                        {time.formatRange(
-                          new Date(day.startsAt),
-                          new Date(day.endsAt),
-                        )}
-                      </p>
-                      <p>{day.contactName}</p>
-                    </article>
-                  );
-                })}
-              </div>
-            );
+    <div className="organizer-schedule">
+      <div className="organizer-schedule-layout">
+        <MonthCalendar
+          month={month}
+          onMonthChange={(value) => {
+            setMonth(value);
+            setSelectedDate("");
+            // A rapid return to the previous month still needs a fresh result.
+            operation.reload();
           }}
-        </OperationResult>
-      </Panel>
+          selectedDate={selectedDate}
+          onDateSelect={(value) =>
+            setSelectedDate((current) => (value === current ? "" : value))
+          }
+          counts={counts}
+          countLabel="scheduled event day"
+          caption="Select a date to filter the agenda. Select it again to show the whole month."
+          loading={!operation.data && !operation.error}
+          error={
+            operation.error && (
+              <>
+                {operation.error}{" "}
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={operation.reload}
+                >
+                  Try again
+                </Button>
+              </>
+            )
+          }
+        />
+        <Panel
+          as="section"
+          aria-labelledby={agendaId}
+          title={<h2 id={agendaId}>Agenda</h2>}
+        >
+          {operation.data && (
+            <ScheduleAgenda
+              eventDays={operation.data.eventDays}
+              selectedDate={selectedDate}
+              workspaceHref={workspaceHref}
+            />
+          )}
+        </Panel>
+      </div>
     </div>
   );
 }
