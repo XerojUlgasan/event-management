@@ -15,6 +15,15 @@ export const findPublicShowcaseMediaData = (db: Database, id: string) =>
     .selectAll("m")
     .where("m.id", "=", id)
     .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers as public_organizer")
+          .select("public_organizer.id")
+          .whereRef("public_organizer.id", "=", "m.organizer_id")
+          .where("public_organizer.published_at", "is not", null),
+      ),
+    )
+    .where((eb) =>
       eb.or([
         // Referenced as cover of a published record.
         eb.exists(

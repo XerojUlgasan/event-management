@@ -81,7 +81,7 @@ routes.onError((error, c) => {
 });
 
 const customerOnly = createMiddleware<HonoEnv>(async (c, next) => {
-  if (c.get("session").user.role !== "customer")
+  if (c.get("session").user.role === "super_admin")
     return jsonError(c, "Customer access required", 403);
 
   await next();

@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import type { HonoEnv } from "../types/hono.js";
@@ -85,7 +86,20 @@ export const requireSession = createMiddleware<HonoEnv>(async (c, next) => {
 export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
   const user = c.get("session").user;
 
-  if (user.role !== "admin")
+  const selectedSlug = c.req.header("X-Organizer-Slug");
+  const memberships = await listAdminOrganizerMembershipsData(
+    c.get("db"),
+    user.id,
+  );
+
+  if (
+    user.role === "super_admin" ||
+    !memberships.some(
+      (organizer) =>
+        organizer.id === initialOrganizerId &&
+        (selectedSlug === undefined || selectedSlug === organizer.slug),
+    )
+  )
     return c.json({ error: "Admin access required" }, 403);
 
   const otherOrganizer = await c
@@ -93,6 +107,14 @@ export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
     .selectFrom("organizers")
     .select("id")
     .where("id", "!=", initialOrganizerId)
+    .where(
+      sql<boolean>`not (
+      organizers.published_at is null
+      and exists (select 1 from organizer_onboardings onboarding where onboarding.organizer_id = organizers.id)
+      and not exists (select 1 from organizer_memberships membership where membership.organizer_id = organizers.id and membership.role = 'admin')
+      and not exists (select 1 from organizer_subscriptions subscription where subscription.organizer_id = organizers.id and subscription.plan_code is not null)
+    )`,
+    )
     .executeTakeFirst();
 
   if (otherOrganizer)
@@ -104,7 +126,7 @@ export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
 async function resolveOrganizerAdmin(c: import("hono").Context<HonoEnv>) {
   const { user } = c.get("session");
 
-  if (user.role !== "admin") return;
+  if (user.role === "super_admin") return;
 
   const [organizer] = await listAdminOrganizerMembershipsData(
     c.get("db"),
@@ -112,7 +134,13 @@ async function resolveOrganizerAdmin(c: import("hono").Context<HonoEnv>) {
     c.req.param("slug") ?? c.req.header("X-Organizer-Slug"),
   );
 
-  return organizer;
+  return (
+    organizer && {
+      id: organizer.id,
+      slug: organizer.slug,
+      name: organizer.name,
+    }
+  );
 }
 
 export const requireOrganizerAdmin = createMiddleware<HonoEnv>(
@@ -124,29 +152,6 @@ export const requireOrganizerAdmin = createMiddleware<HonoEnv>(
 
     c.set("organizer", organizer);
     await next();
-  },
-);
-
-export const requireCatalogMediaAdmin = createMiddleware<HonoEnv>(
-  async (c, next) => {
-    const { user } = c.get("session");
-
-    if (user.role !== "admin")
-      return c.json({ error: "Organizer admin access required" }, 403);
-
-    const organizer = await resolveOrganizerAdmin(c);
-
-    if (organizer) {
-      c.set("organizer", organizer);
-      await next();
-
-      return;
-    }
-
-    if (c.req.header("X-Organizer-Slug") !== undefined)
-      return c.json({ error: "Organizer admin access required" }, 403);
-
-    return requireSystemAdmin(c, next);
   },
 );
 

@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import { assertImageMessageJobLeaseData } from "../src/data/messages/message-processing.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
@@ -67,6 +71,7 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
 
+  await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
   setTestConfig({ TEXT_MODEL: "fixture/text" });
@@ -176,6 +181,8 @@ before(async () => {
         expires_at: new Date(Date.now() + 3600000),
       })
       .execute();
+
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
 
     return { id: user.id, cookie: `em_session=${token}` };
   }

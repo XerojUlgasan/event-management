@@ -2,7 +2,10 @@ import { businessInformationSchema } from "@event-management/contracts/business-
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
-export async function listOrganizerDirectoryData(db: Kysely<DB>) {
+export async function listOrganizerDirectoryData(
+  db: Kysely<DB>,
+  onlyPublished = false,
+) {
   const rows = await db
     .selectFrom("organizers as o")
     .leftJoin("business_information as b", (join) =>
@@ -21,6 +24,9 @@ export async function listOrganizerDirectoryData(db: Kysely<DB>) {
         .orderBy("v.id")
         .limit(1)
         .as("cover_id"),
+    )
+    .$if(onlyPublished, (query) =>
+      query.where("o.published_at", "is not", null),
     )
     .orderBy("o.name")
     .orderBy("o.id")

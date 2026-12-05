@@ -7,6 +7,15 @@ export async function getPublicCatalogItemData(
   if (input.catalogType === "package") {
     const row = await db
       .selectFrom("packages")
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("organizers as public_organizer")
+            .select("public_organizer.id")
+            .whereRef("public_organizer.id", "=", "packages.organizer_id")
+            .where("public_organizer.published_at", "is not", null),
+        ),
+      )
       .select([
         "id",
         "name",
@@ -28,6 +37,15 @@ export async function getPublicCatalogItemData(
 
   const row = await db
     .selectFrom("services")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers as public_organizer")
+          .select("public_organizer.id")
+          .whereRef("public_organizer.id", "=", "services.organizer_id")
+          .where("public_organizer.published_at", "is not", null),
+      ),
+    )
     .select([
       "id",
       "name",
@@ -54,6 +72,15 @@ export async function listPublicLinkedPackageIdsData(
 
   const rows = await db
     .selectFrom("packages")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers as public_organizer")
+          .select("public_organizer.id")
+          .whereRef("public_organizer.id", "=", "packages.organizer_id")
+          .where("public_organizer.published_at", "is not", null),
+      ),
+    )
     .select("id")
     .where("id", "in", ids)
     .where("package_type", "=", "catalog")

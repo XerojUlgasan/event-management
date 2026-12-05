@@ -22,6 +22,7 @@ let alphaAdmin: string;
 let betaAdmin: string;
 let systemAdmin: string;
 let memberSystemAdmin: string;
+let platformAdmin: string;
 let alphaPackageId: string;
 
 before(async () => {
@@ -56,7 +57,7 @@ before(async () => {
   ({ db } = await import("../src/db/client.js"));
 
   await pool.query(
-    "insert into organizers (id, slug, name) values ($1, 'alpha', 'Alpha Events'), ($2, 'beta', 'Beta Events')",
+    "insert into organizers (id, slug, name, published_at) values ($1, 'alpha', 'Alpha Events', now()), ($2, 'beta', 'Beta Events', now())",
     [alphaId, betaId],
   );
   await pool.query(
@@ -134,6 +135,7 @@ before(async () => {
     role: "admin",
   });
   systemAdmin = await session("System-admin", "admin");
+  platformAdmin = await session("Platform-admin", "super_admin");
   memberSystemAdmin = await session("Alpha-system-admin", "admin", {
     id: alphaId,
     role: "admin",
@@ -208,6 +210,163 @@ test("directory and catalog return only the selected organizer's published listi
   assert.equal((await request("/organizers/missing/catalog")).status, 404);
 });
 
+test("unpublished organizers stay out of public discovery and inquiries, including legacy routes", async () => {
+  const privateId = randomUUID();
+  await pool.query(
+    "insert into organizers (id, slug, name) values ($1, 'private', 'Private Events')",
+    [privateId],
+  );
+  const pkg = await pool.query(
+    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Private Package', 'private-package', 40, 5000) returning id",
+    [privateId],
+  );
+  const service = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Private Service', 'private-service', 'Hidden', 1000) returning id",
+    [privateId],
+  );
+  const asset = await pool.query(
+    "insert into media_assets (organizer_id, kind, source, url) values ($1, 'image', 'sample', '/images/wedding.jpg') returning id",
+    [privateId],
+  );
+  await pool.query(
+    "insert into showcase_records (organizer_id, slug, title, description, cover_media_id, published_at) values ($1, 'private-showcase', 'Private Showcase', 'Hidden', $2, now())",
+    [privateId, asset.rows[0].id],
+  );
+
+  const directory = await (await request("/organizer-directory")).json();
+  assert.deepEqual(
+    directory.organizers.map(({ slug }: { slug: string }) => slug),
+    ["alpha", "beta"],
+  );
+
+  for (const path of [
+    "/organizers/private/catalog",
+    "/organizers/private/catalog/packages/private-package",
+    `/packages/${pkg.rows[0].id}`,
+    "/packages/slug/private-package",
+    `/services/${service.rows[0].id}`,
+    "/services/slug/private-service",
+    "/showcase-records/private-showcase",
+  ])
+    assert.equal((await request(path)).status, 404, path);
+
+  assert.equal(
+    (await request("/organizers/private/inquiries", buyer, submission()))
+      .status,
+    404,
+  );
+
+  for (const [path, key, id] of [
+    ["/packages?limit=50", "packages", pkg.rows[0].id],
+    ["/services?limit=50", "services", service.rows[0].id],
+    ["/showcase-records?limit=50", "showcases", "private-showcase"],
+  ]) {
+    const body = await (await request(path)).json();
+    assert.equal(
+      body[key].some(
+        (item: { id: string; slug: string }) =>
+          item.id === id || item.slug === id,
+      ),
+      false,
+      path,
+    );
+  }
+
+  const sections = [
+    {
+      id: randomUUID(),
+      title: "Linked listings",
+      widgets: [
+        {
+          id: randomUUID(),
+          type: "package",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 4,
+          markdown: "",
+          mediaId: null,
+          alt: "",
+          caption: "",
+          autoplay: false,
+          packageId: pkg.rows[0].id,
+        },
+        {
+          id: randomUUID(),
+          type: "service",
+          x: 6,
+          y: 0,
+          w: 6,
+          h: 4,
+          markdown: "",
+          mediaId: null,
+          alt: "",
+          caption: "",
+          autoplay: false,
+          serviceId: service.rows[0].id,
+        },
+      ],
+    },
+  ];
+  await pool.query("update packages set canvas = $2::jsonb where id = $1", [
+    alphaPackageId,
+    JSON.stringify(sections),
+  ]);
+  await pool.query(
+    "update services set canvas = $2::jsonb where organizer_id = $1 and slug = 'florals'",
+    [alphaId, JSON.stringify(sections)],
+  );
+
+  for (const path of [
+    `/packages/${alphaPackageId}`,
+    "/services/slug/florals",
+  ]) {
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    const body = await response.json();
+    assert.equal(body.sections[0].widgets[0].package, null);
+    assert.equal(body.sections[0].widgets[1].service, null);
+  }
+
+  await pool.query("update packages set canvas = '[]'::jsonb where id = $1", [
+    alphaPackageId,
+  ]);
+  await pool.query(
+    "update services set canvas = '[]'::jsonb where organizer_id = $1 and slug = 'florals'",
+    [alphaId],
+  );
+  assert.equal((await request(`/packages/${alphaPackageId}`)).status, 200);
+  assert.equal((await request("/services/slug/florals")).status, 200);
+  assert.equal((await request("/showcase-records/garden")).status, 200);
+  const platform = await (
+    await request("/platform/organizers", platformAdmin)
+  ).json();
+  assert.ok(
+    platform.organizers.some(
+      ({ slug }: { slug: string }) => slug === "private",
+    ),
+  );
+
+  await pool.query("update organizers set published_at = now() where id = $1", [
+    privateId,
+  ]);
+  assert.equal((await request("/organizers/private/catalog")).status, 200);
+  assert.equal(
+    (await request("/organizers/private/catalog/packages/private-package"))
+      .status,
+    200,
+  );
+  assert.equal((await request(`/packages/${pkg.rows[0].id}`)).status, 200);
+  assert.equal((await request(`/services/${service.rows[0].id}`)).status, 200);
+  assert.equal(
+    (await request("/showcase-records/private-showcase")).status,
+    200,
+  );
+  await pool.query("update organizers set published_at = null where id = $1", [
+    privateId,
+  ]);
+});
+
 test("inquiries persist once per customer and organizer, and workspace roles scope their reads and replies", async () => {
   const data = submission();
   const selected = {
@@ -218,7 +377,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const betaPath = "/organizers/beta/inquiries";
 
   assert.equal((await request(alphaPath, undefined, selected)).status, 401);
-  assert.equal((await request(alphaPath, systemAdmin, selected)).status, 403);
+  assert.equal((await request(alphaPath, platformAdmin, selected)).status, 403);
   assert.equal(
     (
       await request(alphaPath, buyer, {
@@ -584,9 +743,11 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   const { conversations } = await (
     await request("/organizer-workspaces/alpha/conversations", alphaAdmin)
   ).json();
+
   const conversation = conversations.find(
     ({ bookingRequestId }: { bookingRequestId: string }) =>
       bookingRequestId === bookingRequest.id,
   );
+
   assert.equal(conversation.textOnly, false);
 });

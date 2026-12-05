@@ -100,7 +100,11 @@ async function applyPaymentUpdate(
       "payment.subscription_id",
       "subscription.id",
     )
-    .select("subscription.id")
+    .select([
+      "subscription.id",
+      "subscription.organizer_id",
+      "subscription.plan_code",
+    ])
     .where("payment.id", "=", data.reference_id)
     .forUpdate("subscription")
     .executeTakeFirst();
@@ -251,6 +255,33 @@ async function applyPaymentUpdate(
     .set({ plan_code: "starter", expires_at: expiry })
     .where("id", "=", subscription.id)
     .execute();
+
+  // The first verified payment grants the purchasing account its workspace.
+  // The payment, subscription and membership commit together on either path.
+  if (!subscription.plan_code) {
+    const owner = await db
+      .selectFrom("organizer_onboardings as onboarding")
+      .innerJoin("users as owner", "owner.id", "onboarding.user_id")
+      .select("onboarding.user_id")
+      .where("onboarding.organizer_id", "=", subscription.organizer_id)
+      .where("owner.role", "in", ["customer", "admin"])
+      .executeTakeFirst();
+
+    if (owner)
+      await db
+        .insertInto("organizer_memberships")
+        .values({
+          organizer_id: subscription.organizer_id,
+          user_id: owner.user_id,
+          role: "admin",
+        })
+        .onConflict((conflict) =>
+          conflict
+            .columns(["organizer_id", "user_id"])
+            .doUpdateSet({ role: "admin" }),
+        )
+        .execute();
+  }
 }
 
 // A status read can recover a captured checkout while its callback is delayed.
@@ -270,7 +301,20 @@ export async function reconcilePendingCheckout(
     .where("payment.status", "=", "pending")
     .executeTakeFirst();
 
-  if (!pending?.xendit_session_id) return;
+  if (!pending) return;
+
+  if (!pending.xendit_session_id) {
+    await db
+      .updateTable("organizer_subscription_payments")
+      .set({ status: "expired" })
+      .where("id", "=", pending.id)
+      .where("status", "=", "pending")
+      .where("xendit_session_id", "is", null)
+      .where("checkout_expires_at", "<=", new Date())
+      .execute();
+
+    return;
+  }
 
   let session: Awaited<ReturnType<typeof getXenditSession>>;
   let payment: ObjectValue | undefined;
@@ -279,14 +323,19 @@ export async function reconcilePendingCheckout(
     session = await getXenditSession(pending.xendit_session_id);
 
     if (
-      session.status !== "COMPLETED" ||
+      session.status === "ACTIVE" ||
       session.reference_id !== pending.id ||
-      session.payment_session_id !== pending.xendit_session_id ||
-      !session.payment_id
+      session.payment_session_id !== pending.xendit_session_id
     )
       return;
 
-    payment = object(await getXenditPayment(session.payment_id));
+    if (session.status === "COMPLETED") {
+      if (!session.payment_id) return;
+
+      payment = object(await getXenditPayment(session.payment_id));
+
+      if (!payment) return;
+    }
   } catch {
     // Keep serving the last recorded entitlement during a provider outage.
     console.error("Could not refresh pending organizer checkout");
@@ -294,18 +343,16 @@ export async function reconcilePendingCheckout(
     return;
   }
 
-  if (!payment) return;
+  const event = {
+    COMPLETED: "payment_session.completed",
+    EXPIRED: "payment_session.expired",
+    CANCELED: "payment_session.canceled",
+  }[session.status];
 
   await db
     .transaction()
     .execute((trx) =>
-      applyPaymentUpdate(
-        trx,
-        "payment_session.completed",
-        session.business_id,
-        session,
-        payment,
-      ),
+      applyPaymentUpdate(trx, event, session.business_id, session, payment),
     );
 }
 

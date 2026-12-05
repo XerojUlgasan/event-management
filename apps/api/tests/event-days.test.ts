@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -39,6 +43,7 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
 
+  await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -61,6 +66,8 @@ before(async () => {
         expires_at: new Date(Date.now() + 3600000),
       })
       .execute();
+
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
 
     return `em_session=${token}`;
   }

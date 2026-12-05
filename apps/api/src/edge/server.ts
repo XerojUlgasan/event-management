@@ -46,6 +46,8 @@ const loaders = {
   venues: () => import("../controllers/venues/index.js"),
   "organizer-operations": () =>
     import("../controllers/organizer-operations/index.js"),
+  "organizer-onboarding": () =>
+    import("../controllers/organizer-onboarding/index.js"),
   users: () => import("../controllers/users/index.js"),
 } satisfies Record<
   RouteFamilyId,

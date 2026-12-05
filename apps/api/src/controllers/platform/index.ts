@@ -53,7 +53,10 @@ platformRoutes.openapi(
     },
   }),
   async (c) =>
-    c.json({ organizers: await listOrganizerDirectoryData(c.get("db")) }, 200),
+    c.json(
+      { organizers: await listOrganizerDirectoryData(c.get("db"), true) },
+      200,
+    ),
 );
 
 export default platformRoutes;

@@ -28,7 +28,7 @@ export async function listPublicPackagesPageService(
 
       return {
         packages: await Promise.all(
-          page.items.map((row) => packageDto(trx, row)),
+          page.items.map((row) => packageDto(trx, row, true)),
         ),
         nextCursor: page.nextCursor,
       };

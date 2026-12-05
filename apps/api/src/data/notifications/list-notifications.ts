@@ -1,6 +1,7 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { jsonArrayFrom } from "kysely/helpers/postgres";
 import type { DB } from "../../db/types.js";
+import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 export function listNotificationsData(
@@ -51,8 +52,17 @@ export function listNotificationBookingsData(
     .$narrowType<{ event_type: string; preferred_date: string }>()
     .where("id", "in", ids);
 
-  if (viewer.role !== "admin")
-    query = query.where("customer_id", "=", viewer.id);
+  if (viewer.role === "super_admin") return [];
+
+  query = query.where((eb) =>
+    eb.or([
+      eb("customer_id", "=", viewer.id),
+      canAdminAccessOrganizer(
+        sql.ref("booking_requests.organizer_id"),
+        viewer.id,
+      ),
+    ]),
+  );
 
   return query.execute();
 }

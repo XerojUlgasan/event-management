@@ -25,12 +25,17 @@ export const listOrganizerWorkspacesRouteHandler: AppRouteHandler<
 > = async (c) => {
   const user = c.get("session").user;
   const organizers =
-    user.role === "admin"
+    user.role !== "super_admin"
       ? await listAdminOrganizerMembershipsData(c.get("db"), user.id)
       : [];
 
   if (!organizers.length)
     return jsonError(c, "Organizer admin access required", 403);
 
-  return c.json({ organizers }, 200);
+  return c.json(
+    {
+      organizers: organizers.map(({ id, slug, name }) => ({ id, slug, name })),
+    },
+    200,
+  );
 };

@@ -55,6 +55,7 @@ export async function readOrganizerSubscription(
 export async function startOrganizerCheckout(
   db: Kysely<DB>,
   organizerId: string,
+  purpose: "renewal" | "onboarding" = "renewal",
 ) {
   // Commit the reference before sending a create request. Callbacks can
   // reconcile by that reference even if the response is lost.
@@ -67,10 +68,13 @@ export async function startOrganizerCheckout(
 
     const subscription = await trx
       .selectFrom("organizer_subscriptions")
-      .select("id")
+      .select(["id", "plan_code"])
       .where("organizer_id", "=", organizerId)
       .forUpdate()
       .executeTakeFirstOrThrow();
+
+    if (purpose === "onboarding" && subscription.plan_code)
+      return { kind: "processing" } as const;
 
     const pending = await trx
       .selectFrom("organizer_subscription_payments")
@@ -159,7 +163,12 @@ export async function startOrganizerCheckout(
   let session;
 
   try {
-    session = await createXenditSession(payment, organizerId);
+    session = await createXenditSession(
+      payment,
+      purpose === "onboarding"
+        ? "/app/home?checkout=starter&return=payment"
+        : `/app/organizers/${encodeURIComponent(organizerId)}`,
+    );
   } catch (error) {
     if (
       error instanceof XenditRequestError &&

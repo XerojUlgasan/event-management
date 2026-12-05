@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -62,6 +66,10 @@ before(async () => {
       ),
     );
 
+  await prepareLegacyOrganizer(pool);
+  await pool.query(
+    "insert into business_information (organizer_id, information) values (current_setting('clemora.organizer_id')::uuid, '{}'::jsonb)",
+  );
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ app: edge } = await import("../src/edge/server.js"));
@@ -86,6 +94,8 @@ before(async () => {
         expires_at: new Date(Date.now() + 3_600_000),
       })
       .execute();
+
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
 
     return `em_session=${token}`;
   }

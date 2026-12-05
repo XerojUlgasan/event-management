@@ -123,6 +123,7 @@ test("showcase seed uploads ordered photos and preserves an edited fixture", asy
       id: testOrganizerId,
       slug: "showcase-test",
       name: "Showcase Test Organizer",
+      published_at: new Date(),
     })
     .execute();
   await db

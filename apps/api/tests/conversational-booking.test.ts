@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -73,6 +77,7 @@ before(async () => {
     );
   }
 
+  await prepareLegacyOrganizer(pool);
   setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
@@ -92,7 +97,9 @@ after(async () => {
   }
 });
 
-async function session(role: "customer" | "admin"): Promise<Actor> {
+async function session(
+  role: "customer" | "admin" | "super_admin",
+): Promise<Actor> {
   const token = randomUUID();
   const { id } = await db
     .insertInto("users")
@@ -111,6 +118,8 @@ async function session(role: "customer" | "admin"): Promise<Actor> {
       expires_at: new Date(Date.now() + 3600000),
     })
     .execute();
+
+  if (role === "admin") await grantLegacyAdmin(pool, id);
 
   return { id, cookie: `em_session=${token}` };
 }
@@ -766,7 +775,8 @@ test("guest claim transfers the existing row, and requires a new signed-in summa
     cookie: `${actor.cookie}; em_guest=${token}`,
   });
 
-  await read(await call(claimPath, admin, {}), 403);
+  await read(await call(claimPath, admin, {}), 404);
+  await read(await call(claimPath, await session("super_admin"), {}), 403);
   await read(await call(claimPath, customer, {}), 404);
   await read(await call(claimPath, withGuest(customer), {}), 200);
   await read(await call(claimPath, withGuest(customer), {}), 200);
@@ -1049,8 +1059,16 @@ test("customer conversation listing can opt into the latest owned booking draft"
     200,
   );
   assert.equal(withoutDraft.latestBookingDraft, null);
-  await read(
+  const adminCustomerView = await read(
     await call("/messages/conversations?includeLatestBookingDraft=1", admin),
+    200,
+  );
+  assert.equal(adminCustomerView.latestBookingDraft, null);
+  await read(
+    await call(
+      "/messages/conversations?includeLatestBookingDraft=1",
+      await session("super_admin"),
+    ),
     403,
   );
   await read(

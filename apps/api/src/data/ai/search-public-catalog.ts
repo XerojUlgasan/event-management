@@ -16,6 +16,15 @@ export async function searchPublicCatalogData(
   if (input.catalogType === "package") {
     let q = db
       .selectFrom("packages")
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("organizers as public_organizer")
+            .select("public_organizer.id")
+            .whereRef("public_organizer.id", "=", "packages.organizer_id")
+            .where("public_organizer.published_at", "is not", null),
+        ),
+      )
       .select(["id", "name", "slug", "description", "price", "max_guests"])
       .where("package_type", "=", "catalog")
       .where("archived_at", "is", null)
@@ -47,6 +56,15 @@ export async function searchPublicCatalogData(
 
   let q = db
     .selectFrom("services")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers as public_organizer")
+          .select("public_organizer.id")
+          .whereRef("public_organizer.id", "=", "services.organizer_id")
+          .where("public_organizer.published_at", "is not", null),
+      ),
+    )
     .select([
       "id",
       "name",

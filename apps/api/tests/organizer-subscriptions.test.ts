@@ -20,6 +20,7 @@ let db: typeof import("../src/db/client.js").db;
 let alphaAdmin: string;
 let betaAdmin: string;
 let customer: string;
+let platformAdmin: string;
 const originalFetch = globalThis.fetch;
 
 before(async () => {
@@ -37,6 +38,12 @@ before(async () => {
   for (const entry of (await readdir(migrations, { withFileTypes: true }))
     .filter((item) => item.isDirectory())
     .sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name === "20261205010000_organizer_onboarding")
+      await pool.query(
+        "insert into organizers (id, slug, name) values ($1, 'alpha', 'Alpha'), ($2, 'beta', 'Beta')",
+        [alphaId, betaId],
+      );
+
     await pool.query(
       await readFile(
         new URL(`${entry.name}/migration.sql`, migrations),
@@ -49,13 +56,10 @@ before(async () => {
     SUPABASE_DB_URL: testDatabaseUrl(database),
     XENDIT_WEBHOOK_SECRET: "test-callback-token",
     XENDIT_SECRET_KEY: "test-secret",
+    WEB_ORIGIN: "https://salikha.example.test",
   });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
-  await pool.query(
-    "insert into organizers (id, slug, name) values ($1, 'alpha', 'Alpha'), ($2, 'beta', 'Beta')",
-    [alphaId, betaId],
-  );
   async function session(
     name: string,
     role: string,
@@ -83,6 +87,7 @@ before(async () => {
   alphaAdmin = await session("alpha-admin", "admin", alphaId, "admin");
   betaAdmin = await session("beta-admin", "admin", betaId, "admin");
   customer = await session("customer", "customer", alphaId, "customer");
+  platformAdmin = await session("platform", "super_admin", alphaId, "admin");
 });
 
 after(async () => {
@@ -315,6 +320,10 @@ test("checkout retries and concurrent starts reuse a pending PHP 499.50 session"
   assert.equal(createBodies.length, 1);
   assert.equal(createBodies[0].amount, 499.5);
   assert.equal(createBodies[0].currency, "PHP");
+  assert.equal(
+    createBodies[0].success_return_url,
+    `https://salikha.example.test/app/organizers/${alphaId}`,
+  );
   const row = await paymentRow(a.paymentId);
   assert.equal(row.status, "pending");
   assert.equal(row.amount_centavos, 49950);
@@ -556,4 +565,178 @@ test("reading status recovers a missed callback after verified capture and a lat
   assert.deepEqual(await responses[1].json(), recovered);
   assert.equal((await webhook(paid)).status, 200);
   assert.deepEqual(await (await status()).json(), recovered);
+});
+
+test("Starter onboarding grants one private workspace only after verified capture", async () => {
+  const path = "/organizer-onboarding";
+
+  const status = (cookie = customer) => request(path, { cookie });
+
+  const start = (cookie = customer) =>
+    request(`${path}/checkout`, { method: "POST", cookie });
+
+  const name = (cookie = customer) =>
+    request(`${path}/business`, {
+      method: "PATCH",
+      cookie,
+      body: { name: "  Sample Events  " },
+    });
+
+  const ready = { status: "ready", organizer: null };
+  const pending = { status: "pending", organizer: null };
+
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await status(platformAdmin)).status, 403);
+  assert.equal((await start(platformAdmin)).status, 403);
+  assert.equal((await name(platformAdmin)).status, 403);
+  assert.deepEqual(await (await status(alphaAdmin)).json(), {
+    status: "complete",
+    organizer: { id: alphaId, slug: "alpha", name: "Alpha" },
+  });
+  assert.equal((await request("/organizers/alpha/catalog")).status, 200);
+  assert.equal((await start(alphaAdmin)).status, 409);
+  assert.deepEqual(await (await status()).json(), ready);
+  assert.equal((await name()).status, 409);
+
+  const priorSessions = createBodies.length;
+  const [first, second] = await Promise.all([start(), start()]);
+  assert.equal(first.status, 200, await first.clone().text());
+  assert.equal(second.status, 200, await second.clone().text());
+  const checkout = await first.json();
+  assert.deepEqual(await second.json(), checkout);
+  assert.equal(createBodies.length, priorSessions + 1);
+  const payload = createBodies.at(-1);
+  assert.equal(payload?.amount, 499.5);
+  assert.equal(
+    payload?.success_return_url,
+    "https://salikha.example.test/app/home?checkout=starter&return=payment",
+  );
+  assert.equal(payload?.cancel_return_url, payload?.success_return_url);
+  assert.deepEqual(await (await status()).json(), pending);
+  assert.deepEqual(await (await start()).json(), checkout);
+
+  const {
+    rows: [draft],
+  } = await pool.query(
+    `select organizer_id as id, o.slug, o.published_at
+    from organizer_onboardings onboarding
+    join organizers o on o.id = onboarding.organizer_id
+    join users u on u.id = onboarding.user_id
+    where u.email = 'customer@example.test'`,
+  );
+  assert.ok(draft);
+  assert.equal(draft.published_at, null);
+  assert.equal(
+    (await request("/organizer-workspaces", { cookie: customer })).status,
+    403,
+  );
+  assert.equal(
+    (await request(subscriptionPath, { cookie: customer, slug: draft.slug }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await request(`/organizers/${draft.slug}/catalog`)).status,
+    404,
+  );
+
+  const canceled = sessions.get(
+    (await paymentRow(checkout.paymentId)).xendit_session_id,
+  )!;
+  canceled.status = "CANCELED";
+  assert.deepEqual(await (await status()).json(), ready);
+  assert.equal((await paymentRow(checkout.paymentId)).status, "canceled");
+  const replacement = await (await start()).json();
+  assert.notEqual(replacement.paymentId, checkout.paymentId);
+  const completed = sessions.get(
+    (await paymentRow(replacement.paymentId)).xendit_session_id,
+  )!;
+  const verified = capture(replacement.paymentId, new Date().toISOString());
+  completed.status = "COMPLETED";
+  completed.payment_id = verified.data.payment_id;
+  payments.set(verified.data.payment_id, {
+    ...verified.data,
+    status: "AUTHORIZED",
+  });
+
+  assert.deepEqual(await (await status()).json(), pending);
+  assert.equal((await name()).status, 409);
+
+  payments.set(verified.data.payment_id, verified.data);
+  const recovered = await Promise.all([status(), status()]);
+  const setup = {
+    status: "setup",
+    organizer: { id: draft.id, slug: draft.slug, name: "Starter workspace" },
+  };
+  assert.deepEqual(await recovered[0].json(), setup);
+  assert.deepEqual(await recovered[1].json(), setup);
+  assert.equal((await paymentRow(replacement.paymentId)).status, "paid");
+  const expiry = (await subscriptionRow(draft.id)).expires_at;
+  assert.equal((await webhook(verified)).status, 200);
+  assert.deepEqual((await subscriptionRow(draft.id)).expires_at, expiry);
+  assert.equal((await start()).status, 409);
+
+  const profile = async () =>
+    (await request("/me", { cookie: customer })).json();
+
+  const profileResponse = await profile();
+  assert.equal(profileResponse.role, "customer");
+  assert.deepEqual(profileResponse.organizerMemberships, [
+    { ...setup.organizer, isPublic: false, setupRequired: true },
+  ]);
+  assert.equal(
+    (await request(subscriptionPath, { cookie: customer, slug: draft.slug }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await request(subscriptionPath, { cookie: alphaAdmin, slug: draft.slug }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await request(subscriptionPath, { cookie: customer, slug: "alpha" }))
+      .status,
+    403,
+  );
+  assert.equal((await name(betaAdmin)).status, 409);
+
+  const saved = { organizer: { ...setup.organizer, name: "Sample Events" } };
+  const naming = await Promise.all([name(), name()]);
+
+  for (const result of naming) {
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.deepEqual(await result.json(), saved);
+  }
+
+  assert.deepEqual(await (await name()).json(), saved);
+  assert.deepEqual(await (await status()).json(), {
+    status: "complete",
+    ...saved,
+  });
+  assert.deepEqual((await profile()).organizerMemberships, [
+    { ...saved.organizer, isPublic: false, setupRequired: false },
+  ]);
+  assert.equal(
+    (await request(`/organizers/${draft.slug}/catalog`)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "select organizer_id from organizer_onboardings where organizer_id = $1",
+        [draft.id],
+      )
+    ).rowCount,
+    1,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "select user_id from organizer_memberships where organizer_id = $1 and role = 'admin'",
+        [draft.id],
+      )
+    ).rowCount,
+    1,
+  );
 });

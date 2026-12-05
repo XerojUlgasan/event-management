@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -31,6 +35,7 @@ const originalFetch = globalThis.fetch;
 const objects = new Map<string, Uint8Array<ArrayBuffer>>();
 
 let adminPool: pg.Pool | undefined;
+let pool: pg.Pool;
 let db: Kysely<DB>;
 let app: OpenAPIHono<HonoEnv>;
 let adminCookie: string;
@@ -77,6 +82,8 @@ async function session(role: string) {
     })
     .execute();
 
+  if (role === "admin") await grantLegacyAdmin(pool, user.id);
+
   return `em_session=${token}`;
 }
 
@@ -91,7 +98,7 @@ before(async () => {
   };
   adminPool = new pg.Pool({ ...connection, database: process.env.DB_NAME });
   await adminPool.query(`CREATE DATABASE "${database}"`);
-  const pool = new pg.Pool({ ...connection, database });
+  pool = new pg.Pool({ ...connection, database });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const migrationRoot = new URL("../prisma/migrations/", import.meta.url);
 
@@ -105,6 +112,7 @@ before(async () => {
       ),
     );
 
+  await prepareLegacyOrganizer(pool);
   setTestConfig(r2Fixture);
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-embedding" });
   setTestConfig({ EMBEDDING_MODEL: "google/gemini-embedding-2" });
@@ -132,6 +140,7 @@ before(async () => {
       }
 
       const object = objects.get(url.pathname);
+
       return object
         ? new Response(object)
         : new Response(null, { status: 404 });

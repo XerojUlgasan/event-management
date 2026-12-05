@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -17,6 +21,7 @@ let db: typeof import("../src/db/client.js").db;
 let admin: Pool;
 let pool: Pool;
 let adminCookie: string;
+let superAdminCookie: string;
 let customerCookie: string;
 let otherCustomerCookie: string;
 let customerId: string;
@@ -123,6 +128,7 @@ before(async () => {
 
   // This human-messaging suite must never make live provider requests.
   setTestConfig({ AI_GATEWAY_API_KEY: undefined });
+  await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -148,10 +154,16 @@ before(async () => {
       })
       .execute();
 
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
+
     return { cookie: `em_session=${token}`, id: user.id };
   }
 
   ({ cookie: adminCookie } = await session("admin", "Admin Person"));
+  ({ cookie: superAdminCookie } = await session(
+    "super_admin",
+    "Platform Admin",
+  ));
   const customer = await session("customer", "Customer One");
   customerCookie = customer.cookie;
   customerId = customer.id;
@@ -266,14 +278,10 @@ test("Realtime tokens are limited to the live session and requested receive scop
     const response = await issue(id, cookie);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const result = await read(response, 200);
-    const { payload } = await jwtVerify(
-      result.token,
-      key,
-      {
-        algorithms: ["HS256"],
-        audience: "authenticated",
-      },
-    );
+    const { payload } = await jwtVerify(result.token, key, {
+      algorithms: ["HS256"],
+      audience: "authenticated",
+    });
     const session = await db
       .selectFrom("sessions")
       .select(["id", "user_id"])
@@ -331,10 +339,7 @@ test("Realtime tokens are limited to the live session and requested receive scop
     await issueNotifications(shortSessionCookie),
     200,
   );
-  const { payload: shortPayload } = await jwtVerify(
-    shortResult.token,
-    key,
-  );
+  const { payload: shortPayload } = await jwtVerify(shortResult.token, key);
   assert.equal(shortPayload.exp, expiration);
 
   await db.deleteFrom("sessions").where("id", "=", shortSession.id).execute();
@@ -622,8 +627,26 @@ test("customer request IDs replay safely and reject collisions", async () => {
 test("customer and admin conversations enforce roles and validate messages", async () => {
   await read(await call("/messages/conversation"), 401);
   await read(await call("/admin/conversations"), 401);
-  await read(
+  const adminCustomerConversation = await read(
     await call("/messages/conversation", "GET", undefined, adminCookie),
+    200,
+  );
+  const personalMessage = await read(
+    await call(
+      "/messages/conversation/messages",
+      "POST",
+      { body: "Personal inquiry" },
+      adminCookie,
+    ),
+    201,
+  );
+  assert.equal(personalMessage.message.senderRole, "customer");
+  await db
+    .deleteFrom("conversations")
+    .where("id", "=", adminCustomerConversation.conversation.id)
+    .execute();
+  await read(
+    await call("/messages/conversation", "GET", undefined, superAdminCookie),
     403,
   );
   await read(
@@ -677,8 +700,8 @@ test("customer and admin conversations enforce roles and validate messages", asy
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "Admin cannot use customer route" },
-      adminCookie,
+      { body: "Platform admin cannot use customer route" },
+      superAdminCookie,
     ),
     403,
   );

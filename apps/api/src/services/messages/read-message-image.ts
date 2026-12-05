@@ -29,14 +29,13 @@ export async function readMessageImageService(
     if (resolved.kind === "ok") {
       const { user } = resolved.session;
       allowed =
-        user.role === "customer"
-          ? user.id === image.customer_id
-          : user.role === "admin" &&
-            (await canAdminReadMessageImageData(
-              db,
-              image.organizer_id,
-              user.id,
-            ));
+        user.role !== "super_admin" &&
+        (user.id === image.customer_id ||
+          (await canAdminReadMessageImageData(
+            db,
+            image.organizer_id,
+            user.id,
+          )));
     }
   }
 

@@ -20,7 +20,7 @@ export function createNotificationData(
     "userId" in recipient
       ? users.where("id", "=", recipient.userId)
       : users
-          .where("role", "=", recipient.role)
+          .where("role", "!=", "super_admin")
           .where(
             "id",
             "in",

@@ -58,11 +58,6 @@ export const getAdminBookingPackageRoute = createRoute({
 export const getAdminBookingPackageRouteHandler: AppRouteHandler<
   typeof getAdminBookingPackageRoute
 > = async (c) => {
-  const user = c.get("session").user;
-
-  if (user.role !== "admin")
-    return jsonError(c, "Booking request not found", 404);
-
   const result = await getBookingPackageService(
     c.get("db"),
     c.req.valid("param").id,

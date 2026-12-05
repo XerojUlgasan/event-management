@@ -5,11 +5,19 @@ import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-secti
 
 type Database = Kysely<DB> | Transaction<DB>;
 
-export async function serviceAdminDto(db: Database, s: Selectable<Services>) {
-  const sections = await readCatalogSectionsService(db, {
-    kind: "service",
-    id: s.id,
-  });
+export async function serviceAdminDto(
+  db: Database,
+  s: Selectable<Services>,
+  publicRead = false,
+) {
+  const sections = await readCatalogSectionsService(
+    db,
+    {
+      kind: "service",
+      id: s.id,
+    },
+    publicRead ? s.organizer_id : undefined,
+  );
   const thumbnailUrl = s.thumbnail_media_id
     ? `/v1/catalog-media/${s.thumbnail_media_id}`
     : null;
@@ -32,4 +40,5 @@ export async function serviceAdminDto(db: Database, s: Selectable<Services>) {
   };
 }
 
-export const publicDto = serviceAdminDto;
+export const publicDto = (db: Database, s: Selectable<Services>) =>
+  serviceAdminDto(db, s, true);

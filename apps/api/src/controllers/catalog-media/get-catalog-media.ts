@@ -28,8 +28,8 @@ export const getCatalogMediaRouteHandler: AppRouteHandler<
   typeof getCatalogMediaRoute
 > = async (c) => {
   const id = c.req.valid("param").id;
-  let media = await findPublicCatalogMediaData(c.get("db"), id);
-  let adminView = false;
+  const publicMedia = await findPublicCatalogMediaData(c.get("db"), id);
+  let media = publicMedia;
 
   if (!media) {
     const token = getCookie(c, SESSION_COOKIE);
@@ -37,23 +37,15 @@ export const getCatalogMediaRouteHandler: AppRouteHandler<
     if (token) {
       const resolved = await resolveSessionService(c.get("db"), token);
 
-      if (resolved.kind === "ok" && resolved.session.user.role === "admin") {
-        media = await findAdminCatalogMediaData(
-          c.get("db"),
-          id,
-          resolved.session.user.id,
-        );
-        adminView = !!media;
-      } else if (
+      if (
         resolved.kind === "ok" &&
-        resolved.session.user.role === "customer"
+        resolved.session.user.role !== "super_admin"
       ) {
-        media = await findCustomerCatalogMediaData(
-          c.get("db"),
-          id,
-          resolved.session.user.id,
-        );
-        adminView = !!media;
+        const db = c.get("db");
+        const userId = resolved.session.user.id;
+        media =
+          (await findAdminCatalogMediaData(db, id, userId)) ??
+          (await findCustomerCatalogMediaData(db, id, userId));
       }
     }
   }
@@ -65,7 +57,7 @@ export const getCatalogMediaRouteHandler: AppRouteHandler<
     "Content-Type": media.mime_type,
     "X-Content-Type-Options": "nosniff",
     "Accept-Ranges": "bytes",
-    "Cache-Control": adminView ? "private, no-store" : "public, max-age=300",
+    "Cache-Control": publicMedia ? "no-cache" : "private, no-store",
   };
   c.header("Cache-Control", headers["Cache-Control"]!);
   const requested = c.req.header("range");

@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -21,6 +25,7 @@ let db: typeof import("../src/db/client.js").db;
 let customer: { id: string; cookie: string };
 let other: { id: string; cookie: string };
 let team: { id: string; cookie: string };
+let platformAdmin: { id: string; cookie: string };
 let model: MockLanguageModelV4;
 let packageId: string;
 
@@ -79,13 +84,14 @@ before(async () => {
     );
   }
 
+  await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
   setTestConfig({ TEXT_MODEL: modelId });
   useReply("Hello from AMAC AI");
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
-  async function session(role: "customer" | "admin") {
+  async function session(role: "customer" | "admin" | "super_admin") {
     const token = randomUUID();
     const user = await db
       .insertInto("users")
@@ -105,11 +111,14 @@ before(async () => {
       })
       .execute();
 
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
+
     return { id: user.id, cookie: `em_session=${token}` };
   }
   customer = await session("customer");
   other = await session("customer");
   team = await session("admin");
+  platformAdmin = await session("super_admin");
   packageId = (
     await db
       .insertInto("packages")
@@ -1222,7 +1231,10 @@ test("claim requires both cookies, preserves IDs/history/provenance, revokes gue
   const path = `/guest/conversations/${id}/claim`;
   await read(await call(path, thread.cookie, {}), 401);
   await read(await call(path, customer.cookie, {}), 404);
-  await read(await call(path, `${team.cookie}; ${thread.cookie}`, {}), 403);
+  await read(
+    await call(path, `${platformAdmin.cookie}; ${thread.cookie}`, {}),
+    403,
+  );
 
   const claims = await Promise.all(
     Array.from({ length: 4 }, () =>

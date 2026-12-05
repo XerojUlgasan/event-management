@@ -7,7 +7,10 @@ const api =
   process.env.EDGE_API_URL ?? "http://127.0.0.1:54321/functions/v1/api";
 
 test("hosted worker routes require a signed request", async () => {
-  for (const path of ["/_internal/image-messages", "/_internal/catalog-index"]) {
+  for (const path of [
+    "/_internal/image-messages",
+    "/_internal/catalog-index",
+  ]) {
     const response = await fetch(api + path, { method: "POST" });
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "Invalid worker token" });
@@ -40,6 +43,9 @@ test("Edge OpenAPI loads every router including auth", async () => {
   assert.equal(response.status, 200, await response.clone().text());
   const document = await response.json();
   assert.ok(document.paths["/v1/auth/login"]);
+  assert.ok(document.paths["/v1/organizer-onboarding"].get);
+  assert.ok(document.paths["/v1/organizer-onboarding/checkout"].post);
+  assert.ok(document.paths["/v1/organizer-onboarding/business"].patch);
   assert.deepEqual(document.paths["/v1/webhooks/xendit"].post.security, [
     { XenditCallbackToken: [] },
   ]);
@@ -78,6 +84,17 @@ test("Edge OpenAPI loads every router including auth", async () => {
   ]);
   assert.equal("acceptedAt" in quotation.properties, false);
   assert.equal(quotation.required.includes("acceptedAt"), false);
+});
+
+test("Edge protects every Starter onboarding route with the account session", async () => {
+  for (const [method, path] of [
+    ["GET", "/organizer-onboarding"],
+    ["POST", "/organizer-onboarding/checkout"],
+    ["PATCH", "/organizer-onboarding/business"],
+  ]) {
+    const response = await fetch(`${api}/v1${path}`, { method });
+    assert.equal(response.status, 401, await response.clone().text());
+  }
 });
 
 test("Edge loads nested and top-level quotation/private package routes with authentication", async () => {

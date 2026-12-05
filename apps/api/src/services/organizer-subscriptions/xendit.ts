@@ -70,13 +70,12 @@ export async function createXenditSession(
     currency: string;
     checkout_expires_at: Date;
   },
-  organizerId: string,
+  returnPath: string,
 ) {
   const webOrigin = URL.parse(config.WEB_ORIGIN?.split(",")[0]?.trim() ?? "");
   const returnUrl =
     webOrigin?.protocol === "https:"
-      ? new URL(`/app/organizers/${encodeURIComponent(organizerId)}`, webOrigin)
-          .href
+      ? new URL(returnPath, webOrigin).href
       : undefined;
 
   return sessionSchema.parse(

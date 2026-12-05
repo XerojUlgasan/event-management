@@ -12,6 +12,15 @@ export const findPublicShowcaseRecordsData = (
 ) => {
   let query = db
     .selectFrom("showcase_records")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers")
+          .select("organizers.id")
+          .whereRef("organizers.id", "=", "showcase_records.organizer_id")
+          .where("organizers.published_at", "is not", null),
+      ),
+    )
     .selectAll()
     .select(utcTimestampSql("published_at").as("page_sort"))
     .where("published_at", "is not", null)

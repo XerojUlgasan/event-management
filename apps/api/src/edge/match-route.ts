@@ -58,6 +58,7 @@ export const routeFamilies = [
     ],
   },
   { id: "organizer-operations", prefixes: ["/v1/organizer-operations"] },
+  { id: "organizer-onboarding", prefixes: ["/v1/organizer-onboarding"] },
   { id: "users", prefixes: ["/v1/admin/users"] },
 ] as const;
 
