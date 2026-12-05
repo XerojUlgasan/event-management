@@ -1,6 +1,6 @@
 import {
   Badge,
-  Icon,
+  ListingCard,
   PageHeader,
   Panel,
   type IconName,
@@ -114,15 +114,14 @@ function PlatformOverview({
     <>
       <div className="platform-metrics">
         {metrics.map(({ label, value, icon }) => (
-          <Panel key={label} className="platform-metric">
-            <dl>
-              <dt>
-                <Icon name={icon} size={17} />
-                {label}
-              </dt>
-              <dd>{value}</dd>
-            </dl>
-          </Panel>
+          <div key={label} className="platform-metric">
+            <ListingCard
+              title={String(value)}
+              titleAs="span"
+              eyebrow={label}
+              icon={icon}
+            />
+          </div>
         ))}
       </div>
       <Panel as="section" title={<h2>Needs attention</h2>}>
@@ -133,23 +132,24 @@ function PlatformOverview({
             ).length;
 
             return (
-              <li key={filter}>
-                <a href={`${platformSubscriptionsPath}?filter=${filter}`}>
-                  <span
-                    className="platform-queue-icon"
-                    data-attention={count > 0 || undefined}
-                  >
-                    <Icon name={icon} size={18} />
-                  </span>
-                  <span className="platform-queue-title">
-                    <strong>{title}</strong>
-                    <small>{description}</small>
-                  </span>
-                  <Badge tone={count ? "warning" : "neutral"} variant="counter">
-                    {count}
-                  </Badge>
-                  <Icon name="chevron" size={16} />
-                </a>
+              <li key={filter} data-attention={count > 0 || undefined}>
+                <ListingCard
+                  title={title}
+                  titleAs="span"
+                  description={description}
+                  link={{
+                    href: `${platformSubscriptionsPath}?filter=${filter}`,
+                  }}
+                  icon={icon}
+                  badge={
+                    <Badge
+                      tone={count ? "warning" : "neutral"}
+                      variant="counter"
+                    >
+                      {count}
+                    </Badge>
+                  }
+                />
               </li>
             );
           })}

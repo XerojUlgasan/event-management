@@ -91,6 +91,28 @@ const links = [
       )}
     </div>
     <script>
+      const catalogThumbnail = "[data-catalog-thumbnail-image]";
+
+      window.addEventListener(
+        "error",
+        (event) => {
+          const image = event.target;
+
+          if (
+            image instanceof HTMLImageElement &&
+            image.matches(catalogThumbnail)
+          )
+            image.hidden = true;
+        },
+        true,
+      );
+
+      document
+        .querySelectorAll<HTMLImageElement>(catalogThumbnail)
+        .forEach((image) => {
+          if (image.complete && !image.naturalWidth) image.hidden = true;
+        });
+
       document
         .querySelectorAll<HTMLDetailsElement>(".salikha-mobile-nav")
         .forEach((menu) => {

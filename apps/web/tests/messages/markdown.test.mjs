@@ -495,9 +495,9 @@ test("catalog recommendation cards keep historical options and terms in order", 
     }),
   );
 
-  const titles = [...html.matchAll(/<strong>([^<]+)<\/strong>/g)].map(
-    ([, name]) => name,
-  );
+  const titles = [
+    ...html.matchAll(/<span class="ui-listing-card-title">([^<]+)<\/span>/g),
+  ].map(([, name]) => name);
 
   assert.deepEqual(
     titles,

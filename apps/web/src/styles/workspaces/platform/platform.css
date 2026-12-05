@@ -66,51 +66,18 @@
 }
 
 .platform-queues {
-  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.65rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.platform-queues {
-  margin-block-start: 0.65rem;
-}
-
-.platform-queues li + li {
-  border-block-start: 1px solid var(--border-subtle);
-}
-
-.platform-queues a {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 60px;
-  padding: 0.55rem 0.4rem;
-  color: var(--text-primary);
-  border-radius: var(--radius-control);
-}
-
-.platform-queues a:hover,
-.platform-queues a:focus-visible {
-  background: var(--surface-subtle);
-}
-
-.platform-queue-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
-  color: var(--text-muted);
-}
-
-.platform-queue-icon[data-attention] {
+.platform-queues [data-attention] .ui-listing-card-icon {
   background: var(--status-warning-surface);
   color: var(--status-warning-dark);
 }
 
-.platform-queue-title,
 .platform-cell-stack,
 .platform-record-link {
   display: grid;
@@ -118,7 +85,6 @@
   justify-items: start;
 }
 
-.platform-queue-title small,
 .platform-record-link small {
   color: var(--text-muted);
   font-size: 0.75rem;
@@ -130,34 +96,91 @@
   gap: 0.75rem;
 }
 
-.platform-metric dl,
-.platform-metric dd,
 .platform-profile p,
 .platform-unavailable {
   margin: 0;
 }
 
-.platform-metric dt,
 .platform-text-link {
   display: inline-flex;
   gap: 0.4rem;
   align-items: center;
 }
 
-.platform-metric dt {
-  min-height: 1.25rem;
-  color: var(--text-muted);
-}
-
-.platform-metric dt svg {
-  flex: none;
-}
-
-.platform-metric dd {
-  margin-top: 0.2rem;
+.platform-metric .ui-listing-card-title {
   font-size: clamp(1.35rem, 3vw, 1.85rem);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
+}
+
+@media (width > 620px) {
+  .platform-metric .ui-listing-card-main {
+    display: grid;
+    grid-template-columns: 17px minmax(0, 1fr);
+    align-content: start;
+    gap: 0.2rem 0.4rem;
+    min-height: 0;
+    padding: 1.25rem;
+  }
+  .platform-metric .ui-listing-card-media {
+    width: 17px;
+    grid-row: 1;
+  }
+  .platform-metric .ui-listing-card-icon {
+    background: none;
+  }
+  .platform-metric .ui-listing-card-icon svg {
+    width: 17px;
+    height: 17px;
+  }
+  .platform-metric .ui-listing-card-body {
+    display: contents;
+  }
+  .platform-metric .ui-listing-card-eyebrow {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+  }
+  .platform-metric .ui-listing-card-title {
+    grid-column: 1 / -1;
+  }
+  .platform-queues {
+    gap: 0;
+  }
+  .platform-queues li + li {
+    border-block-start: 1px solid var(--border-subtle);
+  }
+  .platform-queues .ui-listing-card {
+    border: 0;
+    background: var(--transparent);
+  }
+  .platform-queues .ui-listing-card-main {
+    gap: 0.75rem;
+    min-height: 60px;
+    padding: 0.55rem 0.4rem;
+  }
+  .platform-queues .ui-listing-card-media {
+    width: 36px;
+  }
+  .platform-queues .ui-listing-card-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .platform-queues .ui-listing-card-title {
+    font: 700 0.875rem / 1.4 var(--font-sans);
+  }
+  .platform-queues .ui-listing-card-description {
+    grid-column: 1;
+    margin-top: 0.2rem;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+  .platform-queues .ui-listing-card-badge {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    margin: 0;
+  }
 }
 
 .platform-text-link {
@@ -279,6 +302,13 @@
   }
 }
 
+@media (max-width: 620px) {
+  .platform-metrics {
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+}
+
 @media (max-width: 480px) {
   .platform-workspace .app-content {
     padding-inline: 0.9rem;
@@ -286,20 +316,5 @@
 
   .platform-content .panel:not(.table-panel) {
     padding: 0.8rem;
-  }
-
-  .platform-metrics {
-    gap: 0.45rem;
-  }
-
-  .platform-metric dt {
-    display: grid;
-    align-content: start;
-    font-size: 0.75rem;
-    min-height: 3.65rem;
-  }
-
-  .platform-queues a {
-    gap: 0.45rem;
   }
 }

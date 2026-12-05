@@ -5828,13 +5828,6 @@ html:has(.public-site) {
 .menu-close {
   display: none;
 }
-.catalog-card > a {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  color: inherit;
-  text-decoration: none;
-}
 .section-back {
   max-width: 1220px;
   margin: 24px auto 0;

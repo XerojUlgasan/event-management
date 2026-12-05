@@ -22,3 +22,13 @@ export const Default: Story = {};
 export const WithoutChange: Story = {
   args: { change: undefined, detail: "Updated 2 hours ago" },
 };
+
+export const Attention: Story = {
+  args: {
+    label: "Pending actions",
+    value: "7",
+    change: undefined,
+    detail: "3 need attention today",
+    tone: "attention",
+  },
+};

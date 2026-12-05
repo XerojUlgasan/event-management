@@ -1,4 +1,4 @@
-import { Badge, Button, CatalogThumbnail } from "@event-management/ui";
+import { Badge, Button, ListingCard } from "@event-management/ui";
 import type { ReactNode } from "react";
 
 type CardStatus = { label: string; tone: "neutral" | "warning" | "success" };
@@ -13,6 +13,7 @@ export function CatalogCard({
   metadata,
   action,
   eventTypeBadge,
+  variant = "management",
 }: {
   image?: string;
   eyebrow: string;
@@ -21,30 +22,27 @@ export function CatalogCard({
   metadata: { label: string; value: ReactNode }[];
   action?: ReactNode;
   eventTypeBadge?: string | null;
+  variant?: "management" | "organizer-catalog";
 }) {
   return (
-    <article className="pe-card">
-      <div className="pe-card-image-wrap">
-        <CatalogThumbnail src={image} />
-        {eventTypeBadge && (
-          <span className="pe-card-event-badge">{eventTypeBadge}</span>
-        )}
-      </div>
-      <div className="pe-card-body">
-        <span>{eyebrow}</span>
-        <h2>{title}</h2>
-        <p>{description}</p>
-        <div className="pe-card-meta">
-          {metadata.map((item) => (
-            <div key={item.label}>
-              <small>{item.label}</small>
-              <strong>{item.value}</strong>
-            </div>
-          ))}
-        </div>
-        {action}
-      </div>
-    </article>
+    <ListingCard
+      variant={variant}
+      image={image}
+      eyebrow={eyebrow}
+      title={title}
+      titleAs="h2"
+      description={description}
+      metadata={
+        metadata.length > 0 &&
+        metadata.map(({ label, value }) => (
+          <span key={label}>
+            <small>{label}</small> <strong>{value}</strong>
+          </span>
+        ))
+      }
+      badge={eventTypeBadge && <Badge tone="neutral">{eventTypeBadge}</Badge>}
+      actions={action}
+    />
   );
 }
 

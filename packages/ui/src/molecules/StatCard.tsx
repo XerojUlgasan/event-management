@@ -1,5 +1,6 @@
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
+import { ListingCard } from "./ListingCard";
 
 export function StatCard({
   label,
@@ -16,17 +17,23 @@ export function StatCard({
 }) {
   return (
     <div className={`stat-card ${tone}`}>
-      <div className="stat-label">
-        {label}
-        <Button variant="plain" aria-label={`More about ${label}`}>
-          •••
-        </Button>
-      </div>
-      <div className="stat-value">{value}</div>
-      <div className="stat-detail">
-        {change && <Badge tone="success">{change}</Badge>}
-        <span>{detail}</span>
-      </div>
+      <ListingCard
+        title={value}
+        titleAs="span"
+        eyebrow={label}
+        icon="chart"
+        metadata={
+          <>
+            {change && <Badge tone="success">{change}</Badge>}
+            <span>{detail}</span>
+          </>
+        }
+        actions={
+          <Button variant="plain" aria-label={`More about ${label}`}>
+            •••
+          </Button>
+        }
+      />
     </div>
   );
 }

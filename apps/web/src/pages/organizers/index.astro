@@ -1,20 +1,30 @@
 ---
+import { Toast } from "@event-management/ui";
 import { OrganizerDirectory } from "../../components/public/site/OrganizerDirectory";
 import SalikhaDocument from "../../layouts/SalikhaDocument.astro";
 import { loadOrganizerDirectory } from "../../lib/server/catalog/load-organizer-directory";
 
-const organizers = await loadOrganizerDirectory();
+const organizers = await loadOrganizerDirectory().catch(() => null);
+
+if (!organizers) Astro.response.status = 503;
 ---
 
 <SalikhaDocument
   title="Find an organizer"
   description="Browse event businesses by name or location."
 >
-  <div class="salikha-wrap salikha-section">
+  <div class="salikha-wrap salikha-section salikha-discovery">
     <header class="salikha-page-intro">
       <h1>Find an organizer</h1>
-      <p>Explore their packages, services, and past celebrations.</p>
+      <p>Explore their packages, services, venues, and past celebrations.</p>
     </header>
-    <OrganizerDirectory {organizers} searchable client:load />
+    {organizers ? (
+      <OrganizerDirectory {organizers} searchable client:load />
+    ) : (
+      <Toast tone="danger" placement="inline">
+        <span>The organizer directory is unavailable right now.</span>
+        <a href="/organizers">Try again</a>
+      </Toast>
+    )}
   </div>
 </SalikhaDocument>

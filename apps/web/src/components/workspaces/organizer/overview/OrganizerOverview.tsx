@@ -3,7 +3,7 @@ import { calendarDateInTimeZone } from "@event-management/contracts/calendar-dat
 import {
   ActionLink,
   Badge,
-  Icon,
+  ListingCard,
   PageHeader,
   Panel,
 } from "@event-management/ui";
@@ -174,26 +174,23 @@ export function OrganizerOverview({
                 <ul className="organizer-overview-list">
                   {inquiries.map((inquiry) => (
                     <li key={inquiry.id}>
-                      <a href={organizerBookingHref(workspaceHref, inquiry.id)}>
-                        <span className="organizer-overview-row-copy">
-                          <strong>{inquiry.eventType}</strong>
-                          <span>{inquiry.contactName}</span>
-                          <span>
-                            Requested · {bookingDate(inquiry.preferredDate)}
-                          </span>
-                        </span>
-                        <span className="organizer-overview-row-meta">
-                          {Object.hasOwn(
-                            bookingStatusLabels,
-                            inquiry.status,
-                          ) ? (
+                      <ListingCard
+                        title={inquiry.eventType}
+                        titleAs="span"
+                        description={inquiry.contactName}
+                        metadata={`Requested · ${bookingDate(inquiry.preferredDate)}`}
+                        icon="clipboard"
+                        badge={
+                          Object.hasOwn(bookingStatusLabels, inquiry.status) ? (
                             <BookingStatusBadge status={inquiry.status} />
                           ) : (
                             <Badge>Status unavailable</Badge>
-                          )}
-                          <Icon name="chevron" size={16} />
-                        </span>
-                      </a>
+                          )
+                        }
+                        link={{
+                          href: organizerBookingHref(workspaceHref, inquiry.id),
+                        }}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -228,24 +225,26 @@ export function OrganizerOverview({
                   <ul className="organizer-overview-list">
                     {days.map((day) => (
                       <li key={day.id}>
-                        <a
-                          href={organizerBookingHref(
-                            workspaceHref,
-                            day.inquiryId,
-                          )}
-                        >
-                          <span className="organizer-overview-row-copy">
-                            <strong>{day.eventType ?? "Event inquiry"}</strong>
-                            {day.contactName ? (
-                              <span>{day.contactName}</span>
-                            ) : null}
-                            <time dateTime={day.day}>
-                              {bookingDate(day.day)}
-                            </time>
-                            <span>{eventDayTime(day)}</span>
-                          </span>
-                          <Icon name="chevron" size={16} />
-                        </a>
+                        <ListingCard
+                          title={day.eventType ?? "Event inquiry"}
+                          titleAs="span"
+                          description={day.contactName}
+                          icon="calendar"
+                          metadata={
+                            <>
+                              <time dateTime={day.day}>
+                                {bookingDate(day.day)}
+                              </time>
+                              <span>{eventDayTime(day)}</span>
+                            </>
+                          }
+                          link={{
+                            href: organizerBookingHref(
+                              workspaceHref,
+                              day.inquiryId,
+                            ),
+                          }}
+                        />
                       </li>
                     ))}
                   </ul>

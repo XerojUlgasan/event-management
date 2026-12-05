@@ -1,0 +1,88 @@
+---
+import {
+  catalogCollections,
+  catalogCollectionSchema,
+} from "@event-management/contracts/organizer-catalog";
+import { ActionLink, Pagination, Toast } from "@event-management/ui";
+import { OrganizerCatalogCards } from "../../components/public/catalog/OrganizerCatalogCards";
+import SalikhaDocument from "../../layouts/SalikhaDocument.astro";
+import {
+  discoveryListings,
+  loadPublicDiscovery,
+} from "../../lib/server/catalog/load-public-discovery";
+
+const collection = catalogCollectionSchema.safeParse(
+  Astro.params.collection,
+).data;
+
+if (!collection)
+  return new Response("Catalog section not found.", { status: 404 });
+
+const { catalogs, catalogFailed } = await loadPublicDiscovery();
+
+const listings = discoveryListings(catalogs, collection);
+
+const pageSize = 12;
+
+const lastPage = Math.max(1, Math.ceil(listings.length / pageSize));
+
+const requestedPage = Number(Astro.url.searchParams.get("page"));
+
+const page = Number.isSafeInteger(requestedPage)
+  ? Math.min(lastPage, Math.max(1, requestedPage))
+  : 1;
+
+const entries = listings.slice((page - 1) * pageSize, page * pageSize);
+
+const pageHref = (number: number) =>
+  number === 1 ? Astro.url.pathname : `?page=${number}`;
+
+const title = catalogCollections[collection];
+
+if (catalogFailed && !catalogs.length) Astro.response.status = 503;
+---
+
+<SalikhaDocument
+  title={`All ${collection}`}
+  description={`Browse published ${collection} from event organizers on SALIKHA.`}
+>
+  <section class="salikha-wrap salikha-section salikha-discovery">
+    <header class="salikha-page-intro">
+      <h1>{title}</h1>
+      <ActionLink href={`/#${collection}`}>Back to home</ActionLink>
+    </header>
+    {catalogFailed && (
+      <Toast
+        tone="danger"
+        placement="inline"
+        className="salikha-discovery-notice"
+      >
+        <span>
+          {catalogs.length
+            ? `Some ${collection} couldn’t be loaded.`
+            : `${title} couldn’t be loaded.`}
+        </span>
+        <a href={Astro.url.pathname + Astro.url.search}>Try again</a>
+      </Toast>
+    )}
+    {entries.length > 0 ? (
+      <>
+        <h2 class="sr-only">Published {collection}</h2>
+        <OrganizerCatalogCards {entries} />
+      </>
+    ) : (
+      !catalogFailed && (
+        <p class="salikha-empty">No {collection} have been published yet.</p>
+      )
+    )}
+    {lastPage > 1 && (
+      <Pagination
+        {page}
+        label={`${title} pages`}
+        hasNextPage={page < lastPage}
+        previousHref={page > 1 ? pageHref(page - 1) : undefined}
+        nextHref={page < lastPage ? pageHref(page + 1) : undefined}
+      />
+    )}
+  </section>
+</SalikhaDocument>

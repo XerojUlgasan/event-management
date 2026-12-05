@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
+import { Window } from "happy-dom";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -586,36 +587,34 @@ test("package cards use a single whole-card action and inert editor or unavailab
 });
 
 test("published storefront cards open their listing under the selected organizer", async () => {
-  const { OrganizerCatalog } = await server.ssrLoadModule(
-    "/src/components/public/catalog/OrganizerCatalog.tsx",
+  const { OrganizerCatalogCards } = await server.ssrLoadModule(
+    "/src/components/public/catalog/OrganizerCatalogCards.tsx",
   );
 
   for (const collection of ["packages", "services", "venues", "showcases"]) {
     for (const organizerSlug of ["styled-by-amac", "luna-events"]) {
       const html = renderToStaticMarkup(
-        createElement(OrganizerCatalog, {
-          collection,
-          catalogs: [
+        createElement(OrganizerCatalogCards, {
+          entries: [
             {
               organizer: {
                 id: organizerSlug,
                 slug: organizerSlug,
                 name: organizerSlug,
               },
-              items: [
-                {
-                  id: "listing-id",
-                  slug: "celebration",
-                  collection,
-                  name: "Celebration",
-                  description: "An outdoor celebration.",
-                  imageUrl: "/images/hero.jpg",
-                  pricePesos: 1500,
-                  hourlyRatePesos: 1000,
-                  includedHours: 2,
-                  maxGuests: 45,
-                },
-              ],
+              listing: {
+                id: "listing-id",
+                slug: "celebration",
+                collection,
+                name: "Celebration",
+                description: "An outdoor celebration.",
+                imageUrl: "/images/hero.jpg",
+                pricePesos: 1500,
+                hourlyRatePesos: 1000,
+                includedHours: 2,
+                maxGuests: 45,
+                location: "Davao City",
+              },
             },
           ],
         }),
@@ -624,11 +623,173 @@ test("published storefront cards open their listing under the selected organizer
         html.includes(`href="/o/${organizerSlug}/${collection}/celebration"`),
       );
       assert.match(html, />Celebration</);
+      assert.doesNotMatch(
+        html,
+        /ui-listing-card-description|An outdoor celebration\./,
+      );
 
       if (collection === "packages" || collection === "services")
         assert.match(html, /₱1,500/);
+
       if (collection !== "showcases") assert.match(html, /Up to 45 guests/);
+
+      if (collection === "venues") assert.match(html, /Davao City/);
     }
+  }
+});
+
+test("organizer previews retain storefront links and locations without descriptions", async () => {
+  const { OrganizerDirectory } = await server.ssrLoadModule(
+    "/src/components/public/site/OrganizerDirectory.tsx",
+  );
+  const organizers = [
+    {
+      id: "davao-events",
+      slug: "davao-events",
+      name: "Davao Events",
+      location: "Davao City",
+      description: "An outdoor celebration.",
+      imageUrl: "/images/hero.jpg",
+    },
+  ];
+
+  for (const searchable of [false, true]) {
+    const html = render(OrganizerDirectory, { organizers, searchable });
+    assert.match(html, /href="\/o\/davao-events"/);
+    assert.match(html, />Davao Events</);
+    assert.match(html, />Davao City</);
+    assert.doesNotMatch(
+      html,
+      /ui-listing-card-description|An outdoor celebration\./,
+    );
+  }
+});
+
+test("discovery interleaves organizers, keeps successful catalogs, and skips removed storefronts", async (t) => {
+  const { discoveryListings, loadPublicDiscovery } = await server.ssrLoadModule(
+    "/src/lib/server/catalog/load-public-discovery.ts",
+  );
+
+  const organizers = ["first", "failed", "second", "removed"].map((slug) => ({
+    id: slug,
+    name: slug,
+    slug,
+  }));
+
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/organizer-directory"))
+      return Response.json({ organizers });
+
+    if (url.endsWith("/failed/catalog"))
+      return new Response(null, { status: 503 });
+
+    if (url.endsWith("/removed/catalog"))
+      return new Response(null, { status: 404 });
+
+    const organizer = organizers.find(({ slug }) =>
+      url.endsWith(`/${slug}/catalog`),
+    );
+
+    assert.ok(organizer, url);
+
+    return Response.json({
+      organizer,
+      items: [
+        { slug: "package-one", collection: "packages" },
+        { slug: "venue-one", collection: "venues" },
+        { slug: "package-two", collection: "packages" },
+      ],
+    });
+  });
+
+  const discovery = await loadPublicDiscovery();
+  assert.deepEqual(discovery.organizers, organizers);
+  assert.equal(discovery.catalogFailed, true);
+  assert.deepEqual(
+    discoveryListings(discovery.catalogs, "packages").map(
+      ({ organizer, listing }) => `${organizer.slug}/${listing.slug}`,
+    ),
+    [
+      "first/package-one",
+      "second/package-one",
+      "first/package-two",
+      "second/package-two",
+    ],
+  );
+});
+
+test("catalog links, preview buttons, and management actions share the listing card", async () => {
+  const { CatalogListingCard } = await server.ssrLoadModule(
+    "/src/components/catalog/CatalogListingCards.tsx",
+  );
+  const { CatalogCard, CatalogCardActions } = await server.ssrLoadModule(
+    "/src/components/catalog/CatalogCard.tsx",
+  );
+  const browser = new Window();
+
+  try {
+    const { document } = browser;
+    document.body.innerHTML = [
+      render(CatalogListingCard, {
+        kind: "service",
+        item: service,
+        action: { href: "/services/photo-booth" },
+      }),
+      render(CatalogListingCard, {
+        kind: "service",
+        item: service,
+        action: { onPreview: () => {} },
+      }),
+      render(CatalogCard, {
+        title: service.name,
+        metadata: [{ label: "Price", value: "₱1,500" }],
+        action: createElement(CatalogCardActions, {
+          name: service.name,
+          status: { label: "Published", tone: "success" },
+          actions: [{ label: "Archive", onSelect: () => {} }],
+          onEdit: () => {},
+        }),
+      }),
+    ].join("");
+
+    const cards = document.querySelectorAll("article.ui-listing-card");
+    assert.equal(cards.length, 3);
+
+    for (const card of cards) {
+      assert.ok(card.querySelector(".ui-listing-card-media"));
+      assert.equal(
+        card.querySelector(".ui-listing-card-title").textContent,
+        service.name,
+      );
+    }
+
+    assert.equal(
+      cards[0].querySelector("a").getAttribute("href"),
+      "/services/photo-booth",
+    );
+    assert.equal(cards[0].querySelectorAll("a, button, summary").length, 1);
+    assert.equal(cards[0].querySelector(".ui-listing-card-description"), null);
+    assert.match(
+      cards[0].querySelector(".ui-listing-card-link-cue").textContent,
+      /View service/,
+    );
+    assert.match(cards[1].querySelector("button").textContent, /View service/);
+    assert.equal(cards[1].querySelector("a"), null);
+    assert.equal(
+      cards[1].querySelector(".ui-listing-card-description").textContent,
+      service.description,
+    );
+    assert.match(
+      cards[2].querySelector("summary").getAttribute("aria-label"),
+      /More actions/,
+    );
+    assert.match(
+      cards[2].querySelector(".ui-listing-card-actions").textContent,
+      /Published.*Archive.*Edit/,
+    );
+    assert.equal(cards[2].querySelector("a button"), null);
+  } finally {
+    await browser.happyDOM.close();
   }
 });
 
