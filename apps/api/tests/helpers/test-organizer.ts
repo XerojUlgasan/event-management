@@ -7,7 +7,7 @@ export const testOrganizerOptions = `-c clemora.organizer_id=${testOrganizerId}`
 
 export async function provisionTestOrganizer(pool: Pool) {
   await pool.query(
-    "INSERT INTO organizers (id, slug, name) VALUES ($1, 'test-organizer', 'Test Organizer')",
+    "INSERT INTO organizers (id, slug, name, published_at) VALUES ($1, 'test-organizer', 'Test Organizer', now())",
     [testOrganizerId],
   );
 }

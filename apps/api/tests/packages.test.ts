@@ -12,6 +12,7 @@ import { localR2Fetch, r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import {
   provisionTestOrganizer,
+  testOrganizerId,
   testOrganizerOptions,
 } from "./helpers/test-organizer.js";
 
@@ -162,6 +163,17 @@ before(async () => {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+
+    if (role === "admin")
+      await db
+        .insertInto("organizer_memberships")
+        .values({
+          organizer_id: testOrganizerId,
+          user_id: user.id,
+          role: "admin",
+        })
+        .execute();
+
     await db
       .insertInto("sessions")
       .values({
@@ -1690,7 +1702,7 @@ test("catalog media retains validation, streaming, permissions, and OpenAPI cont
   );
   const stream = await app.request(media.url);
   assert.equal(stream.status, 200);
-  assert.equal(stream.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(stream.headers.get("cache-control"), "no-cache");
   assert.equal(stream.headers.get("content-type"), "video/mp4");
   assert.equal(stream.headers.get("accept-ranges"), "bytes");
   assert.deepEqual(new Uint8Array(await stream.arrayBuffer()), bytes);
@@ -2291,6 +2303,14 @@ test("admin archived media is private and unclaimed uploads cannot be taken by a
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await db
+    .insertInto("organizer_memberships")
+    .values({
+      organizer_id: testOrganizerId,
+      user_id: user.id,
+      role: "admin",
+    })
+    .execute();
   await db
     .insertInto("sessions")
     .values({
@@ -4003,8 +4023,16 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   const organizers = await db
     .insertInto("organizers")
     .values([
-      { name: "Venue Organizer A", slug: "venue-organizer-a" },
-      { name: "Venue Organizer B", slug: "venue-organizer-b" },
+      {
+        name: "Venue Organizer A",
+        slug: "venue-organizer-a",
+        published_at: new Date(),
+      },
+      {
+        name: "Venue Organizer B",
+        slug: "venue-organizer-b",
+        published_at: new Date(),
+      },
     ])
     .returning(["id", "slug"])
     .execute();

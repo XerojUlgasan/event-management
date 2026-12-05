@@ -17,6 +17,7 @@ import { sql, type Kysely } from "kysely";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
+import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
 
 type Database = Kysely<DB>;
 
@@ -46,7 +47,7 @@ export async function createMessageData(
                 .select("organizer_id")
                 .where("organizer_id", "=", organizerId!)
                 .where("user_id", "=", senderId)
-                .where("role", "=", "admin"),
+                .where(activeOrganizerManager("organizer_memberships")),
             ),
           ),
       )

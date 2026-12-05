@@ -19,6 +19,7 @@ export const config = {
   R2_BUCKET_NAME: process.env.R2_BUCKET_NAME,
   R2_OBJECT_PREFIX: process.env.R2_OBJECT_PREFIX,
   SUP_JWT_KEY: process.env.SUP_JWT_KEY,
+  XENDIT_SECRET_KEY: process.env.XENDIT_SECRET_KEY,
   XENDIT_WEBHOOK_SECRET: process.env.XENDIT_WEBHOOK_SECRET,
   AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY,
   TEXT_MODEL: process.env.TEXT_MODEL,

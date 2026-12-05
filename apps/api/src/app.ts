@@ -32,6 +32,7 @@ import businessInformationRoutes from "./controllers/business-information/index.
 import platformRoutes from "./controllers/platform/index.js";
 import venueRoutes from "./controllers/venues/index.js";
 import organizerOperationsRoutes from "./controllers/organizer-operations/index.js";
+import organizerOnboardingRoutes from "./controllers/organizer-onboarding/index.js";
 import webhookRoutes from "./controllers/webhooks/index.js";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import type { HonoEnv } from "./types/hono.js";
@@ -180,6 +181,7 @@ app.use(
 );
 app.route("/v1", venueRoutes);
 app.route("/v1", organizerOperationsRoutes);
+app.route("/v1", organizerOnboardingRoutes);
 app.route("/v1", userRoutes);
 app.use(
   "/v1/admin/business-information",

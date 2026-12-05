@@ -4,7 +4,7 @@ import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { XENDIT_WEBHOOK_BODY_LIMIT_BYTES } from "../../constants/http.js";
-import { recordXenditWebhook } from "../../data/webhooks/record-xendit-webhook.js";
+import { processXenditWebhook } from "../../services/organizer-subscriptions/fulfill-xendit-webhook.js";
 import { config } from "../../env.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { openapiJson } from "../../utils/openapi.js";
@@ -38,7 +38,7 @@ const xenditWebhookRoute = createRoute({
   method: "post",
   path: "/webhooks/xendit",
   tags: ["Webhooks"],
-  summary: "Store a Xendit callback after verifying its token",
+  summary: "Process a Xendit callback after verifying its token",
   security: [{ XenditCallbackToken: [] }],
   middleware: [
     requireCallbackToken,
@@ -51,7 +51,7 @@ const xenditWebhookRoute = createRoute({
   request: { body: { required: true, content: openapiJson(webhookPayload) } },
   responses: {
     200: {
-      description: "Webhook stored or already received",
+      description: "Webhook processed or already received",
       content: openapiJson(z.object({ received: z.literal(true) })),
     },
     400: {
@@ -103,7 +103,7 @@ routes.onError((error, c) => {
     return c.json({ error: "Content-Type must be application/json" }, 415);
   }
 
-  console.error("Xendit webhook storage failed");
+  console.error("Xendit webhook processing failed");
 
   return c.json({ error: "Xendit webhook receiver unavailable" }, 503);
 });
@@ -114,7 +114,7 @@ routes.openapi(xenditWebhookRoute, async (c) => {
 
   if (!rawBody.trim()) return c.json({ error: "Expected a JSON object" }, 400);
 
-  await recordXenditWebhook(c.get("db"), payload, rawBody);
+  await processXenditWebhook(c.get("db"), payload, rawBody);
 
   return c.json({ received: true }, 200);
 });

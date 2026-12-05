@@ -11,6 +11,11 @@ export const organizerSummarySchema = z.object({
   name: z.string(),
 });
 
+const organizerMembershipSchema = organizerSummarySchema.extend({
+  isPublic: z.boolean(),
+  setupRequired: z.boolean(),
+});
+
 export const profileSchema = z.object({
   id: z.string().uuid(),
   firebaseUid: z.string().nullable(),
@@ -18,7 +23,7 @@ export const profileSchema = z.object({
   email: z.string(),
   displayName: z.string().nullable(),
   role: z.enum(["admin", "customer", "super_admin"]),
-  organizerMemberships: z.array(organizerSummarySchema),
+  organizerMemberships: z.array(organizerMembershipSchema),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -40,7 +45,7 @@ export async function toProfile(
     displayName: row.display_name,
     role,
     organizerMemberships:
-      role === "admin"
+      role !== "super_admin"
         ? await listAdminOrganizerMembershipsData(db, row.id)
         : [],
     createdAt: new Date(row.created_at).toISOString(),

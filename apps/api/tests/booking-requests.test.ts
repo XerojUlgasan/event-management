@@ -1,3 +1,7 @@
+import {
+  prepareLegacyOrganizer,
+  grantLegacyAdmin,
+} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -14,6 +18,7 @@ let db: typeof import("../src/db/client.js").db;
 let admin: Pool;
 let pool: Pool;
 let adminCookie: string;
+let superAdminCookie: string;
 let customerCookie: string;
 let otherCustomerCookie: string;
 let customerId: string;
@@ -279,6 +284,7 @@ before(async () => {
     ).rowCount,
     0,
   );
+  await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -304,10 +310,16 @@ before(async () => {
       })
       .execute();
 
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
+
     return { cookie: `em_session=${token}`, id: user.id };
   }
 
   ({ cookie: adminCookie } = await session("admin", "Admin Person"));
+  ({ cookie: superAdminCookie } = await session(
+    "super_admin",
+    "Platform Admin",
+  ));
   const customer = await session("customer", "Customer One");
   customerCookie = customer.cookie;
   customerId = customer.id;
@@ -367,7 +379,10 @@ test("requests enforce roles, published package availability, current package de
     specialRequests: "Music",
   };
   await read(await call("/booking-requests", "POST", input), 401);
-  await read(await call("/booking-requests", "POST", input, adminCookie), 403);
+  await read(
+    await call("/booking-requests", "POST", input, superAdminCookie),
+    403,
+  );
   await read(
     await call("/admin/booking-requests", "GET", undefined, customerCookie),
     403,
@@ -655,7 +670,7 @@ test("requests enforce roles, published package availability, current package de
       undefined,
       adminCookie,
     ),
-    403,
+    404,
   );
   await read(
     await call(

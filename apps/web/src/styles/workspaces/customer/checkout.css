@@ -1,0 +1,29 @@
+.starter-checkout {
+  width: min(100%, 30rem);
+}
+
+.starter-checkout-summary {
+  margin: 1rem 0 0;
+  padding: 1rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.starter-checkout-summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.starter-checkout-summary dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.starter-checkout-note {
+  color: var(--text-secondary);
+}

@@ -28,7 +28,7 @@ export const createOrganizerInquiryRouteHandler: AppRouteHandler<
 > = async (c) => {
   const user = c.get("session").user;
 
-  if (user.role !== "customer")
+  if (user.role === "super_admin")
     return jsonError(c, "Customer access required", 403);
 
   const inquiry = await createOrganizerInquiry(

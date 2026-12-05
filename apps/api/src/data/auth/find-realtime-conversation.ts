@@ -23,14 +23,14 @@ export function findRealtimeConversationData(
     .where(({ eb, and, or }) =>
       or([
         and([
-          eb("users.role", "=", "admin"),
+          eb("users.role", "!=", "super_admin"),
           canAdminAccessOrganizer(
             sql.ref("conversations.organizer_id"),
             session.user.id,
           ),
         ]),
         and([
-          eb("users.role", "=", "customer"),
+          eb("users.role", "!=", "super_admin"),
           eb("conversations.customer_id", "=", session.user.id),
         ]),
       ]),

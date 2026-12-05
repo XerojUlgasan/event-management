@@ -16,6 +16,7 @@ export function DemoWorkspaceShell({
   homeHref,
   homeLabel,
   organizerNavigation = false,
+  headerAction,
   onSignOut,
   children,
 }: {
@@ -25,6 +26,7 @@ export function DemoWorkspaceShell({
   homeHref: string;
   homeLabel: string;
   organizerNavigation?: boolean;
+  headerAction?: ReactNode;
   onSignOut?: () => void;
   children: ReactNode;
 }) {
@@ -131,6 +133,7 @@ export function DemoWorkspaceShell({
               />
               <div className="app-header-title">{title}</div>
             </div>
+            {headerAction}
             {!onSignOut && <Badge tone="cream">Demo only</Badge>}
           </header>
         }

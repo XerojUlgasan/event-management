@@ -9,5 +9,5 @@ export async function getPublicPackageBySlugService(
 ) {
   const row = await findPublicPackageBySlugData(db, slug);
 
-  return row ? packageDto(db, row) : null;
+  return row ? packageDto(db, row, true) : null;
 }

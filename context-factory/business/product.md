@@ -17,13 +17,13 @@ Scope recorded on 2026-11-03, clarified on 2026-11-11, and updated for venue cat
 | Reports and past events      | Report on actual business records and maintain a managed past-events showcase with publication permissions.                                                                                                                                                                                                                               |
 | Access and communication     | Use customer and designated System Administrator accounts. Automatically create a conversation for each submitted booking request so the customer and admin can communicate and create booking-related transactions. Give customers access to their own inquiries and conversations.                                                      |
 
-The [identity reference](identity.md) defines these intended responsibilities. SALIKHA uses saved customer, organizer admin, and platform Super Admin roles. Organizer admin access also requires a membership for the business.
+The [identity reference](identity.md) defines these intended responsibilities. One account can use personal customer features and manage businesses where it holds an admin membership. Platform Super Admin access uses a separate saved role.
 
 The [messages reference](messages.md) describes intended booking-linked communication. Quotations are the implemented booking-related transaction; other transaction types remain undefined within the scope boundaries below.
 
 A request does not reserve a date, establish a final price, or confirm a booking. Confirmation rules remain to be agreed and must not be inferred from payment.
 
-**Outside scope:** all payment responsibilities, including gateways, proof uploads, verification, payment records/status, balances, fee calculation or crediting, and receipts; equipment/inventory management; and supplier management or coordination. Existing demo screens do not establish requirements.
+**Outside scope** includes customer event payments, payment records and receipts for bookings, equipment and inventory management, and supplier coordination. Organizer workspace subscriptions have their own checkout and payment history.
 
 **Later work:** menus, additional policy/term configuration, broader AI knowledge maintenance, and reports.
 
@@ -33,7 +33,7 @@ Before implementing dependent work, confirm intake fields and real catalog conte
 
 The SALIKHA homepage links to published packages, services, venues, and showcases from the saved organizer storefronts. Each listing identifies the organizer and opens under `/o/:slug`. The directory is at `/organizers`. Customers choose a listing or describe a custom event, add one or more preferred dates, and review the inquiry. Sign-in returns the customer to the same tab’s review for explicit submission. The server saves the inquiry, initial status history, first message, and organizer notifications together. The saved request ID allows a retry to recover the original receipt, which links to the exact conversation and inquiry in My Events. The existing Styled by AMAC catalog URLs and customer dashboard use the existing application.
 
-Plain `/login` opens the customer dashboard, the organizer admin’s saved workspace, or the Super Admin dashboard. Organizer workspace paths use the membership’s stable organizer ID. The Super Admin dashboard previews Overview, Organizers, Subscriptions, Cases, and Audit Log with sample records. Preview changes stay in the browser. The platform API still provides a read-only directory of saved organizer profiles. The `/for-organizers` plans and onboarding screens remain a prototype.
+Public **Sign in** opens a dialog with sign-in and registration. Direct links and protected workspaces keep the standalone `/login` page. Plain sign-in respects the account’s locally saved workspace mode when it has an organizer membership. Organizer workspace paths use the stable organizer ID. The Super Admin dashboard previews Overview, Organizers, Subscriptions, Cases, and Audit Log with sample records. Preview changes stay in the browser. The platform API provides the saved organizer directory.
 
 The organizer Catalog displays saved listings in the selected workspace and uses the shared canvas editor for venue creation and editing. The older single-business admin routes remain available on a database provisioned for the initial organizer alone.
 
@@ -62,6 +62,16 @@ Existing overview, per-widget Markdown, and linked-caption rows become withdrawn
 Customers browse **Catalogs** at `/app/catalogs`, with Packages and Services tabs. Older customer `/app/packages` links open the same catalog. Filters start collapsed and open from the filter icon beside the results count; closing the panel preserves entered values and active filters. Package filters use inclusive total-price ranges in whole PHP pesos and a guest count. Service filters select fixed-price or hourly-only listings, then apply inclusive ranges to the fixed base price or hourly rate, respectively; excess-hour charges are not part of the fixed-price range. An hourly-only price range excludes services without a known rate. Package guest counts match listings with enough capacity. Applying or clearing filters starts at page 1, and Next/Previous returns focus and scroll to the catalog top. Browsing and package inquiries do not confirm a booking or final price.
 
 The public `/packages` and `/services` pages use the same filter fields. Apply and Clear return to the first page, and page links carry the applied filters. The URL can be shared or reloaded to restore the filtered results.
+
+### Organizer subscriptions
+
+Starter costs PHP 499.50 per month, with manual renewal. Choosing Starter on the public plans page opens the account dialog for a signed-out visitor. Sign-in or registration lands at the customer dashboard with the Starter checkout dialog open. The API sets the price and returns a Xendit-hosted checkout link. The checkout return checks payment status before opening organizer setup.
+
+The onboarding routes are `GET /v1/organizer-onboarding`, `POST /v1/organizer-onboarding/checkout`, and `PATCH /v1/organizer-onboarding/business`. A customer can start or resume one pending owner membership for a private workspace. A verified first capture activates Starter and the owner membership together. The owner saves the business name, which completes setup for that business. The storefront stays private pending the separate verification and publication workflow.
+
+The organizer workspace’s **Billing** page reads `GET /v1/organizer-operations/subscription` and renews through `POST /v1/organizer-operations/subscription/checkout`. Renewal runs from the later of the capture time and current expiry. Each payment grants one Manila calendar month, clamped to the last day of shorter months. When a callback is delayed, the status endpoints can recover a verified Xendit capture and apply it once.
+
+Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching Xendit environment. Apply the Prisma migration before deploying the Edge function. Xendit sends capture and Payment Session events to `/functions/v1/api/v1/webhooks/xendit` on the Supabase API host.
 
 ### Admin agent settings
 

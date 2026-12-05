@@ -19,7 +19,11 @@ const migrationUrl = `postgresql://postgres.${projectRef}:fixture%23password@aws
 function deploy(
   context,
   url,
-  { visionModel = "fixture-vision", r2Endpoint = "" } = {},
+  {
+    visionModel = "fixture-vision",
+    r2Endpoint = "",
+    failMigration = false,
+  } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "clemora-deploy-"));
   context.after(() => rmSync(root, { recursive: true, force: true }));
@@ -56,7 +60,7 @@ import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 childProcess.spawnSync = (_file, args, { env }) => {
   appendFileSync("calls.jsonl", JSON.stringify({ args, url: env.PROD_SUPABASE_DB_URL }) + "\\n");
-  return { status: 0 };
+  return { status: ${failMigration ? 'args.includes("db:deploy") ? 1 : 0' : "0"} };
 };
 syncBuiltinESMExports();`;
   const result = spawnSync(
@@ -123,6 +127,16 @@ test("rejects local R2 settings before starting a production deployment", (conte
   assert.equal(result.status, 1);
   assert.match(result.stderr, /hosted HTTPS R2 endpoint/);
   assert.deepEqual(commands, []);
+});
+
+test("does not sync secrets or deploy when migrations fail", (context) => {
+  const { result, commands } = deploy(context, migrationUrl, {
+    failMigration: true,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Applying Prisma migrations failed/);
+  assert.equal(commands.length, 2);
+  assert.ok(commands[1].args.includes("db:deploy"));
 });
 
 test("activates the Edge worker schedules after deploying to the selected project", (context) => {

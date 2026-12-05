@@ -37,7 +37,7 @@ const routes = new OpenAPIHono<HonoEnv>({
 });
 
 const customer = createMiddleware<HonoEnv>(async (c, next) => {
-  if (c.get("session").user.role !== "customer")
+  if (c.get("session").user.role === "super_admin")
     return jsonError(c, "Customer access required", 403);
 
   await next();

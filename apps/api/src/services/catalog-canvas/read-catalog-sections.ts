@@ -21,10 +21,12 @@ import {
 export async function readCatalogSectionsService(
   db: Database,
   owner: CanvasOwner,
+  organizerId?: string,
 ) {
   return resolveCatalogSectionsService(
     db,
     await readStoredCanvasData(db, owner),
+    organizerId,
   );
 }
 

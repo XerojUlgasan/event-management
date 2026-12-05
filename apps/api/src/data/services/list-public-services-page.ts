@@ -15,8 +15,18 @@ export function listPublicServicesPageData(
 ) {
   let query = db
     .selectFrom("services")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers")
+          .select("organizers.id")
+          .whereRef("organizers.id", "=", "services.organizer_id")
+          .where("organizers.published_at", "is not", null),
+      ),
+    )
     .selectAll()
     .select(utcTimestampSql("published_at").as("page_sort"));
+
   query = query.where("archived_at", "is", null);
 
   if (options.pricingType === "fixed")

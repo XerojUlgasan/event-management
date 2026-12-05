@@ -1,0 +1,62 @@
+.modal-backdrop:has(> .auth-dialog) {
+  padding: 16px;
+  backdrop-filter: blur(12px);
+}
+
+.auth-dialog {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  padding: 32px;
+}
+
+.auth-dialog .modal-title {
+  font-size: clamp(26px, 5vw, 34px);
+}
+
+.auth-dialog .modal-intro {
+  margin: 8px 0 0;
+}
+
+.auth-dialog .auth-mode-tabs {
+  margin: 22px 0 18px;
+}
+
+.auth-dialog .login-form > label > span,
+.auth-dialog .auth-existing-account {
+  font-size: 13px;
+}
+
+.auth-dialog .auth-existing-account {
+  flex-direction: row;
+  align-items: center;
+}
+
+.auth-dialog .auth-existing-account input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.auth-dialog .auth-divider,
+.auth-dialog .login-error {
+  font-size: 13px;
+}
+
+@media (max-width: 480px) {
+  .modal-backdrop:has(> .auth-dialog) {
+    padding: 0;
+  }
+
+  .auth-dialog {
+    width: 100%;
+    min-height: 100%;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding: 28px 20px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .auth-dialog .login-form input:not([type="checkbox"]) {
+    font-size: 16px;
+  }
+}

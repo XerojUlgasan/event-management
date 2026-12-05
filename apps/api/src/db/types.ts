@@ -237,6 +237,7 @@ export interface Notifications {
 }
 
 export interface OrganizerMemberships {
+  activated_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   organizer_id: string;
   role: string;
@@ -244,9 +245,35 @@ export interface OrganizerMemberships {
 }
 
 export interface Organizers {
+  business_named_at: Timestamp | null;
   id: Generated<string>;
   name: string;
+  published_at: Timestamp | null;
   slug: string;
+}
+
+export interface OrganizerSubscriptionPayments {
+  amount_centavos: number;
+  checkout_expires_at: Timestamp;
+  checkout_url: string | null;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  id: Generated<string>;
+  paid_at: Timestamp | null;
+  plan_code: string;
+  status: string;
+  subscription_id: string;
+  xendit_business_id: string | null;
+  xendit_payment_id: string | null;
+  xendit_session_id: string | null;
+}
+
+export interface OrganizerSubscriptions {
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  organizer_id: string;
+  plan_code: string | null;
 }
 
 export interface Packages {
@@ -414,6 +441,8 @@ export interface DB {
   messages: Messages;
   notifications: Notifications;
   organizer_memberships: OrganizerMemberships;
+  organizer_subscription_payments: OrganizerSubscriptionPayments;
+  organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;
   packages: Packages;
   quotations: Quotations;

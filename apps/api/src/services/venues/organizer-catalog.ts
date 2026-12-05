@@ -128,6 +128,7 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
     )
     .select(["o.id", "o.name", "o.slug", "b.information"])
     .where("o.slug", "=", slug)
+    .where("o.published_at", "is not", null)
     .executeTakeFirst();
 
   if (!row) return;

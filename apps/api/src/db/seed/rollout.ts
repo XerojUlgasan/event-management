@@ -137,7 +137,7 @@ export async function seedRollout(db: SeedDb) {
     );
     await db
       .insertInto("organizers")
-      .values({ id, slug, name })
+      .values({ id, slug, name, published_at: new Date() })
       .onConflict((conflict) => conflict.doNothing())
       .execute();
 

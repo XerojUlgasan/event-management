@@ -19,9 +19,19 @@ export function listPublicPackagesPageData(
 ) {
   let query = db
     .selectFrom("packages")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers")
+          .select("organizers.id")
+          .whereRef("organizers.id", "=", "packages.organizer_id")
+          .where("organizers.published_at", "is not", null),
+      ),
+    )
     .selectAll()
     .where("package_type", "=", "catalog")
     .select(utcTimestampSql("published_at").as("page_sort"));
+
   query = query.where("archived_at", "is", null);
 
   if (options.minPricePesos !== undefined)

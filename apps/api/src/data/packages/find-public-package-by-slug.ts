@@ -4,6 +4,15 @@ import type { DB } from "../../db/types.js";
 export function findPublicPackageBySlugData(db: Kysely<DB>, slug: string) {
   return db
     .selectFrom("packages")
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers")
+          .select("organizers.id")
+          .whereRef("organizers.id", "=", "packages.organizer_id")
+          .where("organizers.published_at", "is not", null),
+      ),
+    )
     .selectAll()
     .where("package_type", "=", "catalog")
     .where("slug", "=", slug)

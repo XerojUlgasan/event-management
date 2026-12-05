@@ -14,6 +14,9 @@ Keep a compact index of recent/unfinished runs with topic, branch, status, and n
 
 | Run | Topic / branch | Status | Next action |
 | --- | --- | --- | --- |
+| [Organizer owner memberships](2026-12-05_10-39-30_organizer-owner-memberships.md) | Checkout ownership, activation, and permissions / main | complete locally | Apply the migration with the matching API release. |
+| [Starter checkout and workspace switching](2026-12-05_10-12-06_starter-organizer-onboarding.md) | Customer-to-organizer subscription and workspace switch / main | complete locally | Confirm provider-initiated callback delivery during rollout. |
+| [Organizer Starter integration](2026-12-05_02-17-45_organizer-subscription-integration.md) | Monthly organizer checkout and renewal / main | complete locally | See the Starter checkout and workspace switching run. |
 | [SALIKHA rollout and inquiry integration](2026-12-04_00-25-32_salikha-rollout-integration.md) | Combined rollout and PR #61 / main | complete | Continue on local main. |
 | [Customer inquiry and conversation details](2026-12-03_23-04-00_customer-inquiry-and-chat-details.md) | Public inquiry and organizer inbox / codex/customer-inquiry-flow | complete | Try both roles in the isolated local build. |
 | [SALIKHA three-organizer rollout](2026-12-03_20-54-00_salikha-three-organizer-rollout.md) | Persisted roles, venues, and inquiries / main | complete | Open local sign-in with the rollout accounts. |

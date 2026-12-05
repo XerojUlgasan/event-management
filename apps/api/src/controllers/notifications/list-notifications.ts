@@ -87,8 +87,7 @@ export const listNotificationsRouteHandler: AppRouteHandler<
     if (
       query.includeBookingDetails &&
       (notification.type === "booking_status_updated" ||
-        (notification.type === "booking_request_created" &&
-          viewer.role === "admin"))
+        notification.type === "booking_request_created")
     )
       bookingIds.add(notification.payload.bookingRequestId.toLowerCase());
 
@@ -134,12 +133,6 @@ export const listNotificationsRouteHandler: AppRouteHandler<
             },
           };
         }
-
-        if (
-          notification.type === "booking_request_created" &&
-          viewer.role !== "admin"
-        )
-          return notification;
 
         const booking = bookings.get(
           notification.payload.bookingRequestId.toLowerCase(),

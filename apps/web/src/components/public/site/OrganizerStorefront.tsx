@@ -20,6 +20,7 @@ import {
   organizerListingPrice,
 } from "../../../lib/utils/catalog/organizer-catalog";
 import { storefrontIntentHref } from "../../../lib/services/salikha/storefront-intent";
+import { AccountLink } from "../../auth/PublicAccountLink";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { resolveSections } from "../../catalog/CatalogContent";
 import { ShowcaseCover } from "./ShowcaseCard";
@@ -31,19 +32,31 @@ const collections = Object.entries(catalogCollections) as [
   string,
 ][];
 
-export function OrganizerStorefront({
-  catalog,
-  collection,
-  listing,
-  unavailable,
-  resume,
-}: {
+type OrganizerStorefrontProps = {
   catalog: OrganizerCatalog | null;
   collection?: OrganizerCatalogCollection;
   listing: OrganizerCatalogDetail | null;
   unavailable: boolean;
   resume: boolean;
-}) {
+};
+
+export function OrganizerStorefront(props: OrganizerStorefrontProps) {
+  return (
+    <NotificationProvider>
+      <AuthProvider revalidateSignedOut>
+        <OrganizerStorefrontContent {...props} />
+      </AuthProvider>
+    </NotificationProvider>
+  );
+}
+
+function OrganizerStorefrontContent({
+  catalog,
+  collection,
+  listing,
+  unavailable,
+  resume,
+}: OrganizerStorefrontProps) {
   if (!catalog) {
     return (
       <section className="salikha-wrap salikha-section salikha-page-intro">
@@ -67,15 +80,11 @@ export function OrganizerStorefront({
   };
   const loginHref = storefrontIntentHref(intent) ?? "/login";
   const inquiry = (
-    <NotificationProvider>
-      <AuthProvider revalidateSignedOut>
-        <StorefrontInquiry
-          organizer={organizer}
-          listing={listing ?? undefined}
-          resume={resume}
-        />
-      </AuthProvider>
-    </NotificationProvider>
+    <StorefrontInquiry
+      organizer={organizer}
+      listing={listing ?? undefined}
+      resume={resume}
+    />
   );
 
   const heroImage = items.find(({ imageUrl }) => imageUrl)?.imageUrl;
@@ -214,9 +223,7 @@ export function OrganizerStorefront({
           ))}
         </nav>
         <div className="header-actions">
-          <a href={loginHref} className="button button-link">
-            Sign in
-          </a>
+          <AccountLink loginHref={loginHref} className="button button-link" />
           <details className="public-mobile-nav">
             <summary aria-label="Open storefront navigation">
               <Icon name="menu" />
@@ -227,7 +234,6 @@ export function OrganizerStorefront({
                   {label}
                 </a>
               ))}
-              <a href={loginHref}>Sign in</a>
             </nav>
           </details>
         </div>

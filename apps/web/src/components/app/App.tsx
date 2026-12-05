@@ -23,7 +23,9 @@ import {
   adminKey,
   allowedWorkspacePath,
   appHome,
+  canUseCustomerWorkspace,
   customerTab,
+  isCustomerWorkspacePath,
   isStorefrontInquiryLogin,
   isSystemAdmin,
   loginReturnPath,
@@ -129,7 +131,7 @@ function Workspace({
     if (status !== "signed-in" || !profile) return;
 
     if (path === "/login" && guestId) {
-      if (profile.role !== "customer") {
+      if (!canUseCustomerWorkspace(profile)) {
         setClaimError(
           "This conversation can only be continued with a customer account. You are signed in as an administrator.",
         );
@@ -282,7 +284,7 @@ function Workspace({
     );
   }
 
-  if (isSystemAdmin(profile)) {
+  if (isSystemAdmin(profile) && !canUseCustomerWorkspace(profile)) {
     const active = adminKey(path);
 
     return active ? (
@@ -302,6 +304,8 @@ function Workspace({
     ) : null;
   }
 
+  if (!isCustomerWorkspacePath(path)) return null;
+
   return (
     <CatalogNavigationProvider
       key={`${profile.id}:${profile.role}`}
@@ -315,6 +319,7 @@ function Workspace({
           window.location.assign("/");
         }}
         profileId={profile.id}
+        organizer={profile.organizerMemberships[0]}
         userName={profile.displayName ?? profile.email}
         userEmail={profile.email}
         onSignOut={handleSignOut}

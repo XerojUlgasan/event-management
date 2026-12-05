@@ -18,7 +18,25 @@ export const getPublicShowcaseRecordRouteHandler: AppRouteHandler<
   typeof getPublicShowcaseRecordRoute
 > = async (c) => {
   const { slug } = c.req.valid("param");
-  const dto = await showcaseDto(c.get("db"), { slug });
+  const db = c.get("db");
+
+  const record = await db
+    .selectFrom("showcase_records")
+    .select("showcase_records.id")
+    .where("showcase_records.slug", "=", slug)
+    .where("showcase_records.published_at", "is not", null)
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers")
+          .select("organizers.id")
+          .whereRef("organizers.id", "=", "showcase_records.organizer_id")
+          .where("organizers.published_at", "is not", null),
+      ),
+    )
+    .executeTakeFirst();
+
+  const dto = record ? await showcaseDto(db, { id: record.id }) : null;
 
   if (!dto || dto.publishedAt === null)
     return c.json({ error: "Showcase not found." }, 404);

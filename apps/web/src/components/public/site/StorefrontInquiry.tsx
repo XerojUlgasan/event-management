@@ -22,18 +22,18 @@ import {
 import { ApiError } from "../../../lib/http/request";
 import {
   clearStorefrontInquiryDraft,
-  inquiryCanSend,
   inquiryFieldError,
   inquiryPayload,
   readStorefrontInquiryDraft,
   saveStorefrontInquiryDraft,
   storefrontHref,
-  storefrontIntentHref,
   type InquiryDraft,
   type InquiryFields,
   type StorefrontInquiryContext,
 } from "../../../lib/services/salikha/storefront-intent";
+import { canUseCustomerWorkspace } from "../../app/routes";
 import { formatEnPhDate } from "../../../lib/utils/formatting/dates";
+import { AuthDialog } from "../../auth/AuthDialog";
 import { StorefrontInquiryFields } from "./StorefrontInquiryFields";
 
 type Stage = "details" | "review" | "receipt";
@@ -78,13 +78,13 @@ export function StorefrontInquiry({
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [pending, setPending] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
   const busy = useRef(false);
   const resumeHandled = useRef(false);
   const stageSummary = useRef<HTMLElement | null>(null);
-  const customerAccount = inquiryCanSend(profile?.role);
+  const customerAccount = profile ? canUseCustomerWorkspace(profile) : false;
   const accountMismatch =
     !!draft?.attemptedBy && draft.attemptedBy !== profile?.id;
-  const loginHref = storefrontIntentHref(context);
 
   function openInquiry() {
     const saved = readStorefrontInquiryDraft(context);
@@ -133,14 +133,6 @@ export function StorefrontInquiry({
   async function continueToSignIn(switchAccount = false) {
     if (!draft || busy.current) return;
 
-    if (!saveStorefrontInquiryDraft(context, draft)) {
-      setError(
-        "This tab couldn’t save your review for sign-in. Check that browser storage is available.",
-      );
-
-      return;
-    }
-
     if (switchAccount) {
       busy.current = true;
       setPending(true);
@@ -148,14 +140,14 @@ export function StorefrontInquiry({
       try {
         await signOut();
       } catch {
+        return;
+      } finally {
         setPending(false);
         busy.current = false;
-
-        return;
       }
     }
 
-    window.location.assign(loginHref);
+    setSignInOpen(true);
   }
 
   async function send() {
@@ -189,7 +181,7 @@ export function StorefrontInquiry({
       if (
         !currentProfile ||
         currentProfile.id !== profile.id ||
-        !inquiryCanSend(currentProfile.role)
+        !canUseCustomerWorkspace(currentProfile)
       ) {
         setError(
           "Your session changed. Review your inquiry again before sending.",
@@ -490,6 +482,17 @@ export function StorefrontInquiry({
             </div>
           )}
         </Dialog>
+      )}
+      {signInOpen && (
+        <AuthDialog
+          title="Continue your inquiry"
+          intro="Sign in with a customer account to send your inquiry."
+          onClose={() => setSignInOpen(false)}
+          onAuthenticated={() => {
+            setSignInOpen(false);
+            requestAnimationFrame(() => stageSummary.current?.focus());
+          }}
+        />
       )}
     </>
   );

@@ -22,6 +22,8 @@ export async function createOrganizerInquiry(
       .selectFrom("organizers")
       .select("id")
       .where("slug", "=", slug)
+      .where("published_at", "is not", null)
+      .forShare()
       .executeTakeFirst();
 
     if (!organizer) return error("Organizer not found", 404);

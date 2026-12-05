@@ -1,6 +1,5 @@
 import {
   AssistantTyping,
-  ActionLink,
   Button,
   Icon,
   Markdown,
@@ -8,7 +7,17 @@ import {
   Textarea,
 } from "@event-management/ui";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+import { AuthProvider } from "../../../lib/auth/AuthProvider";
+import { AuthDialog } from "../../auth/AuthDialog";
+import { canUseCustomerWorkspace } from "../../app/routes";
 import { getMe } from "../../../lib/data/auth/session";
 import {
   getMyConversation,
@@ -58,6 +67,7 @@ export default function PublicChat() {
 
 function PublicChatPanel() {
   const [open, setOpen] = useState(false);
+  const [signInHref, setSignInHref] = useState<string | null>(null);
   const agentProfile = useAgentProfile(open);
   const [thread, setThread] = useState<GuestThread | null>(null);
   const [loading, setLoading] = useState(false);
@@ -128,7 +138,7 @@ function PublicChatPanel() {
         if (!(cause instanceof ApiError && cause.status === 401)) throw cause;
       }
 
-      if (profile?.role === "admin") {
+      if (profile && !canUseCustomerWorkspace(profile)) {
         setThread(null);
         updateOutbox(() => ({}));
         setAdmin(true);
@@ -136,7 +146,7 @@ function PublicChatPanel() {
         return;
       }
 
-      if (profile?.role === "customer") {
+      if (profile) {
         setThread(null);
         updateOutbox(() => ({}));
         const result = await getMyConversation();
@@ -569,6 +579,20 @@ function PublicChatPanel() {
     }
   };
 
+  const openGuestSignIn = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+
+    event.preventDefault();
+    setSignInHref(event.currentTarget.getAttribute("href"));
+  };
+
   return (
     <>
       <Button
@@ -628,11 +652,14 @@ function PublicChatPanel() {
               <>
                 {!expired && (
                   <p>
-                    <ActionLink
+                    <a
+                      className="cl-action-link cl-action-link--text"
                       href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      aria-haspopup="dialog"
+                      onClick={openGuestSignIn}
                     >
                       Sign in to continue your request
-                    </ActionLink>
+                    </a>
                   </p>
                 )}
                 {thread.nextCursor && (
@@ -838,6 +865,8 @@ function PublicChatPanel() {
                     <a
                       className="button button-primary"
                       href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      aria-haspopup="dialog"
+                      onClick={openGuestSignIn}
                     >
                       Sign in to continue
                     </a>
@@ -933,6 +962,16 @@ function PublicChatPanel() {
               </div>
             )}
         </section>
+      )}
+      {signInHref && (
+        <AuthProvider>
+          <AuthDialog
+            title="Continue your conversation"
+            intro="Sign in with a customer account to keep chatting."
+            onClose={() => setSignInHref(null)}
+            onAuthenticated={() => window.location.assign(signInHref)}
+          />
+        </AuthProvider>
       )}
     </>
   );
