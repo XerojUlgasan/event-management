@@ -18,6 +18,13 @@ export type OrganizerSubscription = {
   active: boolean;
 };
 
+export type StarterPaymentAttempt = {
+  createdAt: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+};
+
 export function readOrganizerOnboarding() {
   return request<OrganizerOnboardingStatus>("/organizer-onboarding");
 }
@@ -56,6 +63,16 @@ export function startOrganizerRenewal(slug: string) {
     undefined,
     undefined,
     "POST",
+    { "X-Organizer-Slug": slug },
+  );
+}
+
+export function listStarterPaymentAttempts(slug: string) {
+  return request<{ payments: StarterPaymentAttempt[] }>(
+    "/organizer-operations/subscription/payments",
+    undefined,
+    undefined,
+    "GET",
     { "X-Organizer-Slug": slug },
   );
 }

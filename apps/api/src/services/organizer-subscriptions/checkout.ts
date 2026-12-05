@@ -167,7 +167,7 @@ export async function startOrganizerCheckout(
       payment,
       purpose === "onboarding"
         ? "/app/home?checkout=starter&return=payment"
-        : `/app/organizers/${encodeURIComponent(organizerId)}`,
+        : `/app/organizers/${encodeURIComponent(organizerId)}/billing`,
     );
   } catch (error) {
     if (

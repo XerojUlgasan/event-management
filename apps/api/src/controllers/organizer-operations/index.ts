@@ -9,6 +9,7 @@ import {
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { paginationQuerySchema } from "../../utils/pagination.js";
+import { listStarterPaymentsData } from "../../data/organizer-subscriptions/list-starter-payments.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
 import { getBookingRequestService } from "../../services/booking-requests/get-booking-request.js";
 import { listAdminBookingRequestsPageService } from "../../services/booking-requests/list-admin-booking-requests-page.js";
@@ -407,6 +408,49 @@ routes.openapi(
 
       return jsonError(c, "Checkout is temporarily unavailable", 503);
     }
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizer-operations/subscription/payments",
+    tags: ["Organizer operations"],
+    request: { headers: z.object({ "x-organizer-slug": slug }) },
+    responses: {
+      ...errors,
+      200: success(
+        z.object({
+          payments: z.array(
+            z.object({
+              createdAt: z.iso.datetime(),
+              amountMinor: z.int(),
+              currency: z.string(),
+              status: z.string(),
+            }),
+          ),
+        }),
+        "Recent saved Starter payment attempts, newest first",
+      ),
+    },
+  }),
+  async (c) => {
+    const payments = await listStarterPaymentsData(
+      c.get("db"),
+      c.get("organizer").id,
+    );
+
+    c.header("Cache-Control", "private, no-store");
+
+    return c.json(
+      {
+        payments: payments.map((payment) => ({
+          ...payment,
+          createdAt: payment.createdAt.toISOString(),
+        })),
+      },
+      200,
+    );
   },
 );
 

@@ -1,0 +1,91 @@
+.organizer-billing {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.organizer-billing > .panel {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.organizer-billing h2,
+.organizer-billing p {
+  margin: 0;
+}
+
+.organizer-billing h2 {
+  color: var(--text-primary);
+  font-size: 1.125rem;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.organizer-billing .toast-inline {
+  margin-block: 0;
+}
+
+.organizer-billing-plan-heading,
+.organizer-billing-plan-summary,
+.organizer-billing-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  min-width: 0;
+}
+
+.organizer-billing-plan-heading > div,
+.organizer-billing-plan-summary > div,
+.organizer-billing-history > div:first-child {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.organizer-billing-plan-heading h2 {
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+}
+
+.organizer-billing-plan-summary {
+  align-items: end;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.organizer-billing-muted {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.organizer-billing-price strong {
+  color: var(--text-primary);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.organizer-billing-history .ui-data-table th:first-child {
+  position: static;
+  width: auto;
+  border-inline-end: 0;
+}
+
+.organizer-billing-history .ui-data-table :is(th, td) {
+  padding-inline: clamp(0.375rem, 2vw, 0.75rem);
+}
+
+.organizer-billing-history .ui-data-table tr > :nth-child(n + 2) {
+  text-align: end;
+}
+
+@media (max-width: 480px) {
+  .organizer-billing-plan-summary > .button {
+    flex-basis: 100%;
+  }
+}
