@@ -1,6 +1,8 @@
 import {
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -11,6 +13,7 @@ import { calendarDateInTimeZone } from "@event-management/contracts/calendar-dat
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import {
   ActionLink,
+  Avatar,
   Badge,
   Button,
   DataTable,
@@ -35,11 +38,28 @@ import {
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ConversationContext } from "../../../messages/ConversationContext";
+import type {
+  ChatConversation,
+  ChatThread,
+} from "../../../../lib/data/messages/conversations";
+import {
+  addSentMessages,
+  prependOlder,
+} from "../../../../lib/services/messages/merge-thread";
+import { assertCursorMoved } from "../../../../lib/services/messages/older-page";
+import {
+  formatEnPh,
+  formatEnPhDateTime,
+} from "../../../../lib/utils/formatting/dates";
+import { initialsFromName } from "../../../../lib/utils/formatting/name";
 import "../../../../styles/messages/messages.css";
+import "../../../../styles/workspaces/organizer/messages.css";
 import "../../../../styles/workspaces/organizer/quotations.css";
 import {
   organizerBookingHref,
   organizerConversationHref,
+  organizerRecordSelection,
+  organizerWorkspaceSegments,
 } from "../../../../lib/navigation/salikha-routes";
 import {
   formatPesosFromMinor,
@@ -47,7 +67,6 @@ import {
 } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
-import { organizerWorkspaceSegments } from "../../../../lib/navigation/salikha-routes";
 import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
@@ -344,7 +363,23 @@ function OrganizerInquiries({
   );
 }
 
-function ConversationList({ organizerSlug, workspaceHref }: Scope) {
+const inboxTimeOptions: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
+
+function OrganizerMessages({
+  organizerSlug,
+  workspaceHref,
+  conversationId,
+}: Scope & { conversationId?: string }) {
+  const [activeId, setActiveId] = useState(conversationId ?? null);
+  const [readMessages, setReadMessages] = useState<Record<string, string>>({});
+  const inboxPane = useRef<HTMLElement>(null);
+  const threadPane = useRef<HTMLElement>(null);
+  const previousId = useRef(activeId);
   const page = usePagination(organizerSlug);
 
   const operation = useOperation(
@@ -352,200 +387,517 @@ function ConversationList({ organizerSlug, workspaceHref }: Scope) {
     `${organizerSlug}:${page.cursor ?? ""}`,
   );
 
+  const inboxHref = `${workspaceHref}/messages`;
+
+  useEffect(() => {
+    function restore() {
+      setActiveId(
+        organizerRecordSelection(
+          "messages",
+          window.location.pathname,
+          window.location.search,
+          workspaceHref,
+        ),
+      );
+    }
+
+    window.addEventListener("popstate", restore);
+
+    return () => window.removeEventListener("popstate", restore);
+  }, [workspaceHref]);
+
+  useLayoutEffect(() => {
+    const previous = previousId.current;
+
+    if (previous === activeId) return;
+
+    previousId.current = activeId;
+
+    if (activeId !== null) {
+      threadPane.current?.focus();
+
+      return;
+    }
+
+    const row = Array.from(inboxPane.current?.querySelectorAll("a") ?? []).find(
+      (link) => link.dataset.conversationId === previous,
+    );
+
+    (row ?? inboxPane.current)?.focus();
+  }, [activeId]);
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, id: string | null) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+
+    event.preventDefault();
+
+    if (id === activeId) return;
+
+    if (
+      id === null &&
+      window.history.state?.organizerMessagesFromInbox === inboxHref
+    ) {
+      window.history.back();
+
+      return;
+    }
+
+    const href = id === null ? inboxHref : messageHref(workspaceHref, id);
+
+    if (id === null) {
+      window.history.replaceState(null, "", href);
+    } else {
+      window.history.pushState(
+        activeId === null ? { organizerMessagesFromInbox: inboxHref } : null,
+        "",
+        href,
+      );
+    }
+
+    setActiveId(id);
+  }
+
+  const noteRead = useCallback(({ id, lastMessage }: ChatConversation) => {
+    // Keep the badge cleared for this snapshot only. A newer preview may be unread.
+    if (!lastMessage) return;
+
+    setReadMessages((previous) =>
+      previous[id] === lastMessage.id
+        ? previous
+        : { ...previous, [id]: lastMessage.id },
+    );
+  }, []);
+
+  function refreshInboxAfterReply() {
+    page.reset();
+    operation.reload();
+  }
+
+  return (
+    <div className="organizer-messages">
+      <div
+        className="organizer-messages-layout"
+        data-thread-open={activeId !== null}
+      >
+        <section
+          className="organizer-messages-inbox"
+          aria-label="Conversations"
+          tabIndex={-1}
+          ref={inboxPane}
+        >
+          <h2>Conversations</h2>
+          <div className="organizer-messages-list">
+            <OperationResult operation={operation}>
+              {({ conversations, nextCursor }) => (
+                <>
+                  {conversations.length ? (
+                    <ul>
+                      {conversations.map((row) => {
+                        const last = row.lastMessage;
+                        const timestamp = last?.createdAt ?? row.updatedAt;
+                        const date = new Date(timestamp);
+                        const unread =
+                          last && last.id === readMessages[row.id]
+                            ? 0
+                            : row.unreadCount;
+
+                        return (
+                          <li key={row.id}>
+                            <a
+                              href={messageHref(workspaceHref, row.id)}
+                              aria-current={
+                                activeId === row.id ? "true" : undefined
+                              }
+                              data-conversation-id={row.id}
+                              onClick={(event) => navigate(event, row.id)}
+                            >
+                              <span aria-hidden="true">
+                                <Avatar
+                                  initials={initialsFromName(row.customerName)}
+                                  size="sm"
+                                />
+                              </span>
+                              <div className="organizer-message-preview">
+                                <div className="organizer-message-preview-top">
+                                  <strong>{row.customerName}</strong>
+                                  <time
+                                    dateTime={timestamp}
+                                    title={formatEnPhDateTime(date)}
+                                  >
+                                    {formatEnPh(date, inboxTimeOptions)}
+                                  </time>
+                                </div>
+                                <span className="organizer-message-topic">
+                                  {row.eventType ?? "General inquiry"}
+                                </span>
+                                <div className="organizer-message-preview-bottom">
+                                  <span>
+                                    {last?.body ||
+                                      (last?.images?.length
+                                        ? "Image attachment"
+                                        : "No messages yet")}
+                                  </span>
+                                  {unread > 0 && (
+                                    <Badge variant="counter" tone="accent">
+                                      {unread}
+                                      <span className="sr-only"> unread</span>
+                                    </Badge>
+                                  )}
+                                </div>
+                              </div>
+                            </a>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <div className="organizer-messages-empty">
+                      <h3>No conversations yet</h3>
+                      <p>Messages from your storefront will appear here.</p>
+                    </div>
+                  )}
+                  {(page.page > 1 || nextCursor) && (
+                    <Pagination
+                      label="Conversation pages"
+                      page={page.page}
+                      hasNextPage={nextCursor !== null}
+                      onPrevious={() => {
+                        inboxPane.current?.focus();
+                        page.previous();
+                      }}
+                      onNext={() => {
+                        inboxPane.current?.focus();
+                        page.next(nextCursor);
+                      }}
+                    />
+                  )}
+                </>
+              )}
+            </OperationResult>
+          </div>
+        </section>
+        <section
+          className="organizer-messages-main"
+          aria-label="Conversation"
+          tabIndex={-1}
+          ref={threadPane}
+        >
+          {activeId === null ? (
+            <div className="organizer-messages-placeholder">
+              <Icon name="message" size={26} />
+              <h2>Select a conversation</h2>
+              <p>Open a conversation to see the messages and reply.</p>
+            </div>
+          ) : (
+            <>
+              <a
+                className="organizer-messages-back"
+                href={inboxHref}
+                onClick={(event) => navigate(event, null)}
+              >
+                <Icon name="arrow" size={16} />
+                Back to conversations
+              </a>
+              <OrganizerThread
+                key={activeId}
+                id={activeId}
+                organizerSlug={organizerSlug}
+                workspaceHref={workspaceHref}
+                onRead={noteRead}
+                onReply={refreshInboxAfterReply}
+              />
+            </>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+type OrganizerThreadProps = Scope & {
+  id: string;
+  onRead: (conversation: ChatConversation) => void;
+  onReply: () => void;
+};
+
+function OrganizerThread(props: OrganizerThreadProps) {
+  const { organizerSlug, id } = props;
+
+  const operation = useOperation(
+    () =>
+      id
+        ? getOrganizerThread(organizerSlug, id)
+        : Promise.reject(new Error("This conversation is unavailable.")),
+    `${organizerSlug}:${id}`,
+  );
+
   return (
     <OperationResult operation={operation}>
-      {({ conversations, nextCursor }) => (
-        <div className="demo-stack">
-          <DataTable
-            label="Conversations"
-            emptyMessage="No conversations yet."
-            rows={conversations}
-            rowKey={(row) => row.id}
-            columns={[
-              {
-                key: "customer",
-                header: "Customer",
-                cell: (row) => (
-                  <a href={messageHref(workspaceHref, row.id)}>
-                    {row.customerName}
-                  </a>
-                ),
-              },
-              {
-                key: "event",
-                header: "Event",
-                cell: (row) => row.eventType ?? "General inquiry",
-              },
-              {
-                key: "last-message",
-                header: "Last message",
-                cell: (row) =>
-                  row.lastMessage?.body.slice(0, 100) ?? "No messages",
-              },
-              {
-                key: "unread",
-                header: "Unread",
-                cell: (row) => row.unreadCount,
-              },
-            ]}
-          />
-          <PageControls pagination={page} nextCursor={nextCursor} />
-        </div>
-      )}
+      {(thread) => <OrganizerThreadContent {...props} initialThread={thread} />}
     </OperationResult>
   );
 }
 
-function OrganizerThread({
+function OrganizerThreadContent({
   organizerSlug,
   workspaceHref,
   id,
-}: Scope & { id: string }) {
-  const page = usePagination(`${organizerSlug}:${id}`);
-
-  const operation = useOperation(
-    () => getOrganizerThread(organizerSlug, id, page.cursor),
-    `${organizerSlug}:${id}:${page.cursor ?? ""}`,
-  );
-
+  onRead,
+  onReply,
+  initialThread,
+}: OrganizerThreadProps & { initialThread: ChatThread }) {
+  const [thread, setThread] = useState(initialThread);
+  const { conversation, messages, nextCursor } = thread;
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState("");
   const requestId = useRef<string | undefined>(undefined);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const historyPane = useRef<HTMLDivElement>(null);
+  const earlierButton = useRef<HTMLButtonElement>(null);
+  const earlierPosition = useRef<{
+    top: number;
+    height: number;
+    restoreFocus: boolean;
+  } | null>(null);
+
+  useEffect(() => onRead(initialThread.conversation), [initialThread, onRead]);
+
+  useLayoutEffect(() => {
+    const pane = historyPane.current;
+
+    if (!pane) return;
+
+    const earlier = earlierPosition.current;
+
+    if (earlier) {
+      pane.scrollTop = earlier.top + pane.scrollHeight - earlier.height;
+
+      if (earlier.restoreFocus)
+        (earlierButton.current ?? pane).focus({ preventScroll: true });
+
+      earlierPosition.current = null;
+    } else {
+      pane.scrollTop = pane.scrollHeight;
+    }
+  }, [messages]);
+
+  async function loadEarlier() {
+    if (!nextCursor || loadingOlder) return;
+
+    const restoreFocus = document.activeElement === earlierButton.current;
+    setLoadingOlder(true);
+    setOlderError("");
+
+    try {
+      const older = await getOrganizerThread(organizerSlug, id, nextCursor);
+      assertCursorMoved(older.nextCursor, nextCursor);
+      const pane = historyPane.current;
+
+      if (pane) {
+        earlierPosition.current = {
+          top: pane.scrollTop,
+          height: pane.scrollHeight,
+          restoreFocus:
+            restoreFocus &&
+            (document.activeElement === document.body ||
+              document.activeElement === earlierButton.current),
+        };
+      }
+
+      setThread((previous) => prependOlder(previous, older));
+      onRead(older.conversation);
+    } catch (cause) {
+      setOlderError(errorMessage(cause));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!draft.trim() || sending) return;
 
+    const form = event.currentTarget;
     const idempotencyKey = requestId.current ?? crypto.randomUUID();
     requestId.current = idempotencyKey;
     setError("");
     setSending(true);
 
     try {
-      await replyToOrganizerThread(
+      const { message } = await replyToOrganizerThread(
         organizerSlug,
         id,
         draft.trim(),
         idempotencyKey,
       );
+      setThread((previous) => addSentMessages(previous, [message]));
       setDraft("");
       requestId.current = undefined;
-      page.reset();
-      operation.reload();
+      onReply();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setSending(false);
+
+      if (
+        document.activeElement === document.body ||
+        form.contains(document.activeElement)
+      ) {
+        composer.current?.focus({ preventScroll: true });
+      }
     }
   }
 
   return (
-    <div className="demo-stack">
-      <div>
-        <ActionLink href={`${workspaceHref}/messages`}>
-          Back to messages
-        </ActionLink>
-      </div>
-      <OperationResult operation={operation}>
-        {({ conversation, messages, nextCursor }) => (
-          <div className="organizer-thread-details-layout">
-            <Panel
-              title={conversation.customerName}
-              description={conversation.eventType ?? "General inquiry"}
-            >
-              <div className="demo-stack">
-                {conversation.bookingRequestId && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="plain"
-                      size="icon"
-                      icon="info"
-                      aria-label="Event details"
-                      aria-expanded={detailsOpen}
-                      aria-controls={detailsId}
-                      onClick={() => setDetailsOpen((value) => !value)}
-                    />
-                    <ActionLink
-                      href={inquiryHref(
-                        workspaceHref,
-                        conversation.bookingRequestId,
-                      )}
-                    >
-                      View inquiry
-                    </ActionLink>
-                  </div>
-                )}
-                <PageControls pagination={page} nextCursor={nextCursor} />
-                <div
-                  className="demo-stack"
-                  role="log"
-                  aria-label="Conversation messages"
-                >
-                  {messages.map((message) => (
-                    <article className="demo-record" key={message.id}>
-                      <strong>
-                        {message.senderRole === "customer"
-                          ? conversation.customerName
-                          : message.senderRole === "assistant"
-                            ? "AI agent"
-                            : "Organizer"}
-                      </strong>
-                      <p className="whitespace-pre-wrap">{message.body}</p>
-                    </article>
-                  ))}
+    <div className="organizer-thread-details-layout">
+      <div className="organizer-messages-thread">
+        <header className="organizer-message-header">
+          <div className="organizer-message-person">
+            <span aria-hidden="true">
+              <Avatar initials={initialsFromName(conversation.customerName)} />
+            </span>
+            <div>
+              <h2>{conversation.customerName}</h2>
+              <p>{conversation.eventType ?? "General inquiry"}</p>
+            </div>
+          </div>
+          {conversation.bookingRequestId && (
+            <div className="organizer-message-actions">
+              <Button
+                variant="secondary"
+                size="small"
+                icon="info"
+                aria-expanded={detailsOpen}
+                aria-controls={detailsOpen ? detailsId : undefined}
+                onClick={() => setDetailsOpen((value) => !value)}
+              >
+                Event details
+              </Button>
+              <ActionLink
+                href={inquiryHref(workspaceHref, conversation.bookingRequestId)}
+              >
+                View inquiry
+              </ActionLink>
+            </div>
+          )}
+        </header>
+
+        <div
+          ref={historyPane}
+          className="organizer-message-history"
+          tabIndex={0}
+          role="region"
+          aria-label="Message history"
+        >
+          {nextCursor && (
+            <div className="organizer-message-earlier">
+              <Button
+                ref={earlierButton}
+                variant="secondary"
+                size="small"
+                aria-busy={loadingOlder}
+                aria-disabled={loadingOlder}
+                onClick={() => void loadEarlier()}
+              >
+                {loadingOlder
+                  ? "Loading earlier messages…"
+                  : "Load earlier messages"}
+              </Button>
+              {olderError && <p role="alert">{olderError}</p>}
+            </div>
+          )}
+          <div
+            className="organizer-message-log"
+            role="log"
+            aria-label="Conversation messages"
+          >
+            {!messages.length && <p>No messages in this conversation yet.</p>}
+            {messages.map((message) => (
+              <article
+                key={message.id}
+                data-organizer-reply={message.senderRole === "admin"}
+              >
+                <div className="organizer-message-meta">
+                  <strong>
+                    {message.senderRole === "customer"
+                      ? conversation.customerName
+                      : message.senderRole === "assistant"
+                        ? "AI agent"
+                        : "Organizer"}
+                  </strong>
+                  <time dateTime={message.createdAt}>
+                    {formatEnPhDateTime(new Date(message.createdAt))}
+                  </time>
                 </div>
-                <form
-                  className="demo-stack"
-                  onSubmit={(event) => void send(event)}
-                >
-                  <FormField label="Reply">
-                    {(props) => (
-                      <Textarea
-                        {...props}
-                        value={draft}
-                        rows={3}
-                        maxLength={MAX_MESSAGE_BODY_LENGTH}
-                        disabled={sending}
-                        onChange={(event) => {
-                          setDraft(event.target.value);
-                          requestId.current = undefined;
-                        }}
-                      />
-                    )}
-                  </FormField>
-                  {error && (
-                    <Toast tone="danger" placement="inline">
-                      {error}
-                    </Toast>
-                  )}
-                  <div>
-                    <Button type="submit" disabled={sending || !draft.trim()}>
-                      {sending ? "Sending…" : "Send reply"}
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            </Panel>
-            {detailsOpen && conversation.bookingRequestId && (
-              <ConversationContext
-                view="details"
-                admin
-                conversationId={id}
-                bookingId={conversation.bookingRequestId}
-                organizerSlug={organizerSlug}
-                organizerName={conversation.organizerName}
-                panelId={detailsId}
-                onClose={() => setDetailsOpen(false)}
+                <p>
+                  {message.body ||
+                    (message.images?.length ? "Image attachment" : null)}
+                </p>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        <form
+          className="organizer-message-compose"
+          onSubmit={(event) => void send(event)}
+        >
+          <FormField label="Reply">
+            {(props) => (
+              <Textarea
+                {...props}
+                ref={composer}
+                name="reply"
+                autoComplete="off"
+                placeholder="Write a reply…"
+                value={draft}
+                rows={2}
+                maxLength={MAX_MESSAGE_BODY_LENGTH}
+                readOnly={sending}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  requestId.current = undefined;
+                }}
               />
             )}
-          </div>
-        )}
-      </OperationResult>
+          </FormField>
+          {error && (
+            <Toast tone="danger" placement="inline">
+              {error}
+            </Toast>
+          )}
+          <Button type="submit" disabled={!draft.trim()} pending={sending}>
+            {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
+          </Button>
+        </form>
+      </div>
+
+      {detailsOpen && conversation.bookingRequestId && (
+        <ConversationContext
+          view="details"
+          admin
+          conversationId={id}
+          bookingId={conversation.bookingRequestId}
+          organizerSlug={organizerSlug}
+          organizerName={conversation.organizerName}
+          panelId={detailsId}
+          onClose={() => setDetailsOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -898,10 +1250,12 @@ export function OrganizerOperations({
         />
       );
     case "messages":
-      return conversationId ? (
-        <OrganizerThread key={conversationId} id={conversationId} {...scope} />
-      ) : (
-        <ConversationList key={organizerSlug} {...scope} />
+      return (
+        <OrganizerMessages
+          key={organizerSlug}
+          conversationId={conversationId}
+          {...scope}
+        />
       );
     case "quotations":
       return <Quotations key={organizerSlug} {...scope} />;
