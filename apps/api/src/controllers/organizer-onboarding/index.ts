@@ -125,6 +125,7 @@ routes.openapi(
     request: {
       body: body(
         z.strictObject({
+          organizerId: z.uuid().optional(),
           name: z
             .string()
             .trim()
@@ -146,10 +147,12 @@ routes.openapi(
     },
   }),
   async (c) => {
+    const { name, organizerId } = c.req.valid("json");
     const organizer = await nameOrganizerBusiness(
       c.get("db"),
       c.get("session").user.id,
-      c.req.valid("json").name,
+      name,
+      organizerId,
     );
 
     return organizer

@@ -79,7 +79,7 @@ export function OrganizerShell({
           }
         />
         {section === "setup" ? (
-          <OrganizerSetup />
+          <OrganizerSetup organizerId={organizer.id} />
         ) : section === "billing" ? (
           <OrganizerBilling
             organizerSlug={organizer.slug}

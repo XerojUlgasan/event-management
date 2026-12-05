@@ -786,3 +786,55 @@ test("Starter onboarding grants one private workspace only after verified captur
   );
   assert.equal((await name(betaAdmin)).status, 409);
 });
+
+test("organizer setup saves only the selected activated owner membership", async () => {
+  const targetId = randomUUID();
+  const pendingId = randomUUID();
+  const token = randomUUID();
+  const {
+    rows: [owner],
+  } = await pool.query(
+    "insert into users (email, password_hash) values ('picker-owner@example.test', 'unused') returning id",
+  );
+  await pool.query(
+    "insert into sessions (user_id, token_hash, expires_at) values ($1, $2, now() + interval '1 hour')",
+    [owner.id, hashSessionToken(token)],
+  );
+  await pool.query(
+    `insert into organizers (id, slug, name)
+     values ($1, 'picker-selected', 'Selected draft'), ($2, 'picker-pending', 'Pending draft')`,
+    [targetId, pendingId],
+  );
+  await pool.query(
+    `insert into organizer_memberships (organizer_id, user_id, role, activated_at)
+     values ($1, $3, 'owner', now()), ($2, $3, 'owner', null)`,
+    [targetId, pendingId, owner.id],
+  );
+
+  const cookie = `em_session=${token}`;
+
+  const name = (organizerId: string, session = cookie) =>
+    request("/organizer-onboarding/business", {
+      cookie: session,
+      method: "PATCH",
+      body: { organizerId, name: "Selected Events" },
+    });
+
+  assert.equal((await name(pendingId)).status, 409);
+  assert.equal((await name(targetId, betaAdmin)).status, 409);
+
+  const saved = await name(targetId);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), {
+    organizer: {
+      id: targetId,
+      slug: "picker-selected",
+      name: "Selected Events",
+    },
+  });
+  assert.deepEqual(
+    (await pool.query("select name from organizers where id = $1", [pendingId]))
+      .rows,
+    [{ name: "Pending draft" }],
+  );
+});

@@ -137,9 +137,14 @@ export async function nameOrganizerBusiness(
   db: Kysely<DB>,
   userId: string,
   name: string,
+  organizerId?: string,
 ) {
   return db.transaction().execute(async (trx) => {
-    const link = await ownerMemberships(trx, userId)
+    const memberships = ownerMemberships(trx, userId);
+    const selected = organizerId
+      ? memberships.where("owner.organizer_id", "=", organizerId)
+      : memberships;
+    const link = await selected
       .select("owner.organizer_id")
       .forUpdate()
       .executeTakeFirst();

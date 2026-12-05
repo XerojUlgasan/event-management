@@ -1,9 +1,9 @@
-import type { OrganizerMembership } from "../auth/session";
+import type { OrganizerSummary } from "../auth/session";
 import { request } from "../../http/request";
 
 export type OrganizerOnboardingStatus = {
   status: "ready" | "pending" | "setup" | "complete";
-  organizer: OrganizerMembership | null;
+  organizer: OrganizerSummary | null;
 };
 
 type Checkout = {
@@ -31,10 +31,10 @@ export function startStarterCheckout() {
   );
 }
 
-export function saveOrganizerBusinessName(name: string) {
-  return request<{ organizer: OrganizerMembership }>(
+export function saveOrganizerBusinessName(organizerId: string, name: string) {
+  return request<{ organizer: OrganizerSummary }>(
     "/organizer-onboarding/business",
-    { name },
+    { organizerId, name },
     undefined,
     "PATCH",
   );
