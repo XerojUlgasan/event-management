@@ -17,8 +17,7 @@ export const findBookingRequestData = (
 
   if (customerId) query = query.where("customer_id", "=", customerId);
 
-  if (storefrontOnly)
-    query = query.where("storefront_request_id", "is not", null);
+  if (storefrontOnly) query = query.where("submission_key", "is not", null);
 
   return query.executeTakeFirst();
 };

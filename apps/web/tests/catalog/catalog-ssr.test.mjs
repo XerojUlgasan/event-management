@@ -238,6 +238,7 @@ test("public package renders the canonical canvas with the booking action", () =
   );
   const actual = render(publicPackage.PublicPackageDetail, {
     item: packageItem,
+    children: action,
   });
   assert.equal(
     actual,

@@ -92,6 +92,7 @@ export interface BookingRequests {
   event_type: string | null;
   guest_count: number | null;
   id: Generated<string>;
+  inquiry_details: Json | null;
   organizer_id: Generated<string>;
   out_of_range: boolean;
   package_id: string | null;
@@ -104,10 +105,11 @@ export interface BookingRequests {
   special_requests: string | null;
   starts_at: Timestamp | null;
   status: Generated<string>;
-  storefront_request_id: string | null;
+  submission_key: string | null;
   submitted_at: Generated<Timestamp | null>;
   time_zone: string | null;
   updated_at: Generated<Timestamp>;
+  venue_id: string | null;
 }
 
 export interface BookingRequestStatusHistory {

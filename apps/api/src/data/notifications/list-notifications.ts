@@ -66,7 +66,7 @@ export function listNotificationBookingsData(
   query = query.where((eb) =>
     eb.or([
       eb.and([
-        eb("storefront_request_id", "is not", null),
+        eb("submission_key", "is not", null),
         isOrganizerMember(sql.ref("booking_requests.organizer_id"), viewer.id),
       ]),
       ...(viewer.role === "super_admin"

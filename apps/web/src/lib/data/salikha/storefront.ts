@@ -1,3 +1,4 @@
+import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
 import type {
   OrganizerCatalog,
   OrganizerCatalogItem,
@@ -11,21 +12,6 @@ export type StorefrontListing = Pick<
   "id" | "slug" | "collection" | "name"
 >;
 
-export type StorefrontInquiryRequest = {
-  requestId: string;
-  expectedCustomerId?: string;
-  eventType: string;
-  contactName: string;
-  phoneNumber: string;
-  timeZone: string;
-  requestedDays: { date: string }[];
-  preferredLocation?: string;
-  guestCount?: number;
-  budget?: string;
-  details?: string;
-  listing?: Pick<StorefrontListing, "collection" | "id">;
-};
-
 export type StorefrontInquiryReceipt = {
   inquiryId: string;
   conversationId: string;
@@ -34,7 +20,7 @@ export type StorefrontInquiryReceipt = {
 
 export function sendStorefrontInquiry(
   organizerId: string,
-  inquiry: StorefrontInquiryRequest,
+  inquiry: OrganizerInquiryInput,
 ) {
   return request<StorefrontInquiryReceipt>(
     `/organizers/${encodeURIComponent(organizerId)}/inquiries`,

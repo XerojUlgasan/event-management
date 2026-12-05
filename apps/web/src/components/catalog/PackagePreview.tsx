@@ -1,5 +1,6 @@
 import { lockCatalogScroll } from "./catalog-scroll-lock";
 import {
+  ActionLink,
   Badge,
   Button,
   NativeDialog,
@@ -18,6 +19,7 @@ export function PackagePreview({
   error = "",
   onClose,
   allowBooking = true,
+  publicInquiry = false,
   showBookingAction = true,
   onRetry,
   publicDetailLayout = false,
@@ -26,6 +28,7 @@ export function PackagePreview({
   loading?: boolean;
   error?: string;
   allowBooking?: boolean;
+  publicInquiry?: boolean;
   showBookingAction?: boolean;
   onRetry?: () => void;
   onClose: () => void;
@@ -81,7 +84,16 @@ export function PackagePreview({
           item={item}
           bookingAction={
             showBookingAction ? (
-              <Button onClick={book}>Book now</Button>
+              publicInquiry && allowBooking ? (
+                <ActionLink
+                  variant="solid"
+                  href={`/packages/${encodeURIComponent(item.slug)}?catalogId=${encodeURIComponent(item.id)}&inquiry=start`}
+                >
+                  Book a package
+                </ActionLink>
+              ) : (
+                <Button onClick={book}>Book now</Button>
+              )
             ) : undefined
           }
         />

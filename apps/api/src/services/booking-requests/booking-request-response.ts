@@ -1,4 +1,5 @@
 import { reviewedServiceSchema } from "@event-management/contracts/booking-draft";
+import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type { Kysely, Selectable, Transaction } from "kysely";
 import type { DB, BookingRequests } from "../../db/types.js";
@@ -47,7 +48,6 @@ export async function bookingRequestDtos(
     if (
       !r.submitted_at ||
       r.event_type == null ||
-      r.preferred_date == null ||
       r.time_zone == null ||
       r.customer_id == null ||
       r.contact_name == null ||
@@ -83,6 +83,10 @@ export async function bookingRequestDtos(
       packageName: pkg?.name ?? null,
       eventType: r.event_type,
       preferredDate: r.preferred_date,
+      inquiryDetails:
+        r.inquiry_details == null
+          ? null
+          : inquiryDetailsSchema.parse(r.inquiry_details),
       requestedDays:
         days?.map((day) => {
           let schedule = day.eventDayId

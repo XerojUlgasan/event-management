@@ -19,7 +19,7 @@ export function managedBookingScope(
   table = "booking_requests",
 ) {
   return sql<boolean>`${organizerAdminMembership(userId, table + ".organizer_id")}
-    and ${sql.ref(table + ".storefront_request_id")} is null`;
+    and ${sql.ref(table + ".submission_key")} is null`;
 }
 
 export function managedConversationScope(userId: string, table = "c") {
@@ -27,7 +27,7 @@ export function managedConversationScope(userId: string, table = "c") {
     and not exists (
       select 1 from booking_requests inquiry
       where inquiry.id = ${sql.ref(table + ".booking_request_id")}
-        and inquiry.storefront_request_id is not null
+        and inquiry.submission_key is not null
     )`;
 }
 

@@ -161,7 +161,13 @@ export function PackageCanvas({
   );
 }
 
-export function ServiceCanvas({ item }: { item: ServiceContent }) {
+export function ServiceCanvas({
+  item,
+  bookingAction,
+}: {
+  item: ServiceContent;
+  bookingAction?: ReactNode;
+}) {
   const pricing = servicePricingLabels(item);
   const openCatalog = useCatalogNavigation();
 
@@ -177,6 +183,9 @@ export function ServiceCanvas({ item }: { item: ServiceContent }) {
           {pricing.excess && <span>{pricing.excess}</span>}
           {item.eventType && <span>{item.eventType}</span>}
         </div>
+        {bookingAction && (
+          <div className="catalog-detail-action">{bookingAction}</div>
+        )}
       </div>
       <CatalogSections
         sections={resolveSections(item.sections)}

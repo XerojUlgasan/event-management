@@ -36,7 +36,7 @@ export function selectConversationColumnsData(db: Database) {
       eb.ref("br.package_id").as("package_id"),
       eb.ref("p.name").as("package_name"),
       "br.reference as booking_request_reference",
-      sql<boolean>`br.storefront_request_id is not null`.as("text_only"),
+      sql<boolean>`br.submission_key is not null`.as("text_only"),
       eb.ref("br.event_type").as("event_type"),
       eb.ref("br.preferred_date").as("event_preferred_date"),
       eb.ref("br.starts_at").as("event_starts_at"),

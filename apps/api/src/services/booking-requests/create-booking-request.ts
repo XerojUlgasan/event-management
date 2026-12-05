@@ -1,3 +1,4 @@
+import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
@@ -46,8 +47,13 @@ export async function createBookingRequestInTransaction(
   trx: Transaction<DB>,
   customerId: string,
   input: CreateInput,
-  extra?: { budget?: string; requestedServices: ReviewedBookingService[] },
-  storefront?: { organizerId: string; requestId: string },
+  extra?: {
+    budget?: string;
+    requestedServices: ReviewedBookingService[];
+    inquiryDetails?: InquiryDetails;
+    venueId?: string;
+  },
+  storefront?: { organizerId: string; submissionKey: string },
 ) {
   const organizerId = storefront?.organizerId ?? initialOrganizerId;
   const today = calendarDateInTimeZone(new Date(), input.timeZone);
@@ -182,12 +188,13 @@ export async function createBookingRequestInTransaction(
     organizer_id: organizerId,
     customer_id: customerId,
     package_id: input.packageId ?? null,
+    venue_id: extra?.venueId ?? null,
     event_type: input.eventType,
-    preferred_date: requestedDays[0]!.date,
-    requested_days: JSON.stringify(requestedDays),
+    preferred_date: requestedDays[0]?.date ?? null,
+    requested_days: requestedDays.length ? JSON.stringify(requestedDays) : null,
     estimated_duration: "undecided",
     estimated_duration_days: null,
-    duration_mode: input.durationMode,
+    duration_mode: requestedDays.length ? input.durationMode : null,
     starts_at: null,
     ends_at: null,
     time_zone: input.timeZone,
@@ -197,6 +204,9 @@ export async function createBookingRequestInTransaction(
     preferred_venue_location: input.preferredVenueLocation ?? null,
     special_requests: input.specialRequests || null,
     budget: extra?.budget ?? null,
+    inquiry_details: extra?.inquiryDetails
+      ? JSON.stringify(extra.inquiryDetails)
+      : null,
     requested_services: services.length ? JSON.stringify(services) : null,
     status: "under_review",
     out_of_range:
@@ -223,7 +233,7 @@ export async function createBookingRequestInTransaction(
     : await createBookingRequestData(trx, {
         ...values,
         reference: `BR-${randomUUID().toUpperCase()}`,
-        storefront_request_id: storefront?.requestId,
+        submission_key: storefront?.submissionKey,
       });
 
   if (!row) return error("Conversation is unavailable", 409);

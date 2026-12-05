@@ -3,6 +3,7 @@ import {
   phoneNumberSchema,
 } from "@event-management/contracts/booking-draft";
 import { bookingStatusSchema } from "@event-management/contracts/booking-requests";
+import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import {
   BOOKING_ESTIMATED_DURATIONS,
   MAX_BOOKING_ADDON_HOURS,
@@ -202,7 +203,8 @@ export const bookingSchema = z.object({
   packageMaxGuests: z.number().int().positive().nullable(),
   packageName: z.string().nullable(),
   eventType: z.string(),
-  preferredDate: z.string(),
+  preferredDate: z.string().nullable(),
+  inquiryDetails: inquiryDetailsSchema.nullable(),
   estimatedDuration: estimatedDurationSchema,
   startsAt: z.string().nullable(),
   endsAt: z.string().nullable(),

@@ -20,12 +20,32 @@ const listing = {
   name: "Garden Reception",
 };
 
+const replacement = {
+  ...listing,
+  id: "replacement-listing",
+  name: "City Wedding",
+};
+
+const venue = {
+  id: "venue-a",
+  slug: "pavilion",
+  collection: "venues",
+  name: "Hilltop Pavilion",
+};
+
+const serviceItem = {
+  id: "service-a",
+  slug: "styling",
+  collection: "services",
+  name: "Styling",
+};
+
+const items = [listing, replacement, venue, serviceItem];
+
 const context = {
   organizerId: organizer.id,
   organizerSlug: organizer.slug,
   organizerName: organizer.name,
-  listingName: listing.name,
-  listingId: listing.id,
   listing: { collection: listing.collection, slug: listing.slug },
 };
 
@@ -33,7 +53,7 @@ const originalFetch = globalThis.fetch;
 
 let server, cacheDir, browser, service, AuthProvider, NotificationProvider;
 let StorefrontInquiry, act, createElement, createRoot, root, container;
-let profile, posts, sendStatus, sendCode;
+let profile, posts, sendStatus, sendCode, resourceId;
 
 before(async () => {
   browser = new Window({ url: "http://localhost/" });
@@ -119,7 +139,7 @@ before(async () => {
             { status: 201 },
           )
         : Response.json(
-            { error: "Temporary issue", code: sendCode },
+            { error: "Temporary issue", code: sendCode, resourceId },
             { status: sendStatus },
           );
     }
@@ -133,6 +153,7 @@ beforeEach(async () => {
   browser.sessionStorage.clear();
   profile = null;
   sendCode = undefined;
+  resourceId = undefined;
   posts = [];
   sendStatus = 201;
 });
@@ -174,6 +195,7 @@ async function mount(
             organizer: unavailableIntent ? undefined : organizer,
             unavailableIntent,
             listing: selectedListing,
+            items,
             resume,
           }),
         ),
@@ -184,7 +206,9 @@ async function mount(
 
 async function click(label) {
   const button = [...container.querySelectorAll("button")].find(
-    (element) => element.textContent.trim() === label,
+    (element) =>
+      element.textContent.trim() === label ||
+      element.getAttribute("aria-label") === label,
   );
 
   assert.ok(button, `Missing button ${label}`);
@@ -205,7 +229,12 @@ async function enter(selector, value) {
 }
 
 async function fillAndReview() {
-  await click("Inquire about this listing");
+  await click("Book a package");
+  assert.match(
+    container.querySelector(".salikha-inquiry-selections").textContent,
+    /Garden Reception/,
+  );
+  await click("Continue to event details");
   await enter('[name="eventType"]', "Garden wedding");
   await enter('[type="date"]', "2099-08-18");
   await enter('[name="contactName"]', "Ana Reyes");
@@ -260,10 +289,8 @@ test("review remains editable and resumes without sending until the customer act
   await click("Send inquiry");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].guestCount, 72);
-  assert.deepEqual(posts[0].listing, {
-    collection: listing.collection,
-    id: listing.id,
-  });
+  assert.equal(posts[0].packageId, listing.id);
+  assert.match(posts[0].submissionKey, /^[a-f0-9-]{36}$/);
   assert.match(container.textContent, /BR-SAVED/);
   assert.match(container.textContent, /Under review/);
   assert.ok(
@@ -310,7 +337,7 @@ test("an account change during session refresh sends nothing", async () => {
   assert.match(container.textContent, /Your session changed/);
   assert.equal(posts.length, 0);
   assert.equal(
-    service.readStorefrontInquiryDraft(context).draft.attemptedBy,
+    service.readStorefrontInquiryDraft(context).draft.attempt,
     undefined,
   );
 });
@@ -377,17 +404,21 @@ test("stale selection keeps the reviewed UUID and lets the customer reselect wit
   );
   sendStatus = 404;
   sendCode = "listing_unavailable";
+  resourceId = listing.id;
   await click("Send inquiry");
-  assert.match(container.textContent, /listing is no longer available/);
-  assert.equal(posts[0].listing.id, listing.id);
+  assert.match(
+    container.textContent,
+    /Garden Reception is no longer available/,
+  );
+  assert.equal(posts[0].packageId, listing.id);
   assert.equal(
     service.readStorefrontInquiryDraft(context).draft.fields.eventType,
     "Garden wedding",
   );
 
-  const replacement = { ...listing, id: "replacement-listing" };
-  await mount(true, replacement);
-  await click("Use this selection");
+  await click("Edit selections");
+  await click("Replace City Wedding");
+  await click("Continue to event details");
   assert.equal(
     container.querySelector('[name="eventType"]').value,
     "Garden wedding",
@@ -396,14 +427,16 @@ test("stale selection keeps the reviewed UUID and lets the customer reselect wit
   await click("Review inquiry");
   sendStatus = 201;
   await click("Send inquiry");
-  assert.equal(posts[1].listing.id, replacement.id);
-  assert.notEqual(posts[0].requestId, posts[1].requestId);
+  assert.equal(posts[1].packageId, replacement.id);
+  assert.notEqual(posts[0].submissionKey, posts[1].submissionKey);
 });
 
 test("custom events keep optional details and submit all preferred dates in order", async () => {
   profile = { id: "customer-a", role: "customer" };
   await mount(false, null);
   await click("Plan a custom event");
+  assert.match(container.textContent, /continue with a custom request/);
+  await click("Continue to event details");
   await enter('[name="eventType"]', "Outdoor reception");
   await enter('[type="date"]', "2099-08-20");
   await click("Add another date");
@@ -413,14 +446,13 @@ test("custom events keep optional details and submit all preferred dates in orde
   );
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
-  await enter('[name="preferredLocation"]', "Quezon City");
+
   await enter('[name="budget"]', "₱50,000 to ₱70,000");
   await click("Review inquiry");
-  assert.match(container.textContent, /Custom event/);
+  assert.match(container.textContent, /custom request/);
   await click("Send inquiry");
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].listing, undefined);
-  assert.equal(posts[0].preferredLocation, "Quezon City");
+  assert.equal(posts[0].packageId, undefined);
   assert.equal(posts[0].budget, "₱50,000 to ₱70,000");
   assert.deepEqual(posts[0].requestedDays, [
     { date: "2099-08-18" },
@@ -428,24 +460,25 @@ test("custom events keep optional details and submit all preferred dates in orde
   ]);
 });
 
-test("a venue draft can only resume for the same organizer and listing", () => {
+test("a venue draft resumes for the same organizer across resolved listings", () => {
   const scope = {
     organizerId: "7f2c10dc-1041-48db-9a33-9cbff0e052ba",
     organizerSlug: "second-events",
     organizerName: "Second Events",
-    listingName: "Hilltop Pavilion",
-    listingId: "venue-example",
     listing: { collection: "venues", slug: "hilltop-pavilion" },
   };
   const draft = {
-    requestId: "ab3b18d1-c10d-4f55-a6e1-3f514a6a33c6",
+    selections: { venue: { id: venue.id, name: venue.name }, services: [] },
     fields: {
       eventType: "Graduation",
       contactName: "Example Customer",
       phoneNumber: "09171234567",
       dates: ["2099-03-01"],
       timeZone: "Asia/Manila",
-      preferredLocation: "",
+      dateFlexible: false,
+      datePreference: "",
+      venueMode: "",
+      venueDetails: "",
       guestCount: "50",
       budget: "",
       details: "Seating for 50 guests.",
@@ -478,5 +511,58 @@ test("a venue draft can only resume for the same organizer and listing", () => {
       organizerId: "different-organizer",
     }),
     null,
+  );
+});
+
+test("venue prefill shares selection editing, flexible dates and one send", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  await mount(false, venue);
+  await click("Book a venue");
+  assert.match(
+    container.querySelector(".salikha-inquiry-selections").textContent,
+    /Hilltop Pavilion/,
+  );
+  await click("Packages");
+  await click("Add Garden Reception");
+  await click("Replace City Wedding");
+  await click("Services");
+  await click("Add Styling");
+  await click("Remove Styling");
+  await click("Add Styling");
+  await enter('[name="requestedHours-service-a"]', "3");
+  await click("Continue to event details");
+  await enter('[name="eventType"]', "Wedding");
+  await act(async () =>
+    container.querySelector('[name="dateFlexible"]').click(),
+  );
+  await enter('[name="datePreference"]', "Any Saturday in June");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await click("Review inquiry");
+  assert.match(container.textContent, /Flexible date · Any Saturday in June/);
+  assert.equal(posts.length, 0);
+  await click("Send inquiry");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].venueId, venue.id);
+  assert.equal(posts[0].packageId, replacement.id);
+  assert.deepEqual(posts[0].services, [
+    { serviceId: serviceItem.id, requestedHours: 3 },
+  ]);
+  assert.deepEqual(posts[0].requestedDays, []);
+  assert.equal(posts[0].dateFlexible, true);
+  assert.equal(posts[0].datePreference, "Any Saturday in June");
+  assert.match(container.textContent, /Hilltop Pavilion/);
+});
+
+test("service entry preselects the service on the shared selection step", async () => {
+  await mount(false, serviceItem);
+  await click("Book a service");
+  assert.match(
+    container.querySelector(".salikha-inquiry-selections").textContent,
+    /Styling/,
+  );
+  assert.doesNotMatch(
+    container.querySelector(".salikha-inquiry-selections").textContent,
+    /Garden Reception/,
   );
 });

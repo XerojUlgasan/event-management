@@ -13,6 +13,7 @@ import {
   type OrganizerCatalogCollection,
   type OrganizerCatalogDetail,
 } from "@event-management/contracts/organizer-catalog";
+import type { ReactNode } from "react";
 import type { OrganizerDetails } from "@event-management/contracts/organizer-details";
 import { AuthProvider } from "../../../lib/auth/AuthProvider";
 import { catalogMediaSrc } from "../../../lib/data/catalog/media";
@@ -106,6 +107,7 @@ function OrganizerStorefrontContent({
     <StorefrontInquiry
       organizer={organizer}
       listing={listing ?? undefined}
+      items={items}
       resume={resume}
     />
   );
@@ -122,6 +124,8 @@ function OrganizerStorefrontContent({
         <p>Browse this organizer’s published work from their storefront.</p>
         {inquiryIntent && (
           <StorefrontInquiry
+            organizer={organizer}
+            items={items}
             unavailableIntent={inquiryIntent}
             resume={resume}
           />
@@ -173,7 +177,11 @@ function OrganizerStorefrontContent({
     );
   } else if (collection) {
     content = (
-      <StorefrontCollection catalog={catalog} collection={collection} />
+      <StorefrontCollection
+        catalog={catalog}
+        collection={collection}
+        inquiry={inquiry}
+      />
     );
   } else {
     content = (
@@ -292,10 +300,12 @@ function StorefrontCollection({
   catalog,
   collection,
   preview = false,
+  inquiry,
 }: {
   catalog: OrganizerCatalog;
   collection: OrganizerCatalogCollection;
   preview?: boolean;
+  inquiry?: ReactNode;
 }) {
   const items = catalog.items.filter((item) => item.collection === collection);
 
@@ -314,8 +324,10 @@ function StorefrontCollection({
         ) : (
           <h1 className="section-title">{label}</h1>
         )}
-        {preview && (
+        {preview ? (
           <ActionLink href={base}>View all {label.toLowerCase()}</ActionLink>
+        ) : (
+          inquiry
         )}
       </div>
       {items.length ? (

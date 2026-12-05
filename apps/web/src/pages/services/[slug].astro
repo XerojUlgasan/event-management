@@ -1,5 +1,7 @@
 ---
 import { Toast } from "@event-management/ui";
+import { PublicCatalogInquiry } from "../../components/public/catalog/PublicCatalogInquiry";
+import { loadCatalogInquiry } from "../../lib/server/catalog/load-public-discovery";
 import PublicCatalogDetailLayout from "../../layouts/PublicCatalogDetailLayout.astro";
 import { PublicServiceDetail } from "../../components/public/catalog/PublicCatalogDetail";
 import type { PublicService } from "../../lib/data/catalog/services";
@@ -8,6 +10,8 @@ import { loadService } from "../../lib/server/catalog/load-catalog";
 const slug = Astro.params.slug ?? "";
 
 const catalogId = Astro.url.searchParams.get("catalogId") ?? undefined;
+
+const autoOpen = Astro.url.searchParams.get("inquiry") === "start";
 
 let item: PublicService | null = null;
 let unavailable = false;
@@ -20,8 +24,10 @@ try {
 
 if (!unavailable && !item) Astro.response.status = 404;
 
-if (catalogId && item)
+if (catalogId && item && !autoOpen)
   return Astro.redirect(`/services/${encodeURIComponent(item.slug)}`);
+
+const inquiry = item ? await loadCatalogInquiry("services", item.id) : null;
 
 const title = item
   ? `${item.name} | Styled by AMAC`
@@ -44,5 +50,9 @@ const description = item?.description || "This service is not available.";
   {!unavailable && !item && (
     <p class="catalog-status">This service is not available.</p>
   )}
-  {item && <PublicServiceDetail item={item} />}
+  {item && (
+    <PublicServiceDetail item={item}>
+      {inquiry && <PublicCatalogInquiry {...inquiry} {autoOpen} client:load />}
+    </PublicServiceDetail>
+  )}
 </PublicCatalogDetailLayout>

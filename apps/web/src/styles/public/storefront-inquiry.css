@@ -1,0 +1,132 @@
+.salikha-inquiry {
+  width: min(100%, 46rem);
+}
+.salikha-inquiry .salikha-note {
+  margin: 0;
+  color: var(--text-muted);
+}
+.salikha-inquiry-form,
+.salikha-inquiry-review {
+  display: grid;
+  gap: 16px;
+  max-width: none;
+  margin-top: 18px;
+}
+.salikha-inquiry-review dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.salikha-inquiry-review dl div {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.salikha-inquiry-review dt {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.salikha-inquiry-review dd,
+.salikha-inquiry-review p {
+  margin: 0;
+}
+.salikha-inquiry-review dd {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.salikha-inquiry-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.salikha-inquiry-dates {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+}
+.salikha-inquiry-dates > .button {
+  justify-self: start;
+}
+.salikha-inquiry-date {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+.salikha-inquiry-date .ui-field {
+  flex: 1;
+  min-width: 0;
+}
+.salikha-inquiry .salikha-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 0;
+}
+.salikha-inquiry-selection-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 16px;
+}
+.salikha-inquiry-selections {
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+}
+.salikha-inquiry-selections h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+.salikha-inquiry-selections ul,
+.salikha-inquiry-offerings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.salikha-inquiry-selections li,
+.salikha-inquiry-offerings li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.salikha-inquiry-offerings li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.salikha-inquiry-selections li > div {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.salikha-inquiry-offerings li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3rem;
+}
+.salikha-inquiry-picker .tab-row,
+.salikha-inquiry-picker .ui-field {
+  margin-bottom: 10px;
+}
+.salikha-inquiry-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .salikha-inquiry-selection-layout,
+  .salikha-inquiry-pair,
+  .salikha-inquiry-review dl div {
+    grid-template-columns: 1fr;
+  }
+  .salikha-inquiry-review dl div {
+    gap: 2px;
+  }
+}
