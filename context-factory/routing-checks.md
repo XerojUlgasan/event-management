@@ -19,7 +19,7 @@ For contributor-guidance changes, walk each affected row from [AGENTS.md](../AGE
 | Seed one table | QA → seed-one-table + seed source; API → database. Follow the fixture ownership and constraints in source. Verify an insert-only rerun in a disposable DB with local R2. |
 | Repository guide edit | Task router → affected area or workflow → incoming references. Run both guidance checks and walk affected routing scenarios. |
 | Prepare/open PR | Pull requests → requested base/complete diff → review + relevant checks. PR preparation does not authorize merge/deploy. |
-| Create, test in, or remove a worktree | Inspect `pnpm room` and the room runner before choosing a task name and revision. See [test room fixtures](workflows/qa/references/accounts.md#test-rooms) for local R2 and private room overrides. Require isolated ports, browser host, containers, database and Storage prefix. Deploy, run the SALIKHA seed and check readiness before delivery. Preserve existing data on restart; stop the owned stack before safe Git removal. |
+| Create or remove a worktree, launch a container, or delegate a test run | Start at the [local workspace resources](workflows/qa/references/local-workspaces.md) route. Check the working checkout and active services, choose the smallest runtime, and record who owns cleanup. Use [test room fixtures](workflows/qa/references/accounts.md#test-rooms) for seeded Node acceptance. Verify shutdown and preserve persistent data before worktree removal. |
 | Resume unfinished work | Compare the issue, PR, or handoff with current Git state and verification evidence. Select the guides for the remaining task. Preserve unfinished work and authorization limits. |
 
 ## Checks

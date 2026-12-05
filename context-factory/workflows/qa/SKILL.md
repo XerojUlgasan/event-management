@@ -12,6 +12,7 @@ Use for behavior checks and evidence. Confirm the actual checkout, process, API/
 | Need | Read |
 | --- | --- |
 | Choose a local login | [Fixture accounts](references/accounts.md) |
+| Choose a worktree, test database, or local stack | [Local workspace resources](references/local-workspaces.md) |
 | Obtain and clean up API sessions | [Session procedure](references/sessions.md) |
 | Discover schema or run custom read-only SQL | [PostgreSQL queries](references/pg-query.md) |
 | Add seeded rows for one table | [Seed one table](references/seed-a-table.md) |

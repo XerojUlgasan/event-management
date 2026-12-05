@@ -16,10 +16,11 @@ See the [local R2 setup](../../../areas/api/references/external-image-urls.md#lo
 
 ## Test rooms
 
-Check [the room runner](../../../../scripts/room.mjs) and `pnpm room list` before creating a room. Select the intended revision. Start [local R2](../../../areas/api/references/external-image-urls.md#local-r2-for-seeds-and-edge-functions) before creating a room. From the repository root, give each room a unique prefix in the local bucket.
+Check [local workspace resources](local-workspaces.md) before allocating a room. Select the intended checkout and revision. Reuse [local R2](../../../areas/api/references/external-image-urls.md#local-r2-for-seeds-and-edge-functions) when compatible, or start it in loopback mode for Node. From the primary repository checkout, give each room a unique prefix in the local bucket.
 
 ```sh
 room=seed-check
+checkout=/path/to/assigned/worktree
 (
   umask 077
   set -C
@@ -29,7 +30,7 @@ room=seed-check
     node -e 'const {randomUUID} = require("node:crypto"); console.log("R2_OBJECT_PREFIX=test-rooms/" + process.argv[1] + "/" + randomUUID())' "$room"
   } > ".room/.state/$room/overrides.env"
 )
-pnpm room create "$room"
+pnpm room start "$room" --worktree "$checkout"
 ```
 
-Verify the room applied migrations and seeded the selected revision's fixtures. Use the issued URL after readiness. Keep local R2 and the room overrides available when restarting so existing media references resolve. Stop a task-owned room with `pnpm room stop "$room"` and verify it with `pnpm room status "$room"`. Preserve its checkout and volumes.
+Use `pnpm room create NAME REVISION` when the task genuinely needs a new detached checkout. Verify the room applied migrations and seeded the selected revision's fixtures. Use the issued URL after readiness. Keep local R2 and the room overrides available when restarting so existing media references resolve. Stop a task-owned room with `pnpm room stop "$room"` and verify it with `pnpm room status "$room"`. Preserve its checkout and volumes.

@@ -12,6 +12,12 @@ Start with the [task router](context-factory/README.md). Read the area and workf
 6. Delegate only when requested by the user or applicable guidance. Bound helpers' paths, side effects, and evidence; isolate writers and serialize shared Git/browser operations. The lead inspects and integrates results. Self-review is not independent review.
 7. Before delivery, audit the requested outcome, selected guidance, final diff, and evidence. Distinguish source, types, tests, API, database, browser, and provider proof. Report skipped checks and remaining limits.
 
+## Local workspaces and services
+
+- Before creating a worktree, starting a service, or assigning either to an agent, read [local workspace resources](context-factory/workflows/qa/references/local-workspaces.md). Record the checkout, owner, required services, what you can reuse, and how the run will stop. Pass these details to every delegated tester.
+- Use the current checkout for read-only and single-writer work. Give each independent writer one checkout. Testers use the assigned checkout and its compatible runtime. Start only the services the acceptance case requires and default to one active application test stack.
+- Stop task-owned services and tunnels on success, failure, or cancellation. Verify shutdown before removing a checkout. Preserve saved work, persistent data, and shared resources. Keep a preview open only when requested, with the exact stop procedure in the handoff.
+
 ## Required routes
 
 - **Every UI change**, including CSS, page-only, and mock work: read [frontend](context-factory/areas/frontend/SKILL.md), [packages](context-factory/areas/packages/SKILL.md), and their mandatory structure/reuse references. Inspect relevant current exports, components, stories, styles, tokens, and contracts before choosing an implementation; complete the reuse audit.

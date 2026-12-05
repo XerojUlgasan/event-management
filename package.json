@@ -29,6 +29,7 @@
     "agents:sync": "node scripts/sync-agents.mjs",
     "db:up": "pnpm --filter @event-management/api db:up",
     "db:down": "pnpm --filter @event-management/api db:down",
+    "db:test": "node scripts/test-db.mjs",
     "db:validate": "pnpm --filter @event-management/api db:validate",
     "db:migrate": "pnpm --filter @event-management/api db:migrate",
     "db:deploy": "pnpm --filter @event-management/api db:deploy",

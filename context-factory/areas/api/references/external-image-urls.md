@@ -2,9 +2,9 @@
 
 ## Local R2 for seeds and Edge Functions
 
-On Linux, [`pnpm dev`](../../../../scripts/dev-edge.mjs) starts Wrangler's simulated `salikha-local` bucket after starting local Supabase, and stops the R2 process when the dev session ends. Use [`pnpm r2:dev`](../../../../scripts/dev-r2.mjs) to run R2 on its own after starting Supabase. Wrangler listens on loopback. The S3 relay listens on the Supabase Docker bridge so the same endpoint works from Node and Edge Functions. Wrangler keeps the objects in `.scratch/local-r2/state` between restarts.
+On Linux, [`pnpm dev`](../../../../scripts/dev.mjs) starts Wrangler's simulated `salikha-local` bucket after starting local Supabase, and stops the R2 process when the dev session ends. Use [`pnpm r2:dev --loopback`](../../../../scripts/dev-r2.mjs) for Node-only rooms and seeds when no compatible emulator is running. This mode needs no Supabase network. For Edge, `pnpm r2:dev` adds the S3 relay on the Supabase Docker bridge. Wrangler keeps the objects in `.scratch/local-r2/state` between restarts.
 
-The command generates `.scratch/local-r2/.env.r2.local` with the endpoint, local access key, secret, and bucket name. Replace the matching R2 variables in `apps/supabase/.env.functions` for local Edge serving, then restart the local function. Keep the bucket running while the app serves those images. The production deploy command requires a hosted HTTPS R2 endpoint in its function environment.
+The command generates `.scratch/local-r2/.env.r2.local` with the endpoint, local access key, secret, and bucket name. Give an isolated Node-only emulator `--loopback --port PORT` only when the case needs separate storage. Its settings and data live in `.scratch/local-r2-PORT`. Replace the matching R2 variables in `apps/supabase/.env.functions` for local Edge serving, then restart the local function. Keep the bucket running while the app serves those images. The production deploy command requires a hosted HTTPS R2 endpoint in its function environment.
 
 To run the database seed with the same local storage, load the generated settings for the seed process. Use a local development database with migrations applied.
 
