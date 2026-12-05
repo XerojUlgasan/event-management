@@ -2,28 +2,27 @@ import {
   rememberWorkspaceMode,
   type WorkspaceMode,
 } from "../../lib/navigation/workspace-mode";
+import { organizerWorkspacesPath } from "../../lib/navigation/salikha-routes";
 
 export function WorkspaceModeSwitch({
   active,
   accountId,
-  organizerHref,
 }: {
   active: WorkspaceMode;
   accountId: string;
-  organizerHref: string;
 }) {
   return (
     <nav className="workspace-mode-switch" aria-label="Workspace mode">
       <a
         href="/app/home"
-        aria-current={active === "customer" ? "page" : undefined}
+        aria-current={active === "customer" ? "true" : undefined}
         onClick={() => rememberWorkspaceMode(accountId, "customer")}
       >
         Customer
       </a>
       <a
-        href={organizerHref}
-        aria-current={active === "organizer" ? "page" : undefined}
+        href={organizerWorkspacesPath}
+        aria-current={active === "organizer" ? "true" : undefined}
         onClick={() => rememberWorkspaceMode(accountId, "organizer")}
       >
         Organizer

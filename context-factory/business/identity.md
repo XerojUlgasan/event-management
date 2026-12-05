@@ -22,6 +22,6 @@ Super Admins sign in with the saved `super_admin` role to open `/app/platform`. 
 
 ## Account boundaries
 
-Signing in proves who a person is. The server checks organizer membership for business operations, customer record ownership for personal operations, and the saved role for platform access. The workspace switch stores the preferred landing view for the signed-in account in the local browser. Connecting another sign-in method preserves the account and its permissions. Matching email addresses do not automatically combine accounts.
+Signing in proves who a person is. The server checks organizer membership for business operations, customer record ownership for personal operations, and the saved role for platform access. The workspace switch stores the preferred landing mode for the signed-in account in the local browser. Organizer mode opens the workspace picker, which lists each business where the account is an admin or activated owner. The card shows the role held in that business. Connecting another sign-in method preserves the account and its permissions. Matching email addresses do not automatically combine accounts.
 
 The [product scope](product.md#product-scope) governs quotation, confirmation, and other business rules beyond these responsibilities.

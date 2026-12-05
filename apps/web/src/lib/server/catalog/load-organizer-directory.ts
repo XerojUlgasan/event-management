@@ -1,7 +1,7 @@
-import type { OrganizerMembership } from "../../data/auth/session";
+import type { OrganizerSummary } from "../../data/auth/session";
 import { getServerApiUrl } from "../http/api-url";
 
-export type DirectoryOrganizer = OrganizerMembership & {
+export type DirectoryOrganizer = OrganizerSummary & {
   description: string;
   location: string;
   imageUrl: string | null;

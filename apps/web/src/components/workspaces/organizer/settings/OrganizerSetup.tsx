@@ -3,7 +3,7 @@ import { useState, type SubmitEvent } from "react";
 import { saveOrganizerBusinessName } from "../../../../lib/data/salikha/onboarding";
 import { organizerWorkspaceHref } from "../../../../lib/navigation/salikha-routes";
 
-export function OrganizerSetup() {
+export function OrganizerSetup({ organizerId }: { organizerId: string }) {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -22,7 +22,10 @@ export function OrganizerSetup() {
     setError("");
 
     try {
-      const { organizer } = await saveOrganizerBusinessName(businessName);
+      const { organizer } = await saveOrganizerBusinessName(
+        organizerId,
+        businessName,
+      );
       window.location.replace(organizerWorkspaceHref(organizer.id));
     } catch {
       setError("We couldn’t save your business name. Please try again.");

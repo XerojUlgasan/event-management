@@ -1,9 +1,13 @@
 import { request } from "../../http/request";
 
-export type OrganizerMembership = {
+export type OrganizerSummary = {
   id: string;
   slug: string;
   name: string;
+};
+
+export type OrganizerMembership = OrganizerSummary & {
+  role: "admin" | "owner";
   isPublic?: boolean;
   setupRequired?: boolean;
 };

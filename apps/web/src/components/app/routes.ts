@@ -4,7 +4,6 @@ import type { OrganizerMembership } from "../../lib/data/auth/session";
 import { readWorkspaceMode } from "../../lib/navigation/workspace-mode.ts";
 import {
   organizerInboxPath,
-  organizerWorkspaceHref,
   organizerWorkspaceSegments,
   organizerWorkspacesPath,
   platformPath,
@@ -115,16 +114,14 @@ export function isCustomerWorkspacePath(path: string) {
 export function appHome(profile: WorkspaceProfile) {
   if (profile.role === "super_admin") return platformPath;
 
-  const primary = profile.organizerMemberships?.[0];
-
-  if (primary) {
+  if (profile.organizerMemberships?.length) {
     const preference = readWorkspaceMode(profile.id);
 
     if (
       preference === "organizer" ||
       (preference === null && profile.role === "admin")
     )
-      return organizerWorkspaceHref(primary.id);
+      return organizerWorkspacesPath;
 
     return "/app/home";
   }

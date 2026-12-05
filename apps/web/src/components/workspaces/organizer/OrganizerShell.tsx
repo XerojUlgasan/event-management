@@ -70,11 +70,7 @@ export function OrganizerShell({
         homeHref={storefront ?? "/organizers"}
         homeLabel={storefront ? "Visit storefront" : "Browse organizers"}
         headerAction={
-          <WorkspaceModeSwitch
-            active="organizer"
-            accountId={accountId}
-            organizerHref={section === "setup" ? `${base}/setup` : base}
-          />
+          <WorkspaceModeSwitch active="organizer" accountId={accountId} />
         }
       >
         <PageHeader
@@ -83,7 +79,7 @@ export function OrganizerShell({
           }
         />
         {section === "setup" ? (
-          <OrganizerSetup />
+          <OrganizerSetup organizerId={organizer.id} />
         ) : section === "billing" ? (
           <OrganizerBilling
             organizerSlug={organizer.slug}

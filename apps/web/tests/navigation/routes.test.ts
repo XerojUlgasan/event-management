@@ -25,6 +25,13 @@ const customer = { role: "customer" };
 
 const id = "01c8d471-f0c5-4b16-8594-3bb08e497761";
 
+const membership = {
+  id,
+  slug: "test-organizer",
+  name: "Test Organizer",
+  role: "admin",
+} as const;
+
 const detail = `/app/bookings/${id}`;
 
 test("plain login and return paths follow saved platform and organizer access", () => {
@@ -32,13 +39,11 @@ test("plain login and return paths follow saved platform and organizer access", 
   const workspace = `/app/organizers/${id}`;
   const organizer = {
     role: "admin",
-    organizerMemberships: [
-      { id, slug: "test-organizer", name: "Test Organizer" },
-    ],
+    organizerMemberships: [membership],
   };
 
   assert.equal(loginReturnPath(platform, ""), "/app/platform");
-  assert.equal(loginReturnPath(organizer, ""), workspace);
+  assert.equal(loginReturnPath(organizer, ""), "/app/organizers");
   assert.equal(appHome(customer), "/app/home");
   assert.equal(
     workspaceReturnPath(organizer, `${workspace}/messages`),
@@ -58,7 +63,7 @@ test("plain login and return paths follow saved platform and organizer access", 
 
 test("a saved organizer membership unlocks both modes without changing the account role", () => {
   const workspace = `/app/organizers/${id}`;
-  const memberships = [{ id, slug: "test-organizer", name: "Test Organizer" }];
+  const memberships = [membership];
 
   for (const role of ["admin", "customer"]) {
     const profile = { role, organizerMemberships: memberships };
@@ -75,6 +80,48 @@ test("a saved organizer membership unlocks both modes without changing the accou
   }
 
   assert.equal(allowedWorkspacePath(customer, workspace), false);
+});
+
+test("stored Organizer mode opens the picker while explicit workspace links keep their destination", (t) => {
+  const profile = {
+    id: "account",
+    role: "customer",
+    organizerMemberships: [membership],
+  };
+  const ownerMembership = {
+    id: "another-id",
+    slug: "another-organizer",
+    name: "Another Organizer",
+    role: "owner",
+  } as const;
+  const deepLink = `/app/organizers/${id}/messages?conversation=abc`;
+  const next = `?next=${encodeURIComponent(deepLink)}`;
+  const preferences = new Map([
+    ["salikha:workspace-mode:v1:account", "organizer"],
+  ]);
+
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { localStorage: { getItem: (key: string) => preferences.get(key) } },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+
+  assert.equal(loginReturnPath(profile, ""), "/app/organizers");
+  assert.equal(
+    appHome({
+      ...profile,
+      organizerMemberships: [membership, ownerMembership],
+    }),
+    "/app/organizers",
+  );
+  assert.equal(loginReturnPath(profile, next), deepLink);
+  assert.equal(appHome({ ...profile, organizerMemberships: [] }), "/app/home");
+  preferences.set("salikha:workspace-mode:v1:account", "customer");
+  assert.equal(loginReturnPath(profile, ""), "/app/home");
 });
 
 test("business information is an admin workspace route", () => {
@@ -198,7 +245,7 @@ test("organizer inbox return can be authorized by a saved membership", () => {
   const organizer = {
     role: "admin",
     organizerMemberships: [
-      { id, slug: "styled-by-amac", name: "Styled by AMAC" },
+      { ...membership, slug: "styled-by-amac", name: "Styled by AMAC" },
     ],
   };
   assert.equal(workspaceReturnPath(organizer, inbox), inbox);

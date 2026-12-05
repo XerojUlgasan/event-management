@@ -12,6 +12,7 @@ export const organizerSummarySchema = z.object({
 });
 
 const organizerMembershipSchema = organizerSummarySchema.extend({
+  role: z.enum(["admin", "owner"]),
   isPublic: z.boolean(),
   setupRequired: z.boolean(),
 });

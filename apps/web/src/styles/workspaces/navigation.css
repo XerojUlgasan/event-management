@@ -117,7 +117,7 @@
 }
 
 .workspace-mode-switch a:hover,
-.workspace-mode-switch a[aria-current="page"] {
+.workspace-mode-switch a[aria-current="true"] {
   color: var(--text-primary);
   background: var(--surface-base);
 }
