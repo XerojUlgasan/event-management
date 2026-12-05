@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import {
   Button,
   FormField,
+  Icon,
   Input,
   Panel,
   Select,
@@ -11,8 +12,10 @@ import {
 import {
   organizerDetailsLimits as limits,
   organizerDetailsSaveSchema,
+  organizerSocialPlatforms,
   type OrganizerDetails,
   type OrganizerDetailsResponse,
+  type OrganizerSocialPlatform,
 } from "@event-management/contracts/organizer-details";
 import {
   loadOrganizerDetails,
@@ -36,6 +39,12 @@ const contactInputs = {
 type Contact = OrganizerDetails["primaryContact"];
 
 type ContactKey = "primaryContact" | "backupContact";
+
+type SocialLink = OrganizerDetails["socialLinks"][number];
+
+const socialPlatforms = Object.keys(
+  organizerSocialPlatforms,
+) as OrganizerSocialPlatform[];
 
 type TextKey = {
   [Key in keyof OrganizerDetails]: OrganizerDetails[Key] extends string
@@ -353,6 +362,49 @@ export function OrganizerDetailsPage({
     );
   }
 
+  const socialLinks = draft.socialLinks;
+
+  const usedPlatforms = new Set(socialLinks.map(({ platform }) => platform));
+
+  function editSocialLink(index: number, link: SocialLink) {
+    edit(
+      "socialLinks",
+      socialLinks.map((item, itemIndex) => (itemIndex === index ? link : item)),
+    );
+  }
+
+  function renderSocialField(
+    link: SocialLink,
+    index: number,
+    key: "label" | "url",
+    label: string,
+  ) {
+    const path = `socialLinks.${index}.${key}`;
+
+    return (
+      <FormField
+        className={`organizer-details-social-${key}`}
+        label={label}
+        error={errors[path]}
+      >
+        {(field) => (
+          <Input
+            {...field}
+            name={path}
+            type={key === "url" ? "url" : "text"}
+            autoComplete="off"
+            maxLength={key === "url" ? limits.url : limits.text}
+            required
+            value={link[key]}
+            onChange={(event) =>
+              editSocialLink(index, { ...link, [key]: event.target.value })
+            }
+          />
+        )}
+      </FormField>
+    );
+  }
+
   return (
     <form
       ref={form}
@@ -384,70 +436,109 @@ export function OrganizerDetailsPage({
         >
           {officeFields.map(renderField)}
         </Panel>
-        <Panel as="section" title={<h2>Social Links</h2>}>
-          {draft.socialLinks.map((link, index) => (
-            <fieldset className="organizer-details-social" key={index}>
-              <legend>Link {index + 1}</legend>
-              {(["label", "url"] as const).map((key) => {
-                const path = `socialLinks.${index}.${key}`;
+        <Panel
+          as="section"
+          className="organizer-details-social-panel"
+          title={<h2>Social links</h2>}
+          description="Add public profiles or website links. Each social platform can be used once."
+        >
+          {socialLinks.map((link, index) => (
+            <div
+              className="organizer-details-social"
+              role="group"
+              aria-label={`Social link ${index + 1}`}
+              key={index}
+            >
+              <span className="organizer-details-social-icon">
+                <Icon name={link.platform ?? "link"} size={20} />
+              </span>
+              <FormField
+                className="organizer-details-social-platform"
+                label="Platform"
+                error={errors[`socialLinks.${index}.platform`]}
+              >
+                {(field) => (
+                  <Select
+                    {...field}
+                    name={`socialLinks.${index}.platform`}
+                    value={link.platform ?? ""}
+                    onChange={(event) => {
+                      const platform = event.target.value as
+                        OrganizerSocialPlatform | "";
 
-                return (
-                  <FormField
-                    key={key}
-                    label={key === "label" ? "Profile name" : "Profile link"}
-                    error={errors[path]}
+                      editSocialLink(
+                        index,
+                        platform
+                          ? {
+                              ...link,
+                              platform,
+                              label: organizerSocialPlatforms[platform],
+                            }
+                          : { label: "", url: link.url },
+                      );
+                    }}
                   >
-                    {(field) => (
-                      <Input
-                        {...field}
-                        name={path}
-                        type={key === "url" ? "url" : "text"}
-                        autoComplete="off"
-                        maxLength={limits[key === "url" ? "url" : "text"]}
-                        required
-                        value={link[key]}
-                        onChange={(event) =>
-                          edit(
-                            "socialLinks",
-                            draft.socialLinks.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? { ...item, [key]: event.target.value }
-                                : item,
-                            ),
-                          )
+                    {socialPlatforms.map((platform) => (
+                      <option
+                        key={platform}
+                        value={platform}
+                        disabled={
+                          platform !== link.platform &&
+                          usedPlatforms.has(platform)
                         }
-                      />
-                    )}
-                  </FormField>
-                );
-              })}
+                      >
+                        {organizerSocialPlatforms[platform]}
+                      </option>
+                    ))}
+                    <option value="">Website or custom link</option>
+                  </Select>
+                )}
+              </FormField>
+              {!link.platform &&
+                renderSocialField(link, index, "label", "Link label")}
+              {renderSocialField(
+                link,
+                index,
+                "url",
+                link.platform ? "Profile URL" : "Link URL",
+              )}
               <Button
-                variant="link"
+                className="organizer-details-social-remove"
+                variant="ghost"
                 onClick={() => {
                   edit(
                     "socialLinks",
-                    draft.socialLinks.filter(
-                      (_, itemIndex) => itemIndex !== index,
-                    ),
+                    socialLinks.filter((_, itemIndex) => itemIndex !== index),
                   );
                   requestAnimationFrame(() => addSocialLink.current?.focus());
                 }}
                 aria-label={`Remove social link ${index + 1}`}
               >
-                Remove link
+                Remove
               </Button>
-            </fieldset>
+            </div>
           ))}
           <Button
             ref={addSocialLink}
             variant="secondary"
-            disabled={draft.socialLinks.length >= limits.socialLinks}
+            icon="plus"
+            disabled={socialLinks.length >= limits.socialLinks}
             onClick={() => {
-              const name = `socialLinks.${draft.socialLinks.length}.label`;
-              edit("socialLinks", [
-                ...draft.socialLinks,
-                { label: "", url: "" },
-              ]);
+              const name = `socialLinks.${socialLinks.length}.platform`;
+
+              const platform = socialPlatforms.find(
+                (item) => !usedPlatforms.has(item),
+              );
+
+              const link = platform
+                ? {
+                    platform,
+                    label: organizerSocialPlatforms[platform],
+                    url: "",
+                  }
+                : { label: "", url: "" };
+
+              edit("socialLinks", [...socialLinks, link]);
               requestAnimationFrame(() => {
                 const field = form.current?.elements.namedItem(name);
 

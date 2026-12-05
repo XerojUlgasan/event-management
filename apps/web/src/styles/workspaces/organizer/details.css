@@ -50,16 +50,92 @@
 }
 
 .organizer-details-social {
-  min-inline-size: 0;
-  margin: 0 0 1rem;
-  padding: 0.25rem 0 0.75rem;
-  border: 0;
-  border-block-end: 1px solid var(--border-default);
+  display: grid;
+  grid-template:
+    "icon platform url remove" / 2.5rem minmax(10rem, 1fr)
+    minmax(0, 1.6fr) auto;
+  align-items: start;
+  gap: 0.5rem 0.75rem;
+  margin-block-end: 0.65rem;
+  padding: 0.75rem;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
 }
 
-.organizer-details-social legend {
+.organizer-details-social-panel {
+  container: organizer-social / inline-size;
+}
+
+.organizer-details-social:has(.organizer-details-social-label) {
+  grid-template-areas:
+    "icon platform label ."
+    ". url url remove";
+}
+
+.organizer-details .organizer-details-social .ui-field {
+  display: flex;
+  gap: 0.375rem;
   padding: 0;
-  font-weight: 600;
+}
+
+.organizer-details .organizer-details-social .ui-field > span {
+  align-self: start;
+}
+
+.organizer-details-social-platform {
+  grid-area: platform;
+}
+
+.organizer-details-social-label {
+  grid-area: label;
+}
+
+.organizer-details-social-url {
+  grid-area: url;
+}
+
+.organizer-details-social-icon,
+.organizer-details-social-remove {
+  margin-block-start: 1.5rem;
+}
+
+.organizer-details-social-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+  border-radius: var(--radius-control);
+}
+
+.organizer-details-social .organizer-details-social-remove {
+  grid-area: remove;
+  justify-self: end;
+  color: var(--status-danger-text);
+}
+
+@container organizer-social (max-width: 36rem) {
+  .organizer-details-social,
+  .organizer-details-social:has(.organizer-details-social-label) {
+    grid-template:
+      "icon platform"
+      "label label"
+      "url url"
+      ". remove" / 2.5rem minmax(0, 1fr);
+  }
+
+  .organizer-details-social:not(:has(.organizer-details-social-label)) {
+    grid-template-areas:
+      "icon platform"
+      "url url"
+      ". remove";
+  }
+
+  .organizer-details-social-remove {
+    margin-block-start: 0;
+  }
 }
 
 .organizer-details-actions {

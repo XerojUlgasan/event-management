@@ -73,3 +73,96 @@ test("organizer details trim and validate contact channels and links", () => {
     false,
   );
 });
+
+const profile = organizerDetailsSchema.parse({
+  name: "Business",
+  introduction: "Event planning and styling.",
+  serviceArea: "Davao Region",
+  primaryContact: { type: "email", value: "owner@example.com" },
+});
+
+const legacyLink = {
+  label: "Facebook",
+  url: "https://example.com/portfolio?source=legacy",
+};
+
+const facebookLink = {
+  platform: "facebook",
+  label: "Facebook",
+  url: "https://www.facebook.com/example",
+};
+
+function saveSocialLinks(socialLinks: unknown[]) {
+  return organizerDetailsSaveSchema.safeParse({
+    details: { ...profile, socialLinks },
+    expectedVersion: "version",
+  });
+}
+
+test("organizer details round-trip mixed legacy and selected social links", () => {
+  const socialLinks = [
+    legacyLink,
+    facebookLink,
+    {
+      platform: "linkedin",
+      label: "LinkedIn",
+      url: "https://linkedin.com/company/example",
+    },
+    {
+      platform: "instagram",
+      label: "Instagram",
+      url: "https://instagram.com/example",
+    },
+    {
+      platform: "youtube",
+      label: "YouTube",
+      url: "https://youtube.com/@example",
+    },
+  ];
+  const saved = organizerDetailsSaveSchema.parse({
+    details: { ...profile, replyTime: "One day", socialLinks },
+    expectedVersion: "version",
+  });
+
+  const reloaded = organizerDetailsSchema.parse(
+    JSON.parse(JSON.stringify(saved.details)),
+  );
+  assert.deepEqual(reloaded.socialLinks, socialLinks);
+  assert.equal(saveSocialLinks([legacyLink, legacyLink]).success, true);
+  assert.equal(saveSocialLinks([facebookLink]).success, true);
+});
+
+test("organizer details reject duplicate platforms and unsafe or mismatched profile URLs", () => {
+  const duplicate = saveSocialLinks([legacyLink, facebookLink, facebookLink]);
+  assert.ok(!duplicate.success);
+  assert.deepEqual(duplicate.error.issues[0]?.path, [
+    "details",
+    "socialLinks",
+    2,
+    "platform",
+  ]);
+
+  for (const url of [
+    "https://facebook.com.example.com/example",
+    "https://notfacebook.com/example",
+    "https://example.com/facebook.com",
+    "https://instagram.com/example",
+    "https://user@facebook.com/example",
+    "https://facebook.com:8443/example",
+    "javascript:alert(1)",
+  ]) {
+    const result = saveSocialLinks([{ ...facebookLink, url }]);
+    assert.ok(!result.success, url);
+    assert.deepEqual(result.error.issues[0]?.path, [
+      "details",
+      "socialLinks",
+      0,
+      "url",
+    ]);
+  }
+
+  assert.equal(
+    saveSocialLinks([{ ...legacyLink, url: "javascript:alert(1)" }]).success,
+    false,
+  );
+});

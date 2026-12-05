@@ -156,6 +156,36 @@ const iconPaths = {
       <path d="m10 9 5 3-5 3Z" />
     </>
   ),
+  facebook: (
+    <path
+      fill="currentColor"
+      stroke="none"
+      d="M14 22v-9h3l.5-3H14V8c0-1 .3-2 2-2h2V3.3A18 18 0 0 0 15.5 3C12.7 3 11 4.7 11 7.8V10H8v3h3v9Z"
+    />
+  ),
+  linkedin: (
+    <path
+      fill="currentColor"
+      stroke="none"
+      d="M4.5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM3 9h3v12H3Zm6 0h3v1.7A4.5 4.5 0 0 1 16 9c3.5 0 5 2 5 5.5V21h-3v-6c0-2-.7-3-2.5-3S12 13 12 15v6H9Z"
+    />
+  ),
+  instagram: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  youtube: (
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="4" />
+      <path d="m10 9 5 3-5 3Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  link: (
+    <path d="M10 14l4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1" />
+  ),
   grip: (
     <path
       d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01"

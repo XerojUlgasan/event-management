@@ -1,4 +1,8 @@
-import type { OrganizerDetails } from "@event-management/contracts/organizer-details";
+import {
+  organizerSocialPlatforms,
+  type OrganizerDetails,
+} from "@event-management/contracts/organizer-details";
+import { Icon } from "@event-management/ui";
 import { telHref } from "../../../lib/utils/business-information/display";
 
 export const organizerContactId = "organizer-contact";
@@ -50,10 +54,31 @@ export function OrganizerStorefrontFooter({
   return (
     <footer className="salikha-footer organizer-storefront-footer">
       <div className="salikha-wrap organizer-storefront-footer-details">
-        <div>
-          <strong>{name}</strong>
+        <div className="organizer-storefront-footer-identity">
+          <h2>{name}</h2>
           {showIntroduction && details?.introduction && (
             <p>{details.introduction}</p>
+          )}
+          {details && details.socialLinks.length > 0 && (
+            <section aria-labelledby="organizer-social">
+              <h3 id="organizer-social">Connect with us</h3>
+              <ul className="organizer-storefront-footer-social">
+                {details.socialLinks.map(({ label, platform, url }, index) => (
+                  <li key={index}>
+                    <a
+                      href={url}
+                      aria-label={
+                        platform && organizerSocialPlatforms[platform]
+                      }
+                      title={platform && organizerSocialPlatforms[platform]}
+                    >
+                      <Icon name={platform ?? "link"} size={18} />
+                      {!platform && label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
         {details && hasContact && (
@@ -83,43 +108,39 @@ export function OrganizerStorefrontFooter({
             )}
           </section>
         )}
-        {details && hasServiceArea && (
-          <section aria-labelledby="organizer-service-area">
-            <h2 id="organizer-service-area">Service Area</h2>
-            {details.serviceArea && <p>{details.serviceArea}</p>}
-            {details.outOfTownGuidance && <p>{details.outOfTownGuidance}</p>}
-          </section>
-        )}
-        {details && hasVisit && (
-          <section aria-labelledby="organizer-office">
-            <h2 id="organizer-office">Office Visits</h2>
-            {details.officeAddress && <p>{details.officeAddress}</p>}
-            {details.mapUrl && (
-              <p>
-                <a href={details.mapUrl}>View on map</a>
-              </p>
+        {details && (hasServiceArea || hasVisit) && (
+          <div className="organizer-storefront-footer-location">
+            {hasServiceArea && (
+              <section aria-labelledby="organizer-service-area">
+                <h2 id="organizer-service-area">Service area</h2>
+                {details.serviceArea && <p>{details.serviceArea}</p>}
+                {details.outOfTownGuidance && (
+                  <p>{details.outOfTownGuidance}</p>
+                )}
+              </section>
             )}
-            {details.appointmentInstructions && (
-              <p>{details.appointmentInstructions}</p>
+            {hasVisit && (
+              <section aria-labelledby="organizer-office">
+                <h2 id="organizer-office">Office visits</h2>
+                {details.officeAddress && <p>{details.officeAddress}</p>}
+                {details.mapUrl && (
+                  <p>
+                    <a href={details.mapUrl}>View on map</a>
+                  </p>
+                )}
+                {details.appointmentInstructions && (
+                  <p>{details.appointmentInstructions}</p>
+                )}
+              </section>
             )}
-          </section>
-        )}
-        {details && details.socialLinks.length > 0 && (
-          <section aria-labelledby="organizer-social">
-            <h2 id="organizer-social">Social Links</h2>
-            <ul>
-              {details.socialLinks.map(({ label, url }, index) => (
-                <li key={index}>
-                  <a href={url}>{label}</a>
-                </li>
-              ))}
-            </ul>
-          </section>
+          </div>
         )}
       </div>
       <div className="salikha-wrap organizer-storefront-footer-nav">
         <nav aria-label="Storefront footer">
-          <a href="/organizers">Explore SALIKHA organizers</a>
+          <a href="/organizers">
+            Explore SALIKHA organizers <Icon name="arrow" size={16} />
+          </a>
         </nav>
       </div>
     </footer>

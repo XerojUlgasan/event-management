@@ -36,6 +36,44 @@ const url = businessUrlSchema.refine(
   "Enter a complete http or https URL.",
 );
 
+const socialPlatform = z.enum(["facebook", "linkedin", "instagram", "youtube"]);
+
+export type OrganizerSocialPlatform = z.infer<typeof socialPlatform>;
+
+export const organizerSocialPlatforms = {
+  facebook: "Facebook",
+  linkedin: "LinkedIn",
+  instagram: "Instagram",
+  youtube: "YouTube",
+} as const satisfies Record<OrganizerSocialPlatform, string>;
+
+const platformHosts = {
+  facebook: ["facebook.com", "www.facebook.com", "m.facebook.com"],
+  linkedin: ["linkedin.com", "www.linkedin.com"],
+  instagram: ["instagram.com", "www.instagram.com"],
+  youtube: ["youtube.com", "www.youtube.com", "m.youtube.com"],
+} satisfies Record<OrganizerSocialPlatform, string[]>;
+
+const socialLink = z
+  .strictObject({
+    platform: socialPlatform.optional(),
+    label: short.refine(Boolean, "Enter a label."),
+    url: url.refine(Boolean, "Enter a URL."),
+  })
+  .superRefine((link, ctx) => {
+    if (!link.platform || !link.url || !url.safeParse(link.url).success) return;
+
+    const { hostname, port } = new URL(link.url);
+
+    if (port || !platformHosts[link.platform].includes(hostname)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["url"],
+        message: `Enter a ${organizerSocialPlatforms[link.platform]} profile URL.`,
+      });
+    }
+  });
+
 const contact = z
   .strictObject({
     type: z.enum(["email", "phone", "url"]),
@@ -78,15 +116,7 @@ export const organizerDetailsSchema = z.strictObject({
   officeAddress: text,
   mapUrl: url,
   appointmentInstructions: text,
-  socialLinks: z
-    .array(
-      z.strictObject({
-        label: short.refine(Boolean, "Enter a label."),
-        url: url.refine(Boolean, "Enter a URL."),
-      }),
-    )
-    .max(MAX_BUSINESS_LINKS)
-    .default([]),
+  socialLinks: z.array(socialLink).max(MAX_BUSINESS_LINKS).default([]),
 });
 
 export const organizerDetailsResponseSchema = z.strictObject({
@@ -123,6 +153,23 @@ export const organizerDetailsSaveSchema = z.strictObject({
     .refine((v) => v.primaryContact !== null, {
       path: ["primaryContact", "value"],
       message: "Enter a preferred contact.",
+    })
+    .superRefine(({ socialLinks }, ctx) => {
+      const used = new Set<OrganizerSocialPlatform>();
+
+      socialLinks.forEach(({ platform }, index) => {
+        if (!platform) return;
+
+        if (used.has(platform)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["socialLinks", index, "platform"],
+            message: `Use ${organizerSocialPlatforms[platform]} only once.`,
+          });
+        }
+
+        used.add(platform);
+      });
     }),
   expectedVersion: z.string().max(1000),
 });
