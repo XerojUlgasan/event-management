@@ -1,7 +1,11 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
-export type BackgroundJobLease = { jobId: string; leaseToken: string };
+export type BackgroundJobLease = {
+  jobId: string;
+  leaseToken: string;
+  organizerId?: string;
+};
 
 // Lock the lease row through the domain write so recovery cannot overtake it.
 export async function assertBackgroundJobLeaseData(

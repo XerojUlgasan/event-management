@@ -9,13 +9,17 @@ import { toSupportingDocument } from "./supporting-document-dto.js";
 export async function retrySupportingDocumentService(
   db: Kysely<DB>,
   documentId: string,
+  organizerId?: string,
 ) {
   return db.transaction().execute(async (trx) => {
-    const row = await lockSupportingDocumentData(trx, documentId);
+    const row = await lockSupportingDocumentData(trx, documentId, {
+      organizerId,
+    });
 
     if (!row) return { status: 404 as const, message: "Document not found." };
 
-    const [document] = await listSupportingDocumentsData(trx, documentId);
+    const scope = { documentId, organizerId: row.organizer_id };
+    const [document] = await listSupportingDocumentsData(trx, scope);
 
     if (!document || !toSupportingDocument(document).canRetry)
       return {
@@ -28,17 +32,25 @@ export async function retrySupportingDocumentService(
         trx,
         "extract_supporting_document",
         { documentId },
+        row.organizer_id,
       );
     } else {
-      const rows = await listFailedDocumentChunksData(trx, documentId);
+      const rows = await listFailedDocumentChunksData(
+        trx,
+        documentId,
+        row.organizer_id,
+      );
 
       for (const { id } of rows)
-        await ensureBackgroundJobScheduledService(trx, "embed_document_chunk", {
-          chunkId: id,
-        });
+        await ensureBackgroundJobScheduledService(
+          trx,
+          "embed_document_chunk",
+          { chunkId: id },
+          row.organizer_id,
+        );
     }
 
-    const [updated] = await listSupportingDocumentsData(trx, documentId);
+    const [updated] = await listSupportingDocumentsData(trx, scope);
 
     if (!updated) throw new Error("Retried supporting document was not found");
 

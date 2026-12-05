@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { uploadSupportingDocumentService } from "../../services/supporting-documents/upload-supporting-document.js";
 import { jsonError } from "../../utils/service-result.js";
@@ -32,7 +33,12 @@ export const uploadSupportingDocumentRoute = createRoute({
 
 export const uploadSupportingDocumentRouteHandler: AppRouteHandler<
   typeof uploadSupportingDocumentRoute
-> = async (c) => {
+> = (c) => uploadDocument(c, initialOrganizerId);
+
+export async function uploadDocument(
+  c: Parameters<typeof uploadSupportingDocumentRouteHandler>[0],
+  organizerId: string,
+) {
   const form = await c.req.raw.formData().catch(() => null);
 
   const file = form?.get("file");
@@ -44,9 +50,10 @@ export const uploadSupportingDocumentRouteHandler: AppRouteHandler<
     c.get("db"),
     c.get("session").user.id,
     file,
+    organizerId,
   );
 
   if ("status" in result) return jsonError(c, result.message, result.status);
 
   return c.json(result, 202);
-};
+}

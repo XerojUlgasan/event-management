@@ -11,8 +11,8 @@ import {
   notificationErrorMessage,
 } from "@event-management/ui";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { searchSupportingDocuments } from "../../../../lib/data/ai/supporting-documents";
-import { useRequestGeneration } from "../../../../lib/pagination/use-request-generation";
+import type { SupportingDocumentsClient } from "../../lib/data/ai/supporting-documents";
+import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 
 function pageSpan({ pageStart, pageEnd }: SupportingDocumentMatch) {
   return pageStart === pageEnd
@@ -82,8 +82,10 @@ function EmbeddingDetails({
 
 export function SupportingDocumentTestDialog({
   onClose,
+  search,
 }: {
   onClose: () => void;
+  search: SupportingDocumentsClient["search"];
 }) {
   const input = useRef<HTMLInputElement>(null);
   const generation = useRequestGeneration();
@@ -116,7 +118,7 @@ export function SupportingDocumentTestDialog({
     setMatches(null);
 
     try {
-      const { results } = await searchSupportingDocuments(trimmed);
+      const { results } = await search(trimmed);
 
       if (generation.isCurrent(ticket)) setMatches(results);
     } catch (cause) {

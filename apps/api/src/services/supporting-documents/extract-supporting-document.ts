@@ -19,11 +19,19 @@ export async function extractSupportingDocumentService(
   signal: AbortSignal,
   lease?: BackgroundJobLease,
 ) {
-  const source = await loadSupportingDocumentForExtractionData(db, documentId);
+  if (!lease?.organizerId)
+    throw new Error("Document extraction requires an organizer job lease");
+
+  const { organizerId } = lease;
+  const source = await loadSupportingDocumentForExtractionData(
+    db,
+    documentId,
+    organizerId,
+  );
 
   if (!source) return;
 
-  if (!lease) throw new Error("Document extraction requires a job lease");
+  signal.throwIfAborted();
 
   if (source.pipeline_version !== supportingDocumentPipeline)
     throw new Error("Unsupported document pipeline");
@@ -38,6 +46,7 @@ export async function extractSupportingDocumentService(
     await assertBackgroundJobLeaseData(trx, lease, signal);
     const locked = await lockSupportingDocumentData(trx, documentId, {
       extractionStatus: "pending",
+      organizerId,
     });
 
     if (!locked) return;
@@ -90,6 +99,7 @@ export async function extractSupportingDocumentService(
       trx,
       "embed_document_chunk",
       chunks.map(({ id }) => ({ chunkId: id })),
+      organizerId,
     );
   });
 }

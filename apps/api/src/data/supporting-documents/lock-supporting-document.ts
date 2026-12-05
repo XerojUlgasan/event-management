@@ -4,12 +4,18 @@ import type { DB } from "../../db/types.js";
 export function lockSupportingDocumentData(
   trx: Transaction<DB>,
   id: string,
-  { extractionStatus }: { extractionStatus?: "pending" } = {},
+  {
+    extractionStatus,
+    organizerId,
+  }: { extractionStatus?: "pending"; organizerId?: string } = {},
 ) {
   const query = trx
     .selectFrom("supporting_documents")
-    .select("extraction_status")
-    .where("id", "=", id);
+    .select(["extraction_status", "organizer_id"])
+    .where("id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("organizer_id", "=", organizerId!),
+    );
 
   return (
     extractionStatus

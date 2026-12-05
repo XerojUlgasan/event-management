@@ -12,6 +12,7 @@ import {
 } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
+import { registerOrganizerSupportingDocumentRoutes } from "../supporting-documents/organizer-routes.js";
 import {
   getDetailsRoute,
   getDetailsHandler,
@@ -115,5 +116,7 @@ routes.openapi(getOrganizerInquiryRoute, getOrganizerInquiryRouteHandler);
 routes.openapi(getDetailsRoute, getDetailsHandler);
 routes.openapi(saveDetailsRoute, saveDetailsHandler);
 routes.openapi(getPublicDetailsRoute, getPublicDetailsHandler);
+
+registerOrganizerSupportingDocumentRoutes(routes);
 
 export default routes;

@@ -9,10 +9,20 @@ import { deleteSupportingDocument } from "./document-storage.js";
 export async function deleteSupportingDocumentService(
   db: Kysely<DB>,
   id: string,
+  organizerId?: string,
 ) {
-  const document = await getSupportingDocumentStorageKeyData(db, id);
+  const document = await getSupportingDocumentStorageKeyData(
+    db,
+    id,
+    organizerId,
+  );
 
-  if (!document) return;
+  if (!document) {
+    if (organizerId !== undefined)
+      return { status: 404 as const, message: "Document not found." };
+
+    return;
+  }
 
   // Keep the immutable Storage key available for retry until the PDF is gone.
   try {
@@ -25,5 +35,5 @@ export async function deleteSupportingDocumentService(
   }
 
   // The foreign key cascades to chunks and their vectors in the same write.
-  await deleteSupportingDocumentData(db, id);
+  await deleteSupportingDocumentData(db, id, document.organizer_id);
 }

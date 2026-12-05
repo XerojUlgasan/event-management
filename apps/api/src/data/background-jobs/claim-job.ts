@@ -18,7 +18,7 @@ export async function claimJobData(
     if (!types.length) return undefined;
 
     const expired =
-      await sql<QueueJob>`select id, type, payload, dedupe_key, attempts, lease_token
+      await sql<QueueJob>`select id, organizer_id, type, payload, dedupe_key, attempts, lease_token
       from background_jobs where status = 'running' and lease_expires_at <= clock_timestamp()
       and type in (${sql.join(types)}) order by lease_expires_at limit 32`.execute(
         trx,
@@ -65,7 +65,7 @@ export async function claimJobData(
         and not exists (select 1 from background_jobs r where r.status = 'running'
           and r.type = p.type and r.dedupe_key = p.dedupe_key and p.dedupe_key is not null)
         order by p.available_at, p.created_at, p.id limit 1)
-      returning id, type, payload, dedupe_key, attempts, lease_token`.execute(
+      returning id, organizer_id, type, payload, dedupe_key, attempts, lease_token`.execute(
         trx,
       );
 

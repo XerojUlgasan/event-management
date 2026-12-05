@@ -3,6 +3,7 @@ import {
   grantLegacyAdmin,
 } from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -20,6 +21,7 @@ import {
   SUPPORTING_DOCUMENT_UPLOAD_BODY_LIMIT_BYTES,
 } from "../src/constants/http.js";
 import routes from "../src/controllers/ai/index.js";
+import organizerRoutes from "../src/controllers/organizers/index.js";
 import type { DB } from "../src/db/types.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
 import type { HonoEnv } from "../src/types/hono.js";
@@ -62,7 +64,7 @@ function handbookPdf() {
   });
 }
 
-async function session(role: string) {
+async function session(role: string, organizerId?: string) {
   const token = randomUUID();
   const user = await db
     .insertInto("users")
@@ -82,7 +84,14 @@ async function session(role: string) {
     })
     .execute();
 
-  if (role === "admin") await grantLegacyAdmin(pool, user.id);
+  if (organizerId) {
+    await db
+      .insertInto("organizer_memberships")
+      .values({ organizer_id: organizerId, user_id: user.id, role: "admin" })
+      .execute();
+  } else if (role === "admin") {
+    await grantLegacyAdmin(pool, user.id);
+  }
 
   return `em_session=${token}`;
 }
@@ -98,7 +107,11 @@ before(async () => {
   };
   adminPool = new pg.Pool({ ...connection, database: process.env.DB_NAME });
   await adminPool.query(`CREATE DATABASE "${database}"`);
-  pool = new pg.Pool({ ...connection, database });
+  pool = new pg.Pool({
+    ...connection,
+    database,
+    options: testOrganizerOptions,
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const migrationRoot = new URL("../prisma/migrations/", import.meta.url);
 
@@ -170,6 +183,7 @@ before(async () => {
     await next();
   });
   app.route("/v1", routes);
+  app.route("/v1", organizerRoutes);
 });
 
 after(async () => {
@@ -499,7 +513,7 @@ test("deleting a PDF during embedding prevents the worker from recreating chunks
   );
 });
 
-test("document search ranks and limits individual passages from the active model", async () => {
+async function insertRankedDocument() {
   const document = await db
     .insertInto("supporting_documents")
     .values({
@@ -546,6 +560,11 @@ test("document search ranks and limits individual passages from the active model
     )
     .execute();
 
+  return document;
+}
+
+test("document search ranks and limits individual passages from the active model", async () => {
+  const document = await insertRankedDocument();
   const response = await search("entrance access", adminCookie);
   assert.equal(response.status, 200);
   const { results } = supportingDocumentSearchResponseSchema.parse(
@@ -556,4 +575,202 @@ test("document search ranks and limits individual passages from the active model
     [4, 2, 6, 5, 3].map((ordinal) => `Passage ${ordinal}`),
   );
   assert.ok(results.every(({ createdAt }) => createdAt === null));
+  await db
+    .deleteFrom("supporting_documents")
+    .where("id", "=", document.id)
+    .execute();
+});
+
+test("organizer documents, ranked search and worker jobs stay in the resolved workspace", async () => {
+  const rankedDocument = await insertRankedDocument();
+  const organizer = await db
+    .insertInto("organizers")
+    .values({ name: "Second organizer", slug: "second-organizer" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const manager = await session("admin", organizer.id);
+  const firstPath =
+    "/v1/organizer-workspaces/test-organizer/supporting-documents";
+  const secondPath = `/v1/organizer-workspaces/${organizer.slug}/supporting-documents`;
+
+  const get = (url: string, cookie: string) =>
+    app.request(url, { headers: { cookie } });
+
+  const find = (url: string, cookie: string, query = "entrance access") =>
+    app.request(`${url}/search`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+
+  const list = async (url: string, cookie: string) => {
+    const response = await get(url, cookie);
+    assert.equal(response.status, 200);
+
+    return supportingDocumentsResponseSchema.parse(await response.json())
+      .documents;
+  };
+
+  assert.equal((await get(path, manager)).status, 403);
+  assert.equal((await app.request(secondPath)).status, 401);
+  assert.equal((await get(secondPath, adminCookie)).status, 403);
+  assert.equal((await find(secondPath, adminCookie)).status, 403);
+  assert.equal((await find(secondPath, manager, "  ")).status, 400);
+  assert.equal(
+    (
+      await app.request(secondPath, {
+        headers: { cookie: manager, "X-Organizer-Slug": "test-organizer" },
+      })
+    ).status,
+    403,
+  );
+  assert.deepEqual(await list(secondPath, manager), []);
+  const uploaded = new FormData();
+  uploaded.set(
+    "file",
+    new File(
+      [Uint8Array.from(handbookPdf())],
+      "Second organizer handbook.pdf",
+      {
+        type: "application/pdf",
+      },
+    ),
+  );
+
+  const upload = await app.request(secondPath, {
+    method: "POST",
+    headers: { cookie: manager },
+    body: uploaded,
+  });
+  assert.equal(upload.status, 202);
+  const document = supportingDocumentSchema.parse(await upload.json());
+  const stored = await db
+    .selectFrom("supporting_documents")
+    .selectAll()
+    .where("id", "=", document.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(stored.organizer_id, organizer.id);
+  assert.ok(objects.has(`/test/${stored.storage_key}`));
+  assert.equal(await work(), true);
+  const chunks = await db
+    .selectFrom("supporting_document_chunks")
+    .select("id")
+    .where("document_id", "=", document.id)
+    .execute();
+  assert.ok(chunks.length > 1);
+
+  const keys = [document.id, ...chunks.map(({ id }) => id)];
+
+  const retry = (url: string, cookie: string) =>
+    app.request(`${url}/${document.id}/retry`, {
+      method: "POST",
+      headers: { cookie },
+    });
+
+  const remove = (url: string, cookie: string) =>
+    app.request(`${url}/${document.id}`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+
+  assert.equal((await retry(secondPath, adminCookie)).status, 403);
+  assert.equal((await remove(secondPath, adminCookie)).status, 403);
+  assert.equal((await retry(firstPath, adminCookie)).status, 404);
+  assert.equal((await remove(firstPath, adminCookie)).status, 404);
+  assert.ok(objects.has(`/test/${stored.storage_key}`));
+
+  // Exhaust one embedding job, then run its organizer-scoped retry.
+  const failedJob = await db
+    .selectFrom("background_jobs")
+    .select("id")
+    .where(
+      "dedupe_key",
+      "in",
+      chunks.map(({ id }) => id),
+    )
+    .orderBy("available_at")
+    .orderBy("created_at")
+    .orderBy("id")
+    .executeTakeFirstOrThrow();
+
+  await db
+    .updateTable("background_jobs")
+    .set("attempts", 3)
+    .where("id", "=", failedJob.id)
+    .execute();
+
+  try {
+    failEmbedding = true;
+    assert.ok(await work());
+  } finally {
+    failEmbedding = false;
+  }
+
+  while (await work()) {
+    /* Drain the remaining jobs. */
+  }
+
+  assert.equal((await list(secondPath, manager))[0]?.canRetry, true);
+  assert.equal((await retry(secondPath, manager)).status, 202);
+  assert.ok(await work());
+  assert.equal((await list(secondPath, manager))[0]?.state, "ready");
+  assert.ok(
+    (await list(firstPath, adminCookie)).every(({ id }) => id !== document.id),
+  );
+  const jobs = await db
+    .selectFrom("background_jobs")
+    .select("organizer_id")
+    .where("dedupe_key", "in", keys)
+    .execute();
+  assert.equal(jobs.length, keys.length + 1);
+  assert.ok(jobs.every(({ organizer_id }) => organizer_id === organizer.id));
+
+  // The first organizer has more than five stronger matches. Filtering after
+  // the global top five would leave the second organizer with an empty result.
+  await db
+    .updateTable("supporting_document_chunks")
+    .set(
+      "embedding",
+      sql<string>`${JSON.stringify([0, 1, ...Array<number>(766).fill(0)])}`,
+    )
+    .where("document_id", "=", document.id)
+    .execute();
+  const firstResults = supportingDocumentSearchResponseSchema.parse(
+    await (await find(firstPath, adminCookie)).json(),
+  ).results;
+  assert.deepEqual(
+    firstResults.map(({ text }) => text),
+    [4, 2, 6, 5, 3].map((ordinal) => `Passage ${ordinal}`),
+  );
+  const secondResults = supportingDocumentSearchResponseSchema.parse(
+    await (await find(secondPath, manager)).json(),
+  ).results;
+  assert.equal(secondResults.length, Math.min(5, chunks.length));
+  assert.ok(
+    secondResults.every(
+      ({ filename }) => filename === document.originalFilename,
+    ),
+  );
+
+  failEmbedding = true;
+
+  try {
+    assert.equal((await find(secondPath, manager)).status, 503);
+  } finally {
+    failEmbedding = false;
+  }
+
+  assert.equal((await remove(secondPath, manager)).status, 204);
+  assert.ok(!objects.has(`/test/${stored.storage_key}`));
+  assert.deepEqual(await list(secondPath, manager), []);
+  await db
+    .deleteFrom("supporting_documents")
+    .where("id", "=", rankedDocument.id)
+    .execute();
+  assert.deepEqual(
+    supportingDocumentSearchResponseSchema.parse(
+      await (await find(secondPath, manager)).json(),
+    ).results,
+    [],
+  );
 });

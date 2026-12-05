@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { NotificationProvider, PageHeader } from "@event-management/ui";
+import { organizerSupportingDocumentsClient } from "../../../lib/data/ai/supporting-documents";
+import { SupportingDocumentsPage } from "../../salikha/SupportingDocumentsPage";
 import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
 import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import type { DemoNavItem } from "../../salikha/DemoWorkspaceShell";
@@ -19,6 +21,7 @@ const sections = {
   messages: { label: "Messages", icon: "message" },
   quotations: { label: "Quotations", icon: "clipboard" },
   calendar: { label: "Schedule", icon: "calendar" },
+  "supporting-documents": { label: "Supporting Documents", icon: "clipboard" },
   details: { label: "Organizer Details", icon: "settings" },
   billing: { label: "Billing", icon: "chart" },
   setup: { label: "Set up your business", icon: "settings" },
@@ -46,6 +49,12 @@ export function OrganizerShell({
   conversationId?: string;
 }) {
   const [name, setName] = useState(organizer.name);
+
+  const documentsClient = useMemo(
+    () => organizerSupportingDocumentsClient(organizer.slug),
+    [organizer.slug],
+  );
+
   const base = organizerWorkspaceHref(organizer.id);
   const isOverview = section === "overview";
   const storefront =
@@ -74,7 +83,7 @@ export function OrganizerShell({
           <WorkspaceModeSwitch active="organizer" accountId={accountId} />
         }
       >
-        {!isOverview && (
+        {!isOverview && section !== "supporting-documents" && (
           <PageHeader
             title={sections[section].label}
             description={
@@ -99,6 +108,11 @@ export function OrganizerShell({
             organizer={organizer}
             workspaceHref={base}
             storefrontHref={storefront}
+          />
+        ) : section === "supporting-documents" ? (
+          <SupportingDocumentsPage
+            key={organizer.slug}
+            client={documentsClient}
           />
         ) : section === "catalog" ? (
           <OrganizerCatalogWorkspace

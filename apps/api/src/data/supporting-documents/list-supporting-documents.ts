@@ -18,7 +18,10 @@ export type SupportingDocumentProgressRow = {
 
 export async function listSupportingDocumentsData(
   db: Kysely<DB>,
-  documentId?: string,
+  {
+    documentId,
+    organizerId,
+  }: { documentId?: string; organizerId?: string } = {},
 ): Promise<SupportingDocumentProgressRow[]> {
   const { rows } = await sql<SupportingDocumentProgressRow>`
     SELECT d.id, d.original_filename, d.byte_size, d.created_at, d.page_count,
@@ -28,6 +31,7 @@ export async function listSupportingDocumentsData(
     LEFT JOIN LATERAL (
       SELECT j.status FROM background_jobs j
       WHERE j.type = 'extract_supporting_document' AND j.dedupe_key = d.id::text
+        AND j.organizer_id = d.organizer_id
       ORDER BY j.created_at DESC, j.id DESC LIMIT 1
     ) extraction_job ON true
     CROSS JOIN LATERAL (
@@ -37,11 +41,14 @@ export async function listSupportingDocumentsData(
       LEFT JOIN LATERAL (
         SELECT j.status FROM background_jobs j
         WHERE j.type = 'embed_document_chunk' AND j.dedupe_key = c.id::text AND c.embedding IS NULL
+          AND j.organizer_id = d.organizer_id
         ORDER BY j.created_at DESC, j.id DESC LIMIT 1
       ) chunk_job ON true
       WHERE c.document_id = d.id
     ) chunks
-    ${documentId ? sql`WHERE d.id = ${documentId}::uuid` : sql``}
+    WHERE true
+      ${documentId ? sql`AND d.id = ${documentId}::uuid` : sql``}
+      ${organizerId !== undefined ? sql`AND d.organizer_id = ${organizerId}::uuid` : sql``}
     ORDER BY d.created_at DESC, d.id DESC
   `.execute(db);
 

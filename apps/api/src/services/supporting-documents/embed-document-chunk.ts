@@ -16,11 +16,16 @@ export async function embedDocumentChunkService(
   signal: AbortSignal,
   lease?: BackgroundJobLease,
 ) {
-  const chunk = await loadDocumentChunkForEmbeddingData(db, chunkId);
+  if (!lease?.organizerId)
+    throw new Error("Document embedding requires an organizer job lease");
+
+  const chunk = await loadDocumentChunkForEmbeddingData(
+    db,
+    chunkId,
+    lease.organizerId,
+  );
 
   if (!chunk) return;
-
-  if (!lease) throw new Error("Document embedding requires a job lease");
 
   const input = chunk.content_text;
 
