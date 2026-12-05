@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   DataTable,
+  Drawer,
   FormField,
   Icon,
   MonthCalendar,
@@ -26,13 +27,24 @@ import {
   getOrganizerInquiries,
   getOrganizerInquiry,
   getOrganizerConversations,
+  getOrganizerQuotation,
   getOrganizerQuotations,
+  type OrganizerQuotation,
   getOrganizerSchedule,
   getOrganizerThread,
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import "../../../../styles/messages/messages.css";
+import "../../../../styles/workspaces/organizer/quotations.css";
+import {
+  organizerBookingHref,
+  organizerConversationHref,
+} from "../../../../lib/navigation/salikha-routes";
+import {
+  formatPesosFromMinor,
+  formatSignedPesosFromMinor,
+} from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { organizerWorkspaceSegments } from "../../../../lib/navigation/salikha-routes";
@@ -538,8 +550,152 @@ function OrganizerThread({
   );
 }
 
+const quotationDate = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "medium",
+  timeZone: "Asia/Manila",
+});
+
+const quotationDateTime = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Manila",
+});
+
+function QuotationStatus({ status }: Pick<OrganizerQuotation, "status">) {
+  switch (status) {
+    case "sent":
+      return <Badge tone="success">Sent</Badge>;
+    case "superseded":
+      return <Badge>Superseded</Badge>;
+    case "draft":
+      return <Badge tone="warning">Legacy unsent</Badge>;
+    default:
+      return <Badge>{status}</Badge>;
+  }
+}
+
+function QuotationDetail({
+  selected,
+  organizerSlug,
+  workspaceHref,
+  onClose,
+}: Scope & { selected: OrganizerQuotation; onClose: () => void }) {
+  const operation = useOperation(
+    () => getOrganizerQuotation(organizerSlug, selected.id),
+    selected.id,
+  );
+
+  return (
+    <Drawer
+      title={`Quotation version ${selected.version}`}
+      className="organizer-quote-drawer"
+      onClose={onClose}
+    >
+      <div className="organizer-quote-detail">
+        <OperationResult operation={operation}>
+          {(quote) => (
+            <>
+              <div className="organizer-quote-context">
+                <h3>{quote.eventType || "Event inquiry"}</h3>
+                <p>{quote.contactName || "Customer name unavailable"}</p>
+                <div className="organizer-quote-status">
+                  <QuotationStatus status={quote.status} />
+                  {quote.sentAt ? (
+                    <span>
+                      Sent{" "}
+                      <time dateTime={quote.sentAt}>
+                        {quotationDateTime.format(new Date(quote.sentAt))}
+                      </time>{" "}
+                      (PHT)
+                    </span>
+                  ) : (
+                    <span>No sent date recorded</span>
+                  )}
+                </div>
+              </div>
+              <dl className="organizer-quote-amounts">
+                <div>
+                  <dt>Base amount</dt>
+                  <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
+                </div>
+                <div>
+                  <dt>Quoted total</dt>
+                  <dd>
+                    <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
+                  </dd>
+                </div>
+              </dl>
+              <section>
+                <h3>Additions and deductions</h3>
+                {quote.items.length ? (
+                  <ul className="organizer-quote-items" role="list">
+                    {quote.items.map((item) => (
+                      <li key={item.id}>
+                        <span>{item.description}</span>
+                        <strong>
+                          {item.amountMinor === null
+                            ? "Unpriced"
+                            : formatSignedPesosFromMinor(
+                                item.direction === "deduct"
+                                  ? -item.amountMinor
+                                  : item.amountMinor,
+                              )}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No line items were saved for this version.</p>
+                )}
+              </section>
+              {(quote.previousVersion !== null ||
+                quote.revisionReason ||
+                quote.supersededAt) && (
+                <section className="organizer-quote-context">
+                  <h3>Revision history</h3>
+                  {quote.previousVersion !== null && (
+                    <p>Revision of version {quote.previousVersion}</p>
+                  )}
+                  {quote.revisionReason && <p>{quote.revisionReason}</p>}
+                  {quote.supersededAt && (
+                    <p>
+                      Superseded{" "}
+                      <time dateTime={quote.supersededAt}>
+                        {quotationDateTime.format(new Date(quote.supersededAt))}
+                      </time>{" "}
+                      (PHT)
+                    </p>
+                  )}
+                </section>
+              )}
+              <div className="organizer-quote-actions">
+                <ActionLink
+                  href={organizerBookingHref(workspaceHref, quote.inquiryId)}
+                >
+                  View inquiry
+                </ActionLink>
+                {quote.conversationId && (
+                  <ActionLink
+                    href={organizerConversationHref(
+                      workspaceHref,
+                      quote.conversationId,
+                    )}
+                  >
+                    Open conversation
+                  </ActionLink>
+                )}
+              </div>
+            </>
+          )}
+        </OperationResult>
+      </div>
+    </Drawer>
+  );
+}
+
 function Quotations({ organizerSlug, workspaceHref }: Scope) {
   const page = usePagination(organizerSlug);
+  const [selected, setSelected] = useState<OrganizerQuotation | null>(null);
 
   const operation = useOperation(
     () => getOrganizerQuotations(organizerSlug, page.cursor),
@@ -547,52 +703,100 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
   );
 
   return (
-    <OperationResult operation={operation}>
-      {({ quotations, nextCursor }) => (
-        <div className="demo-stack">
-          <DataTable
-            label="Quotations"
-            emptyMessage="No quotations yet."
-            rows={quotations}
-            rowKey={(row) => row.id}
-            columns={[
-              {
-                key: "event",
-                header: "Event",
-                cell: (row) => (
-                  <a href={inquiryHref(workspaceHref, row.inquiryId)}>
-                    {row.eventType ?? "Event inquiry"}
-                  </a>
-                ),
-              },
-              {
-                key: "contact",
-                header: "Customer",
-                cell: (row) => row.contactName,
-              },
-              { key: "version", header: "Version", cell: (row) => row.version },
-              {
-                key: "total",
-                header: "Total",
-                cell: (row) =>
-                  new Intl.NumberFormat("en-PH", {
-                    style: "currency",
-                    currency: row.currency,
-                  }).format(row.amountMinor / 100),
-              },
-              {
-                key: "status",
-                header: "Status",
-                cell: (row) => (
-                  <Badge className="capitalize">{row.status}</Badge>
-                ),
-              },
-            ]}
-          />
-          <PageControls pagination={page} nextCursor={nextCursor} />
-        </div>
+    <div className="organizer-quotations">
+      <OperationResult operation={operation}>
+        {({ quotations, nextCursor }) => (
+          <>
+            {quotations.length ? (
+              <Panel className="organizer-quote-list">
+                <div
+                  className="organizer-quote-columns organizer-quote-list-head"
+                  aria-hidden="true"
+                >
+                  <span>Event and customer</span>
+                  <span>Offer</span>
+                  <span>Quoted total</span>
+                  <span>Actions</span>
+                </div>
+                <ul aria-label="Quotation versions" role="list">
+                  {quotations.map((quote) => (
+                    <li
+                      className="organizer-quote-columns organizer-quote-row"
+                      key={quote.id}
+                    >
+                      <div className="organizer-quote-context">
+                        <strong>{quote.eventType || "Event inquiry"}</strong>
+                        <span>
+                          {quote.contactName || "Customer name unavailable"}
+                        </span>
+                      </div>
+                      <div className="organizer-quote-context">
+                        <div className="organizer-quote-status">
+                          <span>Version {quote.version}</span>
+                          <QuotationStatus status={quote.status} />
+                        </div>
+                        {quote.sentAt && (
+                          <span>
+                            Sent{" "}
+                            <time dateTime={quote.sentAt}>
+                              {quotationDate.format(new Date(quote.sentAt))}
+                            </time>
+                          </span>
+                        )}
+                      </div>
+                      <div className="organizer-quote-list-total">
+                        <span className="organizer-quote-total-label">
+                          Quoted total
+                        </span>
+                        <span className="sr-only organizer-quote-total-accessible">
+                          Quoted total
+                        </span>
+                        <strong>
+                          {formatPesosFromMinor(quote.amountMinor)}
+                        </strong>
+                      </div>
+                      <div className="organizer-quote-actions">
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          aria-haspopup="dialog"
+                          aria-label={`View version ${quote.version} for ${quote.eventType || "event inquiry"}${quote.contactName ? `, ${quote.contactName}` : ""}`}
+                          onClick={() => setSelected(quote)}
+                        >
+                          View version
+                        </Button>
+                        <ActionLink
+                          href={organizerBookingHref(
+                            workspaceHref,
+                            quote.inquiryId,
+                          )}
+                        >
+                          View inquiry
+                        </ActionLink>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            ) : (
+              <Panel>
+                <p>No quotations yet.</p>
+              </Panel>
+            )}
+            <PageControls pagination={page} nextCursor={nextCursor} />
+          </>
+        )}
+      </OperationResult>
+      {selected && (
+        <QuotationDetail
+          key={selected.id}
+          organizerSlug={organizerSlug}
+          workspaceHref={workspaceHref}
+          selected={selected}
+          onClose={() => setSelected(null)}
+        />
       )}
-    </OperationResult>
+    </div>
   );
 }
 

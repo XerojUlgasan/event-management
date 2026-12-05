@@ -25,9 +25,11 @@ import {
   threadSchema,
 } from "../messages/schemas.js";
 import {
+  getOrganizerQuotationService,
   listOrganizerQuotationsService,
   listOrganizerScheduleService,
 } from "../../services/booking-requests/list-organizer-operations.js";
+import { quotationSchema } from "../quotations/schemas.js";
 
 import {
   readOrganizerSubscription,
@@ -257,6 +259,18 @@ routes.openapi(
   },
 );
 
+const quotationSummarySchema = z.object({
+  id: z.uuid(),
+  inquiryId: z.uuid(),
+  eventType: z.string().nullable(),
+  contactName: z.string().nullable(),
+  version: z.number(),
+  status: z.string(),
+  amountMinor: z.number(),
+  currency: z.string(),
+  sentAt: z.iso.datetime().nullable(),
+});
+
 routes.openapi(
   createRoute({
     method: "get",
@@ -267,18 +281,7 @@ routes.openapi(
       ...errors,
       200: success(
         z.object({
-          quotations: z.array(
-            z.object({
-              id: z.uuid(),
-              inquiryId: z.uuid(),
-              eventType: z.string().nullable(),
-              contactName: z.string().nullable(),
-              version: z.number(),
-              status: z.string(),
-              amountMinor: z.number(),
-              currency: z.string(),
-            }),
-          ),
+          quotations: z.array(quotationSummarySchema),
           nextCursor: z.string().nullable(),
         }),
         "Organizer quotations",
@@ -294,6 +297,47 @@ routes.openapi(
       ),
       200,
     ),
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizer-operations/quotations/{id}",
+    tags: ["Organizer operations"],
+    request: { params: id },
+    responses: {
+      ...errors,
+      200: success(
+        quotationSummarySchema.extend({
+          baseAmountMinor: quotationSchema.shape.baseAmountMinor,
+          conversationId: z.uuid().nullable(),
+          previousVersion: quotationSchema.shape.version.nullable(),
+          revisionReason: quotationSchema.shape.revisionReason,
+          supersededAt: z.iso.datetime().nullable(),
+          items: z.array(
+            z.object({
+              id: z.uuid(),
+              description: z.string(),
+              direction: z.enum(["add", "deduct"]),
+              amountMinor: z.number().int().nullable(),
+            }),
+          ),
+        }),
+        "Saved organizer quotation version",
+      ),
+    },
+  }),
+  async (c) => {
+    const quotation = await getOrganizerQuotationService(
+      c.get("db"),
+      c.get("organizer").id,
+      c.req.valid("param").id,
+    );
+
+    if (!quotation) return jsonError(c, "Quotation not found", 404);
+
+    return c.json(quotation, 200);
+  },
 );
 
 routes.openapi(

@@ -9,20 +9,15 @@ import {
 } from "../../utils/pagination.js";
 
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
+import { quotationItems } from "../quotations/quotation-context.js";
 
 const quotationCursor = z.object({
   createdAt: postgresTimestampSchema,
   id: z.uuid(),
 });
 
-export async function listOrganizerQuotationsService(
-  db: Kysely<DB>,
-  organizerId: string,
-  input: { limit: number; cursor?: string },
-) {
-  const scope = `organizer-quotations:${organizerId}`;
-  const position = parsePageCursor(input.cursor, quotationCursor, scope);
-  let query = db
+function organizerQuotations(db: Kysely<DB>, organizerId: string) {
+  return db
     .selectFrom("quotations as q")
     .innerJoin("booking_requests as b", "b.id", "q.booking_request_id")
     .where("b.organizer_id", "=", organizerId)
@@ -36,8 +31,27 @@ export async function listOrganizerQuotationsService(
       "q.status",
       "q.total_amount_minor as amountMinor",
       "q.currency",
-    ])
-    .select(utcTimestampSql("q.created_at").as("cursor_created_at"));
+      "q.sent_at as sentAt",
+    ]);
+}
+
+function serializeSentAt<T extends { sentAt: Date | null }>({
+  sentAt,
+  ...row
+}: T) {
+  return { ...row, sentAt: sentAt?.toISOString() ?? null };
+}
+
+export async function listOrganizerQuotationsService(
+  db: Kysely<DB>,
+  organizerId: string,
+  input: { limit: number; cursor?: string },
+) {
+  const scope = `organizer-quotations:${organizerId}`;
+  const position = parsePageCursor(input.cursor, quotationCursor, scope);
+  let query = organizerQuotations(db, organizerId).select(
+    utcTimestampSql("q.created_at").as("cursor_created_at"),
+  );
 
   if (position)
     query = query.where(
@@ -61,8 +75,55 @@ export async function listOrganizerQuotationsService(
   );
 
   return {
-    quotations: page.items.map(({ cursor_created_at: _, ...row }) => row),
+    quotations: page.items.map(({ cursor_created_at: _, ...row }) =>
+      serializeSentAt(row),
+    ),
     nextCursor: page.nextCursor,
+  };
+}
+
+export async function getOrganizerQuotationService(
+  db: Kysely<DB>,
+  organizerId: string,
+  id: string,
+) {
+  const row = await organizerQuotations(db, organizerId)
+    .leftJoin("conversations as c", (join) =>
+      join
+        .onRef("c.booking_request_id", "=", "b.id")
+        .onRef("c.organizer_id", "=", "b.organizer_id"),
+    )
+    .leftJoin("quotations as previous", (join) =>
+      join
+        .onRef("previous.id", "=", "q.previous_quotation_id")
+        .onRef("previous.booking_request_id", "=", "b.id"),
+    )
+    .where("q.id", "=", id)
+    .select([
+      "c.id as conversationId",
+      "q.base_amount_minor as baseAmountMinor",
+      "q.revision_reason as revisionReason",
+      "q.superseded_at as supersededAt",
+      "previous.version as previousVersion",
+      "q.items",
+    ])
+    .executeTakeFirst();
+
+  if (!row) return null;
+
+  const { items, supersededAt, ...summary } = row;
+
+  return {
+    ...serializeSentAt(summary),
+    supersededAt: supersededAt?.toISOString() ?? null,
+    items: quotationItems(items).map(
+      ({ id, description, direction, amountMinor }) => ({
+        id,
+        description,
+        direction,
+        amountMinor,
+      }),
+    ),
   };
 }
 
