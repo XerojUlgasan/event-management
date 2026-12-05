@@ -3,6 +3,11 @@ import { listSupportingDocumentsData } from "../../data/supporting-documents/lis
 import type { DB } from "../../db/types.js";
 import { toSupportingDocument } from "./supporting-document-dto.js";
 
-export async function listSupportingDocumentsService(db: Kysely<DB>) {
-  return (await listSupportingDocumentsData(db)).map(toSupportingDocument);
+export async function listSupportingDocumentsService(
+  db: Kysely<DB>,
+  organizerId?: string,
+) {
+  return (await listSupportingDocumentsData(db, { organizerId })).map(
+    toSupportingDocument,
+  );
 }

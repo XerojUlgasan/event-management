@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
+import { prepareLegacyOrganizer } from "./helpers/legacy-admin-fixture.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -76,7 +78,11 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  const pool = new Pool({ ...connection, database });
+  const pool = new Pool({
+    ...connection,
+    database,
+    options: testOrganizerOptions,
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const root = new URL("../prisma/migrations/", import.meta.url);
 
@@ -87,6 +93,8 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
   }
+
+  await prepareLegacyOrganizer(pool);
 });
 after(async () => {
   await db?.destroy();

@@ -5,38 +5,58 @@ import type {
 } from "@event-management/contracts/supporting-documents";
 import { request } from "../../http/request";
 
-export function listSupportingDocuments() {
-  return request<SupportingDocumentsResponse>("/admin/ai/documents");
+export type SupportingDocumentsClient = {
+  list: () => Promise<SupportingDocumentsResponse>;
+  upload: (file: File) => Promise<SupportingDocument>;
+  retry: (id: string) => Promise<SupportingDocument>;
+  delete: (id: string) => Promise<void>;
+  search: (query: string) => Promise<SupportingDocumentSearchResponse>;
+};
+
+function createSupportingDocumentsClient(
+  path: string,
+): SupportingDocumentsClient {
+  return {
+    list: () => request<SupportingDocumentsResponse>(path),
+    upload: (file) => {
+      const body = new FormData();
+      body.set("file", file);
+
+      return request<SupportingDocument>(path, body);
+    },
+    retry: (id) =>
+      request<SupportingDocument>(
+        `${path}/${encodeURIComponent(id)}/retry`,
+        undefined,
+        undefined,
+        "POST",
+      ),
+    delete: (id) =>
+      request<void>(
+        `${path}/${encodeURIComponent(id)}`,
+        undefined,
+        undefined,
+        "DELETE",
+      ),
+    search: (query) =>
+      request<SupportingDocumentSearchResponse>(`${path}/search`, { query }),
+  };
 }
 
-export function uploadSupportingDocument(file: File) {
-  const body = new FormData();
-  body.set("file", file);
+export const adminSupportingDocumentsClient = createSupportingDocumentsClient(
+  "/admin/ai/documents",
+);
 
-  return request<SupportingDocument>("/admin/ai/documents", body);
-}
+export const {
+  list: listSupportingDocuments,
+  upload: uploadSupportingDocument,
+  retry: retrySupportingDocument,
+  delete: deleteSupportingDocument,
+  search: searchSupportingDocuments,
+} = adminSupportingDocumentsClient;
 
-export function retrySupportingDocument(id: string) {
-  return request<SupportingDocument>(
-    `/admin/ai/documents/${encodeURIComponent(id)}/retry`,
-    undefined,
-    undefined,
-    "POST",
-  );
-}
-
-export function deleteSupportingDocument(id: string) {
-  return request<void>(
-    `/admin/ai/documents/${encodeURIComponent(id)}`,
-    undefined,
-    undefined,
-    "DELETE",
-  );
-}
-
-export function searchSupportingDocuments(query: string) {
-  return request<SupportingDocumentSearchResponse>(
-    "/admin/ai/documents/search",
-    { query },
+export function organizerSupportingDocumentsClient(slug: string) {
+  return createSupportingDocumentsClient(
+    `/organizer-workspaces/${encodeURIComponent(slug)}/supporting-documents`,
   );
 }

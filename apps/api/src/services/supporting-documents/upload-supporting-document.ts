@@ -18,6 +18,7 @@ export async function uploadSupportingDocumentService(
   db: Kysely<DB>,
   actorId: string,
   file: File,
+  organizerId: string,
 ) {
   if (file.size > SUPPORTING_DOCUMENT_MAX_BYTES)
     return { status: 413 as const, message: "Choose a PDF up to 25 MB." };
@@ -51,6 +52,7 @@ export async function uploadSupportingDocumentService(
     return await db.transaction().execute(async (trx) => {
       await createSupportingDocumentData(trx, {
         id,
+        organizer_id: organizerId,
         original_filename: filename,
         storage_key: key,
         mime_type: "application/pdf",
@@ -59,13 +61,19 @@ export async function uploadSupportingDocumentService(
         uploaded_by: actorId,
         pipeline_version: supportingDocumentPipeline,
       });
-      const [document] = await listSupportingDocumentsData(trx, id);
+      const [document] = await listSupportingDocumentsData(trx, {
+        documentId: id,
+        organizerId,
+      });
 
       if (!document) throw new Error("Saved supporting document was not found");
 
-      await enqueueBackgroundJobService(trx, "extract_supporting_document", {
-        documentId: id,
-      });
+      await enqueueBackgroundJobService(
+        trx,
+        "extract_supporting_document",
+        { documentId: id },
+        organizerId,
+      );
 
       return toSupportingDocument(document);
     });

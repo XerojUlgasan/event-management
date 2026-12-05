@@ -34,13 +34,20 @@ export const searchSupportingDocumentsRoute = createRoute({
 
 export const searchSupportingDocumentsRouteHandler: AppRouteHandler<
   typeof searchSupportingDocumentsRoute
-> = async (c) => {
+> = (c) => searchDocuments(c, c.req.valid("json").query);
+
+export async function searchDocuments(
+  c: Parameters<typeof searchSupportingDocumentsRouteHandler>[0],
+  query: string,
+  organizerId?: string,
+) {
   try {
     return c.json(
       await searchSupportingDocumentsService(
         c.get("db"),
-        c.req.valid("json").query,
+        query,
         c.req.raw.signal,
+        organizerId,
       ),
       200,
     );
@@ -54,4 +61,4 @@ export const searchSupportingDocumentsRouteHandler: AppRouteHandler<
 
     throw error;
   }
-};
+}
