@@ -100,6 +100,7 @@ export function OrganizerShell({
           <SupportingDocumentsPage
             key={organizer.slug}
             client={documentsClient}
+            organizer
           />
         ) : section === "catalog" ? (
           <OrganizerCatalogWorkspace

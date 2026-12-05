@@ -4,13 +4,13 @@ import {
   type SupportingDocument,
 } from "@event-management/contracts/supporting-documents";
 
-const stateLabels: Record<SupportingDocument["state"], string> = {
+export const supportingDocumentStateLabels = {
   extracting: "Reading PDF",
   embedding: "Processing",
   ready: "Ready",
   needs_review: "Needs review",
   failed: "Failed",
-};
+} satisfies Record<SupportingDocument["state"], string>;
 
 const stateTones: Record<SupportingDocument["state"], BadgeTone> = {
   extracting: "info",
@@ -99,7 +99,7 @@ export function SupportingDocumentState({
   return (
     <span className="supporting-documents-outcome">
       <Badge tone={stateTones[document.state]}>
-        {stateLabels[document.state]}
+        {supportingDocumentStateLabels[document.state]}
       </Badge>
       {progress && <span>{progress}</span>}
     </span>
