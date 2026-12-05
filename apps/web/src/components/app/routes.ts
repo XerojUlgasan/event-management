@@ -13,6 +13,7 @@ type WorkspaceProfile = {
   id?: string;
   role: string;
   organizerMemberships?: OrganizerMembership[];
+  organizerInquiryMemberships?: OrganizerMembership[];
 };
 
 export const adminAiPaths = {
@@ -126,30 +127,49 @@ export function appHome(profile: WorkspaceProfile) {
     return "/app/home";
   }
 
+  if (
+    profile.organizerInquiryMemberships?.length &&
+    readWorkspaceMode(profile.id) === "organizer"
+  )
+    return organizerWorkspacesPath;
+
   return profile.role === "customer" ? "/app/home" : "/app/overview";
 }
 
 export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
-  if (profile.role === "super_admin")
-    return path === platformPath || path.startsWith(`${platformPath}/`);
-
   if (canUseCustomerWorkspace(profile) && isCustomerWorkspacePath(path))
     return true;
 
-  if (path === organizerInboxPath)
-    return Boolean(profile.organizerMemberships?.length);
+  const memberships = [
+    ...(profile.organizerMemberships ?? []),
+    ...(profile.organizerInquiryMemberships ?? []),
+  ];
 
-  if (profile.organizerMemberships?.length) {
+  if (path === organizerInboxPath) return memberships.length > 0;
+
+  if (memberships.length) {
     if (path === organizerWorkspacesPath) return true;
 
-    if (!path.startsWith(`${organizerWorkspacesPath}/`)) return false;
+    if (path.startsWith(`${organizerWorkspacesPath}/`)) {
+      const [id, section] = organizerWorkspaceSegments(path);
 
-    const [id] = organizerWorkspaceSegments(path);
+      const membership = memberships.find((item) => item.id === id);
 
-    return profile.organizerMemberships.some(
-      (membership) => membership.id === id,
-    );
+      return (
+        !!membership &&
+        (membership.role !== "customer" ||
+          section === undefined ||
+          section === "bookings" ||
+          section === "messages")
+      );
+    }
+
+    if (profile.organizerMemberships?.length && profile.role !== "super_admin")
+      return false;
   }
+
+  if (profile.role === "super_admin")
+    return path === platformPath || path.startsWith(`${platformPath}/`);
 
   return isSystemAdmin(profile) && adminKey(path) !== null;
 }
@@ -275,7 +295,8 @@ export function loginReturnPath(
 
     if (
       organizerIntent?.action === "open" &&
-      profile.organizerMemberships?.length
+      (profile.organizerMemberships?.length ||
+        profile.organizerInquiryMemberships?.length)
     )
       return organizerWorkspacesPath;
 

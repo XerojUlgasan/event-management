@@ -8,8 +8,15 @@ export async function getBookingRequestService(
   id: string,
   customerId?: string,
   organizerId?: string,
+  storefrontOnly = false,
 ) {
-  const row = await findBookingRequestData(db, id, customerId, organizerId);
+  const row = await findBookingRequestData(
+    db,
+    id,
+    customerId,
+    organizerId,
+    storefrontOnly,
+  );
 
   return row ? (await bookingRequestDtos(db, [row]))[0]! : null;
 }

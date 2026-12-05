@@ -1,7 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import type { Kysely, Selectable } from "kysely";
 import type { DB, Users } from "../../db/types.js";
-import { listAdminOrganizerMembershipsData } from "../../data/auth/list-admin-organizer-memberships.js";
+import { listOrganizerInquiryMembershipsData } from "../../data/auth/list-organizer-inquiry-memberships.js";
 
 export const errorSchema = z.object({ error: z.string() });
 
@@ -25,6 +25,9 @@ export const profileSchema = z.object({
   displayName: z.string().nullable(),
   role: z.enum(["admin", "customer", "super_admin"]),
   organizerMemberships: z.array(organizerMembershipSchema),
+  organizerInquiryMemberships: z.array(
+    organizerMembershipSchema.extend({ role: z.literal("customer") }),
+  ),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -38,6 +41,12 @@ export async function toProfile(
   const role =
     row.role === "admin" || row.role === "super_admin" ? row.role : "customer";
 
+  const memberships = await listOrganizerInquiryMembershipsData(
+    db,
+    row.id,
+    role,
+  ).execute();
+
   return {
     id: row.id,
     firebaseUid: row.firebase_uid,
@@ -45,10 +54,16 @@ export async function toProfile(
     email: row.email,
     displayName: row.display_name,
     role,
-    organizerMemberships:
-      role !== "super_admin"
-        ? await listAdminOrganizerMembershipsData(db, row.id)
+    organizerMemberships: memberships.flatMap((membership) =>
+      membership.role === "customer"
+        ? []
+        : [{ ...membership, role: membership.role }],
+    ),
+    organizerInquiryMemberships: memberships.flatMap((membership) =>
+      membership.role === "customer"
+        ? [{ ...membership, role: membership.role }]
         : [],
+    ),
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   };

@@ -1,25 +1,33 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { createOrganizerInquiry } from "../../services/organizers/create-inquiry.js";
-import { inquirySchema, slugParams } from "./schemas.js";
+import { inquirySchema, inquiryParams } from "./schemas.js";
 import { response } from "./http.js";
 import { body, errors } from "../booking-requests/http.js";
 import { jsonError } from "../../utils/service-result.js";
 
 export const createOrganizerInquiryRoute = createRoute({
   method: "post",
-  path: "/organizers/{slug}/inquiries",
+  path: "/organizers/{organizerId}/inquiries",
   tags: ["Organizers"],
-  request: { params: slugParams, body: body(inquirySchema) },
+  request: { params: inquiryParams, body: body(inquirySchema) },
   responses: {
     201: response(
       z.object({
         inquiryId: z.string().uuid(),
         conversationId: z.string().uuid(),
+        reference: z.string(),
       }),
       "Inquiry submitted",
     ),
     ...errors,
+    404: response(
+      z.object({
+        error: z.string(),
+        code: z.enum(["listing_unavailable", "storefront_closed"]).optional(),
+      }),
+      "Listing or storefront unavailable",
+    ),
   },
 });
 
@@ -27,18 +35,28 @@ export const createOrganizerInquiryRouteHandler: AppRouteHandler<
   typeof createOrganizerInquiryRoute
 > = async (c) => {
   const user = c.get("session").user;
+  const input = c.req.valid("json");
 
   if (user.role === "super_admin")
     return jsonError(c, "Customer access required", 403);
 
+  if (input.expectedCustomerId && input.expectedCustomerId !== user.id)
+    return jsonError(
+      c,
+      "Your session changed. Sign in again before sending.",
+      403,
+    );
+
   const inquiry = await createOrganizerInquiry(
     c.get("db"),
-    c.req.valid("param").slug,
+    c.req.valid("param").organizerId,
     user.id,
-    c.req.valid("json"),
+    input,
   );
 
   return "message" in inquiry
-    ? jsonError(c, inquiry.message, inquiry.status)
+    ? "code" in inquiry
+      ? c.json({ error: inquiry.message, code: inquiry.code }, 404)
+      : jsonError(c, inquiry.message, inquiry.status)
     : c.json(inquiry, 201);
 };

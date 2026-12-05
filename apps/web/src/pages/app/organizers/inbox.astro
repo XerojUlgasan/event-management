@@ -23,7 +23,7 @@ if (!response?.ok) {
 
   return new Response(
     forbidden
-      ? "Organizer admin access required."
+      ? "Organizer membership required."
       : "The organizer inbox is unavailable. Try again.",
     {
       status: forbidden ? 403 : 503,
@@ -38,7 +38,10 @@ const { organizers }: { organizers: OrganizerInboxMembership[] } =
 const requestedOrganizer = Astro.url.searchParams.get("organizer");
 
 const organizer = requestedOrganizer
-  ? organizers.find(({ slug }) => slug === requestedOrganizer)
+  ? organizers.find(
+      ({ id, slug }) =>
+        id === requestedOrganizer || slug === requestedOrganizer,
+    )
   : organizers[0];
 
 if (requestedOrganizer && !organizer)

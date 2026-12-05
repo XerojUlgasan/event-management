@@ -195,7 +195,7 @@ export function ConversationContext({
   view,
   onClose,
   panelId,
-  organizerSlug,
+  organizerId,
   organizerName,
 }: {
   bookingId: string;
@@ -204,7 +204,7 @@ export function ConversationContext({
   view: ConversationContextView;
   onClose: () => void;
   panelId: string;
-  organizerSlug?: string;
+  organizerId?: string;
   organizerName?: string | null;
 }) {
   const { notifyError } = useNotifications();
@@ -222,8 +222,8 @@ export function ConversationContext({
         let result: Content;
 
         if (view === "details") {
-          const response = await (organizerSlug
-            ? getOrganizerInquiry(organizerSlug, bookingId)
+          const response = await (organizerId
+            ? getOrganizerInquiry(organizerId, bookingId)
             : admin
               ? getAdminBookingRequest(bookingId)
               : getMyBookingRequest(bookingId));
@@ -256,7 +256,7 @@ export function ConversationContext({
     return () => {
       active = false;
     };
-  }, [bookingId, admin, view, attempt, notifyError, organizerSlug]);
+  }, [bookingId, admin, view, attempt, notifyError, organizerId]);
 
   const retry = () => setAttempt((value) => value + 1);
 
@@ -306,7 +306,7 @@ export function ConversationContext({
             booking={content.booking}
             admin={admin}
             conversationId={conversationId}
-            scopedOrganizer={!!organizerSlug}
+            scopedOrganizer={!!organizerId}
           />
         </>
       )}

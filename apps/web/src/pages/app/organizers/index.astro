@@ -38,7 +38,11 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
             link={{ href: organizerWorkspaceHref(organizer.id) }}
           >
             <Badge slot="badge" tone="neutral">
-              {organizer.role === "owner" ? "Owner" : "Admin"}
+              {organizer.role === "owner"
+                ? "Owner"
+                : organizer.role === "admin"
+                  ? "Admin"
+                  : "Member"}
             </Badge>
           </ListingCard>
         </li>

@@ -835,6 +835,10 @@ export function BookingDetails({
                     <dt>Event type</dt>
                     <dd>{item.eventType}</dd>
                   </div>
+                  <div>
+                    <dt>Reference</dt>
+                    <dd>{item.reference}</dd>
+                  </div>
                   {item.organizerName && (
                     <div>
                       <dt>Organizer</dt>

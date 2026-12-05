@@ -4,6 +4,7 @@ export async function workspaceRequest(
   request: Request,
   path: string,
   organizerSlug?: string,
+  organizerId?: string,
 ) {
   const cookie = request.headers.get("cookie");
   const headers = new Headers();
@@ -11,6 +12,8 @@ export async function workspaceRequest(
   if (cookie) headers.set("cookie", cookie);
 
   if (organizerSlug) headers.set("X-Organizer-Slug", organizerSlug);
+
+  if (organizerId) headers.set("X-Organizer-Id", organizerId);
 
   try {
     return await fetch(`${getServerApiUrl()}${path}`, {

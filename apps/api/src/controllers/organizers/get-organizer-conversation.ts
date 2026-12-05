@@ -29,6 +29,7 @@ export const getOrganizerConversationRouteHandler: AppRouteHandler<
     db,
     c.req.valid("param").id,
     c.get("organizer").id,
+    c.get("organizer").inquiryOnly,
   );
 
   return conversation

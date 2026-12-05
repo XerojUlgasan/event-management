@@ -12,6 +12,7 @@ import { OrganizerOperations } from "./operations/OrganizerOperations";
 import { OrganizerOverview } from "./overview/OrganizerOverview";
 import { OrganizerDetailsPage } from "./settings/OrganizerDetailsPage";
 import { OrganizerBilling } from "./settings/OrganizerBilling";
+import { NotificationBell } from "../../notifications/NotificationBell";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
 const sections = {
@@ -62,9 +63,15 @@ export function OrganizerShell({
       ? null
       : `/o/${encodeURIComponent(organizer.slug)}`;
 
+  const inquiryOnly = organizer.role === "customer";
+
   const nav: DemoNavItem[] = Object.entries(sections)
     .filter(([key]) =>
-      organizer.setupRequired ? key === "setup" : key !== "setup",
+      inquiryOnly || (organizer.setupRequired && section !== "setup")
+        ? key === "bookings" || key === "messages"
+        : organizer.setupRequired
+          ? key === "setup"
+          : key !== "setup",
     )
     .map(([key, item]) => ({
       ...item,
@@ -80,7 +87,14 @@ export function OrganizerShell({
         homeHref={storefront ?? "/organizers"}
         homeLabel={storefront ? "Visit storefront" : "Browse organizers"}
         headerAction={
-          <WorkspaceModeSwitch active="organizer" accountId={accountId} />
+          <>
+            <NotificationBell
+              key={organizer.id}
+              profileId={accountId}
+              organizerId={organizer.id}
+            />
+            <WorkspaceModeSwitch active="organizer" accountId={accountId} />
+          </>
         }
       >
         {!isOverview && section !== "supporting-documents" && (
@@ -123,6 +137,7 @@ export function OrganizerShell({
         ) : (
           <OrganizerOperations
             organizerSlug={organizer.slug}
+            organizerId={organizer.id}
             section={section}
             workspaceHref={base}
             inquiryId={inquiryId}

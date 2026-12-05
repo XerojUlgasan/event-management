@@ -8,6 +8,7 @@ import {
 } from "../../constants/http.js";
 import {
   requireOrganizerAdmin,
+  requireOrganizerInquiryMember,
   requireSession,
 } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
@@ -67,18 +68,28 @@ routes.onError((error, c) => {
 });
 
 routes.use(
-  "/organizers/:slug/inquiries",
+  "/organizers/:organizerId/inquiries",
   requireSession,
   bodyLimit({
     maxSize: BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
   }),
 );
 routes.use("/organizer-workspaces", requireSession);
-routes.use(
-  "/organizer-workspaces/:slug/*",
-  requireSession,
-  requireOrganizerAdmin,
-);
+routes.use("/organizer-workspaces/:slug/*", requireSession);
+
+for (const path of ["conversations", "conversations/*", "inquiries/*"])
+  routes.use(
+    `/organizer-workspaces/:slug/${path}`,
+    requireOrganizerInquiryMember,
+  );
+
+for (const path of [
+  "details",
+  "supporting-documents",
+  "supporting-documents/*",
+])
+  routes.use(`/organizer-workspaces/:slug/${path}`, requireOrganizerAdmin);
+
 routes.use("/organizer-workspaces/:slug/details", async (c, next) => {
   const selected = c.req.header("X-Organizer-Slug");
 

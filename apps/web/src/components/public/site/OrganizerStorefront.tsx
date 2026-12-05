@@ -20,7 +20,10 @@ import {
   capacityLabel,
   organizerListingPrice,
 } from "../../../lib/utils/catalog/organizer-catalog";
-import { storefrontIntentHref } from "../../../lib/services/salikha/storefront-intent";
+import {
+  storefrontIntentHref,
+  type StorefrontIntent,
+} from "../../../lib/services/salikha/storefront-intent";
 import { AccountLink } from "../../auth/PublicAccountLink";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { resolveSections } from "../../catalog/CatalogContent";
@@ -45,6 +48,7 @@ type OrganizerStorefrontProps = {
   listing: OrganizerCatalogDetail | null;
   unavailable: boolean;
   resume: boolean;
+  inquiryIntent?: StorefrontIntent;
 };
 
 export function OrganizerStorefront(props: OrganizerStorefrontProps) {
@@ -64,6 +68,7 @@ function OrganizerStorefrontContent({
   listing,
   unavailable,
   resume,
+  inquiryIntent,
 }: OrganizerStorefrontProps) {
   if (!catalog) {
     return (
@@ -73,6 +78,12 @@ function OrganizerStorefrontContent({
           This organizer’s storefront is currently private or the link has
           changed.
         </p>
+        {inquiryIntent && (
+          <StorefrontInquiry
+            unavailableIntent={inquiryIntent}
+            resume={resume}
+          />
+        )}
         <ActionLink href="/organizers">Find an organizer</ActionLink>
       </section>
     );
@@ -109,6 +120,12 @@ function OrganizerStorefrontContent({
       <section className="salikha-wrap salikha-section salikha-page-intro">
         <h1>Page unavailable</h1>
         <p>Browse this organizer’s published work from their storefront.</p>
+        {inquiryIntent && (
+          <StorefrontInquiry
+            unavailableIntent={inquiryIntent}
+            resume={resume}
+          />
+        )}
         <ActionLink href={base}>Return to {organizer.name}</ActionLink>
       </section>
     );

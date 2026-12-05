@@ -30,6 +30,10 @@ import {
   isPermanentTokenFailure,
   realtimeRefreshDelay,
 } from "../../lib/services/messages/realtime-event";
+import {
+  organizerBookingHref,
+  organizerWorkspaceHref,
+} from "../../lib/navigation/salikha-routes";
 import { adminBookingRequestPath } from "../app/routes";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 
@@ -60,11 +64,18 @@ function presentation(content: Notification): NotificationPresentation {
   switch (content.type) {
     case "booking_request_created":
       return {
-        title: "New booking request",
+        title: content.payload.organizerId
+          ? "New inquiry"
+          : "New booking request",
         details: eventDetails.join(" · "),
         icon: "calendar",
-        action: "View request",
-        path: adminBookingRequestPath(content.payload.bookingRequestId),
+        action: content.payload.organizerId ? "View inquiry" : "View request",
+        path: content.payload.organizerId
+          ? organizerBookingHref(
+              organizerWorkspaceHref(content.payload.organizerId),
+              content.payload.bookingRequestId,
+            )
+          : adminBookingRequestPath(content.payload.bookingRequestId),
       };
     case "booking_status_updated":
       return {
@@ -148,8 +159,6 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
-const notificationDetails = { includeQuotationDetails: true };
-
 function NotificationSummary({
   content,
   unread,
@@ -178,7 +187,13 @@ function NotificationSummary({
   );
 }
 
-export function NotificationBell({ profileId }: { profileId: string }) {
+export function NotificationBell({
+  profileId,
+  organizerId,
+}: {
+  profileId: string;
+  organizerId?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
@@ -202,86 +217,96 @@ export function NotificationBell({ profileId }: { profileId: string }) {
   const refreshQueued = useRef(false);
   const mounted = useRef(true);
 
-  const load = useCallback(async (next?: string) => {
-    if (fetching.current) {
-      if (!next) refreshQueued.current = true;
+  const load = useCallback(
+    async (next?: string) => {
+      if (fetching.current) {
+        if (!next) refreshQueued.current = true;
 
-      return;
-    }
+        return;
+      }
 
-    fetching.current = true;
-    setLoading(true);
+      const notificationDetails = {
+        includeQuotationDetails: !organizerId,
+        organizerId,
+      };
+      fetching.current = true;
+      setLoading(true);
 
-    try {
-      let start = next;
+      try {
+        let start = next;
 
-      do {
-        refreshQueued.current = false;
+        do {
+          refreshQueued.current = false;
 
-        try {
-          const updateList = !!start || drawerOpen.current;
-          let page = await getNotifications(start, notificationDetails);
-
-          if (!mounted.current) return;
-
-          const newArrival = tracker.current.observe(
-            page.notifications,
-            !start,
-          );
-
-          if (newArrival) {
-            arrivalRef.current = newArrival;
-            setArrival(newArrival);
-            setAnnouncement(newArrival);
-          }
-
-          const rows = updateList ? [...page.notifications] : [];
-
-          // Re-read the visible window so new first-page entries cannot create
-          // gaps, and read-state changes also reach notifications on older pages.
-          for (
-            let index = 1;
-            !start &&
-            updateList &&
-            index < pagesLoaded.current &&
-            page.nextCursor &&
-            drawerOpen.current &&
-            mounted.current;
-            index++
-          ) {
-            page = await getNotifications(page.nextCursor, notificationDetails);
+          try {
+            const updateList = !!start || drawerOpen.current;
+            let page = await getNotifications(start, notificationDetails);
 
             if (!mounted.current) return;
 
-            tracker.current.observe(page.notifications, false);
-            rows.push(...page.notifications);
+            const newArrival = tracker.current.observe(
+              page.notifications,
+              !start,
+            );
+
+            if (newArrival) {
+              arrivalRef.current = newArrival;
+              setArrival(newArrival);
+              setAnnouncement(newArrival);
+            }
+
+            const rows = updateList ? [...page.notifications] : [];
+
+            // Re-read the visible window so new first-page entries cannot create
+            // gaps, and read-state changes also reach notifications on older pages.
+            for (
+              let index = 1;
+              !start &&
+              updateList &&
+              index < pagesLoaded.current &&
+              page.nextCursor &&
+              drawerOpen.current &&
+              mounted.current;
+              index++
+            ) {
+              page = await getNotifications(
+                page.nextCursor,
+                notificationDetails,
+              );
+
+              if (!mounted.current) return;
+
+              tracker.current.observe(page.notifications, false);
+              rows.push(...page.notifications);
+            }
+
+            if (!mounted.current) return;
+
+            const append = !!start;
+
+            if (append) pagesLoaded.current++;
+
+            if (updateList && (append || drawerOpen.current)) {
+              setItems((current) => (append ? [...current, ...rows] : rows));
+              setCursor(page.nextCursor);
+            }
+
+            setUnread(page.unreadCount);
+            setError("");
+          } catch {
+            if (mounted.current) setError("Unable to load notifications.");
           }
 
-          if (!mounted.current) return;
+          start = undefined;
+        } while (mounted.current && refreshQueued.current);
+      } finally {
+        fetching.current = false;
 
-          const append = !!start;
-
-          if (append) pagesLoaded.current++;
-
-          if (updateList && (append || drawerOpen.current)) {
-            setItems((current) => (append ? [...current, ...rows] : rows));
-            setCursor(page.nextCursor);
-          }
-
-          setUnread(page.unreadCount);
-          setError("");
-        } catch {
-          if (mounted.current) setError("Unable to load notifications.");
-        }
-
-        start = undefined;
-      } while (mounted.current && refreshQueued.current);
-    } finally {
-      fetching.current = false;
-
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
+        if (mounted.current) setLoading(false);
+      }
+    },
+    [organizerId],
+  );
 
   useEffect(() => {
     mounted.current = true;

@@ -8,38 +8,39 @@ export type OrganizerInboxMembership = {
   name: string;
 };
 
-const workspacePath = (slug: string) =>
-  `/organizer-workspaces/${encodeURIComponent(slug)}`;
+const workspacePath = (organizerId: string) =>
+  `/organizer-workspaces/${encodeURIComponent(organizerId)}`;
 
-const conversationPath = (slug: string, id: string) =>
-  `${workspacePath(slug)}/conversations/${encodeURIComponent(id)}`;
+const conversationPath = (organizerId: string, id: string) =>
+  `${workspacePath(organizerId)}/conversations/${encodeURIComponent(id)}`;
 
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getOrganizerInbox = (slug: string, cursor?: string) =>
+export const getOrganizerInbox = (organizerId: string, cursor?: string) =>
   request<{ conversations: ChatConversation[]; nextCursor: string | null }>(
-    `${workspacePath(slug)}/conversations${cursorQuery(cursor)}`,
+    `${workspacePath(organizerId)}/conversations${cursorQuery(cursor)}`,
   );
 
 export const getOrganizerConversation = (
-  slug: string,
+  organizerId: string,
   id: string,
   cursor?: string,
-) => request<ChatThread>(conversationPath(slug, id) + cursorQuery(cursor));
+) =>
+  request<ChatThread>(conversationPath(organizerId, id) + cursorQuery(cursor));
 
 export const sendOrganizerReply = (
-  slug: string,
+  organizerId: string,
   id: string,
   body: string,
   requestId: string,
 ) =>
   request<{ message: ChatThread["messages"][number] }>(
-    `${conversationPath(slug, id)}/messages`,
+    `${conversationPath(organizerId, id)}/messages`,
     { body, requestId },
   );
 
-export const getOrganizerInquiry = (slug: string, id: string) =>
+export const getOrganizerInquiry = (organizerId: string, id: string) =>
   request<{ bookingRequest: BookingRequest }>(
-    `${workspacePath(slug)}/inquiries/${encodeURIComponent(id)}`,
+    `${workspacePath(organizerId)}/inquiries/${encodeURIComponent(id)}`,
   );

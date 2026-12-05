@@ -35,6 +35,7 @@ export const listNotificationsRoute = createRoute({
   request: {
     query: z.object({
       cursor: z.string().min(1).max(MAX_CURSOR_LENGTH).optional(),
+      organizerId: z.uuid().optional(),
       includeBookingDetails: z.literal("1").optional(),
       includeQuotationDetails: z.literal("1").optional(),
     }),
@@ -54,14 +55,15 @@ export const listNotificationsRouteHandler: AppRouteHandler<
 > = async (c) => {
   const viewer = c.get("session").user;
   const db = c.get("db");
-  const scope = `notifications:${viewer.id}`;
   const query = c.req.valid("query");
+  const scope = `notifications:${viewer.id}${query.organizerId ? `:${query.organizerId}` : ""}`;
   const cursor = parsePageCursor(query.cursor, cursorPosition, scope);
   const { rows, unread_count } = await listNotificationsData(
     db,
     viewer.id,
     PAGE_SIZE,
     cursor,
+    query.organizerId,
   );
 
   const page = createPage(rows, PAGE_SIZE, ({ cursor_created_at, id }) =>

@@ -9,6 +9,7 @@ export const findBookingRequestData = (
   id: string,
   customerId?: string,
   organizerId?: string,
+  storefrontOnly = false,
 ) => {
   let query = selectSubmittedBookings(db).where("id", "=", id);
 
@@ -16,6 +17,8 @@ export const findBookingRequestData = (
 
   if (customerId) query = query.where("customer_id", "=", customerId);
 
+  if (storefrontOnly)
+    query = query.where("storefront_request_id", "is not", null);
 
   return query.executeTakeFirst();
 };

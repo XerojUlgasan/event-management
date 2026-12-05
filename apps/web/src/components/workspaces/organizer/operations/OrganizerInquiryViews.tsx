@@ -192,6 +192,11 @@ export function InquiryRecord({
         <h2>{inquiryTitle(inquiry)}</h2>
         {inquiryStatus(inquiry.status)}
         <dl className="inquiry-fields">
+          {inquiry.organizerName && (
+            <InquiryField label="Organizer">
+              {inquiry.organizerName}
+            </InquiryField>
+          )}
           <InquiryField label="Reference">
             {inquiry.reference?.trim() || "Not recorded"}
           </InquiryField>

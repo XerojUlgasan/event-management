@@ -9,10 +9,10 @@ export const organizerPricingPath = "/pricing";
 export const starterCheckoutPath = "/app/home?checkout=starter";
 
 export function organizerInboxHref(
-  slug: string,
+  organizerId: string,
   conversationId?: string | null,
 ) {
-  const params = new URLSearchParams({ organizer: slug });
+  const params = new URLSearchParams({ organizer: organizerId });
 
   if (conversationId) params.set("conversation", conversationId);
 

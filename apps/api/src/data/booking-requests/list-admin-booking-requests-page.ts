@@ -14,7 +14,7 @@ export const listAdminBookingRequestsPageData = (
     viewer:
       | { customerId: string }
       | { adminUserId: string }
-      | { organizerId: string };
+      | { organizerId: string; storefrontOnly?: boolean };
     position?: { submittedAt: string; id: string };
     limit: number;
   },
@@ -29,7 +29,11 @@ export const listAdminBookingRequestsPageData = (
     "customerId" in input.viewer
       ? query.where("customer_id", "=", input.viewer.customerId)
       : "organizerId" in input.viewer
-        ? query.where("organizer_id", "=", input.viewer.organizerId)
+        ? query
+            .where("organizer_id", "=", input.viewer.organizerId)
+            .$if(Boolean(input.viewer.storefrontOnly), (q) =>
+              q.where("storefront_request_id", "is not", null),
+            )
         : query.where(managedBookingScope(input.viewer.adminUserId));
 
   if (input.preferredDate)

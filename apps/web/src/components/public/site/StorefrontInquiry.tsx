@@ -8,7 +8,6 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import {
-  getOrganizerCatalog,
   sendStorefrontInquiry,
   type PublicOrganizer,
   type StorefrontInquiryReceipt,
@@ -25,11 +24,14 @@ import {
   inquiryFieldError,
   inquiryPayload,
   readStorefrontInquiryDraft,
+  readInquiryForReselection,
+  saveInquiryForReselection,
   saveStorefrontInquiryDraft,
   storefrontHref,
   type InquiryDraft,
   type InquiryFields,
   type StorefrontInquiryContext,
+  type StorefrontIntent,
 } from "../../../lib/services/salikha/storefront-intent";
 import { canUseCustomerWorkspace } from "../../app/routes";
 import { formatEnPhDate } from "../../../lib/utils/formatting/dates";
@@ -37,6 +39,12 @@ import { AuthDialog } from "../../auth/AuthDialog";
 import { StorefrontInquiryFields } from "./StorefrontInquiryFields";
 
 type Stage = "details" | "review" | "receipt";
+
+function selectionMessage(code: NonNullable<InquiryDraft["selectionError"]>) {
+  return code === "listing_unavailable"
+    ? "This listing is no longer available. Choose another listing to review your saved details."
+    : "This organizer is unavailable for new inquiries. Your details are saved.";
+}
 
 function newFields(): InquiryFields {
   return {
@@ -56,60 +64,121 @@ export function StorefrontInquiry({
   organizer,
   listing,
   resume,
+  unavailableIntent,
 }: {
-  organizer: PublicOrganizer;
+  organizer?: Pick<PublicOrganizer, "id" | "slug" | "name">;
   listing?: StorefrontListing;
   resume: boolean;
+  unavailableIntent?: StorefrontIntent;
 }) {
   const { status, profile, sessionCheck, refreshSession, signOut } = useAuth();
   const { notifyError } = useNotifications();
-  const context: StorefrontInquiryContext = {
+  const current: StorefrontInquiryContext | undefined = organizer && {
     organizerSlug: organizer.slug,
+    organizerName: organizer.name,
     organizerId: organizer.id,
     listing: listing
       ? { collection: listing.collection, slug: listing.slug }
       : undefined,
     listingId: listing?.id,
+    listingName: listing?.name,
   };
+  const intent = unavailableIntent ?? current;
+  const [context, setContext] = useState(current);
   const [fields, setFields] = useState(newFields);
   const [draft, setDraft] = useState<InquiryDraft | null>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   const [receipt, setReceipt] = useState<StorefrontInquiryReceipt | null>(null);
   const [error, setError] = useState("");
-  const [stale, setStale] = useState(false);
   const [pending, setPending] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
+  const [hasSaved, setHasSaved] = useState(false);
+  const [canReuse, setCanReuse] = useState(false);
   const busy = useRef(false);
-  const resumeHandled = useRef(false);
   const stageSummary = useRef<HTMLElement | null>(null);
   const customerAccount = profile ? canUseCustomerWorkspace(profile) : false;
   const accountMismatch =
     !!draft?.attemptedBy && draft.attemptedBy !== profile?.id;
+  const needsListing = draft?.selectionError === "listing_unavailable";
 
   function openInquiry() {
-    const saved = readStorefrontInquiryDraft(context);
+    const saved = intent && readStorefrontInquiryDraft(intent, current);
 
     if (!saved) {
+      if (!current) return;
+
+      setContext(current);
+      setDraft(null);
+      setFields(newFields());
+      setCanReuse(Boolean(readInquiryForReselection(current)));
       setStage("details");
 
       return;
     }
 
-    setDraft(saved);
-    setFields(saved.fields);
+    if (saved.draft.selectionError === "listing_unavailable")
+      saveInquiryForReselection(saved.context);
 
-    const invalid = saved.attemptedBy ? "" : inquiryFieldError(saved.fields);
-    setStage(invalid ? "details" : "review");
-    setError(invalid);
+    setContext(saved.context);
+    setDraft(saved.draft);
+    setFields(saved.draft.fields);
+    const invalid = saved.draft.attemptedBy
+      ? ""
+      : inquiryFieldError(saved.draft.fields);
+    setStage(
+      saved.draft.editing || (invalid && !saved.draft.selectionError)
+        ? "details"
+        : "review",
+    );
+    setError(
+      saved.draft.selectionError
+        ? selectionMessage(saved.draft.selectionError)
+        : saved.draft.editing
+          ? ""
+          : invalid,
+    );
   }
 
   useEffect(() => {
-    if (!resume || resumeHandled.current) return;
+    if (!intent) return;
 
-    resumeHandled.current = true;
+    const saved = readStorefrontInquiryDraft(intent, current);
+    setHasSaved(Boolean(saved));
 
-    if (readStorefrontInquiryDraft(context)) openInquiry();
+    if (resume && saved) openInquiry();
   }, [resume]);
+
+  function editFields(next: InquiryFields, nextContext = context) {
+    if (!nextContext) return;
+
+    const editing = {
+      fields: next,
+      requestId: draft?.requestId ?? window.crypto.randomUUID(),
+      editing: true,
+    };
+    setFields(next);
+    setDraft(editing);
+
+    return saveStorefrontInquiryDraft(nextContext, editing);
+  }
+
+  function useSavedDetails() {
+    if (!current) return;
+
+    const saved = readInquiryForReselection(current);
+
+    if (!saved) return;
+
+    setContext(current);
+    const persisted = editFields(saved.draft.fields, current);
+
+    if (persisted && saved.context.listingId !== current.listingId)
+      clearStorefrontInquiryDraft(saved.context);
+
+    setCanReuse(false);
+    setError("");
+    setStage("details");
+  }
 
   useEffect(() => {
     if (stage === "review" || stage === "receipt")
@@ -122,11 +191,11 @@ export function StorefrontInquiry({
     const invalid = inquiryFieldError(fields);
     setError(invalid);
 
-    if (invalid) return;
+    if (invalid || !context) return;
 
     const prepared = { fields, requestId: window.crypto.randomUUID() };
     setDraft(prepared);
-    saveStorefrontInquiryDraft(context, prepared);
+    setHasSaved(saveStorefrontInquiryDraft(context, prepared));
     setStage("review");
   }
 
@@ -153,10 +222,11 @@ export function StorefrontInquiry({
   async function send() {
     if (
       !draft ||
+      !context ||
       !profile ||
       !customerAccount ||
       accountMismatch ||
-      stale ||
+      needsListing ||
       busy.current
     )
       return;
@@ -173,7 +243,11 @@ export function StorefrontInquiry({
     busy.current = true;
     setPending(true);
     setError("");
-    const attempted = { ...draft, attemptedBy: profile.id };
+    const attempted = {
+      ...draft,
+      attemptedBy: profile.id,
+      selectionError: undefined,
+    };
 
     try {
       const currentProfile = await refreshSession(true);
@@ -190,31 +264,6 @@ export function StorefrontInquiry({
         return;
       }
 
-      const current = await getOrganizerCatalog(organizer.slug);
-
-      const sameListing =
-        !listing ||
-        current.items.some(
-          (item) =>
-            item.id === listing.id &&
-            item.collection === listing.collection &&
-            item.slug === listing.slug &&
-            item.name === listing.name,
-        );
-
-      if (
-        current.organizer.id !== organizer.id ||
-        (!draft.attemptedBy && !sameListing)
-      ) {
-        clearStorefrontInquiryDraft(context);
-        setStale(true);
-        setError(
-          "This organizer or listing has changed. Reopen the storefront to start a new inquiry.",
-        );
-
-        return;
-      }
-
       if (!saveStorefrontInquiryDraft(context, attempted)) {
         setError(
           "This tab couldn’t save your inquiry for retry. Check that browser storage is available.",
@@ -226,30 +275,45 @@ export function StorefrontInquiry({
       setDraft(attempted);
 
       const result = await sendStorefrontInquiry(
-        organizer.slug,
+        context.organizerId,
         inquiryPayload(context, attempted),
       );
       setReceipt(result);
       clearStorefrontInquiryDraft(context);
       setDraft(null);
+      setHasSaved(false);
       setFields(newFields());
       setStage("receipt");
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) {
-        clearStorefrontInquiryDraft(context);
-        setStale(true);
-        setError("This organizer or listing is no longer available.");
+      if (
+        cause instanceof ApiError &&
+        (cause.code === "listing_unavailable" ||
+          cause.code === "storefront_closed")
+      ) {
+        const rejected = {
+          ...draft,
+          attemptedBy: undefined,
+          selectionError: cause.code,
+        } satisfies InquiryDraft;
+        setDraft(rejected);
+        saveStorefrontInquiryDraft(context, rejected);
+
+        if (cause.code === "listing_unavailable")
+          saveInquiryForReselection(context);
+
+        setError(selectionMessage(cause.code));
 
         return;
       }
 
       if (
         cause instanceof ApiError &&
-        [400, 401, 403, 422].includes(cause.status) &&
-        !draft.attemptedBy
+        ([400, 422].includes(cause.status) ||
+          ([401, 403].includes(cause.status) && !draft.attemptedBy))
       ) {
-        setDraft(draft);
-        saveStorefrontInquiryDraft(context, draft);
+        const editable = { ...draft, attemptedBy: undefined };
+        setDraft(editable);
+        saveStorefrontInquiryDraft(context, editable);
       }
 
       setError(
@@ -264,8 +328,10 @@ export function StorefrontInquiry({
     }
   }
 
-  const destination = listing?.name ?? "Custom event";
-  const reviewed = draft && inquiryPayload(context, draft);
+  if (!current && !hasSaved && !stage) return null;
+
+  const destination = context?.listingName ?? "Custom event";
+  const reviewed = context && draft && inquiryPayload(context, draft);
   const stageTitle =
     stage === "receipt"
       ? "Inquiry sent"
@@ -275,10 +341,20 @@ export function StorefrontInquiry({
 
   return (
     <>
-      <Button className="salikha-primary" icon="message" onClick={openInquiry}>
-        {listing ? "Inquire about this listing" : "Plan a custom event"}
-      </Button>
-      {stage && (
+      {(current || hasSaved) && (
+        <Button
+          className="salikha-primary"
+          icon="message"
+          onClick={openInquiry}
+        >
+          {!current
+            ? "Open saved inquiry"
+            : listing
+              ? "Inquire about this listing"
+              : "Plan a custom event"}
+        </Button>
+      )}
+      {stage && context && (
         <Dialog
           className="salikha-inquiry"
           onClose={() => {
@@ -302,9 +378,19 @@ export function StorefrontInquiry({
                   stageSummary.current = element;
                 }}
               >
-                {organizer.name} · {destination}
+                {context.organizerName} · {destination}
               </p>
-              <StorefrontInquiryFields fields={fields} onChange={setFields} />
+              {canReuse && (
+                <Button variant="secondary" onClick={useSavedDetails}>
+                  Use saved event details
+                </Button>
+              )}
+              <StorefrontInquiryFields
+                fields={fields}
+                onChange={(next) => {
+                  if (editFields(next)) setHasSaved(true);
+                }}
+              />
               {error && (
                 <Toast tone="danger" placement="inline">
                   {error}
@@ -325,7 +411,7 @@ export function StorefrontInquiry({
               >
                 <div>
                   <dt>Organizer</dt>
-                  <dd>{organizer.name}</dd>
+                  <dd>{context.organizerName}</dd>
                 </div>
                 <div>
                   <dt>Listing</dt>
@@ -404,22 +490,30 @@ export function StorefrontInquiry({
                 </Toast>
               )}
               <div className="salikha-actions">
-                {!draft?.attemptedBy && !stale && (
+                {!draft?.attemptedBy && !needsListing && (
                   <Button
                     variant="secondary"
                     disabled={pending}
                     onClick={() => {
                       setError("");
+                      editFields(fields);
                       setStage("details");
                     }}
                   >
                     Edit details
                   </Button>
                 )}
-                {stale ? (
-                  <ActionLink href={storefrontHref(organizer.slug)}>
-                    Reopen storefront
-                  </ActionLink>
+                {needsListing ? (
+                  current?.organizerId === context.organizerId &&
+                  current.listingId !== context.listingId ? (
+                    <Button onClick={useSavedDetails}>
+                      Use this selection
+                    </Button>
+                  ) : (
+                    <ActionLink href={storefrontHref(context.organizerSlug)}>
+                      Browse published listings
+                    </ActionLink>
+                  )
                 ) : status === "loading" || sessionCheck === "checking" ? (
                   <p role="status">Checking your session…</p>
                 ) : sessionCheck === "unavailable" ? (
@@ -462,9 +556,11 @@ export function StorefrontInquiry({
               >
                 <Badge tone="info">Under review</Badge>
               </p>
+              <p>Reference {receipt.reference}</p>
               <p>
-                {organizer.name} received your inquiry. You can follow its
-                progress in My Events or message the organizer about your plans.
+                {context.organizerName} received your inquiry. You can follow
+                its progress in My Events or message the organizer about your
+                plans.
               </p>
               <div className="salikha-actions">
                 <ActionLink

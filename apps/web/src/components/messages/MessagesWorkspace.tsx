@@ -124,7 +124,7 @@ export function MessagesWorkspace({
   organizerWorkspace,
 }: {
   requestedQuotationId?: string | null;
-  organizerWorkspace?: { slug: string; name: string };
+  organizerWorkspace?: { id: string; name: string };
   onBookingSubmitted?: () => void;
   onBookingClosed?: () => void;
   viewerRole: "admin" | "customer";
@@ -1093,7 +1093,7 @@ export function MessagesWorkspace({
           admin={!isTeam}
           view={context.view}
           panelId={detailsPanelId}
-          organizerSlug={organizerWorkspace?.slug}
+          organizerId={organizerWorkspace?.id}
           organizerName={organizerWorkspace?.name ?? active.organizerName}
           onClose={() => setContext(null)}
         />

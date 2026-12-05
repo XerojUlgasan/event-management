@@ -23,6 +23,8 @@ const listing = {
 const context = {
   organizerId: organizer.id,
   organizerSlug: organizer.slug,
+  organizerName: organizer.name,
+  listingName: listing.name,
   listingId: listing.id,
   listing: { collection: listing.collection, slug: listing.slug },
 };
@@ -31,7 +33,7 @@ const originalFetch = globalThis.fetch;
 
 let server, cacheDir, browser, service, AuthProvider, NotificationProvider;
 let StorefrontInquiry, act, createElement, createRoot, root, container;
-let profile, currentListing, posts, sendStatus;
+let profile, posts, sendStatus, sendCode;
 
 before(async () => {
   browser = new Window({ url: "http://localhost/" });
@@ -98,21 +100,28 @@ before(async () => {
     if (path === "/v1/me")
       return Response.json(profile ?? {}, { status: profile ? 200 : 401 });
 
-    if (path === "/v1/organizers/first-organizer/catalog")
-      return Response.json({
-        organizer,
-        items: currentListing ? [currentListing] : [],
-      });
+    if (path === "/v1/auth/login")
+      return Response.json(
+        { error: "Invalid sign-in details" },
+        { status: 401 },
+      );
 
-    if (path === "/v1/organizers/first-organizer/inquiries") {
+    if (path === `/v1/organizers/${organizer.id}/inquiries`) {
       posts.push(JSON.parse(options.body));
 
       return sendStatus === 201
         ? Response.json(
-            { inquiryId: "saved-inquiry", conversationId: "saved-thread" },
+            {
+              inquiryId: "saved-inquiry",
+              conversationId: "saved-thread",
+              reference: "BR-SAVED",
+            },
             { status: 201 },
           )
-        : Response.json({ error: "Temporary issue" }, { status: sendStatus });
+        : Response.json(
+            { error: "Temporary issue", code: sendCode },
+            { status: sendStatus },
+          );
     }
 
     assert.fail(`Unexpected request to ${path}`);
@@ -123,7 +132,7 @@ beforeEach(async () => {
   await unmount();
   browser.sessionStorage.clear();
   profile = null;
-  currentListing = listing;
+  sendCode = undefined;
   posts = [];
   sendStatus = 201;
 });
@@ -144,7 +153,11 @@ async function unmount() {
   root = null;
 }
 
-async function mount(resume = false, selectedListing = listing) {
+async function mount(
+  resume = false,
+  selectedListing = listing,
+  unavailableIntent,
+) {
   await unmount();
   container = document.createElement("div");
   document.body.append(container);
@@ -158,7 +171,8 @@ async function mount(resume = false, selectedListing = listing) {
           AuthProvider,
           null,
           createElement(StorefrontInquiry, {
-            organizer,
+            organizer: unavailableIntent ? undefined : organizer,
+            unavailableIntent,
             listing: selectedListing,
             resume,
           }),
@@ -246,7 +260,11 @@ test("review remains editable and resumes without sending until the customer act
   await click("Send inquiry");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].guestCount, 72);
-  assert.deepEqual(posts[0].listing, context.listing);
+  assert.deepEqual(posts[0].listing, {
+    collection: listing.collection,
+    id: listing.id,
+  });
+  assert.match(container.textContent, /BR-SAVED/);
   assert.match(container.textContent, /Under review/);
   assert.ok(
     container.querySelector(
@@ -259,6 +277,42 @@ test("review remains editable and resumes without sending until the customer act
     ),
   );
   assert.equal(service.readStorefrontInquiryDraft(context), null);
+});
+
+test("failed and cancelled sign-in preserve the unsent review", async () => {
+  await mount();
+  await fillAndReview();
+  await click("Sign in to continue");
+  await enter('input[name="email"]', "fixture@example.test");
+  await enter('input[name="password"]', "fixture-password");
+  const submit = container.querySelector('.auth-dialog button[type="submit"]');
+  assert.ok(submit);
+  await act(async () => submit.click());
+  assert.match(container.textContent, /Invalid sign-in details/);
+
+  const cancel = container.querySelector(
+    '.auth-dialog [aria-label="Close dialog"]',
+  );
+  assert.ok(cancel);
+  await act(async () => cancel.click());
+  assert.match(container.textContent, /Review your inquiry/);
+  assert.match(container.textContent, /First Organizer/);
+  assert.equal(posts.length, 0);
+  assert.ok(service.readStorefrontInquiryDraft(context));
+});
+
+test("an account change during session refresh sends nothing", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  await mount();
+  await fillAndReview();
+  profile = { id: "customer-b", role: "customer" };
+  await click("Send inquiry");
+  assert.match(container.textContent, /Your session changed/);
+  assert.equal(posts.length, 0);
+  assert.equal(
+    service.readStorefrontInquiryDraft(context).draft.attemptedBy,
+    undefined,
+  );
 });
 
 test("send waits until the attempted request can be recovered from the tab", async () => {
@@ -298,13 +352,13 @@ test("an uncertain submission retries the identical reviewed payload and request
   assert.equal(posts.length, 1);
 
   sendStatus = 201;
-  await mount(true);
+  await mount(true, null, context);
   await click("Send inquiry");
   assert.deepEqual(posts, [posts[0], posts[0]]);
   assert.match(container.textContent, /Under review/);
 });
 
-test("changed listing IDs and administrator sessions prevent submission", async () => {
+test("stale selection keeps the reviewed UUID and lets the customer reselect with saved details", async () => {
   profile = { id: "administrator", role: "admin" };
   await mount();
   await fillAndReview();
@@ -321,11 +375,29 @@ test("changed listing IDs and administrator sessions prevent submission", async 
     }),
     null,
   );
-  currentListing = { ...listing, id: "replacement-listing" };
+  sendStatus = 404;
+  sendCode = "listing_unavailable";
   await click("Send inquiry");
-  assert.match(container.textContent, /organizer or listing has changed/);
-  assert.equal(posts.length, 0);
-  assert.equal(service.readStorefrontInquiryDraft(context), null);
+  assert.match(container.textContent, /listing is no longer available/);
+  assert.equal(posts[0].listing.id, listing.id);
+  assert.equal(
+    service.readStorefrontInquiryDraft(context).draft.fields.eventType,
+    "Garden wedding",
+  );
+
+  const replacement = { ...listing, id: "replacement-listing" };
+  await mount(true, replacement);
+  await click("Use this selection");
+  assert.equal(
+    container.querySelector('[name="eventType"]').value,
+    "Garden wedding",
+  );
+  assert.equal(posts.length, 1);
+  await click("Review inquiry");
+  sendStatus = 201;
+  await click("Send inquiry");
+  assert.equal(posts[1].listing.id, replacement.id);
+  assert.notEqual(posts[0].requestId, posts[1].requestId);
 });
 
 test("custom events keep optional details and submit all preferred dates in order", async () => {
@@ -360,6 +432,8 @@ test("a venue draft can only resume for the same organizer and listing", () => {
   const scope = {
     organizerId: "7f2c10dc-1041-48db-9a33-9cbff0e052ba",
     organizerSlug: "second-events",
+    organizerName: "Second Events",
+    listingName: "Hilltop Pavilion",
     listingId: "venue-example",
     listing: { collection: "venues", slug: "hilltop-pavilion" },
   };
@@ -387,10 +461,10 @@ test("a venue draft can only resume for the same organizer and listing", () => {
     "/o/second-events/venues/hilltop-pavilion?inquiry=resume",
   );
   assert.equal(service.saveStorefrontInquiryDraft(scope, draft), true);
-  assert.deepEqual(
-    service.readStorefrontInquiryDraft({ ...scope, ...returned }),
+  assert.deepEqual(service.readStorefrontInquiryDraft(returned), {
+    context: scope,
     draft,
-  );
+  });
   assert.equal(
     service.readStorefrontInquiryDraft({
       ...scope,
@@ -399,9 +473,9 @@ test("a venue draft can only resume for the same organizer and listing", () => {
     null,
   );
   assert.equal(
-    service.readStorefrontInquiryDraft({
+    service.readStorefrontInquiryDraft(returned, {
       ...scope,
-      listingId: "different-venue",
+      organizerId: "different-organizer",
     }),
     null,
   );

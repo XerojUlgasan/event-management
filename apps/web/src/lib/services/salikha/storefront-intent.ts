@@ -26,7 +26,9 @@ export type StorefrontIntent = {
 
 export type StorefrontInquiryContext = StorefrontIntent & {
   organizerId: string;
+  organizerName: string;
   listingId?: string;
+  listingName?: string;
 };
 
 export const inquiryFieldLimits = {
@@ -50,6 +52,8 @@ export type InquiryDraft = {
   fields: InquiryFields;
   requestId: string;
   attemptedBy?: string;
+  editing?: boolean;
+  selectionError?: "listing_unavailable" | "storefront_closed";
 };
 
 export const maxInquiryDates = 366;
@@ -120,8 +124,16 @@ export function storefrontResumeHref({
   return `${storefrontHref(organizerSlug, listing)}?inquiry=resume`;
 }
 
-function storageKey({ organizerSlug, listing }: StorefrontIntent) {
-  return `salikha.storefront-inquiry.v1:${storefrontHref(organizerSlug, listing)}`;
+function pathKey({ organizerSlug, listing }: StorefrontIntent) {
+  return `salikha.storefront-inquiry.path:${storefrontHref(organizerSlug, listing)}`;
+}
+
+function storageKey({
+  organizerId,
+  listing,
+  listingId,
+}: StorefrontInquiryContext) {
+  return `salikha.storefront-inquiry.v2:${organizerId}:${listing?.collection ?? "custom"}:${listingId ?? ""}`;
 }
 
 export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
@@ -169,10 +181,11 @@ export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
 
 export function inquiryPayload(
   context: StorefrontInquiryContext,
-  { fields, requestId }: InquiryDraft,
+  { fields, requestId, attemptedBy }: InquiryDraft,
 ): StorefrontInquiryRequest {
   return {
     requestId,
+    expectedCustomerId: attemptedBy,
     eventType: fields.eventType.trim(),
     contactName: fields.contactName.trim(),
     phoneNumber: fields.phoneNumber.trim(),
@@ -182,7 +195,10 @@ export function inquiryPayload(
     guestCount: fields.guestCount ? Number(fields.guestCount) : undefined,
     budget: fields.budget.trim() || undefined,
     details: fields.details.trim() || undefined,
-    listing: context.listing,
+    listing:
+      context.listing && context.listingId
+        ? { collection: context.listing.collection, id: context.listingId }
+        : undefined,
   };
 }
 
@@ -191,14 +207,9 @@ export function saveStorefrontInquiryDraft(
   draft: InquiryDraft,
 ) {
   try {
-    window.sessionStorage.setItem(
-      storageKey(context),
-      JSON.stringify({
-        organizerId: context.organizerId,
-        listingId: context.listingId,
-        draft,
-      }),
-    );
+    const key = storageKey(context);
+    window.sessionStorage.setItem(key, JSON.stringify({ context, draft }));
+    window.sessionStorage.setItem(pathKey(context), key);
 
     return true;
   } catch {
@@ -224,54 +235,106 @@ function validStoredFields(fields: InquiryFields | undefined) {
     fields.dates.every(
       (date) =>
         typeof date === "string" &&
-        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-        Number.isFinite(Date.parse(`${date}T00:00:00Z`)),
+        (date === "" ||
+          (/^\d{4}-\d{2}-\d{2}$/.test(date) &&
+            Number.isFinite(Date.parse(`${date}T00:00:00Z`)))),
     )
   );
 }
 
+function readStoredDraft(key: string | null): {
+  context: StorefrontInquiryContext;
+  draft: InquiryDraft;
+} | null {
+  if (!key?.startsWith("salikha.storefront-inquiry.v2:")) return null;
+
+  const saved = JSON.parse(window.sessionStorage.getItem(key) ?? "null");
+
+  if (
+    typeof saved?.context?.organizerId !== "string" ||
+    typeof saved.context.organizerName !== "string" ||
+    (saved.context.listing &&
+      (typeof saved.context.listingId !== "string" ||
+        typeof saved.context.listingName !== "string")) ||
+    typeof saved.draft?.requestId !== "string" ||
+    !/^[a-f0-9-]{36}$/i.test(saved.draft.requestId) ||
+    (saved.draft.attemptedBy !== undefined &&
+      typeof saved.draft.attemptedBy !== "string") ||
+    !validStoredFields(saved.draft.fields) ||
+    key !== storageKey(saved.context)
+  )
+    return null;
+
+  return saved;
+}
+
 export function readStorefrontInquiryDraft(
-  context: StorefrontInquiryContext,
-): InquiryDraft | null {
+  intent: StorefrontIntent,
+  current?: StorefrontInquiryContext,
+) {
   try {
-    const key = storageKey(context);
-    const raw = window.sessionStorage.getItem(key);
+    if (current) {
+      const existing = readStoredDraft(storageKey(current));
 
-    if (!raw) return null;
-
-    const saved = JSON.parse(raw);
-
-    if (
-      saved?.organizerId !== context.organizerId ||
-      saved?.listingId !== context.listingId ||
-      typeof saved.draft?.requestId !== "string" ||
-      !/^[a-f0-9-]{36}$/i.test(saved.draft.requestId) ||
-      (saved.draft.attemptedBy !== undefined &&
-        typeof saved.draft.attemptedBy !== "string") ||
-      !validStoredFields(saved.draft.fields)
-    ) {
-      clearStorefrontInquiryDraft(context);
-
-      return null;
+      if (existing) return existing;
     }
 
-    return saved.draft;
+    const saved = readStoredDraft(
+      window.sessionStorage.getItem(pathKey(intent)),
+    );
+
+    return saved &&
+      (!current || saved.context.organizerId === current.organizerId) &&
+      saved.context.organizerSlug === intent.organizerSlug &&
+      saved.context.listing?.collection === intent.listing?.collection &&
+      saved.context.listing?.slug === intent.listing?.slug
+      ? saved
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const recoveryKey = (organizerId: string) =>
+  `salikha.inquiry-reselection:${organizerId}`;
+
+export function saveInquiryForReselection(context: StorefrontInquiryContext) {
+  try {
+    window.sessionStorage.setItem(
+      recoveryKey(context.organizerId),
+      storageKey(context),
+    );
+  } catch {
+    // The original draft remains available.
+  }
+}
+
+export function readInquiryForReselection(context: StorefrontInquiryContext) {
+  try {
+    const saved = readStoredDraft(
+      window.sessionStorage.getItem(recoveryKey(context.organizerId)),
+    );
+
+    return saved?.context.organizerId === context.organizerId &&
+      saved.draft.selectionError === "listing_unavailable"
+      ? saved
+      : null;
   } catch {
     return null;
   }
 }
 
 export function hasStorefrontInquiryDraft(intent: StorefrontIntent) {
-  try {
-    return window.sessionStorage.getItem(storageKey(intent)) !== null;
-  } catch {
-    return false;
-  }
+  return readStorefrontInquiryDraft(intent) !== null;
 }
 
-export function clearStorefrontInquiryDraft(intent: StorefrontIntent) {
+export function clearStorefrontInquiryDraft(context: StorefrontInquiryContext) {
   try {
-    window.sessionStorage.removeItem(storageKey(intent));
+    const key = storageKey(context);
+    window.sessionStorage.removeItem(key);
+
+    if (window.sessionStorage.getItem(pathKey(context)) === key)
+      window.sessionStorage.removeItem(pathKey(context));
   } catch {
     // Storage can be disabled.
   }

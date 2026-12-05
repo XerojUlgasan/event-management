@@ -47,7 +47,12 @@ app.use(
     origin: (origin) =>
       origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
     credentials: true,
-    allowHeaders: ["Authorization", "Content-Type", "X-Organizer-Slug"],
+    allowHeaders: [
+      "Authorization",
+      "Content-Type",
+      "X-Organizer-Slug",
+      "X-Organizer-Id",
+    ],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );

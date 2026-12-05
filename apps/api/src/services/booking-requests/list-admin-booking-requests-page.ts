@@ -26,7 +26,7 @@ export async function listAdminBookingRequestsPageService(
     viewer:
       | { customerId: string }
       | { adminUserId: string }
-      | { organizerId: string };
+      | { organizerId: string; storefrontOnly?: boolean };
     cursor?: string;
     limit: number;
   },

@@ -1,3 +1,4 @@
+import { storefrontConversation } from "../organizers/storefront-conversation.js";
 import { withConversationActivity } from "../guest-chat/activity.js";
 import {
   enqueueImageMessageProcessingData,
@@ -32,6 +33,7 @@ export async function createMessageData(
   imageHashes = images.map((image) => image.content_hash),
   preflight = false,
   organizerId?: string,
+  storefrontOnly = false,
 ) {
   return db.transaction().execute(async (trx) => {
     const conversation = await trx
@@ -47,9 +49,16 @@ export async function createMessageData(
                 .select("organizer_id")
                 .where("organizer_id", "=", organizerId!)
                 .where("user_id", "=", senderId)
-                .where(activeOrganizerManager("organizer_memberships")),
+                .$if(!storefrontOnly, (membership) =>
+                  membership.where(
+                    activeOrganizerManager("organizer_memberships"),
+                  ),
+                ),
             ),
           ),
+      )
+      .$if(storefrontOnly, (query) =>
+        query.where(storefrontConversation("conversations")),
       )
       .forUpdate()
       .executeTakeFirst();

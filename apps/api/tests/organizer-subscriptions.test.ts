@@ -679,7 +679,7 @@ test("Starter onboarding grants one private workspace only after verified captur
   );
   assert.equal(
     (await request("/organizer-workspaces", { cookie: customer })).status,
-    403,
+    200,
   );
   assert.equal(
     (await request(subscriptionPath, { cookie: customer, slug: draft.slug }))

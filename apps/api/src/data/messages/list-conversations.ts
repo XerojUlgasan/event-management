@@ -1,3 +1,4 @@
+import { storefrontConversation } from "../organizers/storefront-conversation.js";
 import type { Kysely } from "kysely";
 import { managedConversationScope } from "../organizers/admin-organizer-access.js";
 import type { DB } from "../../db/types.js";
@@ -6,7 +7,7 @@ import { selectConversationColumnsData } from "./select-conversation-columns.js"
 
 export type ConversationViewer =
   | { customerId: string; reference?: string }
-  | { organizerId: string }
+  | { organizerId: string; storefrontOnly?: boolean }
   | { adminUserId: string };
 
 export async function listConversationsData(
@@ -26,6 +27,8 @@ export async function listConversationsData(
       query = query.where("br.reference", "=", viewer.reference);
   } else if ("organizerId" in viewer) {
     query = query.where("c.organizer_id", "=", viewer.organizerId);
+
+    if (viewer.storefrontOnly) query = query.where(storefrontConversation("c"));
   } else {
     query = query.where(managedConversationScope(viewer.adminUserId));
   }
