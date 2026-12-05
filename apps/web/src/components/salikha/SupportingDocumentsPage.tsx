@@ -6,6 +6,8 @@ import {
   Dialog,
   Input,
   PageHeader,
+  SearchField,
+  Select,
   notificationErrorMessage,
   useNotifications,
 } from "@event-management/ui";
@@ -21,6 +23,7 @@ import {
   isSupportingDocumentPending,
   mergeSupportingDocuments,
   supportingDocumentPages,
+  supportingDocumentStateLabels,
   supportingDocumentUnreadable,
   SupportingDocumentState,
   upsertSupportingDocument,
@@ -45,11 +48,15 @@ function pdfError(file: File) {
 
 export function SupportingDocumentsPage({
   client = adminSupportingDocumentsClient,
+  organizer = false,
 }: {
   client?: SupportingDocumentsClient;
+  organizer?: boolean;
 }) {
   const { notify, notifyError } = useNotifications();
   const [documents, setDocuments] = useState<SupportingDocument[]>([]);
+  const [filename, setFilename] = useState("");
+  const [status, setStatus] = useState("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -206,10 +213,29 @@ export function SupportingDocumentsPage({
     }
   }
 
+  const filenameQuery = filename.trim().toLowerCase();
+
+  const visibleDocuments = documents.filter(
+    (document) =>
+      (status === "all" || document.state === status) &&
+      document.originalFilename.toLowerCase().includes(filenameQuery),
+  );
+
   return (
-    <div className="supporting-documents">
+    <div
+      className={
+        organizer
+          ? "supporting-documents supporting-documents--organizer"
+          : "supporting-documents"
+      }
+    >
       <PageHeader
         title="Supporting Documents"
+        description={
+          organizer
+            ? "Manage the PDFs available to document search."
+            : undefined
+        }
         actions={
           <div className="supporting-documents-actions">
             <Input
@@ -247,16 +273,42 @@ export function SupportingDocumentsPage({
             />
             <Button
               variant="secondary"
-              size="icon"
+              size={organizer ? undefined : "icon"}
               icon="flask"
-              aria-label="Test document search"
+              aria-label={organizer ? undefined : "Test document search"}
               aria-haspopup="dialog"
               title="Test document search"
               onClick={() => setTesting(true)}
-            />
+            >
+              {organizer ? "Test search" : undefined}
+            </Button>
           </div>
         }
       />
+      {organizer && documents.length > 0 && (
+        <div className="supporting-documents-filters">
+          <SearchField
+            type="search"
+            placeholder="Find a PDF"
+            value={filename}
+            onChange={(event) => setFilename(event.target.value)}
+          />
+          <Select
+            aria-label="Search status"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="all">All statuses</option>
+            {Object.entries(supportingDocumentStateLabels).map(
+              ([state, label]) => (
+                <option key={state} value={state}>
+                  {label}
+                </option>
+              ),
+            )}
+          </Select>
+        </div>
+      )}
       {actionError && (
         <p role="alert" className="supporting-documents-error">
           {actionError}
@@ -282,9 +334,13 @@ export function SupportingDocumentsPage({
             label="Supporting documents"
             className="supporting-documents-table"
             minWidth={0}
-            rows={documents}
+            rows={visibleDocuments}
             rowKey={(document) => document.id}
-            emptyMessage={`Upload a PDF with selectable text, up to ${maxMegabytes} MB.`}
+            emptyMessage={
+              documents.length
+                ? "No PDFs match these filters."
+                : `Upload a PDF with selectable text, up to ${maxMegabytes} MB.`
+            }
             columns={[
               {
                 key: "file",
