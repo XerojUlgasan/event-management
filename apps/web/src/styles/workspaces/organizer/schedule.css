@@ -20,6 +20,14 @@
   min-width: 0;
 }
 
+.organizer-schedule .ui-month-calendar-day > span {
+  white-space: nowrap;
+}
+
+.organizer-schedule .ui-month-calendar-heat-0 > strong {
+  display: none;
+}
+
 .organizer-schedule .panel-title h2 {
   margin: 0;
   font-size: 1.125rem;
