@@ -71,6 +71,8 @@ The onboarding routes are `GET /v1/organizer-onboarding`, `POST /v1/organizer-on
 
 The organizer workspace’s **Billing** page reads `GET /v1/organizer-operations/subscription` and renews through `POST /v1/organizer-operations/subscription/checkout`. Renewal runs from the later of the capture time and current expiry. Each payment grants one Manila calendar month, clamped to the last day of shorter months. When a callback is delayed, the status endpoints can recover a verified Xendit capture and apply it once.
 
+Billing also reads `GET /v1/organizer-operations/subscription/payments` for the selected workspace. This endpoint returns up to 20 saved Starter checkout attempts, newest by creation time, with the attempt date, amount in centavos, currency, and recorded payment status. Billing displays dates in Philippine time. Newly created renewal checkouts return to the selected workspace’s Billing page when an HTTPS web origin is configured. Billing reads subscription status on return to reconcile pending payments before showing their saved history.
+
 Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching Xendit environment. Apply the Prisma migration before deploying the Edge function. Xendit sends capture and Payment Session events to `/functions/v1/api/v1/webhooks/xendit` on the Supabase API host.
 
 ### Admin agent settings

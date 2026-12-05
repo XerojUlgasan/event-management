@@ -134,10 +134,13 @@ const subscriptionPath = "/organizer-operations/subscription";
 
 const checkoutPath = `${subscriptionPath}/checkout`;
 
+const paymentsPath = `${subscriptionPath}/payments`;
+
 test("subscription endpoints require the selected organizer's admin membership", async () => {
   for (const [path, method] of [
     [subscriptionPath, "GET"],
     [checkoutPath, "POST"],
+    [paymentsPath, "GET"],
   ] as const) {
     assert.equal((await request(path, { method })).status, 401);
     assert.equal(
@@ -155,6 +158,14 @@ test("subscription endpoints require the selected organizer's admin membership",
       403,
     );
   }
+
+  assert.equal((await request(paymentsPath, { cookie: alphaAdmin })).status, 400);
+  const history = await request(paymentsPath, {
+    cookie: alphaAdmin,
+    slug: "alpha",
+  });
+  assert.equal(history.status, 200);
+  assert.deepEqual(await history.json(), { payments: [] });
 
   const response = await request(subscriptionPath, {
     cookie: alphaAdmin,
@@ -322,7 +333,11 @@ test("checkout retries and concurrent starts reuse a pending PHP 499.50 session"
   assert.equal(createBodies[0].currency, "PHP");
   assert.equal(
     createBodies[0].success_return_url,
-    `https://salikha.example.test/app/organizers/${alphaId}`,
+    `https://salikha.example.test/app/organizers/${alphaId}/billing`,
+  );
+  assert.equal(
+    createBodies[0].cancel_return_url,
+    createBodies[0].success_return_url,
   );
   const row = await paymentRow(a.paymentId);
   assert.equal(row.status, "pending");
@@ -417,9 +432,23 @@ test("mismatched capture and failed payment do not activate; transient provider 
   assert.deepEqual(await checkout(betaAdmin, "beta"), attempt);
   const valid = capture(attempt.paymentId, "2026-01-01T00:00:00.000Z");
   providerUnavailable = true;
-  const failedResponse = await webhook(valid);
-  assert.ok(failedResponse.status >= 500);
-  providerUnavailable = false;
+
+  try {
+    const unavailable = await request(checkoutPath, {
+      method: "POST",
+      cookie: betaAdmin,
+      slug: "beta",
+    });
+    assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), {
+      error: "Checkout is temporarily unavailable",
+    });
+    const failedResponse = await webhook(valid);
+    assert.ok(failedResponse.status >= 500);
+  } finally {
+    providerUnavailable = false;
+  }
+
   const storedEvent = await pool.query(
     "select processed_at from xendit_webhook_events where resource_id = $1",
     [valid.data.payment_id],
@@ -658,6 +687,10 @@ test("Starter onboarding grants one private workspace only after verified captur
     403,
   );
   assert.equal(
+    (await request(paymentsPath, { cookie: customer, slug: draft.slug })).status,
+    403,
+  );
+  assert.equal(
     (await request(`/organizers/${draft.slug}/catalog`)).status,
     404,
   );
@@ -692,6 +725,17 @@ test("Starter onboarding grants one private workspace only after verified captur
   };
   assert.deepEqual(await recovered[0].json(), setup);
   assert.deepEqual(await recovered[1].json(), setup);
+  const ownerHistory = await request(paymentsPath, {
+    cookie: customer,
+    slug: draft.slug,
+  });
+  assert.equal(ownerHistory.status, 200);
+  const { payments: attempts } = await ownerHistory.json();
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts.map(({ status }: { status: string }) => status), [
+    "paid",
+    "canceled",
+  ]);
   assert.equal((await paymentRow(replacement.paymentId)).status, "paid");
 
   const activation = async () =>
@@ -837,4 +881,40 @@ test("organizer setup saves only the selected activated owner membership", async
       .rows,
     [{ name: "Pending draft" }],
   );
+});
+
+test("Billing returns only the most recent 20 saved Starter attempts for its organizer", async () => {
+  // A later foreign-organizer payment and a later non-Starter payment must
+  // never take a slot in the selected workspace's bounded response.
+  await pool.query(
+    `insert into organizer_subscription_payments (
+      subscription_id, plan_code, amount_centavos, currency, status,
+      checkout_expires_at, created_at, checkout_url, xendit_session_id
+    )
+    select id, 'starter', 100 + n, 'USD', 'expired',
+      '2100-01-01T00:00:00Z'::timestamptz,
+      '2100-01-01T00:00:00Z'::timestamptz + n * interval '1 day',
+      'https://example.test/hidden-checkout', 'test-hidden-session-' || n
+    from organizer_subscriptions cross join generate_series(1, 21) as n
+    where organizer_id = $1
+    union all
+    select id, case when organizer_id = $1 then 'future-plan' else 'starter' end,
+      1, 'PHP', 'canceled', '2101-01-01'::timestamptz, '2101-01-01'::timestamptz,
+      null, null
+    from organizer_subscriptions where organizer_id in ($1, $2)`,
+    [betaId, alphaId],
+  );
+
+  const result = await request(paymentsPath, { cookie: betaAdmin, slug: "beta" });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(await result.json(), {
+    payments: Array.from({ length: 20 }, (_, index) => ({
+      createdAt: new Date(Date.UTC(2100, 0, 22 - index)).toISOString(),
+      amountMinor: 121 - index,
+      currency: "USD",
+      status: "expired",
+    })),
+  });
 });
