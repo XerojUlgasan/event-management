@@ -144,6 +144,7 @@ function CatalogPreview({
   if (selected?.kind === "packages")
     return (
       <PackagePreview
+        publicInquiry
         allowBooking={allowBooking}
         item={packageDetail}
         loading={loading}

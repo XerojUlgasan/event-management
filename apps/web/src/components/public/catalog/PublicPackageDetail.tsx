@@ -1,7 +1,6 @@
 import type { PublicPackage } from "../../../lib/data/catalog/packages";
 import type { ReactNode } from "react";
 import { PackageCanvas } from "../../catalog/CatalogContent";
-import { PublicPackageBooking } from "./PublicPackageBooking";
 
 export function PublicPackageDetail({
   item,
@@ -10,10 +9,5 @@ export function PublicPackageDetail({
   item: PublicPackage;
   children?: ReactNode;
 }) {
-  return (
-    <PackageCanvas
-      item={item}
-      bookingAction={children ?? <PublicPackageBooking item={item} />}
-    />
-  );
+  return <PackageCanvas item={item} bookingAction={children} />;
 }

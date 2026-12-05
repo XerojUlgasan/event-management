@@ -345,7 +345,9 @@ model Venue {
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
+  bookingRequests BookingRequest[]
   @@unique([organizerId, slug])
+  @@unique([organizerId, id])
   @@index([organizerId, thumbnailMediaId])
   @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "venues_canvas_idx")
   @@map("venues")
@@ -495,12 +497,14 @@ model BookingRequest {
   submittedAt DateTime? @default(now()) @map("submitted_at") @db.Timestamptz(6)
   durationMode String? @map("duration_mode")
   requestedServices Json? @map("requested_services") @db.JsonB
+  inquiryDetails Json? @map("inquiry_details") @db.JsonB
   budget String?
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique
-  storefrontRequestId String? @map("storefront_request_id") @db.Uuid
+  submissionKey String? @map("submission_key") @db.Uuid
   customerId String? @map("customer_id") @db.Uuid
   packageId String? @map("package_id") @db.Uuid
+  venueId String? @map("venue_id") @db.Uuid
   eventType String? @map("event_type")
   preferredDate String? @map("preferred_date")
   requestedDays Json? @map("requested_days") @db.JsonB
@@ -520,15 +524,17 @@ model BookingRequest {
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   customer User? @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   package Package? @relation("InquiryPackage", fields: [organizerId, packageId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
+  venue Venue? @relation(fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
   customPackage Package? @relation("CustomBookingPackage")
   quotations Quotation[]
   history BookingRequestStatusHistory[]
   conversation Conversation? @relation("BookingRequestConversation")
   eventDays EventDay[]
   @@index([customerId, createdAt])
+  @@index([organizerId, venueId])
   @@index([requestedServices(ops: JsonbPathOps)], type: Gin, map: "booking_requests_requested_services_idx")
   @@unique([organizerId, id])
-  @@unique([organizerId, customerId, storefrontRequestId], map: "booking_requests_storefront_request_key")
+  @@unique([organizerId, customerId, submissionKey], map: "booking_requests_submission_key")
   @@map("booking_requests")
 }
 

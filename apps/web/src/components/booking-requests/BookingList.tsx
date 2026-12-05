@@ -1,4 +1,5 @@
 import { BookingIntake } from "./BookingIntake";
+import { InquirySelections } from "./InquirySelections";
 import { BookingStatusHistory } from "./BookingStatusHistory";
 import { usePagination } from "../../lib/pagination/use-pagination";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
@@ -71,6 +72,9 @@ export function BookingList(props: {
 }
 
 function requestedSummary(item: BookingRequest) {
+  if (item.inquiryDetails?.dateFlexible && !item.requestedDays?.length)
+    return "Flexible date";
+
   return item.requestedDays
     ? `${preferredDateLabel(item.requestedDays[0]?.date ?? null)}${item.requestedDays.length > 1 ? ` + ${item.requestedDays.length - 1} more` : ""}`
     : preferredDateLabel(item.preferredDate);
@@ -871,7 +875,11 @@ export function BookingDetails({
                     <>
                       <div>
                         <dt>Preferred date</dt>
-                        <dd>{preferredDateLabel(item.preferredDate)}</dd>
+                        <dd>
+                          {item.inquiryDetails?.dateFlexible
+                            ? "Flexible date"
+                            : preferredDateLabel(item.preferredDate)}
+                        </dd>
                       </div>
                       <div>
                         <dt>Estimated length</dt>
@@ -939,6 +947,7 @@ export function BookingDetails({
               requestedServices={item.requestedServices}
               budget={item.budget}
             />
+            <InquirySelections details={item.inquiryDetails} />
             {item.requestedDays && (
               <section>
                 <h3>Requested days</h3>

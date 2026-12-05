@@ -7,7 +7,7 @@ export function storefrontConversation(table: string) {
       and inquiry.organizer_id = ${sql.ref(`${table}.organizer_id`)}
       and inquiry.customer_id = ${sql.ref(`${table}.customer_id`)}
       and inquiry.submitted_at is not null
-      and inquiry.storefront_request_id is not null
+      and inquiry.submission_key is not null
   )`;
 }
 

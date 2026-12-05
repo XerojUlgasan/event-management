@@ -25,6 +25,7 @@ export const createOrganizerInquiryRoute = createRoute({
       z.object({
         error: z.string(),
         code: z.enum(["listing_unavailable", "storefront_closed"]).optional(),
+        resourceId: z.string().uuid().optional(),
       }),
       "Listing or storefront unavailable",
     ),
@@ -56,7 +57,16 @@ export const createOrganizerInquiryRouteHandler: AppRouteHandler<
 
   return "message" in inquiry
     ? "code" in inquiry
-      ? c.json({ error: inquiry.message, code: inquiry.code }, 404)
+      ? c.json(
+          {
+            error: inquiry.message,
+            code: inquiry.code,
+            ...("resourceId" in inquiry
+              ? { resourceId: inquiry.resourceId }
+              : {}),
+          },
+          404,
+        )
       : jsonError(c, inquiry.message, inquiry.status)
     : c.json(inquiry, 201);
 };

@@ -290,16 +290,16 @@ test("organizer details enforce tenant access, preserve legacy profile and detec
 });
 
 const submission = () => ({
-  requestId: randomUUID(),
+  submissionKey: randomUUID(),
   eventType: "Anniversary",
   contactName: "Test Buyer",
   phoneNumber: "09171234567",
   timeZone: "Asia/Manila",
   requestedDays: [{ date: "2099-07-08" }],
-  preferredLocation: "Davao",
+  venueDetails: "Davao",
   guestCount: 55,
   budget: "15000 PHP",
-  details: "Garden setup",
+  notes: "Garden setup",
 });
 
 test("directory and catalog return only the selected organizer's published listings", async () => {
@@ -489,7 +489,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const data = submission();
   const selected = {
     ...data,
-    listing: { collection: "packages", id: alphaPackageId },
+    packageId: alphaPackageId,
   };
   const alphaPath = `/organizers/${alphaId}/inquiries`;
   const betaPath = `/organizers/${betaId}/inquiries`;
@@ -500,7 +500,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     (
       await request(alphaPath, buyer, {
         ...data,
-        listing: { collection: "packages", id: betaPackageId },
+        packageId: betaPackageId,
       })
     ).status,
     404,
@@ -509,7 +509,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     (
       await request(alphaPath, buyer, {
         ...data,
-        listing: { collection: "packages", id: archivedPackageId },
+        packageId: archivedPackageId,
       })
     ).status,
     404,
@@ -533,8 +533,8 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
       (select count(*) from booking_request_status_history h where h.booking_request_id = b.id)::int as statuses,
       (select count(*) from messages m where m.conversation_id = c.id)::int as messages
       from booking_requests b join conversations c on c.booking_request_id = b.id
-      where b.storefront_request_id = $1 and b.organizer_id = $2`,
-    [data.requestId, alphaId],
+      where b.submission_key = $1 and b.organizer_id = $2`,
+    [data.submissionKey, alphaId],
   );
   assert.equal(rows.length, 1);
   assert.match(rows[0].reference, /^BR-[A-F0-9-]{36}$/);
@@ -542,7 +542,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
 
   const betaResponse = await request(betaPath, buyer, {
     ...data,
-    listing: { collection: "packages", id: betaPackageId },
+    packageId: betaPackageId,
   });
   assert.equal(betaResponse.status, 201, await betaResponse.clone().text());
   const beta = await betaResponse.json();
@@ -550,7 +550,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
 
   const serviceResponse = await request(alphaPath, buyer, {
     ...submission(),
-    listing: { collection: "services", id: alphaServiceId },
+    services: [{ serviceId: alphaServiceId }],
   });
   assert.equal(
     serviceResponse.status,
@@ -835,17 +835,17 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
 
 test("ordinary bookings remain scoped to their organizer in multi-organizer mode", async () => {
   const {
-    requestId: _requestId,
-    preferredLocation,
-    details,
+    submissionKey: _submissionKey,
+    venueDetails,
+    notes,
     budget: _budget,
     ...fields
   } = submission();
   const created = await request("/booking-requests", buyer, {
     ...fields,
     durationMode: "one_day",
-    preferredVenueLocation: preferredLocation,
-    specialRequests: details,
+    preferredVenueLocation: venueDetails,
+    specialRequests: notes,
   });
   assert.equal(created.status, 201, await created.clone().text());
 
@@ -883,6 +883,153 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   assert.equal(conversation.textOnly, false);
 });
 
+test("unified inquiry saves flexible dates and mixed organizer selections, and retries once", async () => {
+  const venue = await pool.query(
+    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Garden Hall', 'inquiry-hall', now()) returning id",
+    [alphaId],
+  );
+  const second = await pool.query(
+    "insert into services (organizer_id, name, slug, description) values ($1, 'Music', 'inquiry-music', 'Music') returning id",
+    [alphaId],
+  );
+  const otherService = await pool.query(
+    "insert into services (organizer_id, name, slug, description) values ($1, 'Beta Music', 'inquiry-beta', 'Music') returning id",
+    [betaId],
+  );
+  const hiddenVenue = await pool.query(
+    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Hidden', 'inquiry-hidden', null) returning id",
+    [alphaId],
+  );
+  const input = {
+    ...submission(),
+    requestedDays: [],
+    dateFlexible: true,
+    datePreference: "Any Saturday",
+    packageId: alphaPackageId,
+    venueId: venue.rows[0].id,
+    venueMode: "catalog",
+    services: [
+      { serviceId: alphaServiceId, requestedHours: 3 },
+      { serviceId: second.rows[0].id },
+    ],
+  };
+  const path = `/organizers/${alphaId}/inquiries`;
+  const responses = await Promise.all([
+    request(path, buyer, input),
+    request(path, buyer, input),
+  ]);
+
+  for (const response of responses)
+    assert.equal(response.status, 201, await response.clone().text());
+
+  const [receipt, retry] = await Promise.all(
+    responses.map((response) => response.json()),
+  );
+
+  assert.deepEqual(retry, receipt);
+  const { rows } = await pool.query(
+    `select preferred_date, requested_days, inquiry_details, venue_id, requested_services,
+      contact_name, phone_number, preferred_venue_location, special_requests, budget
+      from booking_requests where id = $1`,
+    [receipt.inquiryId],
+  );
+  assert.equal(rows[0].preferred_date, null);
+  assert.equal(rows[0].requested_days, null);
+  assert.equal(rows[0].contact_name, null);
+  assert.equal(rows[0].phone_number, null);
+  assert.equal(rows[0].preferred_venue_location, null);
+  assert.equal(rows[0].special_requests, null);
+  assert.equal(rows[0].budget, null);
+  assert.equal(rows[0].venue_id, venue.rows[0].id);
+  assert.deepEqual(
+    rows[0].requested_services.map(
+      ({
+        serviceId,
+        name,
+        hours,
+        notes,
+        included,
+        offer,
+      }: {
+        serviceId: string;
+        name: string;
+        hours: number | null;
+        notes: string | null;
+        included: boolean;
+        offer?: unknown;
+      }) => ({ serviceId, name, hours, notes, included, offer }),
+    ),
+    [
+      {
+        serviceId: alphaServiceId,
+        name: "Alpha Florals",
+        hours: 3,
+        notes: null,
+        included: false,
+        offer: undefined,
+      },
+      {
+        serviceId: second.rows[0].id,
+        name: "Music",
+        hours: null,
+        notes: null,
+        included: false,
+        offer: undefined,
+      },
+    ],
+  );
+  assert.deepEqual(rows[0].inquiry_details, {
+    contact: { name: "Test Buyer", phoneNumber: "09171234567" },
+    dateFlexible: true,
+    datePreference: "Any Saturday",
+    package: { id: alphaPackageId, name: "Garden Wedding" },
+    venue: { id: venue.rows[0].id, name: "Garden Hall" },
+    services: [
+      { serviceId: alphaServiceId, name: "Alpha Florals", requestedHours: 3 },
+      { serviceId: second.rows[0].id, name: "Music", requestedHours: null },
+    ],
+    venueMode: "catalog",
+    venueDetails: "Davao",
+    notes: "Garden setup",
+    budget: "15000 PHP",
+  });
+  assert.equal(
+    (await request(path, buyer, { ...submission(), requestedDays: [] })).status,
+    400,
+  );
+  assert.equal(
+    (await request(path, buyer, { ...submission(), phoneNumber: "" })).status,
+    400,
+  );
+
+  for (const selection of [
+    { packageId: betaPackageId },
+    { packageId: archivedPackageId },
+    { venueId: randomUUID(), venueMode: "catalog" },
+    { services: [{ serviceId: otherService.rows[0].id }] },
+    { venueId: hiddenVenue.rows[0].id, venueMode: "catalog" },
+  ]) {
+    const invalid = await request(path, buyer, {
+      ...submission(),
+      ...selection,
+    });
+    assert.equal(invalid.status, 404, await invalid.clone().text());
+    assert.equal((await invalid.json()).code, "listing_unavailable");
+  }
+
+  const multi = await request(path, buyer, {
+    ...submission(),
+    requestedDays: [{ date: "2099-07-09" }, { date: "2099-07-08" }],
+  });
+  assert.equal(multi.status, 201, await multi.clone().text());
+  const record = await pool.query(
+    "select preferred_date, requested_days from booking_requests where id = $1",
+    [(await multi.json()).inquiryId],
+  );
+  assert.equal(record.rows[0].preferred_date, "2099-07-08");
+  assert.equal(record.rows[0].requested_days.length, 2);
+});
+
 test("closed storefront replay, atomic recovery, and member inbox notification revocation", async () => {
   const path = `/organizers/${alphaId}/inquiries`;
   const memberPath = `/organizer-workspaces/${alphaId}`;
@@ -891,7 +1038,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   const platformId = (await (await request("/me", platformAdmin)).json()).id;
   const input = {
     ...submission(),
-    listing: { collection: "packages", id: alphaPackageId },
+    packageId: alphaPackageId,
   };
 
   const operations = (suffix: string, cookie: string, id = alphaId) =>
@@ -927,8 +1074,8 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
     assert.equal(
       (
         await pool.query(
-          "select id from booking_requests where storefront_request_id = $1",
-          [input.requestId],
+          "select id from booking_requests where submission_key = $1",
+          [input.submissionKey],
         )
       ).rowCount,
       0,
@@ -971,7 +1118,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   assert.deepEqual(await retry.json(), receipt);
 
   for (const [cookie, body] of [
-    [buyer, { ...input, requestId: randomUUID() }],
+    [buyer, { ...input, submissionKey: randomUUID() }],
     [stranger, input],
   ] as const) {
     const closed = await request(path, cookie, body);
@@ -987,7 +1134,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
     customerRecord.bookingRequest.organizerName,
     "Alpha Events Renamed",
   );
-  assert.equal(customerRecord.bookingRequest.specialRequests, input.details);
+  assert.equal(customerRecord.bookingRequest.specialRequests, input.notes);
   const inquiry = await operations(`/inquiries/${receipt.inquiryId}`, buyer);
   assert.equal(inquiry.status, 200);
   assert.equal(

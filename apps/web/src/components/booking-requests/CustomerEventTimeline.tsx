@@ -120,6 +120,8 @@ export function CustomerEventTimeline({
                                     ? ` · ${dayCount} requested days`
                                     : ""}
                                 </>
+                              ) : item.inquiryDetails?.dateFlexible ? (
+                                "Flexible date"
                               ) : (
                                 "Date to be arranged"
                               )}

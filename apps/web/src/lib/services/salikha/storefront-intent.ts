@@ -1,5 +1,7 @@
 import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
 import {
+  MAX_BOOKING_ADDON_HOURS,
+  MAX_BOOKING_ADDON_SERVICES,
   MAX_CONTACT_NAME_LENGTH,
   MAX_EVENT_TYPE_LENGTH,
   MAX_PHONE_NUMBER_LENGTH,
@@ -11,7 +13,8 @@ import {
   catalogCollections,
   type OrganizerCatalogCollection as StorefrontCollection,
 } from "@event-management/contracts/organizer-catalog";
-import type { StorefrontInquiryRequest } from "../../data/salikha/storefront";
+import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
+import type { StorefrontListing } from "../../data/salikha/storefront";
 import {
   dateError,
   earliestSelectableEventDate,
@@ -27,15 +30,14 @@ export type StorefrontIntent = {
 export type StorefrontInquiryContext = StorefrontIntent & {
   organizerId: string;
   organizerName: string;
-  listingId?: string;
-  listingName?: string;
 };
 
 export const inquiryFieldLimits = {
   eventType: MAX_EVENT_TYPE_LENGTH,
   contactName: MAX_CONTACT_NAME_LENGTH,
   phoneNumber: MAX_PHONE_NUMBER_LENGTH,
-  preferredLocation: MAX_PREFERRED_VENUE_LOCATION_LENGTH,
+  datePreference: MAX_PREFERRED_VENUE_LOCATION_LENGTH,
+  venueDetails: MAX_PREFERRED_VENUE_LOCATION_LENGTH,
   budget: MAX_EVENT_TYPE_LENGTH,
   details: MAX_SPECIAL_REQUESTS_LENGTH,
 };
@@ -44,17 +46,50 @@ export type InquiryFields = {
   [Field in keyof typeof inquiryFieldLimits]: string;
 } & {
   dates: string[];
+  dateFlexible: boolean;
+  venueMode: "" | "outside" | "need_venue";
   guestCount: string;
   timeZone: string;
 };
 
+export type InquirySelection = {
+  id: string;
+  name: string;
+};
+
+export type InquirySelections = {
+  package?: InquirySelection;
+  venue?: InquirySelection;
+  services: (InquirySelection & { requestedHours?: string })[];
+};
+
 export type InquiryDraft = {
   fields: InquiryFields;
-  requestId: string;
-  attemptedBy?: string;
-  editing?: boolean;
-  selectionError?: "listing_unavailable" | "storefront_closed";
+  selections: InquirySelections;
+  attempt?: { submissionKey: string; customerId: string };
+  editing?: "selections" | "details";
+  rejection?: string;
 };
+
+export function selectInquiryListing(
+  selections: InquirySelections,
+  { collection, id, name }: StorefrontListing,
+): InquirySelections {
+  const item = { id, name };
+
+  if (collection === "packages") return { ...selections, package: item };
+
+  if (collection === "venues") return { ...selections, venue: item };
+
+  if (
+    collection !== "services" ||
+    selections.services.some((service) => service.id === id) ||
+    selections.services.length >= MAX_BOOKING_ADDON_SERVICES
+  )
+    return selections;
+
+  return { ...selections, services: [...selections.services, item] };
+}
 
 export const maxInquiryDates = 366;
 export const maxInquiryGuests = 2147483647;
@@ -128,12 +163,8 @@ function pathKey({ organizerSlug, listing }: StorefrontIntent) {
   return `salikha.storefront-inquiry.path:${storefrontHref(organizerSlug, listing)}`;
 }
 
-function storageKey({
-  organizerId,
-  listing,
-  listingId,
-}: StorefrontInquiryContext) {
-  return `salikha.storefront-inquiry.v2:${organizerId}:${listing?.collection ?? "custom"}:${listingId ?? ""}`;
+function storageKey({ organizerId }: StorefrontInquiryContext) {
+  return `salikha.storefront-inquiry.v3:${organizerId}`;
 }
 
 export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
@@ -165,6 +196,8 @@ export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
   )
     return "Enter a valid whole number of guests.";
 
+  if (fields.dateFlexible) return "";
+
   if (!fields.dates.length || fields.dates.length > maxInquiryDates)
     return `Choose between 1 and ${maxInquiryDates} event dates.`;
 
@@ -179,26 +212,56 @@ export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
   return "";
 }
 
+export function inquirySelectionError({ services }: InquirySelections) {
+  if (
+    services.some(({ requestedHours }) => {
+      const hours = Number(requestedHours);
+
+      return (
+        requestedHours &&
+        (!Number.isInteger(hours) ||
+          hours < 1 ||
+          hours > MAX_BOOKING_ADDON_HOURS)
+      );
+    })
+  )
+    return "Enter a valid whole number of hours for each service.";
+
+  return "";
+}
+
 export function inquiryPayload(
-  context: StorefrontInquiryContext,
-  { fields, requestId, attemptedBy }: InquiryDraft,
-): StorefrontInquiryRequest {
+  { fields, selections }: InquiryDraft,
+  attempt: NonNullable<InquiryDraft["attempt"]>,
+): OrganizerInquiryInput {
   return {
-    requestId,
-    expectedCustomerId: attemptedBy,
+    submissionKey: attempt.submissionKey,
+    expectedCustomerId: attempt.customerId,
     eventType: fields.eventType.trim(),
     contactName: fields.contactName.trim(),
     phoneNumber: fields.phoneNumber.trim(),
     timeZone: fields.timeZone,
-    requestedDays: [...fields.dates].sort().map((date) => ({ date })),
-    preferredLocation: fields.preferredLocation.trim() || undefined,
+    requestedDays: fields.dateFlexible
+      ? []
+      : [...fields.dates].sort().map((date) => ({ date })),
+    dateFlexible: fields.dateFlexible,
+    datePreference: fields.dateFlexible
+      ? fields.datePreference.trim() || undefined
+      : undefined,
+    packageId: selections.package?.id,
+    venueId: selections.venue?.id,
+    services: selections.services.map(({ id, requestedHours }) => ({
+      serviceId: id,
+      requestedHours: requestedHours ? Number(requestedHours) : undefined,
+    })),
+    venueMode: selections.venue ? "catalog" : fields.venueMode || undefined,
+    venueDetails:
+      !selections.venue && fields.venueMode
+        ? fields.venueDetails.trim() || undefined
+        : undefined,
     guestCount: fields.guestCount ? Number(fields.guestCount) : undefined,
     budget: fields.budget.trim() || undefined,
-    details: fields.details.trim() || undefined,
-    listing:
-      context.listing && context.listingId
-        ? { collection: context.listing.collection, id: context.listingId }
-        : undefined,
+    notes: fields.details.trim() || undefined,
   };
 }
 
@@ -225,6 +288,8 @@ function validStoredFields(fields: InquiryFields | undefined) {
 
       return typeof value === "string" && value.length <= limit;
     }) &&
+    typeof fields.dateFlexible === "boolean" &&
+    ["", "outside", "need_venue"].includes(fields.venueMode) &&
     typeof fields.guestCount === "string" &&
     fields.guestCount.length <= 16 &&
     typeof fields.timeZone === "string" &&
@@ -242,26 +307,41 @@ function validStoredFields(fields: InquiryFields | undefined) {
   );
 }
 
+function validSelection(item: InquirySelection | undefined) {
+  return typeof item?.id === "string" && typeof item.name === "string";
+}
+
 function readStoredDraft(key: string | null): {
   context: StorefrontInquiryContext;
   draft: InquiryDraft;
 } | null {
-  if (!key?.startsWith("salikha.storefront-inquiry.v2:")) return null;
+  if (!key?.startsWith("salikha.storefront-inquiry.v3:")) return null;
 
   const saved = JSON.parse(window.sessionStorage.getItem(key) ?? "null");
+  const { draft, context } = saved ?? {};
+  const selections = draft?.selections;
 
   if (
-    typeof saved?.context?.organizerId !== "string" ||
-    typeof saved.context.organizerName !== "string" ||
-    (saved.context.listing &&
-      (typeof saved.context.listingId !== "string" ||
-        typeof saved.context.listingName !== "string")) ||
-    typeof saved.draft?.requestId !== "string" ||
-    !/^[a-f0-9-]{36}$/i.test(saved.draft.requestId) ||
-    (saved.draft.attemptedBy !== undefined &&
-      typeof saved.draft.attemptedBy !== "string") ||
-    !validStoredFields(saved.draft.fields) ||
-    key !== storageKey(saved.context)
+    typeof context?.organizerId !== "string" ||
+    typeof context.organizerName !== "string" ||
+    !validSlug(context.organizerSlug) ||
+    (draft?.attempt &&
+      (typeof draft.attempt.customerId !== "string" ||
+        !/^[a-f0-9-]{36}$/i.test(draft.attempt.submissionKey))) ||
+    !validStoredFields(draft?.fields) ||
+    (selections?.package !== undefined &&
+      !validSelection(selections.package)) ||
+    (selections?.venue !== undefined && !validSelection(selections.venue)) ||
+    !Array.isArray(selections?.services) ||
+    selections.services.length > MAX_BOOKING_ADDON_SERVICES ||
+    !selections.services.every(
+      (service: InquirySelections["services"][number]) =>
+        validSelection(service) &&
+        (service.requestedHours === undefined ||
+          (typeof service.requestedHours === "string" &&
+            service.requestedHours.length <= 16)),
+    ) ||
+    key !== storageKey(context)
   )
     return null;
 
@@ -273,52 +353,13 @@ export function readStorefrontInquiryDraft(
   current?: StorefrontInquiryContext,
 ) {
   try {
-    if (current) {
-      const existing = readStoredDraft(storageKey(current));
-
-      if (existing) return existing;
-    }
+    if (current) return readStoredDraft(storageKey(current));
 
     const saved = readStoredDraft(
       window.sessionStorage.getItem(pathKey(intent)),
     );
 
-    return saved &&
-      (!current || saved.context.organizerId === current.organizerId) &&
-      saved.context.organizerSlug === intent.organizerSlug &&
-      saved.context.listing?.collection === intent.listing?.collection &&
-      saved.context.listing?.slug === intent.listing?.slug
-      ? saved
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-const recoveryKey = (organizerId: string) =>
-  `salikha.inquiry-reselection:${organizerId}`;
-
-export function saveInquiryForReselection(context: StorefrontInquiryContext) {
-  try {
-    window.sessionStorage.setItem(
-      recoveryKey(context.organizerId),
-      storageKey(context),
-    );
-  } catch {
-    // The original draft remains available.
-  }
-}
-
-export function readInquiryForReselection(context: StorefrontInquiryContext) {
-  try {
-    const saved = readStoredDraft(
-      window.sessionStorage.getItem(recoveryKey(context.organizerId)),
-    );
-
-    return saved?.context.organizerId === context.organizerId &&
-      saved.draft.selectionError === "listing_unavailable"
-      ? saved
-      : null;
+    return saved?.context.organizerSlug === intent.organizerSlug ? saved : null;
   } catch {
     return null;
   }
@@ -330,11 +371,8 @@ export function hasStorefrontInquiryDraft(intent: StorefrontIntent) {
 
 export function clearStorefrontInquiryDraft(context: StorefrontInquiryContext) {
   try {
-    const key = storageKey(context);
-    window.sessionStorage.removeItem(key);
-
-    if (window.sessionStorage.getItem(pathKey(context)) === key)
-      window.sessionStorage.removeItem(pathKey(context));
+    window.sessionStorage.removeItem(storageKey(context));
+    window.sessionStorage.removeItem(pathKey(context));
   } catch {
     // Storage can be disabled.
   }

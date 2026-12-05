@@ -1,4 +1,5 @@
 import { BookingIntake } from "../booking-requests/BookingIntake";
+import { InquirySelections } from "../booking-requests/InquirySelections";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -130,6 +131,7 @@ function EventDetails({
         requestedServices={booking.requestedServices}
         budget={booking.budget}
       />
+      <InquirySelections details={booking.inquiryDetails} />
       <h4>Requested dates</h4>
       <p className="conversation-details-note">
         Times use {booking.timeZone}. These dates are not reserved.
@@ -154,7 +156,11 @@ function EventDetails({
         <dl className="conversation-details-fields">
           <div>
             <dt>Preferred date</dt>
-            <dd>{bookingDate(booking.preferredDate)}</dd>
+            <dd>
+              {booking.inquiryDetails?.dateFlexible
+                ? "Flexible date"
+                : bookingDate(booking.preferredDate)}
+            </dd>
           </div>
           {booking.startsAt && (
             <div>

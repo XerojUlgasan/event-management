@@ -1,0 +1,387 @@
+.modal-backdrop:has(> .salikha-inquiry) {
+  padding: 12px;
+}
+
+.modal.salikha-inquiry {
+  --inquiry-gutter: 24px;
+
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: min(100%, 36rem);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font: 0.9375rem / 1.45 var(--font-sans);
+}
+
+.salikha-inquiry > .modal-title {
+  padding: 16px calc(var(--inquiry-gutter) + 48px) 0 var(--inquiry-gutter);
+  font: 700 1.625rem / 1.2 var(--font-sans);
+  letter-spacing: -0.03em;
+}
+
+.salikha-inquiry > .modal-intro {
+  margin: 4px 0 0;
+  padding: 0 calc(var(--inquiry-gutter) + 48px) 12px var(--inquiry-gutter);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.salikha-inquiry > .modal-close {
+  inset: 12px 12px auto auto;
+  width: 44px;
+  height: 44px;
+  background: var(--transparent);
+}
+
+.salikha-inquiry > .modal-close:hover {
+  background: var(--surface-muted);
+}
+
+.salikha-inquiry-body {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+  padding: 14px var(--inquiry-gutter);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+
+.salikha-inquiry-body p,
+.salikha-inquiry-actions p {
+  margin-block: 0;
+}
+
+.salikha-inquiry .salikha-note {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.salikha-inquiry > .form-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 12px var(--inquiry-gutter);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+}
+
+.salikha-inquiry-progress {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.salikha-inquiry-actions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.salikha-inquiry-actions :is(.button, .cl-action-link) {
+  min-height: 44px;
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+}
+
+.salikha-inquiry-error {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.salikha-inquiry-selections {
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--salikha-paper, var(--surface-subtle));
+}
+
+.salikha-inquiry-selections h3 {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font: 700 0.8125rem / 1.45 var(--font-sans);
+}
+
+.salikha-inquiry-selections ul,
+.salikha-inquiry-offerings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.salikha-inquiry-selections li {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 30px;
+  padding-block: 4px;
+}
+
+.salikha-inquiry-selections li + li,
+.salikha-inquiry-offerings li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.salikha-inquiry-kind {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.salikha-inquiry-selections li strong {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.salikha-inquiry-selections li > div {
+  display: grid;
+  gap: 4px;
+}
+
+.salikha-inquiry-selections .ui-field {
+  width: min(100%, 11rem);
+  margin-block: 4px;
+  font-size: 0.8125rem;
+}
+
+.salikha-inquiry .salikha-inquiry-remove {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 32px;
+  min-height: 32px;
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+}
+
+.salikha-inquiry-remove:hover {
+  background: var(--surface-raised);
+}
+
+.salikha-inquiry-picker {
+  min-width: 0;
+}
+
+.salikha-inquiry-picker .segmented-tabs {
+  flex-wrap: nowrap;
+  background: var(--surface-muted);
+}
+
+.salikha-inquiry-picker .segmented-tabs > button {
+  min-height: 36px;
+  padding-inline: 4px;
+  font-size: 0.875rem;
+}
+
+.salikha-inquiry-picker .segmented-tabs > button:hover {
+  color: var(--text-primary);
+}
+
+.salikha-inquiry-catalog-panel:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.salikha-inquiry-picker .input-group {
+  min-height: 44px;
+}
+
+.salikha-inquiry-picker input {
+  min-height: 42px;
+  font-size: 1rem;
+}
+
+.salikha-inquiry-picker input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.salikha-inquiry-offerings li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 8px 4px 10px;
+  overflow-wrap: anywhere;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+.salikha-inquiry-offerings li[data-selected] {
+  border-radius: var(--radius-control);
+  color: var(--salikha-accent, var(--text-primary));
+  background: var(--salikha-paper, var(--surface-subtle));
+  font-weight: 650;
+}
+
+.salikha-inquiry-offerings li[data-selected],
+.salikha-inquiry-offerings li[data-selected] + li {
+  border-top-color: var(--transparent);
+}
+
+.salikha-inquiry-offerings .button {
+  min-height: 36px;
+}
+
+.salikha-inquiry-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  color: var(--status-success-dark);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  cursor: default;
+}
+
+.salikha-inquiry-empty {
+  padding: 12px 10px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.salikha-inquiry-form,
+.salikha-inquiry-field-review {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+}
+
+.salikha-inquiry-field-review > div {
+  display: grid;
+  grid-template-columns: 8.25rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.salikha-inquiry-field-review dt {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.salikha-inquiry-field-review dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.salikha-inquiry-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.salikha-inquiry-dates {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.salikha-inquiry-dates > .button {
+  justify-self: start;
+}
+
+.salikha-inquiry-date {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.salikha-inquiry-date .ui-field {
+  flex: 1;
+}
+
+.salikha-inquiry-check,
+.salikha-inquiry-reference {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.salikha-inquiry-check {
+  cursor: pointer;
+}
+
+.salikha-inquiry-reference {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .modal.salikha-inquiry {
+    --inquiry-gutter: 16px;
+  }
+
+  .salikha-inquiry > .modal-title {
+    font-size: 1.375rem;
+  }
+
+  .salikha-inquiry-selections li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+  }
+
+  .salikha-inquiry-kind,
+  .salikha-inquiry-selections li > :nth-child(2) {
+    grid-column: 1;
+  }
+
+  .salikha-inquiry-remove {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .salikha-inquiry > .form-actions {
+    justify-content: flex-start;
+  }
+
+  .salikha-inquiry .ui-control {
+    font-size: 1rem;
+  }
+
+  .salikha-inquiry-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .salikha-inquiry-field-review > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .salikha-inquiry-actions {
+    flex-basis: 100%;
+  }
+
+  .salikha-inquiry-actions > :is(.button, .cl-action-link) {
+    flex: 1 1 auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .salikha-inquiry
+    :is(.segmented-tabs > button, .salikha-inquiry-offerings .button) {
+    min-height: 44px;
+  }
+
+  .salikha-inquiry .salikha-inquiry-remove {
+    width: 44px;
+    min-height: 44px;
+  }
+}

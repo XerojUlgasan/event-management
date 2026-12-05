@@ -32,7 +32,7 @@ export const listAdminBookingRequestsPageData = (
         ? query
             .where("organizer_id", "=", input.viewer.organizerId)
             .$if(Boolean(input.viewer.storefrontOnly), (q) =>
-              q.where("storefront_request_id", "is not", null),
+              q.where("submission_key", "is not", null),
             )
         : query.where(managedBookingScope(input.viewer.adminUserId));
 

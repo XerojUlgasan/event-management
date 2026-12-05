@@ -42,3 +42,20 @@ export function discoveryListings(
     )
     .sort((a, b) => a.position - b.position);
 }
+
+export async function loadCatalogInquiry(
+  collection: "packages" | "services",
+  id: string,
+) {
+  const { catalogs } = await loadPublicDiscovery();
+
+  for (const { organizer, items } of catalogs) {
+    const listing = items.find(
+      (item) => item.collection === collection && item.id === id,
+    );
+
+    if (listing) return { organizer, items, listing };
+  }
+
+  return null;
+}

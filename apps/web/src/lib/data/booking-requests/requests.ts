@@ -1,5 +1,6 @@
 import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import type { BookingStatus } from "@event-management/contracts/booking-requests";
+import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
 import type {
   PackagePrice,
   ServicePricing,
@@ -64,6 +65,7 @@ export type BookingRequest = Omit<
   durationMode: "one_day" | "multi_day" | null;
   requestedDayCount: number | null;
   preferredDate: string | null;
+  inquiryDetails?: InquiryDetails | null;
   estimatedDuration: BookingEstimatedDuration | null;
   estimatedDurationDays: number | null;
   guestCount: number | null;

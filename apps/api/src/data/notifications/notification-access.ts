@@ -12,7 +12,7 @@ export function visibleNotification(userId: string) {
         where inquiry.id = notifications.source_event_id
           and inquiry.organizer_id = notifications.organizer_id
           and inquiry.submitted_at is not null
-          and inquiry.storefront_request_id is not null
+          and inquiry.submission_key is not null
       )
     else true end`;
 }

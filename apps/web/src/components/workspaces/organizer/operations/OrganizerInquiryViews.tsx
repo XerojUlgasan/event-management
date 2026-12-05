@@ -8,6 +8,7 @@ import {
   bookingStatusLabels,
 } from "../../../booking-requests/BookingRequestDisplay";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
+import { InquirySelections } from "../../../booking-requests/InquirySelections";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import {
   bookingHoursLabel,
@@ -118,7 +119,11 @@ export function InquiryRows({
               </div>
               <div className="inquiry-row-date">
                 <span className="inquiry-row-label">Requested date</span>
-                <span>{bookingDate(days[0]?.date ?? null)}</span>
+                <span>
+                  {inquiry.inquiryDetails?.dateFlexible && !days.length
+                    ? "Flexible date"
+                    : bookingDate(days[0]?.date ?? null)}
+                </span>
                 {days.length > 1 && (
                   <small>
                     +{days.length - 1} {days.length === 2 ? "date" : "dates"}
@@ -247,9 +252,18 @@ export function InquiryRecord({
             ))}
           </ul>
         ) : (
-          <p className="inquiry-secondary">No dates provided.</p>
+          <p className="inquiry-secondary">
+            {inquiry.inquiryDetails?.dateFlexible
+              ? "Flexible date"
+              : "No dates provided."}
+          </p>
+        )}
+        {days.length > 0 && inquiry.inquiryDetails?.dateFlexible && (
+          <p className="inquiry-secondary">Dates are flexible.</p>
         )}
       </section>
+
+      <InquirySelections details={inquiry.inquiryDetails} />
 
       <section className="inquiry-record-section">
         <h3>Event preferences</h3>
@@ -271,26 +285,28 @@ export function InquiryRecord({
         </dl>
       </section>
 
-      <section className="inquiry-record-section">
-        <h3>Requested services</h3>
-        {services.length ? (
-          <ul className="inquiry-services" role="list">
-            {services.map((service, index) => (
-              <li key={service.id ?? service.serviceId ?? index}>
-                <strong>{service.name}</strong>
-                <span className="inquiry-secondary">
-                  {bookingHoursLabel(service.hours)}
-                </span>
-                {service.notes?.trim() && (
-                  <p className="inquiry-notes">{service.notes}</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="inquiry-secondary">No services requested.</p>
-        )}
-      </section>
+      {!inquiry.inquiryDetails?.services.length && (
+        <section className="inquiry-record-section">
+          <h3>Requested services</h3>
+          {services.length ? (
+            <ul className="inquiry-services" role="list">
+              {services.map((service, index) => (
+                <li key={service.id ?? service.serviceId ?? index}>
+                  <strong>{service.name}</strong>
+                  <span className="inquiry-secondary">
+                    {bookingHoursLabel(service.hours)}
+                  </span>
+                  {service.notes?.trim() && (
+                    <p className="inquiry-notes">{service.notes}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="inquiry-secondary">No services requested.</p>
+          )}
+        </section>
+      )}
 
       <section className="inquiry-record-section">
         <h3>Customer notes</h3>
