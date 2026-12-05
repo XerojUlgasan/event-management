@@ -23,7 +23,7 @@ src/
       booking-requests/ catalog/ event-days/ ... role-specific screens
     workspaces/customer/         CustomerDashboard role entry
     workspaces/organizer/        organizer workspace entry and domain screens
-    workspaces/platform/         Super Admin overview, organizer, and subscription screens
+    workspaces/platform/         platform workspace entry and domain screens
   lib/
     auth/ http/ navigation/ pagination/  named infrastructure
     data/<domain>/               direct API calls and their data helpers
@@ -39,7 +39,7 @@ public/                          static assets
 tests/<domain>/                  tests grouped by affected behavior
 ```
 
-`components/workspaces/<surface>/` owns each workspace shell and navigation, with domain screens in named subfolders. `CustomerDashboard.tsx` and `DemoOrganizerPage.tsx` are direct workspace entries. The surface names govern file placement. The API recognizes the account roles described in [identity and responsibilities](../../../business/identity.md). Shared SALIKHA workspace presentation belongs in `components/salikha/` and its styles in `styles/salikha/`. The [Supporting Documents screen](../../../../apps/web/src/components/salikha/SupportingDocumentsPage.tsx) serves both organizer and legacy admin routes with their respective API clients. Components used across other workspaces or by public and workspace views belong in their domain folder. `components/public/` owns public-only compositions. `components/app/` is limited to the three entry and navigation files above. Keep Astro URLs in `pages/`. Sample photos and bookings live under `demo/catalog/` and `demo/booking-requests/`. SALIKHA samples live under `demo/salikha/`, with browser-local storage and mutations under `lib/services/salikha/`.
+Place each workspace shell, navigation, and role-specific screens under `components/workspaces/<surface>/`. Shared workspace presentation belongs in `components/salikha/` and its styles in `styles/salikha/`. Cross-workspace and public/workspace compositions belong in their domain folder. Keep public-only composition in `components/public/`, entry and navigation files in `components/app/`, and Astro routes in `pages/`. Keep sample data in `demo/<domain>/` and browser-only storage and demo mutations in `lib/services/<domain>/`.
 
 `lib/data/catalog/{packages,services,media,page-query}.ts` and `lib/data/booking-requests/{requests,packages}.ts` illustrate cohesive responsibility groups. Multiple related operations may share one file; split when responsibilities meaningfully differ, not one file per endpoint. The HTTP wrapper is `lib/http/request.ts`. The `auth`, `http`, `navigation`, and `pagination` infrastructure modules are explicit exceptions to domain grouping inside `lib`. `styles/app.css` is the stylesheet entry exception. Place new app styles under their domain and import them from the appropriate entry. Shared presentation belongs in `packages/ui`, shared tokens in `packages/theme`, and established shared contracts in `packages/contracts`; follow the [reuse workflow](../../packages/references/reuse.md#required-workflow-for-every-ui-change).
 

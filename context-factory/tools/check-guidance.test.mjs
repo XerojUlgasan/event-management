@@ -6,7 +6,9 @@ import { dirname, join, relative } from "node:path";
 import { checkGuidance } from "./check-guidance.mjs";
 
 const skills = [
+  "areas/ai",
   "areas/api",
+  "areas/background-jobs",
   "areas/frontend",
   "areas/packages",
   "areas/contracts",
@@ -17,8 +19,7 @@ const skills = [
   "workflows/pull-requests",
 ];
 const routes = [
-  "business/README.md",
-  "runs/README.md",
+  "routing-checks.md",
   "areas/packages/references/reuse.md",
   "areas/api/references/auth-and-sessions.md",
   "areas/contracts/references/api-type-sync.md",
@@ -56,7 +57,6 @@ async function fixture(t) {
     "# Review\n",
   );
   const edges = {
-    "AGENTS.md": ["context-factory/runs/README.md"],
     "context-factory/areas/frontend/SKILL.md": [
       "context-factory/areas/packages/SKILL.md",
       "context-factory/areas/frontend/references/project-structure.md",
@@ -79,7 +79,6 @@ async function fixture(t) {
       "pg-query",
       "seed-a-table",
     ].map((name) => `context-factory/workflows/qa/references/${name}.md`),
-    "context-factory/runs/README.md": ["context-factory/runs/TEMPLATE.md"],
   };
   for (const [from, targets] of Object.entries(edges)) {
     for (const target of targets) {
@@ -110,17 +109,12 @@ async function rejects(root, phrase) {
   );
 }
 
-test("valid linked guidance passes and ignores code examples and historic paths", async (t) => {
+test("valid linked guidance passes and ignores example links", async (t) => {
   const root = await fixture(t);
   await append(
     root,
     "docs/guide.md",
     "\n```md\n[example](missing.md)\n```\n`[example](missing.md)`\n",
-  );
-  await put(
-    root,
-    "context-factory/history/decisions/old.md",
-    "`context-factory/engineering/old`\n",
   );
   assert.deepEqual((await checkGuidance(root)).problems, []);
 });
@@ -237,26 +231,14 @@ test("frontend cannot lose the mandatory downstream reuse link", async (t) => {
   );
 });
 
-test("run records require a valid filename, metadata, resume section, and an index or predecessor chain", async (t) => {
+test("retired product and history directories cannot reappear in guidance", async (t) => {
   const root = await fixture(t);
-  const record = "context-factory/runs/2026-11-14_10-59-01_first-run.md";
-  const body =
-    "# Run\nStarted: now\nUpdated: now\nStatus: in-progress\nScope: test\nCheckout: main\nContinues: none\n\n## Resume here\nContinue.\n";
-  await put(root, record, body);
-  await rejects(root, "first-run.md: unreachable from runs index");
-  await append(
-    root,
-    "context-factory/runs/README.md",
-    "\n[Recent](2026-11-14_10-59-02_next-run.md)\n",
-  );
-  await put(
-    root,
-    "context-factory/runs/2026-11-14_10-59-02_next-run.md",
-    body + "\n[Prior](2026-11-14_10-59-01_first-run.md)\n",
-  );
-  assert.deepEqual((await checkGuidance(root)).problems, []);
-  await put(root, "context-factory/runs/bad-name.md", "# Bad\n");
-  await rejects(root, "bad-name.md: invalid run filename");
-  await rejects(root, "bad-name.md: missing run metadata Started");
-  await rejects(root, "bad-name.md: missing Resume here section");
+
+  for (const directory of ["business", "runs", "history"]) {
+    const path = `context-factory/${directory}`;
+    await put(root, `${path}/README.md`, "# Retired\n");
+    await append(root, "AGENTS.md", `\n[Retired](${path}/README.md)\n`);
+    await rejects(root, `${path}: obsolete guidance path exists`);
+    await rejects(root, `AGENTS.md: stale path ${path}`);
+  }
 });

@@ -22,6 +22,6 @@ Use for behavior checks and evidence. Confirm the actual checkout, process, API/
 1. State the claim, expected result, relevant role/input, and check that could disprove it. For behavior changes, cover meaningful invalid, failed, stale/concurrent, and success cases from the affected contract.
 2. Inspect test setup and side effects. Prefer existing focused tests and disposable fixtures; review-only work does not authorize shared-data writes, resets, migrations, or restarts. Do not alter another user's records.
 3. Inspect actual output and, when persistence is claimed, read back the saved result. Direct SQL checks DB access; it does not impersonate an application role. Browser permission controls require authenticated API proof too.
-4. Record result, artifact/environment, evidence, and gaps in the [run](../../runs/README.md). Clean up only task-created fixtures/sessions and record any remaining side effects.
+4. Report the result, revision, environment, evidence, and gaps. Clean up only task-created fixtures/sessions and record any remaining side effects.
 
 Source, types, tests, API responses, DB rows, browser journeys, emulators, and real providers establish different boundaries. Simulated responses/fake storage do not prove live providers. If setup is unavailable, report the gap rather than turning it into a pass.

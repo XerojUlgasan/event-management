@@ -1,6 +1,6 @@
 # API structure and routes
 
-Inspect the affected route, service, data query, tests, and callers for the current contract. See the [business rules](../../../business/README.md) for intended behavior and the [product reference](../../../business/product.md) for implementation status. Check `/openapi.json` and source for current HTTP behavior.
+Inspect the affected route, service, data query, tests, and callers. Compare behavior with the authorized requirements and the running API's `/openapi.json`.
 
 ## Ownership
 
@@ -15,12 +15,10 @@ Inspect the affected route, service, data query, tests, and callers for the curr
 
 ### Organizer subscription checkout
 
-First checkout and private business setup use `/v1/organizer-onboarding`. Status, renewal checkout, and payment attempts use `/v1/organizer-operations/subscription` and its subroutes for the selected workspace. The server prices Starter at PHP 499.50. Each verified capture grants one Manila calendar month from the later of capture and current expiry. Status reads can reconcile a delayed callback. [Onboarding routes](../../../../apps/api/src/controllers/organizer-onboarding/index.ts) · [Billing routes](../../../../apps/api/src/controllers/organizer-operations/index.ts)
+For billing changes, start with the [onboarding router](../../../../apps/api/src/controllers/organizer-onboarding/index.ts), [organizer operations router](../../../../apps/api/src/controllers/organizer-operations/index.ts), and [subscription tests](../../../../apps/api/tests/organizer-subscriptions.test.ts).
 
 Apply the subscription migrations before deploying the Edge bundle. Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching environment. On Supabase, the Xendit callback path is `/functions/v1/api/v1/webhooks/xendit`. Checkout returns use the configured HTTPS `WEB_ORIGIN`. [API environment example](../../../../apps/api/.env.example) · [Callback handler](../../../../apps/api/src/controllers/webhooks/index.ts)
 
-## Cross-domain safeguards
+## Route verification
 
-- Requested-day scheduling and event-day create/move/cancel routes are registered through the event-day router; quotation routes through the booking-request router. Check both the router and operation middleware before assuming ordinary booking-read access grants administrative access.
-- Booking inquiry details use the catalog record referenced by `package_id`; a private proposal has its own owner. Signed-in conversations do not expire automatically; guest conversations expire after 24 hours without messages from either side. Conversation availability is derived from ownership and saved message activity; there is no stored closed state. Read the affected [business reference](../../../business/README.md) and current service before altering these flows.
-- When changing a browser-facing route, follow [API and type synchronization](../../contracts/references/api-type-sync.md); inspect response and permission/error paths as well as OpenAPI.
+Check middleware on both the registering router and the affected operation, including nested routes. Use the [auth and sessions guide](auth-and-sessions.md) for permissions and [API and type synchronization](../../contracts/references/api-type-sync.md) for browser-facing changes. Compare actual success and error responses with OpenAPI.

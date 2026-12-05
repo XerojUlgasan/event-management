@@ -5,7 +5,7 @@ description: Review a Clemora diff, branch, PR, working tree, or design with sou
 
 # Review
 
-Read the [code-review reference](references/code-review.md) and affected area/domain guides. Review remains read-only; implement accepted fixes only within a separately authorized change phase.
+Read the [code-review reference](references/code-review.md) and the affected area guides. Review remains read-only; implement accepted fixes only within a separately authorized change phase.
 
 1. Resolve the artifact and actual comparison base. Include staged, unstaged, and untracked contents for working-tree review; inspect full hunks and callers. Resolve repository/remote identity before relying on PR metadata.
 2. Establish expected behavior from approved requirements and current source. Trace client state → validation/permissions → business decisions/transactions → query → response → visible/persisted result. Inspect only existing layers.
