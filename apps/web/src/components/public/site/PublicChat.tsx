@@ -412,7 +412,7 @@ export default function PublicChat({
 
       if (result.assistantError)
         setError(
-          "Your message was sent, but an automatic reply is unavailable. Our team can still respond.",
+          "Your message was saved, but the assistant could not reply. Try again or use the storefront inquiry form.",
         );
     } catch (cause) {
       if (threadRef.current?.conversation.id !== conversationId) return;

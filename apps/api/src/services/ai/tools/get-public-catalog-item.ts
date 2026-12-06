@@ -12,6 +12,7 @@ import type { AssistantToolContext } from "./assistant-tool-context.js";
 export function createGetPublicCatalogItemTool({
   db,
   customerMessageId,
+  organizerCatalog,
   turnId,
   assertActive,
   onPersistenceFailure,
@@ -66,6 +67,7 @@ export function createGetPublicCatalogItemTool({
         errorCode = "detail_unavailable";
         const output = await getPublicCatalogItemService({
           db,
+          organizerCatalog,
           input,
           abortSignal,
         });

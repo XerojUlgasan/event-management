@@ -956,7 +956,7 @@ test("organizer approval writes one staff inquiry and replay returns its origina
   const { customer, organizer, conversation, service, draft, summary } =
     await organizerDraft();
   assert.match(summary.body, /Luna Events/);
-  assert.match(summary.body, /Flexible · A July weekend/);
+  assert.match(summary.body, /Flexible, A July weekend/);
   assert.match(summary.body, /Outside venue · The family garden/);
   assert.ok(
     summary.body.includes(

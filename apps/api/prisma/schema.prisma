@@ -108,6 +108,7 @@ model Conversation {
   customerId      String?   @map("customer_id") @db.Uuid
   aiEnabled       Boolean   @default(true) @map("ai_enabled")
   aiVersion       Int       @default(0) @map("ai_version")
+  isOrganizerAssistant Boolean @default(false) @map("is_organizer_assistant")
   aiHandoff       Json?     @map("ai_handoff") @db.JsonB
   conversationMemory String? @map("conversation_memory") @db.Text
   bookingRequestId String?  @unique @map("booking_request_id") @db.Uuid
@@ -498,6 +499,7 @@ model BookingRequest {
   durationMode String? @map("duration_mode")
   requestedServices Json? @map("requested_services") @db.JsonB
   inquiryDetails Json? @map("inquiry_details") @db.JsonB
+  assistantDraftDetails Json? @map("assistant_draft_details") @db.JsonB
   budget String?
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique

@@ -1,3 +1,4 @@
+import type { CatalogKnowledgeCandidates } from "./load-knowledge-sources.js";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -5,6 +6,7 @@ export async function searchCatalogKnowledgeData(
   db: Transaction<DB>,
   embedding: number[],
   model: string,
+  candidates?: CatalogKnowledgeCandidates,
 ) {
   const extension = await sql<{ schema: string }>`
     select n.nspname as schema from pg_catalog.pg_extension e
@@ -34,6 +36,7 @@ export async function searchCatalogKnowledgeData(
       and k.embedding_model = ${model}
       and ((p.id is not null and p.package_type = 'catalog' and p.archived_at is null)
         or (s.id is not null and s.archived_at is null))
+      ${candidates ? sql`and ${sql.ref(candidates.kind === "package" ? "k.package_id" : "k.service_id")} = any(${candidates.ids}::uuid[])` : sql``}
     order by similarity desc, k.id
   `.execute(db);
 }

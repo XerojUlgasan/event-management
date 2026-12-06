@@ -1,3 +1,4 @@
+import type { OrganizerCatalogScope } from "../organizer-catalog-scope.js";
 import type { HumanHandoffScope } from "../../../data/messages/request-human-handoff.js";
 import type { ConversationMemoryScope } from "../../../data/messages/conversation-memory.js";
 import type { MessageWithSender } from "../../../data/messages/types.js";
@@ -9,6 +10,7 @@ export type AssistantToolContext = {
   db: Kysely<DB>;
   customerMessageId: string;
   turnId: string;
+  organizerCatalog?: OrganizerCatalogScope;
   assertActive: () => Promise<void>;
   onPersistenceFailure: () => void;
   canRecord?: () => boolean;

@@ -81,6 +81,7 @@ export interface BackgroundJobs {
 }
 
 export interface BookingRequests {
+  assistant_draft_details: Json | null;
   budget: string | null;
   contact_name: string | null;
   created_at: Generated<Timestamp>;
@@ -153,6 +154,7 @@ export interface Conversations {
   guest_customer_message_count: Generated<number>;
   guest_identity_id: string | null;
   id: Generated<string>;
+  is_organizer_assistant: Generated<boolean>;
   organizer_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }

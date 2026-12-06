@@ -6549,3 +6549,101 @@ test("a completed booking draft uses the standard review after a supporting docu
       .execute();
   }
 });
+
+test("organizer assistant submits a corrected flexible draft through Messages", async () => {
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      name: "Luna Assisted Events",
+      slug: "luna-assisted-events",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const response = await call(
+    "/messages/conversation?organizerSlug=luna-assisted-events",
+    customer.cookie,
+  );
+  assert.equal(response.status, 200);
+  const { conversation } = threadSchema.parse(await response.json());
+  const id = conversation.id;
+
+  useToolCalls([
+    {
+      toolName: "updateBookingDraft",
+      input: {
+        eventType: "Wedding",
+        guestCount: 100,
+        dateFlexible: true,
+        datePreference: "A July weekend",
+        timeZone: "Asia/Manila",
+        venueMode: "outside",
+        preferredVenueLocation: "Family garden",
+        contactName: "Test Person",
+        phoneNumber: "09123456789",
+        upsertServices: [
+          { customName: "Acoustic duo", hours: 2 },
+          { customName: "Flower styling" },
+        ],
+      },
+    },
+  ]);
+  const review = await send(
+    id,
+    "Prepare a flexible wedding inquiry for 100 guests at our family garden.",
+  );
+  assert.equal(review.assistantError, null);
+  assert.match(review.assistantMessage?.body ?? "", /Luna Assisted Events/);
+  assert.match(review.assistantMessage?.body ?? "", /Guest count[^\n]*100/);
+
+  useToolCalls(
+    [{ toolName: "updateBookingDraft", input: { guestCount: 120 } }],
+    undefined,
+    "continue",
+  );
+  const correction = await send(
+    id,
+    "Change the guest count to 120 first.",
+    review.assistantMessage!.id,
+  );
+  assert.equal(correction.assistantError, null);
+  assert.match(correction.assistantMessage?.body ?? "", /Guest count[^\n]*120/);
+  assert.match(correction.assistantMessage?.body ?? "", /Family garden/);
+
+  useConsent();
+  const approval = {
+    conversationId: id,
+    requestId: randomUUID(),
+    reviewMessageId: correction.assistantMessage!.id,
+    body: "Yes, please send the 120-guest inquiry.",
+  };
+  const submitted = await call(
+    "/messages/conversation/messages",
+    customer.cookie,
+    approval,
+  );
+  assert.equal(submitted.status, 201);
+  const receipt = customerMessageResultSchema.parse(await submitted.json());
+  assert.equal(receipt.assistantError, null);
+  assert.match(receipt.assistantMessage?.body ?? "", /Open inquiry/);
+  const replayed = await call(
+    "/messages/conversation/messages",
+    customer.cookie,
+    approval,
+  );
+  const replay = customerMessageResultSchema.parse(await replayed.json());
+  assert.equal(replay.assistantMessage?.id, receipt.assistantMessage?.id);
+
+  const records = await db
+    .selectFrom("booking_requests")
+    .select(["organizer_id", "guest_count", "inquiry_details", "reference"])
+    .where("customer_id", "=", customer.id)
+    .where("event_type", "=", "Wedding")
+    .where("guest_count", "=", 120)
+    .where("submitted_at", "is not", null)
+    .execute();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].organizer_id, organizer.id);
+  assert.match(JSON.stringify(records[0].inquiry_details), /Acoustic duo/);
+  assert.ok(receipt.assistantMessage?.body.includes(records[0].reference));
+});

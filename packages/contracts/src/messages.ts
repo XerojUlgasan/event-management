@@ -38,6 +38,10 @@ export type CatalogBrowse = z.infer<typeof catalogBrowseSchema>;
 const recommendationFields = {
   id: z.uuid(),
   slug: z.string(),
+  url: z
+    .string()
+    .regex(/^\/o\/[^/]+\/(?:packages|services)\/[^/]+$/)
+    .optional(),
   name: z.string(),
   description: z.string(),
   imageUrl: z.string().nullable(),

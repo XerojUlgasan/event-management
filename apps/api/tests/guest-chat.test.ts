@@ -1,4 +1,8 @@
 import {
+  testOrganizerId,
+  testOrganizerOptions,
+} from "./helpers/test-organizer.js";
+import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
 } from "./helpers/legacy-admin-fixture.js";
@@ -73,7 +77,7 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  pool = new Pool({ ...connection, database });
+  pool = new Pool({ ...connection, database, options: testOrganizerOptions });
   const root = new URL("../prisma/migrations/", import.meta.url);
 
   for (const entry of (await readdir(root, { withFileTypes: true }))
@@ -85,9 +89,18 @@ before(async () => {
   }
 
   await prepareLegacyOrganizer(pool);
+  await pool.query(
+    "insert into ai_agent_settings (id, organizer_id) values (1, $1)",
+    [testOrganizerId],
+  );
+  await pool.query(
+    "insert into business_information (id, organizer_id) values (1, $1)",
+    [testOrganizerId],
+  );
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
   setTestConfig({ TEXT_MODEL: modelId });
+  setTestConfig({ EMBEDDING_MODEL: "google/gemini-embedding-2" });
   useReply("Hello from AMAC AI");
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -1821,12 +1834,12 @@ test("storefront chat resumes per organizer and customer, with private guest cla
 
   await read(await call(`/guest/conversations/${id}`, first.cookie), 404);
   await read(await call(`/messages/conversations/${id}`, other.cookie), 404);
-  await read(await call(`/admin/conversations/${id}`, team.cookie), 404);
+  await read(await call(`/admin/conversations/${id}`, team.cookie), 403);
   await read(
     await call(`/admin/conversations/${id}/read`, team.cookie, {
       messageId: sent.message.id,
     }),
-    404,
+    403,
   );
   await read(
     await call(

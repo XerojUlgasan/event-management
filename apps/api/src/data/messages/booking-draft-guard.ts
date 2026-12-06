@@ -102,7 +102,7 @@ export async function readBookingDraftData(
     .select(utcTimestampSql("booking_requests.updated_at").as("revision"))
     .where("c.id", "=", conversationId)
     .where(
-      sql<boolean>`not c.is_organizer_assistant or c.customer_id is not distinct from booking_requests.customer_id`,
+      sql<boolean>`(not c.is_organizer_assistant or c.customer_id is not distinct from booking_requests.customer_id)`,
     )
     .where("submitted_at", "is", null)
     .executeTakeFirst();

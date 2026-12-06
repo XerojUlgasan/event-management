@@ -288,3 +288,39 @@ test("draft organizer catalog is excluded from AI public retrieval", async () =>
     null,
   );
 });
+
+test("Realtime permits organizer assistant discovery only to the owning customer", async () => {
+  const customer = await account("customer");
+  const staff = await account("admin", alpha);
+  const {
+    rows: [thread],
+  } = await pool.query(
+    "insert into conversations (organizer_id, customer_id, is_organizer_assistant) values ($1, $2, true) returning id",
+    [alpha, customer.id],
+  );
+  const client = await pool.connect();
+
+  try {
+    for (const [actor, expected] of [
+      [customer, true],
+      [staff, false],
+    ] as const) {
+      await client.query("select set_config('request.jwt.claims', $1, false)", [
+        JSON.stringify({
+          role: "authenticated",
+          clemora_scope: "conversation_messages",
+          clemora_session_id: actor.session,
+          sub: actor.id,
+          conversation_id: thread.id,
+        }),
+      ]);
+      const result = await client.query(
+        "select clemora_realtime_access.can_receive_conversation($1) as allowed",
+        [`conversation:${thread.id}`],
+      );
+      assert.equal(result.rows[0].allowed, expected);
+    }
+  } finally {
+    client.release();
+  }
+});

@@ -1,4 +1,8 @@
 import type { Transaction } from "kysely";
+import {
+  publicCatalogPackages,
+  publicCatalogServices,
+} from "./public-catalog-queries.js";
 import type { DB } from "../../db/types.js";
 
 type Filters = {
@@ -12,23 +16,17 @@ type Filters = {
 export async function searchPublicCatalogData(
   db: Transaction<DB>,
   input: Filters,
+  organizerId?: string,
 ) {
   if (input.catalogType === "package") {
-    let q = db
-      .selectFrom("packages")
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("organizers as public_organizer")
-            .select("public_organizer.id")
-            .whereRef("public_organizer.id", "=", "packages.organizer_id")
-            .where("public_organizer.published_at", "is not", null),
-        ),
-      )
-      .select(["id", "name", "slug", "description", "price", "max_guests"])
-      .where("package_type", "=", "catalog")
-      .where("archived_at", "is", null)
-      .where("published_at", "is not", null);
+    let q = publicCatalogPackages(db, organizerId).select([
+      "id",
+      "name",
+      "slug",
+      "description",
+      "price",
+      "max_guests",
+    ]);
 
     if (input.minPricePesos !== undefined)
       q = q.where("price", ">=", input.minPricePesos);
@@ -54,27 +52,15 @@ export async function searchPublicCatalogData(
     }));
   }
 
-  let q = db
-    .selectFrom("services")
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom("organizers as public_organizer")
-          .select("public_organizer.id")
-          .whereRef("public_organizer.id", "=", "services.organizer_id")
-          .where("public_organizer.published_at", "is not", null),
-      ),
-    )
-    .select([
-      "id",
-      "name",
-      "slug",
-      "description",
-      "fixed_price_pesos",
-      "hourly_rate_pesos",
-      "included_hours",
-    ])
-    .where("archived_at", "is", null);
+  let q = publicCatalogServices(db, organizerId).select([
+    "id",
+    "name",
+    "slug",
+    "description",
+    "fixed_price_pesos",
+    "hourly_rate_pesos",
+    "included_hours",
+  ]);
 
   if (input.pricingType === "fixed")
     q = q.where("fixed_price_pesos", "is not", null);
