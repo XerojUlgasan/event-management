@@ -934,6 +934,91 @@ test("request-only service is offered by its row and removal uses booking revisi
   assert.equal(JSON.parse(writes()[0].body).totalHours, 3);
 });
 
+for (const catalogRate of [null, 50]) {
+  test(`organizer can offer a requested service with catalog hourly rate ${catalogRate}`, async () => {
+    const organizer = { id: "organizer-1", slug: "test-organizer" };
+    const service = {
+      id: "request-1",
+      serviceId: "service-1",
+      name: "Lighting",
+      hours: 3,
+      notes: null,
+      included: false,
+      updatedAt: time,
+    };
+    const booking = {
+      id: "booking-1",
+      status: "under_review",
+      updatedAt: time,
+      requestedServices: [service],
+    };
+    const updatePath =
+      "/v1/organizer-operations/inquiries/booking-1/addons/request-1";
+    scenario = {
+      intercept: (path, method, options) => {
+        if (path === "/v1/admin/organizer-catalog" && method === "GET") {
+          assert.equal(options.headers["X-Organizer-Slug"], organizer.slug);
+
+          return Promise.resolve(
+            json({
+              items: [
+                {
+                  id: service.serviceId,
+                  collection: "services",
+                  archivedAt: null,
+                  pricePesos: null,
+                  includedHours: null,
+                  hourlyRatePesos: catalogRate,
+                },
+              ],
+            }),
+          );
+        }
+
+        if (path === updatePath && method === "PATCH") {
+          assert.equal(options.headers["X-Organizer-Id"], organizer.id);
+
+          return Promise.resolve(json({ bookingRequest: booking }));
+        }
+
+        return null;
+      },
+    };
+    await render(BookingOfferAddons, {
+      booking,
+      organizer,
+      onChanged: () => {},
+    });
+    await click("Add Lighting");
+
+    const rateInput = document.querySelector("dialog[open] input[required]");
+    assert.ok(rateInput, "The add-on pricing form opens");
+    assert.equal(
+      rateInput.value,
+      catalogRate === null ? "" : String(catalogRate),
+    );
+
+    if (catalogRate === null) {
+      await click("Save add-on");
+      assert.equal(writes().length, 0);
+      await change("Hourly rate", "75");
+    }
+
+    await click("Save add-on");
+    assert.equal(writes().length, 1);
+    assert.equal(writes()[0].path, updatePath);
+    assert.deepEqual(JSON.parse(writes()[0].body), {
+      expectedBookingUpdatedAt: time,
+      totalHours: 3,
+      pricing: {
+        fixedPricePesos: null,
+        includedHours: null,
+        hourlyRatePesos: catalogRate ?? 75,
+      },
+    });
+  });
+}
+
 test("preparation shows server-owned add-ons and cancellation writes nothing", async () => {
   scenario = { addons: [addonItem(), hourlyItem()] };
   await renderAdmin();

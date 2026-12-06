@@ -48,6 +48,7 @@ export async function attachBookingPackageService(
       booking.guest_count != null && booking.guest_count > pkg.max_guests,
     );
     await createAuditEventData(trx, {
+      organizer_id: booking.organizer_id,
       actor_id: actor,
       action: "booking.catalog_package_attached",
       entity_type: "booking_request",

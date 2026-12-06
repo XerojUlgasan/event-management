@@ -23,14 +23,21 @@ export async function getBookingPackageHistoryService(
   id: string,
   input: { limit: number; cursor?: string },
 ) {
-  if (!(await findBookingRequestData(db, id))) return null;
+  const booking = await findBookingRequestData(db, id);
+
+  if (!booking) return null;
 
   const scope = JSON.stringify(["private-package-history", id]);
   const position = parsePageCursor(input.cursor, positionSchema, scope);
-  const rows = await listCustomPackageHistoryData(db, id, {
-    limit: input.limit,
-    position,
-  });
+  const rows = await listCustomPackageHistoryData(
+    db,
+    id,
+    booking.organizer_id,
+    {
+      limit: input.limit,
+      position,
+    },
+  );
 
   const page = createPage(rows, input.limit, (row) =>
     encodePageCursor(scope, { createdAt: row.cursor_created_at, id: row.id }),

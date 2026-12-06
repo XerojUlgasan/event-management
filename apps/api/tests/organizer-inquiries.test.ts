@@ -1406,6 +1406,130 @@ test("organizers can quote and revise package-free storefront inquiries within t
   );
   assert.equal(update.version, 2);
   assert.equal(update.totalAmountMinor, 800000);
+
+  const readAudits = async () =>
+    (
+      await pool.query(
+        `select action, organizer_id from audit_events
+         where (entity_type = 'booking_request' and entity_id = $1
+                and action in ('booking.custom_package_created', 'booking.addon_changed'))
+            or (entity_type = 'quotation' and entity_id in ($2, $3)
+                and action = 'quotation.sent')
+         order by action`,
+        [inquiryId, original.id, update.id],
+      )
+    ).rows;
+
+  const expectedAudits = [
+    "booking.addon_changed",
+    "booking.custom_package_created",
+    "quotation.sent",
+    "quotation.sent",
+  ].map((action) => ({ action, organizer_id: betaId }));
+
+  assert.deepEqual(await readAudits(), expectedAudits);
+
+  // Reproduce audit rows written before organizers were passed to the writers.
+  await pool.query(
+    "update audit_events set organizer_id = $1 where entity_id in ($2, $3)",
+    [alphaId, inquiryId, original.id],
+  );
+  const unrelated = await pool.query(
+    `insert into audit_events (organizer_id, action, entity_type, entity_id)
+     values ($1, 'fixture.unrelated', 'booking_request', $2) returning id`,
+    [alphaId, inquiryId],
+  );
+  await pool.query(
+    await readFile(
+      new URL(
+        "../prisma/migrations/20261206084520_repair_booking_audit_ownership/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(await readAudits(), expectedAudits);
+  assert.deepEqual(
+    (
+      await pool.query("select organizer_id from audit_events where id = $1", [
+        unrelated.rows[0].id,
+      ])
+    ).rows,
+    [{ organizer_id: alphaId }],
+  );
+  const { quotation: repairedReplay } = await read(
+    scoped("/quotations/send", betaAdmin, betaId, input),
+  );
+  assert.equal(repairedReplay.id, original.id);
+  assert.equal(repairedReplay.totalAmountMinor, original.totalAmountMinor);
+  assert.deepEqual(await readAudits(), expectedAudits);
+
+  const quotationPath = "/v1/organizer-operations/quotations";
+  const quoteDetail = quotationPath + "/" + original.id;
+  const betaResponse = await app.request(quoteDetail, {
+    headers: { cookie: betaAdmin, "X-Organizer-Slug": "beta" },
+  });
+  assert.equal(betaResponse.headers.get("Cache-Control"), "private, no-store");
+  const betaReview = await read(betaResponse);
+  assert.equal(betaReview.id, original.id);
+  assert.equal(betaReview.amountMinor, 700000);
+
+  const { quotations: ownQuotes } = await read(
+    app.request(quotationPath, {
+      headers: { cookie: betaAdmin, "X-Organizer-Id": betaId },
+    }),
+  );
+  assert.ok(ownQuotes.some(({ id }: { id: string }) => id === update.id));
+
+  await read(
+    app.request(quoteDetail, {
+      headers: { cookie: alphaAdmin, "X-Organizer-Id": alphaId },
+    }),
+    404,
+  );
+  await read(
+    app.request(quoteDetail, {
+      headers: { cookie: alphaAdmin, "X-Organizer-Slug": "beta" },
+    }),
+    403,
+  );
+  await read(
+    app.request(quotationPath, { headers: { cookie: betaAdmin } }),
+    403,
+  );
+
+  const membership = await pool.query(
+    `insert into organizer_memberships (organizer_id, user_id, role)
+     select $1, user_id, 'admin' from sessions where token_hash = $2 returning user_id`,
+    [alphaId, hashSessionToken(betaAdmin.slice("em_session=".length))],
+  );
+
+  try {
+    const { quotations: otherQuotes } = await read(
+      app.request(quotationPath, {
+        headers: { cookie: betaAdmin, "X-Organizer-Id": alphaId },
+      }),
+    );
+    assert.ok(
+      !otherQuotes.some(({ id }: { id: string }) => id === original.id),
+    );
+    await read(
+      app.request(quoteDetail, {
+        headers: {
+          cookie: betaAdmin,
+          "X-Organizer-Id": alphaId,
+          "X-Organizer-Slug": "beta",
+        },
+      }),
+      403,
+    );
+  } finally {
+    await pool.query(
+      "delete from organizer_memberships where organizer_id = $1 and user_id = $2",
+      [alphaId, membership.rows[0].user_id],
+    );
+  }
+
   const older = await read(request("/quotations/" + original.id, buyer));
   assert.equal(older.quotation.totalAmountMinor, 700000);
   const latest = await read(request("/quotations/" + update.id, buyer));

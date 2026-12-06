@@ -17,6 +17,7 @@ import {
   Badge,
   Button,
   DataTable,
+  Dialog,
   Drawer,
   FormField,
   Icon,
@@ -38,6 +39,7 @@ import {
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ConversationContext } from "../../../messages/ConversationContext";
+import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
   ChatThread,
@@ -393,7 +395,8 @@ function OrganizerMessages({
   organizerId,
   workspaceHref,
   conversationId,
-}: InquiryScope & { conversationId?: string }) {
+  canQuote,
+}: InquiryScope & { conversationId?: string; canQuote?: boolean }) {
   const [activeId, setActiveId] = useState(conversationId ?? null);
   const [readMessages, setReadMessages] = useState<Record<string, string>>({});
   const inboxPane = useRef<HTMLElement>(null);
@@ -630,6 +633,7 @@ function OrganizerMessages({
                 id={activeId}
                 organizerId={organizerId}
                 workspaceHref={workspaceHref}
+                canQuote={canQuote}
                 onRead={noteRead}
                 onReply={refreshInboxAfterReply}
               />
@@ -643,6 +647,7 @@ function OrganizerMessages({
 
 type OrganizerThreadProps = InquiryScope & {
   id: string;
+  canQuote?: boolean;
   onRead: (conversation: ChatConversation) => void;
   onReply: () => void;
 };
@@ -669,6 +674,7 @@ function OrganizerThreadContent({
   organizerId,
   workspaceHref,
   id,
+  canQuote,
   onRead,
   onReply,
   initialThread,
@@ -677,6 +683,7 @@ function OrganizerThreadContent({
   const { conversation, messages, nextCursor } = thread;
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [quotationId, setQuotationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -848,6 +855,7 @@ function OrganizerThreadContent({
             {messages.map((message) => (
               <article
                 key={message.id}
+                data-message-id={message.id}
                 data-organizer-reply={message.senderRole === "admin"}
               >
                 <div className="organizer-message-meta">
@@ -866,6 +874,17 @@ function OrganizerThreadContent({
                   {message.body ||
                     (message.images?.length ? "Image attachment" : null)}
                 </p>
+                {canQuote &&
+                  conversation.bookingRequestId &&
+                  message.quotationId && (
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      onClick={() => setQuotationId(message.quotationId)}
+                    >
+                      View quotation
+                    </Button>
+                  )}
               </article>
             ))}
           </div>
@@ -916,6 +935,16 @@ function OrganizerThreadContent({
           panelId={detailsId}
           onClose={() => setDetailsOpen(false)}
         />
+      )}
+      {canQuote && conversation.bookingRequestId && quotationId && (
+        <Dialog title="Quotation" onClose={() => setQuotationId(null)}>
+          <BookingQuotations
+            bookingId={conversation.bookingRequestId}
+            quotationId={quotationId}
+            organizerId={organizerId}
+            admin
+          />
+        </Dialog>
       )}
     </div>
   );
@@ -1274,6 +1303,7 @@ export function OrganizerOperations({
         <OrganizerMessages
           key={organizerSlug}
           conversationId={conversationId}
+          canQuote={canQuote}
           {...scope}
         />
       );

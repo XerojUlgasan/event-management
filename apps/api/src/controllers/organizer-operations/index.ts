@@ -30,7 +30,10 @@ import {
   listOrganizerQuotationsService,
   listOrganizerScheduleService,
 } from "../../services/booking-requests/list-organizer-operations.js";
-import { registerInquiryQuotationRoutes } from "./inquiry-quotations.js";
+import {
+  registerInquiryQuotationRoutes,
+  requireQuotationOrganizerAdmin,
+} from "./inquiry-quotations.js";
 import { quotationSchema } from "../quotations/schemas.js";
 
 import {
@@ -78,16 +81,12 @@ for (const path of [
   "inquiries/*",
   "conversations",
   "conversations/*",
+  "quotations",
+  "quotations/*",
 ])
   routes.use(`/organizer-operations/${path}`, requireOrganizerInquiryMember);
 
-for (const path of [
-  "quotations",
-  "quotations/*",
-  "schedule",
-  "subscription",
-  "subscription/*",
-])
+for (const path of ["schedule", "subscription", "subscription/*"])
   routes.use(`/organizer-operations/${path}`, requireOrganizerAdmin);
 
 routes.post(
@@ -305,6 +304,7 @@ routes.openapi(
   createRoute({
     method: "get",
     path: "/organizer-operations/quotations",
+    middleware: [requireQuotationOrganizerAdmin],
     tags: ["Organizer operations"],
     request: { query: paginationQuerySchema },
     responses: {
@@ -333,6 +333,7 @@ routes.openapi(
   createRoute({
     method: "get",
     path: "/organizer-operations/quotations/{id}",
+    middleware: [requireQuotationOrganizerAdmin],
     tags: ["Organizer operations"],
     request: { params: id },
     responses: {

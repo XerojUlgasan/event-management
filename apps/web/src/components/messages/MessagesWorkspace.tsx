@@ -1071,6 +1071,7 @@ export function MessagesWorkspace({
             key={visibleQuotationId}
             quotationId={visibleQuotationId}
             bookingId={active?.bookingRequestId ?? undefined}
+            organizerId={organizerWorkspace?.id}
             admin={!isTeam}
           />
         </Dialog>

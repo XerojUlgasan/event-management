@@ -12,6 +12,10 @@ import {
   Pagination,
   useNotifications,
 } from "@event-management/ui";
+import {
+  organizerBookingHref,
+  organizerWorkspaceHref,
+} from "../../lib/navigation/salikha-routes";
 import { usePagination } from "../../lib/pagination/use-pagination";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
@@ -387,8 +391,19 @@ function QuotationsView({
       )}
       {admin && quotationId && bookingId && (
         <p className="quotation-meta">
-          <a href={`/app/bookings/${encodeURIComponent(bookingId)}`}>
-            Open booking quotations to prepare an offer
+          <a
+            href={
+              organizerId
+                ? organizerBookingHref(
+                    organizerWorkspaceHref(organizerId),
+                    bookingId,
+                  )
+                : `/app/bookings/${encodeURIComponent(bookingId)}`
+            }
+          >
+            {organizerId
+              ? "Open inquiry to prepare an offer"
+              : "Open booking quotations to prepare an offer"}
           </a>
         </p>
       )}

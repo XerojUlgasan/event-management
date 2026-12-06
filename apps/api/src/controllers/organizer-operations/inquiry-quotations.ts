@@ -42,13 +42,20 @@ import {
 
 const path = "/organizer-operations/inquiries/{id}" as const;
 
-// The organizer inquiry middleware resolves membership for the selected workspace.
+// Membership middleware has already resolved the selected workspace.
+export const requireQuotationOrganizerAdmin = createMiddleware<HonoEnv>(
+  async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+
+    if (c.get("organizer").inquiryOnly)
+      return jsonError(c, "Organizer admin access required", 403);
+
+    await next();
+  },
+);
+
 const authorizeInquiryQuote = createMiddleware<HonoEnv>(async (c, next) => {
   const organizer = c.get("organizer");
-
-  if (organizer.inquiryOnly)
-    return jsonError(c, "Organizer admin access required", 403);
-
   const params = idParams.safeParse({ id: c.req.param("id") });
 
   if (!params.success) return jsonError(c, "Invalid inquiry ID", 400);
@@ -62,11 +69,10 @@ const authorizeInquiryQuote = createMiddleware<HonoEnv>(async (c, next) => {
 
   if (!booking) return jsonError(c, "Inquiry not found", 404);
 
-  c.header("Cache-Control", "private, no-store");
   await next();
 });
 
-const middleware = [authorizeInquiryQuote];
+const middleware = [requireQuotationOrganizerAdmin, authorizeInquiryQuote];
 
 const createProposal = createRoute({
   method: "post",

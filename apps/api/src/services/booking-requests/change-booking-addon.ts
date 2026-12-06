@@ -145,6 +145,7 @@ export async function changeBookingAddonService(
       .executeTakeFirstOrThrow();
 
     await createAuditEventData(trx, {
+      organizer_id: booking.organizer_id,
       actor_id: actorId,
       action: "booking.addon_changed",
       entity_type: "booking_request",

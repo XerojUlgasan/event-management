@@ -1,4 +1,4 @@
-import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
+import type { ServicePricing } from "@event-management/contracts/catalog";
 import type {
   AdminVenue,
   OrganizerCatalog,
@@ -17,7 +17,10 @@ export const listAdminOrganizerCatalog = (slug: string) =>
     scope(slug),
   );
 
-export async function getOrganizerServicePricing(slug: string, id: string) {
+export async function getOrganizerServicePricing(
+  slug: string,
+  id: string,
+): Promise<ServicePricing> {
   const { items } = await listAdminOrganizerCatalog(slug);
 
   const service = items.find(
@@ -27,11 +30,11 @@ export async function getOrganizerServicePricing(slug: string, id: string) {
 
   if (!service) throw new Error("Service pricing is unavailable.");
 
-  return servicePricingSchema.parse({
+  return {
     fixedPricePesos: service.pricePesos,
     hourlyRatePesos: service.hourlyRatePesos,
     includedHours: service.includedHours,
-  });
+  };
 }
 
 export const getAdminVenue = (slug: string, id: string) =>
