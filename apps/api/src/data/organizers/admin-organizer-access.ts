@@ -24,6 +24,7 @@ export function managedBookingScope(
 
 export function managedConversationScope(userId: string, table = "c") {
   return sql<boolean>`${organizerAdminMembership(userId, table + ".organizer_id")}
+    and not ${sql.ref(table + ".is_organizer_assistant")}
     and not exists (
       select 1 from booking_requests inquiry
       where inquiry.id = ${sql.ref(table + ".booking_request_id")}

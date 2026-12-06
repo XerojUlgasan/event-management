@@ -32,9 +32,7 @@ export async function listConversationsData(
 
     if (viewer.storefrontOnly) query = query.where(storefrontConversation("c"));
   } else {
-    query = query
-      .where(managedConversationScope(viewer.adminUserId))
-      .where(sql<boolean>`not c.is_organizer_assistant`);
+    query = query.where(managedConversationScope(viewer.adminUserId));
   }
 
   if (cursor)

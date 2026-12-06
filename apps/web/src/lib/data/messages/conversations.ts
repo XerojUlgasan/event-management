@@ -18,6 +18,7 @@ export type ChatMessage = Omit<
 export type ChatConversation = {
   id: string;
   organizerName?: string | null;
+  isOrganizerAssistant?: boolean;
   textOnly?: boolean;
   customerId: string | null;
   customerName: string;
@@ -67,8 +68,12 @@ export function messagePayload(
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getMyConversation = () =>
-  request<ChatThread>("/messages/conversation");
+export const getMyConversation = (organizerSlug?: string) =>
+  request<ChatThread>(
+    organizerSlug
+      ? `/messages/conversation?organizerSlug=${encodeURIComponent(organizerSlug)}`
+      : "/messages/conversation",
+  );
 
 export const createMyConversation = () =>
   request<ChatThread>("/messages/conversations", {});

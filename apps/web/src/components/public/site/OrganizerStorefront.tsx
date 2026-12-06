@@ -36,6 +36,7 @@ import {
 import { ShowcaseCover } from "./ShowcaseCard";
 import { ShowcaseGallery } from "./ShowcaseGallery";
 import { StorefrontInquiry } from "./StorefrontInquiry";
+import PublicChat from "./PublicChat";
 
 const collections = Object.entries(catalogCollections) as [
   OrganizerCatalogCollection,
@@ -202,6 +203,10 @@ function OrganizerStorefrontContent({
                 <Icon name="arrow" size={18} />
               </a>
               {inquiry}
+              <PublicChat
+                organizerSlug={organizer.slug}
+                organizerName={organizer.name}
+              />
             </div>
           </div>
           <figure className="amac-hero-photo">

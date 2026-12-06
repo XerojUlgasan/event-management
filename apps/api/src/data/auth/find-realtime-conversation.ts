@@ -24,6 +24,7 @@ export function findRealtimeConversationData(
       or([
         and([
           eb("users.role", "!=", "super_admin"),
+          sql<boolean>`not conversations.is_organizer_assistant`,
           canAdminAccessOrganizer(
             sql.ref("conversations.organizer_id"),
             session.user.id,

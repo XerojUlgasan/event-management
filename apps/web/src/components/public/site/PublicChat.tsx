@@ -3,7 +3,6 @@ import {
   Button,
   Icon,
   Markdown,
-  NotificationProvider,
   Textarea,
 } from "@event-management/ui";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
@@ -15,7 +14,6 @@ import {
   useState,
   type MouseEvent,
 } from "react";
-import { AuthProvider } from "../../../lib/auth/AuthProvider";
 import { AuthDialog } from "../../auth/AuthDialog";
 import { canUseCustomerWorkspace } from "../../app/routes";
 import { getMe } from "../../../lib/data/auth/session";
@@ -53,22 +51,18 @@ import {
   hasObservedReply,
   reconcilePendingReplies,
 } from "../../../lib/services/messages/pending-replies";
-import { useAgentProfile } from "../../messages/use-agent-profile";
 import { assertCursorMoved } from "../../../lib/services/messages/older-page";
 import { latestSuggestedReplyMessage } from "../../../lib/services/messages/suggested-replies";
 
-export default function PublicChat() {
-  return (
-    <NotificationProvider>
-      <PublicChatPanel />
-    </NotificationProvider>
-  );
-}
-
-function PublicChatPanel() {
+export default function PublicChat({
+  organizerSlug,
+  organizerName,
+}: {
+  organizerSlug: string;
+  organizerName: string;
+}) {
   const [open, setOpen] = useState(false);
   const [signInHref, setSignInHref] = useState<string | null>(null);
-  const agentProfile = useAgentProfile(open);
   const [thread, setThread] = useState<GuestThread | null>(null);
   const [loading, setLoading] = useState(false);
   const [outbox, setOutbox] = useState<
@@ -149,7 +143,7 @@ function PublicChatPanel() {
       if (profile) {
         setThread(null);
         updateOutbox(() => ({}));
-        const result = await getMyConversation();
+        const result = await getMyConversation(organizerSlug);
         window.location.assign(
           `/app/messages?conversation=${encodeURIComponent(result.conversation.id)}`,
         );
@@ -158,14 +152,14 @@ function PublicChatPanel() {
       }
 
       setAdmin(false);
+
       // Tabs on this origin serialize the first bootstrap, allowing the next
       // request to use the HttpOnly cookie set by the first response.
+      const bootstrap = () => startGuestChat(organizerSlug);
+
       const result = navigator.locks
-        ? await navigator.locks.request(
-            "clemora-guest-bootstrap",
-            startGuestChat,
-          )
-        : await startGuestChat();
+        ? await navigator.locks.request("clemora-guest-bootstrap", bootstrap)
+        : await bootstrap();
 
       if (
         threadRef.current &&
@@ -598,6 +592,7 @@ function PublicChatPanel() {
       <Button
         variant="plain"
         className="amac-text-link public-chat-trigger"
+        aria-expanded={open}
         onClick={() => void openChat()}
       >
         Chat with us
@@ -605,12 +600,12 @@ function PublicChatPanel() {
       {open && (
         <section
           className="chat-panel public-chat-panel"
-          aria-label="Chat with Styled by AMAC"
+          aria-label={`Chat with ${organizerName}`}
         >
           <header className="chat-header">
             <div className="chat-header-copy">
               <strong>Chat with us</strong>
-              <small>Styled by AMAC</small>
+              <small>{organizerName}</small>
             </div>
             <Button
               variant="plain"
@@ -672,10 +667,7 @@ function PublicChatPanel() {
                   </Button>
                 )}
                 {!thread.messages.length && !Object.keys(outbox).length && (
-                  <p>
-                    {agentProfile.greeting ||
-                      "Say hello. Ask us about your event or a package."}
-                  </p>
+                  <p>Ask about your event or a package.</p>
                 )}
                 {addGuestSentMessages(
                   thread.messages,
@@ -702,7 +694,7 @@ function PublicChatPanel() {
                         {message.senderRole === "customer"
                           ? "You"
                           : message.senderRole === "assistant"
-                            ? agentProfile.senderLabel
+                            ? "AI assistant"
                             : message.senderName}
                       </strong>
                       <div className="public-chat-message-body">
@@ -964,14 +956,12 @@ function PublicChatPanel() {
         </section>
       )}
       {signInHref && (
-        <AuthProvider>
-          <AuthDialog
-            title="Continue your conversation"
-            intro="Sign in with a customer account to keep chatting."
-            onClose={() => setSignInHref(null)}
-            onAuthenticated={() => window.location.assign(signInHref)}
-          />
-        </AuthProvider>
+        <AuthDialog
+          title="Continue your conversation"
+          intro="Sign in with a customer account to keep chatting."
+          onClose={() => setSignInHref(null)}
+          onAuthenticated={() => window.location.assign(signInHref)}
+        />
       )}
     </>
   );
