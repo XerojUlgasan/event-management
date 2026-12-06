@@ -425,7 +425,18 @@ export interface XenditWebhookEvents {
   resource_id: string | null;
 }
 
+export interface InquiryWorkflows {
+  booking_request_id: string;
+  closed_at: Timestamp | null;
+  confirmed_at: Timestamp | null;
+  follow_up_action: string | null;
+  follow_up_due_on: Timestamp | null;
+  follow_up_time_zone: string | null;
+  organizer_id: string;
+}
+
 export interface DB {
+  inquiry_workflows: InquiryWorkflows;
   ai_agent_settings: AiAgentSettings;
   ai_tool_calls: AiToolCalls;
   audit_events: AuditEvents;

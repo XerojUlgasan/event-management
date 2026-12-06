@@ -647,3 +647,16 @@ model ShowcaseRecord {
   @@unique([organizerId, id])
   @@map("showcase_records")
 }
+
+// Private acquisition state. Tenant FK, due-date index and checks are specified in SQL.
+model InquiryWorkflow {
+  bookingRequestId String @id @map("booking_request_id") @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  followUpAction String? @map("follow_up_action")
+  followUpDueOn DateTime? @map("follow_up_due_on") @db.Date
+  followUpTimeZone String? @map("follow_up_time_zone")
+
+  @@map("inquiry_workflows")
+}
