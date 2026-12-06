@@ -33,7 +33,7 @@ export const customerEventGroups = [
   {
     key: "closed",
     label: "Closed requests",
-    description: "Cancelled and declined requests.",
+    description: "Closed, cancelled, and declined requests.",
   },
 ] as const;
 
@@ -52,7 +52,9 @@ export function customerEventPosition(item: BookingRequest, now = new Date()) {
 
   const date = nextDate ?? dates.at(-1) ?? null;
   const group: CustomerEventGroup =
-    item.status === "declined" || item.status === "cancelled"
+    item.salesMilestone === "inquiry_closed" ||
+    item.status === "declined" ||
+    item.status === "cancelled"
       ? "closed"
       : !date
         ? "undated"
@@ -87,4 +89,24 @@ export function groupCustomerEvents(items: BookingRequest[], now = new Date()) {
         );
       }),
   }));
+}
+
+// Names are not unique. Keep records without an organizer ID separate until
+// the server can identify their business.
+export function groupEventsByOrganizer(items: BookingRequest[]) {
+  const groups = new Map<string, { name: string; items: BookingRequest[] }>();
+
+  for (const item of items) {
+    const key = item.organizerId
+      ? `organizer:${item.organizerId}`
+      : `request:${item.id}`;
+    const group = groups.get(key) ?? {
+      name: item.organizerName || "Organizer unavailable",
+      items: [],
+    };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+
+  return [...groups.entries()].map(([key, group]) => ({ key, ...group }));
 }

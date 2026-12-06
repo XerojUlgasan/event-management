@@ -26,9 +26,13 @@ export const inquiryQuotationsId = "inquiry-quotations";
 export function InquiryQuotations({
   inquiry,
   organizer,
+  onChange,
+  readOnly = false,
 }: {
   inquiry: BookingRequest;
   organizer: { id: string; slug: string };
+  onChange?: () => void;
+  readOnly?: boolean;
 }) {
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
@@ -39,7 +43,7 @@ export function InquiryQuotations({
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const closed =
-    booking.status === "declined" || booking.status === "cancelled";
+    readOnly || booking.status === "declined" || booking.status === "cancelled";
   const pkg = proposal?.package ?? null;
   const needsProposal =
     !pkg || (pkg.packageType === "catalog" && Boolean(pkg.archivedAt));
@@ -200,21 +204,29 @@ export function InquiryQuotations({
                 Create private proposal
               </Button>
             ))}
-          {pkg && !pkg.archivedAt && booking.requestedServices.length > 0 && (
-            <BookingOfferAddons
-              booking={booking}
-              organizer={organizer}
-              includedServices={includedServiceIds(pkg)}
-              onChanged={setBooking}
-            />
-          )}
+          {!closed &&
+            pkg &&
+            !pkg.archivedAt &&
+            booking.requestedServices.length > 0 && (
+              <BookingOfferAddons
+                booking={booking}
+                organizer={organizer}
+                includedServices={includedServiceIds(pkg)}
+                onChanged={setBooking}
+              />
+            )}
           <Quotations
             bookingId={booking.id}
             organizerId={organizer.id}
             bookingStatus={booking.status}
             bookingRevision={booking.updatedAt}
             proposalAvailable={!!pkg && !pkg.archivedAt}
-            onBookingChanged={setBooking}
+            readOnly={readOnly}
+            onQuotationSent={onChange}
+            onBookingChanged={(updated) => {
+              setBooking(updated);
+              onChange?.();
+            }}
             admin
           />
         </>

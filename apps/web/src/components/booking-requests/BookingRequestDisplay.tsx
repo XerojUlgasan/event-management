@@ -57,3 +57,25 @@ export function BookingStatusBadge({ status }: { status: BookingStatus }) {
     </Badge>
   );
 }
+
+export function CustomerInquiryStatus({
+  status,
+  milestone,
+}: {
+  status: BookingStatus;
+  milestone?: "booking_confirmed" | "inquiry_closed" | "quote_sent" | null;
+}) {
+  if (!milestone) return <BookingStatusBadge status={status} />;
+
+  const labels = {
+    booking_confirmed: "Booking confirmed",
+    inquiry_closed: "Inquiry closed",
+    quote_sent: "Quote sent",
+  };
+
+  return (
+    <Badge tone={milestone === "booking_confirmed" ? "success" : "info"}>
+      {labels[milestone]}
+    </Badge>
+  );
+}

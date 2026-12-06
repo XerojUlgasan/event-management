@@ -56,9 +56,13 @@ import {
   bookingDate as preferredDateLabel,
   bookingRequestLabel,
   BookingStatusBadge,
+  CustomerInquiryStatus,
 } from "./BookingRequestDisplay";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
-import { latestCustomerEvent } from "../../lib/services/booking-requests/customer-event-timeline";
+import {
+  groupEventsByOrganizer,
+  latestCustomerEvent,
+} from "../../lib/services/booking-requests/customer-event-timeline";
 import { adminBookingRequestPath } from "../app/routes";
 
 export function BookingList(props: {
@@ -284,8 +288,7 @@ function BookingCards({
       <p className="customer-events-notice">
         <Icon name="info" size={17} />
         <span>
-          These are booking requests. Dates and final prices need administrator
-          review; acceptance is not a confirmed booking.
+          Submitting a request does not reserve a date or confirm a booking.
         </span>
       </p>
       {loading && (
@@ -319,26 +322,36 @@ function BookingCards({
       {!loading && items.length > 0 && (
         <>
           <p className="customer-events-caption">
-            Grouped by requested date · {items.length}{" "}
+            Grouped by organizer · {items.length}{" "}
             {nextCursor
               ? "requests loaded"
               : items.length === 1
                 ? "request"
                 : "requests"}
           </p>
-          <CustomerEventTimeline
-            items={items}
-            now={now}
-            hasMore={!!nextCursor}
-            onDetails={(item) => {
-              setCancelError("");
+          {groupEventsByOrganizer(items).map((group, index) => (
+            <section
+              key={group.key}
+              className="customer-events-organizer"
+              aria-labelledby={`organizer-events-${index}`}
+            >
+              <h2 id={`organizer-events-${index}`}>{group.name}</h2>
+              <CustomerEventTimeline
+                items={group.items}
+                now={now}
+                hasMore={!!nextCursor}
+                idPrefix={`organizer-${index}`}
+                onDetails={(item) => {
+                  setCancelError("");
 
-              if (requestedId) dismissLink();
+                  if (requestedId) dismissLink();
 
-              setManualBooking(item);
-            }}
-            onOpenChat={onOpenChat}
-          />
+                  setManualBooking(item);
+                }}
+                onOpenChat={onOpenChat}
+              />
+            </section>
+          ))}
         </>
       )}
       {requestedId && linkError?.id === requestedId && (
@@ -795,7 +808,10 @@ export function BookingDetails({
         {item.organizerName && (
           <p className="event-timeline-type">{item.organizerName}</p>
         )}
-        <BookingStatusBadge status={item.status} />
+        <CustomerInquiryStatus
+          status={item.status}
+          milestone={item.salesMilestone}
+        />
         <Tabs
           role="tablist"
           variant="underline"

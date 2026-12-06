@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
+import type { InquiryAttention } from "@event-management/contracts/inquiry-desk";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { ActionLink, Badge, Icon } from "@event-management/ui";
+import { Badge, Icon } from "@event-management/ui";
 import {
   BookingStatusBadge,
   bookingDate,
@@ -87,7 +88,7 @@ export function InquiryRows({
   hrefFor,
   onOpen,
 }: {
-  inquiries: BookingRequest[];
+  inquiries: (BookingRequest & { attention?: InquiryAttention })[];
   selectedId?: string;
   hrefFor: (id: string) => string;
   onOpen: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
@@ -95,15 +96,16 @@ export function InquiryRows({
   return (
     <>
       <div className="inquiry-columns" aria-hidden="true">
-        <span>Event and customer</span>
+        <span>Customer and event</span>
         <span>Requested date</span>
-        <span>Submitted (Manila time)</span>
-        <span>Status</span>
+        <span>Latest message and next action</span>
+        <span>Attention</span>
       </div>
       <ul className="inquiry-rows" role="list">
         {inquiries.map((inquiry) => {
           const days = requestedDays(inquiry);
           const event = inquiryTitle(inquiry);
+          const attention = inquiry.attention;
           const customer =
             inquiry.contactName?.trim() || "Customer not provided";
 
@@ -114,15 +116,17 @@ export function InquiryRows({
               data-selected={selectedId === inquiry.id}
             >
               <div className="inquiry-row-person">
-                <strong>{event}</strong>
-                <span>{customer}</span>
+                <strong>{customer}</strong>
+                <span>{event}</span>
               </div>
               <div className="inquiry-row-date">
                 <span className="inquiry-row-label">Requested date</span>
                 <span>
                   {inquiry.inquiryDetails?.dateFlexible && !days.length
                     ? "Flexible date"
-                    : bookingDate(days[0]?.date ?? null)}
+                    : days.length
+                      ? bookingDate(days[0].date)
+                      : "Date not provided"}
                 </span>
                 {days.length > 1 && (
                   <small>
@@ -131,15 +135,34 @@ export function InquiryRows({
                 )}
               </div>
               <div className="inquiry-row-date">
-                <span className="inquiry-row-label">
-                  Submitted (Manila time)
+                <span className="inquiry-row-label">Latest message</span>
+                <span className="inquiry-row-snippet">
+                  {attention?.latestMessage?.trim() || "No message preview"}
                 </span>
-                <time dateTime={inquiry.submittedAt || undefined}>
-                  {submittedLabel(inquiry)}
-                </time>
+                {attention?.nextAction && (
+                  <small className="inquiry-row-snippet">
+                    Next: {attention.nextAction}
+                  </small>
+                )}
               </div>
               <div className="inquiry-row-status">
-                {inquiryStatus(inquiry.status)}
+                {attention?.closed && <Badge>Inquiry closed</Badge>}
+                {attention?.confirmed && (
+                  <Badge tone="success">Booking confirmed</Badge>
+                )}
+                {attention?.isNew ? (
+                  <Badge tone="accent">New</Badge>
+                ) : (
+                  attention?.needsReply && (
+                    <Badge tone="warning">Needs reply</Badge>
+                  )
+                )}
+                {attention?.waitingMessageId && (
+                  <Badge tone="info">Waiting on customer</Badge>
+                )}
+                {attention?.followUpDue && (
+                  <Badge tone="warning">Follow-up due</Badge>
+                )}
               </div>
               <a
                 id={`inquiry-view-${inquiry.id}`}
@@ -175,15 +198,7 @@ function InquiryField({
   );
 }
 
-export function InquiryRecord({
-  inquiry,
-  conversationHref,
-  quotationHref,
-}: {
-  inquiry: BookingRequest;
-  conversationHref?: string;
-  quotationHref?: string;
-}) {
+export function InquiryRecord({ inquiry }: { inquiry: BookingRequest }) {
   const days = requestedDays(inquiry);
   const savedZone = inquiry.timeZone?.trim();
   const timeZone = savedZone || "UTC";
@@ -213,16 +228,6 @@ export function InquiryRecord({
             </time>
           </InquiryField>
         </dl>
-        <div className="quotation-actions quotation-actions-start">
-          {conversationHref && (
-            <ActionLink variant="solid" href={conversationHref}>
-              Open conversation
-            </ActionLink>
-          )}
-          {quotationHref && (
-            <ActionLink href={quotationHref}>Quotations</ActionLink>
-          )}
-        </div>
       </header>
 
       <section className="inquiry-record-section">
@@ -262,7 +267,7 @@ export function InquiryRecord({
           <p className="inquiry-secondary">
             {inquiry.inquiryDetails?.dateFlexible
               ? "Flexible date"
-              : "No dates provided."}
+              : "Date not provided"}
           </p>
         )}
         {days.length > 0 && inquiry.inquiryDetails?.dateFlexible && (

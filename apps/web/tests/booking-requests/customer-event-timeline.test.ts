@@ -4,10 +4,31 @@ import type { BookingRequest } from "../../src/lib/data/booking-requests/request
 import {
   customerEventPosition,
   groupCustomerEvents,
+  groupEventsByOrganizer,
   latestCustomerEvent,
 } from "../../src/lib/services/booking-requests/customer-event-timeline";
 
 const now = new Date("2026-11-14T12:00:00.000Z");
+
+test("groups by organizer identity, never by matching names", () => {
+  const groups = groupEventsByOrganizer([
+    makeRequest({ id: "a", organizerId: "one", organizerName: "Studio" }),
+    makeRequest({ id: "b", organizerId: "two", organizerName: "Studio" }),
+    makeRequest({ id: "c", organizerId: "one", organizerName: "Studio" }),
+    makeRequest({ id: "d", organizerName: "Studio" }),
+    makeRequest({ id: "e", organizerName: "Studio" }),
+  ]);
+  assert.deepEqual(
+    groups.map((group) => group.items.map((item) => item.id)),
+    [["a", "c"], ["b"], ["d"], ["e"]],
+  );
+});
+
+test("a public closure moves an inquiry to history even with an open legacy status", () => {
+  const item = makeRequest({ salesMilestone: "inquiry_closed" });
+
+  assert.equal(customerEventPosition(item, now).group, "closed");
+});
 
 function makeRequest(overrides: Partial<BookingRequest> = {}): BookingRequest {
   return {
