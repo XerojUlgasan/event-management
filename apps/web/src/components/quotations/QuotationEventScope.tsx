@@ -1,3 +1,4 @@
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
@@ -12,17 +13,51 @@ function eventTime(value: string | null, zone: string | null) {
   });
 }
 
+function timeRange(
+  startTime: string | null,
+  endTime: string | null,
+  zone: string | null,
+  date?: string,
+) {
+  const start = eventTime(startTime, zone);
+  let end = eventTime(endTime, zone);
+
+  if (date && endTime?.includes("T")) {
+    const endDate = calendarDateInTimeZone(new Date(endTime), zone ?? "UTC");
+
+    if (endDate !== date) end = `${end} (${bookingDate(endDate)})`;
+  }
+
+  const time =
+    start && end
+      ? `${start} – ${end}`
+      : start
+        ? `Starts ${start}`
+        : end
+          ? `Ends ${end}`
+          : null;
+
+  return time ? [time, zone].filter(Boolean).join(" · ") : null;
+}
+
 export function QuotationEventScope({ scope }: { scope: EventScope }) {
-  const time = [
-    eventTime(scope.startTime, scope.timeZone),
-    eventTime(scope.endTime, scope.timeZone),
-  ]
-    .filter(Boolean)
-    .join(" – ");
+  const schedule = scope.dayTimes?.length
+    ? scope.dayTimes.map((day) => [
+        bookingDate(day.date),
+        timeRange(day.startTime, day.endTime, scope.timeZone, day.date) ??
+          "Time not provided",
+      ])
+    : [
+        [
+          "Date",
+          scope.dates.map(bookingDate).join(", ") || "Date not provided",
+        ],
+        ["Time", timeRange(scope.startTime, scope.endTime, scope.timeZone)],
+      ];
+
   const rows = [
     ["Event", scope.eventType],
-    ["Date", scope.dates.map(bookingDate).join(", ") || "Date not provided"],
-    ["Time", time ? [time, scope.timeZone].filter(Boolean).join(" · ") : null],
+    ...schedule,
     ["Guests", scope.guestCount?.toLocaleString()],
     ["Venue", scope.venue],
     ["Package", scope.packageName],

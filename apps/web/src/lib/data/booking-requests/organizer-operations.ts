@@ -30,7 +30,10 @@ export type OrganizerQuotation = {
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &
-  Pick<Quotation, "baseAmountMinor" | "revisionReason" | "supersededAt"> & {
+  Pick<
+    Quotation,
+    "baseAmountMinor" | "revisionReason" | "supersededAt" | "scope"
+  > & {
     conversationId: string | null;
     previousVersion: Quotation["version"] | null;
     items: Pick<

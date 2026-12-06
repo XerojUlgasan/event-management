@@ -2,12 +2,7 @@ import { privateDraftSchema, saveDraftBody } from "../quotations/schemas.js";
 import { saveInquiryQuotationDraft } from "../../services/quotations/save-inquiry-quotation-draft.js";
 import { z } from "@hono/zod-openapi";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
-import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
-import {
-  QUOTATION_JSON_BODY_LIMIT_BYTES,
-  SMALL_JSON_BODY_LIMIT_BYTES,
-} from "../../constants/http.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { saveCustomPackageService } from "../../services/booking-requests/save-custom-package.js";
 import type { HonoEnv } from "../../types/hono.js";
@@ -97,16 +92,6 @@ const createProposal = createRoute({
 });
 
 export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
-  routes.use("/organizer-operations/inquiries/:id/*", (c, next) =>
-    bodyLimit({
-      maxSize:
-        c.req.path.endsWith("/quotations/send") ||
-        c.req.path.endsWith("/quotations/draft")
-          ? QUOTATION_JSON_BODY_LIMIT_BYTES
-          : SMALL_JSON_BODY_LIMIT_BYTES,
-    })(c, next),
-  );
-
   routes.openapi(
     createRoute({
       method: "post",

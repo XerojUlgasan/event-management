@@ -1,3 +1,4 @@
+import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
 import { z } from "@hono/zod-openapi";
 import { createPage } from "@event-management/contracts/pagination";
 import { sql, type Kysely } from "kysely";
@@ -112,16 +113,18 @@ export async function getOrganizerQuotationService(
       "q.superseded_at as supersededAt",
       "previous.version as previousVersion",
       "q.items",
+      "q.event_scope",
     ])
     .executeTakeFirst();
 
   if (!row) return null;
 
-  const { items, supersededAt, ...summary } = row;
+  const { items, supersededAt, event_scope, ...summary } = row;
 
   return {
     ...serializeSentAt(summary),
     supersededAt: supersededAt?.toISOString() ?? null,
+    scope: event_scope == null ? null : eventScopeSchema.parse(event_scope),
     items: quotationItems(items).map(
       ({ id, description, direction, amountMinor }) => ({
         id,

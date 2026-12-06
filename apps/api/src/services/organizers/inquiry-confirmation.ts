@@ -86,7 +86,7 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
   const quote = await latestDeliveredQuoteData(trx, booking.id);
   const event = await trx
     .selectFrom("inquiry_event_briefs")
-    .select(["confirmed_at", "quotation_id", "tasks"])
+    .select(["confirmed_at", "quotation_id", "evidence", "tasks"])
     .where("booking_request_id", "=", booking.id)
     .where("organizer_id", "=", viewer.organizerId)
     .executeTakeFirst();
@@ -126,6 +126,7 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
                     .executeTakeFirstOrThrow(),
                 ),
           confirmedAt: event.confirmed_at.toISOString(),
+          evidence: event.evidence,
           tasks: event.tasks,
         }
       : null,

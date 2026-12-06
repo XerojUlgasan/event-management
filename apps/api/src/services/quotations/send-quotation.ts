@@ -171,14 +171,6 @@ export async function sendQuotationService(
       if (total === null || total < 0)
         return failure("Quotation total is outside the supported range", 400);
 
-      const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
-      const now = new Date();
-
-      // The unique sent-offer index requires this order. A failed delivery
-      // rolls back both changes, so readers retain the last delivered offer.
-      if (offer?.status === "sent")
-        await supersedeQuotationData(trx, offer.id, now);
-
       const scope = await quotationEventScope(
         trx,
         booking,
@@ -194,6 +186,14 @@ export async function sendQuotationService(
           "The event scope changed. Refresh the quotation and review it again",
           409,
         );
+
+      const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
+      const now = new Date();
+
+      // The unique sent-offer index requires this order. A failed delivery
+      // rolls back both changes, so readers retain the last delivered offer.
+      if (offer?.status === "sent")
+        await supersedeQuotationData(trx, offer.id, now);
 
       const row = await createQuotationData(trx, {
         id: input.requestId,

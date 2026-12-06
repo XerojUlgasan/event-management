@@ -1493,6 +1493,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   assert.equal(betaResponse.headers.get("Cache-Control"), "private, no-store");
   const betaReview = await read(betaResponse);
   assert.equal(betaReview.id, original.id);
+  assert.deepEqual(betaReview.scope, original.scope);
   assert.equal(betaReview.amountMinor, 700000);
 
   const { quotations: ownQuotes } = await read(
@@ -1715,7 +1716,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   );
   const inquiry = await request(`/organizers/${organizer}/inquiries`, buyer, {
     ...submission(),
-    requestedDays: [],
+    requestedDays: [{ date: "2099-07-08" }, { date: "2099-07-09" }],
     dateFlexible: false,
     guestCount: 80,
     packageId: offerPackage,
@@ -1746,8 +1747,37 @@ test("confirmation requires the business rule, pins the issued scope and creates
   assert.equal((await call("/confirmation", 200)).rule, null);
   await call("/confirmation", 403, undefined, buyer);
   await call("/confirmation", 404, undefined, betaAdmin, betaId);
+  const savedDays = [
+    {
+      date: "2099-07-08",
+      startTime: "2099-07-08T02:00:00.000Z",
+      endTime: "2099-07-08T05:00:00.000Z",
+    },
+    {
+      date: "2099-07-09",
+      startTime: "2099-07-09T09:30:00.000Z",
+      endTime: "2099-07-09T16:30:00.000Z",
+    },
+  ];
+  let bookingRevision = (await call("", 200)).bookingRequest.updatedAt;
+
+  for (const day of savedDays) {
+    const response = await request(
+      `/booking-requests/${inquiryId}/requested-days/${day.date}/times`,
+      buyer,
+      {
+        expectedUpdatedAt: bookingRevision,
+        startsAt: day.startTime,
+        endsAt: day.endTime,
+      },
+      "PATCH",
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    bookingRevision = (await response.json()).bookingRequest.updatedAt;
+  }
+
   const { preparation: p } = await call("/quotations/prepare", 200);
-  assert.deepEqual(p.scope.dates, []);
+  assert.deepEqual(p.scope.dayTimes, savedDays);
   const base = {
     expectedBookingUpdatedAt: p.expectedBookingUpdatedAt,
     expectedPackageUpdatedAt: p.expectedPackageUpdatedAt,
@@ -1761,6 +1791,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   };
   const { quotation: first } = await call("/quotations/send", 200, base);
   assert.equal(first.scope.guestCount, 80);
+  assert.deepEqual(first.scope.dayTimes, savedDays);
   const common = {
     quotationId: first.id,
     ruleRevision: randomUUID(),
@@ -1791,6 +1822,8 @@ test("confirmation requires the business rule, pins the issued scope and creates
       kind: "record_agreement",
       scope: {
         guestCount: 100,
+        eventDate: savedDays[1]!.date,
+        startTime: "18:30",
         setupWindow: "2–3 pm",
         commitments: "Stage before doors open",
       },
@@ -1822,6 +1855,28 @@ test("confirmation requires the business rule, pins the issued scope and creates
     ).rows[0].n,
     1,
   );
+  const stale = await call("/quotations/send", 409, {
+    ...draftBody,
+    requestId: randomUUID(),
+    expectedDraftRevision: draft.revision,
+    expectedScopeRevision: p.expectedScopeRevision,
+  });
+  assert.match(stale.error, /event scope changed/i);
+  const afterRejection = (await call("/quotations/prepare", 200)).preparation;
+  assert.deepEqual(afterRejection.currentOffer, revision.currentOffer);
+  assert.equal(afterRejection.draft.revision, draft.revision);
+  const afterHistory = await call("/quotations", 200);
+  assert.deepEqual(afterHistory.quotations, [first]);
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select quotation_id from messages where conversation_id=$1 and quotation_id is not null",
+        [conversationId],
+      )
+    ).rows,
+    [{ quotation_id: first.id }],
+  );
+
   const { quotation: second } = await call("/quotations/send", 200, {
     ...base,
     expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
@@ -1836,6 +1891,10 @@ test("confirmation requires the business rule, pins the issued scope and creates
     null,
   );
   assert.equal(second.scope.guestCount, 100);
+  assert.deepEqual(second.scope.dayTimes, [
+    { ...savedDays[1], startTime: "18:30" },
+  ]);
+  assert.deepEqual(second.scope.dates, [savedDays[1]!.date]);
   await call("/confirmation", 409, action);
   await pool.query(
     `insert into inquiry_workflows(organizer_id,booking_request_id,follow_up_action,follow_up_due_on,follow_up_time_zone)
@@ -1843,14 +1902,59 @@ test("confirmation requires the business rule, pins the issued scope and creates
     set follow_up_action=excluded.follow_up_action, follow_up_due_on=excluded.follow_up_due_on,follow_up_time_zone=excluded.follow_up_time_zone`,
     [organizer, inquiryId],
   );
-  const confirmation = { ...action, quotationId: second.id };
+
+  const confirmation = {
+    ...action,
+    quotationId: second.id,
+    evidence: "証".repeat(2000),
+    tasks: Array.from({ length: 30 }, (_, i) => ({
+      action: String(i + 1).padEnd(500, "準"),
+      dueOn: "2099-07-10",
+    })),
+  };
+
+  assert.ok(Buffer.byteLength(JSON.stringify(confirmation)) > 16 * 1024);
+  await call("/confirmation", 400, {
+    ...confirmation,
+    evidence: confirmation.evidence + "証",
+  });
+  const { INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES } =
+    await import("../src/constants/http.js");
+  const json = JSON.stringify(confirmation);
+  const oversized = await app.request(path + "/confirmation", {
+    method: "POST",
+    headers: {
+      cookie: alphaAdmin,
+      "X-Organizer-Id": organizer,
+      "Content-Type": "application/json",
+    },
+    body:
+      json +
+      " ".repeat(
+        INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES +
+          1 -
+          Buffer.byteLength(json),
+      ),
+  });
+  assert.equal(oversized.status, 413);
   const results = await Promise.all([
     call("/confirmation", 200, confirmation),
     call("/confirmation", 200, confirmation),
   ]);
   assert.deepEqual(results[0].brief, results[1].brief);
+  assert.deepEqual(results[0].brief.quotation.scope, second.scope);
   assert.equal(results[0].brief.quotation.scope.terms, base.terms);
+  const readback = await call(
+    "/confirmation",
+    200,
+    undefined,
+    memberSystemAdmin,
+  );
+  assert.equal(readback.brief.evidence, confirmation.evidence);
+  await call("/confirmation", 403, undefined, buyer);
+  await call("/confirmation", 404, undefined, betaAdmin, betaId);
   assert.deepEqual(results[0].brief.tasks, [
+    ...confirmation.tasks,
     { action: "Confirm venue access by Friday", dueOn: "2099-07-10" },
   ]);
   assert.equal(
@@ -1879,9 +1983,21 @@ test("confirmation requires the business rule, pins the issued scope and creates
   const visible = await mine.text();
   assert.match(visible, /Booking confirmed for quotation version 2/);
   assert.ok(
-    !visible.includes(common.evidence) &&
+    !visible.includes(confirmation.evidence) &&
+      !visible.includes(confirmation.tasks[0]!.action) &&
       !visible.includes("Confirm venue access by Friday"),
   );
+  const customerHistory = await request(
+    `/booking-requests/${inquiryId}/quotations`,
+    buyer,
+  );
+  assert.equal(customerHistory.status, 200);
+  const customerQuotes = await customerHistory.json();
+  assert.deepEqual(
+    customerQuotes.quotations.map((quote: { scope: unknown }) => quote.scope),
+    [second.scope, first.scope],
+  );
+  assert.ok(!JSON.stringify(customerQuotes).includes(confirmation.evidence));
   const history = await call("/quotations", 200);
   assert.equal(
     history.quotations.find((q: { version: number }) => q.version === 1).scope

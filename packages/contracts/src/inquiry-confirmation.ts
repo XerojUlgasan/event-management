@@ -13,6 +13,16 @@ export const saveConfirmationRuleSchema = z.strictObject({
 export const eventScopeSchema = z.object({
   eventType: z.string(),
   dates: z.array(z.string()),
+  // Versions issued before per-day schedules only have dates and event-wide times.
+  dayTimes: z
+    .array(
+      z.object({
+        date: z.string(),
+        startTime: z.string().nullable(),
+        endTime: z.string().nullable(),
+      }),
+    )
+    .optional(),
   startTime: z.string().nullable(),
   endTime: z.string().nullable(),
   timeZone: z.string().nullable(),
@@ -66,6 +76,7 @@ export const confirmationStateSchema = z.object({
   brief: z
     .object({
       confirmedAt: z.string(),
+      evidence: z.string(),
       quotation: issuedQuoteSchema,
       tasks: z.array(taskSchema),
     })

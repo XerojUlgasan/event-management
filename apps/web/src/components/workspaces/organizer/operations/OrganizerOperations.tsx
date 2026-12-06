@@ -51,6 +51,7 @@ import { ApiError } from "../../../../lib/http/request";
 import { MessageImages } from "../../../messages/MessageImages";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { ConversationContext } from "../../../messages/ConversationContext";
+import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -1433,6 +1434,7 @@ function QuotationDetail({
                   )}
                 </div>
               </div>
+              {quote.scope && <QuotationEventScope scope={quote.scope} />}
               <dl className="organizer-quote-amounts">
                 <div>
                   <dt>Base amount</dt>

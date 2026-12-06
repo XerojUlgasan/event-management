@@ -148,6 +148,12 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
               ))}
             </dl>
           </details>
+          <dl className="quotation-event-scope">
+            <div>
+              <dt>Recorded confirmation evidence (private)</dt>
+              <dd>{data.brief.evidence}</dd>
+            </div>
+          </dl>
           <strong>Delivery tasks</strong>
           {data.brief.tasks.length ? (
             <ul>

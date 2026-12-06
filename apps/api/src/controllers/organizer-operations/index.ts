@@ -2,7 +2,10 @@ import { registerInquiryConfirmationRoutes } from "./inquiry-confirmation.js";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
-import { SMALL_JSON_BODY_LIMIT_BYTES } from "../../constants/http.js";
+import {
+  inquiryBodyLimit,
+  SMALL_JSON_BODY_LIMIT_BYTES,
+} from "../../constants/http.js";
 import {
   requireOrganizerAdmin,
   requireOrganizerInquiryMember,
@@ -269,6 +272,7 @@ routes.openapi(
       200: success(
         quotationSummarySchema.extend({
           baseAmountMinor: quotationSchema.shape.baseAmountMinor,
+          scope: quotationSchema.shape.scope,
           conversationId: z.uuid().nullable(),
           previousVersion: quotationSchema.shape.version.nullable(),
           revisionReason: quotationSchema.shape.revisionReason,
@@ -457,6 +461,9 @@ routes.openapi(
   },
 );
 
+routes.use("/organizer-operations/inquiries/:id/*", (c, next) =>
+  bodyLimit({ maxSize: inquiryBodyLimit(c.req.path) })(c, next),
+);
 registerInquiryQuotationRoutes(routes);
 registerInquiryWorkflowRoutes(routes);
 
