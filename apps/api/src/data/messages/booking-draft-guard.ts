@@ -7,6 +7,7 @@ import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/
 import { requestedDaysSchema } from "../../controllers/booking-requests/schemas.js";
 import type { DB } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import {
   readConversationMemoryData,
   type ConversationMemoryScope,
@@ -31,8 +32,10 @@ export async function guardBookingDraftData(
       "booking_request_id",
       "guest_identity_id",
       "organizer_id",
-      "is_organizer_assistant",
     ])
+    .select(
+      organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
+    )
     .where("id", "=", scope.conversationId)
     .forUpdate()
     .executeTakeFirst();
@@ -95,14 +98,16 @@ export async function readBookingDraftData(
       "budget",
       "requested_services",
       "venue_id",
-      "assistant_draft_details",
+      "inquiry_details",
       "c.organizer_id",
-      "c.is_organizer_assistant",
     ])
+    .select(
+      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
+    )
     .select(utcTimestampSql("booking_requests.updated_at").as("revision"))
     .where("c.id", "=", conversationId)
     .where(
-      sql<boolean>`(not c.is_organizer_assistant or c.customer_id is not distinct from booking_requests.customer_id)`,
+      sql<boolean>`(not ${organizerAssistantPredicate("c.ai_handoff")} or c.customer_id is not distinct from booking_requests.customer_id)`,
     )
     .where("submitted_at", "is", null)
     .executeTakeFirst();
@@ -112,7 +117,7 @@ export async function readBookingDraftData(
   const notes = row.special_requests ?? undefined;
   const legacyNotes = notes && notes.length > MAX_SPECIAL_REQUESTS_LENGTH;
   const details = row.is_organizer_assistant
-    ? assistantDraftDetailsSchema.parse(row.assistant_draft_details)
+    ? assistantDraftDetailsSchema.parse(row.inquiry_details)
     : undefined;
 
   const fields = bookingDraftFieldsSchema.parse({

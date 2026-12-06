@@ -6634,6 +6634,26 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
   const replay = customerMessageResultSchema.parse(await replayed.json());
   assert.equal(replay.assistantMessage?.id, receipt.assistantMessage?.id);
 
+  const reopened = await call(`/messages/conversations/${id}`, customer.cookie);
+  assert.equal(reopened.status, 200);
+  const thread = threadSchema.parse(await reopened.json());
+  assert.equal(thread.conversation.isOrganizerAssistant, true);
+  assert.ok(
+    thread.messages.some(
+      (message) => message.id === receipt.assistantMessage?.id,
+    ),
+  );
+
+  const privateConversation = await db
+    .selectFrom("conversations")
+    .select(["ai_handoff", "booking_request_id"])
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(privateConversation, {
+    ai_handoff: { visibility: "customer_only" },
+    booking_request_id: null,
+  });
+
   const records = await db
     .selectFrom("booking_requests")
     .select(["organizer_id", "guest_count", "inquiry_details", "reference"])

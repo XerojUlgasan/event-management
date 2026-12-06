@@ -19,6 +19,7 @@ import {
 } from "../../data/booking-requests/booking-revision.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { lockRequestedAddonServices } from "../../data/booking-requests/lock-requested-addon-services.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { error } from "./booking-request-rules.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
@@ -74,9 +75,9 @@ export async function createBookingRequestInTransaction(
           "customer_id",
           "guest_identity_id",
           "organizer_id",
-          "is_organizer_assistant",
         ])
         .where("id", "=", input.conversationId)
+        .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
         .forUpdate()
         .executeTakeFirst()
     : undefined;
@@ -86,7 +87,6 @@ export async function createBookingRequestInTransaction(
     (!conversation ||
       conversation.customer_id !== customerId ||
       conversation.guest_identity_id ||
-      conversation.is_organizer_assistant ||
       conversation.organizer_id !== organizerId)
   )
     return error("Conversation is unavailable", 409);

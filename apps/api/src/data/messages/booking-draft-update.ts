@@ -183,7 +183,7 @@ export function updateBookingDraftData({
         ...(organizer
           ? {
               venue_id: next.venueId ?? null,
-              assistant_draft_details: JSON.stringify({
+              inquiry_details: JSON.stringify({
                 submissionKey: organizer.submissionKey,
                 dateFlexible: next.dateFlexible,
                 datePreference: next.datePreference,

@@ -1,4 +1,8 @@
 import { sql, type Kysely } from "kysely";
+import {
+  organizerAssistantPredicate,
+  organizerAssistantVisibility,
+} from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { selectConversationColumnsData } from "./select-conversation-columns.js";
 
@@ -10,7 +14,7 @@ export function insertOrganizerAssistantConversation(
   const values = {
     ...owner,
     organizer_id: organizerId,
-    is_organizer_assistant: true,
+    ai_handoff: organizerAssistantVisibility,
   };
 
   return db.insertInto("conversations").values(values);
@@ -30,7 +34,7 @@ export function ensureOrganizerAssistantConversationData(
     const existing = await selectConversationColumnsData(trx)
       .where("c.customer_id", "=", customerId)
       .where("c.organizer_id", "=", organizerId)
-      .where(sql<boolean>`c.is_organizer_assistant`)
+      .where(organizerAssistantPredicate("c.ai_handoff"))
       .where("br.id", "is", null)
       .orderBy("c.updated_at", "desc")
       .orderBy("c.id", "desc")

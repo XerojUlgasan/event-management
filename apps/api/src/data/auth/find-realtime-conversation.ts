@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import type { SessionContext } from "../../types/hono.js";
 import { canAdminAccessOrganizer } from "./can-admin-access-organizer.js";
@@ -24,7 +25,7 @@ export function findRealtimeConversationData(
       or([
         and([
           eb("users.role", "!=", "super_admin"),
-          sql<boolean>`not conversations.is_organizer_assistant`,
+          eb.not(organizerAssistantPredicate("conversations.ai_handoff")),
           canAdminAccessOrganizer(
             sql.ref("conversations.organizer_id"),
             session.user.id,

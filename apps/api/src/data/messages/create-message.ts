@@ -12,6 +12,7 @@ import {
 } from "./message-images.js";
 import {
   clearPendingAiHandoff,
+  organizerAssistantPredicate,
   parseAiHandoff,
 } from "../../utils/ai-handoff.js";
 import { sql, type Kysely } from "kysely";
@@ -41,7 +42,7 @@ export async function createMessageData(
       .selectAll()
       .where("id", "=", conversationId)
       .$if(senderRole === "admin", (query) =>
-        query.where(sql<boolean>`not is_organizer_assistant`),
+        query.where((eb) => eb.not(organizerAssistantPredicate("ai_handoff"))),
       )
       .$if(Boolean(organizerId), (query) =>
         query
@@ -169,7 +170,7 @@ export async function createMessageData(
         updated_at: row.created_at,
         ai_enabled: aiEnabled,
         ai_version: aiVersion,
-        ai_handoff: aiHandoff,
+        ...(senderRole === "admin" ? { ai_handoff: aiHandoff } : {}),
       })
       .where("id", "=", conversation.id)
       .execute();

@@ -10,6 +10,7 @@ import {
   conversationActivity,
   withConversationActivity,
 } from "./activity.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import { insertOrganizerAssistantConversation } from "../messages/organizer-assistant-conversation.js";
 
@@ -126,7 +127,11 @@ export async function bootstrapGuestConversationData(
       .selectAll("c")
       .select(conversationActivity().as("last_activity_at"))
       .where("c.guest_identity_id", "=", identity.id)
-      .where(sql<boolean>`c.is_organizer_assistant = ${Boolean(organizerId)}`)
+      .where(
+        organizerAssistantPredicate("c.ai_handoff"),
+        "=",
+        Boolean(organizerId),
+      )
       .where(guestIsActive())
       .orderBy(conversationActivity(), "desc")
       .orderBy("c.id", "desc")

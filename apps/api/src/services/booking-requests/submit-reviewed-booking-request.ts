@@ -14,6 +14,7 @@ import {
 import { createAssistantMessageInTransactionData } from "../../data/messages/create-assistant-message.js";
 import { removeLinkedBookingDraftData } from "../../data/messages/booking-draft-update.js";
 import type { DB } from "../../db/types.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { createBookingRequestInTransaction } from "./create-booking-request.js";
 import { bookingRequestReceipt } from "./booking-chat-messages.js";
 import {
@@ -262,7 +263,7 @@ async function recoverOrganizerReceipt(
     .select(["action.id as callId", "action.output as output"])
     .where("c.id", "=", scope.conversationId)
     .where("c.customer_id", "=", scope.customerId)
-    .where("c.is_organizer_assistant", "=", true)
+    .where(organizerAssistantPredicate("c.ai_handoff"))
     .where("approval.conversation_id", "=", scope.conversationId)
     .where("approval.id", "=", scope.customerMessageId)
     .where("approval.sender_id", "=", scope.customerId)

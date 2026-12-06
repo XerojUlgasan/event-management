@@ -292,18 +292,26 @@ test("draft organizer catalog is excluded from AI public retrieval", async () =>
 test("Realtime permits organizer assistant discovery only to the owning customer", async () => {
   const customer = await account("customer");
   const staff = await account("admin", alpha);
+  const owner = await account("customer");
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role, activated_at) values ($1, $2, 'owner', now())",
+    [alpha, owner.id],
+  );
   const {
-    rows: [thread],
+    rows: [privateThread, regularThread],
   } = await pool.query(
-    "insert into conversations (organizer_id, customer_id, is_organizer_assistant) values ($1, $2, true) returning id",
-    [alpha, customer.id],
+    "insert into conversations (organizer_id, customer_id, ai_handoff) values ($1, $2, $3::jsonb), ($1, $2, null) returning id",
+    [alpha, customer.id, JSON.stringify({ visibility: "customer_only" })],
   );
   const client = await pool.connect();
 
   try {
-    for (const [actor, expected] of [
-      [customer, true],
-      [staff, false],
+    for (const [thread, actor, expected] of [
+      [privateThread, customer, true],
+      [privateThread, staff, false],
+      [privateThread, owner, false],
+      [regularThread, staff, true],
+      [regularThread, owner, true],
     ] as const) {
       await client.query("select set_config('request.jwt.claims', $1, false)", [
         JSON.stringify({

@@ -1,5 +1,6 @@
 import { conversationActivity } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { conversationAiReplyPendingSelection } from "./message-processing.js";
 
@@ -19,7 +20,7 @@ export function selectConversationColumnsData(db: Database) {
     .select((eb) => [
       "c.id",
       "c.organizer_id",
-      sql<boolean>`c.is_organizer_assistant`.as("is_organizer_assistant"),
+      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
       "o.name as organizer_name",
       "c.guest_identity_id",
       "c.claimed_guest_identity_id",

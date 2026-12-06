@@ -908,7 +908,7 @@ async function organizerDraft() {
     .values({
       customer_id: customer.id,
       organizer_id: organizer.id,
-      is_organizer_assistant: true,
+      ai_handoff: JSON.stringify({ visibility: "customer_only" }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -947,6 +947,14 @@ async function organizerDraft() {
   );
   const draft = await readBookingDraftData(db, conversation.id);
   assert.equal(draft?.organizer?.id, organizer.id);
+  const storedDraft = await linkedBooking(conversation.id);
+  assert.equal(storedDraft.submission_key, null);
+  assert.deepEqual(storedDraft.inquiry_details, {
+    submissionKey: draft?.organizer?.submissionKey,
+    dateFlexible: true,
+    datePreference: "A July weekend",
+    venueMode: "outside",
+  });
   const summary = await review(turn, turnId);
 
   return { customer, organizer, conversation, service, draft: draft!, summary };
@@ -1047,7 +1055,7 @@ test("organizer approval writes one staff inquiry and replay returns its origina
   assert.notEqual(staffThread.id, conversation.id);
   assert.equal(staffThread.organizer_id, organizer.id);
   assert.equal(staffThread.ai_enabled, false);
-  assert.equal(staffThread.is_organizer_assistant, false);
+  assert.notDeepEqual(staffThread.ai_handoff, { visibility: "customer_only" });
   assert.ok(
     first.message.body.includes(`/app/messages?conversation=${staffThread.id}`),
   );
@@ -1074,6 +1082,28 @@ test("an archived organizer listing blocks approval and preserves the editable d
     resourceId: service.id,
   });
   assert.deepEqual(await readBookingDraftData(db, conversation.id), draft);
+});
+
+test("organizer draft edits preserve its submission key and date and venue preferences", async () => {
+  const { customer, conversation, draft } = await organizerDraft();
+  const scope = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Update my budget.",
+  );
+  await saveDraft(scope, { budget: "PHP 7,000" });
+
+  const updated = await readBookingDraftData(db, conversation.id);
+  assert.equal(
+    updated?.organizer?.submissionKey,
+    draft.organizer?.submissionKey,
+  );
+  assert.equal(updated?.fields.dateFlexible, true);
+  assert.equal(updated?.fields.datePreference, "A July weekend");
+  assert.equal(updated?.fields.venueMode, "outside");
+  assert.equal(updated?.fields.preferredVenueLocation, "The family garden");
+  assert.equal(updated?.fields.budget, "PHP 7,000");
+  assert.equal((await linkedBooking(conversation.id)).submission_key, null);
 });
 
 test("form promotion uses the form values and clears discarded draft-only details", async () => {

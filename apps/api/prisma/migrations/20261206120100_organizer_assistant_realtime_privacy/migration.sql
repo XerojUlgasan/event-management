@@ -1,13 +1,3 @@
-ALTER TABLE public.conversations
-  ADD COLUMN is_organizer_assistant boolean NOT NULL DEFAULT false;
-
-ALTER TABLE public.booking_requests
-  ADD COLUMN assistant_draft_details jsonb,
-  ADD CONSTRAINT booking_requests_assistant_draft_details_check CHECK (
-    assistant_draft_details IS NULL
-    OR (submitted_at IS NULL AND jsonb_typeof(assistant_draft_details) = 'object')
-  );
-
 -- Plain PostgreSQL environments do not install the Supabase Realtime policy.
 DO $migration$
 BEGIN
@@ -48,14 +38,18 @@ BEGIN
         AND session.expires_at > now()
         AND conversation.customer_id IS NOT NULL
         AND conversation.guest_identity_id IS NULL
+        AND viewer.role <> 'super_admin'
         AND (
-          (viewer.role <> 'super_admin' AND conversation.customer_id = viewer.id)
-          OR (viewer.role <> 'super_admin' AND NOT conversation.is_organizer_assistant AND EXISTS (
+          conversation.customer_id = viewer.id
+          OR (
+            NOT coalesce(conversation.ai_handoff @> '{"visibility":"customer_only"}'::jsonb, false)
+            AND EXISTS (
               SELECT 1 FROM public.organizer_memberships AS member
               WHERE member.organizer_id = conversation.organizer_id
                 AND member.user_id = viewer.id
-                AND member.role = 'admin'
-            ))
+                AND (member.role = 'admin' OR (member.role = 'owner' AND member.activated_at IS NOT NULL))
+            )
+          )
         )
     );
   END;

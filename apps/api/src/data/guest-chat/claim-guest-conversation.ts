@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { nextBookingRevision } from "../booking-requests/booking-revision.js";
 import { withConversationActivity } from "./activity.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import {
   assertGuestActive,
@@ -57,7 +58,7 @@ export function claimGuestConversationData(
         customer_id: customerId,
         claimed_guest_identity_id: identity.id,
         guest_identity_id: null,
-        updated_at: sql<Date>`case when is_organizer_assistant then clock_timestamp() else updated_at end`,
+        updated_at: sql<Date>`case when ${organizerAssistantPredicate("ai_handoff")} then clock_timestamp() else updated_at end`,
       })
       .where("id", "=", id)
       .execute();
