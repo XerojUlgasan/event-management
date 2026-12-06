@@ -35,6 +35,7 @@ import {
   registerInquiryQuotationRoutes,
   requireQuotationOrganizerAdmin,
 } from "./inquiry-quotations.js";
+import { registerInquiryWorkflowRoutes } from "./inquiry-workflow.js";
 import { quotationSchema } from "../quotations/schemas.js";
 
 import {
@@ -533,5 +534,6 @@ routes.openapi(
 );
 
 registerInquiryQuotationRoutes(routes);
+registerInquiryWorkflowRoutes(routes);
 
 export default routes;

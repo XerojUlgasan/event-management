@@ -1,0 +1,532 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { Pool } from "pg";
+import { nextBookingRevision } from "../src/data/booking-requests/booking-revision.js";
+import {
+  inquiryWorkflowSchema,
+  type InquiryWorkflowAction,
+} from "@event-management/contracts/inquiry-workflow";
+import { getInquiryAgreedScope } from "../src/data/booking-requests/get-inquiry-agreed-scope.js";
+import { hashSessionToken } from "../src/utils/session.js";
+import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+
+const database = `em_inquiry_workflow_${randomUUID().replaceAll("-", "")}`;
+
+let app: typeof import("../src/app.js").app;
+let edge: typeof import("../src/edge/server.js").app;
+let db: typeof import("../src/db/client.js").db;
+let adminPool: Pool;
+let pool: Pool;
+
+before(async () => {
+  const url = new URL(testDatabaseUrl(process.env.DB_NAME ?? "postgres"));
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  adminPool = new Pool({ connectionString: url.href });
+  await adminPool.query(`create database "${database}"`);
+  url.pathname = database;
+  pool = new Pool({ connectionString: url.href });
+
+  const migrations = new URL("../prisma/migrations/", import.meta.url);
+
+  for (const entry of (await readdir(migrations, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name)))
+    await pool.query(
+      await readFile(
+        new URL(`${entry.name}/migration.sql`, migrations),
+        "utf8",
+      ),
+    );
+
+  setTestConfig({ SUPABASE_DB_URL: url.href });
+  ({ app } = await import("../src/app.js"));
+  ({ app: edge } = await import("../src/edge/server.js"));
+  ({ db } = await import("../src/db/client.js"));
+});
+
+after(async () => {
+  await db?.destroy();
+  await pool?.end();
+
+  if (adminPool) {
+    try {
+      await adminPool.query(`drop database if exists "${database}"`);
+    } finally {
+      await adminPool.end();
+    }
+  }
+});
+
+async function organizer(name: string) {
+  const { id } = await db
+    .insertInto("organizers")
+    .values({
+      name,
+      slug: `inquiry-${randomUUID()}`,
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
+async function account(
+  organizerId?: string,
+  role: "admin" | "customer" = "customer",
+) {
+  const token = randomUUID();
+  const { id } = await db
+    .insertInto("users")
+    .values({
+      email: `${randomUUID()}@example.test`,
+      role,
+      password_hash: "unused",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("sessions")
+    .values({
+      user_id: id,
+      token_hash: hashSessionToken(token),
+      expires_at: new Date(Date.now() + 60 * 60 * 1000),
+    })
+    .execute();
+
+  if (organizerId)
+    await db
+      .insertInto("organizer_memberships")
+      .values({
+        organizer_id: organizerId,
+        user_id: id,
+        role,
+      })
+      .execute();
+
+  return {
+    Cookie: `em_session=${token}`,
+    ...(organizerId ? { "X-Organizer-Id": organizerId } : {}),
+  } as Record<string, string>;
+}
+
+async function call(
+  path: string,
+  status: number,
+  headers: Record<string, string> = {},
+  body?: unknown,
+  runtime = app,
+) {
+  const response = await runtime.request(`/v1${path}`, {
+    headers:
+      body === undefined
+        ? headers
+        : { ...headers, "Content-Type": "application/json" },
+    method: body === undefined ? "GET" : "POST",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  assert.equal(response.status, status, await response.clone().text());
+
+  return response.json();
+}
+
+async function submitInquiry(
+  organizerId: string,
+  customer: Record<string, string>,
+) {
+  return (await call(`/organizers/${organizerId}/inquiries`, 201, customer, {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    contactName: "Ana Luna",
+    phoneNumber: "+63 917 123 4567",
+    timeZone: "Asia/Manila",
+    requestedDays: [{ date: "2099-12-05" }],
+    guestCount: 80,
+    venueMode: "outside",
+    venueDetails: "Hilltop Pavilion",
+  })) as { inquiryId: string; conversationId: string };
+}
+
+const operations = "/organizer-operations";
+
+const workflowPath = (id: string) => `${operations}/inquiries/${id}/workflow`;
+
+const actionPayload = (
+  expectedRevision: number,
+  action: InquiryWorkflowAction,
+  expectedBookingRevision?: string,
+) => ({
+  requestId: randomUUID(),
+  expectedRevision,
+  expectedBookingRevision,
+  action,
+});
+
+test("workflow actions retain private scope and history, serialize retries and deliver public milestones", async () => {
+  const business = await organizer("AMAC");
+  const otherBusiness = await organizer("Luna Events");
+  const member = await account(business);
+  const otherMember = await account(otherBusiness, "admin");
+  const customer = await account();
+  const otherCustomer = await account();
+  await db
+    .insertInto("business_information")
+    .values({
+      organizer_id: business,
+      information: JSON.stringify({
+        hours: { timeZone: "America/Los_Angeles" },
+      }),
+    })
+    .execute();
+  const { inquiryId, conversationId } = await submitInquiry(business, customer);
+  const path = workflowPath(inquiryId);
+  const customerThread = `/messages/conversations/${conversationId}`;
+  const organizerThread = `${operations}/conversations/${conversationId}`;
+  const start = inquiryWorkflowSchema.parse(
+    await call(path, 200, member, undefined, edge),
+  );
+  assert.equal(start.timeZone, "America/Los_Angeles");
+  assert.equal(start.submittedScope.guestCount, 80);
+  assert.equal(start.submittedScope.venue, "Hilltop Pavilion");
+  assert.equal(start.revision, 0);
+  assert.ok(start.checks.every((check) => check.status === "unchecked"));
+  await call(path, 401);
+  await call(path, 403, { ...customer, "X-Organizer-Id": business });
+  await call(path, 404, otherMember);
+  await call(
+    path,
+    404,
+    otherMember,
+    actionPayload(0, { kind: "complete_follow_up" }),
+  );
+  await call(customerThread, 404, otherCustomer);
+  assert.equal(await getInquiryAgreedScope(db, inquiryId), null);
+
+  let revision = start.revision;
+  await db
+    .updateTable("booking_requests")
+    .set({ updated_at: nextBookingRevision })
+    .where("id", "=", inquiryId)
+    .execute();
+  await call(
+    path,
+    409,
+    member,
+    actionPayload(
+      revision,
+      {
+        kind: "record_check",
+        group: "date_and_crew",
+        status: "issue",
+        note: "Stale review",
+      },
+      start.bookingRevision,
+    ),
+  );
+  let expectedBookingRevision = inquiryWorkflowSchema.parse(
+    await call(path, 200, member),
+  ).bookingRevision;
+  async function save(action: InquiryWorkflowAction) {
+    const result = inquiryWorkflowSchema.parse(
+      await call(
+        path,
+        200,
+        member,
+        actionPayload(revision, action, expectedBookingRevision),
+      ),
+    );
+    assert.equal(result.revision, ++revision);
+    expectedBookingRevision = result.bookingRevision;
+
+    return result;
+  }
+  const savedCheck = await save({
+    kind: "record_check",
+    group: "date_and_crew",
+    status: "issue",
+    note: "Saturday crew booked",
+  });
+  assert.ok(savedCheck.checks[0]?.checkedAt);
+  await save({
+    kind: "record_check",
+    group: "venue_and_setup",
+    status: "works",
+    note: "Venue manager confirmed Saturday access",
+  });
+  await save({
+    kind: "record_check",
+    group: "services_and_budget",
+    status: "works",
+    note: "Budget reviewed",
+  });
+  const bookingRevision = (
+    await db
+      .selectFrom("booking_requests")
+      .select("updated_at")
+      .where("id", "=", inquiryId)
+      .executeTakeFirstOrThrow()
+  ).updated_at;
+  const changed = await save({
+    kind: "record_agreement",
+    scope: { eventDate: "2099-12-06" },
+  });
+  assert.deepEqual(
+    changed.checks.map(({ stale }) => stale),
+    [true, true, false],
+  );
+  assert.equal(
+    changed.checks[0]?.scope.find(({ label }) => label === "Date")?.value,
+    "2099-12-05",
+  );
+  assert.ok(
+    changed.history.some(({ note }) => note === "Saturday crew booked"),
+  );
+  const guestUpdate = await save({
+    kind: "record_agreement",
+    scope: { guestCount: 100 },
+  });
+  assert.deepEqual(
+    guestUpdate.checks.map(({ stale }) => stale),
+    [true, true, true],
+  );
+  assert.equal(guestUpdate.submittedScope.guestCount, 80);
+  assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {
+    eventDate: "2099-12-06",
+    guestCount: 100,
+  });
+  assert.ok(
+    (
+      await db
+        .selectFrom("booking_requests")
+        .select("updated_at")
+        .where("id", "=", inquiryId)
+        .executeTakeFirstOrThrow()
+    ).updated_at > bookingRevision,
+  );
+  const rechecked = await save({
+    kind: "record_check",
+    group: "date_and_crew",
+    status: "works",
+    note: "Sunday crew available",
+  });
+  assert.equal(rechecked.checks[0]?.stale, false);
+  assert.equal(
+    rechecked.checks[0]?.scope.find(({ label }) => label === "Date")?.value,
+    "2099-12-06",
+  );
+
+  const reminder = await save({
+    kind: "set_follow_up",
+    action: "Call venue",
+    dueOn: "2099-12-03",
+  });
+  assert.deepEqual(reminder.followUp, {
+    action: "Call venue",
+    dueOn: "2099-12-03",
+    timeZone: "America/Los_Angeles",
+  });
+  const rescheduled = await save({
+    kind: "set_follow_up",
+    action: "Call venue",
+    dueOn: "2099-12-04",
+  });
+  assert.equal(rescheduled.followUp?.dueOn, "2099-12-04");
+  assert.equal((await save({ kind: "complete_follow_up" })).followUp, null);
+  await call(
+    path,
+    409,
+    member,
+    actionPayload(revision - 1, { kind: "complete_follow_up" }),
+  );
+  const schedule = {
+    kind: "schedule_consultation",
+    type: "call",
+    date: "2099-12-02",
+    time: "10:00",
+    location: "https://meet.google.com/abc-defg-hij",
+  } as const;
+  await call(
+    path,
+    400,
+    member,
+    actionPayload(revision, { ...schedule, location: "javascript:alert(1)" }),
+  );
+  await call(
+    path,
+    400,
+    member,
+    actionPayload(revision, {
+      ...schedule,
+      type: "visit",
+      location: schedule.location,
+    }),
+  );
+  const request = actionPayload(revision, schedule);
+  const [first, replay] = await Promise.all([
+    call(path, 200, member, request),
+    call(path, 200, member, request),
+  ]);
+  assert.deepEqual(first, replay);
+  revision++;
+  assert.equal(first.consultation.timeZone, "America/Los_Angeles");
+  await call(path, 409, member, {
+    ...request,
+    action: { ...schedule, time: "11:00" },
+  });
+  const moved = await save({
+    ...schedule,
+    type: "visit",
+    time: "11:00",
+    location: "52 Hilltop Avenue, Quezon City",
+  });
+  assert.equal(moved.consultation?.time, "11:00");
+  assert.equal(
+    (await save({ kind: "cancel_consultation" })).consultation?.status,
+    "cancelled",
+  );
+  await save(schedule);
+  const outcome = await save({
+    kind: "record_consultation_outcome",
+    decisions: "Private decision",
+    nextAction: "Confirm access",
+    dueOn: "2099-12-04",
+  });
+  assert.equal(outcome.consultation?.status, "completed");
+  assert.equal(outcome.followUp?.action, "Confirm access");
+  await call(
+    path,
+    400,
+    member,
+    actionPayload(revision, {
+      kind: "close",
+      reason: "other",
+      note: null,
+      publicExplanation: null,
+    }),
+  );
+  const close = actionPayload(revision, {
+    kind: "close",
+    reason: "other",
+    note: "Private closure detail",
+    publicExplanation: "Thanks for considering us.",
+  });
+  const closed = await call(path, 200, member, close);
+  assert.deepEqual(await call(path, 200, member, close), closed);
+  assert.ok(closed.closedAt);
+  assert.equal(closed.followUp, null);
+  assert.equal(closed.history[0].note, "Private closure detail");
+  await call(
+    path,
+    409,
+    member,
+    actionPayload(closed.revision, {
+      kind: "set_follow_up",
+      action: "Test",
+      dueOn: "2099-12-04",
+    }),
+  );
+
+  const milestones = await db
+    .selectFrom("messages")
+    .select(["id", "inquiry_milestone", "body"])
+    .where("conversation_id", "=", conversationId)
+    .where("inquiry_milestone", "is not", null)
+    .orderBy("created_at")
+    .execute();
+  assert.deepEqual(
+    milestones.map(({ inquiry_milestone }) => inquiry_milestone),
+    [
+      "agreed_details_updated",
+      "agreed_details_updated",
+      "consultation_scheduled",
+      "consultation_rescheduled",
+      "consultation_cancelled",
+      "consultation_scheduled",
+      "inquiry_closed",
+    ],
+  );
+  const read = await call(customerThread, 200, customer);
+  const organizerRead = await call(organizerThread, 200, member);
+
+  for (const thread of [read, organizerRead]) {
+    assert.ok(
+      thread.messages.some(({ body }: { body: string }) =>
+        body.includes("Thanks for considering us."),
+      ),
+    );
+    assert.ok(
+      thread.messages.some(({ body }: { body: string }) =>
+        body.includes(schedule.location),
+      ),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(thread),
+      /Saturday crew booked|Private closure detail|Private decision|Confirm access/,
+    );
+  }
+
+  const permission = await pool.query<{ allowed: boolean }>(
+    `select has_table_privilege(role, 'inquiry_workflow_history', 'SELECT') as allowed from unnest(array['anon', 'authenticated']) as role`,
+  );
+  assert.ok(permission.rows.every(({ allowed }) => !allowed));
+});
+
+test("public actions without an authorized thread leave the private workflow unchanged", async () => {
+  const business = await organizer("Events By the Bay");
+  const admin = await account(business, "admin");
+  const member = await account(business);
+  const customer = await account();
+  const { inquiryId, conversationId } = await submitInquiry(business, customer);
+  await db
+    .updateTable("conversations")
+    .set({ booking_request_id: null })
+    .where("id", "=", conversationId)
+    .execute();
+  const path = workflowPath(inquiryId);
+  await call(
+    path,
+    409,
+    admin,
+    actionPayload(0, {
+      kind: "close",
+      reason: "client_declined",
+      note: null,
+      publicExplanation: null,
+    }),
+  );
+  const state = await call(path, 200, admin);
+  assert.equal(state.closedAt, null);
+  assert.equal(state.revision, 0);
+  assert.deepEqual(state.history, []);
+
+  await db
+    .updateTable("booking_requests")
+    .set({ submission_key: null })
+    .where("id", "=", inquiryId)
+    .execute();
+  await call(path, 404, member);
+  await call(
+    path,
+    404,
+    member,
+    actionPayload(0, { kind: "complete_follow_up" }),
+  );
+  const updated = await call(
+    path,
+    200,
+    admin,
+    actionPayload(
+      0,
+      {
+        kind: "record_check",
+        group: "venue_and_setup",
+        status: "unchecked",
+        note: null,
+      },
+      state.bookingRevision,
+    ),
+  );
+  assert.equal(updated.revision, 1);
+});

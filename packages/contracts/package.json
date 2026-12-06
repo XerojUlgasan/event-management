@@ -6,6 +6,7 @@
     "./ai-agent-settings": "./src/ai-agent-settings.ts",
     "./business-information": "./src/business-information.ts",
     "./inquiry-desk": "./src/inquiry-desk.ts",
+    "./inquiry-workflow": "./src/inquiry-workflow.ts",
     "./organizer-inquiry": "./src/organizer-inquiry.ts",
     "./organizer-details": "./src/organizer-details.ts",
     "./messages": "./src/messages.ts",
