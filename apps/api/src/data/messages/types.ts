@@ -22,7 +22,7 @@ export type ConversationWithCustomer = ConversationRow & {
   guest_count: number | null;
 };
 
-export type MessageWithSender = Selectable<Messages> & {
+export type MessageWithSender = Omit<Selectable<Messages>, "inquiry_milestone"> & {
   images?: unknown[];
   handoff_acknowledgement?: boolean;
   processing?:
