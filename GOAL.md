@@ -17,30 +17,36 @@ The product sources are the December 6 organizer inquiry specification in `~/Doc
 | Confirmation and handoff | Disabled until this business defines authority and evidence. Explicit authorized confirmation pins the agreed issued quote, private evidence, agreed event details and open delivery tasks. One transaction creates one brief and customer milestone, including on retry. No universal deposit assumption. |
 | Verification | Add regression cases for status transitions, ownership, draft/retry behavior, privacy and booking. Review contracts, SQL/RLS, API, responsive UI and normal customer and organizer entry points. Run the real application against this checkout's migrated local database. |
 
-## Execution
+## Implementation and review
 
-| Owner | Work | Status |
-| --- | --- | --- |
-| Head | Integrated contracts, quotations, confirmation, and local acceptance | Integrated at 11a20a6e. Added explicit confirmation rules, immutable scope and tests. Final runtime review in progress. |
-| Inbox chief | Attention, scoped catalog, messaging and attachment access | Integrated 434bdd27. Chief passed 104 tests in isolation. |
-| Workflow chief | Feasibility, agreed details, follow-up, closure and consultations | Integrated 83576d00, including nested UI worker 6d6d668c. Revision guard verified. |
-| Experience chief | Organizer and customer UI, filters, composer and public milestones | Integrated 2058bf67. Passed 74 focused DOM/SSR tests and 136 TypeScript tests. |
-| Release review chief | Independent read-only review of integrated implementation | Returned two release blockers and five follow-up findings; corrections and regression tests are in progress. |
+The implementation is complete on `codex/organizer-inquiry-desk`. Product code is at `76577fdd`. The integration checkout is `/home/zxero/.t3/worktrees/event_management_v2/codex-organizer-inquiry-f8406d5cd6553b89`. The original checkout and remote main both remained at `57d5ffc4` during acceptance.
 
-Use the existing API, shared contracts, auth, storage, and web components. Keep prototype controls out of the product. Local implementation and verification are authorized. Main, hosted databases and deployment are outside this change. The head owns the integrated local test room and its shutdown. Actual tests, migrations, runtime and findings will be recorded below.
+| Responsibility | Integrated work |
+| --- | --- |
+| Integration head | Reused the committed quotation and private organizer assistant work at `39077550` and `7afb27d3`. Implemented scope snapshots, private drafts, confirmation policy, unknown dates and integrated browser verification. |
+| Inbox chief | `t3/organizer-inquiry-inbox`, `434bdd27`. Implemented scoped catalog and shared attention. |
+| Workflow chief | `t3/organizer-inquiry-workflow`, `83576d00`. Implemented private checks, agreements, closure, reminders and consultation. Includes the nested UI worker at `6d6d668c`. |
+| Experience chief | `t3/organizer-inquiry-experience`, `2058bf67`. Delivered the organizer desk, customer groups, filters, composer and public timeline. |
+| Release corrections | Independently reviewed at `11a20a6e` and rechecked at `7713f66c`. Integrated quote integrity and evidence at `a1c5dba2`, terminal-state parity at `a538e1bf`, private catalog photos and reply retries at `7713f66c`, and legacy chronology and fixture corrections at `89e5933d`. The final two review findings received regression tests and a browser walkthrough at `76577fdd`. |
 
-### Verification ledger
+The full brief retains the original intake. The compact organizer brief shows explicitly agreed dates, guests and venue. The customer-only assistant intake links to the shared business conversation after consent. An organizer owner chooses the required evidence and whether an active owner or an organizer admin may confirm. An older quotation without a scope snapshot requires a new issued version before confirmation. Recording a consultation outcome makes its next action the inquiry's current follow-up, including when its due date is unknown. Only dated tasks enter the due filter.
 
-- The existing managed app room `goal3-quotation` serves a separate checkout. Head owns loopback PostgreSQL 17 with pgvector, container `salikha-inquiry-desk-f840`, database `salikha_desk`, volume `salikha-inquiry-desk-f840-data`. Run Node API and Astro from the integration checkout for browser acceptance; stop task-owned processes and container at handoff.
-- Verified Prisma migration replay and regenerated Kysely types from this database. Combined migration history and tests pending.
-- Private AI intake remains private before consent. Successful submission links to the canonical shared inquiry thread. A business owner sets required evidence and whether an active owner or administrator may confirm. Previous quotations without a scope snapshot require a new issued version before confirmation.
+## Test cases and evidence
 
-- Browser acceptance to date covers authenticated customer intake, unknown date review, business conversation, explicit alternative categories, wait-preserving replies, a customer image and organizer-scoped access to real local object storage. Integrated browser and regression passes continue.
+| Case | Observed result |
+| --- | --- |
+| Intake and inbox | A customer signed in, reviewed and submitted an inquiry without a date, then opened its business conversation. New stayed inside Needs reply after opening. Two businesses appeared in mobile My Events. |
+| Catalog and wait | The desk offered all three listing types. A venue card with a waiting question survived an ordinary follow-up. A different inquiry's photo had no effect. A photo in the correct thread cleared the wait, retained the due reminder, and restored Needs reply. |
+| Withdrawn and private media | Opened the active card's storefront. Withdrawing it rejected a staged send. On reload the historical card retained its original photo and withdrawal label. Its customer and organizer could read the bytes. Another customer and organizer were denied. |
+| Brief, consultation and closure | Saved a private crew conflict and agreed on Sunday for 100 guests. The compact brief refreshed and the earlier check needed review. Scheduled, moved, cancelled and completed consultations. Customer views preserved public milestones and excluded staff notes. A customer reply reopened a closed inquiry and retained its closure history. |
+| Quote and handoff | Sent version one for 80 guests, saved a revision without replacing it, then issued version two for 100. The owner defined a rule, supplied evidence and explicitly confirmed the version. The authenticated Edge handoff returned the private evidence. The customer's My Events showed confirmation and rejected a later cancellation. A moved 26-hour event retained its next-day end. The handoff carried an undated consultation task. |
+| Delivery and layout | Separate customer and organizer Chromium sessions joined private Supabase WebSockets and received messages in both directions without reload. Another business was denied a token. The desktop desk and the 390 px desk and catalog picker were exercised. |
 
-### Integrated acceptance and release review
+Primary automated cases live in [organizer-inquiries.test.ts](apps/api/tests/organizer-inquiries.test.ts), [inquiry-workflow.test.ts](apps/api/tests/inquiry-workflow.test.ts), [quotation-schedule.test.ts](apps/api/tests/quotation-schedule.test.ts), [organizer-messages-dom.test.mjs](apps/web/tests/salikha/organizer-messages-dom.test.mjs), and [organizer-quotations-dom.test.mjs](apps/web/tests/salikha/organizer-quotations-dom.test.mjs). Cases cover stale and retried writes, denied roles, concurrent cancellation and confirmation, failed revisions, snapshots, publication rechecks, and access to private bytes.
 
-- The authenticated Chromium walkthrough on the local Astro and Node stack passed. Desktop exercised each picker, attached a venue and retained a waiting question after an ordinary reply. An image to the other business did not change this inbox. A photo to the original inquiry restored Needs reply and retained its due follow-up. Verified authorized reads and unrelated account denials against the local object store. The 390 px desk and picker fit the viewport.
-- Recorded a private crew conflict and agreed a new date and 100 guests. The compact brief refreshed and the affected feasibility check flagged review. Scheduled, moved and cancelled a consultation, then recorded a private outcome. Closed with a public explanation, replied as the customer, verified reopening and preserved history, and opened both businesses in mobile My Events.
-- The owner walkthrough used a synthetic owner membership in the task database. Saved and issued an 80-guest quotation, recorded an agreement for 100, saved a revision while version one remained current, and sent version two. Configured the business rule and supplied private evidence. Confirmed the handoff and verified the public milestone in the signed-in customer's browser.
-- The independent review traced seven issues at 11a20a6e. Three isolated correction owners cover quote transaction ordering, event hours, evidence and body limits; terminal states and actor controls; catalog photos and alternate organizer inbox sends. Head verifies integrated fixes. The first integrated web pass scored 143 JavaScript and 136 TypeScript cases. Added a compact brief DOM regression and updated legacy fixtures to the unified intake contract.
-- Head is replaying final migrations on a separate local Supabase project `inquiry-desk-f840-final` to exercise authenticated Realtime. Head owns this project's shutdown; all earlier rooms remain separate.
+- The final API regression run covered 24 files. **292 passed**, and six opt-in live-model cases skipped. The seven authenticated and unauthenticated Edge transport cases ran against the local Supabase Functions endpoint. The organizer assistant flow also passed with a controlled model.
+- All **154 web DOM/SSR cases and 137 web TypeScript cases** passed. The production web build, Node and Edge builds, workspace lint, type, structure and design checks passed. The final generated PostgreSQL types matched the checkout.
+- The local Supabase project applied **125 migrations** through `20261206135000_undated_consultation_action`. Confirmed behavior using authenticated application sessions, actual PostgreSQL, private Realtime channels, and a local Wrangler object store. Independent tests also replayed migrations in disposable databases. An active owner membership was provisioned for a synthetic test business to exercise its confirmation rule.
+- Head stopped the task-owned web and Node servers, Edge Functions, local R2, Supabase project `inquiry-desk-f840-final`, and PostgreSQL container `salikha-inquiry-desk-f840`. Verified their listeners were closed and volumes preserved. Other rooms continued running. Hosted migrations, deployment, and a live sales pilot are outside this local release.
+
+For an owner walkthrough, open the signed-in organizer workspace and choose **Inquiries**. For the other side, use the customer's **My Events** or its linked **Messages** conversation.
