@@ -1,3 +1,7 @@
+import {
+  quotationEventScope,
+  quotationScopeRevision,
+} from "../../data/booking-requests/quotation-event-scope.js";
 import { createHash } from "node:crypto";
 import {
   MAX_QUOTATION_ITEMS,
@@ -76,7 +80,23 @@ export async function sendQuotationService(
         return failure("Quotation send request ID has already been used", 409);
       }
 
-      if (closed(booking)) return failure("This request is closed", 409);
+      const workflow = await trx
+        .selectFrom("inquiry_workflows")
+        .select(["confirmed_at", "closed_at", "quotation_draft_revision"])
+        .where("booking_request_id", "=", booking.id)
+        .executeTakeFirst();
+      if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
+        return failure("This request is closed", 409);
+
+      if (
+        input.expectedDraftRevision !== undefined &&
+        input.expectedDraftRevision !==
+          (workflow?.quotation_draft_revision ?? null)
+      )
+        return failure(
+          "The private quotation draft changed. Refresh before sending",
+          409,
+        );
 
       if (booking.revision !== input.expectedBookingUpdatedAt)
         return failure("Booking request changed. Refresh and try again", 409);
@@ -158,9 +178,25 @@ export async function sendQuotationService(
       if (offer?.status === "sent")
         await supersedeQuotationData(trx, offer.id, now);
 
+      const scope = await quotationEventScope(
+        trx,
+        booking,
+        pkg,
+        input.terms?.trim() || null,
+      );
+      if (
+        input.expectedScopeRevision &&
+        input.expectedScopeRevision !== quotationScopeRevision(scope)
+      )
+        return failure(
+          "The event scope changed. Refresh the quotation and review it again",
+          409,
+        );
+
       const row = await createQuotationData(trx, {
         id: input.requestId,
         booking_request_id: booking.id,
+        event_scope: JSON.stringify(scope),
         version,
         currency: "PHP",
         base_amount_minor: base,
@@ -213,6 +249,12 @@ export async function sendQuotationService(
         },
       );
 
+      if (workflow?.quotation_draft_revision)
+        await trx
+          .updateTable("inquiry_workflows")
+          .set({ quotation_draft: null, quotation_draft_revision: null })
+          .where("booking_request_id", "=", booking.id)
+          .execute();
       return dto(row);
     });
   } catch (error) {

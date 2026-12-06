@@ -458,6 +458,7 @@ model Quotation {
   sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
   supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
   offeredPackageId String @map("offered_package_id") @db.Uuid
+  eventScope Json? @map("event_scope") @db.JsonB
   adjustmentsReviewed Boolean @default(true) @map("adjustments_reviewed")
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
   revisionReason String? @map("revision_reason")
@@ -468,6 +469,7 @@ model Quotation {
   message Message?
 
   @@unique([bookingRequestId, version])
+  @@unique([bookingRequestId, id], map: "quotations_booking_id_id_key")
   @@index([bookingRequestId, status])
   @@index([createdBy])
   @@index([previousQuotationId])
@@ -655,9 +657,36 @@ model InquiryWorkflow {
   organizerId String @map("organizer_id") @db.Uuid
   closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
   confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  quotationDraft Json? @map("quotation_draft") @db.JsonB
+  quotationDraftRevision String? @map("quotation_draft_revision") @db.Uuid
   followUpAction String? @map("follow_up_action")
   followUpDueOn DateTime? @map("follow_up_due_on") @db.Date
   followUpTimeZone String? @map("follow_up_time_zone")
 
   @@map("inquiry_workflows")
+}
+
+model OrganizerConfirmationRule {
+  organizerId String @id @map("organizer_id") @db.Uuid
+  revision String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authority String?
+  evidencePrompt String? @map("evidence_prompt")
+  updatedBy String @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("organizer_confirmation_rules")
+}
+
+model InquiryEventBrief {
+  bookingRequestId String @id @map("booking_request_id") @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  quotationId String @map("quotation_id") @db.Uuid
+  confirmedBy String @map("confirmed_by") @db.Uuid
+  confirmedAt DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  ruleSnapshot Json @map("rule_snapshot") @db.JsonB
+  evidence String
+  tasks Json @default("[]") @db.JsonB
+
+  @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")
+  @@map("inquiry_event_briefs")
 }

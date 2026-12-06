@@ -185,6 +185,17 @@ export interface GuestMessageRequests {
   request_id: string;
 }
 
+export interface InquiryEventBriefs {
+  booking_request_id: string;
+  confirmed_at: Generated<Timestamp>;
+  confirmed_by: string;
+  evidence: string;
+  organizer_id: string;
+  quotation_id: string;
+  rule_snapshot: Json;
+  tasks: Generated<Json>;
+}
+
 export interface InquiryWorkflows {
   booking_request_id: string;
   closed_at: Timestamp | null;
@@ -193,6 +204,8 @@ export interface InquiryWorkflows {
   follow_up_due_on: Timestamp | null;
   follow_up_time_zone: string | null;
   organizer_id: string;
+  quotation_draft: Json | null;
+  quotation_draft_revision: string | null;
 }
 
 export interface MediaAssets {
@@ -247,6 +260,15 @@ export interface Notifications {
   recipient_user_id: string;
   source_event_id: string;
   type: string;
+}
+
+export interface OrganizerConfirmationRules {
+  authority: string | null;
+  evidence_prompt: string | null;
+  organizer_id: string;
+  revision: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  updated_by: string;
 }
 
 export interface OrganizerMemberships {
@@ -315,6 +337,7 @@ export interface Quotations {
   created_at: Generated<Timestamp>;
   created_by: string;
   currency: Generated<string>;
+  event_scope: Json | null;
   id: Generated<string>;
   items: Generated<Json>;
   offered_package_id: string;
@@ -449,11 +472,13 @@ export interface DB {
   events_day: EventsDay;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
+  inquiry_event_briefs: InquiryEventBriefs;
   inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;
   messages: Messages;
   notifications: Notifications;
+  organizer_confirmation_rules: OrganizerConfirmationRules;
   organizer_memberships: OrganizerMemberships;
   organizer_subscription_payments: OrganizerSubscriptionPayments;
   organizer_subscriptions: OrganizerSubscriptions;

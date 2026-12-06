@@ -1,3 +1,9 @@
+import { privateDraftSchema } from "../../controllers/quotations/schemas.js";
+import {
+  quotationEventScope,
+  quotationScopeRevision,
+} from "../../data/booking-requests/quotation-event-scope.js";
+import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
 import type {
   QuotationItem,
   QuotationPreparation,
@@ -28,7 +34,13 @@ export async function prepareQuotationService(
 
       if (!booking) return failure("Booking request not found", 404);
 
-      if (closed(booking)) return failure("This request is closed", 409);
+      const workflow = await trx
+        .selectFrom("inquiry_workflows")
+        .select(["confirmed_at", "closed_at", "quotation_draft"])
+        .where("booking_request_id", "=", booking.id)
+        .executeTakeFirst();
+      if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
+        return failure("This request is closed", 409);
 
       const pkg = await resolveBookingPackageData(trx, booking);
 
@@ -66,7 +78,19 @@ export async function prepareQuotationService(
         ),
       ];
 
+      const priorScope = eventScopeSchema.safeParse(offer?.event_scope);
+      const scope = await quotationEventScope(
+        trx,
+        booking,
+        pkg,
+        priorScope.success ? priorScope.data.terms : null,
+      );
       return {
+        scope,
+        draft: workflow?.quotation_draft
+          ? privateDraftSchema.parse(workflow.quotation_draft)
+          : null,
+        expectedScopeRevision: quotationScopeRevision(scope),
         bookingRequestId: booking.id,
         expectedBookingUpdatedAt: booking.revision,
         packageId: pkg.id,

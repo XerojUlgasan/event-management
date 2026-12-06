@@ -15,4 +15,13 @@ CREATE TABLE inquiry_workflows (
 CREATE INDEX inquiry_workflows_due_idx ON inquiry_workflows(organizer_id, follow_up_due_on)
   WHERE follow_up_due_on IS NOT NULL AND closed_at IS NULL AND confirmed_at IS NULL;
 ALTER TABLE inquiry_workflows ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON inquiry_workflows FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON inquiry_workflows FROM PUBLIC;
+DO $$
+DECLARE client_role text;
+BEGIN
+  FOREACH client_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = client_role) THEN
+      EXECUTE format('REVOKE ALL ON inquiry_workflows FROM %I', client_role);
+    END IF;
+  END LOOP;
+END $$;

@@ -21,9 +21,15 @@ The product sources are the December 6 organizer inquiry specification in `~/Doc
 
 | Owner | Work | Status |
 | --- | --- | --- |
-| Head | Integration, durable record, independent review and local runtime | Verified bound worktree and clean baseline. Evaluating committed quotation and organizer assistant branches. |
-| Inbox chief | Shared attention tracking, catalog, messages, media and database/API tests | Preparing assignment |
-| Workflow chief | Private work, public milestones, consultation, quotation and gated handoff | Preparing assignment |
-| Experience chief | Customer and organizer UI, filters, composer, panels and frontend cases | Preparing assignment |
+| Head | Integration, durable record, independent review and local runtime | Integrated quotation and assistant branches at 87318ba4. Shared state contract afd2dc6a and staff milestones 81cd3b80. Building versioned event scope and policy-gated handoff. |
+| Inbox chief | Shared attention tracking, catalog, messages, media and database/API tests | Active isolated child, Sol xhigh |
+| Workflow chief | Private work, public milestones, consultation, quotation and gated handoff | Active isolated child, Sol xhigh |
+| Experience chief | Customer and organizer UI, filters, composer, panels and frontend cases | Active isolated child, Sol high |
 
 Use the existing API, shared contracts, auth, storage, and web components. Keep prototype controls out of the product. Local implementation and verification are authorized. Main, hosted databases and deployment are outside this change. The head owns the integrated local test room and its shutdown. Actual tests, migrations, runtime and findings will be recorded below.
+
+### Verification ledger
+
+- The existing managed app room `goal3-quotation` serves a separate checkout. Head owns loopback PostgreSQL 17 with pgvector, container `salikha-inquiry-desk-f840`, database `salikha_desk`, volume `salikha-inquiry-desk-f840-data`. Run Node API and Astro from the integration checkout for browser acceptance; stop task-owned processes and container at handoff.
+- Verified Prisma migration replay and regenerated Kysely types from this database. Combined migration history and tests pending.
+- Private AI intake remains private before consent. Successful submission links to the canonical shared inquiry thread. A business owner sets required evidence and whether an active owner or administrator may confirm. Previous quotations without a scope snapshot require a new issued version before confirmation.

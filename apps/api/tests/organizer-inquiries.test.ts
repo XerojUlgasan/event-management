@@ -1026,7 +1026,7 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
   });
   assert.equal(
     (await request(path, buyer, { ...submission(), requestedDays: [] })).status,
-    400,
+    201,
   );
   assert.equal(
     (await request(path, buyer, { ...submission(), phoneNumber: "" })).status,
@@ -1674,4 +1674,188 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   const next = await scoped("/quotations/prepare", undefined, 200);
   assert.equal(next.preparation.packageId, replacement.id);
   assert.equal(next.preparation.currentOffer.id, quotation.id);
+});
+
+test("confirmation requires the business rule, pins the issued scope and creates one private handoff on retry", async () => {
+  const organizer = randomUUID();
+  const offerPackage = randomUUID();
+  await pool.query(
+    "insert into organizers(id,name,slug,published_at) values($1,'Confirmation Events','confirmation-events',now())",
+    [organizer],
+  );
+  await pool.query(
+    "insert into packages(id,organizer_id,name,slug,max_guests,price,published_at) values($1,$2,'Classic','classic',150,15000,now())",
+    [offerPackage, organizer],
+  );
+  await pool.query(
+    `insert into organizer_memberships(organizer_id,user_id,role,activated_at)
+      select $1,user_id,role,activated_at from organizer_memberships where organizer_id=$2`,
+    [organizer, alphaId],
+  );
+  const inquiry = await request(`/organizers/${organizer}/inquiries`, buyer, {
+    ...submission(),
+    requestedDays: [],
+    dateFlexible: false,
+    guestCount: 80,
+    packageId: offerPackage,
+  });
+  assert.equal(inquiry.status, 201, await inquiry.clone().text());
+  const { inquiryId, conversationId } = await inquiry.json();
+  const path = "/v1/organizer-operations/inquiries/" + inquiryId;
+  async function call(
+    suffix: string,
+    status: number,
+    body?: unknown,
+    cookie = alphaAdmin,
+    organizerId = organizer,
+  ) {
+    const res = await app.request(path + suffix, {
+      headers: {
+        "X-Organizer-Id": organizerId,
+        cookie,
+        "Content-Type": "application/json",
+      },
+      method: body === undefined ? "GET" : "POST",
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    assert.equal(res.status, status, await res.clone().text());
+    return res.json();
+  }
+  assert.equal((await call("/confirmation", 200)).rule, null);
+  await call("/confirmation", 403, undefined, buyer);
+  await call("/confirmation", 404, undefined, betaAdmin, betaId);
+  const { preparation: p } = await call("/quotations/prepare", 200);
+  assert.deepEqual(p.scope.dates, []);
+  const base = {
+    expectedBookingUpdatedAt: p.expectedBookingUpdatedAt,
+    expectedPackageUpdatedAt: p.expectedPackageUpdatedAt,
+    expectedScopeRevision: p.expectedScopeRevision,
+    packageId: p.packageId,
+    currentOffer: null,
+    revisionReason: null,
+    requestId: randomUUID(),
+    items: [],
+    terms: "Includes linens. Venue rental excluded.",
+  };
+  const { quotation: first } = await call("/quotations/send", 200, base);
+  assert.equal(first.scope.guestCount, 80);
+  const common = {
+    quotationId: first.id,
+    ruleRevision: randomUUID(),
+    evidence: "Customer-signed agreement on file, reference TEST-17",
+    tasks: [],
+  };
+  await call("/confirmation", 409, common);
+  const settings = {
+    expectedRevision: null,
+    rule: {
+      authority: "owner",
+      evidencePrompt: "Record the signed agreement reference",
+    },
+  };
+  await call("/confirmation/rule", 403, settings, memberSystemAdmin);
+  const configured = await call("/confirmation/rule", 200, settings);
+  await call("/confirmation/rule", 409, settings);
+  const action = { ...common, ruleRevision: configured.ruleRevision };
+  await call("/confirmation", 403, action, memberSystemAdmin);
+  await call("/confirmation", 400, { ...action, evidence: "   " });
+  await pool.query(
+    "update booking_requests set guest_count=100, updated_at=clock_timestamp() where id=$1",
+    [inquiryId],
+  );
+  const { preparation: revision } = await call("/quotations/prepare", 200);
+  assert.equal((await call("/confirmation", 200)).currentQuote.id, first.id);
+  const draftInput = {
+    ...base,
+    expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
+    currentOffer: revision.currentOffer,
+    expectedScopeRevision: revision.expectedScopeRevision,
+    revisionReason: "Confirmed guest count",
+    expectedDraftRevision: null,
+  };
+  const { requestId: _requestId, ...draftBody } = draftInput;
+  const { draft } = await call("/quotations/draft", 200, draftBody);
+  await call("/quotations/draft", 409, draftBody);
+  await call("/quotations/draft", 403, draftBody, buyer);
+  const reloadedDraft = await call("/quotations/prepare", 200);
+  assert.equal(reloadedDraft.preparation.draft.revision, draft.revision);
+  assert.equal((await call("/quotations", 200)).currentOffer.version, 1);
+  assert.equal(
+    (
+      await pool.query(
+        "select count(*)::int as n from messages where conversation_id=$1 and quotation_id is not null",
+        [conversationId],
+      )
+    ).rows[0].n,
+    1,
+  );
+  const { quotation: second } = await call("/quotations/send", 200, {
+    ...base,
+    expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
+    expectedScopeRevision: revision.expectedScopeRevision,
+    expectedDraftRevision: draft.revision,
+    requestId: randomUUID(),
+    currentOffer: revision.currentOffer,
+    revisionReason: "Confirmed guest count",
+  });
+  assert.equal(
+    (await call("/quotations/prepare", 200)).preparation.draft,
+    null,
+  );
+  assert.equal(second.scope.guestCount, 100);
+  await call("/confirmation", 409, action);
+  await pool.query(
+    `insert into inquiry_workflows(organizer_id,booking_request_id,follow_up_action,follow_up_due_on,follow_up_time_zone)
+    values($1,$2,'Confirm venue access by Friday','2099-07-10','Asia/Manila') on conflict(booking_request_id) do update
+    set follow_up_action=excluded.follow_up_action, follow_up_due_on=excluded.follow_up_due_on,follow_up_time_zone=excluded.follow_up_time_zone`,
+    [organizer, inquiryId],
+  );
+  const confirmation = { ...action, quotationId: second.id };
+  const results = await Promise.all([
+    call("/confirmation", 200, confirmation),
+    call("/confirmation", 200, confirmation),
+  ]);
+  assert.deepEqual(results[0].brief, results[1].brief);
+  assert.equal(results[0].brief.quotation.scope.terms, base.terms);
+  assert.deepEqual(results[0].brief.tasks, [
+    { action: "Confirm venue access by Friday", dueOn: "2099-07-10" },
+  ]);
+  assert.equal(
+    (
+      await pool.query(
+        "select id from messages where conversation_id=$1 and inquiry_milestone='booking_confirmed'",
+        [conversationId],
+      )
+    ).rowCount,
+    1,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "select quotation_id from inquiry_event_briefs where booking_request_id=$1",
+        [inquiryId],
+      )
+    ).rows[0].quotation_id,
+    second.id,
+  );
+  const mine = await request(
+    "/messages/conversations/" + conversationId,
+    buyer,
+  );
+  assert.equal(mine.status, 200);
+  const visible = await mine.text();
+  assert.match(visible, /Booking confirmed for quotation version 2/);
+  assert.ok(
+    !visible.includes(common.evidence) &&
+      !visible.includes("Confirm venue access by Friday"),
+  );
+  const history = await call("/quotations", 200);
+  assert.equal(
+    history.quotations.find((q: { version: number }) => q.version === 1).scope
+      .guestCount,
+    80,
+  );
+  const detail = await call("", 200);
+  assert.equal(detail.bookingRequest.salesMilestone, "booking_confirmed");
+  await call("/quotations/prepare", 409);
 });

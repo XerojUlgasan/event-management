@@ -5,6 +5,7 @@
   "exports": {
     "./ai-agent-settings": "./src/ai-agent-settings.ts",
     "./business-information": "./src/business-information.ts",
+    "./inquiry-confirmation": "./src/inquiry-confirmation.ts",
     "./inquiry-desk": "./src/inquiry-desk.ts",
     "./organizer-inquiry": "./src/organizer-inquiry.ts",
     "./organizer-details": "./src/organizer-details.ts",

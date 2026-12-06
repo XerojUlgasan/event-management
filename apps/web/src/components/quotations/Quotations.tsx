@@ -1,3 +1,4 @@
+import { QuotationEventScope } from "./QuotationEventScope";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
@@ -119,6 +120,7 @@ export function QuotationSummaryRead({
           ? `Version ${quotation.version} was sent on ${formatWhen(quotation.sentAt)}.`
           : readingIntro(quotation)}
       </p>
+      {quotation.scope && <QuotationEventScope scope={quotation.scope} />}
       {quotation.revisionReason && (
         <p className="quotation-meta">
           Revision note: {quotation.revisionReason}
@@ -175,6 +177,8 @@ type QuotationsProps = {
   quotationId?: string;
   bookingStatus?: BookingStatus;
   onBookingChanged?: (booking: BookingRequest) => void;
+  readOnly?: boolean;
+  onQuotationSent?: () => void;
   proposalAvailable?: boolean;
   organizerId?: string;
   bookingRevision?: string;
@@ -197,6 +201,8 @@ function QuotationsView({
   quotationId,
   bookingStatus,
   onBookingChanged,
+  readOnly = false,
+  onQuotationSent,
   proposalAvailable = true,
   organizerId,
   bookingRevision,
@@ -228,6 +234,7 @@ function QuotationsView({
       : bookingStatus;
   const closed = status === "declined" || status === "cancelled";
   const canWrite =
+    !readOnly &&
     admin &&
     !!bookingId &&
     !quotationId &&
@@ -340,6 +347,7 @@ function QuotationsView({
   }
 
   function showSent(quotation: Quotation) {
+    onQuotationSent?.();
     if (quotation.status === "sent")
       setPage((current) => ({
         currentOffer: quotation,

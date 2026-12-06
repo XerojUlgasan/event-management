@@ -1,3 +1,6 @@
+import { privateDraftSchema, saveDraftBody } from "../quotations/schemas.js";
+import { saveInquiryQuotationDraft } from "../../services/quotations/save-inquiry-quotation-draft.js";
+import { z } from "@hono/zod-openapi";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
@@ -25,7 +28,7 @@ import {
   getAdminBookingPackageRoute,
   getAdminBookingPackageRouteHandler,
 } from "../booking-requests/get-booking-package.js";
-import { body } from "../booking-requests/http.js";
+import { body, errors, json } from "../booking-requests/http.js";
 import { idParams } from "../booking-requests/schemas.js";
 import {
   listAdminQuotationsRoute,
@@ -96,12 +99,41 @@ const createProposal = createRoute({
 export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
   routes.use("/organizer-operations/inquiries/:id/*", (c, next) =>
     bodyLimit({
-      maxSize: c.req.path.endsWith("/quotations/send")
-        ? QUOTATION_JSON_BODY_LIMIT_BYTES
-        : SMALL_JSON_BODY_LIMIT_BYTES,
+      maxSize:
+        c.req.path.endsWith("/quotations/send") ||
+        c.req.path.endsWith("/quotations/draft")
+          ? QUOTATION_JSON_BODY_LIMIT_BYTES
+          : SMALL_JSON_BODY_LIMIT_BYTES,
     })(c, next),
   );
 
+  routes.openapi(
+    createRoute({
+      method: "post",
+      path: path + "/quotations/draft",
+      middleware,
+      tags: ["Organizer operations"],
+      request: { params: idParams, body: body(saveDraftBody) },
+      responses: {
+        ...errors,
+        200: {
+          content: json(z.object({ draft: privateDraftSchema })),
+          description: "Private working draft",
+        },
+      },
+    }),
+    async (c) => {
+      const result = await saveInquiryQuotationDraft(
+        c.get("db"),
+        c.req.valid("param").id,
+        c.get("organizer").id,
+        c.req.valid("json"),
+      );
+      return "status" in result
+        ? jsonError(c, result.message, result.status)
+        : c.json(result, 200);
+    },
+  );
   routes.openapi(
     createRoute({
       ...listAdminQuotationsRoute,

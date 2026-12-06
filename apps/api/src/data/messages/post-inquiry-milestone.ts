@@ -1,3 +1,4 @@
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
@@ -17,6 +18,7 @@ export async function postInquiryMilestone(
     .selectFrom("conversations")
     .select("id")
     .where("organizer_id", "=", action.organizerId)
+    .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
     .where("booking_request_id", "=", action.bookingId)
     .forUpdate()
     .executeTakeFirstOrThrow();

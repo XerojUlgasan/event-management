@@ -194,6 +194,10 @@ export const cancelSchema = z.object({
 export const idParams = z.object({ id: z.string().uuid() });
 
 export const bookingSchema = z.object({
+  organizerId: z.uuid(),
+  salesMilestone: z
+    .enum(["booking_confirmed", "inquiry_closed", "quote_sent"])
+    .nullable(),
   id: z.string().uuid(),
   reference: z.string(),
   organizerName: z.string().nullable(),

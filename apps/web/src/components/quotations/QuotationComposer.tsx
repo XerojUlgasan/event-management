@@ -1,3 +1,4 @@
+import { QuotationEventScope } from "./QuotationEventScope";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import {
   Button,
@@ -17,11 +18,15 @@ import {
   type QuotationAddonItem,
   type QuotationItem,
   type QuotationPreparation,
+  type QuotationDraft,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
 import { InquirySelections } from "../booking-requests/InquirySelections";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
+import {
+  getOrganizerInquiry,
+  organizerInquiryRequest,
+} from "../../lib/data/booking-requests/organizer-operations";
 import {
   getAdminBookingRequest,
   type BookingRequest,
@@ -186,7 +191,7 @@ function QuotationAdjustmentFields({
   );
 }
 
-type Operation = "prepare" | "send" | "package";
+type Operation = "prepare" | "send" | "package" | "draft";
 
 export function QuotationComposer({
   bookingId,
@@ -216,6 +221,7 @@ export function QuotationComposer({
     useState<ManualQuotationItem[]>();
   const [editing, setEditing] = useState<ManualQuotationItem | null>(null);
   const [applyAttempted, setApplyAttempted] = useState(false);
+  const [terms, setTerms] = useState<string>();
   const [reason, setReason] = useState("");
   const [operation, setOperation] = useState<Operation | null>(null);
   const [needsReview, setNeedsReview] = useState(false);
@@ -273,6 +279,14 @@ export function QuotationComposer({
       if (!isCurrent()) return;
 
       applyPreparation(next);
+      if (
+        next.draft &&
+        (!preparation || next.draft.revision !== preparation.draft?.revision)
+      ) {
+        setLocalManualItems(next.draft.items);
+        setTerms(next.draft.terms ?? "");
+        setReason(next.draft.revisionReason ?? "");
+      }
 
       if (organizerId) setInquiry(bookingRequest);
 
@@ -287,7 +301,7 @@ export function QuotationComposer({
         previousOffer?.updatedAt !== next.currentOffer?.updatedAt;
 
       if (offerChanged) {
-        setReason("");
+        if (!next.draft) setReason("");
         onOfferChanged();
       }
 
@@ -371,6 +385,57 @@ export function QuotationComposer({
     total <= MAX_QUOTATION_AMOUNT_MINOR &&
     (!preparation.currentOffer || !!reason.trim());
 
+  function workingDraft(
+    preparation: QuotationPreparation,
+  ): Omit<SendQuotationInput, "requestId"> {
+    return {
+      ...(organizerId
+        ? { expectedDraftRevision: preparation.draft?.revision ?? null }
+        : {}),
+      expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+      packageId: preparation.packageId,
+      expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
+      currentOffer: preparation.currentOffer,
+      ...(preparation.expectedScopeRevision
+        ? {
+            expectedScopeRevision: preparation.expectedScopeRevision,
+            terms: (terms ?? preparation.scope?.terms ?? "").trim() || null,
+          }
+        : {}),
+      revisionReason: preparation.currentOffer ? reason.trim() || null : null,
+      items: manualItems.map((line) => ({ ...line, serviceId: null })),
+    };
+  }
+
+  async function saveDraft() {
+    if (!organizerId || !preparation || requiresReview || editing) return;
+    const isCurrent = begin("draft");
+    if (!isCurrent) return;
+    setError("");
+    try {
+      const { draft } = await organizerInquiryRequest<{
+        draft: QuotationDraft;
+      }>(
+        organizerId,
+        bookingId,
+        "/quotations/draft",
+        workingDraft(preparation),
+      );
+      if (isCurrent()) {
+        setPreparation({ ...preparation, draft });
+        notify("Private quotation draft saved.");
+      }
+    } catch (cause) {
+      if (isCurrent()) {
+        setError(notifyError(cause, "Unable to save the draft."));
+        if (cause instanceof ApiError && cause.status === 409)
+          setNeedsReview(true);
+      }
+    } finally {
+      if (isCurrent()) finish();
+    }
+  }
+
   async function send() {
     if (!canSend || !preparation) return;
 
@@ -378,15 +443,7 @@ export function QuotationComposer({
 
     if (!isCurrent) return;
 
-    const body: Omit<SendQuotationInput, "requestId"> = {
-      expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
-      packageId: preparation.packageId,
-      expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
-      currentOffer: preparation.currentOffer,
-      revisionReason: preparation.currentOffer ? reason.trim() : null,
-      items: manualItems.map((line) => ({ ...line, serviceId: null })),
-    };
-
+    const body = workingDraft(preparation);
     const contents = JSON.stringify(body);
 
     if (attempt.current?.contents !== contents) {
@@ -550,6 +607,24 @@ export function QuotationComposer({
       )}
       {preparation ? (
         <fieldset className="quotation-stack" disabled={!!operation}>
+          {preparation.scope && (
+            <>
+              <QuotationEventScope
+                scope={{ ...preparation.scope, terms: null }}
+              />
+              <FormField label="Inclusions, exclusions or assumptions (optional)">
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={2}
+                    maxLength={4000}
+                    value={terms ?? preparation.scope?.terms ?? ""}
+                    onChange={(event) => setTerms(event.target.value)}
+                  />
+                )}
+              </FormField>
+            </>
+          )}
           {preparation.currentOffer && (
             <FormField
               label="Reason for the revision"
@@ -727,6 +802,15 @@ export function QuotationComposer({
         >
           Cancel
         </Button>
+        {organizerId && preparation && (
+          <Button
+            variant="secondary"
+            disabled={!!operation || !!editing || requiresReview}
+            onClick={() => void saveDraft()}
+          >
+            Save draft
+          </Button>
+        )}
         {preparation && (
           <Button
             disabled={!canSend}

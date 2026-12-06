@@ -1,3 +1,4 @@
+import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
 import {
   MAX_QUOTATION_AMOUNT_MINOR,
   type Quotation,
@@ -54,6 +55,8 @@ export function dto(row: Quote): Quotation {
   return {
     id: row.id,
     bookingRequestId: row.booking_request_id,
+    scope:
+      row.event_scope == null ? null : eventScopeSchema.parse(row.event_scope),
     version: row.version,
     currency: "PHP",
     baseAmountMinor: row.base_amount_minor,

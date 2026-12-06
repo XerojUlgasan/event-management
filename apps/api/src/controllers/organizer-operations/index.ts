@@ -1,3 +1,4 @@
+import { registerInquiryConfirmationRoutes } from "./inquiry-confirmation.js";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -533,5 +534,7 @@ routes.openapi(
 );
 
 registerInquiryQuotationRoutes(routes);
+
+registerInquiryConfirmationRoutes(routes);
 
 export default routes;

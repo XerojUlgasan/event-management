@@ -78,6 +78,8 @@ export type BookingRequest = Omit<
   budget: string | null;
   id: string;
   reference: string;
+  organizerId?: string;
+  salesMilestone?: "booking_confirmed" | "inquiry_closed" | "quote_sent" | null;
   organizerName?: string | null;
   customerId: string;
   packageId: string | null;
