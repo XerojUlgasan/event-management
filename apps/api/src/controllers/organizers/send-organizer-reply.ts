@@ -1,6 +1,9 @@
 import { createRoute } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { createMessageData } from "../../data/messages/create-message.js";
+import {
+  createMessageData,
+  InquiryMessageError,
+} from "../../data/messages/create-message.js";
 import { messageDto } from "../../services/messages/message-response.js";
 import { adminMessageResultSchema } from "../messages/schemas.js";
 import { replySchema, resourceParams } from "./schemas.js";
@@ -38,6 +41,7 @@ export const sendOrganizerReplyRouteHandler: AppRouteHandler<
       false,
       c.get("organizer").id,
       c.get("organizer").inquiryOnly,
+      input,
     );
 
     if (!result) throw new Error("Message persistence failed");
@@ -52,7 +56,10 @@ export const sendOrganizerReplyRouteHandler: AppRouteHandler<
       201,
     );
   } catch (error) {
-    if (error instanceof Error && error.message === "Message request conflict")
+    if (
+      error instanceof InquiryMessageError ||
+      (error instanceof Error && error.message === "Message request conflict")
+    )
       return jsonError(c, error.message, 409);
 
     if (error instanceof Error && error.message === "Conversation not found")

@@ -110,6 +110,9 @@ model Conversation {
   aiVersion       Int       @default(0) @map("ai_version")
   aiHandoff       Json?     @map("ai_handoff") @db.JsonB
   conversationMemory String? @map("conversation_memory") @db.Text
+  inquiryAnsweredCustomerMessageId String? @map("inquiry_answered_customer_message_id") @db.Uuid
+  inquiryWaitingMessageId String? @map("inquiry_waiting_message_id") @db.Uuid
+  inquiryNewCleared Boolean @default(false) @map("inquiry_new_cleared")
   bookingRequestId String?  @unique @map("booking_request_id") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -144,6 +147,8 @@ model Message {
   guestOrigin Boolean @default(false) @map("guest_origin")
   quotationId    String?      @unique @map("quotation_id") @db.Uuid
   inquiryMilestone String? @map("inquiry_milestone")
+  inquiryReply Json? @map("inquiry_reply") @db.JsonB
+  sharedCatalog Json? @map("shared_catalog") @db.JsonB
   catalogBrowse Json? @map("catalog_browse") @db.JsonB
   catalogRecommendations Json? @map("catalog_recommendations") @db.JsonB
   suggestedReplies Json? @map("suggested_replies") @db.JsonB
@@ -164,6 +169,7 @@ model Message {
 
 model MessageImage {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  validatedInquiryPhoto Boolean @default(false) @map("validated_inquiry_photo")
   messageId String @map("message_id") @db.Uuid
   position Int
   storageKey String @unique @map("storage_key")

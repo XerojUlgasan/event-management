@@ -8,7 +8,13 @@ export const inquiryFilterSchema = z.enum([
   "follow_up_due",
   "history",
 ]);
+
 export type InquiryFilter = z.infer<typeof inquiryFilterSchema>;
+
+export const inquiryCountsSchema = z.record(
+  inquiryFilterSchema,
+  z.number().int().nonnegative(),
+);
 
 export const inquiryAttentionSchema = z.object({
   isNew: z.boolean(),
@@ -21,12 +27,30 @@ export const inquiryAttentionSchema = z.object({
   confirmed: z.boolean(),
   latestMessage: z.string().nullable(),
 });
+
 export type InquiryAttention = z.infer<typeof inquiryAttentionSchema>;
 
 export const inquiryCatalogKindSchema = z.enum(["package", "service", "venue"]);
+
 export const inquiryCatalogItemSchema = z.object({
   id: z.uuid(),
   kind: inquiryCatalogKindSchema,
   name: z.string(),
+  organizerName: z.string(),
+  photoUrl: z.string().nullable(),
+  summary: z.string().nullable(),
 });
+
 export type InquiryCatalogItem = z.infer<typeof inquiryCatalogItemSchema>;
+
+export const inquiryCatalogSelectionSchema = inquiryCatalogItemSchema
+  .pick({ id: true, kind: true })
+  .strict();
+
+export const inquiryReplySchema = z.object({
+  answeredCustomerMessageId: z.uuid().nullable().optional(),
+  waitForReply: z.boolean().optional(),
+  catalogItem: inquiryCatalogSelectionSchema.optional(),
+});
+
+export type InquiryReply = z.infer<typeof inquiryReplySchema>;

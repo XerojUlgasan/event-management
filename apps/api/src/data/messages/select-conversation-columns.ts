@@ -3,6 +3,7 @@ import { sql, type Kysely } from "kysely";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { conversationAiReplyPendingSelection } from "./message-processing.js";
+import { storefrontConversation } from "../organizers/storefront-conversation.js";
 
 type Database = Kysely<DB>;
 
@@ -39,7 +40,8 @@ export function selectConversationColumnsData(db: Database) {
       eb.ref("br.package_id").as("package_id"),
       eb.ref("p.name").as("package_name"),
       "br.reference as booking_request_reference",
-      sql<boolean>`br.submission_key is not null`.as("text_only"),
+      sql<boolean>`false`.as("text_only"),
+      storefrontConversation("c").as("is_storefront_inquiry"),
       eb.ref("br.event_type").as("event_type"),
       eb.ref("br.preferred_date").as("event_preferred_date"),
       eb.ref("br.starts_at").as("event_starts_at"),

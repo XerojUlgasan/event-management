@@ -10,6 +10,7 @@ export type SavedMessageImage = {
   byte_size: number;
   content_hash: string;
   interpretation: MessageImageInterpretation | null;
+  validated_inquiry_photo?: boolean;
 };
 
 export const messageImagesSelection = (alias = "m") =>

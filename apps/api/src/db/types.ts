@@ -153,6 +153,9 @@ export interface Conversations {
   guest_customer_message_count: Generated<number>;
   guest_identity_id: string | null;
   id: Generated<string>;
+  inquiry_answered_customer_message_id: string | null;
+  inquiry_new_cleared: Generated<boolean>;
+  inquiry_waiting_message_id: string | null;
   organizer_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -219,6 +222,7 @@ export interface MessageImages {
   mime_type: string;
   position: number;
   storage_key: string;
+  validated_inquiry_photo: Generated<boolean>;
 }
 
 export interface Messages {
@@ -230,11 +234,13 @@ export interface Messages {
   guest_origin: Generated<boolean>;
   id: Generated<string>;
   inquiry_milestone: string | null;
+  inquiry_reply: Json | null;
   quotation_id: string | null;
   read_at: Timestamp | null;
   reply_to_message_id: string | null;
   sender_id: string | null;
   sender_role: Generated<string>;
+  shared_catalog: Json | null;
   suggested_replies: Json | null;
 }
 

@@ -11,19 +11,15 @@ import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { paginationQuerySchema } from "../../utils/pagination.js";
 import { listStarterPaymentsData } from "../../data/organizer-subscriptions/list-starter-payments.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
-import { getBookingRequestService } from "../../services/booking-requests/get-booking-request.js";
-import { listAdminBookingRequestsPageService } from "../../services/booking-requests/list-admin-booking-requests-page.js";
+import { InquiryMessageError } from "../../data/messages/create-message.js";
 import { getConversationThreadService } from "../../services/messages/get-conversation-thread.js";
 import { listAdminConversationsService } from "../../services/messages/list-admin-conversations.js";
 import { sendAdminMessageService } from "../../services/messages/send-admin-message.js";
 import { body, errors, json } from "../booking-requests/http.js";
-import { bookingSchema } from "../booking-requests/schemas.js";
 import {
   adminMessageResultSchema,
   conversationsSchema,
-  messageBodySchema,
   threadSchema,
 } from "../messages/schemas.js";
 import {
@@ -35,6 +31,8 @@ import {
   registerInquiryQuotationRoutes,
   requireQuotationOrganizerAdmin,
 } from "./inquiry-quotations.js";
+import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
+import { organizerReplyBodySchema } from "../messages/inquiry-reply.js";
 import { quotationSchema } from "../quotations/schemas.js";
 
 import {
@@ -95,82 +93,7 @@ routes.post(
   bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
 );
 
-routes.openapi(
-  createRoute({
-    method: "get",
-    path: "/organizer-operations/inquiries",
-    tags: ["Organizer operations"],
-    request: { query: paginationQuerySchema },
-    responses: {
-      ...errors,
-      200: success(
-        z.object({
-          bookingRequests: z.array(bookingSchema),
-          nextCursor: z.string().nullable(),
-        }),
-        "Organizer inquiries",
-      ),
-    },
-  }),
-  async (c) =>
-    c.json(
-      await listAdminBookingRequestsPageService(c.get("db"), {
-        ...c.req.valid("query"),
-        viewer: {
-          organizerId: c.get("organizer").id,
-          storefrontOnly: c.get("organizer").inquiryOnly || undefined,
-        },
-      }),
-      200,
-    ),
-);
-
-routes.openapi(
-  createRoute({
-    method: "get",
-    path: "/organizer-operations/inquiries/{id}",
-    tags: ["Organizer operations"],
-    request: { params: id },
-    responses: {
-      ...errors,
-      200: success(
-        z.object({
-          bookingRequest: bookingSchema,
-          conversationId: z.uuid().nullable(),
-        }),
-        "Organizer inquiry",
-      ),
-    },
-  }),
-  async (c) => {
-    const db = c.get("db");
-    const organizerId = c.get("organizer").id;
-    const bookingId = c.req.valid("param").id;
-    const bookingRequest = await getBookingRequestService(
-      db,
-      bookingId,
-      undefined,
-      organizerId,
-      c.get("organizer").inquiryOnly,
-    );
-
-    if (!bookingRequest) return jsonError(c, "Inquiry not found", 404);
-
-    const conversation = await db
-      .selectFrom("conversations")
-      .select("id")
-      .where("organizer_id", "=", organizerId)
-      .where("booking_request_id", "=", bookingId)
-      .where("customer_id", "=", bookingRequest.customerId)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
-      .executeTakeFirst();
-
-    return c.json(
-      { bookingRequest, conversationId: conversation?.id ?? null },
-      200,
-    );
-  },
-);
+registerInquiryDeskRoutes(routes);
 
 routes.openapi(
   createRoute({
@@ -246,7 +169,7 @@ routes.openapi(
     tags: ["Organizer operations"],
     request: {
       params: id,
-      body: body(messageBodySchema.omit({ conversationId: true }).strict()),
+      body: body(organizerReplyBodySchema),
     },
     responses: {
       ...errors,
@@ -266,18 +189,18 @@ routes.openapi(
       c.req.raw.signal,
       c.get("organizer").id,
       c.get("organizer").inquiryOnly,
+      input,
     ).catch((error: unknown) => {
       if (
-        error instanceof Error &&
-        error.message === "Message request conflict"
+        error instanceof InquiryMessageError ||
+        (error instanceof Error && error.message === "Message request conflict")
       )
-        return { kind: "conflict" } as const;
+        return { kind: "conflict", message: error.message } as const;
 
       throw error;
     });
 
-    if (result.kind === "conflict")
-      return jsonError(c, "Message request conflict", 409);
+    if (result.kind === "conflict") return jsonError(c, result.message, 409);
 
     if (result.kind === "not-found")
       return jsonError(c, "Conversation not found", 404);
