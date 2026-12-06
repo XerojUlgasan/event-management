@@ -31,6 +31,7 @@ export async function quotationEventScope(
         .execute()
     : [];
   const agreed = await getInquiryAgreedScope(db, booking.id);
+
   const snapshot: EventScope = {
     eventType: booking.event_type ?? "Event",
     dates: days.length
@@ -52,9 +53,11 @@ export async function quotationEventScope(
     commitments: null,
     terms,
   };
+
   if (agreed) {
     if (agreed.eventDate !== undefined)
       snapshot.dates = agreed.eventDate ? [agreed.eventDate] : [];
+
     for (const key of [
       "startTime",
       "endTime",
@@ -64,11 +67,14 @@ export async function quotationEventScope(
       "commitments",
     ] as const)
       if (agreed[key] !== undefined) snapshot[key] = agreed[key];
+
     if (agreed.guestCount !== undefined)
       snapshot.guestCount = agreed.guestCount;
+
     snapshot.agreedServices = agreed.services ?? null;
     snapshot.agreedPackageName = agreed.packageName ?? null;
   }
+
   return snapshot;
 }
 

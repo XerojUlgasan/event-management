@@ -22,6 +22,7 @@ export async function postInquiryMilestone(
     .where("booking_request_id", "=", action.bookingId)
     .forUpdate()
     .executeTakeFirstOrThrow();
+
   const message = await trx
     .insertInto("messages")
     .values({
@@ -40,5 +41,6 @@ export async function postInquiryMilestone(
     .where("id", "=", thread.id)
     .execute();
   await publishConversationMessageData(trx, thread.id, message.id);
+
   return message.id;
 }

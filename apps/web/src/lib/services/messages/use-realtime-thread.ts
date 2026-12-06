@@ -44,15 +44,31 @@ export function useRealtimeThread({
   admin,
   onMessage,
   onRejoin,
+  marksReadOnReload = false,
 }: {
   id: string | null;
   enabled: boolean;
   admin: boolean;
+  marksReadOnReload?: boolean;
   onMessage: (message: ChatMessage) => void;
   onRejoin: () => void;
 }) {
-  const callbacks = useRef({ id, enabled, admin, onMessage, onRejoin });
-  callbacks.current = { id, enabled, admin, onMessage, onRejoin };
+  const callbacks = useRef({
+    id,
+    enabled,
+    admin,
+    onMessage,
+    onRejoin,
+    marksReadOnReload,
+  });
+  callbacks.current = {
+    id,
+    enabled,
+    admin,
+    onMessage,
+    onRejoin,
+    marksReadOnReload,
+  };
   useEffect(() => {
     if (
       !id ||
@@ -150,6 +166,7 @@ export function useRealtimeThread({
 
               if (
                 document.visibilityState === "visible" &&
+                !callbacks.current.marksReadOnReload &&
                 isIncomingMessage(admin, message)
               ) {
                 pendingRead = message;

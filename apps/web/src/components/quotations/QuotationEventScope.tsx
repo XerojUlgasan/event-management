@@ -4,6 +4,7 @@ import { formatEnPh } from "../../lib/utils/formatting/dates";
 
 function eventTime(value: string | null, zone: string | null) {
   if (!value || !value.includes("T")) return value;
+
   return formatEnPh(new Date(value), {
     hour: "numeric",
     minute: "2-digit",
@@ -37,6 +38,7 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
     ["Commitments", scope.commitments],
     ["Quote terms", scope.terms],
   ];
+
   return (
     <dl className="quotation-event-scope">
       {rows

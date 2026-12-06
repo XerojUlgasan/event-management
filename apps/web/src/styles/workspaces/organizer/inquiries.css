@@ -399,3 +399,52 @@
     padding: 0;
   }
 }
+
+.inquiry-brief-details > summary {
+  padding-block: 0.625rem;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+@container inquiry-queue (max-width: 22rem) {
+  .inquiry-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.5rem;
+  }
+
+  .inquiry-filters button {
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0.375rem;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: normal;
+  }
+
+  .inquiry-filters button > span {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.inquiry-more-actions {
+  font-size: 0.875rem;
+}
+
+.inquiry-more-actions summary {
+  cursor: pointer;
+  padding: 0.625rem 0.25rem;
+}
+
+.inquiry-more-actions[open] a {
+  display: block;
+  padding-block: 0.375rem;
+}
+
+.inquiry-workflow [id] {
+  scroll-margin-block: 6rem;
+}

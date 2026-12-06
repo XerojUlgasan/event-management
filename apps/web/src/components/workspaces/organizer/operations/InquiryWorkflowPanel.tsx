@@ -442,6 +442,7 @@ function WorkflowContent({
               <label>
                 Next action{" "}
                 <Input
+                  id="inquiry-next-action"
                   name="action"
                   required
                   maxLength={limits.nextAction}
@@ -525,7 +526,7 @@ function WorkflowContent({
                 />
               </label>
               <label>
-                Meeting link or address{" "}
+                HTTPS meeting link for a call, or address for a visit{" "}
                 <Input
                   name="location"
                   required
@@ -604,7 +605,7 @@ function WorkflowContent({
           >
             <label>
               Reason{" "}
-              <Select name="reason">
+              <Select id="inquiry-close-reason" name="reason">
                 <option value="date_unavailable">Date unavailable</option>
                 <option value="client_declined">Client declined</option>
                 <option value="no_response">No response</option>

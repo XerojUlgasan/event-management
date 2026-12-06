@@ -15,6 +15,8 @@ const workspaceHref = `/app/organizers/${organizerId}`;
 
 const inboxPath = `${workspaceHref}/messages`;
 
+let agreedScope = null;
+
 const inquiryId = "synthetic-inquiry";
 
 const bookingPath = `${workspaceHref}/bookings/${inquiryId}`;
@@ -202,6 +204,7 @@ before(async () => {
     if (path === `/inquiries/${inquiryId}`)
       return Response.json({
         bookingRequest: booking,
+        agreedScope,
         conversationId,
         attention,
       });
@@ -274,6 +277,7 @@ after(async () => {
 });
 
 function reset() {
+  agreedScope = null;
   requests = [];
   unread = 2;
   hasReply = false;
@@ -448,6 +452,23 @@ test("missing conversations cannot expose a composer and an empty or failed list
     requests.filter(({ path }) => path !== "/conversations").length,
     1,
   );
+});
+
+test("the compact organizer brief shows agreed details and preserves the submitted record", async () => {
+  reset();
+  agreedScope = {
+    guestCount: 100,
+    venue: "Garden Hall",
+    eventDate: "2099-03-01",
+  };
+  await mount(inquiryId, "bookings");
+  const brief = container.querySelector('[aria-label="Event brief"]');
+  assert.match(
+    brief.querySelector("header").textContent,
+    /Agreed date.*2099.*Guests100.*VenueGarden Hall/,
+  );
+  assert.match(brief.querySelector("details").textContent, /Date not provided/);
+  assert.equal(brief.querySelector("details").open, false);
 });
 
 test("inquiry filters expose counts and open the conversation alongside the event brief", async () => {

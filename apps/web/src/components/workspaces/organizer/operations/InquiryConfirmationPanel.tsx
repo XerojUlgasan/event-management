@@ -24,6 +24,7 @@ import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 
 type Scope = { organizerId: string; inquiryId: string; onChange: () => void };
+
 export default function InquiryConfirmationPanel(props: Scope) {
   return <Confirmation key={props.organizerId + props.inquiryId} {...props} />;
 }
@@ -53,6 +54,7 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
       },
       (cause) => {
         if (!current) return;
+
         if (cause instanceof ApiError && cause.status === 403)
           setForbidden(true);
         else
@@ -63,6 +65,7 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
           );
       },
     );
+
     return () => {
       current = false;
     };
@@ -70,9 +73,11 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
 
   async function save(action: () => Promise<ConfirmationState>) {
     if (flight.current) return;
+
     flight.current = true;
     setBusy(true);
     setError("");
+
     try {
       setData(await action());
       setEditing(false);
@@ -88,8 +93,11 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
       setBusy(false);
     }
   }
+
   if (forbidden) return null;
+
   const quote = data?.brief?.quotation ?? data?.currentQuote;
+
   return (
     <section
       className="inquiry-record-section inquiry-confirmation"
@@ -185,7 +193,9 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
+
                   if (!data.ruleRevision) return;
+
                   const input = {
                     quotationId: quote.id,
                     ruleRevision: data.ruleRevision,
@@ -195,6 +205,7 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
                       dueOn,
                     })),
                   };
+
                   void save(() =>
                     confirmInquiry(organizerId, inquiryId, input),
                   );

@@ -120,6 +120,7 @@ export const privateDraftSchema = sendBody
     revision: z.uuid(),
     terms: z.string().nullable(),
   });
+
 export const saveDraftBody = sendBody
   .omit({ requestId: true })
   .extend({ expectedDraftRevision: z.uuid().nullable() });

@@ -1,3 +1,4 @@
+import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
 import type { MouseEvent, ReactNode } from "react";
 import type { InquiryAttention } from "@event-management/contracts/inquiry-desk";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
@@ -198,10 +199,30 @@ function InquiryField({
   );
 }
 
-export function InquiryRecord({ inquiry }: { inquiry: BookingRequest }) {
+export function InquiryRecord({
+  inquiry,
+  attention,
+  agreedScope,
+}: {
+  inquiry: BookingRequest;
+  agreedScope?: InquiryAgreedScope | null;
+  attention?: InquiryAttention;
+}) {
   const days = requestedDays(inquiry);
   const savedZone = inquiry.timeZone?.trim();
   const timeZone = savedZone || "UTC";
+
+  const agreedDate = agreedScope?.eventDate !== undefined;
+  const eventDate = agreedDate ? agreedScope.eventDate : days[0]?.date;
+  const guestCount =
+    agreedScope?.guestCount === undefined
+      ? inquiry.guestCount
+      : agreedScope.guestCount;
+  const venue =
+    agreedScope?.venue === undefined
+      ? inquiry.inquiryDetails?.venue?.name ||
+        inquiry.preferredVenueLocation?.trim()
+      : agreedScope.venue;
 
   const services =
     inquiry.requestedServices?.filter(
@@ -212,120 +233,155 @@ export function InquiryRecord({ inquiry }: { inquiry: BookingRequest }) {
     <div className="inquiry-record">
       <header className="inquiry-record-header">
         <h2>{inquiryTitle(inquiry)}</h2>
-        {inquiryStatus(inquiry.status)}
         <dl className="inquiry-fields">
-          {inquiry.organizerName && (
-            <InquiryField label="Organizer">
-              {inquiry.organizerName}
-            </InquiryField>
-          )}
-          <InquiryField label="Reference">
-            {inquiry.reference?.trim() || "Not recorded"}
+          <InquiryField label={agreedDate ? "Agreed date" : "Requested date"}>
+            {eventDate
+              ? bookingDate(eventDate)
+              : !agreedDate && inquiry.inquiryDetails?.dateFlexible
+                ? "Flexible date"
+                : "Date not provided"}
           </InquiryField>
-          <InquiryField label="Submitted (Manila time)">
-            <time dateTime={inquiry.submittedAt || undefined}>
-              {submittedLabel(inquiry)}
-            </time>
+          <InquiryField label="Guests">
+            {guestCount == null
+              ? "Not provided"
+              : guestCountFormat.format(guestCount)}
           </InquiryField>
-        </dl>
-      </header>
-
-      <section className="inquiry-record-section">
-        <h3>Contact</h3>
-        <dl className="inquiry-fields">
+          <InquiryField label="Venue">{venue || "Not provided"}</InquiryField>
           <InquiryField label="Customer">
             {inquiry.contactName?.trim() || "Not provided"}
           </InquiryField>
-          <InquiryField label="Phone number">
-            {inquiry.phoneNumber?.trim() || "Not provided"}
-          </InquiryField>
         </dl>
-      </section>
-
-      <section className="inquiry-record-section">
-        <h3>Requested dates and times</h3>
-        <p className="inquiry-secondary">
-          Time zone: {savedZone || "Not provided (times shown in UTC)"}
-        </p>
-        {days.length ? (
-          <ul className="inquiry-days" role="list">
-            {days.map((day) => (
-              <li key={day.date}>
-                <strong>{bookingDate(day.date)}</strong>
-                <dl className="inquiry-fields">
-                  <InquiryField label="Start">
-                    {requestedTime(day.startsAt, day.date, timeZone)}
-                  </InquiryField>
-                  <InquiryField label="End">
-                    {requestedTime(day.endsAt, day.date, timeZone)}
-                  </InquiryField>
-                </dl>
-              </li>
-            ))}
-          </ul>
+        {attention?.isNew ? (
+          <Badge tone="accent">New</Badge>
+        ) : attention?.confirmed ? (
+          <Badge tone="success">Booking confirmed</Badge>
+        ) : attention?.closed ? (
+          <Badge>Inquiry closed</Badge>
+        ) : attention?.needsReply ? (
+          <Badge tone="warning">Needs reply</Badge>
+        ) : attention?.waitingMessageId ? (
+          <Badge tone="info">Waiting on customer</Badge>
         ) : (
-          <p className="inquiry-secondary">
-            {inquiry.inquiryDetails?.dateFlexible
-              ? "Flexible date"
-              : "Date not provided"}
-          </p>
+          inquiryStatus(inquiry.status)
         )}
-        {days.length > 0 && inquiry.inquiryDetails?.dateFlexible && (
-          <p className="inquiry-secondary">Dates are flexible.</p>
-        )}
-      </section>
+      </header>
+      <details className="inquiry-brief-details">
+        <summary>View full event brief</summary>
+        <div className="inquiry-record">
+          <dl className="inquiry-fields">
+            {inquiry.organizerName && (
+              <InquiryField label="Organizer">
+                {inquiry.organizerName}
+              </InquiryField>
+            )}
+            <InquiryField label="Reference">
+              {inquiry.reference?.trim() || "Not recorded"}
+            </InquiryField>
+            <InquiryField label="Submitted (Manila time)">
+              <time dateTime={inquiry.submittedAt || undefined}>
+                {submittedLabel(inquiry)}
+              </time>
+            </InquiryField>
+          </dl>
 
-      <InquirySelections details={inquiry.inquiryDetails} />
+          <section className="inquiry-record-section">
+            <h3>Contact</h3>
+            <dl className="inquiry-fields">
+              <InquiryField label="Customer">
+                {inquiry.contactName?.trim() || "Not provided"}
+              </InquiryField>
+              <InquiryField label="Phone number">
+                {inquiry.phoneNumber?.trim() || "Not provided"}
+              </InquiryField>
+            </dl>
+          </section>
 
-      <section className="inquiry-record-section">
-        <h3>Event preferences</h3>
-        <dl className="inquiry-fields">
-          <InquiryField label="Guest count">
-            {inquiry.guestCount == null
-              ? "Not provided"
-              : guestCountFormat.format(inquiry.guestCount)}
-          </InquiryField>
-          <InquiryField label="Budget">
-            {budgetLabel(inquiry.budget)}
-          </InquiryField>
-          <InquiryField label="Preferred location">
-            {inquiry.preferredVenueLocation?.trim() || "Not provided"}
-          </InquiryField>
-          <InquiryField label="Package">
-            {inquiry.packageName?.trim() || "No package specified"}
-          </InquiryField>
-        </dl>
-      </section>
+          <section className="inquiry-record-section">
+            <h3>Requested dates and times</h3>
+            <p className="inquiry-secondary">
+              Time zone: {savedZone || "Not provided (times shown in UTC)"}
+            </p>
+            {days.length ? (
+              <ul className="inquiry-days" role="list">
+                {days.map((day) => (
+                  <li key={day.date}>
+                    <strong>{bookingDate(day.date)}</strong>
+                    <dl className="inquiry-fields">
+                      <InquiryField label="Start">
+                        {requestedTime(day.startsAt, day.date, timeZone)}
+                      </InquiryField>
+                      <InquiryField label="End">
+                        {requestedTime(day.endsAt, day.date, timeZone)}
+                      </InquiryField>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="inquiry-secondary">
+                {inquiry.inquiryDetails?.dateFlexible
+                  ? "Flexible date"
+                  : "Date not provided"}
+              </p>
+            )}
+            {days.length > 0 && inquiry.inquiryDetails?.dateFlexible && (
+              <p className="inquiry-secondary">Dates are flexible.</p>
+            )}
+          </section>
 
-      {!inquiry.inquiryDetails?.services.length && (
-        <section className="inquiry-record-section">
-          <h3>Requested services</h3>
-          {services.length ? (
-            <ul className="inquiry-services" role="list">
-              {services.map((service, index) => (
-                <li key={service.id ?? service.serviceId ?? index}>
-                  <strong>{service.name}</strong>
-                  <span className="inquiry-secondary">
-                    {bookingHoursLabel(service.hours)}
-                  </span>
-                  {service.notes?.trim() && (
-                    <p className="inquiry-notes">{service.notes}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="inquiry-secondary">No services requested.</p>
+          <InquirySelections details={inquiry.inquiryDetails} />
+
+          <section className="inquiry-record-section">
+            <h3>Event preferences</h3>
+            <dl className="inquiry-fields">
+              <InquiryField label="Guest count">
+                {inquiry.guestCount == null
+                  ? "Not provided"
+                  : guestCountFormat.format(inquiry.guestCount)}
+              </InquiryField>
+              <InquiryField label="Budget">
+                {budgetLabel(inquiry.budget)}
+              </InquiryField>
+              <InquiryField label="Preferred location">
+                {inquiry.preferredVenueLocation?.trim() || "Not provided"}
+              </InquiryField>
+              <InquiryField label="Package">
+                {inquiry.packageName?.trim() || "No package specified"}
+              </InquiryField>
+            </dl>
+          </section>
+
+          {!inquiry.inquiryDetails?.services.length && (
+            <section className="inquiry-record-section">
+              <h3>Requested services</h3>
+              {services.length ? (
+                <ul className="inquiry-services" role="list">
+                  {services.map((service, index) => (
+                    <li key={service.id ?? service.serviceId ?? index}>
+                      <strong>{service.name}</strong>
+                      <span className="inquiry-secondary">
+                        {bookingHoursLabel(service.hours)}
+                      </span>
+                      {service.notes?.trim() && (
+                        <p className="inquiry-notes">{service.notes}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="inquiry-secondary">No services requested.</p>
+              )}
+            </section>
           )}
-        </section>
-      )}
 
-      <section className="inquiry-record-section">
-        <h3>Customer notes</h3>
-        <p className="inquiry-notes">
-          {inquiry.specialRequests?.trim() || "No notes provided."}
-        </p>
-      </section>
+          <section className="inquiry-record-section">
+            <h3>Customer notes</h3>
+            <p className="inquiry-notes">
+              {inquiry.specialRequests?.trim() || "No notes provided."}
+            </p>
+          </section>
+        </div>
+      </details>
     </div>
   );
 }

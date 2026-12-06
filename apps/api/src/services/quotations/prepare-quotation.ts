@@ -40,6 +40,7 @@ export async function prepareQuotationService(
         .select(["confirmed_at", "closed_at", "quotation_draft"])
         .where("booking_request_id", "=", booking.id)
         .executeTakeFirst();
+
       if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
         return failure("This request is closed", 409);
 
@@ -88,6 +89,7 @@ export async function prepareQuotationService(
             priorScope.success ? priorScope.data.terms : null,
           )
         : null;
+
       return {
         ...(scope
           ? {

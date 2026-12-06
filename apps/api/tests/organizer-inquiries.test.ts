@@ -1740,6 +1740,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     assert.equal(res.status, status, await res.clone().text());
+
     return res.json();
   }
   assert.equal((await call("/confirmation", 200)).rule, null);

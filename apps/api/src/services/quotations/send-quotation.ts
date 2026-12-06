@@ -85,6 +85,7 @@ export async function sendQuotationService(
         .select(["confirmed_at", "closed_at", "quotation_draft_revision"])
         .where("booking_request_id", "=", booking.id)
         .executeTakeFirst();
+
       if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
         return failure("This request is closed", 409);
 
@@ -184,6 +185,7 @@ export async function sendQuotationService(
         pkg,
         input.terms?.trim() || null,
       );
+
       if (
         input.expectedScopeRevision &&
         input.expectedScopeRevision !== quotationScopeRevision(scope)
@@ -255,6 +257,7 @@ export async function sendQuotationService(
           .set({ quotation_draft: null, quotation_draft_revision: null })
           .where("booking_request_id", "=", booking.id)
           .execute();
+
       return dto(row);
     });
   } catch (error) {

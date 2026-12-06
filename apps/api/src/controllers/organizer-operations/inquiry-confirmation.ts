@@ -16,7 +16,9 @@ import { idParams } from "../booking-requests/schemas.js";
 import { errors, body, json } from "../booking-requests/http.js";
 
 const path = "/organizer-operations/inquiries/{id}/confirmation";
+
 const tags = ["Organizer operations"];
+
 const responses = {
   ...errors,
   200: {
@@ -24,8 +26,10 @@ const responses = {
     description: "Private confirmation rule and event handoff",
   },
 };
+
 function viewer(c: Context<HonoEnv>, bookingId: string) {
   c.header("Cache-Control", "private, no-store");
+
   return {
     bookingId,
     organizerId: c.get("organizer").id,
@@ -50,6 +54,7 @@ export function registerInquiryConfirmationRoutes(
         c.get("db"),
         viewer(c, c.req.valid("param").id),
       );
+
       return "status" in result
         ? jsonError(c, result.message, result.status)
         : c.json(result, 200);
@@ -69,6 +74,7 @@ export function registerInquiryConfirmationRoutes(
         viewer(c, c.req.valid("param").id),
         c.req.valid("json"),
       );
+
       return "status" in result
         ? jsonError(c, result.message, result.status)
         : c.json(result, 200);
@@ -88,6 +94,7 @@ export function registerInquiryConfirmationRoutes(
         viewer(c, c.req.valid("param").id),
         c.req.valid("json"),
       );
+
       return "status" in result
         ? jsonError(c, result.message, result.status)
         : c.json(result, 200);

@@ -7,6 +7,7 @@ import { organizerInquiryRequest } from "./organizer-operations";
 
 export const getInquiryConfirmation = (organizerId: string, id: string) =>
   organizerInquiryRequest<ConfirmationState>(organizerId, id, "/confirmation");
+
 export const saveConfirmationRule = (
   organizerId: string,
   id: string,
@@ -18,6 +19,7 @@ export const saveConfirmationRule = (
     "/confirmation/rule",
     rule,
   );
+
 export const confirmInquiry = (
   organizerId: string,
   id: string,

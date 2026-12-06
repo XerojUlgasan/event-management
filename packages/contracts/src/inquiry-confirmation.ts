@@ -4,6 +4,7 @@ export const confirmationRuleSchema = z.object({
   authority: z.enum(["owner", "owner_or_admin"]),
   evidencePrompt: z.string().trim().min(1).max(500),
 });
+
 export const saveConfirmationRuleSchema = z.strictObject({
   expectedRevision: z.uuid().nullable(),
   rule: confirmationRuleSchema.nullable(),
@@ -25,18 +26,21 @@ export const eventScopeSchema = z.object({
   commitments: z.string().nullable(),
   terms: z.string().nullable(),
 });
+
 export type EventScope = z.infer<typeof eventScopeSchema>;
 
 const taskSchema = z.strictObject({
   action: z.string().trim().min(1).max(500),
   dueOn: z.iso.date().nullable(),
 });
+
 export const confirmInquirySchema = z.strictObject({
   quotationId: z.uuid(),
   ruleRevision: z.uuid(),
   evidence: z.string().trim().min(1).max(2000),
   tasks: z.array(taskSchema).max(30),
 });
+
 const issuedQuoteSchema = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
@@ -52,6 +56,7 @@ const issuedQuoteSchema = z.object({
   ),
   scope: eventScopeSchema.nullable(),
 });
+
 export const confirmationStateSchema = z.object({
   rule: confirmationRuleSchema.nullable(),
   ruleRevision: z.uuid().nullable(),
@@ -66,9 +71,13 @@ export const confirmationStateSchema = z.object({
     })
     .nullable(),
 });
+
 export type ConfirmationRule = z.infer<typeof confirmationRuleSchema>;
+
 export type ConfirmationState = z.infer<typeof confirmationStateSchema>;
+
 export type ConfirmInquiryInput = z.infer<typeof confirmInquirySchema>;
+
 export type SaveConfirmationRuleInput = z.infer<
   typeof saveConfirmationRuleSchema
 >;

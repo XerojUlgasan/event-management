@@ -27,7 +27,9 @@ function eligibleBooking(db: Kysely<DB>, viewer: Viewer) {
     .where("id", "=", viewer.bookingId)
     .where("organizer_id", "=", viewer.organizerId)
     .where("submitted_at", "is not", null);
+
   if (viewer.inquiryOnly) query = query.where("submission_key", "is not", null);
+
   return query;
 }
 
@@ -60,12 +62,17 @@ function summarizeQuote(row: Selectable<Quotations>) {
 
 async function state(trx: Transaction<DB>, viewer: Viewer) {
   const booking = await eligibleBooking(trx, viewer).executeTakeFirst();
+
   if (!booking) return serviceError("Inquiry not found", 404);
+
   if (viewer.inquiryOnly)
     return serviceError("Organizer management access required", 403);
+
   const manager = await membership(trx, viewer).executeTakeFirst();
+
   if (!manager)
     return serviceError("Organizer management access required", 403);
+
   const policy = await trx
     .selectFrom("organizer_confirmation_rules")
     .selectAll()
@@ -92,6 +99,7 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
   const quoteSummary = quote ? summarizeQuote(quote) : null;
   const authorized =
     !!rule && (manager.role === "owner" || rule.authority === "owner_or_admin");
+
   return confirmationStateSchema.parse({
     rule,
     ruleRevision: policy?.revision ?? null,
@@ -140,6 +148,7 @@ export function saveInquiryConfirmationRule(
   return db.transaction().execute(async (trx) => {
     if (!(await eligibleBooking(trx, viewer).executeTakeFirst()))
       return serviceError("Inquiry not found", 404);
+
     // Serialize first-time configuration too, when a rule row does not exist yet.
     await trx
       .selectFrom("organizers")
@@ -148,21 +157,25 @@ export function saveInquiryConfirmationRule(
       .forUpdate()
       .executeTakeFirstOrThrow();
     const member = await membership(trx, viewer).forShare().executeTakeFirst();
+
     if (viewer.inquiryOnly || member?.role !== "owner")
       return serviceError(
         "Only the active business owner can change this rule",
         403,
       );
+
     const old = await trx
       .selectFrom("organizer_confirmation_rules")
       .select("revision")
       .where("organizer_id", "=", viewer.organizerId)
       .executeTakeFirst();
+
     if ((old?.revision ?? null) !== input.expectedRevision)
       return serviceError(
         "The confirmation rule changed. Reload before saving",
         409,
       );
+
     const values = {
       authority: input.rule?.authority ?? null,
       evidence_prompt: input.rule?.evidencePrompt ?? null,
@@ -175,6 +188,7 @@ export function saveInquiryConfirmationRule(
       .values({ organizer_id: viewer.organizerId, ...values })
       .onConflict((oc) => oc.column("organizer_id").doUpdateSet(values))
       .execute();
+
     return state(trx, viewer);
   });
 }
@@ -188,16 +202,21 @@ export function confirmInquiry(
     const booking = await eligibleBooking(trx, viewer)
       .forUpdate()
       .executeTakeFirst();
+
     if (!booking) return serviceError("Inquiry not found", 404);
+
     const member = await membership(trx, viewer).forShare().executeTakeFirst();
+
     if (viewer.inquiryOnly || !member)
       return serviceError("Organizer management access required", 403);
+
     const existing = await trx
       .selectFrom("inquiry_event_briefs")
       .select(["quotation_id", "confirmed_by", "evidence"])
       .where("organizer_id", "=", viewer.organizerId)
       .where("booking_request_id", "=", booking.id)
       .executeTakeFirst();
+
     if (existing) {
       if (
         existing.quotation_id !== input.quotationId ||
@@ -208,14 +227,17 @@ export function confirmInquiry(
           "This inquiry already has a confirmed event brief",
           409,
         );
+
       return state(trx, viewer);
     }
+
     const policy = await trx
       .selectFrom("organizer_confirmation_rules")
       .selectAll()
       .where("organizer_id", "=", viewer.organizerId)
       .forShare()
       .executeTakeFirst();
+
     if (
       !policy?.authority ||
       !policy.evidence_prompt ||
@@ -225,8 +247,10 @@ export function confirmInquiry(
         "Review the current confirmation rule before confirming",
         409,
       );
+
     if (policy.authority === "owner" && member.role !== "owner")
       return serviceError("This rule requires the business owner", 403);
+
     const workflow = await trx
       .selectFrom("inquiry_workflows")
       .select([
@@ -238,19 +262,24 @@ export function confirmInquiry(
       .where("booking_request_id", "=", booking.id)
       .forUpdate()
       .executeTakeFirst();
+
     if (
       workflow?.closed_at ||
       workflow?.confirmed_at ||
       ["declined", "cancelled"].includes(booking.status)
     )
       return serviceError("Only an open inquiry can be confirmed", 409);
+
     const issued = await latestDeliveredQuoteData(trx, booking.id);
+
     if (!issued || issued.id !== input.quotationId || !issued.event_scope)
       return serviceError(
         "Issue and review a current quotation with its event scope before confirming",
         409,
       );
+
     const tasks = [...input.tasks];
+
     if (
       workflow?.follow_up_action &&
       !tasks.some(
@@ -259,6 +288,7 @@ export function confirmInquiry(
       )
     )
       tasks.push({ action: workflow.follow_up_action, dueOn: workflow.due_on });
+
     const event = await trx
       .insertInto("inquiry_event_briefs")
       .values({
@@ -294,6 +324,7 @@ export function confirmInquiry(
       kind: "booking_confirmed",
       body: `Booking confirmed for quotation version ${issued.version}.`,
     });
+
     return state(trx, viewer);
   });
 }

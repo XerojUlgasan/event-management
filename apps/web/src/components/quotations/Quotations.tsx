@@ -348,6 +348,7 @@ function QuotationsView({
 
   function showSent(quotation: Quotation) {
     onQuotationSent?.();
+
     if (quotation.status === "sent")
       setPage((current) => ({
         currentOffer: quotation,

@@ -13,6 +13,7 @@ export function localR2Fetch(origin: string): typeof fetch {
     if (!(input instanceof Request)) return originalFetch(input, init);
 
     const url = new URL(input.url);
+
     if (url.origin !== r2Fixture.S3_API_URL) return originalFetch(input, init);
 
     return originalFetch(new URL(url.pathname, origin), {

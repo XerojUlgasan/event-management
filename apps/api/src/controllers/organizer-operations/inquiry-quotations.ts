@@ -129,6 +129,7 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.get("organizer").id,
         c.req.valid("json"),
       );
+
       return "status" in result
         ? jsonError(c, result.message, result.status)
         : c.json(result, 200);

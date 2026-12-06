@@ -6,6 +6,7 @@ export type BookingAddon = {
   needsReview?: boolean;
   refreshed?: boolean;
 };
+
 import type { PublicPackage } from "../../data/catalog/packages";
 
 const KEY = "clemora-booking-draft";

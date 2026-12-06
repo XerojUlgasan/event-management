@@ -90,6 +90,7 @@ export async function deleteCatalogMedia(key: string) {
   });
 
   await response.body?.cancel();
+
   if (!response.ok) throw new Error("Media storage delete failed");
 }
 

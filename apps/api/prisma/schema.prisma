@@ -3,6 +3,8 @@ datasource db {
 }
 
 model User {
+  confirmedInquiryBriefs InquiryEventBrief[]
+  updatedConfirmationRules OrganizerConfirmationRule[]
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   firebaseUid  String?   @unique @map("firebase_uid")
   passwordHash String?   @map("password_hash")
@@ -29,6 +31,7 @@ model User {
 }
 
 model Organizer {
+  confirmationRule OrganizerConfirmationRule?
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   slug String @unique
   name String
@@ -451,6 +454,7 @@ model SupportingDocumentChunk {
 }
 
 model Quotation {
+  inquiryEventBriefs InquiryEventBrief[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
   version Int
@@ -502,6 +506,8 @@ model AuditEvent {
 }
 
 model BookingRequest {
+  inquiryWorkflow InquiryWorkflow?
+  inquiryEventBriefs InquiryEventBrief[]
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   submittedAt DateTime? @default(now()) @map("submitted_at") @db.Timestamptz(6)
@@ -660,6 +666,7 @@ model ShowcaseRecord {
 
 // Private acquisition state. Tenant FK, due-date index and checks are specified in SQL.
 model InquiryWorkflow {
+  bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
   bookingRequestId String @id @map("booking_request_id") @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
@@ -681,6 +688,8 @@ model InquiryWorkflow {
 }
 
 model OrganizerConfirmationRule {
+  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updater User @relation(fields: [updatedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   organizerId String @id @map("organizer_id") @db.Uuid
   revision String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   authority String?
@@ -692,6 +701,9 @@ model OrganizerConfirmationRule {
 }
 
 model InquiryEventBrief {
+  bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
+  quotation Quotation @relation(fields: [bookingRequestId, quotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction)
+  confirmer User @relation(fields: [confirmedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   bookingRequestId String @id @map("booking_request_id") @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   quotationId String @map("quotation_id") @db.Uuid

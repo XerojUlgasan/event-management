@@ -57,6 +57,7 @@ export function AgentSettingsPage() {
     value: AgentSettings[K],
   ) => {
     setSettings((current) => ({ ...current, [key]: value }));
+
     if (key === "displayName") setDisplayNameError("");
   };
 
@@ -71,6 +72,7 @@ export function AgentSettingsPage() {
 
     if (!settings.displayName.trim()) {
       setDisplayNameError("A display name is required.");
+
       return;
     }
 

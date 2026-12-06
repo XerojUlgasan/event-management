@@ -81,6 +81,7 @@ import {
   formatSignedPesosFromMinor,
 } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
+import { useRealtimeThread } from "../../../../lib/services/messages/use-realtime-thread";
 import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
 import { InquiryQuotations } from "./InquiryQuotations";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
@@ -355,7 +356,7 @@ function InquiryDetail({
         Back to inquiries
       </a>
       <OperationResult operation={operation}>
-        {({ bookingRequest, conversationId, attention }) => (
+        {({ bookingRequest, conversationId, attention, agreedScope }) => (
           <div className="inquiry-workbench">
             <nav
               className="inquiry-toolbar inquiry-workbench-nav"
@@ -389,7 +390,11 @@ function InquiryDetail({
             </div>
             <div className="inquiry-workbench-brief" id="inquiry-event-brief">
               <Panel as="section" aria-label="Event brief">
-                <InquiryRecord inquiry={bookingRequest} />
+                <InquiryRecord
+                  inquiry={bookingRequest}
+                  attention={attention}
+                  agreedScope={agreedScope}
+                />
               </Panel>
               <InquiryWorkflowPanel
                 key={`workflow-${workflowVersion}`}
@@ -850,6 +855,32 @@ function OrganizerThreadContent({
   desk,
   initialThread,
 }: OrganizerThreadProps & { initialThread: ChatThread }) {
+  const inDesk = !!desk;
+
+  const [visible, setVisible] = useState(
+    () =>
+      typeof document !== "undefined" && document.visibilityState === "visible",
+  );
+
+  useEffect(() => {
+    if (!inDesk) return;
+
+    const update = () => setVisible(document.visibilityState === "visible");
+
+    document.addEventListener("visibilitychange", update);
+
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [inDesk]);
+
+  useRealtimeThread({
+    id,
+    enabled: !!desk && visible,
+    admin: true,
+    marksReadOnReload: true,
+    onMessage: onReply,
+    onRejoin: onReply,
+  });
+
   const [thread, setThread] = useState(initialThread);
   const { conversation, messages, nextCursor } = thread;
   const detailsId = useId();
@@ -1261,6 +1292,17 @@ function OrganizerThreadContent({
                   >
                     Attach from catalog
                   </Button>
+                  {!desk.attention?.confirmed && !desk.attention?.closed && (
+                    <details className="inquiry-more-actions">
+                      <summary>More actions</summary>
+                      <ActionLink href="#inquiry-next-action">
+                        Set follow-up
+                      </ActionLink>
+                      <ActionLink href="#inquiry-close-reason">
+                        Close inquiry
+                      </ActionLink>
+                    </details>
+                  )}
                   <label className="inquiry-wait-label">
                     <Input
                       variant="plain"

@@ -10,9 +10,11 @@ import { r2Fixture } from "../helpers/r2-fixture.js";
 import { setTestConfig } from "../helpers/set-test-config.js";
 
 const originalFetch = globalThis.fetch;
+
 const originalEnvironment = Object.entries(r2Fixture).map(
   ([key]) => [key, process.env[key]] as const,
 );
+
 setTestConfig(r2Fixture);
 
 after(() => {

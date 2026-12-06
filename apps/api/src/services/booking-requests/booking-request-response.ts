@@ -61,9 +61,11 @@ export async function bookingRequestDtos(
       rows.map((row) => row.id),
     )
     .execute();
+
   const publicMilestones = new Map(
     milestones.map((row) => [row.id, row.milestone]),
   );
+
   return rows.map((r) => {
     const inquiryDetails =
       r.inquiry_details == null

@@ -15,16 +15,21 @@ export function saveInquiryQuotationDraft(
 ) {
   return db.transaction().execute(async (trx) => {
     const booking = await lockBookingRequestData(trx, id);
+
     if (!booking || booking.organizer_id !== organizerId)
       return failure("Inquiry not found", 404);
+
     const workflow = await trx
       .selectFrom("inquiry_workflows")
       .select(["confirmed_at", "closed_at", "quotation_draft_revision"])
       .where("booking_request_id", "=", id)
       .executeTakeFirst();
+
     if (closed(booking) || workflow?.closed_at || workflow?.confirmed_at)
       return failure("This inquiry is closed", 409);
+
     const quote = await latestDeliveredQuoteData(trx, id);
+
     if (
       (workflow?.quotation_draft_revision ?? null) !==
         input.expectedDraftRevision ||
@@ -35,6 +40,7 @@ export function saveInquiryQuotationDraft(
         "The inquiry or quotation draft changed. Refresh before saving",
         409,
       );
+
     const draft = {
       revision: randomUUID(),
       items: input.items,
@@ -50,6 +56,7 @@ export function saveInquiryQuotationDraft(
       .values({ booking_request_id: id, organizer_id: organizerId, ...values })
       .onConflict((oc) => oc.column("booking_request_id").doUpdateSet(values))
       .execute();
+
     return { draft };
   });
 }

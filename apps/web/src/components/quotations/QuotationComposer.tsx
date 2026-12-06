@@ -279,6 +279,7 @@ export function QuotationComposer({
       if (!isCurrent()) return;
 
       applyPreparation(next);
+
       if (
         next.draft &&
         (!preparation || next.draft.revision !== preparation.draft?.revision)
@@ -302,6 +303,7 @@ export function QuotationComposer({
 
       if (offerChanged) {
         if (!next.draft) setReason("");
+
         onOfferChanged();
       }
 
@@ -409,9 +411,13 @@ export function QuotationComposer({
 
   async function saveDraft() {
     if (!organizerId || !preparation || requiresReview || editing) return;
+
     const isCurrent = begin("draft");
+
     if (!isCurrent) return;
+
     setError("");
+
     try {
       const { draft } = await organizerInquiryRequest<{
         draft: QuotationDraft;
@@ -421,6 +427,7 @@ export function QuotationComposer({
         "/quotations/draft",
         workingDraft(preparation),
       );
+
       if (isCurrent()) {
         setPreparation({ ...preparation, draft });
         notify("Private quotation draft saved.");
@@ -428,6 +435,7 @@ export function QuotationComposer({
     } catch (cause) {
       if (isCurrent()) {
         setError(notifyError(cause, "Unable to save the draft."));
+
         if (cause instanceof ApiError && cause.status === 409)
           setNeedsReview(true);
       }
