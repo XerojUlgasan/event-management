@@ -186,7 +186,7 @@ export async function createMessageData(
     return {
       aiEnabled,
       aiVersion,
-      aiHandoff,
+      aiHandoff: parseAiHandoff(aiHandoff),
       replayed: false,
       message: {
         ...row,

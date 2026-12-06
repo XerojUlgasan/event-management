@@ -165,52 +165,56 @@ const organizerReceiptCopy = {
   en: {
     submitted: (reference: string, name: string) =>
       `Inquiry ${reference} sent to ${name} for review.`,
-    open: "Open inquiry",
     guidance:
-      "Message the organizer in the inquiry conversation about changes.",
+      "Select Talk to staff in this chat to share the conversation with the organizer and discuss changes.",
+    sharedGuidance: "Message organizer staff here to discuss changes.",
   },
   taglish: {
     submitted: (reference: string, name: string) =>
       `Na-send na sa ${name} ang inquiry ${reference} para ma-review.`,
-    open: "Buksan ang inquiry",
-    guidance: "I-message ang organizer sa inquiry chat kung may babaguhin.",
+    guidance:
+      "Piliin ang Talk to staff dito sa chat para ibahagi ang usapan sa organizer at pag-usapan ang mga pagbabago.",
+    sharedGuidance: "I-message ang organizer staff dito para sa mga pagbabago.",
   },
   fil: {
     submitted: (reference: string, name: string) =>
       `Naipadala na sa ${name} ang kahilingan ${reference} para matingnan.`,
-    open: "Buksan ang kahilingan",
     guidance:
-      "Magpadala ng mensahe sa usapan ng kahilingan kung may babaguhin.",
+      "Piliin ang Talk to staff sa usapang ito para maibahagi ito sa tagapag-ayos at mapag-usapan ang mga pagbabago.",
+    sharedGuidance:
+      "Magpadala ng mensahe sa kawani dito para sa mga pagbabago.",
   },
   es: {
     submitted: (reference: string, name: string) =>
       `La solicitud ${reference} se ha enviado a ${name} para su revisión.`,
-    open: "Abrir solicitud",
     guidance:
-      "Para hacer cambios, escribe al organizador en la conversación de la solicitud.",
+      "Selecciona Talk to staff en este chat para compartir la conversación con el organizador y hablar sobre los cambios.",
+    sharedGuidance:
+      "Escribe al personal del organizador aquí para hablar de cambios.",
   },
 };
 
 export function bookingRequestReceipt(
   reference: string,
   copy?: BookingReceiptCopy,
-  inquiry?: { organizerName: string; conversationId: string },
+  organizerName?: string,
+  sharedWithOrganizer = false,
 ) {
   const style = copy?.style ?? "other";
 
-  if (inquiry) {
+  if (organizerName) {
     const language =
       style === "other"
         ? fallbackReplyLanguage([copy?.receipt ?? "", copy?.nextReply ?? ""])
         : style;
-    const { submitted, open, guidance } = organizerReceiptCopy[language];
-    const href = `/app/messages?conversation=${encodeURIComponent(inquiry.conversationId)}`;
+    const { submitted, guidance, sharedGuidance } =
+      organizerReceiptCopy[language];
 
     const summary = quoteBookingChatText(
-      submitted("[[reference]]", inquiry.organizerName),
+      submitted("[[reference]]", organizerName),
     ).replace(quoteBookingChatText("[[reference]]"), () => reference);
 
-    return `${summary}\n\n[${open}](${href})\n\n${quoteBookingChatText(guidance)}`;
+    return `${summary}\n\n${quoteBookingChatText(sharedWithOrganizer ? sharedGuidance : guidance)}`;
   }
 
   const changesGuidance = copy?.changesGuidance
@@ -243,6 +247,7 @@ export function bookingReviewBody(
   resolved: ReviewedDetails,
   guest: boolean,
   copy: BookingReviewCopy,
+  sharedWithOrganizer = false,
 ) {
   const {
     selectedPackage,
@@ -267,21 +272,29 @@ export function bookingReviewBody(
       flexible: "Flexible",
       outside: "Outside venue",
       needed: "Help finding a venue",
+      privacy:
+        "The organizer receives these details. Your chat stays private until you share it with staff.",
     },
     taglish: {
       flexible: "Flexible",
       outside: "Venue na hindi nasa catalog",
       needed: "Kailangan ng tulong sa paghahanap ng venue",
+      privacy:
+        "Matatanggap ng organizer ang mga detalyeng ito. Private ang chat mo hanggang i-share mo ito sa staff.",
     },
     fil: {
       flexible: "Maaaring baguhin",
       outside: "Lugar na wala sa katalogo",
       needed: "Humihingi ng tulong sa paghahanap ng lugar",
+      privacy:
+        "Matatanggap ng tagapag-ayos ang mga detalyeng ito. Pribado ang usapan mo hanggang ibahagi mo ito sa kawani.",
     },
     es: {
       flexible: "Fechas flexibles",
       outside: "Lugar fuera del catálogo",
       needed: "Ayuda para encontrar un lugar",
+      privacy:
+        "El organizador recibe estos datos. El chat sigue siendo privado hasta que lo compartas con el personal.",
     },
   }[language];
   const dates = [
@@ -365,6 +378,7 @@ export function bookingReviewBody(
         ]
       : []),
     "",
+    ...(organizer && !sharedWithOrganizer ? [quote(labels.privacy), ""] : []),
     ...(guest
       ? [quote(withOrganizer(copy.signIn))]
       : [

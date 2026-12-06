@@ -960,7 +960,7 @@ async function organizerDraft() {
   return { customer, organizer, conversation, service, draft: draft!, summary };
 }
 
-test("organizer approval writes one staff inquiry and replay returns its original receipt", async () => {
+test("organizer approval finalizes the same private draft and replay returns its original receipt", async () => {
   const { customer, organizer, conversation, service, draft, summary } =
     await organizerDraft();
   assert.match(summary.body, /Luna Events/);
@@ -1024,6 +1024,7 @@ test("organizer approval writes one staff inquiry and replay returns its origina
     .execute();
   assert.equal(bookings.length, 1);
   const [booking] = bookings;
+  assert.equal(booking.id, draft.id);
   assert.equal(booking.organizer_id, organizer.id);
   assert.equal(booking.submission_key, draft.organizer?.submissionKey);
   const brief = booking.inquiry_details as {
@@ -1047,18 +1048,17 @@ test("organizer approval writes one staff inquiry and replay returns its origina
   );
   assert.equal(await readBookingDraftData(db, conversation.id), null);
 
-  const staffThread = await db
+  const threads = await db
     .selectFrom("conversations")
     .selectAll()
-    .where("booking_request_id", "=", booking.id)
-    .executeTakeFirstOrThrow();
-  assert.notEqual(staffThread.id, conversation.id);
-  assert.equal(staffThread.organizer_id, organizer.id);
-  assert.equal(staffThread.ai_enabled, false);
-  assert.notDeepEqual(staffThread.ai_handoff, { visibility: "customer_only" });
-  assert.ok(
-    first.message.body.includes(`/app/messages?conversation=${staffThread.id}`),
-  );
+    .where("customer_id", "=", customer.id)
+    .where("organizer_id", "=", organizer.id)
+    .execute();
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].id, conversation.id);
+  assert.equal(threads[0].booking_request_id, booking.id);
+  assert.deepEqual(threads[0].ai_handoff, { visibility: "customer_only" });
+  assert.match(first.message.body, /Talk to staff/);
   assert.ok(first.message.body.includes(booking.reference));
   assert.match(first.message.body, /Luna Events/);
   assert.doesNotMatch(first.message.body, /AMAC/);

@@ -1,24 +1,38 @@
 import { withConversationActivity } from "../guest-chat/activity.js";
 import {
-  organizerAssistantPredicate,
+  organizerChatPredicate,
+  organizerStaffPredicate,
   parseAiHandoff,
 } from "../../utils/ai-handoff.js";
 import type { Kysely } from "kysely";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
+import { organizerAdminMembership } from "../organizers/admin-organizer-access.js";
 
 export function updateConversationAiData(
   db: Kysely<DB>,
   id: string,
   aiEnabled: boolean,
   expectedAiVersion: number,
+  organizer?: { id: string; adminId: string },
 ) {
   return db.transaction().execute(async (trx) => {
     const conversation = await trx
       .selectFrom("conversations")
       .selectAll()
       .where("id", "=", id)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+      .where((eb) =>
+        organizer
+          ? eb.and([
+              eb("organizer_id", "=", organizer.id),
+              organizerStaffPredicate("ai_handoff"),
+              organizerAdminMembership(
+                organizer.adminId,
+                "conversations.organizer_id",
+              ),
+            ])
+          : eb.not(organizerChatPredicate("ai_handoff")),
+      )
       .forUpdate()
       .executeTakeFirst();
 

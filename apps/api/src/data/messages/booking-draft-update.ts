@@ -54,7 +54,7 @@ export function updateBookingDraftData({
     }
 
     const fields = previous?.fields ?? {};
-    const organizer = conversation.is_organizer_assistant
+    const organizer = conversation.is_organizer_chat
       ? (previous?.organizer ?? {
           id: conversation.organizer_id,
           submissionKey: randomUUID(),

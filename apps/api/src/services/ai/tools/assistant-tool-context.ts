@@ -6,6 +6,9 @@ import type { Kysely } from "kysely";
 import type { DB } from "../../../db/types.js";
 import type { BookingDraftScope } from "../../../data/messages/booking-draft-guard.js";
 
+export type OrganizerHandoffOffer =
+  "confirmation_required" | "sign_in_required" | "already_shared";
+
 export type AssistantToolContext = {
   db: Kysely<DB>;
   customerMessageId: string;
@@ -27,5 +30,6 @@ export type AssistantToolContext = {
     waitForServiceChoice: boolean;
   }) => void;
   onHandoffCommitted?: (message: MessageWithSender) => void;
-  isHandoffCommitted?: () => boolean;
+  onHandoffOffered?: (offer: OrganizerHandoffOffer) => void;
+  hasHandoffResult?: () => boolean;
 };

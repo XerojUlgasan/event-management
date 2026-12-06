@@ -1,3 +1,4 @@
+import { MessageAiSwitch } from "./MessageAiSwitch";
 import {
   reviewForComposition,
   reviewForSend,
@@ -98,6 +99,7 @@ export function MessagesWorkspace({
   error,
   onRetry,
   onSend,
+  onTalkToStaff,
   failedMessageIds = [],
   failedMessageErrors = {},
   onRetryMessage,
@@ -142,6 +144,7 @@ export function MessagesWorkspace({
   loading: boolean;
   error: string | null;
   onRetry?: () => void;
+  onTalkToStaff?: (conversationId: string) => Promise<void>;
   onSend: (
     body: string,
     files: File[],
@@ -175,6 +178,7 @@ export function MessagesWorkspace({
 }) {
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
+  const sharingNoticeId = useId();
   const detailsPanelId = useId();
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
@@ -211,6 +215,10 @@ export function MessagesWorkspace({
     conversationId: string;
     view: ConversationContextView;
   } | null>(null);
+  const [shareConversationId, setShareConversationId] = useState<string | null>(
+    null,
+  );
+  const [sharingConversation, setSharingConversation] = useState(false);
   const generation = useRequestGeneration();
   const thread = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -224,8 +232,14 @@ export function MessagesWorkspace({
     conversations.find((item) => item.id === activeId) ??
     null;
 
-  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
-  const assistantLabel = active?.isOrganizerAssistant
+  const organizerChat =
+    active?.isOrganizerAssistant || active?.sharedWithOrganizer;
+  const showSharingNotice =
+    viewerRole === "customer" && active?.isOrganizerAssistant;
+  const hasHeaderControls =
+    active?.bookingRequestId || onToggleAi || active?.aiHandoff;
+  const agentProfile = useAgentProfile(!organizerChat);
+  const assistantLabel = organizerChat
     ? "AI assistant"
     : agentProfile.senderLabel;
 
@@ -238,14 +252,20 @@ export function MessagesWorkspace({
     context?.conversationId === active?.id && context?.view === "details";
   const composerDisabled = !activeId || (!isTeam && sending) || sendDisabled;
   const suggestedMessage =
-    isTeam && active && !composerDisabled && !aiReplyPending
+    isTeam &&
+    active &&
+    (!active.sharedWithOrganizer || active.aiEnabled) &&
+    !composerDisabled &&
+    !aiReplyPending
       ? latestSuggestedReplyMessage(messages)
       : undefined;
   const activeName = isTeam
     ? (active?.organizerName ?? "Organizer")
     : (active?.customerName ?? "Messages");
   const activeDetail = isTeam
-    ? active?.eventType || "Events and catering support"
+    ? active?.sharedWithOrganizer
+      ? "Shared with organizer staff"
+      : active?.eventType || "Events and catering support"
     : [active?.eventType, active?.customerEmail].filter(Boolean).join(" · ") ||
       (active
         ? active.customerId
@@ -256,6 +276,25 @@ export function MessagesWorkspace({
   const [bookingConversationId, setBookingConversationId] = useState<
     string | null
   >(null);
+
+  const confirmOrganizerHandoff = async () => {
+    if (!onTalkToStaff || !shareConversationId || sharingConversation) return;
+
+    setSharingConversation(true);
+
+    try {
+      await onTalkToStaff(shareConversationId);
+      setShareConversationId(null);
+      notify("Conversation shared with organizer staff.");
+    } catch (cause) {
+      notifyError(
+        cause,
+        "Unable to share this conversation. Please try again.",
+      );
+    } finally {
+      setSharingConversation(false);
+    }
+  };
 
   useEffect(() => {
     setSendError("");
@@ -522,7 +561,8 @@ export function MessagesWorkspace({
         {conversations.map((conversation) => {
           const name = isTeam
             ? conversation.eventType ||
-              (conversation.isOrganizerAssistant &&
+              ((conversation.isOrganizerAssistant ||
+                conversation.sharedWithOrganizer) &&
                 conversation.organizerName) ||
               "General questions"
             : conversation.customerName;
@@ -673,7 +713,17 @@ export function MessagesWorkspace({
             </h2>
             <small title={activeDetail}>{activeDetail}</small>
           </div>
-          {viewerRole === "customer" && active && !active.bookingRequestId && (
+          {isTeam && active?.isOrganizerAssistant && onTalkToStaff && (
+            <Button
+              type="button"
+              variant="secondary"
+              aria-haspopup="dialog"
+              onClick={() => setShareConversationId(active.id)}
+            >
+              Talk to staff
+            </Button>
+          )}
+          {isTeam && active && !organizerChat && !active.bookingRequestId && (
             <Button
               variant="secondary"
               className="message-booking-action"
@@ -686,39 +736,30 @@ export function MessagesWorkspace({
               <span>Create booking request</span>
             </Button>
           )}
-          {active && (active.bookingRequestId || onToggleAi) && (
+          {active && hasHeaderControls && (
             <div
               className="message-head-actions"
               role="group"
               aria-label="Conversation controls"
             >
-              {viewerRole === "admin" && onToggleAi && (
+              {viewerRole === "admin" && (
                 <>
-                  <Button
-                    variant="plain"
-                    className="message-ai-switch"
-                    role="switch"
-                    aria-label="AI replies"
-                    aria-checked={active.aiEnabled}
-                    aria-busy={pendingAiToggle}
-                    title={
-                      active.aiEnabled ? "AI replies on" : "AI replies off"
-                    }
-                    disabled={pendingAiToggle}
-                    onClick={() =>
-                      onToggleAi(active.id, !active.aiEnabled, active.aiVersion)
-                    }
-                  >
-                    <span aria-hidden="true">AI</span>
-                    <span className="message-ai-switch-track">
-                      <span className="message-ai-switch-thumb">
-                        <Icon
-                          name={pendingAiToggle ? "spinner" : "spark"}
-                          size={14}
-                        />
-                      </span>
-                    </span>
-                  </Button>
+                  {onToggleAi &&
+                    (!active.sharedWithOrganizer || organizerWorkspace) && (
+                      <MessageAiSwitch
+                        enabled={active.aiEnabled}
+                        saving={!!pendingAiToggle}
+                        disabled={!!organizerWorkspace && sending}
+                        showAction={!!organizerWorkspace}
+                        onToggle={() =>
+                          onToggleAi(
+                            active.id,
+                            !active.aiEnabled,
+                            active.aiVersion,
+                          )
+                        }
+                      />
+                    )}
                   {active.aiHandoff && (
                     <div
                       className="message-handoff"
@@ -739,7 +780,9 @@ export function MessagesWorkspace({
                             {handoffReason[active.aiHandoff.reason]}
                           </strong>
                           <div className="message-handoff-summary-label">
-                            AI summary
+                            {active.sharedWithOrganizer
+                              ? "Shared conversation"
+                              : "AI summary"}
                           </div>
                           <p>{active.aiHandoff.summary}</p>
                           <Badge
@@ -1013,6 +1056,11 @@ export function MessagesWorkspace({
           <span id={composerShortcutId} className="sr-only">
             Enter to send. Shift plus Enter for a new line.
           </span>
+          {showSharingNotice && (
+            <p id={sharingNoticeId} className="message-sharing-notice">
+              Asking to talk to staff shares this chat with the organizer.
+            </p>
+          )}
           <MessageAttachments
             files={files}
             textOnly={!!organizerWorkspace || active?.textOnly === true}
@@ -1027,7 +1075,11 @@ export function MessagesWorkspace({
               ref={composer}
               rows={1}
               aria-label="Write a message"
-              aria-describedby={composerShortcutId}
+              aria-describedby={
+                showSharingNotice
+                  ? `${composerShortcutId} ${sharingNoticeId}`
+                  : composerShortcutId
+              }
               placeholder="Message…"
               value={draft}
               disabled={composerDisabled}
@@ -1058,6 +1110,39 @@ export function MessagesWorkspace({
           </MessageAttachments>
         </form>
       </section>
+      {shareConversationId && shareConversationId === active?.id && (
+        <Dialog
+          title="Talk to staff"
+          intro={`Share this conversation, including earlier messages and attachments, with ${activeName} staff. They can reply here. AI replies pause until staff turns them back on.${
+            active.bookingRequestId
+              ? ""
+              : " Any inquiry draft will stay unsubmitted."
+          }`}
+          onClose={() => {
+            if (!sharingConversation) setShareConversationId(null);
+          }}
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={sharingConversation}
+                onClick={() => setShareConversationId(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                pending={sharingConversation}
+                disabled={sharingConversation}
+                onClick={() => void confirmOrganizerHandoff()}
+              >
+                Share and talk to staff
+              </Button>
+            </>
+          }
+        />
+      )}
       {visibleQuotationId && (
         <Dialog
           title="Quotation"

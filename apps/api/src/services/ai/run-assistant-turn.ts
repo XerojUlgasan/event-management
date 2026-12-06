@@ -34,7 +34,11 @@ import {
   getOrganizerAssistantSettings,
 } from "../ai-agent-settings/get-agent-settings.js";
 import { createCustomerServiceAgent } from "./agents/create-customer-service-agent.js";
-import { containsRawToolProtocol } from "../messages/suggested-reply-copy.js";
+import {
+  containsRawToolProtocol,
+  fallbackReplyLanguage,
+  suggestedReplyCopy,
+} from "../messages/suggested-reply-copy.js";
 import { maxConversationMemoryCharacters } from "./tools/update-conversation-memory.js";
 import { readBookingDraftData } from "../../data/messages/booking-draft-guard.js";
 import { finishToolCallData } from "../../data/ai/finish-tool-call.js";
@@ -52,10 +56,15 @@ import { resolveBookingDraft } from "../booking-requests/resolve-booking-draft.j
 import { submitReviewedBookingRequestService } from "../booking-requests/submit-reviewed-booking-request.js";
 import { completeBookingConsentAssessment } from "./assess-booking-consent.js";
 import { generatedSuggestedReplies } from "./suggested-replies.js";
-import { localizeBookingReview } from "./localize-booking-chat.js";
+import {
+  bookingLanguageSamples,
+  localizeBookingReview,
+} from "./localize-booking-chat.js";
 import { readVerifiedMessageImageBytes } from "../messages/read-validated-message-image.js";
 import { attachLinkedPhotoRecommendations } from "./attach-linked-photo-recommendations.js";
 import { searchedCatalogPhotoIds } from "./searched-catalog-photo-ids.js";
+import { isOrganizerStaffHandoff } from "../../utils/ai-handoff.js";
+import type { OrganizerHandoffOffer } from "./tools/assistant-tool-context.js";
 
 const maxInputCharacters = 200_000;
 
@@ -144,16 +153,20 @@ export async function runAssistantTurnService({
     customerMessageId,
   );
 
-  if (history.at(-1)?.id !== customerMessageId)
+  const latestCustomerMessage = history.at(-1);
+
+  if (latestCustomerMessage?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
-  const organizerCatalog = conversation.is_organizer_assistant
-    ? await db
-        .selectFrom("organizers")
-        .select(["id", "name", "slug"])
-        .where("id", "=", conversation.organizer_id)
-        .executeTakeFirstOrThrow()
-    : undefined;
+  const sharedWithOrganizer = isOrganizerStaffHandoff(conversation.ai_handoff);
+  const organizerCatalog =
+    conversation.is_organizer_assistant || sharedWithOrganizer
+      ? await db
+          .selectFrom("organizers")
+          .select(["id", "name", "slug"])
+          .where("id", "=", conversation.organizer_id)
+          .executeTakeFirstOrThrow()
+      : undefined;
   const settings = organizerCatalog
     ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
     : (await getAgentSettingsService(db)).settings;
@@ -647,7 +660,10 @@ export async function runAssistantTurnService({
   let persistenceFailed = false;
   let catalogBrowse: CatalogBrowse | undefined;
   let catalogRecommendations: CatalogRecommendation[] | undefined;
-  const handoff: { message: MessageWithSender | null } = { message: null };
+  const handoff: {
+    message?: MessageWithSender;
+    offer?: OrganizerHandoffOffer;
+  } = {};
   let draftChanged = false;
   let selectionChanged = false;
   let reviewReady = false;
@@ -680,7 +696,9 @@ export async function runAssistantTurnService({
     customerMessageId,
     turnId,
     organizerCatalog,
-    ...(!organizerCatalog && { handoffScope: turnScope }),
+    sharedWithOrganizer,
+    latestCustomerMessage: latestCustomerMessage.body,
+    handoffScope: turnScope,
     ...(memory && (!conversation.booking_request_id || draft)
       ? {
           draftScope,
@@ -707,7 +725,10 @@ export async function runAssistantTurnService({
           },
         }
       : {}),
-    isHandoffCommitted: () => handoff.message !== null,
+    hasHandoffResult: () => !!(handoff.message || handoff.offer),
+    onHandoffOffered: (offer) => {
+      handoff.offer = offer;
+    },
     onHandoffCommitted: (message) => {
       handoff.message = message;
       handoffStop.abort();
@@ -754,18 +775,16 @@ export async function runAssistantTurnService({
     .catch((error: unknown) => {
       // The transaction has already delivered the acknowledgement. Provider/SDK
       // cancellation after that commit cannot turn the saved handoff into failure.
-      if (handoff.message) return null;
+      if (handoff.message || handoff.offer) return null;
 
       throw error;
     });
 
-  if (handoff.message) return messageDto(handoff.message);
-
-  if (!generated) return null;
-
-  if (persistenceFailed) throw new Error("Tool-call tracking is unavailable");
-
   if (
+    generated &&
+    !handoff.message &&
+    !handoff.offer &&
+    !persistenceFailed &&
     containsRawToolProtocol(generated.text) &&
     !generated.steps.some((step) => step.toolCalls.length) &&
     containsRawToolProtocol(generated.output?.message ?? "")
@@ -785,17 +804,35 @@ export async function runAssistantTurnService({
         abortSignal: signal,
       })
       .catch((error: unknown) => {
-        if (handoff.message) return null;
+        if (handoff.message || handoff.offer) return null;
 
         throw error;
       });
-
-    if (handoff.message) return messageDto(handoff.message);
-
-    if (!generated) return null;
-
-    if (persistenceFailed) throw new Error("Tool-call tracking is unavailable");
   }
+
+  if (handoff.message) return messageDto(handoff.message);
+
+  if (persistenceFailed) throw new Error("Tool-call tracking is unavailable");
+
+  if (handoff.offer) {
+    const language = fallbackReplyLanguage(bookingLanguageSamples(history));
+    const copy = suggestedReplyCopy(language);
+    const saved = await createAssistantMessageData(
+      db,
+      conversationId,
+      customerId,
+      copy.organizerHandoff[handoff.offer],
+      aiVersion,
+      guestIdentityId,
+      { turnId, customerMessageId, suggestedReplies: copy.followup },
+      jobLease,
+      signal,
+    );
+
+    return saved ? messageDto(saved) : null;
+  }
+
+  if (!generated) return null;
 
   // Publish only after the model finishes all tools, so catalog choices made in
   // the same turn are included in the canonical review snapshot.

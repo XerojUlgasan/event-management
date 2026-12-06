@@ -19,7 +19,7 @@ import {
 } from "../../data/booking-requests/booking-revision.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { lockRequestedAddonServices } from "../../data/booking-requests/lock-requested-addon-services.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerChatPredicate } from "../../utils/ai-handoff.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { error } from "./booking-request-rules.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
@@ -77,7 +77,11 @@ export async function createBookingRequestInTransaction(
           "organizer_id",
         ])
         .where("id", "=", input.conversationId)
-        .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+        .where((eb) =>
+          storefront
+            ? organizerChatPredicate("ai_handoff")
+            : eb.not(organizerChatPredicate("ai_handoff")),
+        )
         .forUpdate()
         .executeTakeFirst()
     : undefined;
@@ -224,11 +228,13 @@ export async function createBookingRequestInTransaction(
         .updateTable("booking_requests")
         .set({
           ...values,
+          ...(storefront ? { submission_key: storefront.submissionKey } : {}),
           updated_at: nextBookingRevision,
           submitted_at: sql<Date>`clock_timestamp()`,
         })
         .where("id", "=", draftId)
         .where("customer_id", "=", customerId)
+        .where("organizer_id", "=", organizerId)
         .where("submitted_at", "is", null)
         .returningAll()
         .returning(bookingRevision.as("revision"))

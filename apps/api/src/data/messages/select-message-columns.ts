@@ -10,6 +10,7 @@ export const handoffAcknowledgementSelection = sql<boolean>`exists (
   where handoff.assistant_message_id = m.id
     and handoff.tool_name = 'requestHumanHandoff'
     and handoff.status = 'succeeded'
+    and handoff.output->>'status' = 'handed_off'
 )`.as("handoff_acknowledgement");
 
 export function selectMessageColumnsData(db: Database, conversationId: string) {

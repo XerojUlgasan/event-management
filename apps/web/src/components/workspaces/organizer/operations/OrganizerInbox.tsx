@@ -4,8 +4,10 @@ import {
   Button,
   NotificationProvider,
   Select,
+  useNotifications,
 } from "@event-management/ui";
 import type { ChatThread } from "../../../../lib/data/messages/conversations";
+import { updateOrganizerConversationAi } from "../../../../lib/data/booking-requests/organizer-operations";
 import {
   getOrganizerConversation,
   getOrganizerInbox,
@@ -19,6 +21,7 @@ import { useConversationList } from "../../../../lib/services/messages/use-conve
 import { conversationLoadError } from "../../../../lib/services/messages/load-error";
 import {
   addSentMessages,
+  mergeAiStateByVersion,
   mergeThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
@@ -27,16 +30,20 @@ import { MessagesWorkspace } from "../../../messages/MessagesWorkspace";
 function OrganizerThreads({
   organizer,
   conversationId,
+  canToggleAi,
 }: {
   organizer: OrganizerInboxMembership;
   conversationId: string | null;
+  canToggleAi: boolean;
 }) {
+  const { notifyError } = useNotifications();
   const [activeId, setActiveId] = useState(conversationId);
   const [thread, setThread] = useState<ChatThread | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
+  const [savingAiId, setSavingAiId] = useState<string | null>(null);
   const current = thread?.conversation.id === activeId ? thread : null;
 
   const load = useCallback(
@@ -133,6 +140,39 @@ function OrganizerThreads({
     }
   }
 
+  async function toggleAi(id: string, enabled: boolean, version: number) {
+    if (savingAiId) return;
+
+    setSavingAiId(id);
+
+    try {
+      const aiState = await updateOrganizerConversationAi(
+        organizer.id,
+        id,
+        enabled,
+        version,
+      );
+      setThread((value) =>
+        value?.conversation.id === id
+          ? {
+              ...value,
+              conversation: {
+                ...value.conversation,
+                ...mergeAiStateByVersion(value.conversation, aiState),
+              },
+            }
+          : value,
+      );
+    } catch (cause) {
+      notifyError(cause, "Unable to change AI replies.");
+
+      if (cause instanceof ApiError && cause.status === 409)
+        setRevision((value) => value + 1);
+    } finally {
+      setSavingAiId(null);
+    }
+  }
+
   return (
     <MessagesWorkspace
       viewerRole="admin"
@@ -150,7 +190,13 @@ function OrganizerThreads({
       conversationOpen={!!activeId}
       loading={!!activeId && !current && !error}
       error={error || inbox.error || null}
-      sendDisabled={!current || !!error}
+      sendDisabled={!current || !!error || savingAiId === activeId}
+      pendingAiToggle={savingAiId !== null}
+      onToggleAi={
+        canToggleAi && current?.conversation.sharedWithOrganizer
+          ? toggleAi
+          : undefined
+      }
       onSelect={select}
       onBack={() => select(null)}
       onRetry={() => {
@@ -164,17 +210,25 @@ function OrganizerThreads({
       onSend={async (body, _files, requestId) => {
         if (!current || !activeId) return;
 
-        const { message } = await sendOrganizerReply(
+        const { message, ...aiState } = await sendOrganizerReply(
           organizer.id,
           activeId,
           body,
           requestId,
         );
-        setThread((value) =>
-          value?.conversation.id === activeId
-            ? addSentMessages(value, [message])
-            : value,
-        );
+        setThread((value) => {
+          if (value?.conversation.id !== activeId) return value;
+
+          const next = addSentMessages(value, [message]);
+
+          return {
+            ...next,
+            conversation: {
+              ...next.conversation,
+              ...mergeAiStateByVersion(value.conversation, aiState),
+            },
+          };
+        });
         void inbox.refresh();
       }}
       listEmpty={{
@@ -195,10 +249,12 @@ export function OrganizerInbox({
   organizers,
   organizer,
   conversationId,
+  canToggleAi,
 }: {
   organizers: OrganizerInboxMembership[];
   organizer?: OrganizerInboxMembership;
   conversationId: string | null;
+  canToggleAi: boolean;
 }) {
   const [signOutError, setSignOutError] = useState("");
 
@@ -250,6 +306,7 @@ export function OrganizerInbox({
           <OrganizerThreads
             organizer={organizer}
             conversationId={conversationId}
+            canToggleAi={canToggleAi}
           />
         ) : (
           <p className="organizer-inbox-empty">

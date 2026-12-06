@@ -51,6 +51,10 @@ import {
   getCustomerConversationByIdRouteHandler,
 } from "./get-customer-conversation-by-id.js";
 import {
+  shareOrganizerConversationRoute,
+  shareOrganizerConversationRouteHandler,
+} from "./share-organizer-conversation.js";
+import {
   markAdminConversationReadRoute,
   markAdminConversationReadRouteHandler,
   markCustomerConversationReadRoute,
@@ -111,6 +115,10 @@ routes.openapi(
   getCustomerConversationByIdRouteHandler,
 );
 routes.openapi(sendCustomerMessageRoute, sendCustomerMessageRouteHandler);
+routes.openapi(
+  shareOrganizerConversationRoute,
+  shareOrganizerConversationRouteHandler,
+);
 routes.openapi(listAdminConversationsRoute, listAdminConversationsRouteHandler);
 routes.openapi(getAdminConversationRoute, getAdminConversationRouteHandler);
 routes.openapi(

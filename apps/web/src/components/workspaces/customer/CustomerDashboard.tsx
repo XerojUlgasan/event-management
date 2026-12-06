@@ -56,6 +56,7 @@ import {
   getMyConversations,
   getMyConversationById,
   sendMyMessage,
+  shareOrganizerConversation,
   retryMyMessageProcessing,
   type ChatMessage,
   type ChatConversation,
@@ -606,7 +607,12 @@ export function CustomerDashboard({
         sent,
       );
 
-      if (message.reviewMessageId) {
+      if (
+        message.reviewMessageId ||
+        (result.assistantMessage?.handoffAcknowledgement &&
+          (conversation.isOrganizerAssistant ||
+            conversation.sharedWithOrganizer))
+      ) {
         setThreadRevision((value) => value + 1);
         void inbox.refresh();
       }
@@ -1015,6 +1021,29 @@ export function CustomerDashboard({
                 !!threadError
               }
               onSend={sendMessage}
+              onTalkToStaff={async (id) => {
+                const { aiVersion } = await shareOrganizerConversation(id);
+                replyRevision.current++;
+                setMessageThread((current) =>
+                  current?.conversation.id === id
+                    ? {
+                        ...current,
+                        conversation: {
+                          ...current.conversation,
+                          isOrganizerAssistant: false,
+                          sharedWithOrganizer: true,
+                          aiEnabled: false,
+                          aiReplyPending: false,
+                          aiVersion: Math.max(
+                            current.conversation.aiVersion,
+                            aiVersion,
+                          ),
+                        },
+                      }
+                    : current,
+                );
+                void inbox.refresh();
+              }}
               failedMessageIds={Object.values(outbox)
                 .filter(
                   (item) =>

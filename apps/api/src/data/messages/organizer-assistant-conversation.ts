@@ -1,6 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import {
-  organizerAssistantPredicate,
+  organizerChatPredicate,
   organizerAssistantVisibility,
 } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
@@ -34,8 +34,7 @@ export function ensureOrganizerAssistantConversationData(
     const existing = await selectConversationColumnsData(trx)
       .where("c.customer_id", "=", customerId)
       .where("c.organizer_id", "=", organizerId)
-      .where(organizerAssistantPredicate("c.ai_handoff"))
-      .where("br.id", "is", null)
+      .where(organizerChatPredicate("c.ai_handoff"))
       .orderBy("c.updated_at", "desc")
       .orderBy("c.id", "desc")
       .executeTakeFirst();

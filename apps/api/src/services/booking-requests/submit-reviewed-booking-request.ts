@@ -12,9 +12,11 @@ import {
   readBookingReviewEvidenceData,
 } from "../../data/messages/booking-review-evidence.js";
 import { createAssistantMessageInTransactionData } from "../../data/messages/create-assistant-message.js";
-import { removeLinkedBookingDraftData } from "../../data/messages/booking-draft-update.js";
 import type { DB } from "../../db/types.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import {
+  isOrganizerStaffHandoff,
+  organizerChatPredicate,
+} from "../../utils/ai-handoff.js";
 import { createBookingRequestInTransaction } from "./create-booking-request.js";
 import { bookingRequestReceipt } from "./booking-chat-messages.js";
 import {
@@ -83,6 +85,12 @@ export function submitReviewedBookingRequestService({
     if (!reviewMessageId) return finishWithoutSubmission("review_changed");
 
     const draft = await readBookingDraftData(trx, scope.conversationId);
+
+    if (!draft) {
+      const receipt = await recoverOrganizerReceipt(trx, scope, callId);
+
+      if (receipt) return receipt;
+    }
 
     if (!draft || draft.revision !== scope.expectedRevision)
       return finishWithoutSubmission("review_changed");
@@ -159,6 +167,7 @@ export function submitReviewedBookingRequestService({
         draft.organizer.id,
         customerId,
         resolved.inquiryInput,
+        scope.conversationId,
       );
 
       if ("message" in inquiry) {
@@ -180,7 +189,6 @@ export function submitReviewedBookingRequestService({
         organizerName: resolved.organizer.name,
         conversationId: inquiry.conversationId,
       };
-      await removeLinkedBookingDraftData(trx, scope.conversationId, draft.id);
     } else {
       if (!resolved.createInput)
         return finishWithoutSubmission("review_changed");
@@ -217,7 +225,8 @@ export function submitReviewedBookingRequestService({
     const body = bookingRequestReceipt(
       reference,
       receiptCopy,
-      organizerReceipt,
+      organizerReceipt?.organizerName,
+      isOrganizerStaffHandoff(conversation.ai_handoff),
     );
     const translatedReply = usableSuggestedReplies([receiptCopy.nextReply]);
     const suggestedReplies =
@@ -263,7 +272,7 @@ async function recoverOrganizerReceipt(
     .select(["action.id as callId", "action.output as output"])
     .where("c.id", "=", scope.conversationId)
     .where("c.customer_id", "=", scope.customerId)
-    .where(organizerAssistantPredicate("c.ai_handoff"))
+    .where(organizerChatPredicate("c.ai_handoff"))
     .where("approval.conversation_id", "=", scope.conversationId)
     .where("approval.id", "=", scope.customerMessageId)
     .where("approval.sender_id", "=", scope.customerId)

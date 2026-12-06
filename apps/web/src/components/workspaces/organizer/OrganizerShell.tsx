@@ -142,6 +142,7 @@ export function OrganizerShell({
             workspaceHref={base}
             inquiryId={inquiryId}
             conversationId={conversationId}
+            canToggleAi={!inquiryOnly}
           />
         )}
       </WorkspaceSessionShell>

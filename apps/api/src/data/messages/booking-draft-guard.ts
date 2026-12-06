@@ -7,7 +7,7 @@ import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/
 import { requestedDaysSchema } from "../../controllers/booking-requests/schemas.js";
 import type { DB } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerChatPredicate } from "../../utils/ai-handoff.js";
 import {
   readConversationMemoryData,
   type ConversationMemoryScope,
@@ -32,10 +32,9 @@ export async function guardBookingDraftData(
       "booking_request_id",
       "guest_identity_id",
       "organizer_id",
+      "ai_handoff",
     ])
-    .select(
-      organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
-    )
+    .select(organizerChatPredicate("ai_handoff").as("is_organizer_chat"))
     .where("id", "=", scope.conversationId)
     .forUpdate()
     .executeTakeFirst();
@@ -101,13 +100,11 @@ export async function readBookingDraftData(
       "inquiry_details",
       "c.organizer_id",
     ])
-    .select(
-      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
-    )
+    .select(organizerChatPredicate("c.ai_handoff").as("is_organizer_chat"))
     .select(utcTimestampSql("booking_requests.updated_at").as("revision"))
     .where("c.id", "=", conversationId)
     .where(
-      sql<boolean>`(not ${organizerAssistantPredicate("c.ai_handoff")} or c.customer_id is not distinct from booking_requests.customer_id)`,
+      sql<boolean>`(not ${organizerChatPredicate("c.ai_handoff")} or c.customer_id is not distinct from booking_requests.customer_id)`,
     )
     .where("submitted_at", "is", null)
     .executeTakeFirst();
@@ -116,7 +113,7 @@ export async function readBookingDraftData(
 
   const notes = row.special_requests ?? undefined;
   const legacyNotes = notes && notes.length > MAX_SPECIAL_REQUESTS_LENGTH;
-  const details = row.is_organizer_assistant
+  const details = row.is_organizer_chat
     ? assistantDraftDetailsSchema.parse(row.inquiry_details)
     : undefined;
 

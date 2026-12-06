@@ -118,12 +118,16 @@ export function createCustomerServiceAgent({
   history,
   copyDeadline,
   readCatalogPhoto,
+  sharedWithOrganizer,
+  latestCustomerMessage,
   ...options
 }: AssistantToolContext & {
   settings: AgentSettings;
   answerOnlyAfter: number;
   history: Parameters<typeof bookingLanguageSamples>[0];
   copyDeadline: AbortSignal;
+  sharedWithOrganizer?: boolean;
+  latestCustomerMessage: string;
   readCatalogPhoto?: CatalogSearchPhotoReader;
   onCatalogBrowseAttached: (categories: CatalogBrowse) => void;
   onRecommendationsAttached: (items: CatalogRecommendation[]) => void;
@@ -137,6 +141,7 @@ export function createCustomerServiceAgent({
   const instructions = `${buildCustomerServicePrompt(settings, {
     catalogAttachments: true,
     organizer: options.organizerCatalog,
+    sharedWithOrganizer,
   })}\n\n${options.organizerCatalog ? suggestedReplyInstructions.replaceAll("AMAC ", "") : suggestedReplyInstructions}`;
 
   const toolContext = {
@@ -147,7 +152,7 @@ export function createCustomerServiceAgent({
     },
     canRecord: () => proposedBatchSize <= 12,
     canExecute: () =>
-      !answerOnly && !trackingUnavailable && !options.isHandoffCommitted?.(),
+      !answerOnly && !trackingUnavailable && !options.hasHandoffResult?.(),
     consumeResultCharacters: (characters: number) => {
       if (characters > resultCharactersRemaining) return false;
 
@@ -171,12 +176,19 @@ export function createCustomerServiceAgent({
             requestHumanHandoff: createRequestHumanHandoffTool({
               ...toolContext,
               handoffScope: options.handoffScope,
+              organizerChat: options.organizerCatalog
+                ? {
+                    latestMessage: latestCustomerMessage,
+                    shared: !!sharedWithOrganizer,
+                  }
+                : undefined,
               getHandoffCopy: (signal) =>
                 localizeHandoff(
                   history,
                   signal
                     ? AbortSignal.any([signal, copyDeadline])
                     : copyDeadline,
+                  !!options.organizerCatalog,
                 ),
             }),
           }
@@ -246,7 +258,7 @@ export function createCustomerServiceAgent({
         : {}),
     },
     stopWhen: () =>
-      answerOnly || trackingUnavailable || !!options.isHandoffCommitted?.(),
+      answerOnly || trackingUnavailable || !!options.hasHandoffResult?.(),
     prepareStep: ({ steps }) => {
       if (remainingOutputTokens <= 0)
         throw new Error("Assistant output budget exhausted");

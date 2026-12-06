@@ -13,6 +13,12 @@ const organizerId = "8376376e-a29c-47dd-bec6-675f0382e890";
 
 const workspaceHref = `/app/organizers/${organizerId}`;
 
+const organizer = {
+  id: organizerId,
+  name: "Synthetic Events",
+  slug: "synthetic",
+};
+
 const inboxPath = `${workspaceHref}/messages`;
 
 const conversationId = "linked";
@@ -63,9 +69,11 @@ let browser,
   createElement,
   createRoot,
   Operations,
+  Inbox,
   root,
   container;
 let requests, unread, hasReply, failReply, empty, failInbox;
+let shared, aiEnabled, aiVersion;
 
 before(async () => {
   browser = new Window({ url: `http://localhost${inboxPath}` });
@@ -82,6 +90,7 @@ before(async () => {
     "Event",
     "MouseEvent",
     "MutationObserver",
+    "IntersectionObserver",
     "getComputedStyle",
   ]) {
     Object.defineProperty(globalThis, name, {
@@ -115,15 +124,35 @@ before(async () => {
   ({ OrganizerOperations: Operations } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/OrganizerOperations.tsx",
   ));
+  ({ OrganizerInbox: Inbox } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerInbox.tsx",
+  ));
   globalThis.fetch = async (input, options) => {
-    assert.equal(options.headers["X-Organizer-Id"], organizerId);
     const url = new URL(input);
-    const path = url.pathname.replace("/v1/organizer-operations", "");
+    const workspacePrefix = `/v1/organizer-workspaces/${organizerId}`;
+    const path = url.pathname.startsWith(workspacePrefix)
+      ? url.pathname.slice(workspacePrefix.length)
+      : url.pathname.replace("/v1/organizer-operations", "");
+
+    if (!path.startsWith("/conversations"))
+      return Response.json(
+        { error: "Unavailable in fixture" },
+        { status: 404 },
+      );
+
+    if (url.pathname.startsWith("/v1/organizer-operations"))
+      assert.equal(options.headers["X-Organizer-Id"], organizerId);
+
     const cursor = url.searchParams.get("cursor");
     const body = options.body && JSON.parse(options.body);
-    requests.push({ path, cursor, body });
+    requests.push({ path, cursor, body, method: options.method });
+
+    const aiState = () => ({ aiEnabled, aiVersion, aiHandoff: null });
+
     const current = {
       ...linked,
+      ...aiState(),
+      sharedWithOrganizer: shared,
       unreadCount: unread,
       lastMessage: hasReply ? reply : latest,
     };
@@ -155,7 +184,24 @@ before(async () => {
 
       hasReply = true;
 
-      return Response.json({ message: reply }, { status: 201 });
+      if (aiEnabled) aiVersion++;
+
+      aiEnabled = false;
+
+      return Response.json({ message: reply, ...aiState() }, { status: 201 });
+    }
+
+    if (path === "/conversations/linked/ai") {
+      if (body.expectedAiVersion !== aiVersion)
+        return Response.json(
+          { error: "Conversation changed. Refresh and try again." },
+          { status: 409 },
+        );
+
+      aiEnabled = body.aiEnabled;
+      aiVersion++;
+
+      return Response.json(aiState());
     }
 
     return Response.json({ error: "Conversation not found" }, { status: 404 });
@@ -179,9 +225,12 @@ function reset() {
   failReply = false;
   empty = false;
   failInbox = false;
+  shared = false;
+  aiEnabled = false;
+  aiVersion = 1;
 }
 
-async function mount(id) {
+async function mount(id, canToggleAi = true, alternateInbox = false) {
   if (root) await act(async () => root.unmount());
 
   container?.remove();
@@ -195,12 +244,15 @@ async function mount(id) {
   root = createRoot(container);
   await act(async () =>
     root.render(
-      createElement(Operations, {
+      createElement(alternateInbox ? Inbox : Operations, {
         section: "messages",
         organizerId,
         organizerSlug: "synthetic",
         workspaceHref,
         conversationId: id,
+        canToggleAi,
+        organizer,
+        organizers: [organizer],
       }),
     ),
   );
@@ -310,6 +362,54 @@ test("deep link retains chronological history and retries a reply with the same 
 
   await mount(conversationId);
   assert.deepEqual(text(), [latest.body, reply.body]);
+});
+
+test("organizer admins can resume AI in a shared thread and see it pause on a staff reply", async () => {
+  reset();
+
+  await mount(conversationId);
+  assert.doesNotMatch(container.textContent, /Turn AI on/);
+  shared = true;
+  await mount(conversationId, false);
+  assert.doesNotMatch(container.textContent, /Turn AI on/);
+  await mount(conversationId);
+
+  aiVersion++;
+  await click("button", "Turn AI on");
+  assert.match(container.textContent, /Conversation changed/);
+  await click("button", "Turn AI on");
+
+  const patch = requests.findLast(({ method }) => method === "PATCH");
+
+  assert.equal(patch.path, "/conversations/linked/ai");
+  assert.deepEqual(patch.body, { aiEnabled: true, expectedAiVersion: 2 });
+  find("button", "Turn AI off");
+
+  const textarea = container.querySelector("textarea");
+  const { set } = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  );
+  await act(async () => {
+    set.call(textarea, reply.body);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("button", "Send reply");
+  find("button", "Turn AI on");
+});
+
+test("the standalone organizer inbox also shows the AI action to an admin of a shared thread", async () => {
+  reset();
+  shared = true;
+  await mount(conversationId, false, true);
+  assert.doesNotMatch(container.textContent, /Turn AI on/);
+  await mount(conversationId, true, true);
+  await click("button", "Turn AI on");
+  find("button", "Turn AI off");
+  assert.deepEqual(requests.find(({ method }) => method === "PATCH")?.body, {
+    aiEnabled: true,
+    expectedAiVersion: 1,
+  });
 });
 
 test("missing conversations cannot expose a composer and an empty or failed list stays actionable", async () => {

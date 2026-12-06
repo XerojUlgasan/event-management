@@ -1,6 +1,10 @@
 import type { BookingRequest } from "../booking-requests/requests";
 import { request } from "../../http/request";
-import type { ChatConversation, ChatThread } from "./conversations";
+import type {
+  ChatConversation,
+  ChatThread,
+  ConversationAiResult,
+} from "./conversations";
 
 export type OrganizerInboxMembership = {
   id: string;
@@ -35,7 +39,7 @@ export const sendOrganizerReply = (
   body: string,
   requestId: string,
 ) =>
-  request<{ message: ChatThread["messages"][number] }>(
+  request<ConversationAiResult & { message: ChatThread["messages"][number] }>(
     `${conversationPath(organizerId, id)}/messages`,
     { body, requestId },
   );

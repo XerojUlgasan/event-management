@@ -1,5 +1,8 @@
 import type { ChatMessage } from "@event-management/contracts/messages";
-import { parseAiHandoff } from "../../utils/ai-handoff.js";
+import {
+  isOrganizerStaffHandoff,
+  parseAiHandoff,
+} from "../../utils/ai-handoff.js";
 import type { ConversationWithCustomer } from "../../data/messages/types.js";
 
 export { messageDto } from "../../utils/message-dto.js";
@@ -10,6 +13,7 @@ export type ConversationDto = {
   id: string;
   organizerName: string;
   isOrganizerAssistant: boolean;
+  sharedWithOrganizer: boolean;
   textOnly: boolean;
   customerId: string | null;
   customerName: string;
@@ -42,6 +46,7 @@ export function conversationDto(
     id: row.id,
     organizerName: row.organizer_name,
     isOrganizerAssistant: row.is_organizer_assistant,
+    sharedWithOrganizer: isOrganizerStaffHandoff(row.ai_handoff),
     textOnly: row.text_only,
     customerId: row.customer_id,
     customerName: row.customer_display_name ?? row.customer_email ?? "Guest",

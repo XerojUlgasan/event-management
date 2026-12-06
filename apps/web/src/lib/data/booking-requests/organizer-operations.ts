@@ -7,6 +7,7 @@ import type {
   ChatConversation,
   ChatThread,
   ChatMessage,
+  ConversationAiResult,
 } from "../messages/conversations";
 import type { BookingRequest } from "./requests";
 
@@ -48,12 +49,13 @@ function operation<T>(
   scope: { "X-Organizer-Id": string } | { "X-Organizer-Slug": string },
   path: string,
   body?: unknown,
+  method?: "PATCH",
 ) {
   return request<T>(
     `/organizer-operations${path}`,
     body,
     undefined,
-    undefined,
+    method,
     scope,
   );
 }
@@ -98,10 +100,23 @@ export const replyToOrganizerThread = (
   body: string,
   requestId: string,
 ) =>
-  operation<{ message: ChatMessage }>(
+  operation<ConversationAiResult & { message: ChatMessage }>(
     { "X-Organizer-Id": organizerId },
     `/conversations/${encodeURIComponent(id)}/messages`,
     { body, requestId },
+  );
+
+export const updateOrganizerConversationAi = (
+  organizerId: string,
+  id: string,
+  aiEnabled: boolean,
+  expectedAiVersion: number,
+) =>
+  operation<ConversationAiResult>(
+    { "X-Organizer-Id": organizerId },
+    `/conversations/${encodeURIComponent(id)}/ai`,
+    { aiEnabled, expectedAiVersion },
+    "PATCH",
   );
 
 export const getOrganizerQuotations = (slug: string, cursor?: string) =>

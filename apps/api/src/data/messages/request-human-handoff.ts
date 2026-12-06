@@ -3,9 +3,13 @@ import {
   assertImageMessageJobLeaseData,
   type ImageMessageJobLease,
 } from "./message-processing.js";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import {
+  isOrganizerStaffHandoff,
+  organizerChatPredicate,
+  organizerStaffHandoff,
+} from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import { finishToolCallData } from "../ai/finish-tool-call.js";
@@ -34,6 +38,7 @@ export function requestHumanHandoffData({
   callId,
   turnId,
   abortSignal,
+  organizerChat = false,
   acknowledgement = humanHandoffAcknowledgement,
   suggestedReplies = suggestedReplyCopy().handoff,
 }: {
@@ -43,15 +48,31 @@ export function requestHumanHandoffData({
   callId: string;
   turnId: string;
   abortSignal?: AbortSignal;
+  organizerChat?: boolean;
   acknowledgement?: string;
   suggestedReplies?: string[];
 }) {
   return db.transaction().execute(async (trx) => {
+    if (
+      organizerChat &&
+      (scope.guestIdentityId || handoff.reason !== "customer_requested")
+    )
+      throw new Error(
+        "Organizer handoff requires the signed-in customer's request",
+      );
+
     const conversation = await trx
       .selectFrom("conversations")
       .selectAll()
       .where("id", "=", scope.conversationId)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+      .where((eb) =>
+        organizerChat
+          ? eb.and([
+              organizerChatPredicate("ai_handoff"),
+              eb("guest_identity_id", "is", null),
+            ])
+          : eb.not(organizerChatPredicate("ai_handoff")),
+      )
       .forUpdate()
       .executeTakeFirst();
 
@@ -116,6 +137,7 @@ export function requestHumanHandoffData({
         .where("customer_message_id", "=", scope.customerMessageId)
         .where("tool_name", "=", "requestHumanHandoff")
         .where("status", "=", "succeeded")
+        .where(sql<boolean>`output->>'status' = 'handed_off'`)
         .where("assistant_message_id", "=", previous.id)
         .executeTakeFirst();
 
@@ -128,6 +150,20 @@ export function requestHumanHandoffData({
       (!conversation.ai_enabled || conversation.ai_version !== scope.aiVersion)
     )
       throw new Error("Assistant turn is no longer active");
+
+    if (organizerChat && !previous) {
+      const latest = await trx
+        .selectFrom("messages")
+        .select("id")
+        .where("conversation_id", "=", scope.conversationId)
+        .where("sender_role", "=", "customer")
+        .orderBy("created_at", "desc")
+        .orderBy("id", "desc")
+        .executeTakeFirst();
+
+      if (latest?.id !== trigger.id)
+        throw new Error("The customer has sent a newer message");
+    }
 
     abortSignal?.throwIfAborted();
     const message =
@@ -143,7 +179,9 @@ export function requestHumanHandoffData({
       await trx
         .updateTable("conversations")
         .set({
-          ai_handoff: handoff,
+          ai_handoff: organizerChat
+            ? { ...organizerStaffHandoff, ...handoff }
+            : handoff,
           ai_enabled: false,
           ai_version: conversation.ai_version + 1,
           updated_at: message.created_at,
@@ -177,11 +215,19 @@ export function requestHumanHandoffData({
 
       await createNotificationData(
         trx,
-        { role: "admin", organizerId: conversation.organizer_id },
-        trigger.id,
+        {
+          role: organizerChat ? "member" : "admin",
+          organizerId: conversation.organizer_id,
+        },
+        organizerChat && !isOrganizerStaffHandoff(conversation.ai_handoff)
+          ? conversation.id
+          : trigger.id,
         {
           type: "human_review_requested",
-          payload: { conversationId: conversation.id },
+          payload: {
+            conversationId: conversation.id,
+            ...(organizerChat && { organizerId: conversation.organizer_id }),
+          },
         },
       );
     }

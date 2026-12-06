@@ -33,7 +33,10 @@ const quotationSent = z.strictObject({
 
 const humanReviewRequested = z.strictObject({
   type: z.literal("human_review_requested"),
-  payload: z.strictObject({ conversationId: z.uuid() }),
+  payload: z.strictObject({
+    conversationId: z.uuid(),
+    organizerId: z.uuid().optional(),
+  }),
 });
 
 export const notificationContentSchema = z.discriminatedUnion("type", [

@@ -13,6 +13,16 @@ const copy = {
     handoff: ["What information can I share with the team?"],
     acknowledgement:
       "I've passed this conversation to the AMAC team for review. You can continue messaging here while waiting for their reply.",
+    organizerHandoff: {
+      acknowledgement:
+        "I've shared this chat with organizer staff and paused AI replies. Staff can reply here.",
+      confirmation_required:
+        "Organizer staff can help with this. Select **Talk to staff** and confirm to share this chat with them.",
+      sign_in_required:
+        "Sign in to continue this chat. Then you can ask for staff or select **Talk to staff** to confirm sharing.",
+      already_shared:
+        "Organizer staff can read and reply in this chat. You can leave your request here.",
+    },
   },
   taglish: {
     duration: ["One day lang", "Multiple days"],
@@ -23,6 +33,16 @@ const copy = {
     handoff: ["Anong details ang puwede kong ibigay sa team?"],
     acknowledgement:
       "Naipasa ko na sa AMAC team ang chat na ito para ma-review. Puwede ka pa ring mag-message dito habang naghihintay ng reply.",
+    organizerHandoff: {
+      acknowledgement:
+        "Na-share ko na ang chat sa organizer staff at naka-pause na ang AI replies. Puwede silang mag-reply dito.",
+      confirmation_required:
+        "Makakatulong ang organizer staff dito. Piliin ang **Talk to staff** at i-confirm para ma-share ang chat sa kanila.",
+      sign_in_required:
+        "Mag-sign in para ituloy ang chat. Pagkatapos, puwede kang humiling ng staff o piliin ang **Talk to staff** para i-confirm ang pag-share.",
+      already_shared:
+        "Nababasa ng organizer staff ang chat at puwede silang mag-reply dito. Puwede mong iwan dito ang request mo.",
+    },
   },
   fil: {
     duration: ["Isang araw", "Higit sa isang araw"],
@@ -36,6 +56,16 @@ const copy = {
     handoff: ["Anong impormasyon ang puwede kong ibigay sa pangkat?"],
     acknowledgement:
       "Naipasa ko na ang usapang ito sa pangkat ng AMAC para matingnan nila. Puwede ka pang magpadala ng mensahe rito habang naghihintay ng sagot.",
+    organizerHandoff: {
+      acknowledgement:
+        "Naibahagi ko na ang usapang ito sa kawani ng tagapag-ayos at pansamantalang itinigil ang mga tugon ng AI. Maaari silang sumagot dito.",
+      confirmation_required:
+        "Makakatulong ang kawani ng tagapag-ayos. Piliin ang **Talk to staff** at kumpirmahing ibabahagi mo sa kanila ang usapan.",
+      sign_in_required:
+        "Mag-sign in upang ipagpatuloy ang usapan. Pagkatapos, maaari kang humiling na makausap ang kawani o piliin ang **Talk to staff** upang kumpirmahin ang pagbabahagi.",
+      already_shared:
+        "Mababasa ng kawani ng tagapag-ayos ang usapang ito at maaari silang sumagot dito. Maaari mong iwan dito ang iyong kahilingan.",
+    },
   },
   es: {
     duration: ["Un solo día", "Varios días"],
@@ -49,6 +79,16 @@ const copy = {
     handoff: ["¿Qué información puedo compartir con el equipo?"],
     acknowledgement:
       "He pasado esta conversación al equipo de AMAC para que la revise. Puedes seguir escribiendo aquí mientras esperas su respuesta.",
+    organizerHandoff: {
+      acknowledgement:
+        "He compartido este chat con el personal del organizador y pausado las respuestas de la IA. El personal puede responder aquí.",
+      confirmation_required:
+        "El personal del organizador puede ayudarte. Selecciona **Talk to staff** y confirma para compartir el chat.",
+      sign_in_required:
+        "Inicia sesión para continuar el chat. Luego puedes pedir hablar con el personal o seleccionar **Talk to staff** para confirmar que quieres compartirlo.",
+      already_shared:
+        "El personal del organizador puede leer y responder en este chat. Puedes dejar aquí tu solicitud.",
+    },
   },
 };
 

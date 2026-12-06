@@ -150,6 +150,7 @@ export async function generatedSuggestedReplies({
 export async function localizeHandoff(
   history: LanguageHistory,
   signal: AbortSignal,
+  organizerChat = false,
 ) {
   const samples = bookingLanguageSamples(history);
   const fallback = suggestedReplyCopy(fallbackReplyLanguage(samples));
@@ -158,10 +159,12 @@ export async function localizeHandoff(
   try {
     const { output } = await generateText({
       model: getTextModel(),
-      system: `Translate AMAC's handoff acknowledgement and customer reply. ${languageInstructions} Preserve the meaning of both strings. The chat will be passed to the team for review. Make no promises or other claims. Use plain text.`,
+      system: `Translate ${organizerChat ? "the organizer" : "AMAC"}'s handoff acknowledgement and customer reply. ${languageInstructions} Preserve the meaning of both strings. Make no promises or other claims. Use plain text.`,
       prompt: JSON.stringify({
         samples,
-        acknowledgement: source.acknowledgement,
+        acknowledgement: organizerChat
+          ? source.organizerHandoff.acknowledgement
+          : source.acknowledgement,
         suggested_replies: source.handoff,
       }),
       output: localizedHandoff,
@@ -182,7 +185,9 @@ export async function localizeHandoff(
   }
 
   return {
-    acknowledgement: fallback.acknowledgement,
+    acknowledgement: organizerChat
+      ? fallback.organizerHandoff.acknowledgement
+      : fallback.acknowledgement,
     suggestedReplies: fallback.handoff,
   };
 }

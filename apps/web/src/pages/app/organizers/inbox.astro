@@ -2,13 +2,17 @@
 import { organizerInboxPath } from "../../../lib/navigation/salikha-routes";
 import { getServerApiUrl } from "../../../lib/server/http/api-url";
 import type { OrganizerInboxMembership } from "../../../lib/data/messages/organizer-inbox";
+import { loadWorkspaceProfile } from "../../../lib/server/organizers/load-workspace-profile";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
 import { OrganizerInbox } from "../../../components/workspaces/organizer/operations/OrganizerInbox";
 
-const response = await fetch(`${getServerApiUrl()}/organizer-workspaces`, {
-  headers: { cookie: Astro.request.headers.get("cookie") ?? "" },
-  cache: "no-store",
-}).catch(() => null);
+const [response, profile] = await Promise.all([
+  fetch(`${getServerApiUrl()}/organizer-workspaces`, {
+    headers: { cookie: Astro.request.headers.get("cookie") ?? "" },
+    cache: "no-store",
+  }).catch(() => null),
+  loadWorkspaceProfile(Astro.request, Astro.url),
+]);
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
@@ -51,8 +55,20 @@ if (requestedOrganizer && !organizer)
   });
 
 const conversationId = Astro.url.searchParams.get("conversation");
+
+const canToggleAi =
+  !(profile instanceof Response) &&
+  profile.organizerMemberships.some(
+    ({ id, role }) => id === organizer?.id && role !== "customer",
+  );
 ---
 
 <SalikhaWorkspaceDocument title="Organizer inbox">
-  <OrganizerInbox client:load {organizers} {organizer} {conversationId} />
+  <OrganizerInbox
+    client:load
+    {organizers}
+    {organizer}
+    {conversationId}
+    {canToggleAi}
+  />
 </SalikhaWorkspaceDocument>

@@ -298,10 +298,15 @@ test("Realtime permits organizer assistant discovery only to the owning customer
     [alpha, owner.id],
   );
   const {
-    rows: [privateThread, regularThread],
+    rows: [privateThread, regularThread, sharedThread],
   } = await pool.query(
-    "insert into conversations (organizer_id, customer_id, ai_handoff) values ($1, $2, $3::jsonb), ($1, $2, null) returning id",
-    [alpha, customer.id, JSON.stringify({ visibility: "customer_only" })],
+    "insert into conversations (organizer_id, customer_id, ai_handoff) values ($1, $2, $3::jsonb), ($1, $2, null), ($1, $2, $4::jsonb) returning id",
+    [
+      alpha,
+      customer.id,
+      JSON.stringify({ visibility: "customer_only" }),
+      JSON.stringify({ visibility: "organizer_staff" }),
+    ],
   );
   const client = await pool.connect();
 
@@ -312,6 +317,9 @@ test("Realtime permits organizer assistant discovery only to the owning customer
       [privateThread, owner, false],
       [regularThread, staff, true],
       [regularThread, owner, true],
+      [sharedThread, customer, true],
+      [sharedThread, staff, true],
+      [sharedThread, owner, true],
     ] as const) {
       await client.query("select set_config('request.jwt.claims', $1, false)", [
         JSON.stringify({

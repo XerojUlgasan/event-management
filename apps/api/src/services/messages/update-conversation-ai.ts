@@ -7,12 +7,14 @@ export async function updateConversationAiService(
   id: string,
   aiEnabled: boolean,
   expectedAiVersion: number,
+  organizer?: { id: string; adminId: string },
 ) {
   const result = await updateConversationAiData(
     db,
     id,
     aiEnabled,
     expectedAiVersion,
+    organizer,
   );
 
   if (result.kind === "ok") return result;

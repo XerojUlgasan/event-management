@@ -32,6 +32,7 @@ import {
 } from "../../lib/services/messages/realtime-event";
 import {
   organizerBookingHref,
+  organizerConversationHref,
   organizerWorkspaceHref,
 } from "../../lib/navigation/salikha-routes";
 import { adminBookingRequestPath } from "../app/routes";
@@ -103,10 +104,17 @@ function presentation(content: Notification): NotificationPresentation {
       };
     case "human_review_requested":
       return {
-        title: "Human review requested",
+        title: content.payload.organizerId
+          ? "Customer asked to talk to staff"
+          : "Human review requested",
         icon: "message",
         action: "View conversation",
-        path: customerConversationPath(content.payload.conversationId),
+        path: content.payload.organizerId
+          ? organizerConversationHref(
+              organizerWorkspaceHref(content.payload.organizerId),
+              content.payload.conversationId,
+            )
+          : customerConversationPath(content.payload.conversationId),
       };
     default: {
       const exhaustive: never = content;

@@ -40,6 +40,7 @@ export async function createOrganizerInquiryInTransaction(
   organizerId: string,
   customerId: string,
   input: InquiryInput,
+  conversationId?: string,
 ) {
   await lockOrganizerInquirySubmission(
     trx,
@@ -159,6 +160,7 @@ export async function createOrganizerInquiryInTransaction(
       phoneNumber: input.phoneNumber,
       preferredVenueLocation: input.venueDetails,
       specialRequests: input.notes,
+      conversationId,
     },
     {
       budget: input.budget,
@@ -185,6 +187,14 @@ export async function createOrganizerInquiryInTransaction(
     .where("booking_request_id", "=", row.id)
     .executeTakeFirstOrThrow();
 
+  const inquiry = {
+    inquiryId: row.id,
+    conversationId: conversation.id,
+    reference: row.reference,
+  };
+
+  if (conversationId) return inquiry;
+
   const names = [
     pkg?.name,
     venue?.name,
@@ -208,9 +218,5 @@ export async function createOrganizerInquiryInTransaction(
     .executeTakeFirstOrThrow();
   await publishConversationMessageData(trx, conversation.id, opening.id);
 
-  return {
-    inquiryId: row.id,
-    conversationId: conversation.id,
-    reference: row.reference,
-  };
+  return inquiry;
 }

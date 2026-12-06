@@ -18,6 +18,7 @@ import type {
 } from "@event-management/contracts/quotations";
 import type { CatalogRecommendation } from "@event-management/contracts/messages";
 import {
+  conversationAiSchema,
   customerMessageResultSchema,
   threadSchema,
   conversationsSchema,
@@ -154,6 +155,38 @@ function useToolCalls(
   reply = "Catalog results are ready",
 ) {
   useToolRounds([calls], beforeAnswer, consent, reply);
+}
+
+function useOrganizerHandoff(
+  reason: "customer_requested" | "needs_admin_review" | "cannot_answer",
+  requested?: boolean,
+) {
+  useToolCalls([
+    {
+      toolName: "requestHumanHandoff",
+      input: { reason, summary: "The customer needs help from the organizer." },
+    },
+  ]);
+
+  if (requested === undefined) return;
+
+  const generate = model.doGenerate.bind(model);
+  model.doGenerate = async (...args) => {
+    const result = await generate(...args);
+
+    const assessesHandoff = args[0].prompt.some(
+      ({ role, content }) =>
+        role === "system" &&
+        content.startsWith("Decide whether this customer directly asks"),
+    );
+
+    return assessesHandoff
+      ? {
+          ...result,
+          content: [{ type: "text", text: JSON.stringify({ requested }) }],
+        }
+      : result;
+  };
 }
 
 function useToolRounds(
@@ -6567,6 +6600,62 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
   assert.equal(response.status, 200);
   const { conversation } = threadSchema.parse(await response.json());
   const id = conversation.id;
+  await db
+    .insertInto("organizer_memberships")
+    .values({ organizer_id: organizer.id, user_id: team.id, role: "admin" })
+    .execute();
+  const staffThreadPath = `/v1/organizer-operations/conversations/${id}`;
+  const staffHeaders = { Cookie: team.cookie, "X-Organizer-Id": organizer.id };
+
+  const staffThread = () =>
+    app.request(staffThreadPath, { headers: staffHeaders });
+
+  const setAi = (
+    conversationId: string,
+    expectedAiVersion: number,
+    aiEnabled = true,
+    headers = staffHeaders,
+  ) =>
+    app.request(`/v1/organizer-operations/conversations/${conversationId}/ai`, {
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ aiEnabled, expectedAiVersion }),
+    });
+
+  const sharingPath = `/messages/conversations/${id}/share-with-organizer`;
+  assert.equal((await staffThread()).status, 404);
+  assert.equal((await setAi(id, conversation.aiVersion)).status, 404);
+  assert.equal((await call(sharingPath, other.cookie, {})).status, 404);
+  assert.equal((await call(sharingPath, "", {})).status, 401);
+
+  const guest = await call("/guest/conversation", "", {
+    organizerSlug: "luna-assisted-events",
+  });
+  assert.equal(guest.status, 200);
+  const guestCookie = guest.headers.getSetCookie()[0]?.split(";")[0];
+  assert.ok(guestCookie);
+  const guestConversationId = (await guest.json()).conversation.id as string;
+  useOrganizerHandoff("customer_requested");
+  const guestOffer = await call(
+    `/guest/conversations/${guestConversationId}/messages`,
+    guestCookie,
+    { requestId: randomUUID(), body: "I'd like to speak with a staff member." },
+  );
+  assert.equal(guestOffer.status, 201);
+  const guestHandoff = customerMessageResultSchema.parse(
+    await guestOffer.json(),
+  );
+  assert.match(guestHandoff.assistantMessage?.body ?? "", /Sign in/);
+  assert.ok(!guestHandoff.assistantMessage?.handoffAcknowledgement);
+  assert.equal(
+    (
+      await app.request(
+        `/v1/organizer-operations/conversations/${guestConversationId}`,
+        { headers: staffHeaders },
+      )
+    ).status,
+    404,
+  );
 
   useToolCalls([
     {
@@ -6595,6 +6684,11 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
   assert.equal(review.assistantError, null);
   assert.match(review.assistantMessage?.body ?? "", /Luna Assisted Events/);
   assert.match(review.assistantMessage?.body ?? "", /Guest count[^\n]*100/);
+  assert.ok(
+    review.assistantMessage?.body.includes(
+      String.raw`The organizer receives these details\. Your chat stays private until you share it with staff\.`,
+    ),
+  );
 
   useToolCalls(
     [{ toolName: "updateBookingDraft", input: { guestCount: 120 } }],
@@ -6625,7 +6719,7 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
   assert.equal(submitted.status, 201);
   const receipt = customerMessageResultSchema.parse(await submitted.json());
   assert.equal(receipt.assistantError, null);
-  assert.match(receipt.assistantMessage?.body ?? "", /Open inquiry/);
+  assert.match(receipt.assistantMessage?.body ?? "", /Talk to staff/);
   const replayed = await call(
     "/messages/conversation/messages",
     customer.cookie,
@@ -6649,10 +6743,43 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
     .select(["ai_handoff", "booking_request_id"])
     .where("id", "=", id)
     .executeTakeFirstOrThrow();
+  assert.ok(thread.conversation.bookingRequestId);
   assert.deepEqual(privateConversation, {
     ai_handoff: { visibility: "customer_only" },
-    booking_request_id: null,
+    booking_request_id: thread.conversation.bookingRequestId,
   });
+  assert.equal((await staffThread()).status, 404);
+  const inquiryPath = `/v1/organizer-operations/inquiries/${thread.conversation.bookingRequestId}`;
+  const staffInquiry = await app.request(inquiryPath, {
+    headers: staffHeaders,
+  });
+  assert.equal(staffInquiry.status, 200);
+  assert.equal((await staffInquiry.json()).conversationId, null);
+
+  const organizerWorkspacePath = `/v1/organizer-workspaces/${organizer.id}/conversations`;
+
+  const staffInbox = async () => {
+    const response = await app.request(organizerWorkspacePath, {
+      headers: { Cookie: team.cookie },
+    });
+    assert.equal(response.status, 200);
+
+    return (await response.json()).conversations as { id: string }[];
+  };
+
+  assert.ok(!(await staffInbox()).some((item) => item.id === id));
+
+  const replyAsStaff = (body: string) =>
+    app.request(`${staffThreadPath}/messages`, {
+      method: "POST",
+      headers: { ...staffHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ body }),
+    });
+
+  assert.equal(
+    (await replyAsStaff("Can we discuss the guest count?")).status,
+    404,
+  );
 
   const records = await db
     .selectFrom("booking_requests")
@@ -6666,4 +6793,356 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
   assert.equal(records[0].organizer_id, organizer.id);
   assert.match(JSON.stringify(records[0].inquiry_details), /Acoustic duo/);
   assert.ok(receipt.assistantMessage?.body.includes(records[0].reference));
+
+  useOrganizerHandoff("needs_admin_review");
+  const offered = await send(
+    id,
+    "Could you change my submitted inquiry to 130 guests?",
+  );
+  assert.equal(offered.assistantError, null);
+  assert.match(offered.assistantMessage?.body ?? "", /Talk to staff.*confirm/);
+  assert.ok(!offered.assistantMessage?.handoffAcknowledgement);
+  assert.deepEqual(offered.assistantMessage?.suggestedReplies, [
+    "What can I do next?",
+  ]);
+  assert.equal((await staffThread()).status, 404);
+  assert.ok(!(await staffInbox()).some((item) => item.id === id));
+  const beforeConfirmation = threadSchema.parse(
+    await (await call(`/messages/conversations/${id}`, customer.cookie)).json(),
+  );
+  assert.equal(beforeConfirmation.conversation.aiEnabled, true);
+  assert.ok(
+    !beforeConfirmation.messages.find(
+      ({ id }) => id === offered.assistantMessage?.id,
+    )?.handoffAcknowledgement,
+  );
+
+  const [shared, retryShare] = await Promise.all([
+    call(sharingPath, customer.cookie, {}),
+    call(sharingPath, customer.cookie, {}),
+  ]);
+  assert.equal(shared.status, 200);
+  assert.equal(retryShare.status, 200);
+  assert.deepEqual(await shared.json(), await retryShare.json());
+  const staffRead = await staffThread();
+  assert.equal(staffRead.status, 200);
+  const history = threadSchema.parse(await staffRead.json());
+  assert.equal(history.conversation.id, id);
+  assert.equal(history.conversation.aiEnabled, false);
+  assert.equal(history.conversation.sharedWithOrganizer, true);
+  assert.equal(history.conversation.aiHandoff?.pending, true);
+  assert.ok((await staffInbox()).some((item) => item.id === id));
+  assert.ok(
+    history.messages.some((message) => /100 guests/.test(message.body)),
+  );
+  assert.ok(history.messages.some((message) => /120 first/.test(message.body)));
+  const staffLinked = await app.request(inquiryPath, { headers: staffHeaders });
+  assert.equal((await staffLinked.json()).conversationId, id);
+
+  const otherOrganizer = await db
+    .insertInto("organizers")
+    .values({ name: "Other Events", slug: "other-events" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("organizer_memberships")
+    .values({
+      organizer_id: otherOrganizer.id,
+      user_id: team.id,
+      role: "admin",
+    })
+    .execute();
+  assert.equal(
+    (
+      await app.request(staffThreadPath, {
+        headers: { Cookie: team.cookie, "X-Organizer-Id": otherOrganizer.id },
+      })
+    ).status,
+    404,
+  );
+  const staffReply = await replyAsStaff("I can help with the 120-guest plans.");
+  assert.equal(staffReply.status, 201);
+  const resume = await call(
+    "/messages/conversation?organizerSlug=luna-assisted-events",
+    customer.cookie,
+  );
+  const resumed = threadSchema.parse(await resume.json());
+  assert.equal(resumed.conversation.id, id);
+  assert.equal(
+    resumed.conversation.bookingRequestId,
+    thread.conversation.bookingRequestId,
+  );
+  assert.equal(resumed.conversation.sharedWithOrganizer, true);
+  assert.ok(
+    resumed.messages.some((message) =>
+      /help with the 120-guest plans/.test(message.body),
+    ),
+  );
+  const afterReply = threadSchema.parse(await (await staffThread()).json());
+  assert.equal(afterReply.conversation.aiHandoff?.pending, false);
+  assert.equal(afterReply.conversation.aiEnabled, false);
+  const pausedVersion = afterReply.conversation.aiVersion;
+  assert.equal(
+    (
+      await setAi(id, pausedVersion, true, {
+        Cookie: team.cookie,
+        "X-Organizer-Id": otherOrganizer.id,
+      })
+    ).status,
+    404,
+  );
+  await db
+    .insertInto("organizer_memberships")
+    .values({
+      organizer_id: organizer.id,
+      user_id: customer.id,
+      role: "customer",
+    })
+    .execute();
+  assert.equal(
+    (
+      await setAi(id, pausedVersion, true, {
+        Cookie: customer.cookie,
+        "X-Organizer-Id": organizer.id,
+      })
+    ).status,
+    403,
+  );
+
+  const pausedMessage = await send(
+    id,
+    "Can you tell me about available packages?",
+  );
+  assert.equal(pausedMessage.assistantMessage, null);
+  const switchedOn = await setAi(id, pausedVersion);
+  assert.equal(switchedOn.status, 200);
+  assert.equal(
+    conversationAiSchema.parse(await switchedOn.json()).aiVersion,
+    pausedVersion + 1,
+  );
+  assert.equal((await setAi(id, pausedVersion, false)).status, 409);
+
+  useReply("I can help you explore the storefront packages.");
+  const afterResume = await send(
+    id,
+    "Can you answer about Luna's packages now?",
+  );
+  assert.equal(afterResume.assistantError, null);
+  assert.equal(
+    afterResume.assistantMessage?.body,
+    "I can help you explore the storefront packages.",
+  );
+
+  const organizerPrompt = model.doGenerateCalls.find(({ prompt }) =>
+    isAssistantPrompt(prompt),
+  )?.prompt;
+
+  assert.ok(
+    organizerPrompt?.some(
+      ({ role, content }) =>
+        role === "system" &&
+        content.includes("Luna Assisted Events") &&
+        content.includes("already shared this chat with organizer staff"),
+    ),
+  );
+  const activeShared = threadSchema.parse(await (await staffThread()).json());
+  assert.equal(activeShared.conversation.sharedWithOrganizer, true);
+  assert.equal(activeShared.conversation.aiEnabled, true);
+  assert.ok(
+    activeShared.messages.some(
+      ({ id }) => id === afterResume.assistantMessage?.id,
+    ),
+  );
+  const takeoverAgain = await replyAsStaff("I can take it from here.");
+  assert.equal(takeoverAgain.status, 201);
+  assert.equal(
+    conversationAiSchema.parse(await takeoverAgain.json()).aiEnabled,
+    false,
+  );
+
+  const notices = await db
+    .selectFrom("notifications")
+    .select("id")
+    .where("recipient_user_id", "=", team.id)
+    .where("source_event_id", "=", id)
+    .where("type", "=", "human_review_requested")
+    .execute();
+  assert.equal(notices.length, 1);
+
+  const another = await call(
+    "/messages/conversation?organizerSlug=luna-assisted-events",
+    other.cookie,
+  );
+  const unsubmitted = threadSchema.parse(await another.json()).conversation;
+  assert.equal(unsubmitted.bookingRequestId, null);
+  useToolCalls([
+    {
+      toolName: "updateBookingDraft",
+      input: { eventType: "Birthday", guestCount: 45 },
+    },
+  ]);
+  const draftMessage = await call(
+    "/messages/conversation/messages",
+    other.cookie,
+    {
+      conversationId: unsubmitted.id,
+      body: "I am planning a birthday for 45 guests.",
+    },
+  );
+  assert.equal(draftMessage.status, 201);
+  const unsubmittedPath = `/v1/organizer-operations/conversations/${unsubmitted.id}`;
+  useOrganizerHandoff("customer_requested", false);
+  const hypotheticalHandoff = await call(
+    "/messages/conversation/messages",
+    other.cookie,
+    {
+      conversationId: unsubmitted.id,
+      body: "What happens if I say 'Can I talk to staff?'",
+    },
+  );
+  assert.equal(hypotheticalHandoff.status, 201);
+  assert.match(
+    customerMessageResultSchema.parse(await hypotheticalHandoff.json())
+      .assistantMessage?.body ?? "",
+    /Talk to staff.*confirm/,
+  );
+  assert.equal(
+    (await app.request(unsubmittedPath, { headers: staffHeaders })).status,
+    404,
+  );
+
+  useOrganizerHandoff("customer_requested", true);
+  const handoffBeforeInquiry = await call(
+    "/messages/conversation/messages",
+    other.cookie,
+    {
+      conversationId: unsubmitted.id,
+      requestId: randomUUID(),
+      body: "Can I talk to a member of your staff?",
+    },
+  );
+  assert.equal(handoffBeforeInquiry.status, 201);
+  const handoffResult = customerMessageResultSchema.parse(
+    await handoffBeforeInquiry.json(),
+  );
+  assert.equal(handoffResult.assistantError, null);
+  assert.equal(handoffResult.assistantMessage?.handoffAcknowledgement, true);
+  assert.match(
+    handoffResult.assistantMessage?.body ?? "",
+    /shared this chat with organizer staff/,
+  );
+  const beforeInquiry = await app.request(unsubmittedPath, {
+    headers: staffHeaders,
+  });
+  assert.equal(beforeInquiry.status, 200);
+  const sharedWithoutInquiry = threadSchema.parse(await beforeInquiry.json());
+  assert.equal(sharedWithoutInquiry.conversation.id, unsubmitted.id);
+  assert.equal(sharedWithoutInquiry.conversation.sharedWithOrganizer, true);
+  assert.equal(sharedWithoutInquiry.conversation.aiHandoff?.pending, true);
+  assert.equal(sharedWithoutInquiry.conversation.bookingRequestId, null);
+  assert.equal(sharedWithoutInquiry.conversation.aiEnabled, false);
+  assert.ok(
+    sharedWithoutInquiry.messages.some((message) =>
+      /45 guests/.test(message.body),
+    ),
+  );
+  assert.equal(
+    (
+      await app.request(unsubmittedPath, {
+        headers: { Cookie: team.cookie, "X-Organizer-Id": otherOrganizer.id },
+      })
+    ).status,
+    404,
+  );
+  const shareAfterHandoff = await call(
+    `/messages/conversations/${unsubmitted.id}/share-with-organizer`,
+    other.cookie,
+    {},
+  );
+  assert.equal(shareAfterHandoff.status, 200);
+  assert.equal(
+    (await shareAfterHandoff.json()).aiVersion,
+    sharedWithoutInquiry.conversation.aiVersion,
+  );
+  const directNotices = await db
+    .selectFrom("notifications")
+    .select("id")
+    .where("recipient_user_id", "=", team.id)
+    .where("source_event_id", "=", unsubmitted.id)
+    .where("type", "=", "human_review_requested")
+    .execute();
+  assert.equal(directNotices.length, 1);
+
+  const reenableDraft = await setAi(
+    unsubmitted.id,
+    sharedWithoutInquiry.conversation.aiVersion,
+  );
+  assert.equal(reenableDraft.status, 200);
+  useToolCalls([
+    {
+      toolName: "updateBookingDraft",
+      input: {
+        dateFlexible: true,
+        timeZone: "Asia/Manila",
+        contactName: "Test Person",
+        phoneNumber: "09123456789",
+      },
+    },
+  ]);
+  const sharedReviewResponse = await call(
+    "/messages/conversation/messages",
+    other.cookie,
+    {
+      conversationId: unsubmitted.id,
+      body: "The date is flexible. Use Manila time and contact Test Person at 09123456789.",
+    },
+  );
+  assert.equal(sharedReviewResponse.status, 201);
+  const sharedReview = customerMessageResultSchema.parse(
+    await sharedReviewResponse.json(),
+  );
+  assert.match(
+    sharedReview.assistantMessage?.body ?? "",
+    /Luna Assisted Events/,
+  );
+  assert.match(
+    sharedReview.assistantMessage?.body ?? "",
+    /Guest count[^\n]*45/,
+  );
+  assert.doesNotMatch(
+    sharedReview.assistantMessage?.body ?? "",
+    /chat stays private/,
+  );
+
+  useConsent();
+  const sharedReceiptResponse = await call(
+    "/messages/conversation/messages",
+    other.cookie,
+    {
+      conversationId: unsubmitted.id,
+      requestId: randomUUID(),
+      reviewMessageId: sharedReview.assistantMessage!.id,
+      body: "Yes, please send this inquiry.",
+    },
+  );
+  assert.equal(sharedReceiptResponse.status, 201);
+  const sharedReceipt = customerMessageResultSchema.parse(
+    await sharedReceiptResponse.json(),
+  );
+  assert.match(
+    sharedReceipt.assistantMessage?.body ?? "",
+    /sent to Luna Assisted Events/,
+  );
+  assert.doesNotMatch(
+    sharedReceipt.assistantMessage?.body ?? "",
+    /Talk to staff/,
+  );
+  const afterSubmission = await app.request(
+    `/v1/organizer-operations/conversations/${unsubmitted.id}`,
+    { headers: staffHeaders },
+  );
+  const submittedShared = threadSchema.parse(await afterSubmission.json());
+  assert.ok(submittedShared.conversation.bookingRequestId);
+  assert.equal(submittedShared.conversation.id, unsubmitted.id);
+  assert.equal(submittedShared.conversation.sharedWithOrganizer, true);
 });

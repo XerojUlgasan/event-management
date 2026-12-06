@@ -831,6 +831,16 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
   assert.ok(
     paths["/v1/organizer-workspaces/{slug}/conversations/{id}/messages"].post,
   );
+  assert.ok(paths["/v1/organizer-operations/conversations/{id}/ai"].patch);
+  assert.equal(
+    (
+      await edge.request(
+        `/v1/organizer-operations/conversations/${randomUUID()}/ai`,
+        { method: "PATCH" },
+      )
+    ).status,
+    401,
+  );
 });
 
 test("ordinary bookings remain scoped to their organizer in multi-organizer mode", async () => {

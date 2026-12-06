@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { organizerStaffPredicate } from "../../utils/ai-handoff.js";
 
 export async function findLatestCustomerBookingDraftData(
   db: Kysely<DB>,
@@ -12,6 +13,7 @@ export async function findLatestCustomerBookingDraftData(
     .where("c.customer_id", "=", customerId)
     .where("br.customer_id", "=", customerId)
     .where("br.submitted_at", "is", null)
+    .where((eb) => eb.not(organizerStaffPredicate("c.ai_handoff")))
     .orderBy("br.updated_at", "desc")
     .orderBy("br.id", "desc")
     .executeTakeFirst();

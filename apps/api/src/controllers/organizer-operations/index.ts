@@ -18,13 +18,16 @@ import { listAdminBookingRequestsPageService } from "../../services/booking-requ
 import { getConversationThreadService } from "../../services/messages/get-conversation-thread.js";
 import { listAdminConversationsService } from "../../services/messages/list-admin-conversations.js";
 import { sendAdminMessageService } from "../../services/messages/send-admin-message.js";
+import { updateConversationAiService } from "../../services/messages/update-conversation-ai.js";
 import { body, errors, json } from "../booking-requests/http.js";
 import { bookingSchema } from "../booking-requests/schemas.js";
 import {
   adminMessageResultSchema,
+  conversationAiSchema,
   conversationsSchema,
   messageBodySchema,
   threadSchema,
+  updateConversationAiSchema,
 } from "../messages/schemas.js";
 import {
   getOrganizerQuotationService,
@@ -92,6 +95,11 @@ for (const path of [
 
 routes.post(
   "/organizer-operations/conversations/:id/messages",
+  bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
+);
+
+routes.patch(
+  "/organizer-operations/conversations/:id/ai",
   bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
 );
 
@@ -288,6 +296,47 @@ routes.openapi(
     const { message, aiEnabled, aiVersion, aiHandoff } = result;
 
     return c.json({ message, aiEnabled, aiVersion, aiHandoff }, 201);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "patch",
+    path: "/organizer-operations/conversations/{id}/ai",
+    tags: ["Organizer operations"],
+    summary: "Enable or disable AI replies in a shared conversation",
+    request: { params: id, body: body(updateConversationAiSchema) },
+    responses: {
+      ...errors,
+      200: success(conversationAiSchema, "AI preference saved"),
+    },
+  }),
+  async (c) => {
+    const organizer = c.get("organizer");
+
+    if (organizer.inquiryOnly)
+      return jsonError(c, "Organizer admin access required", 403);
+
+    const { aiEnabled, expectedAiVersion } = c.req.valid("json");
+    const result = await updateConversationAiService(
+      c.get("db"),
+      c.req.valid("param").id,
+      aiEnabled,
+      expectedAiVersion,
+      { id: organizer.id, adminId: c.get("session").user.id },
+    );
+
+    if (result.kind === "error")
+      return jsonError(c, result.error, result.status);
+
+    return c.json(
+      {
+        aiEnabled: result.aiEnabled,
+        aiVersion: result.aiVersion,
+        aiHandoff: result.aiHandoff,
+      },
+      200,
+    );
   },
 );
 

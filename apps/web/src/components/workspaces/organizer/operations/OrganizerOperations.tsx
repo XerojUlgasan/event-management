@@ -36,16 +36,22 @@ import {
   getOrganizerSchedule,
   getOrganizerThread,
   replyToOrganizerThread,
+  updateOrganizerConversationAi,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ConversationContext } from "../../../messages/ConversationContext";
+import { MessageAiSwitch } from "../../../messages/MessageAiSwitch";
+import { MessageImages } from "../../../messages/MessageImages";
 import type {
   ChatConversation,
   ChatThread,
 } from "../../../../lib/data/messages/conversations";
 import {
   addSentMessages,
+  mergeAiStateByVersion,
+  mergeThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
+import { ApiError } from "../../../../lib/http/request";
 import { assertCursorMoved } from "../../../../lib/services/messages/older-page";
 import {
   formatEnPh,
@@ -376,7 +382,8 @@ function OrganizerMessages({
   organizerId,
   workspaceHref,
   conversationId,
-}: InquiryScope & { conversationId?: string }) {
+  canToggleAi,
+}: InquiryScope & { conversationId?: string; canToggleAi: boolean }) {
   const [activeId, setActiveId] = useState(conversationId ?? null);
   const [readMessages, setReadMessages] = useState<Record<string, string>>({});
   const inboxPane = useRef<HTMLElement>(null);
@@ -553,6 +560,12 @@ function OrganizerMessages({
                                       <span className="sr-only"> unread</span>
                                     </Badge>
                                   )}
+                                  {row.sharedWithOrganizer &&
+                                    row.aiHandoff?.pending && (
+                                      <Badge tone="warning">
+                                        Needs attention
+                                      </Badge>
+                                    )}
                                 </div>
                               </div>
                             </a>
@@ -613,6 +626,7 @@ function OrganizerMessages({
                 id={activeId}
                 organizerId={organizerId}
                 workspaceHref={workspaceHref}
+                canToggleAi={canToggleAi}
                 onRead={noteRead}
                 onReply={refreshInboxAfterReply}
               />
@@ -626,6 +640,7 @@ function OrganizerMessages({
 
 type OrganizerThreadProps = InquiryScope & {
   id: string;
+  canToggleAi: boolean;
   onRead: (conversation: ChatConversation) => void;
   onReply: () => void;
 };
@@ -652,6 +667,7 @@ function OrganizerThreadContent({
   organizerId,
   workspaceHref,
   id,
+  canToggleAi,
   onRead,
   onReply,
   initialThread,
@@ -663,6 +679,8 @@ function OrganizerThreadContent({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [savingAi, setSavingAi] = useState(false);
+  const [aiError, setAiError] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
   const requestId = useRef<string | undefined>(undefined);
@@ -728,10 +746,44 @@ function OrganizerThreadContent({
     }
   }
 
+  async function toggleAi() {
+    if (savingAi || sending) return;
+
+    setSavingAi(true);
+    setAiError("");
+
+    try {
+      const aiState = await updateOrganizerConversationAi(
+        organizerId,
+        id,
+        !conversation.aiEnabled,
+        conversation.aiVersion,
+      );
+      setThread((previous) => ({
+        ...previous,
+        conversation: { ...previous.conversation, ...aiState },
+      }));
+    } catch (cause) {
+      setAiError(errorMessage(cause));
+
+      if (cause instanceof ApiError && cause.status === 409) {
+        try {
+          const latest = await getOrganizerThread(organizerId, id);
+          setThread((previous) => mergeThread(previous, latest));
+          onRead(latest.conversation);
+        } catch (refreshError) {
+          setAiError(errorMessage(refreshError));
+        }
+      }
+    } finally {
+      setSavingAi(false);
+    }
+  }
+
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!draft.trim() || sending) return;
+    if (!draft.trim() || sending || savingAi) return;
 
     const form = event.currentTarget;
     const idempotencyKey = requestId.current ?? crypto.randomUUID();
@@ -740,13 +792,23 @@ function OrganizerThreadContent({
     setSending(true);
 
     try {
-      const { message } = await replyToOrganizerThread(
+      const { message, ...aiState } = await replyToOrganizerThread(
         organizerId,
         id,
         draft.trim(),
         idempotencyKey,
       );
-      setThread((previous) => addSentMessages(previous, [message]));
+      setThread((previous) => {
+        const next = addSentMessages(previous, [message]);
+
+        return {
+          ...next,
+          conversation: {
+            ...next.conversation,
+            ...mergeAiStateByVersion(previous.conversation, aiState),
+          },
+        };
+      });
       setDraft("");
       requestId.current = undefined;
       onReply();
@@ -764,6 +826,8 @@ function OrganizerThreadContent({
     }
   }
 
+  const showAiSwitch = canToggleAi && conversation.sharedWithOrganizer;
+
   return (
     <div className="organizer-thread-details-layout">
       <div className="organizer-messages-thread">
@@ -775,28 +839,52 @@ function OrganizerThreadContent({
             <div>
               <h2>{conversation.customerName}</h2>
               <p>{conversation.eventType ?? "General inquiry"}</p>
+              {conversation.sharedWithOrganizer && (
+                <Badge tone="neutral">Shared by customer</Badge>
+              )}
             </div>
           </div>
-          {conversation.bookingRequestId && (
+          {(showAiSwitch || conversation.bookingRequestId) && (
             <div className="organizer-message-actions">
-              <Button
-                variant="secondary"
-                size="small"
-                icon="info"
-                aria-expanded={detailsOpen}
-                aria-controls={detailsOpen ? detailsId : undefined}
-                onClick={() => setDetailsOpen((value) => !value)}
-              >
-                Event details
-              </Button>
-              <ActionLink
-                href={inquiryHref(workspaceHref, conversation.bookingRequestId)}
-              >
-                View inquiry
-              </ActionLink>
+              {showAiSwitch && (
+                <MessageAiSwitch
+                  enabled={conversation.aiEnabled}
+                  saving={savingAi}
+                  disabled={sending}
+                  showAction
+                  onToggle={() => void toggleAi()}
+                />
+              )}
+              {conversation.bookingRequestId && (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    icon="info"
+                    aria-expanded={detailsOpen}
+                    aria-controls={detailsOpen ? detailsId : undefined}
+                    onClick={() => setDetailsOpen((value) => !value)}
+                  >
+                    Event details
+                  </Button>
+                  <ActionLink
+                    href={inquiryHref(
+                      workspaceHref,
+                      conversation.bookingRequestId,
+                    )}
+                  >
+                    View inquiry
+                  </ActionLink>
+                </>
+              )}
             </div>
           )}
         </header>
+        {aiError && (
+          <Toast tone="danger" placement="inline">
+            {aiError}
+          </Toast>
+        )}
 
         <div
           ref={historyPane}
@@ -845,10 +933,13 @@ function OrganizerThreadContent({
                     {formatEnPhDateTime(new Date(message.createdAt))}
                   </time>
                 </div>
-                <p>
-                  {message.body ||
-                    (message.images?.length ? "Image attachment" : null)}
-                </p>
+                {message.body && <p>{message.body}</p>}
+                {conversation.sharedWithOrganizer ? (
+                  <MessageImages message={message} />
+                ) : (
+                  !message.body &&
+                  !!message.images?.length && <p>Image attachment</p>
+                )}
               </article>
             ))}
           </div>
@@ -882,7 +973,11 @@ function OrganizerThreadContent({
               {error}
             </Toast>
           )}
-          <Button type="submit" disabled={!draft.trim()} pending={sending}>
+          <Button
+            type="submit"
+            disabled={!draft.trim() || savingAi}
+            pending={sending}
+          >
             {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
           </Button>
         </form>
@@ -1232,11 +1327,13 @@ export function OrganizerOperations({
   workspaceHref,
   inquiryId,
   conversationId,
+  canToggleAi,
 }: Scope &
   InquiryScope & {
     section: Section;
     inquiryId?: string;
     conversationId?: string;
+    canToggleAi: boolean;
   }) {
   const scope = { organizerSlug, organizerId, workspaceHref };
 
@@ -1254,6 +1351,7 @@ export function OrganizerOperations({
         <OrganizerMessages
           key={organizerSlug}
           conversationId={conversationId}
+          canToggleAi={canToggleAi}
           {...scope}
         />
       );

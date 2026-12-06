@@ -14,6 +14,7 @@ import {
   type BookingDraftScope,
 } from "./booking-draft-guard.js";
 import { createAssistantMessageInTransactionData } from "./create-assistant-message.js";
+import { isOrganizerStaffHandoff } from "../../utils/ai-handoff.js";
 
 export function reviewBookingDraftData({
   db,
@@ -102,6 +103,7 @@ export function reviewBookingDraftData({
         resolved,
         !!scope.guestIdentityId,
         copy,
+        isOrganizerStaffHandoff(conversation.ai_handoff),
       ),
     });
     abortSignal?.throwIfAborted();

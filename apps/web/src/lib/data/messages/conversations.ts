@@ -19,6 +19,7 @@ export type ChatConversation = {
   id: string;
   organizerName?: string | null;
   isOrganizerAssistant?: boolean;
+  sharedWithOrganizer?: boolean;
   textOnly?: boolean;
   customerId: string | null;
   customerName: string;
@@ -45,6 +46,12 @@ export type ChatThread = {
   conversation: ChatConversation;
   messages: ChatMessage[];
   nextCursor: string | null;
+};
+
+export type ConversationAiResult = {
+  aiEnabled: boolean;
+  aiVersion: number;
+  aiHandoff: AiHandoff | null;
 };
 
 export function messagePayload(
@@ -110,6 +117,12 @@ export const getMyConversationById = (id: string, cursor?: string) =>
     `/messages/conversations/${encodeURIComponent(id)}${cursorQuery(cursor)}`,
   );
 
+export const shareOrganizerConversation = (id: string) =>
+  request<{ aiVersion: number }>(
+    `/messages/conversations/${encodeURIComponent(id)}/share-with-organizer`,
+    {},
+  );
+
 export const sendMyMessage = (
   body: string,
   conversationId?: string,
@@ -151,12 +164,7 @@ export const sendAdminMessage = (
   requestId: string,
   images: File[] = [],
 ) =>
-  request<{
-    message: ChatMessage;
-    aiEnabled: boolean;
-    aiVersion: number;
-    aiHandoff: AiHandoff | null;
-  }>(
+  request<ConversationAiResult & { message: ChatMessage }>(
     `/admin/conversations/${encodeURIComponent(id)}/messages`,
     messagePayload(body, images, { requestId }),
   );
@@ -178,11 +186,7 @@ export const updateAdminConversationAi = (
   aiEnabled: boolean,
   expectedAiVersion: number,
 ) =>
-  request<{
-    aiEnabled: boolean;
-    aiVersion: number;
-    aiHandoff: AiHandoff | null;
-  }>(
+  request<ConversationAiResult>(
     `/admin/conversations/${encodeURIComponent(id)}/ai`,
     { aiEnabled, expectedAiVersion },
     undefined,
