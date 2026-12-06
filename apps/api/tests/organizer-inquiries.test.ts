@@ -1781,7 +1781,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   await call("/confirmation", 403, action, memberSystemAdmin);
   await call("/confirmation", 400, { ...action, evidence: "   " });
   const { bookingRequest: beforeAgreement } = await call("", 200);
-  const { workflow } = await call("/workflow", 200);
+  const workflow = await call("/workflow", 200);
   await call("/workflow", 200, {
     requestId: randomUUID(),
     expectedRevision: workflow.revision,
