@@ -10,24 +10,33 @@ import {
   type SubmitEvent,
 } from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import type {
+  InquiryAttention,
+  InquiryCatalogItem,
+  InquiryFilter,
+  InquiryReply,
+} from "@event-management/contracts/inquiry-desk";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import {
   ActionLink,
   Avatar,
   Badge,
   Button,
-  DataTable,
   Dialog,
   Drawer,
   FormField,
   Icon,
+  Input,
+  Markdown,
   MonthCalendar,
   Panel,
   Pagination,
   Textarea,
+  Tabs,
   Toast,
 } from "@event-management/ui";
 import {
+  clearInquiryWait,
   getOrganizerInquiries,
   getOrganizerInquiry,
   getOrganizerConversations,
@@ -38,6 +47,9 @@ import {
   getOrganizerThread,
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
+import { ApiError } from "../../../../lib/http/request";
+import { MessageImages } from "../../../messages/MessageImages";
+import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
@@ -46,6 +58,7 @@ import type {
 } from "../../../../lib/data/messages/conversations";
 import {
   addSentMessages,
+  mergePolledThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
 import { assertCursorMoved } from "../../../../lib/services/messages/older-page";
@@ -69,7 +82,10 @@ import {
 } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
-import { InquiryQuotations, inquiryQuotationsId } from "./InquiryQuotations";
+import { InquiryQuotations } from "./InquiryQuotations";
+import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
+import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
@@ -92,14 +108,23 @@ function errorMessage(cause: unknown) {
     : "Unable to complete the request.";
 }
 
-function useOperation<T>(load: () => Promise<T>, identity: string) {
+function useOperation<T>(
+  load: () => Promise<T>,
+  identity: string,
+  retain = false,
+  refresh = 0,
+) {
   const [state, setState] = useState<{
     key: string;
+    identity: string;
     data?: T;
     error?: string;
   }>();
   const [attempt, setAttempt] = useState(0);
-  const key = JSON.stringify([identity, attempt]);
+  const key = JSON.stringify([identity, attempt, refresh]);
+
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -107,21 +132,39 @@ function useOperation<T>(load: () => Promise<T>, identity: string) {
     let current = true;
     loadRef.current().then(
       (data) => {
-        if (current) setState({ key, data });
+        if (current) setState({ key, identity, data });
       },
       (cause: unknown) => {
-        if (current) setState({ key, error: errorMessage(cause) });
+        if (current)
+          setState((previous) => ({
+            key,
+            identity,
+            data:
+              retain &&
+              previous?.identity === identity &&
+              !(
+                cause instanceof ApiError &&
+                [401, 403, 404].includes(cause.status)
+              )
+                ? previous.data
+                : undefined,
+            error: errorMessage(cause),
+          }));
       },
     );
 
     return () => {
       current = false;
     };
-  }, [key]);
+  }, [key, identity, retain]);
 
   return {
-    ...(state?.key === key ? state : {}),
-    reload: () => setAttempt((value) => value + 1),
+    data:
+      state?.key === key || (retain && state?.identity === identity)
+        ? state?.data
+        : undefined,
+    error: state?.key === key ? state?.error : undefined,
+    reload,
   };
 }
 
@@ -132,23 +175,25 @@ function OperationResult<T>({
   operation: { data?: T; error?: string; reload: () => void };
   children: (data: T) => ReactNode;
 }) {
-  if (operation.error)
-    return (
-      <div className="demo-stack">
-        <Toast tone="danger" placement="inline">
-          {operation.error}
-        </Toast>
-        <div>
-          <Button variant="secondary" onClick={operation.reload}>
-            Try again
-          </Button>
+  return (
+    <>
+      {operation.error && (
+        <div className="demo-stack">
+          <Toast tone="danger" placement="inline">
+            {operation.error}
+          </Toast>
+          <div>
+            <Button variant="secondary" onClick={operation.reload}>
+              Try again
+            </Button>
+          </div>
         </div>
-      </div>
-    );
-
-  if (!operation.data) return <p role="status">Loading…</p>;
-
-  return children(operation.data);
+      )}
+      {operation.data
+        ? children(operation.data)
+        : !operation.error && <p role="status">Loading…</p>}
+    </>
+  );
 }
 
 function PageControls({
@@ -170,26 +215,63 @@ function PageControls({
   );
 }
 
+const inquiryFilters = [
+  { value: "all_open", label: "All open" },
+  { value: "new", label: "New" },
+  { value: "needs_reply", label: "Needs reply" },
+  { value: "waiting", label: "Waiting on customer" },
+  { value: "follow_up_due", label: "Follow-up due" },
+  { value: "history", label: "History" },
+] as const;
+
 function InquiryList({
   organizerId,
   workspaceHref,
   selectedId,
   onNavigate,
   onPageChange,
+  refresh,
 }: InquiryScope & {
   selectedId?: string;
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, id?: string) => void;
   onPageChange: () => void;
+  refresh: number;
 }) {
-  const page = usePagination(organizerId);
+  const [filter, setFilter] = useState<InquiryFilter>("all_open");
+  const page = usePagination(JSON.stringify([organizerId, filter]));
 
   const operation = useOperation(
-    () => getOrganizerInquiries(organizerId, page.cursor),
-    JSON.stringify([organizerId, page.cursor]),
+    () => getOrganizerInquiries(organizerId, filter, page.cursor),
+    JSON.stringify([organizerId, filter, page.cursor]),
+    true,
+    refresh,
   );
+
+  const counts = operation.data?.counts;
+  const [previousCounts, setPreviousCounts] = useState(counts);
+
+  useEffect(() => {
+    if (counts) setPreviousCounts(counts);
+  }, [counts]);
 
   return (
     <Panel className="inquiry-list">
+      <Tabs
+        className="inquiry-filters"
+        aria-label="Inquiry filters"
+        items={inquiryFilters.map((item) => ({
+          ...item,
+          count: (counts ?? (operation.error ? undefined : previousCounts))?.[
+            item.value
+          ],
+        }))}
+        active={filter}
+        onChange={(value) => {
+          const next = inquiryFilters.find((item) => item.value === value);
+
+          if (next) setFilter(next.value);
+        }}
+      />
       <OperationResult operation={operation}>
         {({ bookingRequests, nextCursor }) => (
           <>
@@ -203,7 +285,9 @@ function InquiryList({
             ) : (
               <p className="inquiry-empty">
                 {page.page === 1
-                  ? "No inquiries yet."
+                  ? filter === "all_open"
+                    ? "No open inquiries."
+                    : "No inquiries match this filter."
                   : "No inquiries on this page."}
               </p>
             )}
@@ -235,18 +319,33 @@ function InquiryDetail({
   id,
   onBack,
   quoteOrganizerSlug,
+  refresh,
+  onChange,
 }: InquiryScope & {
   id: string;
   quoteOrganizerSlug?: string;
+  refresh: number;
+  onChange: () => void;
   onBack: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const operation = useOperation(
     () => getOrganizerInquiry(organizerId, id),
     JSON.stringify([organizerId, id]),
+    true,
+    refresh,
   );
 
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [confirmationVersion, setConfirmationVersion] = useState(0);
+  const [workflowVersion, setWorkflowVersion] = useState(0);
+
+  function refreshConfirmation() {
+    setConfirmationVersion((version) => version + 1);
+    onChange();
+  }
+
   return (
-    <Panel className="inquiry-detail">
+    <div className="inquiry-detail">
       <a
         className="inquiry-back"
         href={`${workspaceHref}/bookings`}
@@ -256,30 +355,86 @@ function InquiryDetail({
         Back to inquiries
       </a>
       <OperationResult operation={operation}>
-        {({ bookingRequest, conversationId }) => (
-          <>
-            <InquiryRecord
-              inquiry={bookingRequest}
-              conversationHref={
-                conversationId
-                  ? messageHref(workspaceHref, conversationId)
-                  : undefined
-              }
-              quotationHref={
-                quoteOrganizerSlug ? "#" + inquiryQuotationsId : undefined
-              }
-            />
-            {quoteOrganizerSlug && (
-              <InquiryQuotations
-                key={bookingRequest.id}
-                inquiry={bookingRequest}
-                organizer={{ id: organizerId, slug: quoteOrganizerSlug }}
+        {({ bookingRequest, conversationId, attention }) => (
+          <div className="inquiry-workbench">
+            <nav
+              className="inquiry-toolbar inquiry-workbench-nav"
+              aria-label="Inquiry sections"
+            >
+              {conversationId && (
+                <ActionLink href="#inquiry-conversation">
+                  Conversation
+                </ActionLink>
+              )}
+              <ActionLink href="#inquiry-event-brief">
+                Event brief and actions
+              </ActionLink>
+            </nav>
+            <div className="inquiry-workbench-thread" id="inquiry-conversation">
+              {conversationId ? (
+                <OrganizerThread
+                  key={conversationId}
+                  id={conversationId}
+                  organizerId={organizerId}
+                  workspaceHref={workspaceHref}
+                  canQuote={!!quoteOrganizerSlug}
+                  onReply={onChange}
+                  desk={{ inquiryId: id, attention, refresh }}
+                />
+              ) : (
+                <Panel>
+                  <p>No conversation is linked to this inquiry.</p>
+                </Panel>
+              )}
+            </div>
+            <div className="inquiry-workbench-brief" id="inquiry-event-brief">
+              <Panel as="section" aria-label="Event brief">
+                <InquiryRecord inquiry={bookingRequest} />
+              </Panel>
+              <InquiryWorkflowPanel
+                key={`workflow-${workflowVersion}`}
+                organizerId={organizerId}
+                inquiryId={id}
+                onChange={refreshConfirmation}
               />
-            )}
-          </>
+              {quoteOrganizerSlug && (
+                <Panel>
+                  <Button
+                    variant="secondary"
+                    aria-expanded={quoteOpen}
+                    onClick={() => setQuoteOpen((value) => !value)}
+                  >
+                    {quoteOpen
+                      ? "Hide quotations"
+                      : attention?.closed || attention?.confirmed
+                        ? "View quotations"
+                        : "Prepare quote"}
+                  </Button>
+                  {quoteOpen && (
+                    <InquiryQuotations
+                      key={bookingRequest.id}
+                      inquiry={bookingRequest}
+                      organizer={{ id: organizerId, slug: quoteOrganizerSlug }}
+                      onChange={refreshConfirmation}
+                      readOnly={!!(attention?.closed || attention?.confirmed)}
+                    />
+                  )}
+                </Panel>
+              )}
+              <InquiryConfirmationPanel
+                key={`confirmation-${confirmationVersion}`}
+                organizerId={organizerId}
+                inquiryId={id}
+                onChange={() => {
+                  setWorkflowVersion((version) => version + 1);
+                  onChange();
+                }}
+              />
+            </div>
+          </div>
         )}
       </OperationResult>
-    </Panel>
+    </div>
   );
 }
 
@@ -294,6 +449,15 @@ function OrganizerInquiries({
   const queue = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLElement>(null);
   const listHref = `${workspaceHref}/bookings`;
+  const [refresh, setRefresh] = useState(0);
+
+  const reloadDesk = useCallback(() => setRefresh((value) => value + 1), []);
+
+  useEffect(() => {
+    window.addEventListener("focus", reloadDesk);
+
+    return () => window.removeEventListener("focus", reloadDesk);
+  }, [reloadDesk]);
 
   useEffect(() => {
     function restoreSelection() {
@@ -360,6 +524,7 @@ function OrganizerInquiries({
             selectedId={selectedId}
             onNavigate={navigate}
             onPageChange={() => queue.current?.focus()}
+            refresh={refresh}
           />
         </div>
         {selectedId && (
@@ -376,6 +541,8 @@ function OrganizerInquiries({
               id={selectedId}
               quoteOrganizerSlug={quoteOrganizerSlug}
               onBack={navigate}
+              onChange={reloadDesk}
+              refresh={refresh}
             />
           </section>
         )}
@@ -648,12 +815,13 @@ function OrganizerMessages({
 type OrganizerThreadProps = InquiryScope & {
   id: string;
   canQuote?: boolean;
-  onRead: (conversation: ChatConversation) => void;
+  desk?: { inquiryId: string; attention?: InquiryAttention; refresh: number };
+  onRead?: (conversation: ChatConversation) => void;
   onReply: () => void;
 };
 
 function OrganizerThread(props: OrganizerThreadProps) {
-  const { organizerId, id } = props;
+  const { organizerId, id, desk } = props;
 
   const operation = useOperation(
     () =>
@@ -661,6 +829,8 @@ function OrganizerThread(props: OrganizerThreadProps) {
         ? getOrganizerThread(organizerId, id)
         : Promise.reject(new Error("This conversation is unavailable.")),
     `${organizerId}:${id}`,
+    !!desk,
+    desk?.refresh,
   );
 
   return (
@@ -677,6 +847,7 @@ function OrganizerThreadContent({
   canQuote,
   onRead,
   onReply,
+  desk,
   initialThread,
 }: OrganizerThreadProps & { initialThread: ChatThread }) {
   const [thread, setThread] = useState(initialThread);
@@ -685,11 +856,18 @@ function OrganizerThreadContent({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [waitForReply, setWaitForReply] = useState(false);
+  const [catalog, setCatalog] = useState<"attach" | "alternative">();
+  const [attached, setAttached] = useState<InquiryCatalogItem>();
   const [sending, setSending] = useState(false);
+  const [clearingWait, setClearingWait] = useState(false);
+  const [waitError, setWaitError] = useState("");
   const [error, setError] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
-  const requestId = useRef<string | undefined>(undefined);
+  const submission = useRef<{ id: string; reply?: InquiryReply }>(undefined);
+  const pending = useRef(false);
+  const localOnlyIds = useRef(new Set<string>());
   const composer = useRef<HTMLTextAreaElement>(null);
   const historyPane = useRef<HTMLDivElement>(null);
   const earlierButton = useRef<HTMLButtonElement>(null);
@@ -699,7 +877,18 @@ function OrganizerThreadContent({
     restoreFocus: boolean;
   } | null>(null);
 
-  useEffect(() => onRead(initialThread.conversation), [initialThread, onRead]);
+  useEffect(() => {
+    onRead?.(initialThread.conversation);
+    setThread((previous) =>
+      previous === initialThread
+        ? previous
+        : mergePolledThread(previous, initialThread, localOnlyIds.current)
+            .thread,
+    );
+
+    for (const message of initialThread.messages)
+      localOnlyIds.current.delete(message.id);
+  }, [initialThread, onRead]);
 
   useLayoutEffect(() => {
     const pane = historyPane.current;
@@ -744,7 +933,7 @@ function OrganizerThreadContent({
       }
 
       setThread((previous) => prependOlder(previous, older));
-      onRead(older.conversation);
+      onRead?.(older.conversation);
     } catch (cause) {
       setOlderError(errorMessage(cause));
     } finally {
@@ -755,11 +944,38 @@ function OrganizerThreadContent({
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!draft.trim() || sending) return;
+    if ((!draft.trim() && !attached) || pending.current) return;
+
+    const attention = desk?.attention;
+
+    const lastSeenCustomer = messages.findLast(
+      (message) => message.senderRole === "customer",
+    );
 
     const form = event.currentTarget;
-    const idempotencyKey = requestId.current ?? crypto.randomUUID();
-    requestId.current = idempotencyKey;
+
+    const attempt = submission.current ?? {
+      id: crypto.randomUUID(),
+      reply:
+        desk || conversation.bookingRequestId
+          ? {
+              answeredCustomerMessageId:
+                attention?.lastCustomerMessageId &&
+                messages.some(
+                  (message) =>
+                    message.id === attention.lastCustomerMessageId &&
+                    message.senderRole === "customer",
+                )
+                  ? attention.lastCustomerMessageId
+                  : (lastSeenCustomer?.id ?? null),
+              waitForReply,
+              catalogItem: attached && { id: attached.id, kind: attached.kind },
+            }
+          : undefined,
+    };
+
+    submission.current = attempt;
+    pending.current = true;
     setError("");
     setSending(true);
 
@@ -768,15 +984,22 @@ function OrganizerThreadContent({
         organizerId,
         id,
         draft.trim(),
-        idempotencyKey,
+        attempt.id,
+        attempt.reply,
       );
+      localOnlyIds.current.add(message.id);
       setThread((previous) => addSentMessages(previous, [message]));
       setDraft("");
-      requestId.current = undefined;
+      setAttached(undefined);
+      setWaitForReply(false);
+      submission.current = undefined;
       onReply();
     } catch (cause) {
       setError(errorMessage(cause));
+
+      if (desk) onReply();
     } finally {
+      pending.current = false;
       setSending(false);
 
       if (
@@ -787,6 +1010,32 @@ function OrganizerThreadContent({
       }
     }
   }
+
+  function draftChanged() {
+    setError("");
+    submission.current = undefined;
+  }
+
+  async function clearWait() {
+    const waitingMessageId = desk?.attention?.waitingMessageId;
+
+    if (!desk || !waitingMessageId || clearingWait) return;
+
+    setClearingWait(true);
+    setWaitError("");
+
+    try {
+      await clearInquiryWait(organizerId, desk.inquiryId, waitingMessageId);
+    } catch (cause) {
+      setWaitError(errorMessage(cause));
+    } finally {
+      setClearingWait(false);
+      onReply();
+    }
+  }
+
+  const closed = desk?.attention?.closed;
+  const confirmed = desk?.attention?.confirmed;
 
   return (
     <div className="organizer-thread-details-layout">
@@ -801,7 +1050,7 @@ function OrganizerThreadContent({
               <p>{conversation.eventType ?? "General inquiry"}</p>
             </div>
           </div>
-          {conversation.bookingRequestId && (
+          {!desk && conversation.bookingRequestId && (
             <div className="organizer-message-actions">
               <Button
                 variant="secondary"
@@ -819,6 +1068,11 @@ function OrganizerThreadContent({
                 View inquiry
               </ActionLink>
             </div>
+          )}
+          {desk && (
+            <Button variant="secondary" size="small" onClick={onReply}>
+              Refresh inquiry
+            </Button>
           )}
         </header>
 
@@ -864,16 +1118,26 @@ function OrganizerThreadContent({
                       ? conversation.customerName
                       : message.senderRole === "assistant"
                         ? "AI agent"
-                        : "Organizer"}
+                        : message.senderName ||
+                          conversation.organizerName ||
+                          "Organizer"}
                   </strong>
                   <time dateTime={message.createdAt}>
                     {formatEnPhDateTime(new Date(message.createdAt))}
                   </time>
                 </div>
-                <p>
-                  {message.body ||
-                    (message.images?.length ? "Image attachment" : null)}
-                </p>
+                {message.body && (
+                  <Markdown source={message.body} variant="message" />
+                )}
+                {(message.images?.length ?? 0) > 0 && (
+                  <MessageImages message={message} />
+                )}
+                {message.sharedCatalog && (
+                  <SharedCatalogCard
+                    item={message.sharedCatalog}
+                    organizerName={conversation.organizerName}
+                  />
+                )}
                 {canQuote &&
                   conversation.bookingRequestId &&
                   message.quotationId && (
@@ -887,41 +1151,155 @@ function OrganizerThreadContent({
                   )}
               </article>
             ))}
+            {desk && sending && (
+              <article data-organizer-reply="true">
+                <strong>Sending…</strong>
+                {draft.trim() && <p>{draft.trim()}</p>}
+                {attached && (
+                  <SharedCatalogCard
+                    item={attached}
+                    organizerName={conversation.organizerName}
+                  />
+                )}
+              </article>
+            )}
           </div>
         </div>
 
-        <form
-          className="organizer-message-compose"
-          onSubmit={(event) => void send(event)}
-        >
-          <FormField label="Reply">
-            {(props) => (
-              <Textarea
-                {...props}
-                ref={composer}
-                name="reply"
-                autoComplete="off"
-                placeholder="Write a reply…"
-                value={draft}
-                rows={2}
-                maxLength={MAX_MESSAGE_BODY_LENGTH}
-                readOnly={sending}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  requestId.current = undefined;
-                }}
-              />
+        {desk?.attention?.waitingMessageId && !closed && !confirmed && (
+          <div className="inquiry-toolbar inquiry-wait">
+            <Badge tone="info">Waiting on customer</Badge>
+            <Button
+              variant="secondary"
+              size="small"
+              pending={clearingWait}
+              disabled={sending}
+              onClick={() => void clearWait()}
+            >
+              Clear wait
+            </Button>
+            {waitError && <span role="alert">{waitError}</span>}
+          </div>
+        )}
+
+        {closed || confirmed ? (
+          <p className="inquiry-wait">
+            {confirmed ? "Booking confirmed" : "Inquiry closed"}
+          </p>
+        ) : (
+          <form
+            className="organizer-message-compose"
+            onSubmit={(event) => void send(event)}
+          >
+            <FormField label="Reply">
+              {(props) => (
+                <Textarea
+                  {...props}
+                  ref={composer}
+                  name="reply"
+                  autoComplete="off"
+                  placeholder="Write a reply…"
+                  value={draft}
+                  rows={2}
+                  maxLength={MAX_MESSAGE_BODY_LENGTH}
+                  readOnly={sending}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    draftChanged();
+                  }}
+                />
+              )}
+            </FormField>
+            {error && (
+              <Toast tone="danger" placement="inline">
+                {error}
+              </Toast>
             )}
-          </FormField>
-          {error && (
-            <Toast tone="danger" placement="inline">
-              {error}
-            </Toast>
-          )}
-          <Button type="submit" disabled={!draft.trim()} pending={sending}>
-            {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
-          </Button>
-        </form>
+            {attached && (
+              <div className="inquiry-attachment">
+                <SharedCatalogCard
+                  item={attached}
+                  organizerName={conversation.organizerName}
+                />
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={sending}
+                  onClick={() => {
+                    setAttached(undefined);
+                    draftChanged();
+                  }}
+                >
+                  Remove attachment
+                </Button>
+              </div>
+            )}
+            <div className="inquiry-toolbar inquiry-reply-actions">
+              {desk && (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={sending}
+                    onClick={() => composer.current?.focus()}
+                  >
+                    Ask for details
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={sending}
+                    onClick={() => setCatalog("alternative")}
+                  >
+                    Offer an alternative
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={sending}
+                    onClick={() => setCatalog("attach")}
+                  >
+                    Attach from catalog
+                  </Button>
+                  <label className="inquiry-wait-label">
+                    <Input
+                      variant="plain"
+                      name="waitForReply"
+                      type="checkbox"
+                      checked={waitForReply}
+                      disabled={sending || clearingWait}
+                      onChange={(event) => {
+                        setWaitForReply(event.target.checked);
+                        draftChanged();
+                      }}
+                    />
+                    Wait for customer reply
+                  </label>
+                </>
+              )}
+              <Button
+                type="submit"
+                disabled={(!draft.trim() && !attached) || clearingWait}
+                pending={sending}
+              >
+                {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
+              </Button>
+            </div>
+          </form>
+        )}
+        {catalog && desk && (
+          <InquiryCatalogDialog
+            mode={catalog}
+            organizerId={organizerId}
+            inquiryId={desk.inquiryId}
+            onClose={() => setCatalog(undefined)}
+            onSelect={(item) => {
+              setAttached(item);
+              setCatalog(undefined);
+              draftChanged();
+            }}
+          />
+        )}
       </div>
 
       {detailsOpen && conversation.bookingRequestId && (

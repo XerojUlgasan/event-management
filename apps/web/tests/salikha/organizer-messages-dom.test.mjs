@@ -15,6 +15,29 @@ const workspaceHref = `/app/organizers/${organizerId}`;
 
 const inboxPath = `${workspaceHref}/messages`;
 
+const inquiryId = "synthetic-inquiry";
+
+const bookingPath = `${workspaceHref}/bookings/${inquiryId}`;
+
+const venue = {
+  id: "a5fe60c7-a263-4baa-a9b8-605c9a139abf",
+  kind: "venue",
+  name: "Garden Hall",
+  organizerName: "Synthetic Organizer",
+  photoUrl: null,
+  summary: "Outdoor reception venue",
+};
+
+const booking = {
+  id: inquiryId,
+  status: "under_review",
+  eventType: "Wedding",
+  contactName: "Synthetic Customer",
+  inquiryDetails: null,
+  reference: "INQ-EXAMPLE",
+  requestedServices: [],
+};
+
 const conversationId = "linked";
 
 const message = (id, body, createdAt, senderRole = "customer") => ({
@@ -63,9 +86,18 @@ let browser,
   createElement,
   createRoot,
   Operations,
+  NotificationProvider,
   root,
   container;
-let requests, unread, hasReply, failReply, empty, failInbox;
+let requests,
+  unread,
+  hasReply,
+  failReply,
+  empty,
+  failInbox,
+  waitingMessageId,
+  customerMessage,
+  replyCatalog;
 
 before(async () => {
   browser = new Window({ url: `http://localhost${inboxPath}` });
@@ -82,6 +114,9 @@ before(async () => {
     "Event",
     "MouseEvent",
     "MutationObserver",
+    "HTMLButtonElement",
+    "HTMLDialogElement",
+    "KeyboardEvent",
     "getComputedStyle",
   ]) {
     Object.defineProperty(globalThis, name, {
@@ -115,18 +150,71 @@ before(async () => {
   ({ OrganizerOperations: Operations } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/OrganizerOperations.tsx",
   ));
+  ({ NotificationProvider } = await server.ssrLoadModule(
+    "@event-management/ui",
+  ));
   globalThis.fetch = async (input, options) => {
-    assert.equal(options.headers["X-Organizer-Id"], organizerId);
     const url = new URL(input);
+
+    if (url.pathname.startsWith("/v1/organizer-operations/"))
+      assert.equal(options.headers["X-Organizer-Id"], organizerId);
+
     const path = url.pathname.replace("/v1/organizer-operations", "");
     const cursor = url.searchParams.get("cursor");
     const body = options.body && JSON.parse(options.body);
-    requests.push({ path, cursor, body });
+    requests.push({
+      path,
+      cursor,
+      body,
+      query: Object.fromEntries(url.searchParams),
+    });
+    const attention = {
+      isNew: !hasReply,
+      needsReply: !hasReply,
+      waitingMessageId,
+      lastCustomerMessageId: customerMessage.id,
+      followUpDue: true,
+      nextAction: "Call the venue",
+      closed: false,
+      confirmed: false,
+      latestMessage: customerMessage.body,
+    };
     const current = {
       ...linked,
       unreadCount: unread,
       lastMessage: hasReply ? reply : latest,
     };
+
+    if (path === "/inquiries")
+      return Response.json({
+        bookingRequests: [{ ...booking, attention }],
+        counts: {
+          all_open: 1,
+          new: Number(!hasReply),
+          needs_reply: Number(!hasReply),
+          waiting: Number(!!waitingMessageId),
+          follow_up_due: 1,
+          history: 0,
+        },
+        nextCursor: null,
+      });
+
+    if (path === `/inquiries/${inquiryId}`)
+      return Response.json({
+        bookingRequest: booking,
+        conversationId,
+        attention,
+      });
+
+    if (path === `/inquiries/${inquiryId}/clear-wait`) {
+      assert.equal(body.waitingMessageId, waitingMessageId);
+      waitingMessageId = null;
+
+      return Response.json({});
+    }
+
+    if (path === `/inquiries/${inquiryId}/catalog`)
+      return Response.json({ items: [venue], nextCursor: null });
 
     if (path === "/conversations" && !failInbox) {
       return Response.json({
@@ -143,7 +231,13 @@ before(async () => {
 
       return Response.json({
         conversation: { ...current, unreadCount: 0 },
-        messages: cursor ? [older] : hasReply ? [latest, reply] : [latest],
+        messages: cursor
+          ? [older]
+          : [
+              latest,
+              ...(customerMessage.id === latest.id ? [] : [customerMessage]),
+              ...(hasReply ? [{ ...reply, sharedCatalog: replyCatalog }] : []),
+            ],
         nextCursor: cursor ? null : "older-thread",
       });
     }
@@ -155,7 +249,14 @@ before(async () => {
 
       hasReply = true;
 
-      return Response.json({ message: reply }, { status: 201 });
+      if (body.waitForReply) waitingMessageId = reply.id;
+
+      if (body.catalogItem) replyCatalog = { ...venue, withdrawn: false };
+
+      return Response.json(
+        { message: { ...reply, sharedCatalog: replyCatalog } },
+        { status: 201 },
+      );
     }
 
     return Response.json({ error: "Conversation not found" }, { status: 404 });
@@ -179,29 +280,43 @@ function reset() {
   failReply = false;
   empty = false;
   failInbox = false;
+  waitingMessageId = null;
+  customerMessage = latest;
+  replyCatalog = undefined;
 }
 
-async function mount(id) {
+async function mount(id, section = "messages") {
   if (root) await act(async () => root.unmount());
 
   container?.remove();
   browser.history.replaceState(
     null,
     "",
-    id === undefined ? inboxPath : `${inboxPath}?conversation=${id}`,
+    section === "bookings"
+      ? id
+        ? bookingPath
+        : `${workspaceHref}/bookings`
+      : id === undefined
+        ? inboxPath
+        : `${inboxPath}?conversation=${id}`,
   );
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () =>
     root.render(
-      createElement(Operations, {
-        section: "messages",
-        organizerId,
-        organizerSlug: "synthetic",
-        workspaceHref,
-        conversationId: id,
-      }),
+      createElement(
+        NotificationProvider,
+        {},
+        createElement(Operations, {
+          section,
+          organizerId,
+          organizerSlug: "synthetic",
+          workspaceHref,
+          conversationId: section === "messages" ? id : undefined,
+          inquiryId: section === "bookings" ? id : undefined,
+        }),
+      ),
     ),
   );
 }
@@ -332,5 +447,123 @@ test("missing conversations cannot expose a composer and an empty or failed list
   assert.equal(
     requests.filter(({ path }) => path !== "/conversations").length,
     1,
+  );
+});
+
+test("inquiry filters expose counts and open the conversation alongside the event brief", async () => {
+  reset();
+  await mount(undefined, "bookings");
+  const filters = container.querySelector('[aria-label="Inquiry filters"]');
+  const allOpen = filters.querySelector('[data-tab-value="all_open"]');
+  const newFilter = filters.querySelector('[data-tab-value="new"]');
+  assert.equal(allOpen.getAttribute("aria-pressed"), "true");
+  assert.match(newFilter.textContent, /New.*1/);
+  assert.match(container.textContent, /Date not provided/);
+  assert.match(container.textContent, /Latest message/);
+  assert.match(container.textContent, /Call the venue/);
+
+  await act(async () => newFilter.click());
+  assert.ok(
+    requests.some(
+      ({ path, query }) => path === "/inquiries" && query.filter === "new",
+    ),
+  );
+  await click("a", "View");
+  assert.equal(browser.location.pathname, bookingPath);
+  assert.match(
+    container.querySelector('[aria-label="Event brief"]').textContent,
+    /Date not provided/,
+  );
+  assert.match(
+    container.querySelector('[role="log"]').textContent,
+    /Latest message/,
+  );
+  assert.equal(newFilter.getAttribute("aria-pressed"), "true");
+  assert.equal(requests.filter(({ body }) => body).length, 0);
+});
+
+test("form requires catalog preview and retries the same scoped reply after refreshing", async () => {
+  reset();
+  await mount(inquiryId, "bookings");
+  const checkbox = container.querySelector('input[type="checkbox"]');
+  assert.equal(checkbox.checked, false);
+
+  await click("button", "Offer an alternative");
+  assert.match(
+    container.querySelector("dialog").textContent,
+    /Packages.*Services.*Venues/,
+  );
+  await click("button", "Venues");
+  assert.ok(
+    requests.some(
+      ({ path, query }) =>
+        path === `/inquiries/${inquiryId}/catalog` && query.kind === "venue",
+    ),
+  );
+  await click("button", "Preview Garden Hall");
+  assert.match(
+    container.querySelector('[aria-label="Catalog item preview"]').textContent,
+    /Synthetic Organizer.*Garden Hall/,
+  );
+  assert.equal(document.activeElement, find("button", "Attach to reply"));
+  await click("button", "Back to results");
+  assert.equal(document.activeElement, find("button", "Preview Garden Hall"));
+  await click("button", "Preview Garden Hall");
+  await click("button", "Attach to reply");
+
+  await act(async () => checkbox.click());
+  await click("button", "Ask for details");
+  assert.equal(document.activeElement, container.querySelector("textarea"));
+
+  failReply = true;
+  await click("button", "Send reply");
+  assert.match(container.textContent, /Reply interrupted/);
+  assert.match(
+    container.querySelector(".inquiry-attachment").textContent,
+    /Garden Hall/,
+  );
+  assert.equal(checkbox.checked, true);
+
+  customerMessage = message(
+    "new-customer-message",
+    "New customer reply",
+    "2026-12-01T02:30:00Z",
+  );
+  await click("button", "Refresh inquiry");
+  assert.match(
+    container.querySelector('[role="log"]').textContent,
+    /New customer reply/,
+  );
+
+  failReply = false;
+  await click("button", "Retry reply");
+
+  const posts = requests.filter(
+    ({ path }) => path === "/conversations/linked/messages",
+  );
+
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[0].body, posts[1].body);
+  assert.deepEqual(posts[0].body, {
+    requestId: posts[0].body.requestId,
+    body: "",
+    catalogItem: { id: venue.id, kind: venue.kind },
+    waitForReply: true,
+    answeredCustomerMessageId: latest.id,
+  });
+  assert.equal(checkbox.checked, false);
+  assert.match(
+    container.querySelector('[role="log"]').textContent,
+    /Garden Hall/,
+  );
+
+  await click("button", "Clear wait");
+  assert.equal(waitingMessageId, null);
+  assert.equal(container.querySelector(".inquiry-wait"), null);
+
+  await click("button", "Attach from catalog");
+  assert.match(
+    container.querySelector("dialog").textContent,
+    /Packages.*Services.*Venues/,
   );
 });

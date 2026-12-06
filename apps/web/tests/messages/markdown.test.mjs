@@ -15,6 +15,7 @@ let server,
   MessageProcessing,
   MessageImages,
   CustomerEventTimeline,
+  SharedCatalogCard,
   CatalogRecommendations;
 
 before(async () => {
@@ -38,6 +39,9 @@ before(async () => {
   ));
   ({ CustomerEventTimeline } = await server.ssrLoadModule(
     "/src/components/booking-requests/CustomerEventTimeline.tsx",
+  ));
+  ({ SharedCatalogCard } = await server.ssrLoadModule(
+    "/src/components/messages/SharedCatalogCard.tsx",
   ));
   ({ CatalogRecommendations } = await server.ssrLoadModule(
     "/src/components/messages/CatalogRecommendations.tsx",
@@ -447,6 +451,64 @@ test("event cards use human-readable accessible labels", () => {
   assert.match(html, /aria-label="Open chat for Birthday · Nov 15, 2026"/);
   assert.match(html, /aria-label="View details for Birthday · Nov 15, 2026"/);
   assert.doesNotMatch(html, /BR-RANDOM-REFERENCE/);
+});
+
+test("shared catalog snapshot retains organizer, photo and withdrawn state", () => {
+  const html = renderToStaticMarkup(
+    createElement(SharedCatalogCard, {
+      item: {
+        id: "option",
+        kind: "venue",
+        name: "Garden hall",
+        organizerName: "Luna Events",
+        summary: "Outdoor setting",
+        photoUrl: "/garden.jpg",
+        withdrawn: true,
+      },
+      organizerName: "Another organizer",
+    }),
+  );
+
+  for (const value of [
+    "Garden hall",
+    "Luna Events",
+    "Outdoor setting",
+    "/garden.jpg",
+    "Listing withdrawn",
+    "Availability pending",
+  ]) {
+    assert.match(html, new RegExp(value));
+  }
+
+  assert.doesNotMatch(html, /Another organizer/);
+});
+
+test("customer event cards show public milestones with an ordinary status fallback", () => {
+  const base = {
+    id: "request",
+    reference: "request",
+    eventType: "Birthday",
+    packageName: "Celebration",
+    status: "under_review",
+    timeZone: "Asia/Manila",
+    preferredDate: "2026-11-15",
+    requestedDays: [{ date: "2026-11-15", startsAt: null, endsAt: null }],
+  };
+
+  const render = (milestone) =>
+    renderToStaticMarkup(
+      createElement(CustomerEventTimeline, {
+        items: [{ ...base, salesMilestone: milestone }],
+        now: new Date("2026-11-14T12:00:00Z"),
+        hasMore: false,
+        onDetails() {},
+      }),
+    );
+
+  assert.match(render("booking_confirmed"), /Booking confirmed/);
+  assert.match(render("quote_sent"), /Quote sent/);
+  assert.match(render("inquiry_closed"), /Inquiry closed/);
+  assert.match(render(null), /Under review/);
 });
 
 test("catalog recommendation cards keep historical options and terms in order", () => {

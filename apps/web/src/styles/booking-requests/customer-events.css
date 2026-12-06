@@ -36,6 +36,13 @@
 .customer-event-timeline {
   margin-left: 6px;
 }
+.customer-events-organizer {
+  margin-bottom: 32px;
+}
+.customer-events-organizer > h2 {
+  margin: 0 0 18px;
+  font-size: 1.1rem;
+}
 .event-timeline-group {
   position: relative;
   padding: 0 0 32px 26px;
@@ -69,7 +76,7 @@
 .event-timeline-upcoming .event-timeline-heading::before {
   background: var(--accent);
 }
-.event-timeline-heading h2 {
+.event-timeline-heading h3 {
   margin: 0;
   color: var(--text-primary);
   font-size: 17px;

@@ -41,6 +41,7 @@ import {
 import "../../styles/messages/messages.css";
 import { MessageAttachments, MessageImages } from "./MessageImages";
 import { CatalogRecommendations } from "./CatalogRecommendations";
+import { SharedCatalogCard } from "./SharedCatalogCard";
 import { CatalogBrowseActions } from "./CatalogBrowseActions";
 import { SuggestedReplies } from "./SuggestedReplies";
 import { MessageProcessing } from "./MessageProcessing";
@@ -926,6 +927,12 @@ export function MessagesWorkspace({
                     </div>
                   ) : (
                     <Markdown source={message.body} variant="message" />
+                  )}
+                  {message.sharedCatalog && (
+                    <SharedCatalogCard
+                      item={message.sharedCatalog}
+                      organizerName={active?.organizerName}
+                    />
                   )}
                   <MessageImages
                     message={{
