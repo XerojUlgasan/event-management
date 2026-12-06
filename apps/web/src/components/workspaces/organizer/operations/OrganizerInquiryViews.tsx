@@ -23,9 +23,9 @@ const submissionZone = "Asia/Manila";
 
 const guestCountFormat = new Intl.NumberFormat("en-PH");
 
-function inquiryStatus(status: BookingRequest["status"]) {
+function inquiryStatus({ status, salesMilestone }: BookingRequest) {
   return Object.hasOwn(bookingStatusLabels, status) ? (
-    <BookingStatusBadge status={status} />
+    <BookingStatusBadge status={status} milestone={salesMilestone} />
   ) : (
     <Badge tone="neutral">Unknown status</Badge>
   );
@@ -262,7 +262,7 @@ export function InquiryRecord({
         ) : attention?.waitingMessageId ? (
           <Badge tone="info">Waiting on customer</Badge>
         ) : (
-          inquiryStatus(inquiry.status)
+          inquiryStatus(inquiry)
         )}
       </header>
       <details className="inquiry-brief-details">

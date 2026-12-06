@@ -1,3 +1,4 @@
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -148,7 +149,7 @@ export async function saveCustomPackageService(
 
     if (!create && !source) return error("Package not found", 404);
 
-    if (["declined", "cancelled"].includes(booking.status))
+    if (await getInquiryTerminalState(db, booking))
       return error("Closed booking requests cannot be customized", 409);
 
     if (
@@ -210,7 +211,7 @@ export async function saveCustomPackageService(
       )
         return error("Booking or package changed. Refresh and try again", 409);
 
-      if (["declined", "cancelled"].includes(currentBooking.status))
+      if (await getInquiryTerminalState(trx, currentBooking))
         return error("Closed booking requests cannot be customized", 409);
 
       if (

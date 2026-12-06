@@ -71,6 +71,7 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
     const state = {
       revision: 3,
       bookingRevision,
+      terminalState: null,
       closedAt: null,
       confirmedAt: null,
       timeZone: "Asia/Manila",
@@ -156,6 +157,35 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
     assert.equal(requests[0].expectedRevision, 3);
     assert.equal(requests[0].expectedBookingRevision, bookingRevision);
     assert.equal(changes, 1);
+
+    for (const terminalState of [
+      "cancelled",
+      "declined",
+      "closed",
+      "confirmed",
+    ]) {
+      state.terminalState = terminalState;
+      await act(async () =>
+        root.render(
+          createElement(
+            NotificationProvider,
+            null,
+            createElement(Panel, {
+              key: terminalState,
+              organizerId,
+              inquiryId,
+              onChange: () => changes++,
+            }),
+          ),
+        ),
+      );
+      assert.ok(
+        container.textContent.includes(`This inquiry is ${terminalState}.`),
+      );
+      assert.equal(container.querySelectorAll("form").length, 0);
+      assert.match(container.textContent, /Consultation/);
+      assert.match(container.textContent, /Agreed details/);
+    }
   } finally {
     await unmount?.();
     globalThis.fetch = originalFetch;

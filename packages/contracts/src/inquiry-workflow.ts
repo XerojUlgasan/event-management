@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inquiryTerminalStateSchema } from "./booking-requests.js";
 
 export const INQUIRY_WORKFLOW_LIMITS = {
   staffNote: 500,
@@ -111,6 +112,7 @@ export const inquiryWorkflowHistorySchema = z.object({
 export const inquiryWorkflowSchema = z.object({
   revision: z.number().int().nonnegative(),
   bookingRevision: z.iso.datetime(),
+  terminalState: inquiryTerminalStateSchema.nullable(),
   closedAt: z.iso.datetime().nullable(),
   confirmedAt: z.iso.datetime().nullable(),
   timeZone,

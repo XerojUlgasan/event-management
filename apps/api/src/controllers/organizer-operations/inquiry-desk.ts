@@ -125,6 +125,9 @@ export function registerInquiryDeskRoutes(routes: OpenAPIHono<HonoEnv>) {
 
       if (result === "not-found") return jsonError(c, "Inquiry not found", 404);
 
+      if (result === "terminal")
+        return jsonError(c, "This inquiry is no longer open", 409);
+
       if (result === "conflict")
         return jsonError(c, "The waiting question changed", 409);
 

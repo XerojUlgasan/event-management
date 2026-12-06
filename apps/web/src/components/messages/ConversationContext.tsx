@@ -24,7 +24,6 @@ import {
   bookingDate,
   bookingDateTime,
   BookingStatusBadge,
-  CustomerInquiryStatus,
 } from "../booking-requests/BookingRequestDisplay";
 import { PackagePreview } from "../catalog/PackagePreview";
 import { QuotationSummaryRead } from "../quotations/Quotations";
@@ -96,14 +95,10 @@ function EventDetails({
     <div className="conversation-details">
       <div className="conversation-details-heading">
         <span>Booking request</span>
-        {admin ? (
-          <BookingStatusBadge status={booking.status} />
-        ) : (
-          <CustomerInquiryStatus
-            status={booking.status}
-            milestone={booking.salesMilestone}
-          />
-        )}
+        <BookingStatusBadge
+          status={booking.status}
+          milestone={booking.salesMilestone}
+        />
       </div>
       <h3>{booking.eventType}</h3>
       <dl className="conversation-details-fields">

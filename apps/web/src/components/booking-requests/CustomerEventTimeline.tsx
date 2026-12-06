@@ -1,10 +1,11 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { Button, Icon, ListingCard } from "@event-management/ui";
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
 import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
 import {
   bookingDate,
   bookingRequestLabel,
-  CustomerInquiryStatus,
+  BookingStatusBadge,
 } from "./BookingRequestDisplay";
 import { localInput } from "../../lib/utils/event-days/event-day-time";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
@@ -124,8 +125,7 @@ export function CustomerEventTimeline({
                           </span>
                         </span>
                         {item.status === "needs_details" &&
-                          item.salesMilestone !== "booking_confirmed" &&
-                          item.salesMilestone !== "inquiry_closed" && (
+                          !inquiryTerminalState(item) && (
                             <span className="event-timeline-attention">
                               The team needs more details. Open chat to follow
                               up.
@@ -134,7 +134,7 @@ export function CustomerEventTimeline({
                       </div>
                     }
                     badge={
-                      <CustomerInquiryStatus
+                      <BookingStatusBadge
                         status={item.status}
                         milestone={item.salesMilestone}
                       />

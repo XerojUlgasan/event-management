@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import {
   useCallback,
   useEffect,
@@ -398,7 +399,7 @@ function InquiryDetail({
                 />
               </Panel>
               <InquiryWorkflowPanel
-                key={`workflow-${workflowVersion}`}
+                key={`workflow-${workflowVersion}-${inquiryTerminalState(bookingRequest)}`}
                 organizerId={organizerId}
                 inquiryId={id}
                 onChange={refreshConfirmation}

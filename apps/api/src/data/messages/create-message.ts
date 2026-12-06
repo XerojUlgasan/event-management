@@ -1,3 +1,5 @@
+import { touchBookingRevisionData } from "../booking-requests/booking-revision.js";
+import { getInquiryTerminalState } from "../inquiries/terminal-state.js";
 import { storefrontConversation } from "../organizers/storefront-conversation.js";
 import { withConversationActivity } from "../guest-chat/activity.js";
 import {
@@ -167,6 +169,17 @@ export async function createMessageData(
     if (conversation.guest_identity_id)
       assertGuestActive(await withConversationActivity(trx, conversation));
 
+    const terminalState = inquiry
+      ? await getInquiryTerminalState(trx, inquiry)
+      : null;
+
+    if (
+      terminalState &&
+      senderRole === "admin" &&
+      (waitForReply || catalogItem)
+    )
+      throw new InquiryMessageError("This inquiry is no longer open");
+
     if (preflight) return null;
 
     if (!inquiry && (answeredCustomerMessageId || waitForReply || catalogItem))
@@ -186,20 +199,6 @@ export async function createMessageData(
       throw new InquiryMessageError(
         "This listing is unavailable. Replace the attached card to send.",
       );
-
-    const workflow =
-      inquiry &&
-      (await trx
-        .selectFrom("inquiry_workflows")
-        .select(["closed_at", "confirmed_at"])
-        .where("booking_request_id", "=", inquiry.id)
-        .where("organizer_id", "=", conversation.organizer_id)
-        .executeTakeFirst());
-    const closed =
-      !!workflow?.closed_at ||
-      inquiry?.status === "declined" ||
-      inquiry?.status === "cancelled";
-    const confirmed = !!workflow?.confirmed_at;
 
     let answersLatest = false;
 
@@ -228,7 +227,7 @@ export async function createMessageData(
           "Observed customer message is unavailable",
         );
 
-      answersLatest = isLatest && !closed && !confirmed;
+      answersLatest = isLatest && !terminalState;
     }
 
     const previousHandoff = parseAiHandoff(conversation.ai_handoff);
@@ -281,14 +280,9 @@ export async function createMessageData(
       images.some((image) => !image.validated_inquiry_photo),
     );
 
-    const reopens =
-      senderRole === "customer" &&
-      !!workflow?.closed_at &&
-      !confirmed &&
-      inquiry?.status !== "declined" &&
-      inquiry?.status !== "cancelled";
+    const reopens = senderRole === "customer" && terminalState === "closed";
 
-    if (reopens && inquiry)
+    if (reopens && inquiry) {
       await trx
         .updateTable("inquiry_workflows")
         .set({ closed_at: null })
@@ -296,6 +290,8 @@ export async function createMessageData(
         .where("organizer_id", "=", conversation.organizer_id)
         .where("confirmed_at", "is", null)
         .execute();
+      await touchBookingRevisionData(trx, inquiry.id);
+    }
 
     await trx
       .updateTable("conversations")

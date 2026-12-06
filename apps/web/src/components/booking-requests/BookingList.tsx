@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { BookingIntake } from "./BookingIntake";
 import { InquirySelections } from "./InquirySelections";
 import { BookingStatusHistory } from "./BookingStatusHistory";
@@ -56,7 +57,6 @@ import {
   bookingDate as preferredDateLabel,
   bookingRequestLabel,
   BookingStatusBadge,
-  CustomerInquiryStatus,
 } from "./BookingRequestDisplay";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
 import {
@@ -414,7 +414,7 @@ function BookingCards({
           requestActions={
             <>
               {cancelError && <p role="alert">{cancelError}</p>}
-              {!["declined", "cancelled"].includes(selected.status) && (
+              {!inquiryTerminalState(selected) && (
                 <CancelForm
                   key={selected.id}
                   item={selected}
@@ -715,7 +715,10 @@ function AdminBookingList() {
                     </td>
                     <td>{item.contactName}</td>
                     <td>
-                      <BookingStatusBadge status={item.status} />
+                      <BookingStatusBadge
+                        status={item.status}
+                        milestone={item.salesMilestone}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -767,6 +770,7 @@ export function BookingDetails({
   onSaved: (item: BookingRequest) => void;
 }) {
   const [pageTab, setPageTab] = useState("details");
+  const readOnly = !!inquiryTerminalState(item);
   const detailsPanelId = "booking-details-details-panel";
   const packagePanelId = "booking-details-package-panel";
   const quotationPanelId = "booking-details-quotation-panel";
@@ -808,7 +812,7 @@ export function BookingDetails({
         {item.organizerName && (
           <p className="event-timeline-type">{item.organizerName}</p>
         )}
-        <CustomerInquiryStatus
+        <BookingStatusBadge
           status={item.status}
           milestone={item.salesMilestone}
         />
@@ -933,9 +937,11 @@ export function BookingDetails({
                     </div>
                   )}
                 </dl>
-                <p className="booking-details-note">
-                  Preferred date is not reserved.
-                </p>
+                {!readOnly && (
+                  <p className="booking-details-note">
+                    Preferred date is not reserved.
+                  </p>
+                )}
               </section>
               <section>
                 <h3>Contact</h3>
@@ -967,16 +973,17 @@ export function BookingDetails({
             {item.requestedDays && (
               <section>
                 <h3>Requested days</h3>
-                <p>Times use {item.timeZone}. Dates are not reserved.</p>
+                <p>
+                  Times use {item.timeZone}.
+                  {!readOnly && " Dates are not reserved."}
+                </p>
                 {item.requestedDays.map((day) => (
                   <RequestedDay
                     key={day.date}
                     item={item}
                     day={day}
                     editable={
-                      customerCanEditTimes &&
-                      !["declined", "cancelled"].includes(item.status) &&
-                      !day.eventDayId
+                      customerCanEditTimes && !readOnly && !day.eventDayId
                     }
                     onSaved={onSaved}
                   />

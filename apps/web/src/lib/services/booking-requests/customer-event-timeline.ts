@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import type { BookingRequest } from "../../data/booking-requests/requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 
@@ -6,9 +7,15 @@ export function latestCustomerEvent(
   current: BookingRequest,
   updated: BookingRequest,
 ) {
+  const terminal = inquiryTerminalState(current);
+
   return current.updatedAt > updated.updatedAt ||
-    (["declined", "cancelled"].includes(current.status) &&
-      current.status !== updated.status)
+    (terminal &&
+      terminal !== "closed" &&
+      terminal !== inquiryTerminalState(updated)) ||
+    (terminal === "closed" &&
+      current.updatedAt === updated.updatedAt &&
+      !inquiryTerminalState(updated))
     ? current
     : updated;
 }
@@ -51,10 +58,9 @@ export function customerEventPosition(item: BookingRequest, now = new Date()) {
   const nextDate = dates.find((date) => date >= today);
 
   const date = nextDate ?? dates.at(-1) ?? null;
+  const terminal = inquiryTerminalState(item);
   const group: CustomerEventGroup =
-    item.salesMilestone === "inquiry_closed" ||
-    item.status === "declined" ||
-    item.status === "cancelled"
+    terminal && terminal !== "confirmed"
       ? "closed"
       : !date
         ? "undated"

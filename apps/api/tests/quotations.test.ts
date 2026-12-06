@@ -359,6 +359,28 @@ test("booking status eligibility for every quotation and proposal write", async 
   }
 });
 
+test("explicit closure and confirmation block legacy status and proposal writes", async () => {
+  for (const state of ["closed", "confirmed"]) {
+    const fixture = await matrixFixture("scratch");
+    await pool.query(
+      `insert into inquiry_workflows (booking_request_id, organizer_id, closed_at, confirmed_at)
+       select id, organizer_id, case when $2 = 'closed' then now() end, case when $2 = 'confirmed' then now() end
+       from booking_requests where id = $1`,
+      [fixture.id, state],
+    );
+    const before = await matrixSnapshot(fixture.id);
+    await read(
+      await call(`/admin/booking-requests/${fixture.id}/status`, "PATCH", {
+        status: "declined",
+        reason: "Changed plans",
+      }),
+      409,
+    );
+    await read(await fixture.invoke(), 409);
+    assert.deepEqual(await matrixSnapshot(fixture.id), before);
+  }
+});
+
 test("booking conversations permit proposal preparation and delivery regardless of activity", async () => {
   const b = await booking(null);
   await db

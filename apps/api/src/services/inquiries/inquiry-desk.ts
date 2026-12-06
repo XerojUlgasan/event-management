@@ -17,6 +17,7 @@ import {
   submittedInquiries,
   type InquiryScope,
 } from "../../data/inquiries/attention.js";
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { listInquiryCatalogData } from "../../data/inquiries/catalog.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import {
@@ -143,12 +144,14 @@ export function clearInquiryWait(
 ) {
   return db.transaction().execute(async (trx) => {
     const inquiry = await submittedInquiries(trx, scope)
-      .select("customer_id")
+      .select(["id", "customer_id", "status"])
       .where("id", "=", id)
       .forUpdate()
       .executeTakeFirst();
 
     if (!inquiry?.customer_id) return "not-found";
+
+    if (await getInquiryTerminalState(trx, inquiry)) return "terminal";
 
     const thread = await trx
       .selectFrom("conversations")

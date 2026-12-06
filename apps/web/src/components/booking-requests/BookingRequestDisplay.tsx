@@ -1,3 +1,7 @@
+import {
+  inquiryTerminalState,
+  type SalesMilestone,
+} from "@event-management/contracts/booking-requests";
 import { Badge } from "@event-management/ui";
 import {
   formatEnPhDate,
@@ -42,40 +46,28 @@ export function bookingRequestLabel(
   return date ? `${name} · ${bookingDate(date)}` : name;
 }
 
-export function BookingStatusBadge({ status }: { status: BookingStatus }) {
-  return (
-    <Badge
-      tone={
-        status === "accepted"
-          ? "success"
-          : status === "declined" || status === "cancelled"
-            ? "danger"
-            : "warning"
-      }
-    >
-      {bookingStatusLabels[status]}
-    </Badge>
-  );
-}
-
-export function CustomerInquiryStatus({
+export function BookingStatusBadge({
   status,
   milestone,
 }: {
   status: BookingStatus;
-  milestone?: "booking_confirmed" | "inquiry_closed" | "quote_sent" | null;
+  milestone?: SalesMilestone | null;
 }) {
-  if (!milestone) return <BookingStatusBadge status={status} />;
+  const terminal = inquiryTerminalState({ status, salesMilestone: milestone });
 
-  const labels = {
-    booking_confirmed: "Booking confirmed",
-    inquiry_closed: "Inquiry closed",
-    quote_sent: "Quote sent",
-  };
+  if (terminal === "confirmed")
+    return <Badge tone="success">Booking confirmed</Badge>;
+
+  if (terminal === "closed") return <Badge tone="info">Inquiry closed</Badge>;
+
+  if (terminal)
+    return <Badge tone="danger">{bookingStatusLabels[terminal]}</Badge>;
+
+  if (milestone === "quote_sent") return <Badge tone="info">Quote sent</Badge>;
 
   return (
-    <Badge tone={milestone === "booking_confirmed" ? "success" : "info"}>
-      {labels[milestone]}
+    <Badge tone={status === "accepted" ? "success" : "warning"}>
+      {bookingStatusLabels[status]}
     </Badge>
   );
 }

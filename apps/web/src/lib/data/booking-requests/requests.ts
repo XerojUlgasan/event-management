@@ -1,5 +1,8 @@
 import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
-import type { BookingStatus } from "@event-management/contracts/booking-requests";
+import type {
+  BookingStatus,
+  SalesMilestone,
+} from "@event-management/contracts/booking-requests";
 import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
 import type {
   PackagePrice,
@@ -79,7 +82,7 @@ export type BookingRequest = Omit<
   id: string;
   reference: string;
   organizerId?: string;
-  salesMilestone?: "booking_confirmed" | "inquiry_closed" | "quote_sent" | null;
+  salesMilestone?: SalesMilestone | null;
   organizerName?: string | null;
   customerId: string;
   packageId: string | null;

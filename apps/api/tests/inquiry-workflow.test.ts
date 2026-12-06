@@ -530,3 +530,234 @@ test("public actions without an authorized thread leave the private workflow unc
   );
   assert.equal(updated.revision, 1);
 });
+
+function customerPatch(
+  path: string,
+  headers: Record<string, string>,
+  input: unknown,
+) {
+  return app.request(`/v1/booking-requests/${path}`, {
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+test("declined and cancelled inquiries reject new staff workflow, proposal and waiting actions", async () => {
+  const business = await organizer("History");
+  const member = await account(business, "admin");
+  const customer = await account();
+
+  for (const status of ["declined", "cancelled"] as const) {
+    const { inquiryId, conversationId } = await submitInquiry(
+      business,
+      customer,
+    );
+    await db
+      .updateTable("booking_requests")
+      .set({ status })
+      .where("id", "=", inquiryId)
+      .execute();
+    const inquiry = `${operations}/inquiries/${inquiryId}`;
+    const state = inquiryWorkflowSchema.parse(
+      await call(workflowPath(inquiryId), 200, member),
+    );
+    assert.equal(state.terminalState, status);
+    assert.equal(state.closedAt, null);
+    const actions: InquiryWorkflowAction[] = [
+      { kind: "record_agreement", scope: { guestCount: 100 } },
+      {
+        kind: "schedule_consultation",
+        type: "visit",
+        date: "2099-12-01",
+        time: "12:00",
+        location: "Grand Hall",
+      },
+      { kind: "set_follow_up", action: "Check date", dueOn: "2099-12-01" },
+    ];
+
+    for (const action of actions)
+      await call(
+        workflowPath(inquiryId),
+        409,
+        member,
+        actionPayload(0, action, state.bookingRevision),
+      );
+
+    await call(`${inquiry}/clear-wait`, 409, member, {
+      waitingMessageId: randomUUID(),
+    });
+    await call(`${inquiry}/custom-package`, 409, member, {
+      name: "Closed inquiry proposal",
+      maxGuests: 100,
+      price: { kind: "fixed", currency: "PHP", amountMinor: 10000 },
+      expectedBookingUpdatedAt: state.bookingRevision,
+    });
+    await call(
+      `${operations}/conversations/${conversationId}/messages`,
+      409,
+      member,
+      {
+        requestId: randomUUID(),
+        body: "Please confirm",
+        waitForReply: true,
+      },
+    );
+    await call("/messages/conversation/messages", 201, customer, {
+      requestId: randomUUID(),
+      conversationId,
+      body: "Thank you",
+    });
+    const persisted = inquiryWorkflowSchema.parse(
+      await call(workflowPath(inquiryId), 200, member),
+    );
+    assert.equal(persisted.terminalState, status);
+    assert.deepEqual(persisted.history, []);
+    assert.equal(persisted.agreedScope, null);
+    assert.equal(persisted.consultation, null);
+    assert.equal(persisted.followUp, null);
+  }
+});
+
+test("cancelling a confirmable quoted inquiry keeps its issued quotation visible and prevents confirmation", async () => {
+  const business = await organizer("Quoted inquiry");
+  const owner = await account(business, "admin");
+  await db
+    .updateTable("organizer_memberships")
+    .set({ role: "owner", activated_at: new Date() })
+    .where("organizer_id", "=", business)
+    .execute();
+  const customer = await account();
+  const { inquiryId } = await submitInquiry(business, customer);
+  const inquiry = `${operations}/inquiries/${inquiryId}`;
+  const { bookingRequest } = await call(inquiry, 200, owner);
+  await call(`${inquiry}/custom-package`, 200, owner, {
+    name: "Reception",
+    maxGuests: 120,
+    price: { kind: "fixed", currency: "PHP", amountMinor: 10000 },
+    expectedBookingUpdatedAt: bookingRequest.updatedAt,
+  });
+  const { preparation } = await call(
+    `${inquiry}/quotations/prepare`,
+    200,
+    owner,
+  );
+  const offer = {
+    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
+    expectedDraftRevision: null,
+    packageId: preparation.packageId,
+    currentOffer: null,
+    revisionReason: null,
+    items: [],
+  };
+  const { quotation } = await call(`${inquiry}/quotations/send`, 200, owner, {
+    ...offer,
+    requestId: randomUUID(),
+  });
+  const rule = await call(`${inquiry}/confirmation/rule`, 200, owner, {
+    expectedRevision: null,
+    rule: { authority: "owner", evidencePrompt: "Agreement reference" },
+  });
+  assert.equal(rule.canConfirm, true);
+  const cancelled = await customerPatch(inquiryId + "/cancel", customer, {
+    reason: "Changed plans",
+  });
+  assert.equal(cancelled.status, 200, await cancelled.clone().text());
+  const { bookingRequest: current } = await cancelled.json();
+  assert.equal(current.status, "cancelled");
+  assert.equal(current.salesMilestone, null);
+  const revision = {
+    ...offer,
+    expectedBookingUpdatedAt: current.updatedAt,
+    currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
+    revisionReason: "Updated scope",
+  };
+  await call(`${inquiry}/quotations/draft`, 409, owner, revision);
+  await call(`${inquiry}/quotations/send`, 409, owner, {
+    ...revision,
+    requestId: randomUUID(),
+  });
+  await call(`${inquiry}/confirmation`, 409, owner, {
+    quotationId: quotation.id,
+    ruleRevision: rule.ruleRevision,
+    evidence: "On file",
+    tasks: [],
+  });
+  const saved = await call(`${inquiry}/confirmation`, 200, owner);
+  assert.equal(saved.canConfirm, false);
+  assert.equal(saved.brief, null);
+  assert.equal(saved.currentQuote.id, quotation.id);
+});
+
+test("customer cancellation waiting on a confirmation sees the workflow committed under the booking lock", async () => {
+  const business = await organizer("Confirmation");
+  const customer = await account();
+  const admin = await account(business, "admin");
+  const { inquiryId } = await submitInquiry(business, customer);
+  const path = workflowPath(inquiryId);
+  const start = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  const client = await pool.connect();
+  let pending: Promise<Response> | undefined;
+
+  try {
+    await client.query("begin");
+    const {
+      rows: [lock],
+    } = await client.query(
+      "select pg_backend_pid() as pid from booking_requests where id = $1 for update",
+      [inquiryId],
+    );
+    pending = Promise.resolve(
+      customerPatch(inquiryId + "/cancel", customer, {
+        reason: "Changed plans",
+      }),
+    );
+    const deadline = Date.now() + 10000;
+    let blocked = false;
+
+    while (!blocked && Date.now() < deadline) {
+      const result = await pool.query(
+        "select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as blocked",
+        [lock.pid],
+      );
+      blocked = result.rows[0].blocked;
+
+      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    assert.ok(blocked, "Cancellation must wait for the booking lock");
+    await client.query(
+      "insert into inquiry_workflows (booking_request_id, organizer_id, confirmed_at) values ($1, $2, clock_timestamp())",
+      [inquiryId, business],
+    );
+    await client.query("commit");
+    assert.equal((await pending).status, 409);
+  } finally {
+    await client.query("rollback");
+    client.release();
+    await pending;
+  }
+
+  const times = await customerPatch(
+    `${inquiryId}/requested-days/2099-12-05/times`,
+    customer,
+    {
+      startsAt: "2099-12-05T01:00:00Z",
+      endsAt: "2099-12-05T02:00:00Z",
+      expectedUpdatedAt: start.bookingRevision,
+    },
+  );
+  assert.equal(times.status, 409);
+  const { bookingRequest } = await call(
+    `/booking-requests/${inquiryId}`,
+    200,
+    customer,
+  );
+  assert.equal(bookingRequest.salesMilestone, "booking_confirmed");
+  assert.equal(bookingRequest.status, "under_review");
+  assert.equal(bookingRequest.updatedAt, start.bookingRevision);
+  assert.equal(bookingRequest.requestedDays[0].startsAt, null);
+  assert.equal((await call(path, 200, admin)).terminalState, "confirmed");
+});

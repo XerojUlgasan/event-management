@@ -1,3 +1,4 @@
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import {
@@ -26,7 +27,7 @@ export async function saveRequestedDayTimesService(
     if (!row || row.customer_id !== customerId)
       return error("Booking request not found", 404);
 
-    if (!["under_review", "needs_details", "accepted"].includes(row.status))
+    if (await getInquiryTerminalState(trx, row))
       return error("This request is read-only", 409);
 
     if (row.revision !== input.expectedUpdatedAt)

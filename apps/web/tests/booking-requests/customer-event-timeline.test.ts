@@ -291,3 +291,24 @@ test("a newer valid time save replaces the current request", () => {
 
   assert.strictEqual(latestCustomerEvent(current, saved), saved);
 });
+
+test("a delayed time save cannot reopen a confirmed booking or undo a closure", () => {
+  const edited = makeRequest({ status: "accepted" });
+
+  for (const salesMilestone of [
+    "booking_confirmed",
+    "inquiry_closed",
+  ] as const) {
+    const terminal = { ...edited, salesMilestone };
+    assert.strictEqual(latestCustomerEvent(terminal, edited), terminal);
+  }
+
+  const reopened = { ...edited, updatedAt: "2026-11-11T00:00:00.000Z" };
+  assert.strictEqual(
+    latestCustomerEvent(
+      { ...edited, salesMilestone: "inquiry_closed" },
+      reopened,
+    ),
+    reopened,
+  );
+});

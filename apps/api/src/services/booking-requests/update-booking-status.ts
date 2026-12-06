@@ -1,3 +1,4 @@
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Status } from "../../controllers/booking-requests/schemas.js";
@@ -22,7 +23,7 @@ export async function updateBookingStatusService(
     if (!row) return error("Booking request not found", 404);
 
     if (
-      ["declined", "cancelled"].includes(row.status) ||
+      (await getInquiryTerminalState(trx, row)) ||
       row.status === status ||
       status === "under_review"
     )

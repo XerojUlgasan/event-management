@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
 import { AdminBookingStatusHistory } from "./AdminBookingStatusHistory";
 import { BookingStatusEditor } from "./BookingStatusEditor";
@@ -31,10 +32,12 @@ import { AdminEventDays } from "../event-days/AdminEventDays";
 function BookingQuotations({
   bookingId,
   status,
+  readOnly,
   onBookingChanged,
 }: {
   bookingId: string;
   status: BookingStatus;
+  readOnly: boolean;
   onBookingChanged: (booking: BookingRequest) => void;
 }) {
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">(
@@ -77,6 +80,7 @@ function BookingQuotations({
       bookingId={bookingId}
       admin
       bookingStatus={status}
+      readOnly={readOnly}
       onBookingChanged={onBookingChanged}
       proposalAvailable={state === "ready"}
     />
@@ -106,11 +110,8 @@ export function BookingRequestPage({
   const packagePanelId = "booking-request-package-panel";
   const quotationPanelId = "booking-request-quotation-panel";
   const generation = useRequestGeneration();
-  const canChangeStatus =
-    pageTab === "details" &&
-    item &&
-    item.status !== "declined" &&
-    item.status !== "cancelled";
+  const readOnly = !!item && !!inquiryTerminalState(item);
+  const canChangeStatus = pageTab === "details" && item && !readOnly;
 
   const refresh = useCallback(async () => {
     const current = generation.bump();
@@ -226,7 +227,10 @@ export function BookingRequestPage({
               description={item.packageName ?? "No catalog package selected"}
             />
             <div className="booking-request-status-row">
-              <BookingStatusBadge status={item.status} />
+              <BookingStatusBadge
+                status={item.status}
+                milestone={item.salesMilestone}
+              />
               {canChangeStatus && !editStatus && (
                 <Button
                   ref={changeStatusButton}
@@ -431,10 +435,12 @@ export function BookingRequestPage({
                   disabled={refreshing || savingStatus || savingDay}
                   onChanged={setItem}
                 />
-                <p className="booking-request-overview-note">
-                  Dates are not reserved. Processing does not confirm the
-                  booking.
-                </p>
+                {!readOnly && (
+                  <p className="booking-request-overview-note">
+                    Dates are not reserved. Processing does not confirm the
+                    booking.
+                  </p>
+                )}
               </section>
               <div
                 inert={savingStatus || refreshing || undefined}
@@ -461,7 +467,7 @@ export function BookingRequestPage({
                 id={item.id}
                 admin
                 refreshBooking={refresh}
-                editable={!["declined", "cancelled"].includes(item.status)}
+                editable={!readOnly}
                 onChanged={() => {
                   setProposalRevision((value) => value + 1);
                   refreshWithNotice("Unable to refresh the booking.");
@@ -480,6 +486,7 @@ export function BookingRequestPage({
                 key={`${item.id}:${proposalRevision}`}
                 bookingId={item.id}
                 status={item.status}
+                readOnly={readOnly}
                 onBookingChanged={(booking) => {
                   setItem((current) =>
                     current?.id === booking.id &&

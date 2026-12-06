@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { useState } from "react";
 import {
   Button,
@@ -59,9 +60,7 @@ export function BookingOfferAddons({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const editable =
-    !disabled &&
-    ["under_review", "needs_details", "accepted"].includes(booking.status);
+  const editable = !disabled && !inquiryTerminalState(booking);
 
   const offered = booking.requestedServices.filter((service) => service.offer);
 

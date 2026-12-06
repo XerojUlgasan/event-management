@@ -18,6 +18,7 @@ import {
 } from "../../data/booking-requests/booking-revision.js";
 import type { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
+import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
@@ -113,6 +114,7 @@ async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
   const state: InquiryWorkflow = {
     revision: row?.revision ?? 0,
     bookingRevision: booking.revision,
+    terminalState: workflowTerminalState(booking.status, row),
     closedAt: row?.closed_at?.toISOString() ?? null,
     confirmedAt: row?.confirmed_at?.toISOString() ?? null,
     timeZone: (zone.success && zone.data.timeZone) || "Asia/Manila",
@@ -329,6 +331,7 @@ function applyAction(
     }
     case "close": {
       state.closedAt = at;
+      state.terminalState = "closed";
       state.followUp = null;
 
       return {
@@ -475,8 +478,7 @@ export async function saveInquiryWorkflow(
         : conflict("Workflow request ID already used");
     }
 
-    if (state.closedAt || state.confirmedAt)
-      return conflict("This inquiry is no longer open");
+    if (state.terminalState) return conflict("This inquiry is no longer open");
 
     if (state.revision !== input.expectedRevision)
       return conflict(
@@ -522,7 +524,10 @@ export async function saveInquiryWorkflow(
       });
     }
 
-    if (input.action.kind === "record_agreement") {
+    if (
+      input.action.kind === "record_agreement" ||
+      input.action.kind === "close"
+    ) {
       await touchBookingRevisionData(trx, target.bookingId);
       const revised = await trx
         .selectFrom("booking_requests")

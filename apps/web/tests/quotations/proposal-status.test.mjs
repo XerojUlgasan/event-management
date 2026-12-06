@@ -18,6 +18,7 @@ let server,
   NotificationProvider,
   Quotations,
   BookingPackage,
+  BookingList,
   CalendarPage,
   BookingRequestPage,
   BookingOfferAddons;
@@ -304,6 +305,9 @@ before(async () => {
   ({ CalendarPage } = await server.ssrLoadModule(
     "/src/components/workspaces/admin/calendar/CalendarPage.tsx",
   ));
+  ({ BookingList } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingList.tsx",
+  ));
   ({ BookingRequestPage } = await server.ssrLoadModule(
     "/src/components/workspaces/admin/booking-requests/BookingRequestPage.tsx",
   ));
@@ -470,6 +474,53 @@ test("admin booking heading identifies the event", async () => {
   assert.match(container.textContent, /Garden package/);
   assert.doesNotMatch(container.textContent, /BR-private-uuid/);
 });
+
+for (const [status, salesMilestone, badge, editable] of [
+  ["accepted", null, "Accepted for processing", true],
+  ["under_review", "quote_sent", "Quote sent", true],
+  ["under_review", "booking_confirmed", "Booking confirmed", false],
+  ["needs_details", "inquiry_closed", "Inquiry closed", false],
+  ["cancelled", "quote_sent", "Cancelled", false],
+  ["declined", "quote_sent", "Declined", false],
+]) {
+  test(`My events shows ${badge} and the allowed customer actions`, async () => {
+    const booking = {
+      id: "booking-1",
+      reference: "customer-event",
+      eventType: "Wedding",
+      preferredDate: "2099-12-05",
+      requestedDays: [{ date: "2099-12-05" }],
+      requestedServices: [],
+      timeZone: "Asia/Manila",
+      createdAt: time,
+      submittedAt: time,
+      updatedAt: time,
+      status,
+      salesMilestone,
+    };
+    scenario = {
+      intercept(path) {
+        if (path === "/v1/booking-requests/mine")
+          return Promise.resolve(
+            json({ bookingRequests: [booking], nextCursor: null }),
+          );
+
+        if (path === "/v1/booking-requests/booking-1")
+          return Promise.resolve(json({ bookingRequest: booking }));
+      },
+    };
+    await render(BookingList, { requestedId: booking.id });
+    const dialog = document.querySelector("dialog[open]");
+    assert.equal(dialog.querySelector(".badge").textContent, badge);
+    assert.equal(!!button("Cancel request"), editable);
+    assert.equal(!!button("Save times"), editable);
+    assert.ok(button("Quotation"));
+
+    if (!editable) assert.doesNotMatch(dialog.textContent, /not reserved/);
+
+    assert.deepEqual(writes(), []);
+  });
+}
 
 test("admin cancellation requires a customer-visible reason and reveals the saved history", async () => {
   const booking = {

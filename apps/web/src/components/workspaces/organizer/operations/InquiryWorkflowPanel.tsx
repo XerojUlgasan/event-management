@@ -120,14 +120,7 @@ function WorkflowContent({
   }
 
   async function save(action: InquiryWorkflowAction) {
-    if (
-      !state ||
-      locked.current ||
-      historyBusy ||
-      state.closedAt ||
-      state.confirmedAt
-    )
-      return;
+    if (!state || locked.current || historyBusy || state.terminalState) return;
 
     if (
       action.kind === "record_agreement" &&
@@ -240,7 +233,7 @@ function WorkflowContent({
       </section>
     );
 
-  const readOnly = Boolean(state.closedAt || state.confirmedAt);
+  const readOnly = !!state.terminalState;
   const pending = busy || historyBusy;
 
   const checkedDate = (at: string) =>
@@ -267,8 +260,7 @@ function WorkflowContent({
       )}
       {readOnly && (
         <p>
-          This inquiry is {state.closedAt ? "closed" : "confirmed"}. Workflow
-          edits are unavailable.
+          This inquiry is {state.terminalState}. Workflow edits are unavailable.
         </p>
       )}
       <h3>Feasibility</h3>

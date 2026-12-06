@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { useEffect, useId, useState, type SubmitEvent } from "react";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import {
@@ -42,8 +43,7 @@ export function InquiryQuotations({
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const closed =
-    readOnly || booking.status === "declined" || booking.status === "cancelled";
+  const closed = readOnly || !!inquiryTerminalState(booking);
   const pkg = proposal?.package ?? null;
   const needsProposal =
     !pkg || (pkg.packageType === "catalog" && Boolean(pkg.archivedAt));
@@ -221,7 +221,7 @@ export function InquiryQuotations({
             bookingStatus={booking.status}
             bookingRevision={booking.updatedAt}
             proposalAvailable={!!pkg && !pkg.archivedAt}
-            readOnly={readOnly}
+            readOnly={closed}
             onQuotationSent={onChange}
             onBookingChanged={(updated) => {
               setBooking(updated);
