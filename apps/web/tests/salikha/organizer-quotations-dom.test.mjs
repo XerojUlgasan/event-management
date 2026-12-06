@@ -365,7 +365,8 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
       {
         date: "2099-07-09",
         startTime: "20:00",
-        endTime: "2099-07-09T17:00:00Z",
+        endTime: "01:00",
+        endDate: "2099-07-10",
       },
     ],
   };

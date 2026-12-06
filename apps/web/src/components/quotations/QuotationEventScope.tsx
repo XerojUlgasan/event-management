@@ -18,12 +18,14 @@ function timeRange(
   endTime: string | null,
   zone: string | null,
   date?: string,
+  savedEndDate?: string,
 ) {
   const start = eventTime(startTime, zone);
   let end = eventTime(endTime, zone);
 
-  if (date && endTime?.includes("T")) {
-    const endDate = calendarDateInTimeZone(new Date(endTime), zone ?? "UTC");
+  if (date && endTime && (savedEndDate || endTime.includes("T"))) {
+    const endDate =
+      savedEndDate ?? calendarDateInTimeZone(new Date(endTime), zone ?? "UTC");
 
     if (endDate !== date) end = `${end} (${bookingDate(endDate)})`;
   }
@@ -44,8 +46,13 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
   const schedule = scope.dayTimes?.length
     ? scope.dayTimes.map((day) => [
         bookingDate(day.date),
-        timeRange(day.startTime, day.endTime, scope.timeZone, day.date) ??
-          "Time not provided",
+        timeRange(
+          day.startTime,
+          day.endTime,
+          scope.timeZone,
+          day.date,
+          day.endDate,
+        ) ?? "Time not provided",
       ])
     : [
         [

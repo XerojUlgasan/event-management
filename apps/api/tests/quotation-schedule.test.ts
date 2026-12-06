@@ -41,6 +41,29 @@ test("single-day quote reads the saved times and applies only explicit agreement
   ]);
 });
 
+test("moving an overnight booking preserves its next-day end even when the clock looks later", () => {
+  const overnight = {
+    ...booking,
+    requested_days: [{ ...day, endsAt: "2099-07-09T04:00:00.000Z" }],
+  };
+  assert.deepEqual(
+    quotationSchedule(overnight, { eventDate: "2099-07-12" }).dayTimes,
+    [
+      {
+        date: "2099-07-12",
+        startTime: "10:00",
+        endTime: "12:00",
+        endDate: "2099-07-13",
+      },
+    ],
+  );
+  assert.equal(
+    quotationSchedule(overnight, { eventDate: "2099-07-12", endTime: null })
+      .dayTimes[0]?.endDate,
+    undefined,
+  );
+});
+
 test("multi-day overrides retain each untouched time and allow an explicitly unknown date", () => {
   const multi = {
     ...booking,

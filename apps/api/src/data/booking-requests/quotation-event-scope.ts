@@ -1,6 +1,7 @@
 import { getInquiryAgreedScope } from "./get-inquiry-agreed-scope.js";
 import { createHash } from "node:crypto";
 import {
+  calendarDateInTimeZone,
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
@@ -39,6 +40,23 @@ function rescheduledClock(value: string | null, zone: string | null) {
   return `${hour}:${minute}`;
 }
 
+function movedEndDate(
+  originalDate: string,
+  end: string | null,
+  date: string,
+  zone: string | null,
+) {
+  if (!end) return undefined;
+
+  const originalEndDate = calendarDateInTimeZone(new Date(end), zone ?? "UTC");
+
+  if (originalDate === originalEndDate) return undefined;
+
+  const dayOffset = Date.parse(originalEndDate) - Date.parse(originalDate);
+
+  return new Date(Date.parse(date) + dayOffset).toISOString().slice(0, 10);
+}
+
 export function quotationSchedule(
   booking: BookingSchedule,
   agreed: InquiryAgreedScope | null,
@@ -60,7 +78,7 @@ export function quotationSchedule(
   if (!days.length && booking.preferred_date)
     days.push({ date: booking.preferred_date, ...eventTimes });
 
-  let selectedDays = days;
+  let selectedDays: NonNullable<EventScope["dayTimes"]> = days;
 
   if (agreed?.eventDate !== undefined) {
     const date = agreed.eventDate;
@@ -73,6 +91,14 @@ export function quotationSchedule(
             date,
             startTime: rescheduledClock(eventTimes.startTime, timeZone),
             endTime: rescheduledClock(eventTimes.endTime, timeZone),
+            ...(days.length === 1 && {
+              endDate: movedEndDate(
+                days[0]!.date,
+                eventTimes.endTime,
+                date,
+                timeZone,
+              ),
+            }),
           },
         ]
       : [];
@@ -87,7 +113,23 @@ export function quotationSchedule(
 
   return {
     dates: selectedDays.map((day) => day.date),
-    dayTimes: selectedDays.map((day) => ({ ...day, ...overrides })),
+    dayTimes: selectedDays.map((day) => {
+      const endDate =
+        agreed?.endTime === null
+          ? undefined
+          : (day.endDate ??
+            (agreed?.endTime && day.endTime?.includes("T")
+              ? movedEndDate(day.date, day.endTime, day.date, timeZone)
+              : undefined));
+
+      return {
+        date: day.date,
+        startTime: day.startTime,
+        endTime: day.endTime,
+        ...overrides,
+        ...(endDate && { endDate }),
+      };
+    }),
     startTime: summary.startTime,
     endTime: summary.endTime,
     ...overrides,

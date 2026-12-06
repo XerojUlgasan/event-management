@@ -1898,12 +1898,35 @@ test("confirmation requires the business rule, pins the issued scope and creates
   ]);
   assert.deepEqual(second.scope.dates, [savedDays[1]!.date]);
   await call("/confirmation", 409, action);
-  await pool.query(
-    `insert into inquiry_workflows(organizer_id,booking_request_id,follow_up_action,follow_up_due_on,follow_up_time_zone)
-    values($1,$2,'Confirm venue access by Friday','2099-07-10','Asia/Manila') on conflict(booking_request_id) do update
-    set follow_up_action=excluded.follow_up_action, follow_up_due_on=excluded.follow_up_due_on,follow_up_time_zone=excluded.follow_up_time_zone`,
-    [organizer, inquiryId],
-  );
+
+  for (const step of [
+    {
+      kind: "schedule_consultation",
+      type: "visit",
+      date: "2099-07-03",
+      time: "10:00",
+      location: "Venue entrance",
+    },
+    {
+      kind: "record_consultation_outcome",
+      decisions: "Review the loading bay.",
+      nextAction: "Confirm venue access",
+      dueOn: null,
+    },
+  ]) {
+    const before = await call("/workflow", 200);
+    await call("/workflow", 200, {
+      expectedRevision: before.revision,
+      expectedBookingRevision: before.bookingRevision,
+      requestId: randomUUID(),
+      action: step,
+    });
+  }
+
+  const undated = await call("/workflow", 200);
+  assert.equal(undated.followUp.action, "Confirm venue access");
+  assert.equal(undated.followUp.dueOn, null);
+  assert.equal((await call("", 200)).attention.followUpDue, false);
 
   const confirmation = {
     ...action,
@@ -1957,7 +1980,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   await call("/confirmation", 404, undefined, betaAdmin, betaId);
   assert.deepEqual(results[0].brief.tasks, [
     ...confirmation.tasks,
-    { action: "Confirm venue access by Friday", dueOn: "2099-07-10" },
+    { action: "Confirm venue access", dueOn: null },
   ]);
   assert.equal(
     (
@@ -1987,7 +2010,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   assert.ok(
     !visible.includes(confirmation.evidence) &&
       !visible.includes(confirmation.tasks[0]!.action) &&
-      !visible.includes("Confirm venue access by Friday"),
+      !visible.includes("Confirm venue access"),
   );
   const customerHistory = await request(
     `/booking-requests/${inquiryId}/quotations`,

@@ -143,7 +143,7 @@ async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
       return { ...saved, stale };
     }),
     followUp:
-      row?.follow_up_action && row.due_on && row.follow_up_time_zone
+      row?.follow_up_action && row.follow_up_time_zone
         ? {
             action: row.follow_up_action,
             dueOn: row.due_on,
@@ -326,7 +326,12 @@ function applyAction(
       return {
         summary: "Follow-up completed",
         note: task,
-        scope: [scopeDetail("Due date", `${dueOn} (${timeZone})`)],
+        scope: [
+          scopeDetail(
+            "Due date",
+            dueOn ? `${dueOn} (${timeZone})` : "Unscheduled",
+          ),
+        ],
       };
     }
     case "close": {
@@ -396,12 +401,13 @@ function applyAction(
       state.consultation = { ...state.consultation, status: "completed" };
       const scope = [scopeDetail("Next action", action.nextAction)];
 
+      state.followUp = {
+        action: action.nextAction,
+        dueOn: action.dueOn ?? null,
+        timeZone: state.timeZone,
+      };
+
       if (action.dueOn) {
-        state.followUp = {
-          action: action.nextAction,
-          dueOn: action.dueOn,
-          timeZone: state.timeZone,
-        };
         scope.push(
           scopeDetail("Due date", `${action.dueOn} (${state.timeZone})`),
         );

@@ -448,6 +448,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   const currentDetail = {
     ...summary,
     baseAmountMinor: 150000,
+    scope: null,
     conversationId,
     previousVersion: 2,
     revisionReason: "Updated package for the larger guest list",
@@ -464,6 +465,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     {
       ...list.quotations[1],
       baseAmountMinor: 100000,
+      scope: null,
       conversationId,
       previousVersion: null,
       revisionReason: null,
@@ -483,6 +485,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     {
       ...legacy,
       baseAmountMinor: 100000,
+      scope: null,
       conversationId,
       previousVersion: null,
       revisionReason: null,

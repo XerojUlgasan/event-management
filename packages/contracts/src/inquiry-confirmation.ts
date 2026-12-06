@@ -20,6 +20,7 @@ export const eventScopeSchema = z.object({
         date: z.string(),
         startTime: z.string().nullable(),
         endTime: z.string().nullable(),
+        endDate: z.iso.date().optional(),
       }),
     )
     .optional(),

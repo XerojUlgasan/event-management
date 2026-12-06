@@ -119,7 +119,9 @@ export const inquiryWorkflowSchema = z.object({
   submittedScope: submittedScopeSchema,
   agreedScope: inquiryAgreedScopeSchema.nullable(),
   checks: z.array(inquiryCheckSchema),
-  followUp: z.object({ action: z.string(), dueOn: date, timeZone }).nullable(),
+  followUp: z
+    .object({ action: z.string(), dueOn: date.nullable(), timeZone })
+    .nullable(),
   consultation: inquiryConsultationSchema.nullable(),
   history: z.array(inquiryWorkflowHistorySchema),
   historyNextCursor: z.number().int().positive().nullable(),

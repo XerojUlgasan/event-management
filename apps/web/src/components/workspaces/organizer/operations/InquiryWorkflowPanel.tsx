@@ -412,12 +412,14 @@ function WorkflowContent({
         <summary>
           Follow-up
           {state.followUp
-            ? `: ${state.followUp.action} · ${state.followUp.dueOn}`
+            ? `: ${state.followUp.action} · ${state.followUp.dueOn ?? "Unscheduled"}`
             : ""}
         </summary>
         {state.followUp && (
           <p>
-            Due {state.followUp.dueOn} ({state.followUp.timeZone})
+            {state.followUp.dueOn
+              ? `Due ${state.followUp.dueOn} (${state.followUp.timeZone})`
+              : "Due date not set"}
           </p>
         )}
         {!readOnly && (
@@ -558,6 +560,12 @@ function WorkflowContent({
                       maxLength={limits.decisions}
                     />
                   </label>
+                  {state.followUp && (
+                    <p>
+                      This replaces the current next action,{" "}
+                      {state.followUp.action}.
+                    </p>
+                  )}
                   <label>
                     Next action{" "}
                     <Input
