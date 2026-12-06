@@ -18,6 +18,8 @@ export function selectConversationColumnsData(db: Database) {
     .leftJoin("packages as p", "p.id", "br.package_id")
     .select((eb) => [
       "c.id",
+      "c.organizer_id",
+      sql<boolean>`c.is_organizer_assistant`.as("is_organizer_assistant"),
       "o.name as organizer_name",
       "c.guest_identity_id",
       "c.claimed_guest_identity_id",

@@ -18,6 +18,7 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "c.guest_identity_id",
     ])
     .select(guestIsActive().as("guest_active"))
+    .select(sql<boolean>`c.is_organizer_assistant`.as("is_organizer_assistant"))
     .where("i.id", "=", id)
     .executeTakeFirst();
 }

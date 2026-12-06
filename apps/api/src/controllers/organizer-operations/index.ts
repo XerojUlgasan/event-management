@@ -219,7 +219,8 @@ routes.openapi(
       c.get("organizer").inquiryOnly,
     );
 
-    if (!conversation) return jsonError(c, "Conversation not found", 404);
+    if (!conversation || conversation.is_organizer_assistant)
+      return jsonError(c, "Conversation not found", 404);
 
     const { limit, cursor } = c.req.valid("query");
 

@@ -1,12 +1,10 @@
 import type { Selectable } from "kysely";
 import type { Conversations, Messages } from "../../db/types.js";
 
-type ConversationRow = Omit<
-  Selectable<Conversations>,
-  "conversation_memory" | "organizer_id"
->;
+type ConversationRow = Omit<Selectable<Conversations>, "conversation_memory">;
 
 export type ConversationWithCustomer = ConversationRow & {
+  is_organizer_assistant: boolean;
   organizer_name: string;
   last_activity_at: Date;
   ai_reply_pending: boolean;

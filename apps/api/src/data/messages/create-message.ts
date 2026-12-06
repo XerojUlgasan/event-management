@@ -40,6 +40,9 @@ export async function createMessageData(
       .selectFrom("conversations")
       .selectAll()
       .where("id", "=", conversationId)
+      .$if(senderRole === "admin", (query) =>
+        query.where(sql<boolean>`not is_organizer_assistant`),
+      )
       .$if(Boolean(organizerId), (query) =>
         query
           .where("organizer_id", "=", organizerId!)

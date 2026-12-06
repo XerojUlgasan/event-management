@@ -1,5 +1,5 @@
 import { storefrontConversation } from "../organizers/storefront-conversation.js";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { managedConversationScope } from "../organizers/admin-organizer-access.js";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
@@ -26,11 +26,15 @@ export async function listConversationsData(
     if (viewer.reference)
       query = query.where("br.reference", "=", viewer.reference);
   } else if ("organizerId" in viewer) {
-    query = query.where("c.organizer_id", "=", viewer.organizerId);
+    query = query
+      .where("c.organizer_id", "=", viewer.organizerId)
+      .where(sql<boolean>`not c.is_organizer_assistant`);
 
     if (viewer.storefrontOnly) query = query.where(storefrontConversation("c"));
   } else {
-    query = query.where(managedConversationScope(viewer.adminUserId));
+    query = query
+      .where(managedConversationScope(viewer.adminUserId))
+      .where(sql<boolean>`not c.is_organizer_assistant`);
   }
 
   if (cursor)

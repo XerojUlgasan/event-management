@@ -78,11 +78,7 @@ export async function lockGuestConversation(
     .selectFrom("guest_chat_identities")
     .select("id")
     .where("id", "=", conversation.guest_identity_id)
-    .where(
-      "organizer_id",
-      "=",
-      sql<string>`current_setting('clemora.organizer_id')::uuid`,
-    )
+    .where("organizer_id", "=", conversation.organizer_id)
     .where("token_hash", "=", hashSessionToken(token))
     .executeTakeFirst();
 
@@ -103,7 +99,9 @@ export async function bootstrapGuestConversationData(
     await trx
       .insertInto("guest_chat_identities")
       .values({ token_hash: hash })
-      .onConflict((oc) => oc.columns(["organizer_id", "token_hash"]).doNothing())
+      .onConflict((oc) =>
+        oc.columns(["organizer_id", "token_hash"]).doNothing(),
+      )
       .execute();
     const identity = await trx
       .selectFrom("guest_chat_identities")
