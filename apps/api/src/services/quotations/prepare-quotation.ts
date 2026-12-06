@@ -8,9 +8,10 @@ import type {
   QuotationItem,
   QuotationPreparation,
 } from "@event-management/contracts/quotations";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
 import { findQuotationBookingData } from "../../data/quotations/find-quotation-booking.js";
+import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import type { DB } from "../../db/types.js";
 import { quotationAddons } from "./quotation-addons.js";
@@ -35,10 +36,14 @@ export async function prepareQuotationService(
 
       if (!booking) return failure("Booking request not found", 404);
 
-      const workflow = await trx
-        .selectFrom("inquiry_workflows")
-        .select(["confirmed_at", "closed_at", "quotation_draft"])
-        .where("booking_request_id", "=", booking.id)
+      const workflow = await selectInquiryWorkflow(trx, booking.id)
+        .select([
+          "brief.confirmed_at",
+          "workflow.closed_at",
+          sql<unknown>`workflow.details -> 'quotationDraft'`.as(
+            "quotation_draft",
+          ),
+        ])
         .executeTakeFirst();
 
       if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))

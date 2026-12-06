@@ -12,12 +12,14 @@ import {
   type SaveInquiryWorkflow,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import {
   bookingRevision,
   touchBookingRevisionData,
 } from "../../data/booking-requests/booking-revision.js";
 import type { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
+import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
@@ -75,16 +77,22 @@ type BookingRow = NonNullable<
 
 async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
   const [row, profile, [brief]] = await Promise.all([
-    db
-      .selectFrom("inquiry_workflows")
-      .selectAll()
-      .select(
-        sql<string | null>`to_char(follow_up_due_on, 'YYYY-MM-DD')`.as(
+    selectInquiryWorkflow(db, booking.id)
+      .select([
+        "workflow.revision",
+        "workflow.closed_at",
+        "workflow.follow_up_action",
+        "workflow.follow_up_time_zone",
+        "brief.confirmed_at",
+        sql<string | null>`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as(
           "due_on",
         ),
-      )
-      .where("booking_request_id", "=", booking.id)
-      .where("organizer_id", "=", booking.organizer_id)
+        sql<unknown>`workflow.details -> 'agreedScope'`.as("agreed_scope"),
+        sql<unknown>`workflow.details -> 'feasibilityChecks'`.as(
+          "feasibility_checks",
+        ),
+        sql<unknown>`workflow.details -> 'consultation'`.as("consultation"),
+      ])
       .executeTakeFirst(),
     db
       .selectFrom("business_information")
@@ -161,6 +169,20 @@ async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
   return { state, scopeFor };
 }
 
+const historyAction = "inquiry.workflow_changed";
+const historyEntityType = "booking_request";
+
+const historyRevision = sql<number>`(metadata ->> 'revision')::integer`;
+
+function inquiryHistory(db: Kysely<DB>, target: InquiryTarget) {
+  return db
+    .selectFrom("audit_events")
+    .where("action", "=", sql.lit(historyAction))
+    .where("entity_type", "=", sql.lit(historyEntityType))
+    .where("organizer_id", "=", target.organizerId)
+    .where("inquiry_workflow_booking_id", "=", target.bookingId);
+}
+
 async function loadHistory(
   db: Kysely<DB>,
   target: InquiryTarget,
@@ -171,13 +193,17 @@ async function loadHistory(
     before === undefined
       ? state.revision
       : Math.min(state.revision, before - 1);
-  const rows = await db
-    .selectFrom("inquiry_workflow_history")
-    .select(["id", "revision", "created_at", "summary", "note", "scope"])
-    .where("organizer_id", "=", target.organizerId)
-    .where("booking_request_id", "=", target.bookingId)
-    .where("revision", "<=", limit)
-    .orderBy("revision", "desc")
+  const rows = await inquiryHistory(db, target)
+    .select([
+      "id",
+      "created_at",
+      historyRevision.as("revision"),
+      sql<string>`metadata ->> 'summary'`.as("summary"),
+      sql<string | null>`metadata ->> 'note'`.as("note"),
+      sql<unknown>`metadata -> 'scope'`.as("scope"),
+    ])
+    .where(historyRevision, "<=", limit)
+    .orderBy(historyRevision, "desc")
     .limit(historyPageSize + 1)
     .execute();
   const page = rows.slice(0, historyPageSize);
@@ -430,15 +456,16 @@ async function persistWorkflow(
   const details = {
     revision: state.revision,
     closed_at: state.closedAt,
-    agreed_scope: state.agreedScope && JSON.stringify(state.agreedScope),
-    feasibility_checks: JSON.stringify(
-      state.checks.filter((check) => check.checkedAt),
-    ),
-    consultation: state.consultation && JSON.stringify(state.consultation),
     follow_up_action: state.followUp?.action ?? null,
     follow_up_due_on: state.followUp?.dueOn ?? null,
     follow_up_time_zone: state.followUp?.timeZone ?? null,
   };
+
+  const workflowDetails = JSON.stringify({
+    agreedScope: state.agreedScope ?? undefined,
+    feasibilityChecks: state.checks.filter((check) => check.checkedAt),
+    consultation: state.consultation ?? undefined,
+  });
 
   await trx
     .insertInto("inquiry_workflows")
@@ -446,8 +473,14 @@ async function persistWorkflow(
       booking_request_id: target.bookingId,
       organizer_id: target.organizerId,
       ...details,
+      details: workflowDetails,
     })
-    .onConflict((oc) => oc.column("booking_request_id").doUpdateSet(details))
+    .onConflict((oc) =>
+      oc.column("booking_request_id").doUpdateSet({
+        ...details,
+        details: sql`inquiry_workflows.details || excluded.details`,
+      }),
+    )
     .execute();
 }
 
@@ -467,12 +500,13 @@ export async function saveInquiryWorkflow(
 
     const loaded = await loadWorkflow(trx, booking);
     const { state } = loaded;
-    const prior = await trx
-      .selectFrom("inquiry_workflow_history")
-      .select(["request", "actor_id"])
-      .where("organizer_id", "=", target.organizerId)
-      .where("booking_request_id", "=", target.bookingId)
-      .where("request_id", "=", input.requestId)
+    const prior = await inquiryHistory(trx, target)
+      .select(["actor_id", sql<unknown>`metadata -> 'request'`.as("request")])
+      .where(
+        sql<string>`(metadata ->> 'requestId')::uuid`,
+        "=",
+        input.requestId,
+      )
       .executeTakeFirst();
 
     if (prior) {
@@ -545,21 +579,23 @@ export async function saveInquiryWorkflow(
 
     state.revision++;
     await persistWorkflow(trx, target, state);
-    await trx
-      .insertInto("inquiry_workflow_history")
-      .values({
-        organizer_id: target.organizerId,
-        booking_request_id: target.bookingId,
-        actor_id: actorId,
+    await createAuditEventData(trx, {
+      organizer_id: target.organizerId,
+      entity_id: target.bookingId,
+      entity_type: historyEntityType,
+      inquiry_workflow_booking_id: target.bookingId,
+      actor_id: actorId,
+      action: historyAction,
+      metadata: JSON.stringify({
         revision: state.revision,
-        request_id: input.requestId,
-        request: JSON.stringify(input),
+        requestId: input.requestId.toLowerCase(),
+        request: input,
         summary: update.summary,
         note: update.note ?? null,
-        scope: JSON.stringify(update.scope ?? []),
-        created_at: now,
-      })
-      .execute();
+        scope: update.scope ?? [],
+      }),
+      created_at: now,
+    });
 
     return loadHistory(trx, target, state);
   });

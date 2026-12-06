@@ -10,7 +10,7 @@
     "test:auth": "firebase emulators:exec --only auth --project demo-event-management --config tests/firebase.json \"tsx --test tests/auth.test.ts\"",
     "test:password": "tsx --test tests/password.test.ts",
     "test:edge": "tsx --test tests/edge-routes.test.ts tests/edge-auth.test.ts",
-    "test:inquiry-workflow": "tsx --test tests/inquiry-workflow.test.ts",
+    "test:inquiry-workflow": "tsx --test tests/inquiry-workflow.test.ts tests/inquiry-schema-migration.test.ts",
     "test:rls": "tsx --test tests/rls-migration.test.ts",
     "start": "tsx src/index.ts",
     "db:up": "docker compose --env-file .env -f compose.yaml up -d db",

@@ -1845,6 +1845,31 @@ test("confirmation requires the business rule, pins the issued scope and creates
   const { draft } = await call("/quotations/draft", 200, draftBody);
   await call("/quotations/draft", 409, draftBody);
   await call("/quotations/draft", 403, draftBody, buyer);
+
+  for (const step of [
+    {
+      kind: "schedule_consultation",
+      type: "visit",
+      date: "2099-07-03",
+      time: "10:00",
+      location: "Venue entrance",
+    },
+    {
+      kind: "record_consultation_outcome",
+      decisions: "Review the loading bay.",
+      nextAction: "Confirm venue access",
+      dueOn: null,
+    },
+  ]) {
+    const before = await call("/workflow", 200);
+    await call("/workflow", 200, {
+      expectedRevision: before.revision,
+      expectedBookingRevision: before.bookingRevision,
+      requestId: randomUUID(),
+      action: step,
+    });
+  }
+
   const reloadedDraft = await call("/quotations/prepare", 200);
   assert.equal(reloadedDraft.preparation.draft.revision, draft.revision);
   assert.equal((await call("/quotations", 200)).currentOffer.version, 1);
@@ -1899,30 +1924,6 @@ test("confirmation requires the business rule, pins the issued scope and creates
   assert.deepEqual(second.scope.dates, [savedDays[1]!.date]);
   await call("/confirmation", 409, action);
 
-  for (const step of [
-    {
-      kind: "schedule_consultation",
-      type: "visit",
-      date: "2099-07-03",
-      time: "10:00",
-      location: "Venue entrance",
-    },
-    {
-      kind: "record_consultation_outcome",
-      decisions: "Review the loading bay.",
-      nextAction: "Confirm venue access",
-      dueOn: null,
-    },
-  ]) {
-    const before = await call("/workflow", 200);
-    await call("/workflow", 200, {
-      expectedRevision: before.revision,
-      expectedBookingRevision: before.bookingRevision,
-      requestId: randomUUID(),
-      action: step,
-    });
-  }
-
   const undated = await call("/workflow", 200);
   assert.equal(undated.followUp.action, "Confirm venue access");
   assert.equal(undated.followUp.dueOn, null);
@@ -1976,6 +1977,17 @@ test("confirmation requires the business rule, pins the issued scope and creates
     memberSystemAdmin,
   );
   assert.equal(readback.brief.evidence, confirmation.evidence);
+  const disable = { expectedRevision: configured.ruleRevision, rule: null };
+  const disabled = await call("/confirmation/rule", 200, disable);
+  assert.equal(disabled.rule, null);
+  assert.ok(disabled.ruleRevision);
+  assert.notEqual(disabled.ruleRevision, configured.ruleRevision);
+  assert.deepEqual(disabled.brief, readback.brief);
+  await call("/confirmation/rule", 409, disable);
+  assert.deepEqual(
+    (await call("/confirmation", 200, confirmation)).brief,
+    readback.brief,
+  );
   await call("/confirmation", 403, undefined, buyer);
   await call("/confirmation", 404, undefined, betaAdmin, betaId);
   assert.deepEqual(results[0].brief.tasks, [
@@ -2291,8 +2303,15 @@ test("inbox attention follows the last observed customer message across staff ro
     ),
   );
   await pool.query(
-    "update inquiry_workflows set confirmed_at = now() where booking_request_id = $1 and organizer_id = $2",
-    [inquiryId, alphaId],
+    `with quote as (
+       insert into quotations (booking_request_id, version, base_amount_minor, total_amount_minor, created_by, offered_package_id)
+       select id, 1, 100, 100, customer_id, $3 from booking_requests where id = $1
+       returning id
+     )
+     insert into inquiry_event_briefs (booking_request_id, organizer_id, quotation_id, confirmed_by, rule_snapshot, evidence)
+     select $1, $2, quote.id, booking_requests.customer_id, '{}'::jsonb, 'Test confirmation'
+     from quote join booking_requests on booking_requests.id = $1`,
+    [inquiryId, alphaId, alphaPackageId],
   );
   await expectDeskResponse(
     request("/messages/conversation/messages", buyer, {

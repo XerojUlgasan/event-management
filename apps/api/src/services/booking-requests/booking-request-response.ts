@@ -47,10 +47,15 @@ export async function bookingRequestDtos(
   const milestones = await db
     .selectFrom("booking_requests as b")
     .leftJoin("inquiry_workflows as w", "w.booking_request_id", "b.id")
+    .leftJoin(
+      "inquiry_event_briefs as brief",
+      "brief.booking_request_id",
+      "b.id",
+    )
     .select([
       "b.id",
       sql<"booking_confirmed" | "inquiry_closed" | "quote_sent" | null>`case
-      when w.confirmed_at is not null then 'booking_confirmed'
+      when brief.confirmed_at is not null then 'booking_confirmed'
       when b.status in ('declined', 'cancelled') then null
       when w.closed_at is not null then 'inquiry_closed'
       when exists (select 1 from quotations q where q.booking_request_id=b.id and q.sent_at is not null and q.status <> 'draft') then 'quote_sent'

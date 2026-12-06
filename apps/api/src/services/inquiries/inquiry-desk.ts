@@ -155,7 +155,12 @@ export function clearInquiryWait(
 
     const thread = await trx
       .selectFrom("conversations")
-      .select(["id", "inquiry_waiting_message_id"])
+      .select([
+        "id",
+        sql<string | null>`(inquiry_attention->>'waitingMessageId')::uuid`.as(
+          "waiting_message_id",
+        ),
+      ])
       .where("organizer_id", "=", scope.organizerId)
       .where("booking_request_id", "=", id)
       .where("customer_id", "=", inquiry.customer_id)
@@ -165,14 +170,16 @@ export function clearInquiryWait(
 
     if (!thread) return "not-found";
 
-    if (!thread.inquiry_waiting_message_id) return "cleared";
+    if (!thread.waiting_message_id) return "cleared";
 
-    if (thread.inquiry_waiting_message_id !== waitingMessageId.toLowerCase())
+    if (thread.waiting_message_id !== waitingMessageId.toLowerCase())
       return "conflict";
 
     await trx
       .updateTable("conversations")
-      .set({ inquiry_waiting_message_id: null })
+      .set({
+        inquiry_attention: sql`coalesce(inquiry_attention, '{}'::jsonb) || '{"waitingMessageId":null}'::jsonb`,
+      })
       .where("id", "=", thread.id)
       .execute();
 

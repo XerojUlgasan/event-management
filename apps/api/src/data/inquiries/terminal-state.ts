@@ -1,6 +1,7 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { selectInquiryWorkflow } from "./select-inquiry-workflow.js";
 
 export function workflowTerminalState(
   status: string,
@@ -16,16 +17,13 @@ export function workflowTerminalState(
   });
 }
 
-// For a write, first lock the booking, then read its workflow in a new statement.
-// A competing confirmation may create the workflow row while the booking lock waits.
+// For a write, first lock the booking, then read its workflow and brief in a new statement.
 export async function getInquiryTerminalState(
   db: Kysely<DB>,
   booking: { id: string; status: string },
 ) {
-  const workflow = await db
-    .selectFrom("inquiry_workflows")
-    .select(["confirmed_at", "closed_at"])
-    .where("booking_request_id", "=", booking.id)
+  const workflow = await selectInquiryWorkflow(db, booking.id)
+    .select(["brief.confirmed_at", "workflow.closed_at"])
     .executeTakeFirst();
 
   return workflowTerminalState(booking.status, workflow);

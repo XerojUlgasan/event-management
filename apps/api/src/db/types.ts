@@ -59,6 +59,7 @@ export interface AuditEvents {
   entity_id: string;
   entity_type: string;
   id: Generated<string>;
+  inquiry_workflow_booking_id: string | null;
   metadata: Generated<Json>;
   organizer_id: Generated<string>;
 }
@@ -153,9 +154,7 @@ export interface Conversations {
   guest_customer_message_count: Generated<number>;
   guest_identity_id: string | null;
   id: Generated<string>;
-  inquiry_answered_customer_message_id: string | null;
-  inquiry_new_cleared: Generated<boolean>;
-  inquiry_waiting_message_id: string | null;
+  inquiry_attention: Json | null;
   organizer_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -199,33 +198,14 @@ export interface InquiryEventBriefs {
   tasks: Generated<Json>;
 }
 
-export interface InquiryWorkflowHistory {
-  actor_id: string | null;
-  booking_request_id: string;
-  created_at: Generated<Timestamp>;
-  id: Generated<string>;
-  note: string | null;
-  organizer_id: string;
-  request: Json;
-  request_id: string;
-  revision: number;
-  scope: Json;
-  summary: string;
-}
-
 export interface InquiryWorkflows {
-  agreed_scope: Json | null;
   booking_request_id: string;
   closed_at: Timestamp | null;
-  confirmed_at: Timestamp | null;
-  consultation: Json | null;
-  feasibility_checks: Generated<Json>;
+  details: Generated<Json>;
   follow_up_action: string | null;
   follow_up_due_on: Timestamp | null;
   follow_up_time_zone: string | null;
   organizer_id: string;
-  quotation_draft: Json | null;
-  quotation_draft_revision: string | null;
   revision: Generated<number>;
 }
 
@@ -286,15 +266,6 @@ export interface Notifications {
   type: string;
 }
 
-export interface OrganizerConfirmationRules {
-  authority: string | null;
-  evidence_prompt: string | null;
-  organizer_id: string;
-  revision: Generated<string>;
-  updated_at: Generated<Timestamp>;
-  updated_by: string;
-}
-
 export interface OrganizerMemberships {
   activated_at: Timestamp | null;
   created_at: Generated<Timestamp>;
@@ -305,6 +276,7 @@ export interface OrganizerMemberships {
 
 export interface Organizers {
   business_named_at: Timestamp | null;
+  confirmation_rule: Json | null;
   id: Generated<string>;
   name: string;
   published_at: Timestamp | null;
@@ -497,13 +469,11 @@ export interface DB {
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
   inquiry_event_briefs: InquiryEventBriefs;
-  inquiry_workflow_history: InquiryWorkflowHistory;
   inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;
   messages: Messages;
   notifications: Notifications;
-  organizer_confirmation_rules: OrganizerConfirmationRules;
   organizer_memberships: OrganizerMemberships;
   organizer_subscription_payments: OrganizerSubscriptionPayments;
   organizer_subscriptions: OrganizerSubscriptions;

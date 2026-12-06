@@ -1,8 +1,9 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { saveDraftBody } from "../../controllers/quotations/schemas.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
+import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import type { DB } from "../../db/types.js";
 import { closed, failure } from "./quotation-context.js";
@@ -19,10 +20,14 @@ export function saveInquiryQuotationDraft(
     if (!booking || booking.organizer_id !== organizerId)
       return failure("Inquiry not found", 404);
 
-    const workflow = await trx
-      .selectFrom("inquiry_workflows")
-      .select(["confirmed_at", "closed_at", "quotation_draft_revision"])
-      .where("booking_request_id", "=", id)
+    const workflow = await selectInquiryWorkflow(trx, id)
+      .select([
+        "brief.confirmed_at",
+        "workflow.closed_at",
+        sql<string | null>`workflow.details #>> '{quotationDraft,revision}'`.as(
+          "quotation_draft_revision",
+        ),
+      ])
       .executeTakeFirst();
 
     if (closed(booking) || workflow?.closed_at || workflow?.confirmed_at)
@@ -47,14 +52,18 @@ export function saveInquiryQuotationDraft(
       revisionReason: input.revisionReason,
       terms: input.terms ?? null,
     };
-    const values = {
-      quotation_draft: JSON.stringify(draft),
-      quotation_draft_revision: draft.revision,
-    };
     await trx
       .insertInto("inquiry_workflows")
-      .values({ booking_request_id: id, organizer_id: organizerId, ...values })
-      .onConflict((oc) => oc.column("booking_request_id").doUpdateSet(values))
+      .values({
+        booking_request_id: id,
+        organizer_id: organizerId,
+        details: JSON.stringify({ quotationDraft: draft }),
+      })
+      .onConflict((oc) =>
+        oc.column("booking_request_id").doUpdateSet({
+          details: sql`inquiry_workflows.details || excluded.details`,
+        }),
+      )
       .execute();
 
     return { draft };

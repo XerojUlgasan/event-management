@@ -37,7 +37,7 @@ export function customerMessages(
 
 const closed = sql<boolean>`workflow.closed_at is not null or booking_requests.status in ('declined', 'cancelled')`;
 
-const confirmed = sql<boolean>`workflow.confirmed_at is not null`;
+const confirmed = sql<boolean>`brief.confirmed_at is not null`;
 
 export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
   const rows = submittedInquiries(db, scope)
@@ -45,6 +45,11 @@ export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
       join
         .onRef("workflow.booking_request_id", "=", "booking_requests.id")
         .onRef("workflow.organizer_id", "=", "booking_requests.organizer_id"),
+    )
+    .leftJoin("inquiry_event_briefs as brief", (join) =>
+      join
+        .onRef("brief.booking_request_id", "=", "booking_requests.id")
+        .onRef("brief.organizer_id", "=", "booking_requests.organizer_id"),
     )
     .leftJoin("conversations as thread", (join) =>
       join
@@ -77,12 +82,16 @@ export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
         "cursor_submitted_at",
       ),
       "thread.id as conversation_id",
-      "thread.inquiry_waiting_message_id as waiting_message_id",
+      sql<
+        string | null
+      >`(thread.inquiry_attention->>'waitingMessageId')::uuid`.as(
+        "waiting_message_id",
+      ),
       "customer_message.id as last_customer_message_id",
-      sql<boolean>`not coalesce(thread.inquiry_new_cleared, false)`.as(
+      sql<boolean>`not coalesce((thread.inquiry_attention->>'newCleared')::boolean, false)`.as(
         "new_pending",
       ),
-      sql<boolean>`customer_message.id is distinct from thread.inquiry_answered_customer_message_id`.as(
+      sql<boolean>`customer_message.id is distinct from (thread.inquiry_attention->>'answeredCustomerMessageId')::uuid`.as(
         "unanswered",
       ),
       closed.as("closed"),

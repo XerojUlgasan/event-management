@@ -7,6 +7,7 @@ import {
   type SaveConfirmationRuleInput,
 } from "@event-management/contracts/inquiry-confirmation";
 import { sql, type Kysely, type Transaction, type Selectable } from "kysely";
+import { z } from "zod";
 import type { DB, Quotations } from "../../db/types.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
@@ -42,6 +43,21 @@ function membership(db: Kysely<DB>, viewer: Viewer) {
     .where(activeOrganizerManager("organizer_memberships"));
 }
 
+const storedRuleSchema = confirmationRuleSchema
+  .extend({
+    authority: confirmationRuleSchema.shape.authority.nullable(),
+    evidencePrompt: confirmationRuleSchema.shape.evidencePrompt.nullable(),
+    revision: z.uuid(),
+  })
+  .nullable();
+
+function organizerRule(db: Kysely<DB>, organizerId: string) {
+  return db
+    .selectFrom("organizers")
+    .select("confirmation_rule")
+    .where("id", "=", organizerId);
+}
+
 function summarizeQuote(row: Selectable<Quotations>) {
   return {
     id: row.id,
@@ -73,14 +89,14 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
   if (!manager)
     return serviceError("Organizer management access required", 403);
 
-  const policy = await trx
-    .selectFrom("organizer_confirmation_rules")
-    .selectAll()
-    .where("organizer_id", "=", viewer.organizerId)
-    .executeTakeFirst();
+  const organizer = await organizerRule(
+    trx,
+    viewer.organizerId,
+  ).executeTakeFirstOrThrow();
+  const policy = storedRuleSchema.parse(organizer.confirmation_rule);
   const workflow = await trx
     .selectFrom("inquiry_workflows")
-    .select(["closed_at", "confirmed_at"])
+    .select("closed_at")
     .where("booking_request_id", "=", booking.id)
     .executeTakeFirst();
   const quote = await latestDeliveredQuoteData(trx, booking.id);
@@ -90,12 +106,7 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
     .where("booking_request_id", "=", booking.id)
     .where("organizer_id", "=", viewer.organizerId)
     .executeTakeFirst();
-  const rule = policy?.authority
-    ? confirmationRuleSchema.parse({
-        authority: policy.authority,
-        evidencePrompt: policy.evidence_prompt,
-      })
-    : null;
+  const rule = policy?.authority ? confirmationRuleSchema.parse(policy) : null;
   const quoteSummary = quote ? summarizeQuote(quote) : null;
   const authorized =
     !!rule && (manager.role === "owner" || rule.authority === "owner_or_admin");
@@ -109,7 +120,6 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
       !!quoteSummary?.scope &&
       !event &&
       !workflow?.closed_at &&
-      !workflow?.confirmed_at &&
       !["declined", "cancelled"].includes(booking.status),
     currentQuote: quoteSummary,
     brief: event
@@ -150,12 +160,8 @@ export function saveInquiryConfirmationRule(
     if (!(await eligibleBooking(trx, viewer).executeTakeFirst()))
       return serviceError("Inquiry not found", 404);
 
-    // Serialize first-time configuration too, when a rule row does not exist yet.
-    await trx
-      .selectFrom("organizers")
-      .select("id")
-      .where("id", "=", viewer.organizerId)
-      .forUpdate()
+    const organizer = await organizerRule(trx, viewer.organizerId)
+      .forNoKeyUpdate()
       .executeTakeFirstOrThrow();
     const member = await membership(trx, viewer).forShare().executeTakeFirst();
 
@@ -165,11 +171,7 @@ export function saveInquiryConfirmationRule(
         403,
       );
 
-    const old = await trx
-      .selectFrom("organizer_confirmation_rules")
-      .select("revision")
-      .where("organizer_id", "=", viewer.organizerId)
-      .executeTakeFirst();
+    const old = storedRuleSchema.parse(organizer.confirmation_rule);
 
     if ((old?.revision ?? null) !== input.expectedRevision)
       return serviceError(
@@ -177,17 +179,18 @@ export function saveInquiryConfirmationRule(
         409,
       );
 
-    const values = {
-      authority: input.rule?.authority ?? null,
-      evidence_prompt: input.rule?.evidencePrompt ?? null,
-      updated_by: viewer.actorId,
-      updated_at: sql<Date>`clock_timestamp()`,
-      revision: sql<string>`gen_random_uuid()`,
-    };
     await trx
-      .insertInto("organizer_confirmation_rules")
-      .values({ organizer_id: viewer.organizerId, ...values })
-      .onConflict((oc) => oc.column("organizer_id").doUpdateSet(values))
+      .updateTable("organizers")
+      .set({
+        confirmation_rule: sql`jsonb_build_object(
+          'authority', ${input.rule?.authority ?? null}::text,
+          'evidencePrompt', ${input.rule?.evidencePrompt ?? null}::text,
+          'updatedBy', ${viewer.actorId}::uuid,
+          'updatedAt', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+          'revision', gen_random_uuid()
+        )`,
+      })
+      .where("id", "=", viewer.organizerId)
       .execute();
 
     return state(trx, viewer);
@@ -232,16 +235,14 @@ export function confirmInquiry(
       return state(trx, viewer);
     }
 
-    const policy = await trx
-      .selectFrom("organizer_confirmation_rules")
-      .selectAll()
-      .where("organizer_id", "=", viewer.organizerId)
+    const organizer = await organizerRule(trx, viewer.organizerId)
       .forShare()
-      .executeTakeFirst();
+      .executeTakeFirstOrThrow();
+    const policy = storedRuleSchema.parse(organizer.confirmation_rule);
 
     if (
       !policy?.authority ||
-      !policy.evidence_prompt ||
+      !policy.evidencePrompt ||
       policy.revision !== input.ruleRevision
     )
       return serviceError(
@@ -256,7 +257,6 @@ export function confirmInquiry(
       .selectFrom("inquiry_workflows")
       .select([
         "closed_at",
-        "confirmed_at",
         "follow_up_action",
         sql<string | null>`follow_up_due_on::text`.as("due_on"),
       ])
@@ -266,7 +266,6 @@ export function confirmInquiry(
 
     if (
       workflow?.closed_at ||
-      workflow?.confirmed_at ||
       ["declined", "cancelled"].includes(booking.status)
     )
       return serviceError("Only an open inquiry can be confirmed", 409);
@@ -290,7 +289,7 @@ export function confirmInquiry(
     )
       tasks.push({ action: workflow.follow_up_action, dueOn: workflow.due_on });
 
-    const event = await trx
+    await trx
       .insertInto("inquiry_event_briefs")
       .values({
         organizer_id: viewer.organizerId,
@@ -301,24 +300,10 @@ export function confirmInquiry(
         tasks: JSON.stringify(tasks),
         rule_snapshot: JSON.stringify({
           authority: policy.authority,
-          evidencePrompt: policy.evidence_prompt,
+          evidencePrompt: policy.evidencePrompt,
           revision: policy.revision,
         }),
       })
-      .returning("confirmed_at")
-      .executeTakeFirstOrThrow();
-    await trx
-      .insertInto("inquiry_workflows")
-      .values({
-        organizer_id: viewer.organizerId,
-        booking_request_id: booking.id,
-        confirmed_at: event.confirmed_at,
-      })
-      .onConflict((oc) =>
-        oc
-          .column("booking_request_id")
-          .doUpdateSet({ confirmed_at: event.confirmed_at }),
-      )
       .execute();
     await postInquiryMilestone(trx, {
       ...viewer,

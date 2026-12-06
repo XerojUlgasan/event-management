@@ -293,7 +293,6 @@ export async function createMessageData(
         .set({ closed_at: null })
         .where("booking_request_id", "=", inquiry.id)
         .where("organizer_id", "=", conversation.organizer_id)
-        .where("confirmed_at", "is", null)
         .execute();
       await touchBookingRevisionData(trx, inquiry.id);
     }
@@ -305,14 +304,20 @@ export async function createMessageData(
         ai_enabled: aiEnabled,
         ai_version: aiVersion,
         ...(senderRole === "admin" ? { ai_handoff: aiHandoff } : {}),
-        ...(inquiry && senderRole === "customer"
-          ? { inquiry_waiting_message_id: null }
-          : {}),
-        ...(answersLatest || reopens ? { inquiry_new_cleared: true } : {}),
-        ...(answersLatest
+        ...(inquiry && (senderRole === "customer" || answersLatest || reopens)
           ? {
-              inquiry_answered_customer_message_id: answeredCustomerMessageId,
-              ...(waitForReply ? { inquiry_waiting_message_id: row.id } : {}),
+              inquiry_attention: sql`coalesce(inquiry_attention, '{}'::jsonb) || ${JSON.stringify(
+                {
+                  ...(senderRole === "customer"
+                    ? { waitingMessageId: null }
+                    : {}),
+                  ...(answersLatest || reopens ? { newCleared: true } : {}),
+                  ...(answersLatest ? { answeredCustomerMessageId } : {}),
+                  ...(answersLatest && waitForReply
+                    ? { waitingMessageId: row.id }
+                    : {}),
+                },
+              )}::jsonb`,
             }
           : {}),
       })

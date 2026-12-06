@@ -283,6 +283,15 @@ test("workflow actions retain private scope and history, serialize retries and d
   assert.ok(
     changed.history.some(({ note }) => note === "Saturday crew booked"),
   );
+  const memberToken = member.Cookie.match(/em_session=([^;]+)/)?.[1];
+  assert.ok(memberToken);
+  const memberId = (
+    await db
+      .selectFrom("sessions")
+      .select("user_id")
+      .where("token_hash", "=", hashSessionToken(memberToken))
+      .executeTakeFirstOrThrow()
+  ).user_id;
   const guestUpdate = await save({
     kind: "record_agreement",
     scope: { guestCount: 100 },
@@ -417,6 +426,53 @@ test("workflow actions retain private scope and history, serialize retries and d
   assert.ok(closed.closedAt);
   assert.equal(closed.followUp, null);
   assert.equal(closed.history[0].note, "Private closure detail");
+  const auditRows = await db
+    .selectFrom("audit_events")
+    .select([
+      "organizer_id",
+      "actor_id",
+      "action",
+      "entity_type",
+      "entity_id",
+      "inquiry_workflow_booking_id",
+      "metadata",
+    ])
+    .where("inquiry_workflow_booking_id", "=", inquiryId)
+    .orderBy("created_at")
+    .execute();
+  assert.equal(auditRows.length, closed.revision);
+  assert.ok(
+    auditRows.every(
+      (row) =>
+        row.organizer_id === business &&
+        row.actor_id === memberId &&
+        row.action === "inquiry.workflow_changed" &&
+        row.entity_type === "booking_request" &&
+        row.entity_id === inquiryId &&
+        row.inquiry_workflow_booking_id === inquiryId,
+    ),
+  );
+  const metadataKeys = [
+    "note",
+    "request",
+    "requestId",
+    "revision",
+    "scope",
+    "summary",
+  ];
+  assert.ok(
+    auditRows.every(
+      ({ metadata }) =>
+        JSON.stringify(Object.keys(metadata as object).sort()) ===
+        JSON.stringify(metadataKeys),
+    ),
+  );
+  assert.ok(
+    auditRows.some(
+      ({ metadata }) =>
+        (metadata as { note: string }).note === "Private closure detail",
+    ),
+  );
   await call(
     path,
     409,
@@ -468,7 +524,7 @@ test("workflow actions retain private scope and history, serialize retries and d
   }
 
   const permission = await pool.query<{ allowed: boolean }>(
-    `select has_table_privilege(role, 'inquiry_workflow_history', 'SELECT') as allowed from unnest(array['anon', 'authenticated']) as role`,
+    `select has_table_privilege(role, 'audit_events', 'SELECT') as allowed from unnest(array['anon', 'authenticated']) as role`,
   );
   assert.ok(permission.rows.every(({ allowed }) => !allowed));
 });
@@ -630,12 +686,12 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   const customer = await account();
   const { inquiryId } = await submitInquiry(business, customer);
   const inquiry = `${operations}/inquiries/${inquiryId}`;
-  const { bookingRequest } = await call(inquiry, 200, owner);
+  const { bookingRequest: initialBooking } = await call(inquiry, 200, owner);
   await call(`${inquiry}/custom-package`, 200, owner, {
     name: "Reception",
     maxGuests: 120,
     price: { kind: "fixed", currency: "PHP", amountMinor: 10000 },
-    expectedBookingUpdatedAt: bookingRequest.updatedAt,
+    expectedBookingUpdatedAt: initialBooking.updatedAt,
   });
   const { preparation } = await call(
     `${inquiry}/quotations/prepare`,
@@ -694,10 +750,59 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
 test("customer cancellation waiting on a confirmation sees the workflow committed under the booking lock", async () => {
   const business = await organizer("Confirmation");
   const customer = await account();
-  const admin = await account(business, "admin");
+  const owner = await account(business, "admin");
+  await db
+    .updateTable("organizer_memberships")
+    .set({ role: "owner", activated_at: new Date() })
+    .where("organizer_id", "=", business)
+    .execute();
   const { inquiryId } = await submitInquiry(business, customer);
+  const inquiry = `${operations}/inquiries/${inquiryId}`;
+  const { bookingRequest: initialBooking } = await call(inquiry, 200, owner);
+  await call(`${inquiry}/custom-package`, 200, owner, {
+    name: "Confirmed reception",
+    maxGuests: 100,
+    price: { kind: "fixed", currency: "PHP", amountMinor: 10000 },
+    expectedBookingUpdatedAt: initialBooking.updatedAt,
+  });
+  const { preparation } = await call(
+    `${inquiry}/quotations/prepare`,
+    200,
+    owner,
+  );
+  const { quotation } = await call(`${inquiry}/quotations/send`, 200, owner, {
+    requestId: randomUUID(),
+    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
+    expectedDraftRevision: null,
+    packageId: preparation.packageId,
+    currentOffer: null,
+    revisionReason: null,
+    items: [],
+  });
+  await call(`${inquiry}/confirmation/rule`, 200, owner, {
+    expectedRevision: null,
+    rule: { authority: "owner", evidencePrompt: "Agreement reference" },
+  });
+  const ownerToken = owner.Cookie.match(/em_session=([^;]+)/)?.[1];
+  assert.ok(ownerToken);
+  const ownerId = (
+    await db
+      .selectFrom("sessions")
+      .select("user_id")
+      .where("token_hash", "=", hashSessionToken(ownerToken))
+      .executeTakeFirstOrThrow()
+  ).user_id;
+  const ruleSnapshot = (
+    await db
+      .selectFrom("organizers")
+      .select("confirmation_rule")
+      .where("id", "=", business)
+      .executeTakeFirstOrThrow()
+  ).confirmation_rule;
   const path = workflowPath(inquiryId);
-  const start = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  const start = inquiryWorkflowSchema.parse(await call(path, 200, owner));
   const client = await pool.connect();
   let pending: Promise<Response> | undefined;
 
@@ -729,8 +834,16 @@ test("customer cancellation waiting on a confirmation sees the workflow committe
 
     assert.ok(blocked, "Cancellation must wait for the booking lock");
     await client.query(
-      "insert into inquiry_workflows (booking_request_id, organizer_id, confirmed_at) values ($1, $2, clock_timestamp())",
-      [inquiryId, business],
+      `insert into inquiry_event_briefs
+        (booking_request_id, organizer_id, quotation_id, confirmed_by, rule_snapshot, evidence, tasks)
+       values ($1, $2, $3, $4, $5::jsonb, 'Agreement recorded', '[]'::jsonb)`,
+      [
+        inquiryId,
+        business,
+        quotation.id,
+        ownerId,
+        JSON.stringify(ruleSnapshot),
+      ],
     );
     await client.query("commit");
     assert.equal((await pending).status, 409);
@@ -759,5 +872,5 @@ test("customer cancellation waiting on a confirmation sees the workflow committe
   assert.equal(bookingRequest.status, "under_review");
   assert.equal(bookingRequest.updatedAt, start.bookingRevision);
   assert.equal(bookingRequest.requestedDays[0].startsAt, null);
-  assert.equal((await call(path, 200, admin)).terminalState, "confirmed");
+  assert.equal((await call(path, 200, owner)).terminalState, "confirmed");
 });

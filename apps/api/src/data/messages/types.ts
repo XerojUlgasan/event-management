@@ -4,10 +4,7 @@ import type { Conversations, Messages } from "../../db/types.js";
 
 type ConversationRow = Omit<
   Selectable<Conversations>,
-  | "conversation_memory"
-  | "inquiry_answered_customer_message_id"
-  | "inquiry_new_cleared"
-  | "inquiry_waiting_message_id"
+  "conversation_memory" | "inquiry_attention"
 >;
 
 export type ConversationWithCustomer = ConversationRow & {

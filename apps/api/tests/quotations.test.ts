@@ -302,6 +302,7 @@ async function matrixSnapshot(id: string) {
       (SELECT coalesce(json_agg(p ORDER BY p.id), '[]') FROM packages p WHERE p.custom_for_booking_request_id = $1) AS proposals,
       (SELECT coalesce(json_agg(p ORDER BY p.id), '[]') FROM packages p WHERE p.package_type = 'catalog') AS catalog,
       (SELECT coalesce(json_agg(q ORDER BY q.id), '[]') FROM quotations q WHERE q.booking_request_id = $1) AS quotations,
+      (SELECT row_to_json(brief) FROM inquiry_event_briefs brief WHERE brief.booking_request_id = $1) AS brief,
       (SELECT coalesce(json_agg(c ORDER BY c.id), '[]') FROM conversations c WHERE c.booking_request_id = $1) AS conversations,
       (SELECT coalesce(json_agg(m ORDER BY m.id), '[]') FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.booking_request_id = $1) AS messages,
       (SELECT coalesce(json_agg(a ORDER BY a.id), '[]') FROM audit_events a) AS audits`,
@@ -309,6 +310,28 @@ async function matrixSnapshot(id: string) {
   );
 
   return result.rows[0];
+}
+
+async function insertConfirmedBrief(bookingId: string) {
+  const quotation = await pool.query<{ id: string }>(
+    `INSERT INTO quotations (
+      booking_request_id, version, currency, base_amount_minor,
+      total_amount_minor, items, status, created_by, offered_package_id, sent_at
+    ) VALUES ($1, 1, 'PHP', 100, 100, '[]'::jsonb, 'sent', $2, $3, now())
+    RETURNING id`,
+    [bookingId, adminId, packageId],
+  );
+  await pool.query(
+    `INSERT INTO inquiry_event_briefs (
+      booking_request_id, organizer_id, quotation_id, confirmed_by,
+      rule_snapshot, evidence, tasks
+    )
+    SELECT booking.id, booking.organizer_id, $2, $3, '{}'::jsonb,
+      'Agreement recorded', '[]'::jsonb
+    FROM booking_requests booking
+    WHERE booking.id = $1`,
+    [bookingId, quotation.rows[0].id, adminId],
+  );
 }
 
 const matrixOperations: MatrixOperation[] = [
@@ -362,12 +385,15 @@ test("booking status eligibility for every quotation and proposal write", async 
 test("explicit closure and confirmation block legacy status and proposal writes", async () => {
   for (const state of ["closed", "confirmed"]) {
     const fixture = await matrixFixture("scratch");
-    await pool.query(
-      `insert into inquiry_workflows (booking_request_id, organizer_id, closed_at, confirmed_at)
-       select id, organizer_id, case when $2 = 'closed' then now() end, case when $2 = 'confirmed' then now() end
-       from booking_requests where id = $1`,
-      [fixture.id, state],
-    );
+
+    if (state === "closed")
+      await pool.query(
+        `INSERT INTO inquiry_workflows (booking_request_id, organizer_id, closed_at)
+         SELECT id, organizer_id, now() FROM booking_requests WHERE id = $1`,
+        [fixture.id],
+      );
+    else await insertConfirmedBrief(fixture.id);
+
     const before = await matrixSnapshot(fixture.id);
     await read(
       await call(`/admin/booking-requests/${fixture.id}/status`, "PATCH", {

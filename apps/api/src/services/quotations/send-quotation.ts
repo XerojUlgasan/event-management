@@ -8,11 +8,12 @@ import {
   type QuotationItem,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
+import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { createQuotationMessageData } from "../../data/messages/create-quotation-message.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { createQuotationData } from "../../data/quotations/create-quotation.js";
@@ -80,10 +81,16 @@ export async function sendQuotationService(
         return failure("Quotation send request ID has already been used", 409);
       }
 
-      const workflow = await trx
-        .selectFrom("inquiry_workflows")
-        .select(["confirmed_at", "closed_at", "quotation_draft_revision"])
-        .where("booking_request_id", "=", booking.id)
+      const workflow = await selectInquiryWorkflow(trx, booking.id)
+        .select([
+          "brief.confirmed_at",
+          "workflow.closed_at",
+          sql<
+            string | null
+          >`workflow.details #>> '{quotationDraft,revision}'`.as(
+            "quotation_draft_revision",
+          ),
+        ])
         .executeTakeFirst();
 
       if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
@@ -254,7 +261,7 @@ export async function sendQuotationService(
       if (workflow?.quotation_draft_revision)
         await trx
           .updateTable("inquiry_workflows")
-          .set({ quotation_draft: null, quotation_draft_revision: null })
+          .set({ details: sql`details - 'quotationDraft'` })
           .where("booking_request_id", "=", booking.id)
           .execute();
 

@@ -4,7 +4,6 @@ datasource db {
 
 model User {
   confirmedInquiryBriefs InquiryEventBrief[]
-  updatedConfirmationRules OrganizerConfirmationRule[]
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   firebaseUid  String?   @unique @map("firebase_uid")
   passwordHash String?   @map("password_hash")
@@ -25,13 +24,12 @@ model User {
   showcaseRecords ShowcaseRecord[]
   notifications Notification[]
   organizerMemberships OrganizerMembership[]
-  inquiryWorkflowHistory InquiryWorkflowHistory[]
 
   @@map("users")
 }
 
 model Organizer {
-  confirmationRule OrganizerConfirmationRule?
+  confirmationRule Json? @map("confirmation_rule") @db.JsonB
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   slug String @unique
   name String
@@ -114,9 +112,7 @@ model Conversation {
   aiVersion       Int       @default(0) @map("ai_version")
   aiHandoff       Json?     @map("ai_handoff") @db.JsonB
   conversationMemory String? @map("conversation_memory") @db.Text
-  inquiryAnsweredCustomerMessageId String? @map("inquiry_answered_customer_message_id") @db.Uuid
-  inquiryWaitingMessageId String? @map("inquiry_waiting_message_id") @db.Uuid
-  inquiryNewCleared Boolean @default(false) @map("inquiry_new_cleared")
+  inquiryAttention Json? @map("inquiry_attention") @db.JsonB
   bookingRequestId String?  @unique @map("booking_request_id") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -496,6 +492,8 @@ model AuditEvent {
   entityType String @map("entity_type")
   entityId String @map("entity_id") @db.Uuid
   metadata Json @default("{}") @db.JsonB
+  inquiryWorkflowBookingId String? @map("inquiry_workflow_booking_id") @db.Uuid
+  inquiryWorkflow InquiryWorkflow? @relation(fields: [organizerId, inquiryWorkflowBookingId], references: [organizerId, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "audit_events_inquiry_workflow_fkey")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
@@ -670,34 +668,16 @@ model InquiryWorkflow {
   bookingRequestId String @id @map("booking_request_id") @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
-  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
-  quotationDraft Json? @map("quotation_draft") @db.JsonB
-  quotationDraftRevision String? @map("quotation_draft_revision") @db.Uuid
   followUpAction String? @map("follow_up_action")
   followUpDueOn DateTime? @map("follow_up_due_on") @db.Date
   followUpTimeZone String? @map("follow_up_time_zone")
   revision Int @default(0)
-  agreedScope Json? @map("agreed_scope") @db.JsonB
-  feasibilityChecks Json @default("[]") @map("feasibility_checks") @db.JsonB
-  consultation Json? @db.JsonB
-  history InquiryWorkflowHistory[]
+  details Json @default("{}") @db.JsonB
+  history AuditEvent[]
 
   @@unique([organizerId, bookingRequestId], map: "inquiry_workflows_organizer_booking_key")
 
   @@map("inquiry_workflows")
-}
-
-model OrganizerConfirmationRule {
-  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  updater User @relation(fields: [updatedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  organizerId String @id @map("organizer_id") @db.Uuid
-  revision String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  authority String?
-  evidencePrompt String? @map("evidence_prompt")
-  updatedBy String @map("updated_by") @db.Uuid
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-
-  @@map("organizer_confirmation_rules")
 }
 
 model InquiryEventBrief {
@@ -715,24 +695,4 @@ model InquiryEventBrief {
 
   @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")
   @@map("inquiry_event_briefs")
-}
-
-model InquiryWorkflowHistory {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organizerId String @map("organizer_id") @db.Uuid
-  bookingRequestId String @map("booking_request_id") @db.Uuid
-  actorId String? @map("actor_id") @db.Uuid
-  requestId String @map("request_id") @db.Uuid
-  revision Int
-  request Json @db.JsonB
-  summary String
-  note String?
-  scope Json @db.JsonB
-  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
-  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  workflow InquiryWorkflow @relation(fields: [organizerId, bookingRequestId], references: [organizerId, bookingRequestId], onDelete: Cascade, onUpdate: NoAction)
-
-  @@unique([bookingRequestId, revision])
-  @@unique([bookingRequestId, requestId])
-  @@map("inquiry_workflow_history")
 }

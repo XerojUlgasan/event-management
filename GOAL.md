@@ -50,3 +50,29 @@ Primary automated cases live in [organizer-inquiries.test.ts](apps/api/tests/org
 - Head stopped the task-owned web and Node servers, Edge Functions, local R2, Supabase project `inquiry-desk-f840-final`, and PostgreSQL container `salikha-inquiry-desk-f840`. Verified their listeners were closed and volumes preserved. Other rooms continued running. Hosted migrations, deployment, and a live sales pilot are outside this local release.
 
 For an owner walkthrough, open the signed-in organizer workspace and choose **Inquiries**. For the other side, use the customer's **My Events** or its linked **Messages** conversation.
+
+## Inquiry schema consolidation
+
+Migration `20261206140000_simplify_inquiry_metadata` copies confirmation rules into
+`organizers.confirmation_rule`, workflow history into `audit_events`, and inbox
+attention into `conversations.inquiry_attention`. Workflows retain typed
+follow-up fields and store private details and the quotation draft in JSONB.
+The event brief supplies the confirmation timestamp and preserves its exact
+quotation link. The API uses the existing website contracts.
+
+The upgrade retains the original event brief timestamp. It accepts the legacy
+workflow copy at millisecond precision and rejects missing or inconsistent
+briefs. The migration test also checks nested nulls, original history IDs and
+timestamps, retry and revision uniqueness, tenant ownership, and cascade behavior.
+
+- `pnpm db:test test:inquiry-workflow test:organizer-inquiries test:quotations test:rls`
+  passed 47 checks. Eight Edge route unit tests passed. API and website type
+  checks and scoped lint and formatting passed.
+- The migration applied to the existing `inquiry-desk-f840-final` local preview.
+  All six inquiry counts matched in a signed-in browser before and after it.
+  The confirmed detail still showed the issued quote version and private
+  evidence. The signed-in customer API still returned the confirmation and
+  excluded private workflow fields.
+- Task-owned test databases stopped. The existing preview remains at
+  `http://127.0.0.1:42180`. Its scoped stop command from this worktree is
+  `.scratch/inquiry-verification/stop-preview.sh`.
