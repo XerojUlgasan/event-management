@@ -18,7 +18,10 @@ export async function readMessageImageService(
 ) {
   const image = await findPrivateMessageImageData(db, id);
 
-  if (!image || image.interpretation === null)
+  if (
+    !image ||
+    (image.interpretation === null && !image.validated_inquiry_photo)
+  )
     return { kind: "not-found" as const };
 
   let allowed = false;
@@ -29,13 +32,14 @@ export async function readMessageImageService(
     if (resolved.kind === "ok") {
       const { user } = resolved.session;
       allowed =
-        user.role !== "super_admin" &&
+        (user.role !== "super_admin" || image.is_storefront_inquiry) &&
         (user.id === image.customer_id ||
           (!image.is_organizer_assistant &&
             (await canAdminReadMessageImageData(
               db,
               image.organizer_id,
               user.id,
+              image.is_storefront_inquiry,
             ))));
     }
   }

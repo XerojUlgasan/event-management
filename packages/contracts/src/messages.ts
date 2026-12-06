@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inquiryCatalogItemSchema } from "./inquiry-desk.js";
 import {
   messageImageSchema,
   messageProcessingSchema,
@@ -88,6 +89,10 @@ export const chatMessageSchema = z.object({
   images: z.array(messageImageSchema),
   processing: messageProcessingSchema.nullable(),
   quotationId: z.string().uuid().nullable(),
+  sharedCatalog: inquiryCatalogItemSchema
+    .extend({ withdrawn: z.boolean() })
+    .nullable()
+    .optional(),
   catalogBrowse: catalogBrowseSchema.optional(),
   catalogRecommendations: catalogRecommendationsSchema.optional(),
   suggestedReplies: suggestedRepliesSchema.optional(),

@@ -3,6 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import type { Context } from "hono";
 import type { HonoEnv } from "../../types/hono.js";
 import { customerMessageBodySchema } from "./schemas.js";
+import { adminReplyBodySchema } from "./inquiry-reply.js";
+import { inquiryReplySchema } from "@event-management/contracts/inquiry-desk";
 import { checkMessageImages } from "../../services/messages/prepare-message-images.js";
 import {
   MAX_MESSAGE_BODY_LENGTH,
@@ -13,6 +15,8 @@ export const multipartMessageSchema = z.object({
   body: z.string().trim().max(MAX_MESSAGE_BODY_LENGTH).optional(),
   conversationId: z.string().uuid().optional(),
   requestId: z.string().uuid().optional(),
+  answeredCustomerMessageId: z.union([z.uuid(), z.literal("null")]).optional(),
+  waitForReply: z.enum(["true", "false"]).optional(),
   images: z
     .any()
     .openapi({
@@ -55,11 +59,16 @@ export async function parseMessageInput(
       throw new HTTPException(400, { message: "Invalid multipart message" });
     }
 
+    const fields = ["body", "conversationId", "requestId"];
+
+    if (audience === "admin")
+      fields.push("answeredCustomerMessageId", "waitForReply");
+
     for (const key of form.keys())
-      if (!["body", "conversationId", "requestId", "images"].includes(key))
+      if (key !== "images" && !fields.includes(key))
         throw new HTTPException(400, { message: "Invalid message field" });
 
-    for (const key of ["body", "conversationId", "requestId"])
+    for (const key of fields)
       if (form.getAll(key).length > 1)
         throw new HTTPException(400, { message: "Repeated message field" });
 
@@ -71,10 +80,11 @@ export async function parseMessageInput(
     files = images as File[];
     raw = {
       body: form.get("body") ?? "",
-      ...(form.has("conversationId")
-        ? { conversationId: form.get("conversationId") }
-        : {}),
-      ...(form.has("requestId") ? { requestId: form.get("requestId") } : {}),
+      ...Object.fromEntries(
+        fields
+          .filter((key) => form.has(key))
+          .map((key) => [key, form.get(key)]),
+      ),
     };
   } else {
     try {
@@ -98,7 +108,9 @@ export async function parseMessageInput(
 
   const parsed = customerJson
     ? customerMessageBodySchema.safeParse(raw)
-    : multipartMessageSchema.omit({ images: true }).safeParse(raw);
+    : audience === "admin" && !multipart
+      ? adminReplyBodySchema.safeParse(raw)
+      : multipartMessageSchema.omit({ images: true }).safeParse(raw);
 
   if (!parsed.success)
     throw new HTTPException(400, { message: "Invalid message fields" });
@@ -109,8 +121,23 @@ export async function parseMessageInput(
       ? input.reviewMessageId.toLowerCase()
       : undefined;
   const body = input.body ?? "";
+  const inquiryReply =
+    audience === "admin"
+      ? inquiryReplySchema.parse({
+          ...input,
+          ...(multipart
+            ? {
+                answeredCustomerMessageId:
+                  raw.answeredCustomerMessageId === "null"
+                    ? null
+                    : raw.answeredCustomerMessageId,
+                waitForReply: raw.waitForReply === "true",
+              }
+            : {}),
+        })
+      : undefined;
 
-  if (!body && !files.length)
+  if (!body && !files.length && !inquiryReply?.catalogItem)
     throw new HTTPException(400, {
       message: "Write a message or attach an image before sending",
     });
@@ -122,6 +149,7 @@ export async function parseMessageInput(
     ...input,
     body,
     reviewMessageId,
+    inquiryReply,
     images: await checkMessageImages(files),
   };
 }

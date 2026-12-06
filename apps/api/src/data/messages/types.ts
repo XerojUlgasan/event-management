@@ -1,7 +1,13 @@
 import type { Selectable } from "kysely";
 import type { Conversations, Messages } from "../../db/types.js";
 
-type ConversationRow = Omit<Selectable<Conversations>, "conversation_memory">;
+type ConversationRow = Omit<
+  Selectable<Conversations>,
+  | "conversation_memory"
+  | "inquiry_answered_customer_message_id"
+  | "inquiry_new_cleared"
+  | "inquiry_waiting_message_id"
+>;
 
 export type ConversationWithCustomer = ConversationRow & {
   is_organizer_assistant: boolean;
@@ -14,6 +20,7 @@ export type ConversationWithCustomer = ConversationRow & {
   booking_request_id: string | null;
   booking_request_reference: string | null;
   text_only: boolean;
+  is_storefront_inquiry: boolean;
   package_id: string | null;
   event_type: string | null;
   event_preferred_date: string | null;
@@ -22,7 +29,11 @@ export type ConversationWithCustomer = ConversationRow & {
   guest_count: number | null;
 };
 
-export type MessageWithSender = Omit<Selectable<Messages>, "inquiry_milestone"> & {
+export type MessageWithSender = Omit<
+  Selectable<Messages>,
+  "inquiry_reply" | "inquiry_milestone"
+> & {
+  shared_catalog_withdrawn?: boolean;
   images?: unknown[];
   handoff_acknowledgement?: boolean;
   processing?:

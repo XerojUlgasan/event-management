@@ -9,6 +9,7 @@ import {
   type ChatMessage,
 } from "@event-management/contracts/messages";
 import type { MessageWithSender } from "../data/messages/types.js";
+import { inquiryCatalogItemSchema } from "@event-management/contracts/inquiry-desk";
 
 export function messageDto(row: MessageWithSender): ChatMessage {
   const role: ChatMessage["senderRole"] =
@@ -24,6 +25,7 @@ export function messageDto(row: MessageWithSender): ChatMessage {
   const suggestedReplies = chatMessageSchema.shape.suggestedReplies.safeParse(
     row.suggested_replies,
   );
+  const sharedCatalog = inquiryCatalogItemSchema.safeParse(row.shared_catalog);
 
   return {
     id: row.id,
@@ -49,6 +51,14 @@ export function messageDto(row: MessageWithSender): ChatMessage {
     }),
     body: row.body,
     quotationId: row.quotation_id,
+    ...(role === "admin" && sharedCatalog.success
+      ? {
+          sharedCatalog: {
+            ...sharedCatalog.data,
+            withdrawn: row.shared_catalog_withdrawn ?? false,
+          },
+        }
+      : {}),
     ...(role === "assistant" && browse.success
       ? { catalogBrowse: browse.data }
       : {}),

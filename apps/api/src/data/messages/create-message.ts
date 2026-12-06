@@ -20,8 +20,23 @@ import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
 import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
+import {
+  inquiryCatalogItemSchema,
+  inquiryReplySchema,
+  type InquiryReply,
+} from "@event-management/contracts/inquiry-desk";
+import {
+  customerMessages,
+  lockConversationInquiry,
+} from "../inquiries/attention.js";
+import {
+  lockInquiryCatalogItemData,
+  sharedCatalogWithdrawnSelection,
+} from "../inquiries/catalog.js";
 
 type Database = Kysely<DB>;
+
+export class InquiryMessageError extends Error {}
 
 export async function createMessageData(
   db: Database,
@@ -35,8 +50,25 @@ export async function createMessageData(
   preflight = false,
   organizerId?: string,
   storefrontOnly = false,
+  inquiryReply?: InquiryReply,
 ) {
+  const answeredCustomerMessageId =
+    inquiryReply?.answeredCustomerMessageId?.toLowerCase() ?? null;
+  const waitForReply = inquiryReply?.waitForReply ?? false;
+  const catalogItem = inquiryReply?.catalogItem && {
+    ...inquiryReply.catalogItem,
+    id: inquiryReply.catalogItem.id.toLowerCase(),
+  };
+
   return db.transaction().execute(async (trx) => {
+    const inquiry = await lockConversationInquiry(
+      trx,
+      conversationId,
+      senderId,
+      senderRole,
+      organizerId,
+    );
+
     const conversation = await trx
       .selectFrom("conversations")
       .selectAll()
@@ -77,15 +109,28 @@ export async function createMessageData(
       const previous = await trx
         .selectFrom("messages")
         .selectAll()
+        .select(sharedCatalogWithdrawnSelection("messages"))
         .where("id", "=", requestId)
         .executeTakeFirst();
 
       if (previous) {
+        const savedReply = inquiryReplySchema.safeParse(
+          previous.inquiry_reply,
+        ).data;
+        const savedCatalog = inquiryCatalogItemSchema.safeParse(
+          previous.shared_catalog,
+        ).data;
+
         if (
           previous.conversation_id !== conversation.id ||
           previous.sender_id !== senderId ||
           previous.sender_role !== senderRole ||
           previous.body !== body ||
+          (savedReply?.answeredCustomerMessageId ?? null) !==
+            answeredCustomerMessageId ||
+          (savedReply?.waitForReply ?? false) !== waitForReply ||
+          savedCatalog?.kind !== catalogItem?.kind ||
+          savedCatalog?.id !== catalogItem?.id ||
           !(await matchingMessageImagesData(trx, previous.id, imageHashes))
         )
           throw new Error("Message request conflict");
@@ -124,6 +169,68 @@ export async function createMessageData(
 
     if (preflight) return null;
 
+    if (!inquiry && (answeredCustomerMessageId || waitForReply || catalogItem))
+      throw new InquiryMessageError(
+        "Inquiry reply requires a submitted inquiry",
+      );
+
+    const sharedCatalog = catalogItem
+      ? await lockInquiryCatalogItemData(
+          trx,
+          conversation.organizer_id,
+          catalogItem,
+        )
+      : null;
+
+    if (catalogItem && !sharedCatalog)
+      throw new InquiryMessageError(
+        "This listing is unavailable. Replace the attached card to send.",
+      );
+
+    const workflow =
+      inquiry &&
+      (await trx
+        .selectFrom("inquiry_workflows")
+        .select(["closed_at", "confirmed_at"])
+        .where("booking_request_id", "=", inquiry.id)
+        .where("organizer_id", "=", conversation.organizer_id)
+        .executeTakeFirst());
+    const closed =
+      !!workflow?.closed_at ||
+      inquiry?.status === "declined" ||
+      inquiry?.status === "cancelled";
+    const confirmed = !!workflow?.confirmed_at;
+
+    let answersLatest = false;
+
+    if (inquiry && senderRole === "admin" && conversation.customer_id) {
+      const messages = customerMessages(
+        trx,
+        conversation.id,
+        conversation.customer_id,
+      );
+      const latest = await messages
+        .select("id")
+        .orderBy("created_at", "desc")
+        .orderBy("id", "desc")
+        .executeTakeFirst();
+      const isLatest = answeredCustomerMessageId === (latest?.id ?? null);
+
+      if (
+        !isLatest &&
+        answeredCustomerMessageId &&
+        !(await messages
+          .select("id")
+          .where("id", "=", answeredCustomerMessageId)
+          .executeTakeFirst())
+      )
+        throw new InquiryMessageError(
+          "Observed customer message is unavailable",
+        );
+
+      answersLatest = isLatest && !closed && !confirmed;
+    }
+
     const previousHandoff = parseAiHandoff(conversation.ai_handoff);
     const aiHandoff =
       senderRole === "admin"
@@ -142,11 +249,19 @@ export async function createMessageData(
       .values({
         ...(requestId ? { id: requestId } : {}),
         conversation_id: conversation.id,
-        created_at: sql<Date>`clock_timestamp()`,
+        created_at: sql<Date>`greatest(clock_timestamp(), (
+          select max(m.created_at) + interval '1 microsecond'
+          from messages m where m.conversation_id = ${conversation.id}::uuid
+        ))`,
         sender_id: senderId,
         sender_role: senderRole,
         body,
         read_at: null,
+        inquiry_reply:
+          inquiry && senderRole === "admin"
+            ? JSON.stringify({ answeredCustomerMessageId, waitForReply })
+            : null,
+        shared_catalog: sharedCatalog ? JSON.stringify(sharedCatalog) : null,
       })
       .onConflict((conflict) => conflict.column("id").doNothing())
       .returningAll()
@@ -157,13 +272,31 @@ export async function createMessageData(
     if (!row) throw new Error("Message request conflict");
 
     await insertMessageImagesData(trx, row.id, conversation.id, images);
+
     const processing = await enqueueImageMessageProcessingData(
       trx,
       row.id,
       { ...conversation, ai_enabled: aiEnabled, ai_version: aiVersion },
       senderRole,
-      images.length > 0,
+      images.some((image) => !image.validated_inquiry_photo),
     );
+
+    const reopens =
+      senderRole === "customer" &&
+      !!workflow?.closed_at &&
+      !confirmed &&
+      inquiry?.status !== "declined" &&
+      inquiry?.status !== "cancelled";
+
+    if (reopens && inquiry)
+      await trx
+        .updateTable("inquiry_workflows")
+        .set({ closed_at: null })
+        .where("booking_request_id", "=", inquiry.id)
+        .where("organizer_id", "=", conversation.organizer_id)
+        .where("confirmed_at", "is", null)
+        .execute();
+
     await trx
       .updateTable("conversations")
       .set({
@@ -171,6 +304,16 @@ export async function createMessageData(
         ai_enabled: aiEnabled,
         ai_version: aiVersion,
         ...(senderRole === "admin" ? { ai_handoff: aiHandoff } : {}),
+        ...(inquiry && senderRole === "customer"
+          ? { inquiry_waiting_message_id: null }
+          : {}),
+        ...(answersLatest || reopens ? { inquiry_new_cleared: true } : {}),
+        ...(answersLatest
+          ? {
+              inquiry_answered_customer_message_id: answeredCustomerMessageId,
+              ...(waitForReply ? { inquiry_waiting_message_id: row.id } : {}),
+            }
+          : {}),
       })
       .where("id", "=", conversation.id)
       .execute();

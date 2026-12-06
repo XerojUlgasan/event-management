@@ -12,6 +12,7 @@ import { Pool } from "pg";
 import { sql } from "kysely";
 import { hashSessionToken } from "../src/utils/session.js";
 import { encodePageCursor } from "../src/utils/pagination.js";
+import { testOrganizerId } from "./helpers/test-organizer.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
 const database = `em_messages_test_${randomUUID().replaceAll("-", "")}`;
@@ -1081,7 +1082,7 @@ test("old booking conversations remain available", async () => {
       );
     }
 
-    await read(
+    const customerMessage = await read(
       await call(
         "/messages/conversation/messages",
         "POST",
@@ -1090,15 +1091,34 @@ test("old booking conversations remain available", async () => {
       ),
       201,
     );
-    await read(
-      await call(
-        `/admin/conversations/${linked.id}/messages`,
-        "POST",
-        { body: "Admin reply" },
-        adminCookie,
-      ),
-      201,
+    const requestId = randomUUID();
+
+    const send = () => {
+      const reply = new FormData();
+      reply.append("body", "Admin reply");
+      reply.append("requestId", requestId);
+      reply.append("answeredCustomerMessageId", customerMessage.message.id);
+      reply.append("waitForReply", "true");
+
+      return app.request(`/v1/admin/conversations/${linked.id}/messages`, {
+        method: "POST",
+        headers: { cookie: adminCookie },
+        body: reply,
+      });
+    };
+
+    assert.deepEqual(
+      await read(await send(), 201),
+      await read(await send(), 201),
     );
+    const detail = await read(
+      await app.request(`/v1/organizer-operations/inquiries/${booking.id}`, {
+        headers: { cookie: adminCookie, "X-Organizer-Id": testOrganizerId },
+      }),
+      200,
+    );
+    assert.equal(detail.attention.waitingMessageId, requestId);
+    assert.equal(detail.attention.needsReply, false);
     const closed = await read(
       await call(
         `/messages/conversations/${linked.id}`,

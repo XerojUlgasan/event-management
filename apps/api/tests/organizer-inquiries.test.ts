@@ -4,6 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
+import { r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
 const database = `em_organizers_test_${randomUUID().replaceAll("-", "")}`;
@@ -751,7 +752,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   ).json();
   assert.equal(customerThread.conversation.aiEnabled, false);
   assert.equal(customerThread.conversation.organizerName, "Alpha Events");
-  assert.equal(customerThread.conversation.textOnly, true);
+  assert.equal(customerThread.conversation.textOnly, false);
   assert.equal(customerThread.messages.at(-1).body, reply.body);
   const customerReply = {
     conversationId: alpha.conversationId,
@@ -859,6 +860,16 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
   assert.equal(documentation.status, 200);
   const { paths } = await documentation.json();
   assert.ok(paths["/v1/organizers/{organizerId}/inquiries"].post);
+  assert.ok(paths["/v1/organizer-operations/inquiries/{id}/catalog"].get);
+  assert.ok(paths["/v1/organizer-operations/inquiries/{id}/clear-wait"].post);
+  const deskResponse = await edge.request(
+    "/v1/organizer-operations/inquiries?filter=new",
+    {
+      headers: { cookie: alphaAdmin, "X-Organizer-Id": alphaId },
+    },
+  );
+  assert.equal(deskResponse.status, 200);
+  assert.equal(typeof (await deskResponse.json()).counts.history, "number");
   assert.ok(
     paths["/v1/organizer-workspaces/{slug}/conversations/{id}/messages"].post,
   );
@@ -912,6 +923,16 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   );
 
   assert.equal(conversation.textOnly, false);
+  assert.equal(
+    (
+      await request(
+        `/admin/conversations/${conversation.id}/messages`,
+        alphaAdmin,
+        { body: "Reply" },
+      )
+    ).status,
+    403,
+  );
 });
 
 test("unified inquiry saves flexible dates and mixed organizer selections, and retries once", async () => {
@@ -1858,4 +1879,613 @@ test("confirmation requires the business rule, pins the issued scope and creates
   const detail = await call("", 200);
   assert.equal(detail.bookingRequest.salesMilestone, "booking_confirmed");
   await call("/quotations/prepare", 409);
+});
+
+function desk(
+  path: string,
+  data?: unknown,
+  organizerId = alphaId,
+  cookie = alphaAdmin,
+) {
+  return app.request("/v1/organizer-operations" + path, {
+    method: data === undefined ? "GET" : "POST",
+    headers: {
+      cookie,
+      "X-Organizer-Id": organizerId,
+      "Content-Type": "application/json",
+    },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+  });
+}
+
+async function expectDeskResponse(
+  response: Response | Promise<Response>,
+  status = 200,
+) {
+  const result = await response;
+  assert.equal(result.status, status, await result.clone().text());
+
+  return status === 204 ? undefined : result.json();
+}
+
+async function submitDeskInquiry(organizerId = alphaId) {
+  return expectDeskResponse(
+    request(`/organizers/${organizerId}/inquiries`, buyer, {
+      ...submission(),
+      notes: "Inquiry desk test",
+    }),
+    201,
+  ) as Promise<{ inquiryId: string; conversationId: string }>;
+}
+
+test("inbox attention follows the last observed customer message across staff routes and retries", async () => {
+  await pool.query(
+    "update organizers set slug = 'alpha', published_at = now() where id = $1",
+    [alphaId],
+  );
+  await pool.query("update packages set archived_at = null where id = $1", [
+    alphaPackageId,
+  ]);
+  const { inquiryId, conversationId } = await submitDeskInquiry();
+  const path = `/inquiries/${inquiryId}`;
+  const send = `/conversations/${conversationId}/messages`;
+
+  const attention = async () =>
+    (await expectDeskResponse(desk(path))).attention;
+
+  const initial = await attention();
+  assert.equal(initial.isNew, true);
+  assert.equal(initial.needsReply, true);
+  assert.ok(initial.lastCustomerMessageId);
+  assert.equal((await desk(path, undefined, betaId, betaAdmin)).status, 404);
+  assert.equal((await desk(path, undefined, alphaId, stranger)).status, 403);
+  await expectDeskResponse(desk(`/conversations/${conversationId}`));
+  assert.deepEqual(
+    await attention(),
+    initial,
+    "reading the thread must not change attention",
+  );
+
+  const page = await expectDeskResponse(desk("/inquiries?filter=new&limit=1"));
+  assert.equal(page.bookingRequests[0].id, inquiryId);
+  assert.equal(page.bookingRequests[0].attention.isNew, true);
+  assert.ok(page.counts.all_open >= page.counts.needs_reply);
+  assert.ok(page.counts.needs_reply >= page.counts.new);
+  assert.deepEqual(Object.keys(page.counts).sort(), [
+    "all_open",
+    "follow_up_due",
+    "history",
+    "needs_reply",
+    "new",
+    "waiting",
+  ]);
+  assert.ok(page.nextCursor);
+  const pageTwo = await expectDeskResponse(
+    desk(`/inquiries?filter=new&limit=1&cursor=${page.nextCursor}`),
+  );
+  assert.notEqual(pageTwo.bookingRequests[0].id, inquiryId);
+  assert.deepEqual(pageTwo.counts, page.counts);
+  await expectDeskResponse(
+    desk(`/inquiries?filter=history&cursor=${page.nextCursor}`),
+    400,
+  );
+
+  const actor = (
+    await pool.query(
+      "select id from users where email = 'Alpha-admin@example.test'",
+    )
+  ).rows[0].id;
+  const { postInquiryMilestone } =
+    await import("../src/data/messages/post-inquiry-milestone.js");
+  await db.transaction().execute(async (trx) => {
+    await trx
+      .selectFrom("booking_requests")
+      .where("id", "=", inquiryId)
+      .select("id")
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+    await postInquiryMilestone(trx, {
+      organizerId: alphaId,
+      bookingId: inquiryId,
+      actorId: actor,
+      kind: "consultation_scheduled",
+      body: "Consultation scheduled",
+    });
+  });
+  assert.deepEqual(await attention(), {
+    ...initial,
+    latestMessage: "Consultation scheduled",
+  });
+
+  const question = {
+    requestId: randomUUID(),
+    body: "What guest count should we plan for?",
+    answeredCustomerMessageId: initial.lastCustomerMessageId,
+    waitForReply: true,
+  };
+  const replies = await Promise.all([
+    desk(send, question),
+    desk(send, question),
+  ]);
+
+  for (const reply of replies)
+    assert.equal(reply.status, 201, await reply.clone().text());
+
+  assert.deepEqual(await replies[0]!.json(), await replies[1]!.json());
+  assert.equal((await attention()).waitingMessageId, question.requestId);
+  assert.equal((await attention()).needsReply, false);
+  const brochure = {
+    requestId: randomUUID(),
+    body: "Here is more about the venue.",
+  };
+  const legacyReply = `/organizer-workspaces/alpha/conversations/${conversationId}/messages`;
+  await expectDeskResponse(request(legacyReply, alphaAdmin, brochure), 201);
+  assert.equal((await attention()).waitingMessageId, question.requestId);
+  await expectDeskResponse(
+    desk(send, { ...question, waitForReply: false }),
+    409,
+  );
+
+  const replacement = {
+    ...question,
+    requestId: randomUUID(),
+    body: "Can you confirm that count?",
+  };
+  await expectDeskResponse(request(legacyReply, alphaAdmin, replacement), 201);
+  await expectDeskResponse(
+    desk(`${path}/clear-wait`, { waitingMessageId: question.requestId }),
+    409,
+  );
+  assert.equal((await attention()).waitingMessageId, replacement.requestId);
+  await expectDeskResponse(
+    desk(`${path}/clear-wait`, { waitingMessageId: replacement.requestId }),
+    204,
+  );
+  await expectDeskResponse(
+    desk(`${path}/clear-wait`, { waitingMessageId: replacement.requestId }),
+    204,
+  );
+  assert.equal((await attention()).waitingMessageId, null);
+  const noAttention = await expectDeskResponse(desk("/inquiries"));
+  assert.ok(
+    noAttention.bookingRequests.some(
+      ({ id }: { id: string }) => id === inquiryId,
+    ),
+  );
+
+  await expectDeskResponse(
+    desk(send, { ...question, requestId: randomUUID() }),
+    201,
+  );
+  await pool.query(
+    "insert into inquiry_workflows (booking_request_id, organizer_id, follow_up_action, follow_up_due_on, follow_up_time_zone) values ($1, $2, 'Call venue', '2000-01-01', 'Asia/Manila')",
+    [inquiryId, alphaId],
+  );
+  const due = await expectDeskResponse(desk("/inquiries?filter=follow_up_due"));
+  assert.ok(
+    due.bookingRequests.some(({ id }: { id: string }) => id === inquiryId),
+  );
+  assert.ok(due.counts.waiting > 0);
+  const next = {
+    conversationId,
+    requestId: randomUUID(),
+    body: "Seventy guests.",
+  };
+  await expectDeskResponse(
+    request("/messages/conversation/messages", buyer, next),
+    201,
+  );
+  await expectDeskResponse(desk(send, question), 201);
+  await expectDeskResponse(
+    desk(send, { ...question, requestId: randomUUID() }),
+    201,
+  );
+  await expectDeskResponse(
+    request(legacyReply, alphaAdmin, { ...question, requestId: randomUUID() }),
+    201,
+  );
+  await expectDeskResponse(
+    request(legacyReply, alphaAdmin, { ...brochure, requestId: randomUUID() }),
+    201,
+  );
+  const stale = await attention();
+  assert.equal(stale.lastCustomerMessageId, next.requestId);
+  assert.equal(stale.needsReply, true);
+  assert.equal(stale.isNew, false);
+  assert.equal(stale.waitingMessageId, null);
+  assert.equal(stale.followUpDue, true);
+  assert.equal(stale.nextAction, "Call venue");
+  const wrongAnchor = {
+    ...question,
+    requestId: randomUUID(),
+    answeredCustomerMessageId: randomUUID(),
+  };
+  await expectDeskResponse(desk(send, wrongAnchor), 409);
+  assert.equal(
+    (
+      await pool.query("select id from messages where id = $1", [
+        wrongAnchor.requestId,
+      ])
+    ).rowCount,
+    0,
+  );
+
+  await expectDeskResponse(
+    request(legacyReply, alphaAdmin, {
+      ...brochure,
+      requestId: randomUUID(),
+      answeredCustomerMessageId: next.requestId,
+    }),
+    201,
+  );
+  assert.equal((await attention()).needsReply, false);
+
+  const history = await submitDeskInquiry();
+  await pool.query(
+    "update booking_requests set status = 'cancelled' where id = $1",
+    [history.inquiryId],
+  );
+  assert.equal(
+    (await expectDeskResponse(desk(`/inquiries/${history.inquiryId}`)))
+      .attention.closed,
+    true,
+  );
+  assert.ok(
+    (
+      await expectDeskResponse(desk("/inquiries?filter=history"))
+    ).bookingRequests.some(
+      ({ id }: { id: string }) => id === history.inquiryId,
+    ),
+  );
+  await pool.query(
+    "update inquiry_workflows set confirmed_at = now() where booking_request_id = $1 and organizer_id = $2",
+    [inquiryId, alphaId],
+  );
+  await expectDeskResponse(
+    request("/messages/conversation/messages", buyer, {
+      ...next,
+      requestId: randomUUID(),
+    }),
+    201,
+  );
+  const confirmed = await attention();
+  assert.equal(confirmed.confirmed, true);
+  assert.equal(confirmed.needsReply, false);
+  assert.equal(confirmed.followUpDue, false);
+});
+
+test("catalog shares check tenant and publication, keep snapshots, and report withdrawal", async () => {
+  const { inquiryId, conversationId } = await submitDeskInquiry();
+  const path = `/inquiries/${inquiryId}`;
+  const send = `/conversations/${conversationId}/messages`;
+  const { attention } = await expectDeskResponse(desk(path));
+  const {
+    rows: [draft],
+  } = await pool.query(
+    "insert into packages (organizer_id, name, slug, max_guests, price, published_at, package_type, custom_for_booking_request_id) values ($1, 'Draft package', 'desk-draft', 50, 10000, null, 'custom', $2) returning id",
+    [alphaId, inquiryId],
+  );
+  const {
+    rows: [venue],
+  } = await pool.query(
+    "insert into venues (organizer_id, name, slug, description, published_at) values ($1, 'Hall', 'desk-hall', 'A covered space', now()) returning id",
+    [alphaId],
+  );
+  const {
+    rows: [duplicate],
+  } = await pool.query(
+    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Garden Wedding Alternative', 'desk-garden-wedding', 50, 10000) returning id",
+    [alphaId],
+  );
+
+  const {
+    rows: [photo],
+  } = await pool.query(
+    "insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size) values ($1, 'image', 'upload', 'catalog/inquiry-thumb.png', 'image/png', 20) returning id",
+    [alphaId],
+  );
+  const {
+    rows: [service],
+  } = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, archived_at, thumbnail_media_id) values ($1, 'Desk Styling', 'desk-styling', 'Styling reference', 1000, now(), $2) returning id",
+    [alphaId, photo.id],
+  );
+  const mediaPath = `/catalog-media/${photo.id}`;
+  const servicePicker = `${path}/catalog?kind=service&q=Desk%20Styling`;
+  assert.deepEqual((await expectDeskResponse(desk(servicePicker))).items, []);
+  await expectDeskResponse(request(mediaPath), 404);
+  await pool.query("update services set archived_at = null where id = $1", [
+    service.id,
+  ]);
+  const servicePreview = (await expectDeskResponse(desk(servicePicker)))
+    .items[0];
+  assert.equal(servicePreview.photoUrl, "/v1" + mediaPath);
+  assert.equal(servicePreview.summary, "Styling reference");
+
+  const url = `${path}/catalog?kind=package&q=Garden%20Wedding&limit=1`;
+  const page1 = await expectDeskResponse(desk(url));
+  const page2 = await expectDeskResponse(
+    desk(url + `&cursor=${page1.nextCursor}`),
+  );
+  assert.deepEqual(
+    new Set(
+      [...page1.items, ...page2.items].map(({ id }: { id: string }) => id),
+    ),
+    new Set([alphaPackageId, duplicate.id]),
+  );
+  assert.equal(page2.nextCursor, null);
+  assert.equal(
+    page1.items[0].organizerName,
+    (await expectDeskResponse(desk(path))).bookingRequest.organizerName,
+  );
+  await expectDeskResponse(
+    desk(`${path}/catalog?kind=service&cursor=${page1.nextCursor}`),
+    400,
+  );
+  await expectDeskResponse(desk(url, undefined, betaId, betaAdmin), 404);
+  assert.deepEqual(
+    (await expectDeskResponse(desk(`${path}/catalog?kind=package&q=Draft`)))
+      .items,
+    [],
+  );
+  assert.deepEqual(
+    (
+      await expectDeskResponse(desk(`${path}/catalog?kind=venue&q=covered`))
+    ).items.map(({ id }: { id: string }) => id),
+    [venue.id],
+  );
+
+  const reply = {
+    requestId: randomUUID(),
+    answeredCustomerMessageId: attention.lastCustomerMessageId,
+    catalogItem: { kind: "package", id: betaPackageId },
+    waitForReply: true,
+  };
+  await expectDeskResponse(desk(send, reply), 409);
+  await expectDeskResponse(
+    desk(send, { ...reply, catalogItem: { kind: "package", id: draft.id } }),
+    409,
+  );
+  assert.deepEqual((await expectDeskResponse(desk(path))).attention, attention);
+  const sameName = await expectDeskResponse(
+    desk(send, {
+      ...reply,
+      requestId: randomUUID(),
+      waitForReply: false,
+      catalogItem: { kind: "package", id: alphaPackageId },
+    }),
+    201,
+  );
+  assert.equal(sameName.message.sharedCatalog.name, "Garden Wedding");
+  assert.equal(sameName.message.sharedCatalog.id, alphaPackageId);
+
+  const accepted = {
+    ...reply,
+    catalogItem: { kind: "package", id: duplicate.id },
+  };
+  const packageMessage = (await expectDeskResponse(desk(send, accepted), 201))
+    .message;
+  assert.equal(packageMessage.sharedCatalog.name, "Garden Wedding Alternative");
+  assert.equal(packageMessage.sharedCatalog.withdrawn, false);
+  assert.equal(
+    (await expectDeskResponse(desk(path))).attention.waitingMessageId,
+    reply.requestId,
+  );
+  await expectDeskResponse(
+    desk(send, {
+      ...accepted,
+      catalogItem: { kind: "package", id: alphaPackageId },
+    }),
+    409,
+  );
+
+  for (const [kind, id] of [
+    ["service", service.id],
+    ["venue", venue.id],
+  ]) {
+    const sent = await expectDeskResponse(
+      desk(send, {
+        ...accepted,
+        requestId: randomUUID(),
+        waitForReply: false,
+        catalogItem: { kind, id },
+        body: "Another option",
+      }),
+      201,
+    );
+    assert.equal(sent.message.sharedCatalog.kind, kind);
+
+    if (kind === "service")
+      assert.deepEqual(sent.message.sharedCatalog, {
+        ...servicePreview,
+        withdrawn: false,
+      });
+  }
+
+  await pool.query(
+    "update packages set name = 'New name', archived_at = now() where id = $1",
+    [duplicate.id],
+  );
+  const retry = (await expectDeskResponse(desk(send, accepted), 201)).message;
+  assert.deepEqual(retry.sharedCatalog, {
+    ...packageMessage.sharedCatalog,
+    withdrawn: true,
+  });
+  await pool.query("update services set archived_at = now() where id = $1", [
+    service.id,
+  ]);
+  await expectDeskResponse(request(mediaPath), 404);
+  const customerPath = `/messages/conversations/${conversationId}`;
+  const thread = await expectDeskResponse(request(customerPath, buyer));
+  assert.equal(
+    thread.messages.filter(
+      (message: { id: string }) => message.id === reply.requestId,
+    ).length,
+    1,
+  );
+  assert.deepEqual(
+    thread.messages.find(
+      (message: { id: string }) => message.id === reply.requestId,
+    ).sharedCatalog,
+    retry.sharedCatalog,
+  );
+  await expectDeskResponse(request(customerPath, stranger), 404);
+  assert.equal(
+    (await expectDeskResponse(desk(path))).bookingRequest.packageId,
+    null,
+  );
+});
+
+test("photo-only customer reply reopens a closed inquiry and stays private", async () => {
+  const { inquiryId, conversationId } = await submitDeskInquiry(betaId);
+  const path = `/inquiries/${inquiryId}`;
+
+  const detail = () =>
+    expectDeskResponse(desk(path, undefined, betaId, betaAdmin));
+
+  const initial = (await detail()).attention;
+  const question = {
+    requestId: randomUUID(),
+    body: "Do you have a reference photo?",
+    answeredCustomerMessageId: initial.lastCustomerMessageId,
+    waitForReply: true,
+  };
+  await expectDeskResponse(
+    desk(
+      `/conversations/${conversationId}/messages`,
+      question,
+      betaId,
+      betaAdmin,
+    ),
+    201,
+  );
+  await pool.query(
+    "insert into inquiry_workflows (booking_request_id, organizer_id, closed_at, follow_up_action, follow_up_due_on, follow_up_time_zone) values ($1, $2, now(), 'Call venue', '2000-01-01', 'Asia/Manila')",
+    [inquiryId, betaId],
+  );
+  assert.equal((await detail()).attention.closed, true);
+
+  setTestConfig(r2Fixture);
+
+  const fetch = globalThis.fetch;
+  const objects = new Map<string, ArrayBuffer>();
+  let storageUnavailable = true;
+  globalThis.fetch = async (input) => {
+    assert.ok(input instanceof Request);
+    assert.equal(new URL(input.url).origin, r2Fixture.S3_API_URL);
+    const key = new URL(input.url).pathname;
+
+    if (input.method === "PUT") {
+      if (storageUnavailable) return new Response(null, { status: 503 });
+
+      objects.set(key, await input.arrayBuffer());
+
+      return new Response(null, { status: 200 });
+    }
+
+    if (input.method === "DELETE") {
+      objects.delete(key);
+
+      return new Response(null, { status: 204 });
+    }
+
+    return new Response(objects.get(key), {
+      status: objects.has(key) ? 200 : 404,
+    });
+  };
+
+  try {
+    const { Image } = await import("imagescript");
+    const bytes = Buffer.from(
+      await new Image(1, 1).fill(0x0000ffff).encodePNG(),
+    );
+    const messageId = randomUUID();
+
+    const send = (cookie: string, payload = bytes) => {
+      const data = new FormData();
+      data.append("conversationId", conversationId);
+      data.append("requestId", messageId);
+      data.append(
+        "images",
+        new File([payload], "reference.png", { type: "image/png" }),
+      );
+
+      return app.request("/v1/messages/conversation/messages", {
+        method: "POST",
+        headers: { cookie },
+        body: data,
+      });
+    };
+
+    await expectDeskResponse(send(stranger), 404);
+    assert.equal((await send(buyer)).status, 502);
+    assert.equal((await detail()).attention.closed, true);
+    assert.equal(objects.size, 0);
+    storageUnavailable = false;
+    assert.equal((await send(buyer, bytes.subarray(0, 12))).status, 400);
+    const result = await expectDeskResponse(send(buyer), 201);
+    assert.equal(result.assistantMessage, null);
+    assert.equal(result.message.body, "");
+    assert.equal(result.message.processing, null);
+    const imageUrl = result.message.images[0].url;
+
+    const image = (cookie?: string) =>
+      app.request(imageUrl, { headers: cookie ? { cookie } : {} });
+
+    for (const cookie of [buyer, betaAdmin]) {
+      const allowed = await image(cookie);
+      assert.equal(allowed.status, 200);
+      assert.equal(allowed.headers.get("Cache-Control"), "private, no-store");
+      assert.deepEqual(Buffer.from(await allowed.arrayBuffer()), bytes);
+    }
+
+    for (const cookie of [undefined, alphaAdmin, stranger])
+      assert.equal((await image(cookie)).status, 404);
+
+    const {
+      rows: [member],
+    } = await pool.query(
+      "insert into organizer_memberships (organizer_id, user_id, role) select $1, id, 'customer' from users where email = 'Stranger@example.test' returning user_id",
+      [betaId],
+    );
+
+    try {
+      assert.equal((await image(stranger)).status, 200);
+    } finally {
+      await pool.query(
+        "delete from organizer_memberships where organizer_id = $1 and user_id = $2",
+        [betaId, member.user_id],
+      );
+    }
+
+    const reopened = (await detail()).attention;
+    assert.equal(reopened.closed, false);
+    assert.equal(reopened.isNew, false);
+    assert.equal(reopened.needsReply, true);
+    assert.equal(reopened.waitingMessageId, null);
+    assert.equal(reopened.lastCustomerMessageId, messageId);
+    assert.equal(reopened.latestMessage, "Photo");
+    assert.equal(reopened.followUpDue, true);
+    assert.equal(reopened.nextAction, "Call venue");
+    const saved = await pool.query(
+      "select closed_at, follow_up_time_zone from inquiry_workflows where booking_request_id = $1",
+      [inquiryId],
+    );
+    assert.deepEqual(saved.rows, [
+      { closed_at: null, follow_up_time_zone: "Asia/Manila" },
+    ]);
+
+    await pool.query(
+      "update inquiry_workflows set closed_at = now() where booking_request_id = $1",
+      [inquiryId],
+    );
+    assert.equal(
+      (await expectDeskResponse(send(buyer), 201)).message.id,
+      messageId,
+    );
+    assert.equal((await detail()).attention.closed, true);
+    assert.equal(objects.size, 1);
+  } finally {
+    globalThis.fetch = fetch;
+  }
 });

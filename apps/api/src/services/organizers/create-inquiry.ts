@@ -197,6 +197,7 @@ export async function createOrganizerInquiryInTransaction(
       conversation_id: conversation.id,
       sender_id: customerId,
       sender_role: "customer",
+      created_at: sql`clock_timestamp()`,
       body: [
         input.notes || "I submitted an event inquiry.",
         names.length ? `Listings: ${names.join(", ")}` : "",

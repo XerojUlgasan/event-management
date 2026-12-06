@@ -5,6 +5,7 @@ import {
   type CheckedMessageImage,
 } from "./prepare-message-images.js";
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
+import type { InquiryReply } from "@event-management/contracts/inquiry-desk";
 import type { Kysely } from "kysely";
 import { GuestChatError } from "../../data/guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
@@ -34,6 +35,7 @@ async function performSend(
   abortSignal?: AbortSignal,
   organizerId?: string,
   storefrontOnly = false,
+  inquiryReply?: InquiryReply,
 ): Promise<SendAdminMessageResult> {
   const conversation = await findConversationData(
     db,
@@ -60,6 +62,7 @@ async function performSend(
       true,
       organizerId,
       storefrontOnly,
+      inquiryReply,
     );
 
     images = replay
@@ -79,6 +82,7 @@ async function performSend(
         false,
         organizerId,
         storefrontOnly,
+        inquiryReply,
       ));
 
     if (!saved) throw new Error("Message persistence failed");

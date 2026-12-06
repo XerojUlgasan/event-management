@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { MAX_IMAGE_SIZE_BYTES } from "@event-management/contracts/limits/images";
-import { MAX_MESSAGE_IMAGES } from "@event-management/contracts/limits/messages";
+import {
+  MAX_MESSAGE_IMAGES,
+  MAX_MESSAGE_IMAGE_PIXELS,
+} from "@event-management/contracts/limits/messages";
 import type { SavedMessageImage } from "../../data/messages/message-images.js";
 import {
   detectCatalogMediaType,
@@ -70,6 +73,7 @@ export async function prepareMessageImages(
   conversationId: string,
   checked: CheckedMessageImage[],
   signal?: AbortSignal,
+  validateInquiryPhoto = false,
 ) {
   if (!checked.length) return [];
 
@@ -78,6 +82,24 @@ export async function prepareMessageImages(
     ...(signal ? [signal] : []),
   ]);
   const saved: SavedMessageImage[] = [];
+
+  if (validateInquiryPhoto) {
+    const { decode } = await import("imagescript");
+
+    for (const image of checked) {
+      deadline.throwIfAborted();
+
+      try {
+        await decode(image.bytes, {
+          maxPixels: MAX_MESSAGE_IMAGE_PIXELS,
+        });
+      } catch {
+        throw new HTTPException(400, {
+          message: "Images must be valid JPEG, PNG, or WebP files",
+        });
+      }
+    }
+  }
 
   try {
     for (const [position, image] of checked.entries()) {
@@ -97,6 +119,7 @@ export async function prepareMessageImages(
         byte_size: image.bytes.length,
         content_hash: image.contentHash,
         interpretation: null,
+        ...(validateInquiryPhoto ? { validated_inquiry_photo: true } : {}),
       };
       // Include the attempted key because a storage response may be lost after writing.
       saved.push(record);
