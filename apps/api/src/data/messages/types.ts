@@ -1,3 +1,4 @@
+import type { CatalogDestination } from "../inquiries/catalog.js";
 import type { Selectable } from "kysely";
 import type { Conversations, Messages } from "../../db/types.js";
 
@@ -33,7 +34,7 @@ export type MessageWithSender = Omit<
   Selectable<Messages>,
   "inquiry_reply" | "inquiry_milestone"
 > & {
-  shared_catalog_withdrawn?: boolean;
+  shared_catalog_destination?: CatalogDestination | null;
   images?: unknown[];
   handoff_acknowledgement?: boolean;
   processing?:

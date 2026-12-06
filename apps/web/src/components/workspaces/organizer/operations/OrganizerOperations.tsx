@@ -50,6 +50,7 @@ import {
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ApiError } from "../../../../lib/http/request";
 import { MessageImages } from "../../../messages/MessageImages";
+import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
@@ -979,12 +980,6 @@ function OrganizerThreadContent({
 
     if ((!draft.trim() && !attached) || pending.current) return;
 
-    const attention = desk?.attention;
-
-    const lastSeenCustomer = messages.findLast(
-      (message) => message.senderRole === "customer",
-    );
-
     const form = event.currentTarget;
 
     const attempt = submission.current ?? {
@@ -993,14 +988,8 @@ function OrganizerThreadContent({
         desk || conversation.bookingRequestId
           ? {
               answeredCustomerMessageId:
-                attention?.lastCustomerMessageId &&
-                messages.some(
-                  (message) =>
-                    message.id === attention.lastCustomerMessageId &&
-                    message.senderRole === "customer",
-                )
-                  ? attention.lastCustomerMessageId
-                  : (lastSeenCustomer?.id ?? null),
+                observedInquiryCustomerMessageId(conversation, messages) ??
+                null,
               waitForReply,
               catalogItem: attached && { id: attached.id, kind: attached.kind },
             }

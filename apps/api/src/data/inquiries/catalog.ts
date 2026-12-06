@@ -5,6 +5,12 @@ import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type CatalogKind = InquiryCatalogItem["kind"];
 
+export type CatalogDestination = { organizerSlug: string; listingSlug: string };
+
+const listingSlugs = sql<CatalogDestination>`json_build_object(
+  'organizerSlug', organizer.slug, 'listingSlug', listing.slug
+)`;
+
 type ListingColumns = Pick<
   DB["packages"],
   | "id"
@@ -121,19 +127,22 @@ export async function lockInquiryCatalogItemData(
   { id, kind }: Pick<InquiryCatalogItem, "id" | "kind">,
 ) {
   const row = await selectCatalog(trx, organizerId, kind)
+    .select(listingSlugs.as("destination"))
     .where("listing.id", "=", id)
     .forShare(["listing", "organizer"])
     .executeTakeFirst();
 
-  return row ? catalogItem(row, kind) : null;
+  return row
+    ? { item: catalogItem(row, kind), destination: row.destination }
+    : null;
 }
 
 // Recheck the saved ID against the current catalog of this conversation's business.
-export function sharedCatalogWithdrawnSelection(alias = "m") {
+export function sharedCatalogDestinationSelection(alias = "m") {
   const snapshot = sql.ref(alias + ".shared_catalog");
 
-  const listingAvailable = (kind: CatalogKind) => sql`
-    exists (select 1 from ${sql.table(catalogTables[kind])} listing
+  const destination = (kind: CatalogKind) => sql`
+    (select ${listingSlugs} from ${sql.table(catalogTables[kind])} listing
       join conversations thread on thread.id = ${sql.ref(alias + ".conversation_id")}
       join organizers organizer on organizer.id = thread.organizer_id
       where listing.id = (${snapshot}->>'id')::uuid
@@ -142,9 +151,9 @@ export function sharedCatalogWithdrawnSelection(alias = "m") {
         and ${published(kind, "listing")})
   `;
 
-  return sql<boolean>`case ${snapshot}->>'kind'
-    when 'package' then not ${listingAvailable("package")}
-    when 'service' then not ${listingAvailable("service")}
-    when 'venue' then not ${listingAvailable("venue")}
-    else false end`.as("shared_catalog_withdrawn");
+  return sql<CatalogDestination | null>`case ${snapshot}->>'kind'
+    when 'package' then ${destination("package")}
+    when 'service' then ${destination("service")}
+    when 'venue' then ${destination("venue")}
+    else null end`.as("shared_catalog_destination");
 }

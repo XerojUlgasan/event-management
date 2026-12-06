@@ -25,7 +25,7 @@ before(async () => {
     cacheDir,
     configFile: false,
     appType: "custom",
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     esbuild: { jsx: "automatic" },
     resolve: {
       noExternal: ["@uiw/react-markdown-preview"],
@@ -451,6 +451,35 @@ test("event cards use human-readable accessible labels", () => {
   assert.match(html, /aria-label="Open chat for Birthday · Nov 15, 2026"/);
   assert.match(html, /aria-label="View details for Birthday · Nov 15, 2026"/);
   assert.doesNotMatch(html, /BR-RANDOM-REFERENCE/);
+});
+
+test("only active sent cards link to scoped storefront listings", () => {
+  for (const kind of ["package", "service", "venue"]) {
+    const item = {
+      id: "listing",
+      name: "Garden",
+      kind,
+      organizerName: "Luna",
+      photoUrl: null,
+      summary: null,
+    };
+    const url = `/o/luna/${kind}s/garden`;
+
+    const render = (overrides) =>
+      renderToStaticMarkup(
+        createElement(SharedCatalogCard, { item: { ...item, ...overrides } }),
+      );
+
+    const preview = render({});
+    assert.match(preview, /Listing preview/);
+    assert.doesNotMatch(preview, /<a\s/);
+    const sent = render({ withdrawn: false, url });
+    assert.ok(sent.includes(`href="${url}"`));
+    assert.ok(sent.includes(`View ${kind}`));
+    const withdrawn = render({ withdrawn: true, url });
+    assert.match(withdrawn, /Listing withdrawn/);
+    assert.doesNotMatch(withdrawn, /<a\s/);
+  }
 });
 
 test("shared catalog snapshot retains organizer, photo and withdrawn state", () => {

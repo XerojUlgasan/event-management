@@ -135,6 +135,10 @@ test("package attachment uses the booking route family and small body cap", () =
 
 test("message image reads and multipart send caps agree in Node and Edge paths", () => {
   assert.equal(matchRouteFamily("/v1/message-images/id"), "message-images");
+  assert.equal(
+    matchRouteFamily("/v1/catalog-media/media-id/messages/message-id"),
+    "catalog-media",
+  );
 
   for (const path of [
     "/v1/messages/conversation/messages",

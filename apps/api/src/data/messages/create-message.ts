@@ -33,7 +33,7 @@ import {
 } from "../inquiries/attention.js";
 import {
   lockInquiryCatalogItemData,
-  sharedCatalogWithdrawnSelection,
+  sharedCatalogDestinationSelection,
 } from "../inquiries/catalog.js";
 
 type Database = Kysely<DB>;
@@ -111,7 +111,7 @@ export async function createMessageData(
       const previous = await trx
         .selectFrom("messages")
         .selectAll()
-        .select(sharedCatalogWithdrawnSelection("messages"))
+        .select(sharedCatalogDestinationSelection("messages"))
         .where("id", "=", requestId)
         .executeTakeFirst();
 
@@ -260,7 +260,9 @@ export async function createMessageData(
           inquiry && senderRole === "admin"
             ? JSON.stringify({ answeredCustomerMessageId, waitForReply })
             : null,
-        shared_catalog: sharedCatalog ? JSON.stringify(sharedCatalog) : null,
+        shared_catalog: sharedCatalog
+          ? JSON.stringify(sharedCatalog.item)
+          : null,
       })
       .onConflict((conflict) => conflict.column("id").doNothing())
       .returningAll()
@@ -329,6 +331,7 @@ export async function createMessageData(
       replayed: false,
       message: {
         ...row,
+        shared_catalog_destination: sharedCatalog?.destination,
         images,
         processing,
         sender_display_name: sender.display_name,

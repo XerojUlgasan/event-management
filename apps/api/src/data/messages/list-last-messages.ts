@@ -4,7 +4,7 @@ import { messageImagesSelection } from "./message-images.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { MessageWithSender } from "./types.js";
-import { sharedCatalogWithdrawnSelection } from "../inquiries/catalog.js";
+import { sharedCatalogDestinationSelection } from "../inquiries/catalog.js";
 
 type Database = Kysely<DB>;
 
@@ -21,7 +21,7 @@ export async function listLastMessagesData(
       messageImagesSelection(),
       messageProcessingSelection(),
       handoffAcknowledgementSelection,
-      sharedCatalogWithdrawnSelection(),
+      sharedCatalogDestinationSelection(),
       "m.id",
       "m.guest_origin",
       "m.reply_to_message_id",

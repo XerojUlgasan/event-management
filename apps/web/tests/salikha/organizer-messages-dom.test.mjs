@@ -46,6 +46,7 @@ const message = (id, body, createdAt, senderRole = "customer") => ({
   id,
   body,
   senderRole,
+  senderId: senderRole === "customer" ? "customer-id" : "staff-id",
   createdAt,
   images: [],
 });
@@ -56,6 +57,7 @@ const latest = message("latest", "Latest message", "2026-12-01T02:00:00Z");
 
 const linked = {
   id: conversationId,
+  customerId: "customer-id",
   customerName: "Synthetic Customer",
   eventType: "Wedding",
   bookingRequestId: "synthetic-inquiry",
@@ -88,6 +90,7 @@ let browser,
   createElement,
   createRoot,
   Operations,
+  OrganizerInbox,
   NotificationProvider,
   root,
   container;
@@ -116,6 +119,7 @@ before(async () => {
     "Event",
     "MouseEvent",
     "MutationObserver",
+    "IntersectionObserver",
     "HTMLButtonElement",
     "HTMLDialogElement",
     "KeyboardEvent",
@@ -137,7 +141,7 @@ before(async () => {
     cacheDir: cache,
     configFile: false,
     appType: "custom",
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     esbuild: { jsx: "automatic" },
     resolve: { external: ["@babel/runtime"] },
     ssr: {
@@ -152,6 +156,9 @@ before(async () => {
   ({ OrganizerOperations: Operations } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/OrganizerOperations.tsx",
   ));
+  ({ OrganizerInbox } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerInbox.tsx",
+  ));
   ({ NotificationProvider } = await server.ssrLoadModule(
     "@event-management/ui",
   ));
@@ -161,11 +168,14 @@ before(async () => {
     if (url.pathname.startsWith("/v1/organizer-operations/"))
       assert.equal(options.headers["X-Organizer-Id"], organizerId);
 
-    const path = url.pathname.replace("/v1/organizer-operations", "");
+    const path = url.pathname
+      .replace("/v1/organizer-operations", "")
+      .replace(`/v1/organizer-workspaces/${organizerId}`, "");
     const cursor = url.searchParams.get("cursor");
     const body = options.body && JSON.parse(options.body);
     requests.push({
       path,
+      pathname: url.pathname,
       cursor,
       body,
       query: Object.fromEntries(url.searchParams),
@@ -307,6 +317,26 @@ async function mount(id, section = "messages") {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+
+  if (section === "legacy") {
+    const organizer = {
+      id: organizerId,
+      slug: "synthetic",
+      name: "Synthetic Organizer",
+    };
+    await act(async () =>
+      root.render(
+        createElement(OrganizerInbox, {
+          organizers: [organizer],
+          organizer,
+          conversationId: id,
+        }),
+      ),
+    );
+
+    return;
+  }
+
   await act(async () =>
     root.render(
       createElement(
@@ -587,4 +617,92 @@ test("form requires catalog preview and retries the same scoped reply after refr
     container.querySelector("dialog").textContent,
     /Packages.*Services.*Venues/,
   );
+});
+
+test("legacy organizer inbox keeps the observed customer on retry after polling a new reply", async (t) => {
+  reset();
+  const polls = [];
+  t.mock.method(browser, "setInterval", (callback) => {
+    polls.push(callback);
+
+    return 0;
+  });
+  await mount(conversationId, "legacy");
+  const textarea = container.querySelector("textarea");
+
+  const type = (value) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(textarea, value);
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  const send = () => act(async () => textarea.form.requestSubmit());
+
+  await type("First answer");
+  failReply = true;
+  await send();
+  assert.match(container.textContent, /Reply interrupted/);
+  customerMessage = message(
+    "second-customer",
+    "One more question",
+    "2026-12-01T02:30:00Z",
+  );
+  await act(async () => {
+    for (const poll of polls) poll();
+  });
+  assert.match(container.textContent, /One more question/);
+  failReply = false;
+  await send();
+  await type("Second answer");
+  await send();
+
+  const posts = requests.filter(
+    ({ pathname, body }) =>
+      body &&
+      pathname ===
+        `/v1/organizer-workspaces/${organizerId}/conversations/${conversationId}/messages`,
+  );
+
+  assert.equal(posts.length, 3);
+  assert.equal(posts[0].body.answeredCustomerMessageId, latest.id);
+  assert.deepEqual(posts[1].body, posts[0].body);
+  assert.equal(posts[2].body.answeredCustomerMessageId, customerMessage.id);
+  assert.notEqual(posts[2].body.requestId, posts[0].body.requestId);
+});
+
+test("admin replies forward the observed inquiry message in text and photo requests", async (t) => {
+  const { sendAdminMessage } = await server.ssrLoadModule(
+    "/src/lib/data/messages/conversations.ts",
+  );
+  const { observedInquiryCustomerMessageId } = await server.ssrLoadModule(
+    "/src/lib/services/messages/observed-inquiry-message.ts",
+  );
+  const guest = { ...latest, id: "guest", senderId: null };
+  const observed = observedInquiryCustomerMessageId(linked, [
+    latest,
+    guest,
+    reply,
+  ]);
+  assert.equal(observed, latest.id);
+  assert.equal(observedInquiryCustomerMessageId(general, [latest]), undefined);
+  assert.equal(observedInquiryCustomerMessageId(linked, [guest]), undefined);
+  const posts = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    posts.push(options.body);
+
+    return Response.json({ message: reply }, { status: 201 });
+  });
+  await sendAdminMessage(conversationId, "Answer", "text", [], observed);
+  await sendAdminMessage(
+    conversationId,
+    "",
+    "photo",
+    [new File(["photo"], "photo.png")],
+    observed,
+  );
+  assert.equal(JSON.parse(posts[0]).answeredCustomerMessageId, latest.id);
+  assert.equal(posts[1].get("answeredCustomerMessageId"), latest.id);
 });

@@ -1,3 +1,4 @@
+import { sentCatalogPhotoReference } from "./find-sent-catalog-photo.js";
 import { sql, type ExpressionBuilder } from "kysely";
 import {
   anyCatalogOwnerContainsMedia,
@@ -12,6 +13,19 @@ export const catalogMediaHasReference = (
   eb: ExpressionBuilder<DB & { m: DB["media_assets"] }, "m">,
 ) =>
   eb.or([
+    eb.exists(
+      eb
+        .selectFrom("messages as message")
+        .innerJoin(
+          "conversations as thread",
+          "thread.id",
+          "message.conversation_id",
+        )
+        .select("message.id")
+        .where("message.shared_catalog", "is not", null)
+        .whereRef("thread.organizer_id", "=", "m.organizer_id")
+        .where(sentCatalogPhotoReference(sql.ref("m.id"))),
+    ),
     anyCatalogOwnerContainsMedia(sql.ref("m.id")),
     eb.exists(
       eb

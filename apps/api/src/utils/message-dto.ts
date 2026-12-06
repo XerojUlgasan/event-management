@@ -27,6 +27,8 @@ export function messageDto(row: MessageWithSender): ChatMessage {
   );
   const sharedCatalog = inquiryCatalogItemSchema.safeParse(row.shared_catalog);
 
+  const destination = row.shared_catalog_destination;
+
   return {
     id: row.id,
     processing: row.processing ?? null,
@@ -55,7 +57,13 @@ export function messageDto(row: MessageWithSender): ChatMessage {
       ? {
           sharedCatalog: {
             ...sharedCatalog.data,
-            withdrawn: row.shared_catalog_withdrawn ?? false,
+            photoUrl: sharedCatalog.data.photoUrl
+              ? `${sharedCatalog.data.photoUrl}/messages/${row.id}`
+              : null,
+            url: destination
+              ? `/o/${encodeURIComponent(destination.organizerSlug)}/${sharedCatalog.data.kind}s/${encodeURIComponent(destination.listingSlug)}`
+              : null,
+            withdrawn: !destination,
           },
         }
       : {}),

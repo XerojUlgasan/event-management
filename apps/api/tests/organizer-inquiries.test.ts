@@ -19,6 +19,7 @@ let app: typeof import("../src/app.js").app;
 let db: typeof import("../src/db/client.js").db;
 let buyer: string;
 let stranger: string;
+let catalogCustomer: string;
 let alphaAdmin: string;
 let betaAdmin: string;
 let systemAdmin: string;
@@ -138,6 +139,7 @@ before(async () => {
 
   buyer = await session("Buyer", "customer", { id: alphaId, role: "customer" });
   stranger = await session("Stranger");
+  catalogCustomer = await session("Catalog-customer");
   alphaAdmin = await session("Alpha-admin", "admin", {
     id: alphaId,
     role: "owner",
@@ -2036,9 +2038,9 @@ async function expectDeskResponse(
   return status === 204 ? undefined : result.json();
 }
 
-async function submitDeskInquiry(organizerId = alphaId) {
+async function submitDeskInquiry(organizerId = alphaId, customer = buyer) {
   return expectDeskResponse(
-    request(`/organizers/${organizerId}/inquiries`, buyer, {
+    request(`/organizers/${organizerId}/inquiries`, customer, {
       ...submission(),
       notes: "Inquiry desk test",
     }),
@@ -2282,8 +2284,11 @@ test("inbox attention follows the last observed customer message across staff ro
   assert.equal(confirmed.followUpDue, false);
 });
 
-test("catalog shares check tenant and publication, keep snapshots, and report withdrawal", async () => {
-  const { inquiryId, conversationId } = await submitDeskInquiry();
+test("catalog shares check tenant and publication, keep snapshots, and report withdrawal", async (t) => {
+  const { inquiryId, conversationId } = await submitDeskInquiry(
+    alphaId,
+    catalogCustomer,
+  );
   const path = `/inquiries/${inquiryId}`;
   const send = `/conversations/${conversationId}/messages`;
   const { attention } = await expectDeskResponse(desk(path));
@@ -2306,11 +2311,13 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
     [alphaId],
   );
 
+  const { Image } = await import("imagescript");
+  const bytes = Buffer.from(await new Image(1, 1).fill(0xff0000ff).encodePNG());
   const {
     rows: [photo],
   } = await pool.query(
-    "insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size) values ($1, 'image', 'upload', 'catalog/inquiry-thumb.png', 'image/png', 20) returning id",
-    [alphaId],
+    "insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size) values ($1, 'image', 'upload', 'catalog/inquiry-thumb.png', 'image/png', $2) returning id",
+    [alphaId, bytes.length],
   );
   const {
     rows: [service],
@@ -2329,6 +2336,27 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
     .items[0];
   assert.equal(servicePreview.photoUrl, "/v1" + mediaPath);
   assert.equal(servicePreview.summary, "Styling reference");
+
+  setTestConfig(r2Fixture);
+
+  const reads = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.method, "GET");
+      assert.equal(
+        input.url,
+        `${r2Fixture.S3_API_URL}/test/catalog/inquiry-thumb.png`,
+      );
+
+      return new Response(bytes);
+    },
+  );
+
+  const previewPhoto = await app.request(servicePreview.photoUrl);
+  assert.equal(previewPhoto.status, 200);
+  assert.deepEqual(Buffer.from(await previewPhoto.arrayBuffer()), bytes);
 
   const url = `${path}/catalog?kind=package&q=Garden%20Wedding&limit=1`;
   const page1 = await expectDeskResponse(desk(url));
@@ -2386,6 +2414,18 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
   );
   assert.equal(sameName.message.sharedCatalog.name, "Garden Wedding");
   assert.equal(sameName.message.sharedCatalog.id, alphaPackageId);
+  assert.equal(
+    sameName.message.sharedCatalog.url,
+    "/o/alpha/packages/celebration",
+  );
+  assert.equal(
+    (
+      await expectDeskResponse(
+        request("/organizers/alpha/catalog/packages/celebration"),
+      )
+    ).id,
+    alphaPackageId,
+  );
 
   const accepted = {
     ...reply,
@@ -2395,6 +2435,10 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
     .message;
   assert.equal(packageMessage.sharedCatalog.name, "Garden Wedding Alternative");
   assert.equal(packageMessage.sharedCatalog.withdrawn, false);
+  assert.equal(
+    packageMessage.sharedCatalog.url,
+    "/o/alpha/packages/desk-garden-wedding",
+  );
   assert.equal(
     (await expectDeskResponse(desk(path))).attention.waitingMessageId,
     reply.requestId,
@@ -2407,14 +2451,16 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
     409,
   );
 
-  for (const [kind, id] of [
-    ["service", service.id],
-    ["venue", venue.id],
+  const serviceMessageId = randomUUID();
+
+  for (const [kind, id, slug] of [
+    ["service", service.id, "desk-styling"],
+    ["venue", venue.id, "desk-hall"],
   ]) {
     const sent = await expectDeskResponse(
       desk(send, {
         ...accepted,
-        requestId: randomUUID(),
+        requestId: kind === "service" ? serviceMessageId : randomUUID(),
         waitForReply: false,
         catalogItem: { kind, id },
         body: "Another option",
@@ -2422,10 +2468,22 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
       201,
     );
     assert.equal(sent.message.sharedCatalog.kind, kind);
+    assert.equal(sent.message.sharedCatalog.url, `/o/alpha/${kind}s/${slug}`);
+
+    assert.equal(
+      (
+        await expectDeskResponse(
+          request(`/organizers/alpha/catalog/${kind}s/${slug}`),
+        )
+      ).id,
+      id,
+    );
 
     if (kind === "service")
       assert.deepEqual(sent.message.sharedCatalog, {
         ...servicePreview,
+        photoUrl: `${servicePreview.photoUrl}/messages/${serviceMessageId}`,
+        url: "/o/alpha/services/desk-styling",
         withdrawn: false,
       });
   }
@@ -2437,14 +2495,44 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
   const retry = (await expectDeskResponse(desk(send, accepted), 201)).message;
   assert.deepEqual(retry.sharedCatalog, {
     ...packageMessage.sharedCatalog,
+    url: null,
     withdrawn: true,
   });
+  const customerPath = `/messages/conversations/${conversationId}`;
+  // Historical snapshots contain only the picker fields. Resolve their current
+  // destination without rewriting the snapshot or switching its original image.
+  assert.deepEqual(
+    (
+      await pool.query("select shared_catalog from messages where id = $1", [
+        serviceMessageId,
+      ])
+    ).rows[0].shared_catalog,
+    servicePreview,
+  );
+  await pool.query(
+    "update services set slug = 'renamed-styling', thumbnail_media_id = null where id = $1",
+    [service.id],
+  );
+  const live = await expectDeskResponse(request(customerPath, catalogCustomer));
+
+  const activeCard = live.messages.find(
+    (m: { id: string }) => m.id === serviceMessageId,
+  ).sharedCatalog;
+
+  assert.equal(activeCard.url, "/o/alpha/services/renamed-styling");
+  assert.equal(activeCard.withdrawn, false);
+
   await pool.query("update services set archived_at = now() where id = $1", [
     service.id,
   ]);
+  const { cleanupCatalogMediaService } =
+    await import("../src/services/catalog-media/cleanup-catalog-media.js");
+  await cleanupCatalogMediaService(db, [photo.id]);
   await expectDeskResponse(request(mediaPath), 404);
-  const customerPath = `/messages/conversations/${conversationId}`;
-  const thread = await expectDeskResponse(request(customerPath, buyer));
+  await expectDeskResponse(request(mediaPath, catalogCustomer), 404);
+  const thread = await expectDeskResponse(
+    request(customerPath, catalogCustomer),
+  );
   assert.equal(
     thread.messages.filter(
       (message: { id: string }) => message.id === reply.requestId,
@@ -2457,6 +2545,48 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
     ).sharedCatalog,
     retry.sharedCatalog,
   );
+
+  const withdrawn = thread.messages.find(
+    (m: { id: string }) => m.id === serviceMessageId,
+  ).sharedCatalog;
+
+  assert.deepEqual(withdrawn, { ...activeCard, withdrawn: true, url: null });
+
+  for (const cookie of [catalogCustomer, alphaAdmin]) {
+    const photo = await app.request(withdrawn.photoUrl, {
+      headers: { cookie },
+    });
+    assert.equal(photo.status, 200);
+    assert.equal(photo.headers.get("Content-Type"), "image/png");
+    assert.equal(photo.headers.get("Cache-Control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await photo.arrayBuffer()), bytes);
+  }
+
+  const allowedReads = reads.mock.callCount();
+  assert.equal(allowedReads, 3);
+  await submitDeskInquiry(alphaId, stranger);
+
+  for (const cookie of [undefined, stranger, betaAdmin, systemAdmin]) {
+    assert.equal(
+      (
+        await app.request(withdrawn.photoUrl, {
+          headers: cookie ? { cookie } : {},
+        })
+      ).status,
+      404,
+    );
+  }
+
+  assert.equal(
+    (
+      await app.request(
+        `${servicePreview.photoUrl}/messages/${reply.requestId}`,
+        { headers: { cookie: catalogCustomer } },
+      )
+    ).status,
+    404,
+  );
+  assert.equal(reads.mock.callCount(), allowedReads);
   await expectDeskResponse(request(customerPath, stranger), 404);
   assert.equal(
     (await expectDeskResponse(desk(path))).bookingRequest.packageId,

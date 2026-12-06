@@ -90,7 +90,14 @@ export const chatMessageSchema = z.object({
   processing: messageProcessingSchema.nullable(),
   quotationId: z.string().uuid().nullable(),
   sharedCatalog: inquiryCatalogItemSchema
-    .extend({ withdrawn: z.boolean() })
+    .extend({
+      withdrawn: z.boolean(),
+      url: z
+        .string()
+        .regex(/^\/o\/[^/]+\/(?:packages|services|venues)\/[^/]+$/)
+        .nullable()
+        .optional(),
+    })
     .nullable()
     .optional(),
   catalogBrowse: catalogBrowseSchema.optional(),

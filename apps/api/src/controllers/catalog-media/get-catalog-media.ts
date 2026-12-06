@@ -1,6 +1,8 @@
-import { createRoute } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import { findSentCatalogPhotoData } from "../../data/catalog-media/find-sent-catalog-photo.js";
+import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
-import type { AppRouteHandler } from "../../types/hono.js";
+import type { AppRouteHandler, HonoEnv } from "../../types/hono.js";
 import { findPublicCatalogMediaData } from "../../data/catalog-media/find-public-catalog-media.js";
 import { findCustomerCatalogMediaData } from "../../data/catalog-media/find-customer-catalog-media.js";
 import { findAdminCatalogMediaData } from "../../data/catalog-media/find-admin-catalog-media.js";
@@ -50,6 +52,41 @@ export const getCatalogMediaRouteHandler: AppRouteHandler<
     }
   }
 
+  return catalogMediaResponse(c, media, !!publicMedia);
+};
+
+export const getSentCatalogPhotoRoute = createRoute({
+  method: "get",
+  path: "/catalog-media/{id}/messages/{messageId}",
+  tags: ["Messages"],
+  request: { params: idParams.extend({ messageId: z.uuid() }) },
+  responses: {
+    ...getCatalogMediaRoute.responses,
+    200: { description: "Private sent listing photo" },
+  },
+});
+
+export const getSentCatalogPhotoRouteHandler: AppRouteHandler<
+  typeof getSentCatalogPhotoRoute
+> = async (c) => {
+  const { id, messageId } = c.req.valid("param");
+  const db = c.get("db");
+  const token = getCookie(c, SESSION_COOKIE);
+  const session = token && (await resolveSessionService(db, token));
+  const media =
+    session && session.kind === "ok"
+      ? await findSentCatalogPhotoData(db, id, messageId, session.session.user)
+      : undefined;
+  c.header("Cache-Control", "private, no-store");
+
+  return catalogMediaResponse(c, media, false);
+};
+
+async function catalogMediaResponse(
+  c: Context<HonoEnv>,
+  media: Awaited<ReturnType<typeof findPublicCatalogMediaData>>,
+  isPublic: boolean,
+) {
   if (!media?.storage_key || !media.mime_type || !media.byte_size)
     return jsonError(c, "Media not found.", 404);
 
@@ -57,7 +94,7 @@ export const getCatalogMediaRouteHandler: AppRouteHandler<
     "Content-Type": media.mime_type,
     "X-Content-Type-Options": "nosniff",
     "Accept-Ranges": "bytes",
-    "Cache-Control": publicMedia ? "no-cache" : "private, no-store",
+    "Cache-Control": isPublic ? "no-cache" : "private, no-store",
   };
   c.header("Cache-Control", headers["Cache-Control"]!);
   const requested = c.req.header("range");
@@ -98,13 +135,14 @@ export const getCatalogMediaRouteHandler: AppRouteHandler<
   try {
     const body = await readCatalogMediaService(
       c.get("db"),
-      id,
+      media.id,
       media.storage_key,
       range,
+      c.req.raw.signal,
     );
 
     return new Response(body, { status: range ? 206 : 200, headers });
   } catch {
     return jsonError(c, "Media unavailable. Try again.", 502);
   }
-};
+}

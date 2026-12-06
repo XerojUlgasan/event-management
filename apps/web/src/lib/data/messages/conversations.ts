@@ -150,6 +150,7 @@ export const sendAdminMessage = (
   body: string,
   requestId: string,
   images: File[] = [],
+  answeredCustomerMessageId?: string,
 ) =>
   request<{
     message: ChatMessage;
@@ -158,7 +159,7 @@ export const sendAdminMessage = (
     aiHandoff: AiHandoff | null;
   }>(
     `/admin/conversations/${encodeURIComponent(id)}/messages`,
-    messagePayload(body, images, { requestId }),
+    messagePayload(body, images, { requestId, answeredCustomerMessageId }),
   );
 
 export const retryMyMessageProcessing = (id: string, messageId: string) =>
