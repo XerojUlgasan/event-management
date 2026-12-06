@@ -24,6 +24,7 @@ import {
 export async function prepareQuotationService(
   db: Kysely<DB>,
   bookingId: string,
+  organizerDesk = false,
 ) {
   return db
     .transaction()
@@ -79,18 +80,24 @@ export async function prepareQuotationService(
       ];
 
       const priorScope = eventScopeSchema.safeParse(offer?.event_scope);
-      const scope = await quotationEventScope(
-        trx,
-        booking,
-        pkg,
-        priorScope.success ? priorScope.data.terms : null,
-      );
+      const scope = organizerDesk
+        ? await quotationEventScope(
+            trx,
+            booking,
+            pkg,
+            priorScope.success ? priorScope.data.terms : null,
+          )
+        : null;
       return {
-        scope,
-        draft: workflow?.quotation_draft
-          ? privateDraftSchema.parse(workflow.quotation_draft)
-          : null,
-        expectedScopeRevision: quotationScopeRevision(scope),
+        ...(scope
+          ? {
+              scope,
+              draft: workflow?.quotation_draft
+                ? privateDraftSchema.parse(workflow.quotation_draft)
+                : null,
+              expectedScopeRevision: quotationScopeRevision(scope),
+            }
+          : {}),
         bookingRequestId: booking.id,
         expectedBookingUpdatedAt: booking.revision,
         packageId: pkg.id,

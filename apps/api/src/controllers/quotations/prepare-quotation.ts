@@ -22,6 +22,7 @@ export const prepareQuotationRouteHandler: AppRouteHandler<
   const result = await prepareQuotationService(
     c.get("db"),
     c.req.valid("param").id,
+    Boolean(c.get("organizer")),
   );
 
   return "message" in result
