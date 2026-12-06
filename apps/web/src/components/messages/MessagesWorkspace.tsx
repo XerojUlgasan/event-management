@@ -176,10 +176,6 @@ export function MessagesWorkspace({
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
   const detailsPanelId = useId();
-  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
-  const assistantLabel = active?.isOrganizerAssistant
-    ? "AI assistant"
-    : agentProfile.senderLabel;
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -227,6 +223,11 @@ export function MessagesWorkspace({
     (activeConversation?.id === activeId ? activeConversation : null) ??
     conversations.find((item) => item.id === activeId) ??
     null;
+
+  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
+  const assistantLabel = active?.isOrganizerAssistant
+    ? "AI assistant"
+    : agentProfile.senderLabel;
 
   const aiReplyPending =
     !!activeId &&
