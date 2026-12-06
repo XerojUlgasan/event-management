@@ -143,6 +143,7 @@ model Message {
   readAt         DateTime?    @map("read_at") @db.Timestamptz(6)
   guestOrigin Boolean @default(false) @map("guest_origin")
   quotationId    String?      @unique @map("quotation_id") @db.Uuid
+  inquiryMilestone String? @map("inquiry_milestone")
   catalogBrowse Json? @map("catalog_browse") @db.JsonB
   catalogRecommendations Json? @map("catalog_recommendations") @db.JsonB
   suggestedReplies Json? @map("suggested_replies") @db.JsonB

@@ -185,6 +185,16 @@ export interface GuestMessageRequests {
   request_id: string;
 }
 
+export interface InquiryWorkflows {
+  booking_request_id: string;
+  closed_at: Timestamp | null;
+  confirmed_at: Timestamp | null;
+  follow_up_action: string | null;
+  follow_up_due_on: Timestamp | null;
+  follow_up_time_zone: string | null;
+  organizer_id: string;
+}
+
 export interface MediaAssets {
   byte_size: number | null;
   created_at: Generated<Timestamp>;
@@ -219,6 +229,7 @@ export interface Messages {
   created_at: Generated<Timestamp>;
   guest_origin: Generated<boolean>;
   id: Generated<string>;
+  inquiry_milestone: string | null;
   quotation_id: string | null;
   read_at: Timestamp | null;
   reply_to_message_id: string | null;
@@ -425,18 +436,7 @@ export interface XenditWebhookEvents {
   resource_id: string | null;
 }
 
-export interface InquiryWorkflows {
-  booking_request_id: string;
-  closed_at: Timestamp | null;
-  confirmed_at: Timestamp | null;
-  follow_up_action: string | null;
-  follow_up_due_on: Timestamp | null;
-  follow_up_time_zone: string | null;
-  organizer_id: string;
-}
-
 export interface DB {
-  inquiry_workflows: InquiryWorkflows;
   ai_agent_settings: AiAgentSettings;
   ai_tool_calls: AiToolCalls;
   audit_events: AuditEvents;
@@ -449,6 +449,7 @@ export interface DB {
   events_day: EventsDay;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
+  inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;
   messages: Messages;
