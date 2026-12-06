@@ -5,6 +5,10 @@ import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
+import {
+  provisionTestOrganizer,
+  testOrganizerOptions,
+} from "../helpers/test-organizer.js";
 import type { DB } from "../../src/db/types.js";
 import {
   getMyPackageInputSchema,
@@ -28,7 +32,11 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  const pool = new Pool({ ...connection, database });
+  const pool = new Pool({
+    ...connection,
+    database,
+    options: testOrganizerOptions,
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const root = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -38,6 +46,8 @@ before(async () => {
     await pool.query(
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
+
+  await provisionTestOrganizer(pool);
 });
 after(async () => {
   await db?.destroy();

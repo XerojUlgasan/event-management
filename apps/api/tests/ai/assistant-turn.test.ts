@@ -1,5 +1,8 @@
 import "dotenv/config";
-import { prepareLegacyOrganizer } from "../helpers/legacy-admin-fixture.js";
+import {
+  grantLegacyAdmin,
+  prepareLegacyOrganizer,
+} from "../helpers/legacy-admin-fixture.js";
 import {
   testOrganizerId,
   testOrganizerOptions,
@@ -23,6 +26,7 @@ import {
   conversationsSchema,
 } from "../../src/controllers/messages/schemas.js";
 import { hashSessionToken } from "../../src/utils/session.js";
+import { config } from "../../src/env.js";
 import { saveCatalogKnowledgeEmbeddingData } from "../../src/data/ai/save-catalog-knowledge-embedding.js";
 import { startToolCallData } from "../../src/data/ai/start-tool-call.js";
 import { catalogKnowledgeDigest } from "../../src/services/ai/catalog-knowledge-hash.js";
@@ -260,6 +264,7 @@ before(async () => {
   customer = await session("customer");
   other = await session("customer");
   team = await session("admin");
+  await grantLegacyAdmin(pool, team.id);
   packageId = (
     await db
       .insertInto("packages")
@@ -6250,7 +6255,8 @@ test(
   },
 );
 
-test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async () => {
+test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async (t) => {
+  t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const sourceOrganizer = await db
     .insertInto("organizers")
@@ -6399,7 +6405,8 @@ test("supporting document and business lookups reach the customer model and reta
   }
 });
 
-test("supporting document lookup distinguishes no matches from an unavailable provider", async () => {
+test("supporting document lookup distinguishes no matches from an unavailable provider", async (t) => {
+  t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const vector = [1, ...Array<number>(767).fill(0)];
 
@@ -6454,7 +6461,8 @@ test("supporting document lookup distinguishes no matches from an unavailable pr
   }
 });
 
-test("a completed booking draft uses the standard review after a supporting document lookup", async () => {
+test("a completed booking draft uses the standard review after a supporting document lookup", async (t) => {
+  t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const vector = JSON.stringify([1, ...Array<number>(767).fill(0)]);
   const document = await db
