@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import {
   applyBookingDraftPatch,
+  type BookingDraftFields,
   type BookingDraftPatch,
 } from "@event-management/contracts/booking-draft";
 import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
@@ -53,11 +54,19 @@ export function updateBookingDraftData({
     }
 
     const fields = previous?.fields ?? {};
+    const organizer = conversation.is_organizer_assistant
+      ? (previous?.organizer ?? {
+          id: conversation.organizer_id,
+          submissionKey: randomUUID(),
+        })
+      : undefined;
+    const { dateFlexible, datePreference, venueMode, venueId, ...legacyPatch } =
+      patch;
     const notes = fields.specialRequests;
     const legacyNotes = notes && notes.length > MAX_SPECIAL_REQUESTS_LENGTH;
     const next = applyBookingDraftPatch(
       legacyNotes ? { ...fields, specialRequests: undefined } : fields,
-      patch,
+      organizer ? patch : legacyPatch,
     );
 
     if (legacyNotes && patch.specialRequests === undefined)
@@ -65,14 +74,34 @@ export function updateBookingDraftData({
 
     if (!next.requestedDates?.length) delete next.requestedDates;
 
+    if (organizer) {
+      if (venueMode !== undefined && venueMode !== "catalog")
+        delete next.venueId;
+      else if (venueId) next.venueMode = "catalog";
+      else if (
+        venueId === null &&
+        venueMode === undefined &&
+        next.venueMode === "catalog"
+      )
+        delete next.venueMode;
+    }
+
     const resolved = await resolveBookingDraft(
       trx,
       next,
-      patch.packageId != null,
+      organizer !== undefined || patch.packageId != null,
+      organizer,
     );
 
     const invalidSelections = resolved.missingFields.filter(
-      (field) => field === "packageId" || field === "requestedServices",
+      (field) =>
+        field === "packageId" ||
+        field === "venueId" ||
+        (field === "requestedServices" &&
+          (!organizer ||
+            resolved.unavailableListingIds.some((id) =>
+              next.requestedServices?.some((item) => item.serviceId === id),
+            ))),
     );
 
     // A package ID must refer to an available catalog row before it can
@@ -84,10 +113,42 @@ export function updateBookingDraftData({
     if (invalidPackage) {
       if (fields.packageId) {
         next.packageId = fields.packageId;
-        outOfRange = (await resolveBookingDraft(trx, next)).outOfRange;
+        outOfRange = (await resolveBookingDraft(trx, next, false, organizer))
+          .outOfRange;
       } else {
         delete next.packageId;
       }
+    }
+
+    if (
+      organizer &&
+      venueId &&
+      resolved.unavailableListingIds.includes(venueId)
+    ) {
+      restoreField(next, fields, "venueId");
+      restoreField(next, fields, "venueMode");
+    }
+
+    if (
+      organizer &&
+      patch.upsertServices?.length &&
+      invalidSelections.includes("requestedServices")
+    ) {
+      const previousServices = fields.requestedServices ?? [];
+      next.requestedServices = next.requestedServices?.flatMap((item) => {
+        if (
+          !item.serviceId ||
+          !resolved.unavailableListingIds.includes(item.serviceId)
+        )
+          return [item];
+
+        return previousServices.filter(
+          (previous) => previous.serviceId === item.serviceId,
+        );
+      });
+
+      if (!fields.requestedServices && !next.requestedServices?.length)
+        delete next.requestedServices;
     }
 
     const changed = JSON.stringify(fields) !== JSON.stringify(next);
@@ -119,6 +180,17 @@ export function updateBookingDraftData({
           ? JSON.stringify(next.requestedServices)
           : null,
         out_of_range: outOfRange,
+        ...(organizer
+          ? {
+              venue_id: next.venueId ?? null,
+              assistant_draft_details: JSON.stringify({
+                submissionKey: organizer.submissionKey,
+                dateFlexible: next.dateFlexible,
+                datePreference: next.datePreference,
+                venueMode: next.venueMode,
+              }),
+            }
+          : {}),
       };
       const draft = previous
         ? await trx
@@ -132,6 +204,7 @@ export function updateBookingDraftData({
             .insertInto("booking_requests")
             .values({
               ...values,
+              ...(organizer ? { organizer_id: organizer.id } : {}),
               customer_id: conversation.customer_id,
               reference: `BR-${randomUUID().toUpperCase()}`,
               submitted_at: null,
@@ -197,18 +270,8 @@ export function discardBookingDraftData({
       return result;
     }
 
-    if (draft) {
-      await trx
-        .updateTable("conversations")
-        .set({ booking_request_id: null })
-        .where("id", "=", scope.conversationId)
-        .execute();
-      await trx
-        .deleteFrom("booking_requests")
-        .where("id", "=", draft.id)
-        .where("submitted_at", "is", null)
-        .executeTakeFirstOrThrow();
-    }
+    if (draft)
+      await removeLinkedBookingDraftData(trx, scope.conversationId, draft.id);
 
     const result = { status: "discarded" as const, revision: null };
     await finishToolCallData(trx, {
@@ -220,4 +283,33 @@ export function discardBookingDraftData({
 
     return result;
   });
+}
+
+function restoreField<K extends keyof BookingDraftFields>(
+  next: BookingDraftFields,
+  previous: BookingDraftFields,
+  key: K,
+) {
+  if (previous[key] === undefined) delete next[key];
+  else next[key] = previous[key];
+}
+
+export async function removeLinkedBookingDraftData(
+  trx: Transaction<DB>,
+  conversationId: string,
+  draftId: string,
+) {
+  await trx
+    .updateTable("conversations")
+    .set({ booking_request_id: null })
+    .where("id", "=", conversationId)
+    .where("booking_request_id", "=", draftId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await trx
+    .deleteFrom("booking_requests")
+    .where("id", "=", draftId)
+    .where("submitted_at", "is", null)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 }

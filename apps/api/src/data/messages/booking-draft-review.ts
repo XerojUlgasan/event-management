@@ -61,9 +61,14 @@ export function reviewBookingDraftData({
       return result;
     }
 
-    const resolved = await resolveBookingDraft(trx, draft.fields, true);
+    const resolved = await resolveBookingDraft(
+      trx,
+      draft.fields,
+      true,
+      draft.organizer,
+    );
 
-    if (!resolved.createInput) {
+    if (!resolved.createInput && !resolved.inquiryInput) {
       const output = {
         status: "incomplete" as const,
         missingFields: resolved.missingFields,

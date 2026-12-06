@@ -74,6 +74,7 @@ export async function createBookingRequestInTransaction(
           "customer_id",
           "guest_identity_id",
           "organizer_id",
+          "is_organizer_assistant",
         ])
         .where("id", "=", input.conversationId)
         .forUpdate()
@@ -85,6 +86,7 @@ export async function createBookingRequestInTransaction(
     (!conversation ||
       conversation.customer_id !== customerId ||
       conversation.guest_identity_id ||
+      conversation.is_organizer_assistant ||
       conversation.organizer_id !== organizerId)
   )
     return error("Conversation is unavailable", 409);

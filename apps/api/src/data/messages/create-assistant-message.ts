@@ -68,7 +68,10 @@ export function createAssistantMessageData(
 
     // An earlier slow answer must not become the next reply target after a newer
     // turn delivered a booking summary or receipt.
-    if (conversation.booking_request_id) {
+    if (
+      conversation.booking_request_id ||
+      conversation.is_organizer_assistant
+    ) {
       const laterBookingReply = await trx
         .selectFrom("ai_tool_calls as action")
         .innerJoin(
