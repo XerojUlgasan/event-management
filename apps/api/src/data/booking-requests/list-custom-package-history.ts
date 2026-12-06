@@ -7,6 +7,7 @@ type Database = Kysely<DB> | Transaction<DB>;
 export const listCustomPackageHistoryData = (
   db: Database,
   bookingId: string,
+  organizerId: string,
   input: { limit: number; position?: { createdAt: string; id: string } },
 ) => {
   let query = db
@@ -23,6 +24,7 @@ export const listCustomPackageHistoryData = (
     .select(utcTimestampSql("audit.created_at").as("cursor_created_at"))
     .where("audit.entity_type", "=", "booking_request")
     .where("audit.entity_id", "=", bookingId)
+    .where("audit.organizer_id", "=", organizerId)
     .where("audit.action", "in", [
       "booking.custom_package_created",
       "booking.custom_package_updated",

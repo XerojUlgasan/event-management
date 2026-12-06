@@ -17,6 +17,7 @@ import {
   Badge,
   Button,
   DataTable,
+  Dialog,
   Drawer,
   FormField,
   Icon,
@@ -38,6 +39,7 @@ import {
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ConversationContext } from "../../../messages/ConversationContext";
+import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
   ChatThread,
@@ -67,6 +69,7 @@ import {
 } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
+import { InquiryQuotations, inquiryQuotationsId } from "./InquiryQuotations";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
@@ -231,8 +234,10 @@ function InquiryDetail({
   workspaceHref,
   id,
   onBack,
+  quoteOrganizerSlug,
 }: InquiryScope & {
   id: string;
+  quoteOrganizerSlug?: string;
   onBack: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const operation = useOperation(
@@ -252,14 +257,26 @@ function InquiryDetail({
       </a>
       <OperationResult operation={operation}>
         {({ bookingRequest, conversationId }) => (
-          <InquiryRecord
-            inquiry={bookingRequest}
-            conversationHref={
-              conversationId
-                ? messageHref(workspaceHref, conversationId)
-                : undefined
-            }
-          />
+          <>
+            <InquiryRecord
+              inquiry={bookingRequest}
+              conversationHref={
+                conversationId
+                  ? messageHref(workspaceHref, conversationId)
+                  : undefined
+              }
+              quotationHref={
+                quoteOrganizerSlug ? "#" + inquiryQuotationsId : undefined
+              }
+            />
+            {quoteOrganizerSlug && (
+              <InquiryQuotations
+                key={bookingRequest.id}
+                inquiry={bookingRequest}
+                organizer={{ id: organizerId, slug: quoteOrganizerSlug }}
+              />
+            )}
+          </>
         )}
       </OperationResult>
     </Panel>
@@ -270,7 +287,8 @@ function OrganizerInquiries({
   organizerId,
   workspaceHref,
   inquiryId,
-}: InquiryScope & { inquiryId?: string }) {
+  quoteOrganizerSlug,
+}: InquiryScope & { inquiryId?: string; quoteOrganizerSlug?: string }) {
   const [selectedId, setSelectedId] = useState(inquiryId);
   const previousId = useRef(inquiryId);
   const queue = useRef<HTMLDivElement>(null);
@@ -356,6 +374,7 @@ function OrganizerInquiries({
               organizerId={organizerId}
               workspaceHref={workspaceHref}
               id={selectedId}
+              quoteOrganizerSlug={quoteOrganizerSlug}
               onBack={navigate}
             />
           </section>
@@ -376,7 +395,8 @@ function OrganizerMessages({
   organizerId,
   workspaceHref,
   conversationId,
-}: InquiryScope & { conversationId?: string }) {
+  canQuote,
+}: InquiryScope & { conversationId?: string; canQuote?: boolean }) {
   const [activeId, setActiveId] = useState(conversationId ?? null);
   const [readMessages, setReadMessages] = useState<Record<string, string>>({});
   const inboxPane = useRef<HTMLElement>(null);
@@ -613,6 +633,7 @@ function OrganizerMessages({
                 id={activeId}
                 organizerId={organizerId}
                 workspaceHref={workspaceHref}
+                canQuote={canQuote}
                 onRead={noteRead}
                 onReply={refreshInboxAfterReply}
               />
@@ -626,6 +647,7 @@ function OrganizerMessages({
 
 type OrganizerThreadProps = InquiryScope & {
   id: string;
+  canQuote?: boolean;
   onRead: (conversation: ChatConversation) => void;
   onReply: () => void;
 };
@@ -652,6 +674,7 @@ function OrganizerThreadContent({
   organizerId,
   workspaceHref,
   id,
+  canQuote,
   onRead,
   onReply,
   initialThread,
@@ -660,6 +683,7 @@ function OrganizerThreadContent({
   const { conversation, messages, nextCursor } = thread;
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [quotationId, setQuotationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -831,6 +855,7 @@ function OrganizerThreadContent({
             {messages.map((message) => (
               <article
                 key={message.id}
+                data-message-id={message.id}
                 data-organizer-reply={message.senderRole === "admin"}
               >
                 <div className="organizer-message-meta">
@@ -849,6 +874,17 @@ function OrganizerThreadContent({
                   {message.body ||
                     (message.images?.length ? "Image attachment" : null)}
                 </p>
+                {canQuote &&
+                  conversation.bookingRequestId &&
+                  message.quotationId && (
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      onClick={() => setQuotationId(message.quotationId)}
+                    >
+                      View quotation
+                    </Button>
+                  )}
               </article>
             ))}
           </div>
@@ -899,6 +935,16 @@ function OrganizerThreadContent({
           panelId={detailsId}
           onClose={() => setDetailsOpen(false)}
         />
+      )}
+      {canQuote && conversation.bookingRequestId && quotationId && (
+        <Dialog title="Quotation" onClose={() => setQuotationId(null)}>
+          <BookingQuotations
+            bookingId={conversation.bookingRequestId}
+            quotationId={quotationId}
+            organizerId={organizerId}
+            admin
+          />
+        </Dialog>
       )}
     </div>
   );
@@ -1232,11 +1278,13 @@ export function OrganizerOperations({
   workspaceHref,
   inquiryId,
   conversationId,
+  canQuote,
 }: Scope &
   InquiryScope & {
     section: Section;
     inquiryId?: string;
     conversationId?: string;
+    canQuote?: boolean;
   }) {
   const scope = { organizerSlug, organizerId, workspaceHref };
 
@@ -1246,6 +1294,7 @@ export function OrganizerOperations({
         <OrganizerInquiries
           key={workspaceHref}
           inquiryId={inquiryId}
+          quoteOrganizerSlug={canQuote ? organizerSlug : undefined}
           {...scope}
         />
       );
@@ -1254,6 +1303,7 @@ export function OrganizerOperations({
         <OrganizerMessages
           key={organizerSlug}
           conversationId={conversationId}
+          canQuote={canQuote}
           {...scope}
         />
       );

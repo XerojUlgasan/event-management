@@ -12,6 +12,10 @@ import {
   Pagination,
   useNotifications,
 } from "@event-management/ui";
+import {
+  organizerBookingHref,
+  organizerWorkspaceHref,
+} from "../../lib/navigation/salikha-routes";
 import { usePagination } from "../../lib/pagination/use-pagination";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
@@ -28,6 +32,7 @@ import {
   type BookingRequest,
   type BookingStatus,
 } from "../../lib/data/booking-requests/requests";
+import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
 import { QuotationComposer } from "./QuotationComposer";
 
 type AddonItem = Extract<QuotationItem, { addon: object }>;
@@ -171,6 +176,8 @@ type QuotationsProps = {
   bookingStatus?: BookingStatus;
   onBookingChanged?: (booking: BookingRequest) => void;
   proposalAvailable?: boolean;
+  organizerId?: string;
+  bookingRevision?: string;
 };
 
 export function Quotations(props: QuotationsProps) {
@@ -178,6 +185,7 @@ export function Quotations(props: QuotationsProps) {
     props.bookingId,
     props.admin,
     props.quotationId,
+    props.organizerId,
   ]);
 
   return <QuotationsView key={scope} {...props} />;
@@ -190,6 +198,8 @@ function QuotationsView({
   bookingStatus,
   onBookingChanged,
   proposalAvailable = true,
+  organizerId,
+  bookingRevision,
 }: QuotationsProps) {
   const { notifyError } = useNotifications();
   const [loadedStatus, setLoadedStatus] = useState<{
@@ -233,7 +243,9 @@ function QuotationsView({
     setBookingError("");
 
     try {
-      const { bookingRequest } = await getAdminBookingRequest(bookingId);
+      const { bookingRequest } = await (organizerId
+        ? getOrganizerInquiry(organizerId, bookingId)
+        : getAdminBookingRequest(bookingId));
 
       if (bookingGeneration.isCurrent(ticket)) {
         setLoadedStatus({
@@ -283,7 +295,11 @@ function QuotationsView({
               nextCursor: null,
             }))
           : bookingId
-            ? await getQuotations(bookingId, admin, { cursor, quotationId })
+            ? await getQuotations(bookingId, admin, {
+                cursor,
+                quotationId,
+                organizerId,
+              })
             : { quotations: [], currentOffer: null, nextCursor: null };
 
       if (generation.isCurrent(ticket)) setPage(result);
@@ -375,8 +391,19 @@ function QuotationsView({
       )}
       {admin && quotationId && bookingId && (
         <p className="quotation-meta">
-          <a href={`/app/bookings/${encodeURIComponent(bookingId)}`}>
-            Open booking quotations to prepare an offer
+          <a
+            href={
+              organizerId
+                ? organizerBookingHref(
+                    organizerWorkspaceHref(organizerId),
+                    bookingId,
+                  )
+                : `/app/bookings/${encodeURIComponent(bookingId)}`
+            }
+          >
+            {organizerId
+              ? "Open inquiry to prepare an offer"
+              : "Open booking quotations to prepare an offer"}
           </a>
         </p>
       )}
@@ -434,6 +461,8 @@ function QuotationsView({
       {canWrite && bookingId && composing && (
         <QuotationComposer
           bookingId={bookingId}
+          organizerId={organizerId}
+          bookingRevision={bookingRevision}
           currentOffer={currentOffer ?? null}
           onCancel={closeComposer}
           onSent={showSent}

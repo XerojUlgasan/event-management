@@ -106,7 +106,11 @@ export async function changeBookingAddonService(
       )
         return error("This service is already included in the package", 409);
 
-      const [service] = await lockRequestedAddonServices(trx, [serviceId]);
+      const [service] = await lockRequestedAddonServices(
+        trx,
+        [serviceId],
+        booking.organizer_id,
+      );
 
       if (!service) return error("This service is unavailable", 409);
 
@@ -141,6 +145,7 @@ export async function changeBookingAddonService(
       .executeTakeFirstOrThrow();
 
     await createAuditEventData(trx, {
+      organizer_id: booking.organizer_id,
       actor_id: actorId,
       action: "booking.addon_changed",
       entity_type: "booking_request",

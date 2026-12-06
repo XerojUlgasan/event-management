@@ -328,6 +328,37 @@ test("directory and catalog return only the selected organizer's published listi
   assert.equal((await request("/organizers/missing/catalog")).status, 404);
 });
 
+test("the chat booking picker lists packages accepted by the legacy booking route", async () => {
+  const search = "search=Garden+Wedding";
+  const publicPage = await request(`/packages?${search}`);
+  assert.equal(publicPage.status, 200);
+  assert.deepEqual(
+    new Set(
+      (await publicPage.json()).packages.map(({ id }: { id: string }) => id),
+    ),
+    new Set([alphaPackageId, betaPackageId]),
+  );
+
+  const bookingPage = await request(`/packages?forBookingRequest=1&${search}`);
+  assert.equal(bookingPage.status, 200);
+  assert.deepEqual(
+    (await bookingPage.json()).packages.map(({ id }: { id: string }) => id),
+    [alphaPackageId],
+  );
+
+  const firstPage = await request(`/packages?limit=1&${search}`);
+  const { nextCursor } = await firstPage.json();
+  assert.ok(nextCursor);
+  assert.equal(
+    (
+      await request(
+        `/packages?forBookingRequest=1&${search}&cursor=${encodeURIComponent(nextCursor)}`,
+      )
+    ).status,
+    400,
+  );
+});
+
 test("unpublished organizers stay out of public discovery and inquiries, including legacy routes", async () => {
   const privateId = randomUUID();
   await pool.query(
@@ -1215,4 +1246,432 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
     (await request(`/booking-requests/${receipt.inquiryId}`, buyer)).status,
     200,
   );
+});
+
+test("organizers can quote and revise package-free storefront inquiries within their own workspace", async () => {
+  const service = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 1500) returning id",
+    [betaId],
+  );
+  const serviceId = service.rows[0].id;
+  const created = await request("/organizers/" + betaId + "/inquiries", buyer, {
+    ...submission(),
+    requestedDays: [],
+    dateFlexible: true,
+    datePreference: "Any Saturday",
+    venueMode: "outside",
+    venueDetails: "Customer garden",
+    guestCount: 100,
+    services: [{ serviceId, requestedHours: 3 }],
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const { inquiryId, conversationId } = await created.json();
+  const path = "/organizer-operations/inquiries/" + inquiryId;
+
+  function scoped(
+    segment: string,
+    cookie = betaAdmin,
+    organizer = betaId,
+    body?: unknown,
+    method = body ? "POST" : "GET",
+  ) {
+    return app.request("/v1" + path + segment, {
+      method,
+      headers: {
+        cookie,
+        "X-Organizer-Id": organizer,
+        "Content-Type": "application/json",
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  async function read(response: Response | Promise<Response>, status = 200) {
+    const result = await response;
+    assert.equal(result.status, status, await result.clone().text());
+
+    return result.json();
+  }
+
+  const { bookingRequest } = await read(scoped(""));
+  assert.equal(bookingRequest.packageId, null);
+  assert.equal(bookingRequest.guestCount, 100);
+  assert.equal(bookingRequest.inquiryDetails.dateFlexible, true);
+  assert.equal(bookingRequest.inquiryDetails.venueDetails, "Customer garden");
+  assert.equal(bookingRequest.requestedServices[0].hours, 3);
+  await read(scoped("/quotations/prepare"), 409);
+  await read(scoped("/quotations", alphaAdmin, alphaId), 404);
+  await read(scoped("/quotations/prepare", alphaAdmin), 403);
+  await read(scoped("/quotations", buyer), 403);
+
+  const { package: proposal, bookingRequest: proposed } = await read(
+    scoped("/custom-package", betaAdmin, betaId, {
+      name: "Private styling proposal",
+      maxGuests: 100,
+      price: { kind: "fixed", currency: "PHP", amountMinor: 250000 },
+      expectedBookingUpdatedAt: bookingRequest.updatedAt,
+    }),
+  );
+  assert.equal(proposal.packageType, "custom");
+  assert.equal(proposed.packageId, null);
+  const savedProposal = await pool.query(
+    "select organizer_id, published_at from packages where id = $1",
+    [proposal.id],
+  );
+  assert.deepEqual(savedProposal.rows, [
+    { organizer_id: betaId, published_at: null },
+  ]);
+
+  const { preparation: beforeOffer } = await read(
+    scoped("/quotations/prepare"),
+  );
+  assert.deepEqual(beforeOffer.items, []);
+  const addon = {
+    expectedBookingUpdatedAt: proposed.updatedAt,
+    serviceId,
+    totalHours: 3,
+    pricing: {
+      hourlyRatePesos: 1500,
+      fixedPricePesos: null,
+      includedHours: null,
+    },
+  };
+  await read(
+    scoped("/addons", betaAdmin, betaId, {
+      ...addon,
+      serviceId: alphaServiceId,
+    }),
+    409,
+  );
+  await read(scoped("/addons", betaAdmin, betaId, addon));
+  const { preparation } = await read(scoped("/quotations/prepare"));
+  assert.equal(preparation.items[0].amountMinor, 450000);
+
+  const input = {
+    requestId: randomUUID(),
+    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+    expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
+    packageId: preparation.packageId,
+    currentOffer: preparation.currentOffer,
+    revisionReason: null,
+    items: [],
+  };
+  await read(scoped("/quotations/send", alphaAdmin, alphaId, input), 404);
+  const { quotation: original } = await read(
+    scoped("/quotations/send", betaAdmin, betaId, input),
+  );
+  assert.equal(original.totalAmountMinor, 700000);
+  const { app: edge } = await import("../src/edge/server.js");
+  const replay = await read(
+    edge.request("/v1" + path + "/quotations/send", {
+      method: "POST",
+      headers: {
+        cookie: betaAdmin,
+        "X-Organizer-Id": betaId,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    }),
+  );
+  assert.deepEqual(replay.quotation, original);
+
+  const { preparation: next } = await read(scoped("/quotations/prepare"));
+  const revised = {
+    ...input,
+    requestId: randomUUID(),
+    currentOffer: next.currentOffer,
+    revisionReason: "Customer asked about pricing for 120 guests",
+    items: [
+      {
+        id: randomUUID(),
+        direction: "add",
+        kind: "addition",
+        description: "20 additional guests",
+        amountMinor: 100000,
+        serviceId: null,
+      },
+    ],
+  };
+  await read(
+    scoped("/quotations/send", betaAdmin, betaId, {
+      ...revised,
+      expectedBookingUpdatedAt: "stale",
+    }),
+    409,
+  );
+  const current = await read(scoped("/quotations"));
+  assert.equal(current.currentOffer.id, original.id);
+  const { quotation: update } = await read(
+    scoped("/quotations/send", betaAdmin, betaId, revised),
+  );
+  assert.equal(update.version, 2);
+  assert.equal(update.totalAmountMinor, 800000);
+
+  const readAudits = async () =>
+    (
+      await pool.query(
+        `select action, organizer_id from audit_events
+         where (entity_type = 'booking_request' and entity_id = $1
+                and action in ('booking.custom_package_created', 'booking.addon_changed'))
+            or (entity_type = 'quotation' and entity_id in ($2, $3)
+                and action = 'quotation.sent')
+         order by action`,
+        [inquiryId, original.id, update.id],
+      )
+    ).rows;
+
+  const expectedAudits = [
+    "booking.addon_changed",
+    "booking.custom_package_created",
+    "quotation.sent",
+    "quotation.sent",
+  ].map((action) => ({ action, organizer_id: betaId }));
+
+  assert.deepEqual(await readAudits(), expectedAudits);
+
+  // Reproduce audit rows written before organizers were passed to the writers.
+  await pool.query(
+    "update audit_events set organizer_id = $1 where entity_id in ($2, $3)",
+    [alphaId, inquiryId, original.id],
+  );
+  const unrelated = await pool.query(
+    `insert into audit_events (organizer_id, action, entity_type, entity_id)
+     values ($1, 'fixture.unrelated', 'booking_request', $2) returning id`,
+    [alphaId, inquiryId],
+  );
+  await pool.query(
+    await readFile(
+      new URL(
+        "../prisma/migrations/20261206084520_repair_booking_audit_ownership/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(await readAudits(), expectedAudits);
+  assert.deepEqual(
+    (
+      await pool.query("select organizer_id from audit_events where id = $1", [
+        unrelated.rows[0].id,
+      ])
+    ).rows,
+    [{ organizer_id: alphaId }],
+  );
+  const { quotation: repairedReplay } = await read(
+    scoped("/quotations/send", betaAdmin, betaId, input),
+  );
+  assert.equal(repairedReplay.id, original.id);
+  assert.equal(repairedReplay.totalAmountMinor, original.totalAmountMinor);
+  assert.deepEqual(await readAudits(), expectedAudits);
+
+  const quotationPath = "/v1/organizer-operations/quotations";
+  const quoteDetail = quotationPath + "/" + original.id;
+  const betaResponse = await app.request(quoteDetail, {
+    headers: { cookie: betaAdmin, "X-Organizer-Slug": "beta" },
+  });
+  assert.equal(betaResponse.headers.get("Cache-Control"), "private, no-store");
+  const betaReview = await read(betaResponse);
+  assert.equal(betaReview.id, original.id);
+  assert.equal(betaReview.amountMinor, 700000);
+
+  const { quotations: ownQuotes } = await read(
+    app.request(quotationPath, {
+      headers: { cookie: betaAdmin, "X-Organizer-Id": betaId },
+    }),
+  );
+  assert.ok(ownQuotes.some(({ id }: { id: string }) => id === update.id));
+
+  await read(
+    app.request(quoteDetail, {
+      headers: { cookie: alphaAdmin, "X-Organizer-Id": alphaId },
+    }),
+    404,
+  );
+  await read(
+    app.request(quoteDetail, {
+      headers: { cookie: alphaAdmin, "X-Organizer-Slug": "beta" },
+    }),
+    403,
+  );
+  await read(
+    app.request(quotationPath, { headers: { cookie: betaAdmin } }),
+    403,
+  );
+
+  const membership = await pool.query(
+    `insert into organizer_memberships (organizer_id, user_id, role)
+     select $1, user_id, 'admin' from sessions where token_hash = $2 returning user_id`,
+    [alphaId, hashSessionToken(betaAdmin.slice("em_session=".length))],
+  );
+
+  try {
+    const { quotations: otherQuotes } = await read(
+      app.request(quotationPath, {
+        headers: { cookie: betaAdmin, "X-Organizer-Id": alphaId },
+      }),
+    );
+    assert.ok(
+      !otherQuotes.some(({ id }: { id: string }) => id === original.id),
+    );
+    await read(
+      app.request(quoteDetail, {
+        headers: {
+          cookie: betaAdmin,
+          "X-Organizer-Id": alphaId,
+          "X-Organizer-Slug": "beta",
+        },
+      }),
+      403,
+    );
+  } finally {
+    await pool.query(
+      "delete from organizer_memberships where organizer_id = $1 and user_id = $2",
+      [alphaId, membership.rows[0].user_id],
+    );
+  }
+
+  const older = await read(request("/quotations/" + original.id, buyer));
+  assert.equal(older.quotation.totalAmountMinor, 700000);
+  const latest = await read(request("/quotations/" + update.id, buyer));
+  assert.equal(latest.quotation.totalAmountMinor, 800000);
+  await read(request("/quotations/" + update.id, stranger), 404);
+  const messages = await pool.query(
+    "select quotation_id from messages where conversation_id = $1 and quotation_id is not null order by created_at",
+    [conversationId],
+  );
+  assert.deepEqual(
+    messages.rows.map(({ quotation_id }) => quotation_id),
+    [original.id, update.id],
+  );
+});
+
+test("mixed storefront quotations preserve package inclusions and can replace an archived catalog proposal", async () => {
+  const service = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 1200) returning id",
+    [betaId],
+  );
+  const serviceId = service.rows[0].id;
+  const pkg = await pool.query(
+    "insert into packages (organizer_id, name, slug, max_guests, price, canvas) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $2::jsonb) returning id",
+    [
+      betaId,
+      JSON.stringify([
+        {
+          id: randomUUID(),
+          title: "Included services",
+          widgets: [
+            {
+              id: randomUUID(),
+              type: "service",
+              serviceId,
+              x: 0,
+              y: 0,
+              w: 6,
+              h: 4,
+              markdown: "",
+              mediaId: null,
+              alt: "",
+              caption: "",
+              autoplay: false,
+              serviceTerms: { includedHours: 3, hourlyRatePesos: 1200 },
+            },
+          ],
+        },
+      ]),
+    ],
+  );
+  const venue = await pool.query(
+    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Social hall', 'quote-social-hall', now()) returning id",
+    [betaId],
+  );
+
+  const submitted = await request(
+    "/organizers/" + betaId + "/inquiries",
+    buyer,
+    {
+      ...submission(),
+      packageId: pkg.rows[0].id,
+      venueId: venue.rows[0].id,
+      venueMode: "catalog",
+      services: [{ serviceId, requestedHours: 3 }],
+    },
+  );
+  assert.equal(submitted.status, 201, await submitted.clone().text());
+  const { inquiryId } = await submitted.json();
+
+  async function scoped(
+    segment: string,
+    body: unknown | undefined,
+    status: number,
+  ) {
+    const response = await app.request(
+      "/v1/organizer-operations/inquiries/" + inquiryId + segment,
+      {
+        method: body ? "POST" : "GET",
+        headers: {
+          cookie: betaAdmin,
+          "X-Organizer-Id": betaId,
+          "Content-Type": "application/json",
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    );
+    assert.equal(response.status, status, await response.clone().text());
+
+    return response.json();
+  }
+
+  const { bookingRequest } = await scoped("", undefined, 200);
+  assert.equal(bookingRequest.inquiryDetails.venue.id, venue.rows[0].id);
+  assert.equal(bookingRequest.inquiryDetails.services[0].requestedHours, 3);
+  const conflict = await scoped(
+    "/addons",
+    {
+      expectedBookingUpdatedAt: bookingRequest.updatedAt,
+      serviceId,
+      totalHours: 3,
+      pricing: {
+        hourlyRatePesos: 1200,
+        fixedPricePesos: null,
+        includedHours: null,
+      },
+    },
+    409,
+  );
+  assert.match(conflict.error, /already included/);
+
+  const { preparation } = await scoped("/quotations/prepare", undefined, 200);
+  assert.deepEqual(preparation.items, []);
+  const { quotation } = await scoped(
+    "/quotations/send",
+    {
+      requestId: randomUUID(),
+      expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+      expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
+      packageId: preparation.packageId,
+      currentOffer: preparation.currentOffer,
+      revisionReason: null,
+      items: [],
+    },
+    200,
+  );
+  assert.equal(quotation.totalAmountMinor, 1000000);
+
+  await pool.query("update packages set archived_at = now() where id = $1", [
+    pkg.rows[0].id,
+  ]);
+  await scoped("/quotations/prepare", undefined, 409);
+  const { package: replacement } = await scoped(
+    "/custom-package",
+    {
+      expectedBookingUpdatedAt: bookingRequest.updatedAt,
+      name: "Replacement proposal",
+      maxGuests: 100,
+      price: { kind: "fixed", currency: "PHP", amountMinor: 900000 },
+    },
+    200,
+  );
+  const next = await scoped("/quotations/prepare", undefined, 200);
+  assert.equal(next.preparation.packageId, replacement.id);
+  assert.equal(next.preparation.currentOffer.id, quotation.id);
 });

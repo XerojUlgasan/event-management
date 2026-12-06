@@ -125,6 +125,7 @@ export async function saveCustomPackageService(
   actorId: string,
   input: CustomPackageInput,
   create: boolean,
+  options: { fromScratch?: boolean } = {},
 ) {
   const stagedIds: string[] = [];
   let previousMediaIds: string[] = [];
@@ -136,7 +137,8 @@ export async function saveCustomPackageService(
 
     const custom = await findCustomPackageData(db, id);
     const sourceId = create
-      ? (input.sourcePackageId ?? booking.package_id)
+      ? (input.sourcePackageId ??
+        (options.fromScratch ? null : booking.package_id))
       : custom?.id;
     const source = sourceId
       ? await findAnyPackageData(db, sourceId)
@@ -235,6 +237,7 @@ export async function saveCustomPackageService(
         ? await createCustomPackageData(
             trx,
             id,
+            currentBooking.organizer_id,
             content,
             now,
             `private:${randomUUID()}`,

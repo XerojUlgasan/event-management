@@ -1,7 +1,6 @@
-import type { PublicCatalogPageQuery } from "@event-management/contracts/catalog-filters";
+import type { PublicPackagePageQuery } from "@event-management/contracts/catalog-filters";
 
-export type CatalogPageQuery = PublicCatalogPageQuery & {
-  search?: string;
+export type CatalogPageQuery = PublicPackagePageQuery & {
   archived?: "all" | "active" | "archived";
 };
 
@@ -13,6 +12,8 @@ export function pageQuery(page?: CatalogPageQuery) {
   if (page?.cursor) params.set("cursor", page.cursor);
 
   if (page?.search) params.set("search", page.search);
+
+  if (page?.forBookingRequest) params.set("forBookingRequest", "1");
 
   if (page?.archived) params.set("archived", page.archived);
 

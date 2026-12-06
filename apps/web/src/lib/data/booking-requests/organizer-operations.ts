@@ -58,6 +58,22 @@ function operation<T>(
   );
 }
 
+export function organizerInquiryRequest<T>(
+  organizerId: string,
+  bookingId: string,
+  path: string,
+  body?: unknown,
+  method?: "PATCH" | "DELETE",
+) {
+  return request<T>(
+    "/organizer-operations/inquiries/" + encodeURIComponent(bookingId) + path,
+    body,
+    undefined,
+    method,
+    { "X-Organizer-Id": organizerId },
+  );
+}
+
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 

@@ -26,6 +26,7 @@ export async function customPackageResult(
 
   const pkg = await packageDto(trx, saved);
   await createAuditEventData(trx, {
+    organizer_id: updatedBooking.organizer_id,
     actor_id: actorId,
     action: create
       ? "booking.custom_package_created"

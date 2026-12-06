@@ -57,7 +57,11 @@ export async function sendQuotationService(
           existing.created_by === actor &&
           existing.sent_at
         ) {
-          const event = await findQuoteSendAuditData(trx, existing.id);
+          const event = await findQuoteSendAuditData(
+            trx,
+            existing.id,
+            booking.organizer_id,
+          );
           const metadata = event?.metadata;
 
           if (
@@ -181,6 +185,7 @@ export async function sendQuotationService(
       if (!conversationId) throw new MissingBookingConversation();
 
       await createAuditEventData(trx, {
+        organizer_id: booking.organizer_id,
         actor_id: actor,
         action: "quotation.sent",
         entity_type: "quotation",

@@ -6,6 +6,7 @@ import { packageColumns } from "../packages/create-package.js";
 export const createCustomPackageData = (
   db: Transaction<DB>,
   bookingId: string,
+  organizerId: string,
   content: Content,
   now: Date,
   slug: string,
@@ -14,6 +15,7 @@ export const createCustomPackageData = (
     .insertInto("packages")
     .values({
       ...packageColumns(content, slug),
+      organizer_id: organizerId,
       package_type: "custom",
       custom_for_booking_request_id: bookingId,
       published_at: null,

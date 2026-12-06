@@ -249,3 +249,89 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   assert.equal(sentOpens, 2);
   assert.equal(window.location.search, "?existing=1");
 });
+
+test("an organizer can open the exact sent version from a chat message", async () => {
+  const { NotificationProvider } = await server.ssrLoadModule(
+    "@event-management/ui",
+  );
+  const inquiryPath = `/v1/organizer-operations/inquiries/${inquiryId}`;
+  const conversationPath = "/v1/organizer-operations/conversations";
+  const message = {
+    id: "quote-message",
+    quotationId: replaced.id,
+    senderRole: "admin",
+    body: "A quotation is ready for your review.",
+    createdAt: sentAt,
+  };
+  const conversation = {
+    id: conversationId,
+    bookingRequestId: inquiryId,
+    customerName: "Customer Example",
+    eventType: "Wedding",
+    lastMessage: message,
+    unreadCount: 0,
+  };
+
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+
+    const { pathname, searchParams } = new URL(url);
+
+    switch (pathname) {
+      case conversationPath:
+        return Response.json({
+          conversations: [conversation],
+          nextCursor: null,
+        });
+      case `${conversationPath}/${conversationId}`:
+        return Response.json({
+          conversation,
+          messages: [message],
+          nextCursor: null,
+        });
+      case inquiryPath:
+        return Response.json({ bookingRequest: { status: "under_review" } });
+      case `${inquiryPath}/quotations`:
+        assert.equal(searchParams.get("quotationId"), replaced.id);
+
+        return Response.json({
+          quotations: [
+            detail(replaced, {
+              totalAmountMinor: replaced.amountMinor,
+              supersededAt: sentAt,
+            }),
+          ],
+          nextCursor: null,
+        });
+      default:
+        assert.fail(`Unexpected request ${pathname}`);
+    }
+  };
+
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(Operations, {
+          section: "messages",
+          organizerSlug,
+          organizerId: organizerSlug,
+          workspaceHref,
+          conversationId,
+          canQuote: true,
+        }),
+      ),
+    ),
+  );
+  await click("View quotation");
+
+  const dialog = document.querySelector("dialog");
+
+  assert.match(dialog.textContent, /Version 2/);
+  assert.match(dialog.textContent, /₱874.50/);
+  assert.equal(
+    dialog.querySelector("a").getAttribute("href"),
+    `${workspaceHref}/bookings/${inquiryId}`,
+  );
+});

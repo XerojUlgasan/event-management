@@ -141,6 +141,7 @@ export function OrganizerShell({
             section={section}
             workspaceHref={base}
             inquiryId={inquiryId}
+            canQuote={!inquiryOnly && !organizer.setupRequired}
             conversationId={conversationId}
           />
         )}

@@ -5,16 +5,23 @@ import type {
 } from "@event-management/contracts/catalog";
 import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
+import { organizerInquiryRequest } from "./organizer-operations";
 
 export type BookingPackageResult = {
   package: CatalogPackage | null;
   bookingUpdatedAt: string;
 };
 
-export const getBookingPackage = (id: string, admin: boolean) =>
-  request<BookingPackageResult>(
-    `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/package`,
-  );
+export const getBookingPackage = (
+  id: string,
+  admin: boolean,
+  organizerId?: string,
+) =>
+  organizerId
+    ? organizerInquiryRequest<BookingPackageResult>(organizerId, id, "/package")
+    : request<BookingPackageResult>(
+        `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/package`,
+      );
 
 export const saveBookingPackage = (
   id: string,
@@ -37,6 +44,18 @@ export const saveBookingPackage = (
     undefined,
     exists ? "PATCH" : "POST",
   );
+
+export const createInquiryProposal = (
+  organizerId: string,
+  id: string,
+  content: Pick<PackageContent, "name" | "maxGuests" | "price"> & {
+    expectedBookingUpdatedAt: string;
+  },
+) =>
+  organizerInquiryRequest<{
+    package: CatalogPackage;
+    bookingRequest: BookingRequest;
+  }>(organizerId, id, "/custom-package", content);
 
 export type PackageHistoryEntry = {
   id: string;

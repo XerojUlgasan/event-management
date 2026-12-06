@@ -19,7 +19,13 @@ import {
   type QuotationPreparation,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import { getAdminBookingRequest } from "../../lib/data/booking-requests/requests";
+import { InquirySelections } from "../booking-requests/InquirySelections";
+import { bookingDate } from "../booking-requests/BookingRequestDisplay";
+import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
+import {
+  getAdminBookingRequest,
+  type BookingRequest,
+} from "../../lib/data/booking-requests/requests";
 import {
   prepareQuotation,
   sendQuotation,
@@ -185,6 +191,8 @@ type Operation = "prepare" | "send" | "package";
 export function QuotationComposer({
   bookingId,
   currentOffer,
+  organizerId,
+  bookingRevision,
   onCancel,
   onSent,
   onRefresh,
@@ -192,6 +200,8 @@ export function QuotationComposer({
   onBusyChange,
 }: {
   bookingId: string;
+  organizerId?: string;
+  bookingRevision?: string;
   currentOffer: Quotation | null;
   onCancel: () => void;
   onSent: (quotation: Quotation) => void;
@@ -200,6 +210,7 @@ export function QuotationComposer({
   onBusyChange: (busy: boolean) => void;
 }) {
   const { notify, notifyError } = useNotifications();
+  const [inquiry, setInquiry] = useState<BookingRequest>();
   const [preparation, setPreparation] = useState<QuotationPreparation>();
   const [localManualItems, setLocalManualItems] =
     useState<ManualQuotationItem[]>();
@@ -253,13 +264,18 @@ export function QuotationComposer({
       if (!isCurrent()) return;
 
       const [{ preparation: next }, { bookingRequest }] = await Promise.all([
-        prepareQuotation(bookingId),
-        getAdminBookingRequest(bookingId),
+        prepareQuotation(bookingId, organizerId),
+        organizerId
+          ? getOrganizerInquiry(organizerId, bookingId)
+          : getAdminBookingRequest(bookingId),
       ]);
 
       if (!isCurrent()) return;
 
       applyPreparation(next);
+
+      if (organizerId) setInquiry(bookingRequest);
+
       setNeedsReview(
         bookingRequest.updatedAt !== next.expectedBookingUpdatedAt,
       );
@@ -336,10 +352,18 @@ export function QuotationComposer({
     (line) => line.amountMinor === null || line.addon.requiresRemoval,
   );
 
+  const requiresReview =
+    needsReview ||
+    Boolean(
+      bookingRevision &&
+      preparation &&
+      bookingRevision !== preparation.expectedBookingUpdatedAt,
+    );
+
   const canSend =
     !!preparation &&
     !incomplete &&
-    !needsReview &&
+    !requiresReview &&
     !operation &&
     !editing &&
     items.length <= MAX_QUOTATION_ITEMS &&
@@ -373,10 +397,14 @@ export function QuotationComposer({
     setReviewMessage("");
 
     try {
-      const { quotation } = await sendQuotation(bookingId, {
-        ...body,
-        requestId: attempt.current.requestId,
-      });
+      const { quotation } = await sendQuotation(
+        bookingId,
+        {
+          ...body,
+          requestId: attempt.current.requestId,
+        },
+        organizerId,
+      );
 
       if (isCurrent()) {
         notify("Quotation sent.");
@@ -412,6 +440,7 @@ export function QuotationComposer({
         line={editing}
         onChange={(patch) => {
           setEditing({ ...editing, ...patch });
+
           if (patch.description !== undefined) setApplyAttempted(false);
         }}
         descriptionError={
@@ -434,8 +463,10 @@ export function QuotationComposer({
               editing.amountMinor > MAX_QUOTATION_AMOUNT_MINOR
             ) {
               setApplyAttempted(true);
+
               return;
             }
+
             setLocalManualItems(
               addingManual
                 ? [...manualItems, editing]
@@ -464,12 +495,12 @@ export function QuotationComposer({
       </h2>
       {operation === "prepare" && (
         <p role="status">
-          {needsReview ? "Refreshing quotation…" : "Preparing quotation…"}
+          {requiresReview ? "Refreshing quotation…" : "Preparing quotation…"}
         </p>
       )}
       {error && <p role="alert">{error}</p>}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
-      {needsReview && (
+      {requiresReview && (
         <div className="quotation-actions quotation-actions-start">
           <p role="alert">
             The booking or package changed. Refresh before sending.
@@ -482,6 +513,40 @@ export function QuotationComposer({
             Refresh and review
           </Button>
         </div>
+      )}
+      {inquiry && (
+        <section className="quotation-inquiry-brief" aria-label="Event brief">
+          <h3>Event brief</h3>
+          <dl>
+            {inquiry.guestCount !== null && (
+              <div>
+                <dt>Guest count</dt>
+                <dd>{inquiry.guestCount}</dd>
+              </div>
+            )}
+            {!!inquiry.requestedDays?.length && (
+              <div>
+                <dt>Requested dates</dt>
+                <dd>
+                  {inquiry.requestedDays
+                    .map(({ date }) => bookingDate(date))
+                    .join(", ")}
+                </dd>
+              </div>
+            )}
+            {!inquiry.inquiryDetails?.venueDetails &&
+              inquiry.preferredVenueLocation && (
+                <div>
+                  <dt>Preferred location</dt>
+                  <dd>{inquiry.preferredVenueLocation}</dd>
+                </div>
+              )}
+          </dl>
+          <InquirySelections details={inquiry.inquiryDetails} />
+          {inquiry.inquiryDetails?.dateFlexible && (
+            <p>Date subject to confirmation.</p>
+          )}
+        </section>
       )}
       {preparation ? (
         <fieldset className="quotation-stack" disabled={!!operation}>
