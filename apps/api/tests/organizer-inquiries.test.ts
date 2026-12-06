@@ -1780,10 +1780,21 @@ test("confirmation requires the business rule, pins the issued scope and creates
   const action = { ...common, ruleRevision: configured.ruleRevision };
   await call("/confirmation", 403, action, memberSystemAdmin);
   await call("/confirmation", 400, { ...action, evidence: "   " });
-  await pool.query(
-    "update booking_requests set guest_count=100, updated_at=clock_timestamp() where id=$1",
-    [inquiryId],
-  );
+  const { bookingRequest: beforeAgreement } = await call("", 200);
+  const { workflow } = await call("/workflow", 200);
+  await call("/workflow", 200, {
+    requestId: randomUUID(),
+    expectedRevision: workflow.revision,
+    expectedBookingRevision: beforeAgreement.updatedAt,
+    action: {
+      kind: "record_agreement",
+      scope: {
+        guestCount: 100,
+        setupWindow: "2–3 pm",
+        commitments: "Stage before doors open",
+      },
+    },
+  });
   const { preparation: revision } = await call("/quotations/prepare", 200);
   assert.equal((await call("/confirmation", 200)).currentQuote.id, first.id);
   const draftInput = {

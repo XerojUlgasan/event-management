@@ -1,3 +1,4 @@
+import { getInquiryAgreedScope } from "./get-inquiry-agreed-scope.js";
 import { createHash } from "node:crypto";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
@@ -29,7 +30,8 @@ export async function quotationEventScope(
         .orderBy("name")
         .execute()
     : [];
-  return {
+  const agreed = await getInquiryAgreedScope(db, booking.id);
+  const snapshot: EventScope = {
     eventType: booking.event_type ?? "Event",
     dates: days.length
       ? days.map((d) => d.date)
@@ -50,6 +52,24 @@ export async function quotationEventScope(
     commitments: null,
     terms,
   };
+  if (agreed) {
+    if (agreed.eventDate !== undefined)
+      snapshot.dates = agreed.eventDate ? [agreed.eventDate] : [];
+    for (const key of [
+      "startTime",
+      "endTime",
+      "timeZone",
+      "venue",
+      "setupWindow",
+      "commitments",
+    ] as const)
+      if (agreed[key] !== undefined) snapshot[key] = agreed[key];
+    if (agreed.guestCount !== undefined)
+      snapshot.guestCount = agreed.guestCount;
+    snapshot.agreedServices = agreed.services ?? null;
+    snapshot.agreedPackageName = agreed.packageName ?? null;
+  }
+  return snapshot;
 }
 
 export function quotationScopeRevision(scope: EventScope) {

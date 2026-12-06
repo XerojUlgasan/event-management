@@ -25,6 +25,13 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
     ["Guests", scope.guestCount?.toLocaleString()],
     ["Venue", scope.venue],
     ["Package", scope.packageName],
+    [
+      "Agreed package",
+      scope.agreedPackageName !== scope.packageName
+        ? scope.agreedPackageName
+        : null,
+    ],
+    ["Agreed services", scope.agreedServices],
     ["Included services", scope.services.join(", ")],
     ["Setup window", scope.setupWindow],
     ["Commitments", scope.commitments],

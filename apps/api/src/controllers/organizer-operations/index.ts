@@ -34,6 +34,7 @@ import {
 } from "./inquiry-quotations.js";
 import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
 import { organizerReplyBodySchema } from "../messages/inquiry-reply.js";
+import { registerInquiryWorkflowRoutes } from "./inquiry-workflow.js";
 import { quotationSchema } from "../quotations/schemas.js";
 
 import {
@@ -457,6 +458,7 @@ routes.openapi(
 );
 
 registerInquiryQuotationRoutes(routes);
+registerInquiryWorkflowRoutes(routes);
 
 registerInquiryConfirmationRoutes(routes);
 

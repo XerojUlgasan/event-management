@@ -18,6 +18,8 @@ export const eventScopeSchema = z.object({
   guestCount: z.number().int().nullable(),
   venue: z.string().nullable(),
   packageName: z.string(),
+  agreedPackageName: z.string().nullable().optional(),
+  agreedServices: z.string().nullable().optional(),
   services: z.array(z.string()),
   setupWindow: z.string().nullable(),
   commitments: z.string().nullable(),

@@ -199,16 +199,34 @@ export interface InquiryEventBriefs {
   tasks: Generated<Json>;
 }
 
+export interface InquiryWorkflowHistory {
+  actor_id: string | null;
+  booking_request_id: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  note: string | null;
+  organizer_id: string;
+  request: Json;
+  request_id: string;
+  revision: number;
+  scope: Json;
+  summary: string;
+}
+
 export interface InquiryWorkflows {
+  agreed_scope: Json | null;
   booking_request_id: string;
   closed_at: Timestamp | null;
   confirmed_at: Timestamp | null;
+  consultation: Json | null;
+  feasibility_checks: Generated<Json>;
   follow_up_action: string | null;
   follow_up_due_on: Timestamp | null;
   follow_up_time_zone: string | null;
   organizer_id: string;
   quotation_draft: Json | null;
   quotation_draft_revision: string | null;
+  revision: Generated<number>;
 }
 
 export interface MediaAssets {
@@ -479,6 +497,7 @@ export interface DB {
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
   inquiry_event_briefs: InquiryEventBriefs;
+  inquiry_workflow_history: InquiryWorkflowHistory;
   inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;

@@ -23,6 +23,7 @@ model User {
   showcaseRecords ShowcaseRecord[]
   notifications Notification[]
   organizerMemberships OrganizerMembership[]
+  inquiryWorkflowHistory InquiryWorkflowHistory[]
 
   @@map("users")
 }
@@ -668,6 +669,13 @@ model InquiryWorkflow {
   followUpAction String? @map("follow_up_action")
   followUpDueOn DateTime? @map("follow_up_due_on") @db.Date
   followUpTimeZone String? @map("follow_up_time_zone")
+  revision Int @default(0)
+  agreedScope Json? @map("agreed_scope") @db.JsonB
+  feasibilityChecks Json @default("[]") @map("feasibility_checks") @db.JsonB
+  consultation Json? @db.JsonB
+  history InquiryWorkflowHistory[]
+
+  @@unique([organizerId, bookingRequestId], map: "inquiry_workflows_organizer_booking_key")
 
   @@map("inquiry_workflows")
 }
@@ -695,4 +703,24 @@ model InquiryEventBrief {
 
   @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")
   @@map("inquiry_event_briefs")
+}
+
+model InquiryWorkflowHistory {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  bookingRequestId String @map("booking_request_id") @db.Uuid
+  actorId String? @map("actor_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  revision Int
+  request Json @db.JsonB
+  summary String
+  note String?
+  scope Json @db.JsonB
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  workflow InquiryWorkflow @relation(fields: [organizerId, bookingRequestId], references: [organizerId, bookingRequestId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([bookingRequestId, revision])
+  @@unique([bookingRequestId, requestId])
+  @@map("inquiry_workflow_history")
 }
