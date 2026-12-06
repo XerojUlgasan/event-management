@@ -6,7 +6,7 @@
 .organizer-messages-layout {
   display: grid;
   min-height: min(31rem, 80dvh);
-  height: calc(100dvh - 10rem);
+  height: calc(100dvh - 11rem);
   max-height: 58rem;
   overflow: clip;
   border: 1px solid var(--border-default);
@@ -40,12 +40,18 @@
   display: none;
 }
 
-.organizer-messages-inbox > h2 {
-  margin: 0;
-  padding: 1rem;
+.organizer-inbox-views {
+  flex: none;
+  gap: 0.75rem;
+  padding-inline: 0.875rem;
   border-bottom: 1px solid var(--border-default);
-  font-size: 0.9375rem;
-  line-height: 1.4;
+}
+
+.organizer-inbox-views.tab-row button {
+  min-height: 2.75rem;
+  align-items: center;
+  padding-block: 0;
+  font-size: 0.875rem;
 }
 
 .organizer-messages-list {
@@ -127,7 +133,7 @@
   flex-shrink: 0;
 }
 
-.organizer-messages-list > :not(ul),
+.organizer-messages-list > :not(ul, .inquiry-list),
 .organizer-messages-main > :is(.demo-stack, p) {
   margin: 1rem;
 }
@@ -227,6 +233,50 @@
   font-size: 0.8125rem;
 }
 
+.organizer-inquiry-context,
+.organizer-inquiry-facts,
+.inquiry-facts-compact,
+.inquiry-facts-compact > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75rem;
+  row-gap: 0.25rem;
+}
+
+.organizer-inquiry-context {
+  flex: none;
+  padding: 0.375rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.organizer-inquiry-context > button {
+  margin-inline-start: auto;
+  padding-inline: 0.25rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.inquiry-facts-compact {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.inquiry-facts-compact > div {
+  column-gap: 0.25rem;
+}
+
+.inquiry-facts-compact dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.inquiry-rows .organizer-message-preview-top .badge {
+  flex-shrink: 0;
+}
+
 .organizer-message-history {
   flex: 1;
   min-height: 0;
@@ -269,6 +319,23 @@
   background: var(--accent-faint);
 }
 
+.organizer-message-log article[data-inquiry-update="true"] {
+  justify-self: center;
+  width: min(100%, 33rem);
+  padding-block: 0.5rem;
+  border: 0;
+  border-inline-start: 2px solid var(--border-default);
+  border-radius: 0;
+  background: var(--transparent);
+  color: var(--text-secondary);
+}
+
+.organizer-message-log
+  article[data-inquiry-update="true"]
+  .ui-markdown-message {
+  font-size: 0.8125rem;
+}
+
 .organizer-message-meta {
   display: flex;
   align-items: baseline;
@@ -290,10 +357,16 @@
 }
 
 .organizer-message-compose {
+  flex: none;
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-default);
+}
+
+.organizer-message-compose:has(.inquiry-attachment) {
+  max-height: 55%;
+  overflow-y: auto;
 }
 
 .organizer-message-compose textarea {

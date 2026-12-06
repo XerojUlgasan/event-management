@@ -89,6 +89,7 @@ export const chatMessageSchema = z.object({
   images: z.array(messageImageSchema),
   processing: messageProcessingSchema.nullable(),
   quotationId: z.string().uuid().nullable(),
+  inquiryMilestone: z.literal(true).optional(),
   sharedCatalog: inquiryCatalogItemSchema
     .extend({
       withdrawn: z.boolean(),

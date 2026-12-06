@@ -10,7 +10,6 @@ import {
   Textarea,
 } from "@event-management/ui";
 import {
-  organizerBookingHref,
   organizerConversationHref,
   organizerRecordSelection,
 } from "../../../../lib/navigation/salikha-routes";
@@ -177,7 +176,8 @@ export function DemoOrganizerOperations({
   const messageHref = (id: string) =>
     organizerConversationHref(workspaceHref, id);
 
-  const bookingHref = (id: string) => organizerBookingHref(workspaceHref, id);
+  const bookingHref = (id: string) =>
+    `${workspaceHref}/bookings/${encodeURIComponent(id)}`;
 
   const selectRecord = (
     event: MouseEvent<HTMLAnchorElement>,

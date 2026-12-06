@@ -2,7 +2,7 @@ import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-wor
 import type { MouseEvent, ReactNode } from "react";
 import type { InquiryAttention } from "@event-management/contracts/inquiry-desk";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { Badge, Icon } from "@event-management/ui";
+import { Badge } from "@event-management/ui";
 import {
   BookingStatusBadge,
   bookingDate,
@@ -23,7 +23,31 @@ const submissionZone = "Asia/Manila";
 
 const guestCountFormat = new Intl.NumberFormat("en-PH");
 
-function inquiryStatus({ status, salesMilestone }: BookingRequest) {
+export function InquiryStatus({
+  inquiry: { status, salesMilestone },
+  attention,
+  compact,
+}: {
+  inquiry: BookingRequest;
+  attention?: InquiryAttention;
+  compact?: boolean;
+}) {
+  if (attention?.confirmed) return <Badge tone="success">Confirmed</Badge>;
+
+  if (attention?.closed) return <Badge>Closed</Badge>;
+
+  if (attention?.isNew) return <Badge tone="accent">New</Badge>;
+
+  if (attention?.needsReply) return <Badge tone="warning">Needs reply</Badge>;
+
+  if (attention?.waitingMessageId)
+    return <Badge tone="info">Waiting on customer</Badge>;
+
+  if (attention?.followUpDue)
+    return <Badge tone="warning">Follow-up due</Badge>;
+
+  if (compact) return null;
+
   return Object.hasOwn(bookingStatusLabels, status) ? (
     <BookingStatusBadge status={status} milestone={salesMilestone} />
   ) : (
@@ -95,92 +119,46 @@ export function InquiryRows({
   onOpen: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
 }) {
   return (
-    <>
-      <div className="inquiry-columns" aria-hidden="true">
-        <span>Customer and event</span>
-        <span>Requested date</span>
-        <span>Latest message and next action</span>
-        <span>Attention</span>
-      </div>
-      <ul className="inquiry-rows" role="list">
-        {inquiries.map((inquiry) => {
-          const days = requestedDays(inquiry);
-          const event = inquiryTitle(inquiry);
-          const attention = inquiry.attention;
-          const customer =
-            inquiry.contactName?.trim() || "Customer not provided";
+    <ul className="inquiry-rows">
+      {inquiries.map((inquiry) => {
+        const customer = inquiry.contactName?.trim();
+        const latest = inquiry.attention?.latestMessage?.trim();
 
-          return (
-            <li
-              className="inquiry-row"
-              key={inquiry.id}
-              data-selected={selectedId === inquiry.id}
+        return (
+          <li key={inquiry.id}>
+            <a
+              href={hrefFor(inquiry.id)}
+              aria-current={selectedId === inquiry.id ? "true" : undefined}
+              data-inbox-selection={`inquiry:${inquiry.id}`}
+              onClick={(event) => onOpen(event, inquiry.id)}
             >
-              <div className="inquiry-row-person">
-                <strong>{customer}</strong>
-                <span>{event}</span>
+              <div className="organizer-message-preview">
+                <div className="organizer-message-preview-top">
+                  <strong>{inquiryTitle(inquiry)}</strong>
+                  <InquiryStatus
+                    inquiry={inquiry}
+                    attention={inquiry.attention}
+                    compact
+                  />
+                </div>
+                {customer && (
+                  <span className="organizer-message-topic">{customer}</span>
+                )}
+                {latest && (
+                  <span className="inquiry-row-snippet">{latest}</span>
+                )}
+                {inquiry.attention?.followUpDue &&
+                  inquiry.attention.nextAction && (
+                    <span className="inquiry-row-snippet">
+                      Follow-up: {inquiry.attention.nextAction}
+                    </span>
+                  )}
               </div>
-              <div className="inquiry-row-date">
-                <span className="inquiry-row-label">Requested date</span>
-                <span>
-                  {inquiry.inquiryDetails?.dateFlexible && !days.length
-                    ? "Flexible date"
-                    : days.length
-                      ? bookingDate(days[0].date)
-                      : "Date not provided"}
-                </span>
-                {days.length > 1 && (
-                  <small>
-                    +{days.length - 1} {days.length === 2 ? "date" : "dates"}
-                  </small>
-                )}
-              </div>
-              <div className="inquiry-row-date">
-                <span className="inquiry-row-label">Latest message</span>
-                <span className="inquiry-row-snippet">
-                  {attention?.latestMessage?.trim() || "No message preview"}
-                </span>
-                {attention?.nextAction && (
-                  <small className="inquiry-row-snippet">
-                    Next: {attention.nextAction}
-                  </small>
-                )}
-              </div>
-              <div className="inquiry-row-status">
-                {attention?.closed && <Badge>Inquiry closed</Badge>}
-                {attention?.confirmed && (
-                  <Badge tone="success">Booking confirmed</Badge>
-                )}
-                {attention?.isNew ? (
-                  <Badge tone="accent">New</Badge>
-                ) : (
-                  attention?.needsReply && (
-                    <Badge tone="warning">Needs reply</Badge>
-                  )
-                )}
-                {attention?.waitingMessageId && (
-                  <Badge tone="info">Waiting on customer</Badge>
-                )}
-                {attention?.followUpDue && (
-                  <Badge tone="warning">Follow-up due</Badge>
-                )}
-              </div>
-              <a
-                id={`inquiry-view-${inquiry.id}`}
-                className="inquiry-view button button-secondary button-size-small"
-                href={hrefFor(inquiry.id)}
-                aria-current={selectedId === inquiry.id ? "page" : undefined}
-                aria-label={`View inquiry for ${event}, ${customer}${inquiry.reference ? `, ${inquiry.reference}` : ""}`}
-                onClick={(event) => onOpen(event, inquiry.id)}
-              >
-                View
-                <Icon name="chevron" size={16} />
-              </a>
-            </li>
-          );
-        })}
-      </ul>
-    </>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -199,30 +177,75 @@ function InquiryField({
   );
 }
 
+export function InquiryScopeFacts({
+  inquiry,
+  agreedScope,
+  compact,
+}: {
+  inquiry: BookingRequest;
+  agreedScope?: InquiryAgreedScope | null;
+  compact?: boolean;
+}) {
+  const agreedDate = agreedScope?.eventDate;
+  const agreedGuests = agreedScope?.guestCount;
+  const agreedVenue = agreedScope?.venue;
+  const eventDate =
+    agreedDate === undefined ? requestedDays(inquiry)[0]?.date : agreedDate;
+  const guests = agreedGuests === undefined ? inquiry.guestCount : agreedGuests;
+  const venue =
+    agreedVenue === undefined
+      ? inquiry.inquiryDetails?.venue?.name ||
+        inquiry.preferredVenueLocation?.trim()
+      : agreedVenue;
+
+  return (
+    <dl className={compact ? "inquiry-facts-compact" : "inquiry-fields"}>
+      <InquiryField
+        label={agreedDate === undefined ? "Requested date" : "Agreed date"}
+      >
+        {eventDate
+          ? bookingDate(eventDate)
+          : agreedDate === undefined && inquiry.inquiryDetails?.dateFlexible
+            ? "Flexible"
+            : "Not provided"}
+      </InquiryField>
+      {!compact || guests != null ? (
+        <InquiryField
+          label={
+            agreedGuests === undefined ? "Requested guests" : "Agreed guests"
+          }
+        >
+          {guests == null ? "Not provided" : guestCountFormat.format(guests)}
+        </InquiryField>
+      ) : null}
+      {!compact && (
+        <>
+          <InquiryField
+            label={
+              agreedVenue === undefined ? "Preferred venue" : "Agreed venue"
+            }
+          >
+            {venue || "Not provided"}
+          </InquiryField>
+          <InquiryField label="Event contact">
+            {inquiry.contactName?.trim() || "Not provided"}
+          </InquiryField>
+        </>
+      )}
+    </dl>
+  );
+}
+
 export function InquiryRecord({
   inquiry,
-  attention,
   agreedScope,
 }: {
   inquiry: BookingRequest;
   agreedScope?: InquiryAgreedScope | null;
-  attention?: InquiryAttention;
 }) {
   const days = requestedDays(inquiry);
   const savedZone = inquiry.timeZone?.trim();
   const timeZone = savedZone || "UTC";
-
-  const agreedDate = agreedScope?.eventDate !== undefined;
-  const eventDate = agreedDate ? agreedScope.eventDate : days[0]?.date;
-  const guestCount =
-    agreedScope?.guestCount === undefined
-      ? inquiry.guestCount
-      : agreedScope.guestCount;
-  const venue =
-    agreedScope?.venue === undefined
-      ? inquiry.inquiryDetails?.venue?.name ||
-        inquiry.preferredVenueLocation?.trim()
-      : agreedScope.venue;
 
   const services =
     inquiry.requestedServices?.filter(
@@ -231,42 +254,9 @@ export function InquiryRecord({
 
   return (
     <div className="inquiry-record">
-      <header className="inquiry-record-header">
-        <h2>{inquiryTitle(inquiry)}</h2>
-        <dl className="inquiry-fields">
-          <InquiryField label={agreedDate ? "Agreed date" : "Requested date"}>
-            {eventDate
-              ? bookingDate(eventDate)
-              : !agreedDate && inquiry.inquiryDetails?.dateFlexible
-                ? "Flexible date"
-                : "Date not provided"}
-          </InquiryField>
-          <InquiryField label="Guests">
-            {guestCount == null
-              ? "Not provided"
-              : guestCountFormat.format(guestCount)}
-          </InquiryField>
-          <InquiryField label="Venue">{venue || "Not provided"}</InquiryField>
-          <InquiryField label="Customer">
-            {inquiry.contactName?.trim() || "Not provided"}
-          </InquiryField>
-        </dl>
-        {attention?.isNew ? (
-          <Badge tone="accent">New</Badge>
-        ) : attention?.confirmed ? (
-          <Badge tone="success">Booking confirmed</Badge>
-        ) : attention?.closed ? (
-          <Badge>Inquiry closed</Badge>
-        ) : attention?.needsReply ? (
-          <Badge tone="warning">Needs reply</Badge>
-        ) : attention?.waitingMessageId ? (
-          <Badge tone="info">Waiting on customer</Badge>
-        ) : (
-          inquiryStatus(inquiry)
-        )}
-      </header>
+      <InquiryScopeFacts inquiry={inquiry} agreedScope={agreedScope} />
       <details className="inquiry-brief-details">
-        <summary>View full event brief</summary>
+        <summary>Original request</summary>
         <div className="inquiry-record">
           <dl className="inquiry-fields">
             {inquiry.organizerName && (
@@ -287,7 +277,7 @@ export function InquiryRecord({
           <section className="inquiry-record-section">
             <h3>Contact</h3>
             <dl className="inquiry-fields">
-              <InquiryField label="Customer">
+              <InquiryField label="Name">
                 {inquiry.contactName?.trim() || "Not provided"}
               </InquiryField>
               <InquiryField label="Phone number">

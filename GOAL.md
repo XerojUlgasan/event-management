@@ -76,3 +76,11 @@ timestamps, retry and revision uniqueness, tenant ownership, and cascade behavio
 - Task-owned test databases stopped. The existing preview remains at
   `http://127.0.0.1:42180`. Its scoped stop command from this worktree is
   `.scratch/inquiry-verification/stop-preview.sh`.
+
+## Organizer Messages redesign
+
+The organizer workspace uses Messages for both general conversations and inquiry triage. The Inquiries view keeps the six server filters and their counts. Existing workspace booking links redirect to the equivalent Messages view or record. Quotations, Schedule, Overview and notifications use the canonical inquiry link.
+
+An inquiry has one reply composer. The header shows the current attention state and distinguishes agreed dates and guest counts from requested values. Event details keeps the original request and private workflow together. Check date and crew opens directly to its feasibility check. The catalog picker still supports packages, services and venues. The thread gives workflow updates a distinct visual treatment using the saved milestone flag.
+
+The UI branch includes the Message Fields schema consolidation from `fa6e84d6`, integrated as `8c5c8178`. Its migration `20261206140000_simplify_inquiry_metadata` was verified on disposable PostgreSQL. The desktop and 390 px walkthrough used this checkout's web and API with the existing migrated organizer fixture database. Test sends and workflow writes were exercised in isolated suites.

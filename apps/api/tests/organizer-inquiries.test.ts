@@ -2161,6 +2161,11 @@ test("inbox attention follows the last observed customer message across staff ro
     ...initial,
     latestMessage: "Consultation scheduled",
   });
+  const updatedThread = await expectDeskResponse(
+    desk(`/conversations/${conversationId}`),
+  );
+  assert.equal(updatedThread.messages.at(-1).inquiryMilestone, true);
+  assert.equal(updatedThread.messages.at(-1).body, "Consultation scheduled");
 
   const question = {
     requestId: randomUUID(),
@@ -2176,7 +2181,9 @@ test("inbox attention follows the last observed customer message across staff ro
   for (const reply of replies)
     assert.equal(reply.status, 201, await reply.clone().text());
 
-  assert.deepEqual(await replies[0]!.json(), await replies[1]!.json());
+  const sentQuestion = await replies[0]!.json();
+  assert.equal(sentQuestion.message.inquiryMilestone, undefined);
+  assert.deepEqual(sentQuestion, await replies[1]!.json());
   assert.equal((await attention()).waitingMessageId, question.requestId);
   assert.equal((await attention()).needsReply, false);
   const brochure = {

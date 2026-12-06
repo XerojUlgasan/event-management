@@ -53,6 +53,9 @@ export function messageDto(row: MessageWithSender): ChatMessage {
     }),
     body: row.body,
     quotationId: row.quotation_id,
+    ...(role === "admin" && row.inquiry_milestone
+      ? { inquiryMilestone: true as const }
+      : {}),
     ...(role === "admin" && sharedCatalog.success
       ? {
           sharedCatalog: {

@@ -18,7 +18,10 @@ import {
   getOrganizerSchedule,
   type OrganizerEventDay,
 } from "../../../../lib/data/booking-requests/organizer-operations";
-import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
+import {
+  organizerBookingHref,
+  organizerInquiryInboxHref,
+} from "../../../../lib/navigation/salikha-routes";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import "../../../../styles/workspaces/organizer/overview.css";
 
@@ -131,7 +134,7 @@ export function OrganizerOverview({
   workspaceHref: string;
   storefrontHref: string | null;
 }) {
-  const inquiriesHref = `${workspaceHref}/bookings`;
+  const inquiriesHref = organizerInquiryInboxHref(workspaceHref);
   const scheduleHref = `${workspaceHref}/calendar`;
   const catalogHref = `${workspaceHref}/catalog`;
 

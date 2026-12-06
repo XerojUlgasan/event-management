@@ -30,6 +30,7 @@ export function selectMessageColumnsData(db: Database, conversationId: string) {
       "m.sender_role",
       "m.body",
       "m.quotation_id",
+      "m.inquiry_milestone",
       "m.shared_catalog",
       "m.catalog_browse",
       "m.catalog_recommendations",

@@ -31,6 +31,7 @@ export type MessageWithSender = Omit<
   Selectable<Messages>,
   "inquiry_reply" | "inquiry_milestone"
 > & {
+  inquiry_milestone?: string | null;
   shared_catalog_destination?: CatalogDestination | null;
   images?: unknown[];
   handoff_acknowledgement?: boolean;

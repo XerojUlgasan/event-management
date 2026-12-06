@@ -27,13 +27,11 @@ const kinds = [
 export function InquiryCatalogDialog({
   organizerId,
   inquiryId,
-  mode,
   onSelect,
   onClose,
 }: {
   organizerId: string;
   inquiryId: string;
-  mode: "attach" | "alternative";
   onSelect: (item: InquiryCatalogItem) => void;
   onClose: () => void;
 }) {
@@ -98,12 +96,7 @@ export function InquiryCatalogDialog({
   const response = result?.key === key ? result : undefined;
 
   return (
-    <Dialog
-      title={
-        mode === "alternative" ? "Offer an alternative" : "Attach from catalog"
-      }
-      onClose={onClose}
-    >
+    <Dialog title="Share from catalog" onClose={onClose}>
       <div className="inquiry-catalog">
         <Tabs
           aria-label="Catalog item type"

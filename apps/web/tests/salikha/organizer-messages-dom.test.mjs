@@ -16,10 +16,11 @@ const workspaceHref = `/app/organizers/${organizerId}`;
 const inboxPath = `${workspaceHref}/messages`;
 
 let agreedScope = null;
+let requestedDate = null;
 
 const inquiryId = "synthetic-inquiry";
 
-const bookingPath = `${workspaceHref}/bookings/${inquiryId}`;
+const bookingPath = `${inboxPath}?inquiry=${inquiryId}`;
 
 const venue = {
   id: "a5fe60c7-a263-4baa-a9b8-605c9a139abf",
@@ -213,7 +214,7 @@ before(async () => {
 
     if (path === `/inquiries/${inquiryId}`)
       return Response.json({
-        bookingRequest: booking,
+        bookingRequest: { ...booking, preferredDate: requestedDate },
         agreedScope,
         conversationId,
         attention,
@@ -255,6 +256,16 @@ before(async () => {
       });
     }
 
+    if (path === "/conversations/general")
+      return Response.json({
+        conversation: general,
+        messages: [latest],
+        nextCursor: null,
+      });
+
+    if (path === "/conversations/general/messages")
+      return Response.json({ message: reply }, { status: 201 });
+
     if (path === "/conversations/linked/messages") {
       if (failReply) {
         return Response.json({ error: "Reply interrupted" }, { status: 503 });
@@ -288,6 +299,7 @@ after(async () => {
 
 function reset() {
   agreedScope = null;
+  requestedDate = null;
   requests = [];
   unread = 2;
   hasReply = false;
@@ -306,10 +318,10 @@ async function mount(id, section = "messages") {
   browser.history.replaceState(
     null,
     "",
-    section === "bookings"
+    section === "inquiries"
       ? id
         ? bookingPath
-        : `${workspaceHref}/bookings`
+        : `${inboxPath}?view=inquiries`
       : id === undefined
         ? inboxPath
         : `${inboxPath}?conversation=${id}`,
@@ -343,12 +355,13 @@ async function mount(id, section = "messages") {
         NotificationProvider,
         {},
         createElement(Operations, {
-          section,
+          section: "messages",
           organizerId,
           organizerSlug: "synthetic",
           workspaceHref,
           conversationId: section === "messages" ? id : undefined,
-          inquiryId: section === "bookings" ? id : undefined,
+          inquiryId: section === "inquiries" ? id : undefined,
+          inquiryView: section === "inquiries",
         }),
       ),
     ),
@@ -393,9 +406,14 @@ test("landing keeps unread, selection reads one conversation, and browser Back r
   assert.equal(row.hasAttribute("aria-current"), true);
   assert.equal(row.querySelector(".badge"), null);
   assert.equal(unread, 0);
+  assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.equal(
-    find("a", "View inquiry").pathname,
-    `${workspaceHref}/bookings/synthetic-inquiry`,
+    container.querySelectorAll(".organizer-message-actions a").length,
+    0,
+  );
+  assert.equal(
+    find("button", "Event details").getAttribute("aria-haspopup"),
+    "dialog",
   );
   assert.equal(
     document.activeElement.getAttribute("aria-label"),
@@ -470,9 +488,7 @@ test("missing conversations cannot expose a composer and an empty or failed list
   assert.equal(container.querySelector("textarea"), null);
   failInbox = false;
   empty = true;
-  await act(async () =>
-    container.querySelector(".organizer-messages-inbox button").click(),
-  );
+  await act(async () => find("button", "Try again").click());
   assert.match(container.textContent, /No conversations yet/);
 
   await mount("");
@@ -491,25 +507,41 @@ test("the compact organizer brief shows agreed details and preserves the submitt
     venue: "Garden Hall",
     eventDate: "2099-03-01",
   };
-  await mount(inquiryId, "bookings");
-  const brief = container.querySelector('[aria-label="Event brief"]');
-  assert.match(
-    brief.querySelector("header").textContent,
-    /Agreed date.*2099.*Guests100.*VenueGarden Hall/,
-  );
-  assert.match(brief.querySelector("details").textContent, /Date not provided/);
-  assert.equal(brief.querySelector("details").open, false);
+  await mount(inquiryId, "inquiries");
+  const facts = container.querySelector(".organizer-inquiry-context");
+  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests100/);
+  await click("button", "Event details");
+  const brief = container.querySelector("dialog .inquiry-record");
+  assert.match(brief.textContent, /Agreed venueGarden Hall/);
+  const original = brief.querySelector("details");
+  assert.match(original.textContent, /Original request.*Date not provided/);
+  assert.equal(original.open, false);
 });
 
-test("inquiry filters expose counts and open the conversation alongside the event brief", async () => {
+test("an explicitly cleared date stays cleared in the thread and original dates stay in the brief", async () => {
   reset();
-  await mount(undefined, "bookings");
+  requestedDate = "2099-03-01";
+  agreedScope = { eventDate: null };
+  await mount(inquiryId, "inquiries");
+  const facts = container.querySelector(".organizer-inquiry-context");
+  assert.match(facts.textContent, /Agreed dateNot provided/);
+  assert.doesNotMatch(facts.textContent, /2099/);
+  await click("button", "Event details");
+  assert.match(
+    container.querySelector("dialog details").textContent,
+    /Mar(?:ch)? 1, 2099/,
+  );
+});
+
+test("inquiry filters expose counts and open one conversation inside Messages", async () => {
+  reset();
+  await mount(undefined, "inquiries");
   const filters = container.querySelector('[aria-label="Inquiry filters"]');
   const allOpen = filters.querySelector('[data-tab-value="all_open"]');
   const newFilter = filters.querySelector('[data-tab-value="new"]');
   assert.equal(allOpen.getAttribute("aria-pressed"), "true");
   assert.match(newFilter.textContent, /New.*1/);
-  assert.match(container.textContent, /Date not provided/);
+  assert.doesNotMatch(container.textContent, /Date not provided/);
   assert.match(container.textContent, /Latest message/);
   assert.match(container.textContent, /Call the venue/);
 
@@ -519,11 +551,15 @@ test("inquiry filters expose counts and open the conversation alongside the even
       ({ path, query }) => path === "/inquiries" && query.filter === "new",
     ),
   );
-  await click("a", "View");
-  assert.equal(browser.location.pathname, bookingPath);
+  await click("a", "Wedding");
+  assert.equal(
+    browser.location.pathname + browser.location.search,
+    bookingPath,
+  );
+  assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.match(
-    container.querySelector('[aria-label="Event brief"]').textContent,
-    /Date not provided/,
+    container.querySelector(".organizer-inquiry-context").textContent,
+    /Requested dateNot provided/,
   );
   assert.match(
     container.querySelector('[role="log"]').textContent,
@@ -533,13 +569,58 @@ test("inquiry filters expose counts and open the conversation alongside the even
   assert.equal(requests.filter(({ body }) => body).length, 0);
 });
 
+test("the same inquiry stays selected and keeps its draft across inbox views", async () => {
+  reset();
+  await mount(conversationId);
+  const composer = container.querySelector("textarea");
+  const text = "Could you share a few dates that work for you?";
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    ).set.call(composer, text);
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await click("button", "Inquiries");
+  assert.equal(find("a", "Wedding").getAttribute("aria-current"), "true");
+  await click("a", "Wedding");
+  assert.equal(container.querySelector("textarea"), composer);
+  assert.equal(composer.value, text);
+  assert.equal(browser.location.search, "?conversation=linked&view=inquiries");
+});
+
+test("ordinary conversations still reply without inquiry actions or metadata", async () => {
+  reset();
+  await mount("general");
+  assert.equal(container.querySelector(".organizer-inquiry-context"), null);
+  const composer = container.querySelector("textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    ).set.call(composer, reply.body);
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("button", "Send reply");
+
+  const posts = requests.filter(({ body }) => body);
+
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, {
+    requestId: posts[0].body.requestId,
+    body: reply.body,
+  });
+  assert.ok(!requests.some(({ path }) => path.startsWith("/inquiries")));
+});
+
 test("form requires catalog preview and retries the same scoped reply after refreshing", async () => {
   reset();
-  await mount(inquiryId, "bookings");
+  await mount(inquiryId, "inquiries");
   const checkbox = container.querySelector('input[type="checkbox"]');
   assert.equal(checkbox.checked, false);
 
-  await click("button", "Offer an alternative");
+  await click("button", "Share from catalog");
   assert.match(
     container.querySelector("dialog").textContent,
     /Packages.*Services.*Venues/,
@@ -563,8 +644,6 @@ test("form requires catalog preview and retries the same scoped reply after refr
   await click("button", "Attach to reply");
 
   await act(async () => checkbox.click());
-  await click("button", "Ask for details");
-  assert.equal(document.activeElement, container.querySelector("textarea"));
 
   failReply = true;
   await click("button", "Send reply");
@@ -580,7 +659,7 @@ test("form requires catalog preview and retries the same scoped reply after refr
     "New customer reply",
     "2026-12-01T02:30:00Z",
   );
-  await click("button", "Refresh inquiry");
+  await act(async () => browser.dispatchEvent(new Event("focus")));
   assert.match(
     container.querySelector('[role="log"]').textContent,
     /New customer reply/,
@@ -612,7 +691,7 @@ test("form requires catalog preview and retries the same scoped reply after refr
   assert.equal(waitingMessageId, null);
   assert.equal(container.querySelector(".inquiry-wait"), null);
 
-  await click("button", "Attach from catalog");
+  await click("button", "Share from catalog");
   assert.match(
     container.querySelector("dialog").textContent,
     /Packages.*Services.*Venues/,

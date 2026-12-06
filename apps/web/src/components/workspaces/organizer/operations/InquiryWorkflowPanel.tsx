@@ -46,6 +46,7 @@ const optional = (data: FormData, name: string) => value(data, name) || null;
 export default function InquiryWorkflowPanel(props: {
   organizerId: string;
   inquiryId: string;
+  openDateCheck?: boolean;
   onChange: () => void;
 }) {
   return (
@@ -59,10 +60,12 @@ export default function InquiryWorkflowPanel(props: {
 function WorkflowContent({
   organizerId,
   inquiryId,
+  openDateCheck,
   onChange,
 }: {
   organizerId: string;
   inquiryId: string;
+  openDateCheck?: boolean;
   onChange: () => void;
 }) {
   const [state, setState] = useState<InquiryWorkflow>();
@@ -265,7 +268,12 @@ function WorkflowContent({
       )}
       <h3>Feasibility</h3>
       {state.checks.map((check) => (
-        <details key={check.group}>
+        <details
+          key={check.group}
+          open={
+            openDateCheck && check.group === "date_and_crew" ? true : undefined
+          }
+        >
           <summary>
             {labels[check.group]} ·{" "}
             {check.status === "unchecked"
@@ -279,6 +287,13 @@ function WorkflowContent({
             {check.checkedAt
               ? `Checked ${checkedDate(check.checkedAt)}`
               : "Not checked yet"}
+          </p>
+          <p className="inquiry-secondary">
+            {check.stale
+              ? "Previous check details"
+              : check.checkedAt
+                ? "Details checked"
+                : "Details to check"}
           </p>
           <ul>
             {check.scope.map((item, i) => (

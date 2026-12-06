@@ -232,7 +232,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   assert.match(drawer.textContent, /10:15 – 17:00 · Asia\/Manila/);
   assert.equal(
     drawer.querySelector("a").getAttribute("href"),
-    `${workspaceHref}/bookings/${inquiryId}`,
+    `${workspaceHref}/messages?inquiry=${inquiryId}`,
   );
   assert.equal(
     drawer.querySelectorAll("a")[1].getAttribute("href"),
@@ -349,7 +349,7 @@ test("an organizer can open the exact sent version from a chat message", async (
   assert.match(dialog.textContent, /₱874.50/);
   assert.equal(
     dialog.querySelector("a").getAttribute("href"),
-    `${workspaceHref}/bookings/${inquiryId}`,
+    `${workspaceHref}/messages?inquiry=${inquiryId}`,
   );
 });
 
