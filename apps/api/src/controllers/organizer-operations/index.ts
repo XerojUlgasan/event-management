@@ -11,6 +11,7 @@ import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { paginationQuerySchema } from "../../utils/pagination.js";
 import { listStarterPaymentsData } from "../../data/organizer-subscriptions/list-starter-payments.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
 import { getBookingRequestService } from "../../services/booking-requests/get-booking-request.js";
 import { listAdminBookingRequestsPageService } from "../../services/booking-requests/list-admin-booking-requests-page.js";
@@ -161,6 +162,7 @@ routes.openapi(
       .where("organizer_id", "=", organizerId)
       .where("booking_request_id", "=", bookingId)
       .where("customer_id", "=", bookingRequest.customerId)
+      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
       .executeTakeFirst();
 
     return c.json(
@@ -219,7 +221,8 @@ routes.openapi(
       c.get("organizer").inquiryOnly,
     );
 
-    if (!conversation) return jsonError(c, "Conversation not found", 404);
+    if (!conversation || conversation.is_organizer_assistant)
+      return jsonError(c, "Conversation not found", 404);
 
     const { limit, cursor } = c.req.valid("query");
 

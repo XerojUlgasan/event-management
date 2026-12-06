@@ -17,7 +17,9 @@ function RecommendationLink({
   detail: string;
 }) {
   const kind = recommendation.type;
-  const href = `/${kind === "package" ? "packages" : "services"}/${encodeURIComponent(recommendation.slug)}?catalogId=${encodeURIComponent(recommendation.id)}`;
+  const href =
+    recommendation.url ??
+    `/${kind === "package" ? "packages" : "services"}/${encodeURIComponent(recommendation.slug)}?catalogId=${encodeURIComponent(recommendation.id)}`;
 
   return (
     <ListingCard

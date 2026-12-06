@@ -31,11 +31,12 @@ export async function readMessageImageService(
       allowed =
         user.role !== "super_admin" &&
         (user.id === image.customer_id ||
-          (await canAdminReadMessageImageData(
-            db,
-            image.organizer_id,
-            user.id,
-          )));
+          (!image.is_organizer_assistant &&
+            (await canAdminReadMessageImageData(
+              db,
+              image.organizer_id,
+              user.id,
+            ))));
     }
   }
 

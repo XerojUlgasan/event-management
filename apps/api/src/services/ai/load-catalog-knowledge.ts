@@ -1,7 +1,10 @@
 import type { KnowledgeSummary } from "@event-management/contracts/catalog-knowledge";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import { loadKnowledgeSourcesData } from "../../data/ai/load-knowledge-sources.js";
+import {
+  loadKnowledgeSourcesData,
+  type CatalogKnowledgeCandidates,
+} from "../../data/ai/load-knowledge-sources.js";
 import { prepareCatalogKnowledge } from "./workflows/prepare-catalog-knowledge.js";
 import { assessKnowledgeListing } from "./catalog-knowledge-status.js";
 
@@ -10,9 +13,10 @@ type Database = Kysely<DB> | Transaction<DB>;
 export async function loadCatalogKnowledge(
   db: Database,
   owner?: { kind: "package" | "service"; id: string },
+  candidates?: CatalogKnowledgeCandidates,
 ) {
   const { packages, services, assetMap, rowsByOwner, sections } =
-    await loadKnowledgeSourcesData(db, owner);
+    await loadKnowledgeSourcesData(db, owner, candidates);
 
   const entries = [
     ...packages.map((record) => {

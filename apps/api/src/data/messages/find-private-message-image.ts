@@ -1,5 +1,6 @@
 import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 
@@ -18,6 +19,9 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "c.guest_identity_id",
     ])
     .select(guestIsActive().as("guest_active"))
+    .select(
+      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
+    )
     .where("i.id", "=", id)
     .executeTakeFirst();
 }

@@ -1,5 +1,6 @@
 import { withConversationActivity } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import {
   assertGuestActive,
@@ -34,6 +35,11 @@ export async function retryMessageProcessingData(
             .selectFrom("conversations")
             .selectAll()
             .where("id", "=", conversationId)
+            .$if(viewer.role === "admin", (query) =>
+              query.where((eb) =>
+                eb.not(organizerAssistantPredicate("ai_handoff")),
+              ),
+            )
             .forUpdate()
             .executeTakeFirst();
 

@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { nextBookingRevision } from "../booking-requests/booking-revision.js";
 import { withConversationActivity } from "./activity.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import {
   assertGuestActive,
@@ -33,11 +34,7 @@ export function claimGuestConversationData(
           .selectFrom("guest_chat_identities")
           .select("id")
           .where("id", "=", identityId)
-          .where(
-            "organizer_id",
-            "=",
-            sql<string>`current_setting('clemora.organizer_id')::uuid`,
-          )
+          .where("organizer_id", "=", conversation.organizer_id)
           .where("token_hash", "=", hashSessionToken(token))
           .executeTakeFirst()
       : null;
@@ -61,6 +58,7 @@ export function claimGuestConversationData(
         customer_id: customerId,
         claimed_guest_identity_id: identity.id,
         guest_identity_id: null,
+        updated_at: sql<Date>`case when ${organizerAssistantPredicate("ai_handoff")} then clock_timestamp() else updated_at end`,
       })
       .where("id", "=", id)
       .execute();

@@ -4,13 +4,19 @@ import type { AppRouteHandler } from "../../types/hono.js";
 import { threadSchema } from "./schemas.js";
 import { json, errors } from "./http.js";
 import { getCustomerConversationService } from "../../services/messages/get-customer-conversation.js";
+import { findStorefrontOrganizer } from "../../services/venues/organizer-catalog.js";
+import { organizerSlugSchema } from "../organizers/schemas.js";
 
 export const getCustomerConversationRoute = createRoute({
   method: "get",
   path: "/messages/conversation",
   tags: ["Messages"],
   summary: "Read the signed-in customer's conversation with the Clemora team",
-  request: { query: paginationQuerySchema },
+  request: {
+    query: paginationQuerySchema.extend({
+      organizerSlug: organizerSlugSchema.optional(),
+    }),
+  },
   responses: {
     400: errors[400],
     200: {
@@ -19,18 +25,29 @@ export const getCustomerConversationRoute = createRoute({
     },
     401: errors[401],
     403: errors[403],
+    404: errors[404],
   },
 });
 
 export const getCustomerConversationRouteHandler: AppRouteHandler<
   typeof getCustomerConversationRoute
 > = async (c) => {
+  const db = c.get("db");
+  const { organizerSlug, limit, cursor } = c.req.valid("query");
+  const organizer = organizerSlug
+    ? await findStorefrontOrganizer(db, organizerSlug)
+    : undefined;
+
+  if (organizerSlug && !organizer)
+    return c.json({ error: "Storefront not found" }, 404);
+
   return c.json(
     await getCustomerConversationService(
-      c.get("db"),
+      db,
       c.get("session").user.id,
-      c.req.valid("query").limit,
-      c.req.valid("query").cursor,
+      limit,
+      cursor,
+      organizer?.id,
     ),
     200,
   );

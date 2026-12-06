@@ -13,6 +13,7 @@ import {
 export function createSearchPublicCatalogTool({
   db,
   customerMessageId,
+  organizerCatalog,
   turnId,
   assertActive,
   onPersistenceFailure,
@@ -71,6 +72,7 @@ export function createSearchPublicCatalogTool({
 
         const output = await searchPublicCatalogService({
           db,
+          organizerCatalog,
           input,
           readPhoto:
             readPhoto &&

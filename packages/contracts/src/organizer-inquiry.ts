@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   bookingDraftFieldsSchema,
+  bookingVenueModeSchema,
   phoneNumberSchema,
 } from "./booking-draft.js";
 import {
@@ -13,8 +14,6 @@ const id = z.string().uuid().toLowerCase();
 const date = z.iso
   .date()
   .refine((value) => !value.startsWith("0000-"), "Invalid date");
-
-const venueMode = z.enum(["catalog", "outside", "need_venue"]);
 
 export const organizerInquirySchema = z
   .strictObject({
@@ -44,7 +43,7 @@ export const organizerInquirySchema = z
       )
       .max(MAX_BOOKING_ADDON_SERVICES)
       .optional(),
-    venueMode: venueMode.optional(),
+    venueMode: bookingVenueModeSchema.optional(),
     venueDetails: bookingDraftFieldsSchema.shape.preferredVenueLocation,
     notes: bookingDraftFieldsSchema.shape.specialRequests,
     budget: bookingDraftFieldsSchema.shape.budget,
@@ -96,7 +95,7 @@ export const inquiryDetailsSchema = z.object({
       requestedHours: z.number().nullable(),
     }),
   ),
-  venueMode: venueMode.nullable(),
+  venueMode: bookingVenueModeSchema.nullable(),
   venueDetails: z.string().nullable(),
   notes: z.string().nullable(),
   budget: z.string().nullable(),

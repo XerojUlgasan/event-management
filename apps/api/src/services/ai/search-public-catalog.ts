@@ -1,3 +1,7 @@
+import {
+  publicCatalogUrl,
+  type OrganizerCatalogScope,
+} from "./organizer-catalog-scope.js";
 import { z } from "@hono/zod-openapi";
 import {
   MAX_CATALOG_FILTER_GUESTS,
@@ -106,11 +110,13 @@ const short = (text: string, limit: number) =>
 export async function searchPublicCatalogService({
   db,
   input: rawInput,
+  organizerCatalog,
   readPhoto,
   abortSignal,
 }: {
   db: Kysely<DB>;
   input: SearchPublicCatalogInput;
+  organizerCatalog?: OrganizerCatalogScope;
   readPhoto?: CatalogSearchPhotoReader;
   abortSignal?: AbortSignal;
 }) {
@@ -118,6 +124,7 @@ export async function searchPublicCatalogService({
   const scope = `public-catalog-search-v1:${catalogKnowledgeDigest(
     JSON.stringify([
       "public-catalog-search-v1",
+      ...(organizerCatalog ? [organizerCatalog.id] : []),
       input.catalogType,
       input.query ?? null,
       input.minPricePesos ?? null,
@@ -182,7 +189,11 @@ export async function searchPublicCatalogService({
     .transaction()
     .setIsolationLevel("repeatable read")
     .execute(async (trx) => {
-      const listings = await searchPublicCatalogData(trx, input);
+      const listings = await searchPublicCatalogData(
+        trx,
+        input,
+        organizerCatalog?.id,
+      );
 
       const eligible = new Map(
         listings.map((listing) => [listing.id, listing]),
@@ -200,8 +211,15 @@ export async function searchPublicCatalogService({
         }
       >();
 
-      if (vector) {
-        const knowledge = await loadCatalogKnowledge(trx);
+      if (vector && listings.length) {
+        const scopedCandidates = organizerCatalog
+          ? { kind: input.catalogType, ids: [...eligible.keys()] }
+          : undefined;
+        const knowledge = await loadCatalogKnowledge(
+          trx,
+          undefined,
+          scopedCandidates,
+        );
 
         const chunks = new Map(
           knowledge.entries
@@ -225,6 +243,7 @@ export async function searchPublicCatalogService({
           trx,
           vector.embedding,
           vector.model,
+          scopedCandidates,
         );
 
         for (const row of rows.rows) {
@@ -293,7 +312,7 @@ export async function searchPublicCatalogService({
           type: listing.type,
           name: listing.name,
           description: short(listing.description, 300),
-          url: `/${listing.type === "package" ? "packages" : "services"}/${encodeURIComponent(listing.slug)}`,
+          url: publicCatalogUrl(listing.type, listing.slug, organizerCatalog),
           price: listing.price,
           capacity: listing.capacity,
           evidence,

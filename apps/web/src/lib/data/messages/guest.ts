@@ -15,8 +15,8 @@ export type GuestThread = {
   guest: GuestState;
 };
 
-export const startGuestChat = () =>
-  request<GuestThread>("/guest/conversation", {});
+export const startGuestChat = (organizerSlug?: string) =>
+  request<GuestThread>("/guest/conversation", { organizerSlug });
 
 export const getGuestChat = (id: string, cursor?: string) =>
   request<GuestThread>(

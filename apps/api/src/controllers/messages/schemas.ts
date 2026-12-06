@@ -29,6 +29,7 @@ export const messageSchema = chatMessageSchema;
 
 export const conversationSchema = z.object({
   organizerName: z.string(),
+  isOrganizerAssistant: z.boolean(),
   textOnly: z.boolean(),
   id: z.string().uuid(),
   customerId: z.string().uuid().nullable(),

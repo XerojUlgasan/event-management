@@ -17,6 +17,7 @@ import { hashSessionToken } from "../src/utils/session.js";
 import { messageImageInterpretationSchema } from "@event-management/contracts/message-images";
 import { r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { testOrganizerId } from "./helpers/test-organizer.js";
 
 const database = `em_chat_images_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -72,6 +73,10 @@ before(async () => {
     );
 
   await prepareLegacyOrganizer(pool);
+  await pool.query(
+    "insert into ai_agent_settings (id, organizer_id) values (1, $1)",
+    [testOrganizerId],
+  );
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
   setTestConfig({ TEXT_MODEL: "fixture/text" });
@@ -1046,6 +1051,42 @@ test("guest images reserve one allowance and claim revokes reads/retries while p
   );
 });
 
+test("private organizer chat images stay customer-only after guest claim", async () => {
+  const response = await call("/guest/conversation", "", {
+    organizerSlug: "test-organizer",
+  });
+  const guest = await read(response, 200);
+  const cookie = response.headers.get("set-cookie")!.split(";")[0];
+  const id = guest.conversation.id;
+  const saved = await read(
+    await call(
+      `/guest/conversations/${id}/messages`,
+      cookie,
+      form("Private organizer image"),
+    ),
+  );
+  assert.equal(await run(), true);
+  const url = saved.message.images[0].url;
+
+  const readImage = (session: string) =>
+    app.request(url, { headers: { Cookie: session } });
+
+  assert.equal((await readImage(cookie)).status, 200);
+
+  await read(
+    await call(
+      `/guest/conversations/${id}/claim`,
+      `${customer.cookie}; ${cookie}`,
+      {},
+    ),
+    200,
+  );
+
+  assert.equal((await readImage(customer.cookie)).status, 200);
+  assert.equal((await readImage(cookie)).status, 404);
+  assert.equal((await readImage(team.cookie)).status, 404);
+});
+
 test("cancellation fences a model that ignores AbortSignal and a recovered job commits only one reply", async () => {
   const id = await conversation(),
     held = gate();
@@ -1318,7 +1359,8 @@ test("malformed message job payload cannot become success through no-image recov
     replyPending: false,
   });
   await pool.query(
-    "INSERT INTO background_jobs(type,payload,dedupe_key) VALUES ('process_image_message','{}','not-a-uuid')",
+    "INSERT INTO background_jobs(organizer_id,type,payload,dedupe_key) VALUES ($1,'process_image_message','{}','not-a-uuid')",
+    [testOrganizerId],
   );
   assert.equal(await run(), true);
   assert.equal(
@@ -1345,8 +1387,9 @@ test("an image job without attachments fails without invoking the text model", a
     })
     .execute();
   await pool.query(
-    "INSERT INTO background_jobs(type,payload,dedupe_key) VALUES ('process_image_message',$1::jsonb,$2)",
+    "INSERT INTO background_jobs(organizer_id,type,payload,dedupe_key) VALUES ($1,'process_image_message',$2::jsonb,$3)",
     [
+      testOrganizerId,
       JSON.stringify({ messageId, conversationId: id, aiVersion: 0 }),
       messageId,
     ],

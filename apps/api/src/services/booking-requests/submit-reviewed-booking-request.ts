@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import { finishToolCallData } from "../../data/ai/finish-tool-call.js";
 import {
   guardBookingDraftData,
@@ -12,7 +12,9 @@ import {
   readBookingReviewEvidenceData,
 } from "../../data/messages/booking-review-evidence.js";
 import { createAssistantMessageInTransactionData } from "../../data/messages/create-assistant-message.js";
+import { removeLinkedBookingDraftData } from "../../data/messages/booking-draft-update.js";
 import type { DB } from "../../db/types.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { createBookingRequestInTransaction } from "./create-booking-request.js";
 import { bookingRequestReceipt } from "./booking-chat-messages.js";
 import {
@@ -21,6 +23,10 @@ import {
   usableSuggestedReplies,
 } from "../messages/suggested-reply-copy.js";
 import { resolveBookingDraft } from "./resolve-booking-draft.js";
+import {
+  createOrganizerInquiryInTransaction,
+  lockOrganizerInquirySubmission,
+} from "../organizers/create-inquiry.js";
 
 export function submitReviewedBookingRequestService({
   db,
@@ -42,13 +48,23 @@ export function submitReviewedBookingRequestService({
   return db.transaction().execute(async (trx) => {
     const conversation = await guardBookingDraftData(trx, scope, abortSignal);
 
-    if (!conversation) throw new Error("Draft turn is no longer active");
+    if (!conversation) {
+      const receipt = await recoverOrganizerReceipt(trx, scope, callId);
+
+      if (receipt) return receipt;
+
+      throw new Error("Draft turn is no longer active");
+    }
 
     async function finishWithoutSubmission<
       Status extends
-        "review_changed" | "sign_in_required" | "confirmation_required",
-    >(status: Status) {
-      const output = { status };
+        | "review_changed"
+        | "sign_in_required"
+        | "confirmation_required"
+        | "storefront_closed"
+        | "listing_unavailable",
+    >(status: Status, resourceId?: string) {
+      const output = { status, ...(resourceId ? { resourceId } : {}) };
       await finishToolCallData(trx, {
         id: callId,
         status: "succeeded",
@@ -99,34 +115,110 @@ export function submitReviewedBookingRequestService({
     )
       return finishWithoutSubmission("confirmation_required");
 
-    const resolved = await resolveBookingDraft(trx, draft.fields, true);
+    // Keep the storefront lock order before locking the reviewed listings.
+    if (draft.organizer)
+      await lockOrganizerInquirySubmission(
+        trx,
+        draft.organizer.id,
+        customerId,
+        draft.organizer.submissionKey,
+      );
 
-    if (
-      !resolved.createInput ||
-      review.catalogFingerprint !== resolved.catalogFingerprint
-    )
+    const resolved = await resolveBookingDraft(
+      trx,
+      draft.fields,
+      true,
+      draft.organizer,
+    );
+
+    if (draft.organizer) {
+      if (!resolved.organizer)
+        return finishWithoutSubmission("storefront_closed");
+
+      const unavailable = resolved.unavailableListingIds[0];
+
+      if (unavailable)
+        return finishWithoutSubmission("listing_unavailable", unavailable);
+    }
+
+    if (review.catalogFingerprint !== resolved.catalogFingerprint)
       return finishWithoutSubmission("review_changed");
 
     abortSignal?.throwIfAborted();
-    const booking = await createBookingRequestInTransaction(
-      trx,
-      customerId,
-      { ...resolved.createInput, conversationId: scope.conversationId },
-      {
-        budget: draft.fields.budget,
-        requestedServices: resolved.requestedServices,
-      },
-    );
+    let bookingId: string;
+    let reference: string;
+    let organizerReceipt:
+      { organizerName: string; conversationId: string } | undefined;
 
-    if ("message" in booking) return finishWithoutSubmission("review_changed");
+    if (draft.organizer) {
+      if (!resolved.inquiryInput || !resolved.organizer)
+        return finishWithoutSubmission("review_changed");
+
+      const inquiry = await createOrganizerInquiryInTransaction(
+        trx,
+        draft.organizer.id,
+        customerId,
+        resolved.inquiryInput,
+      );
+
+      if ("message" in inquiry) {
+        if ("code" in inquiry && inquiry.code === "listing_unavailable")
+          return finishWithoutSubmission(
+            "listing_unavailable",
+            inquiry.resourceId,
+          );
+
+        if ("code" in inquiry && inquiry.code === "storefront_closed")
+          return finishWithoutSubmission("storefront_closed");
+
+        return finishWithoutSubmission("review_changed");
+      }
+
+      bookingId = inquiry.inquiryId;
+      reference = inquiry.reference;
+      organizerReceipt = {
+        organizerName: resolved.organizer.name,
+        conversationId: inquiry.conversationId,
+      };
+      await removeLinkedBookingDraftData(trx, scope.conversationId, draft.id);
+    } else {
+      if (!resolved.createInput)
+        return finishWithoutSubmission("review_changed");
+
+      const booking = await createBookingRequestInTransaction(
+        trx,
+        customerId,
+        { ...resolved.createInput, conversationId: scope.conversationId },
+        {
+          budget: draft.fields.budget,
+          requestedServices: resolved.requestedServices,
+        },
+      );
+
+      if ("message" in booking)
+        return finishWithoutSubmission("review_changed");
+
+      bookingId = booking.id;
+      reference = booking.reference;
+    }
 
     await finishToolCallData(trx, {
       id: callId,
       status: "succeeded",
-      output: { status: "submitted", bookingId: booking.id },
+      output: {
+        status: "submitted",
+        bookingId,
+        ...(organizerReceipt
+          ? { conversationId: organizerReceipt.conversationId }
+          : {}),
+      },
     });
     const receiptCopy = decision.data.receiptCopy;
-    const body = bookingRequestReceipt(booking.reference, receiptCopy);
+    const body = bookingRequestReceipt(
+      reference,
+      receiptCopy,
+      organizerReceipt,
+    );
     const translatedReply = usableSuggestedReplies([receiptCopy.nextReply]);
     const suggestedReplies =
       receiptCopy.style === "other"
@@ -145,4 +237,59 @@ export function submitReviewedBookingRequestService({
 
     return { status: "submitted" as const, message };
   });
+}
+
+async function recoverOrganizerReceipt(
+  trx: Transaction<DB>,
+  scope: BookingDraftScope,
+  callId: string,
+) {
+  if (!scope.customerId || scope.guestIdentityId) return null;
+
+  const saved = await trx
+    .selectFrom("messages as reply")
+    .innerJoin("conversations as c", "c.id", "reply.conversation_id")
+    .innerJoin(
+      "messages as approval",
+      "approval.id",
+      "reply.reply_to_message_id",
+    )
+    .innerJoin(
+      "ai_tool_calls as action",
+      "action.assistant_message_id",
+      "reply.id",
+    )
+    .selectAll("reply")
+    .select(["action.id as callId", "action.output as output"])
+    .where("c.id", "=", scope.conversationId)
+    .where("c.customer_id", "=", scope.customerId)
+    .where(organizerAssistantPredicate("c.ai_handoff"))
+    .where("approval.conversation_id", "=", scope.conversationId)
+    .where("approval.id", "=", scope.customerMessageId)
+    .where("approval.sender_id", "=", scope.customerId)
+    .where("approval.guest_origin", "=", false)
+    .whereRef("action.customer_message_id", "=", "approval.id")
+    .where("action.tool_name", "=", "submitBookingRequest")
+    .where("action.status", "=", "succeeded")
+    .where(sql<boolean>`action.output->>'status' = 'submitted'`)
+    .orderBy(sql<boolean>`action.id = ${callId}`, "desc")
+    .executeTakeFirst();
+
+  if (!saved) return null;
+
+  const { callId: savedCallId, output, ...message } = saved;
+
+  if (savedCallId !== callId) {
+    await finishToolCallData(trx, { id: callId, status: "succeeded", output });
+    await trx
+      .updateTable("ai_tool_calls")
+      .set({ assistant_message_id: message.id })
+      .where("id", "=", callId)
+      .execute();
+  }
+
+  return {
+    status: "submitted" as const,
+    message: { ...message, sender_display_name: null, sender_email: null },
+  };
 }

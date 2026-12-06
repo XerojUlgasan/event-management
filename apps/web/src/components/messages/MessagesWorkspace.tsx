@@ -176,7 +176,6 @@ export function MessagesWorkspace({
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
   const detailsPanelId = useId();
-  const agentProfile = useAgentProfile();
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -224,6 +223,11 @@ export function MessagesWorkspace({
     (activeConversation?.id === activeId ? activeConversation : null) ??
     conversations.find((item) => item.id === activeId) ??
     null;
+
+  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
+  const assistantLabel = active?.isOrganizerAssistant
+    ? "AI assistant"
+    : agentProfile.senderLabel;
 
   const aiReplyPending =
     !!activeId &&
@@ -517,7 +521,10 @@ export function MessagesWorkspace({
         )}
         {conversations.map((conversation) => {
           const name = isTeam
-            ? conversation.eventType || "General questions"
+            ? conversation.eventType ||
+              (conversation.isOrganizerAssistant &&
+                conversation.organizerName) ||
+              "General questions"
             : conversation.customerName;
           const conversationAvatar = isTeam
             ? initialsFromName(conversation.organizerName ?? "Organizer")
@@ -953,7 +960,7 @@ export function MessagesWorkspace({
                   )}
                   <small className="message-meta">
                     {!mine &&
-                      `${message.senderRole === "assistant" ? agentProfile.senderLabel : message.senderName} · `}
+                      `${message.senderRole === "assistant" ? assistantLabel : message.senderName} · `}
                     {enPhTimeFormatter.format(new Date(message.createdAt))}
                   </small>
                 </div>

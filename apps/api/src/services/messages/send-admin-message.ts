@@ -42,7 +42,8 @@ async function performSend(
     storefrontOnly,
   );
 
-  if (!conversation) return { kind: "not-found" };
+  if (!conversation || conversation.is_organizer_assistant)
+    return { kind: "not-found" };
 
   let images: Awaited<ReturnType<typeof prepareMessageImages>> = [];
 

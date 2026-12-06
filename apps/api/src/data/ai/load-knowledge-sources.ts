@@ -9,9 +9,18 @@ type Database = Kysely<DB> | Transaction<DB>;
 
 type Owner = { kind: "package" | "service"; id: string };
 
-export async function loadKnowledgeSourcesData(db: Database, owner?: Owner) {
+export type CatalogKnowledgeCandidates = {
+  kind: Owner["kind"];
+  ids: string[];
+};
+
+export async function loadKnowledgeSourcesData(
+  db: Database,
+  owner?: Owner,
+  candidates?: CatalogKnowledgeCandidates,
+) {
   const [packages, services] = await Promise.all([
-    owner?.kind === "service"
+    owner?.kind === "service" || candidates?.kind === "service"
       ? Promise.resolve([])
       : db
           .selectFrom("packages")
@@ -19,14 +28,16 @@ export async function loadKnowledgeSourcesData(db: Database, owner?: Owner) {
           .where("package_type", "=", "catalog")
           .where("archived_at", "is", null)
           .$if(!!owner, (q) => q.where("id", "=", owner!.id))
+          .$if(!!candidates, (q) => q.where("id", "in", candidates!.ids))
           .execute(),
-    owner?.kind === "package"
+    owner?.kind === "package" || candidates?.kind === "package"
       ? Promise.resolve([])
       : db
           .selectFrom("services")
           .selectAll()
           .where("archived_at", "is", null)
           .$if(!!owner, (q) => q.where("id", "=", owner!.id))
+          .$if(!!candidates, (q) => q.where("id", "in", candidates!.ids))
           .execute(),
   ]);
 

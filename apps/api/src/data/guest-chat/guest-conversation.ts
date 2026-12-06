@@ -10,7 +10,9 @@ import {
   conversationActivity,
   withConversationActivity,
 } from "./activity.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
+import { insertOrganizerAssistantConversation } from "../messages/organizer-assistant-conversation.js";
 
 export type GuestDatabase = Kysely<DB>;
 
@@ -78,11 +80,7 @@ export async function lockGuestConversation(
     .selectFrom("guest_chat_identities")
     .select("id")
     .where("id", "=", conversation.guest_identity_id)
-    .where(
-      "organizer_id",
-      "=",
-      sql<string>`current_setting('clemora.organizer_id')::uuid`,
-    )
+    .where("organizer_id", "=", conversation.organizer_id)
     .where("token_hash", "=", hashSessionToken(token))
     .executeTakeFirst();
 
@@ -97,22 +95,23 @@ export async function lockGuestConversation(
 export async function bootstrapGuestConversationData(
   db: GuestDatabase,
   token: string,
+  organizerId?: string,
 ) {
   return db.transaction().execute(async (trx) => {
     const hash = hashSessionToken(token);
+    const owner =
+      organizerId ?? sql<string>`current_setting('clemora.organizer_id')::uuid`;
     await trx
       .insertInto("guest_chat_identities")
-      .values({ token_hash: hash })
-      .onConflict((oc) => oc.columns(["organizer_id", "token_hash"]).doNothing())
+      .values({ organizer_id: owner, token_hash: hash })
+      .onConflict((oc) =>
+        oc.columns(["organizer_id", "token_hash"]).doNothing(),
+      )
       .execute();
     const identity = await trx
       .selectFrom("guest_chat_identities")
       .select("id")
-      .where(
-        "organizer_id",
-        "=",
-        sql<string>`current_setting('clemora.organizer_id')::uuid`,
-      )
+      .where("organizer_id", "=", owner)
       .where("token_hash", "=", hash)
       .forUpdate()
       .executeTakeFirstOrThrow();
@@ -128,6 +127,11 @@ export async function bootstrapGuestConversationData(
       .selectAll("c")
       .select(conversationActivity().as("last_activity_at"))
       .where("c.guest_identity_id", "=", identity.id)
+      .where(
+        organizerAssistantPredicate("c.ai_handoff"),
+        "=",
+        Boolean(organizerId),
+      )
       .where(guestIsActive())
       .orderBy(conversationActivity(), "desc")
       .orderBy("c.id", "desc")
@@ -135,9 +139,12 @@ export async function bootstrapGuestConversationData(
 
     if (current) return current;
 
-    const created = await trx
-      .insertInto("conversations")
-      .values({ customer_id: null, guest_identity_id: identity.id })
+    const guest = { guest_identity_id: identity.id };
+    const created = await (
+      organizerId
+        ? insertOrganizerAssistantConversation(trx, organizerId, guest)
+        : trx.insertInto("conversations").values(guest)
+    )
       .returningAll()
       .executeTakeFirstOrThrow();
 
@@ -156,11 +163,6 @@ export async function resolveGuestTokenData(
     await db
       .selectFrom("guest_chat_identities")
       .select("id")
-      .where(
-        "organizer_id",
-        "=",
-        sql<string>`current_setting('clemora.organizer_id')::uuid`,
-      )
       .where("token_hash", "=", hashSessionToken(token))
       .executeTakeFirst(),
   );
