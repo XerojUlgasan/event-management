@@ -16,6 +16,7 @@ export function listPublicPackagesPageData(
   db: Database,
   options: CatalogListOptions,
   position?: CatalogPosition,
+  organizerId?: string,
 ) {
   let query = db
     .selectFrom("packages")
@@ -33,6 +34,8 @@ export function listPublicPackagesPageData(
     .select(utcTimestampSql("published_at").as("page_sort"));
 
   query = query.where("archived_at", "is", null);
+
+  if (organizerId) query = query.where("organizer_id", "=", organizerId);
 
   if (options.minPricePesos !== undefined)
     query = query.where("price", ">=", options.minPricePesos);

@@ -30,6 +30,7 @@ import {
   listOrganizerQuotationsService,
   listOrganizerScheduleService,
 } from "../../services/booking-requests/list-organizer-operations.js";
+import { registerInquiryQuotationRoutes } from "./inquiry-quotations.js";
 import { quotationSchema } from "../quotations/schemas.js";
 
 import {
@@ -526,5 +527,7 @@ routes.openapi(
     );
   },
 );
+
+registerInquiryQuotationRoutes(routes);
 
 export default routes;

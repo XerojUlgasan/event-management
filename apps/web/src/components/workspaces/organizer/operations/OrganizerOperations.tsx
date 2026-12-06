@@ -67,6 +67,7 @@ import {
 } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { InquiryRecord, InquiryRows } from "./OrganizerInquiryViews";
+import { InquiryQuotations, inquiryQuotationsId } from "./InquiryQuotations";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
@@ -231,8 +232,10 @@ function InquiryDetail({
   workspaceHref,
   id,
   onBack,
+  quoteOrganizerSlug,
 }: InquiryScope & {
   id: string;
+  quoteOrganizerSlug?: string;
   onBack: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const operation = useOperation(
@@ -252,14 +255,26 @@ function InquiryDetail({
       </a>
       <OperationResult operation={operation}>
         {({ bookingRequest, conversationId }) => (
-          <InquiryRecord
-            inquiry={bookingRequest}
-            conversationHref={
-              conversationId
-                ? messageHref(workspaceHref, conversationId)
-                : undefined
-            }
-          />
+          <>
+            <InquiryRecord
+              inquiry={bookingRequest}
+              conversationHref={
+                conversationId
+                  ? messageHref(workspaceHref, conversationId)
+                  : undefined
+              }
+              quotationHref={
+                quoteOrganizerSlug ? "#" + inquiryQuotationsId : undefined
+              }
+            />
+            {quoteOrganizerSlug && (
+              <InquiryQuotations
+                key={bookingRequest.id}
+                inquiry={bookingRequest}
+                organizer={{ id: organizerId, slug: quoteOrganizerSlug }}
+              />
+            )}
+          </>
         )}
       </OperationResult>
     </Panel>
@@ -270,7 +285,8 @@ function OrganizerInquiries({
   organizerId,
   workspaceHref,
   inquiryId,
-}: InquiryScope & { inquiryId?: string }) {
+  quoteOrganizerSlug,
+}: InquiryScope & { inquiryId?: string; quoteOrganizerSlug?: string }) {
   const [selectedId, setSelectedId] = useState(inquiryId);
   const previousId = useRef(inquiryId);
   const queue = useRef<HTMLDivElement>(null);
@@ -356,6 +372,7 @@ function OrganizerInquiries({
               organizerId={organizerId}
               workspaceHref={workspaceHref}
               id={selectedId}
+              quoteOrganizerSlug={quoteOrganizerSlug}
               onBack={navigate}
             />
           </section>
@@ -1232,11 +1249,13 @@ export function OrganizerOperations({
   workspaceHref,
   inquiryId,
   conversationId,
+  canQuote,
 }: Scope &
   InquiryScope & {
     section: Section;
     inquiryId?: string;
     conversationId?: string;
+    canQuote?: boolean;
   }) {
   const scope = { organizerSlug, organizerId, workspaceHref };
 
@@ -1246,6 +1265,7 @@ export function OrganizerOperations({
         <OrganizerInquiries
           key={workspaceHref}
           inquiryId={inquiryId}
+          quoteOrganizerSlug={canQuote ? organizerSlug : undefined}
           {...scope}
         />
       );

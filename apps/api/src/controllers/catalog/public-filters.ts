@@ -40,6 +40,7 @@ export const packageCatalogQuerySchema = paginationQuerySchema
     maxPricePesos: price,
     guests,
     eventType,
+    forBookingRequest: z.literal("1").optional(),
     search: z
       .string()
       .trim()

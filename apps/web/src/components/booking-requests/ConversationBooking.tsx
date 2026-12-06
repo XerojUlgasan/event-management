@@ -8,7 +8,7 @@ import { CatalogPicker, CatalogPickerOption } from "../catalog/CatalogPicker";
 import { BookingRequestDialog } from "./BookingRequestDialog";
 
 async function loadPackages(search: string, cursor?: string) {
-  const page = await getPackages({ search, cursor });
+  const page = await getPackages({ search, cursor, forBookingRequest: true });
 
   return { items: page.packages, nextCursor: page.nextCursor };
 }

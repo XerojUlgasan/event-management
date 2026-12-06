@@ -178,9 +178,11 @@ function InquiryField({
 export function InquiryRecord({
   inquiry,
   conversationHref,
+  quotationHref,
 }: {
   inquiry: BookingRequest;
   conversationHref?: string;
+  quotationHref?: string;
 }) {
   const days = requestedDays(inquiry);
   const savedZone = inquiry.timeZone?.trim();
@@ -211,11 +213,16 @@ export function InquiryRecord({
             </time>
           </InquiryField>
         </dl>
-        {conversationHref && (
-          <ActionLink variant="solid" href={conversationHref}>
-            Open conversation
-          </ActionLink>
-        )}
+        <div className="quotation-actions quotation-actions-start">
+          {conversationHref && (
+            <ActionLink variant="solid" href={conversationHref}>
+              Open conversation
+            </ActionLink>
+          )}
+          {quotationHref && (
+            <ActionLink href={quotationHref}>Quotations</ActionLink>
+          )}
+        </div>
       </header>
 
       <section className="inquiry-record-section">

@@ -12,8 +12,12 @@ import { packageDto } from "./package-response.js";
 export async function listPublicPackagesPageService(
   db: Kysely<DB>,
   options: CatalogListOptions,
+  organizerId?: string,
 ) {
-  const filterScope = catalogFilterScope("packages", options);
+  const catalogScope = catalogFilterScope("packages", options);
+  const filterScope = organizerId
+    ? `${catalogScope}:organizer:${organizerId}`
+    : catalogScope;
   const scope = options.search
     ? `${filterScope}:search:${options.search}`
     : filterScope;
@@ -23,7 +27,12 @@ export async function listPublicPackagesPageService(
     .transaction()
     .setIsolationLevel("repeatable read")
     .execute(async (trx) => {
-      const rows = await listPublicPackagesPageData(trx, options, position);
+      const rows = await listPublicPackagesPageData(
+        trx,
+        options,
+        position,
+        organizerId,
+      );
       const page = createPage(rows, options.limit, cursorFor);
 
       return {

@@ -663,10 +663,11 @@ test("quotation and package histories paginate independently without losing curr
     await read(await call(`/admin/booking-requests/${b.id}/package`), 200)
   ).package;
   await pool.query(
-    `INSERT INTO audit_events(action, entity_type, entity_id, metadata, created_at)
-    SELECT 'booking.custom_package_updated', 'booking_request', $1, $2::jsonb,
+    `INSERT INTO audit_events(organizer_id, action, entity_type, entity_id, metadata, created_at)
+    SELECT booking.organizer_id, 'booking.custom_package_updated', 'booking_request', booking.id, $2::jsonb,
       '2098-01-01T00:00:00.123000Z'::timestamptz + (n / 2) * interval '1 microsecond'
-    FROM generate_series(1, 34) n`,
+    FROM generate_series(1, 34) n
+    JOIN booking_requests booking ON booking.id = $1`,
     [b.id, JSON.stringify({ before: pkg, after: pkg })],
   );
   const invalidPosition = Buffer.from(
