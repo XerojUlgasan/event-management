@@ -7,6 +7,7 @@ import {
   catalogCursor,
   type CatalogListOptions,
 } from "../../utils/catalog-pagination.js";
+import { resolvePublicCatalogPageSections } from "../catalog-canvas/read-catalog-sections.js";
 import { publicDto } from "./service-response.js";
 
 export async function listPublicServicesPageService(
@@ -18,8 +19,12 @@ export async function listPublicServicesPageService(
   const rows = await listPublicServicesPageData(db, options, position);
   const page = createPage(rows, options.limit, cursorFor);
 
+  const sections = await resolvePublicCatalogPageSections(db, page.items);
+
   return {
-    services: await Promise.all(page.items.map((row) => publicDto(db, row))),
+    services: await Promise.all(
+      page.items.map((row, index) => publicDto(db, row, sections[index])),
+    ),
     nextCursor: page.nextCursor,
   };
 }
