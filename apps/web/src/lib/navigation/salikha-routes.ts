@@ -64,8 +64,8 @@ export function organizerBookingHref(workspaceHref: string, id: string) {
   return `${workspaceHref}/messages?inquiry=${encodeURIComponent(id)}`;
 }
 
-export function organizerInquiryInboxHref(workspaceHref: string) {
-  return `${workspaceHref}/messages?view=inquiries`;
+export function organizerMessagesHref(workspaceHref: string) {
+  return `${workspaceHref}/messages`;
 }
 
 export function organizerConversationHref(workspaceHref: string, id: string) {
@@ -75,12 +75,10 @@ export function organizerConversationHref(workspaceHref: string, id: string) {
 export function organizerMessagesLocation(search: string) {
   const params = new URLSearchParams(search);
   const inquiryId = params.get("inquiry");
-  const view = params.get("view");
 
   return {
     inquiryId,
     conversationId: inquiryId === null ? params.get("conversation") : null,
-    inquiryView: view === "inquiries" || (inquiryId !== null && view !== "all"),
   };
 }
 

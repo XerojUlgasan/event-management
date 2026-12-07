@@ -548,3 +548,126 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     edge,
   );
 });
+
+test("one inbox pages through linked events, standalone chats and events without chats", async () => {
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      slug: "conversation-fixture",
+      name: "Event Studio",
+      published_at: new Date(),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const admin = await account("admin", organizer.id);
+  const customer = await account("customer");
+  const restricted = await account("customer");
+  await db
+    .insertInto("organizer_memberships")
+    .values({
+      organizer_id: organizer.id,
+      user_id: restricted.id,
+      role: "customer",
+    })
+    .execute();
+  const receipt = await call(
+    `/organizers/${organizer.id}/inquiries`,
+    201,
+    customer,
+    {
+      submissionKey: randomUUID(),
+      eventType: "Garden wedding",
+      contactName: "Ana Reyes",
+      phoneNumber: "09171234567",
+      notes: "Can we schedule a garden reception?",
+      requestedDays: [{ date: "2099-04-18" }],
+      timeZone: "Asia/Manila",
+    },
+  );
+  const general = await db
+    .insertInto("conversations")
+    .values({ organizer_id: organizer.id, customer_id: restricted.id })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const offline = await db
+    .insertInto("booking_requests")
+    .values({
+      organizer_id: organizer.id,
+      customer_id: customer.id,
+      out_of_range: false,
+      preferred_date: "2099-03-18",
+      time_zone: "Asia/Manila",
+      phone_number: "09171234567",
+      reference: "INQ-OFFLINE",
+      event_type: "Birthday lunch",
+      contact_name: "Mara Cruz",
+      status: "under_review",
+      submitted_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("conversations")
+    .values({
+      organizer_id: organizer.id,
+      customer_id: customer.id,
+      ai_handoff: { visibility: "customer_only" },
+    })
+    .execute();
+  const path = "/organizer-operations/conversation-inbox";
+  const inbox = await call(path, 200, admin);
+  assert.equal(inbox.counts.all_open, 3);
+  assert.equal(inbox.counts.new, 2);
+  assert.equal(inbox.items.length, 3);
+
+  const linked = inbox.items.find(
+    (row: { inquiryId: string | null }) => row.inquiryId === receipt.inquiryId,
+  );
+
+  assert.equal(linked.conversationId, receipt.conversationId);
+  assert.equal(linked.customerName, "Ana Reyes");
+  assert.equal(linked.preview, "Can we schedule a garden reception?");
+  assert.equal(linked.unreadCount, 1);
+  assert.ok(
+    inbox.items.some(
+      (row: { inquiryId: string | null; conversationId: string | null }) =>
+        row.inquiryId === offline.id && row.conversationId === null,
+    ),
+  );
+  assert.ok(
+    inbox.items.some(
+      (row: { conversationId: string; attention: unknown }) =>
+        row.conversationId === general.id && row.attention === null,
+    ),
+  );
+  const first = await call(`${path}?limit=1`, 200, admin);
+  const cursor = encodeURIComponent(first.nextCursor);
+  const second = await call(`${path}?limit=2&cursor=${cursor}`, 200, admin);
+  assert.deepEqual([...first.items, ...second.items], inbox.items);
+  assert.equal(second.nextCursor, null);
+  await call(`${path}?filter=new&cursor=${cursor}`, 400, admin);
+  const scoped = await call(
+    path,
+    200,
+    restricted,
+    undefined,
+    organizer.slug,
+    edge,
+  );
+  assert.deepEqual(scoped.items, [linked]);
+  await db
+    .updateTable("booking_requests")
+    .set({ status: "declined" })
+    .where("id", "=", offline.id)
+    .execute();
+  const history = await call(`${path}?filter=history`, 200, admin);
+  assert.equal(history.counts.all_open, 2);
+  assert.equal(history.counts.history, 1);
+  assert.deepEqual(
+    history.items.map((row: { inquiryId: string }) => row.inquiryId),
+    [offline.id],
+  );
+
+  await call(path, 401);
+  await call(path, 403, customer);
+});

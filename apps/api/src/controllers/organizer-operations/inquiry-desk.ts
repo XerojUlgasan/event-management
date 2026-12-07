@@ -6,8 +6,10 @@ import {
   inquiryCatalogKindSchema,
   inquiryCountsSchema,
   inquiryFilterSchema,
+  organizerConversationInboxSchema,
 } from "@event-management/contracts/inquiry-desk";
 import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
+import { listConversationInbox } from "../../services/inquiries/conversation-inbox.js";
 import { bodyLimit } from "hono/body-limit";
 import { SMALL_JSON_BODY_LIMIT_BYTES } from "../../constants/http.js";
 import {
@@ -32,6 +34,35 @@ const scope = (organizer: HonoEnv["Variables"]["organizer"]) => ({
 });
 
 export function registerInquiryDeskRoutes(routes: OpenAPIHono<HonoEnv>) {
+  routes.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizer-operations/conversation-inbox",
+      tags,
+      request: {
+        query: paginationQuerySchema.extend({
+          filter: inquiryFilterSchema.default("all_open"),
+        }),
+      },
+      responses: {
+        ...errors,
+        200: {
+          content: json(organizerConversationInboxSchema),
+          description: "Organizer conversation inbox",
+        },
+      },
+    }),
+    async (c) =>
+      c.json(
+        await listConversationInbox(
+          c.get("db"),
+          scope(c.get("organizer")),
+          c.req.valid("query"),
+        ),
+        200,
+      ),
+  );
+
   routes.openapi(
     createRoute({
       method: "get",

@@ -198,19 +198,39 @@ before(async () => {
       lastMessage: hasReply ? reply : latest,
     };
 
-    if (path === "/inquiries")
+    if (path === "/conversation-inbox") {
+      if (failInbox)
+        return Response.json({ error: "Inbox offline" }, { status: 503 });
+
+      const row = cursor ? general : current;
+
       return Response.json({
-        bookingRequests: [{ ...booking, attention }],
+        items: empty
+          ? []
+          : [
+              {
+                conversationId: row.id,
+                inquiryId: row.bookingRequestId,
+                customerName: row.customerName,
+                eventType: row.eventType,
+                updatedAt: row.updatedAt,
+                unreadCount: row.unreadCount,
+                lastMessageId: row.lastMessage.id,
+                preview: row.lastMessage.body,
+                attention: cursor ? null : attention,
+              },
+            ],
         counts: {
-          all_open: 1,
+          all_open: 2,
           new: Number(!hasReply),
           needs_reply: Number(!hasReply),
           waiting: Number(!!waitingMessageId),
           follow_up_due: 1,
           history: 0,
         },
-        nextCursor: null,
+        nextCursor: cursor || empty ? null : "next-inbox",
       });
+    }
 
     if (path === `/inquiries/${inquiryId}`)
       return Response.json({
@@ -361,7 +381,6 @@ async function mount(id, section = "messages") {
           workspaceHref,
           conversationId: section === "messages" ? id : undefined,
           inquiryId: section === "inquiries" ? id : undefined,
-          inquiryView: section === "inquiries",
         }),
       ),
     ),
@@ -382,6 +401,14 @@ async function click(selector, text) {
   await act(async () => find(selector, text).click());
 }
 
+async function changeFilter(filter) {
+  const select = container.querySelector('[aria-label="Filter conversations"]');
+  await act(async () => {
+    select.value = filter;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 async function browserBack() {
   await act(async () => {
     browser.history.back();
@@ -394,17 +421,17 @@ test("landing keeps unread, selection reads one conversation, and browser Back r
   await mount();
   assert.deepEqual(
     requests.map(({ path }) => path),
-    ["/conversations"],
+    ["/conversation-inbox"],
   );
   const row = find("a", "Synthetic Customer");
   assert.equal(row.querySelector("time").dateTime, latest.createdAt);
-  assert.equal(row.querySelector(".badge").textContent, "2 unread");
+  assert.equal(row.querySelector(".badge-counter").textContent, "2 unread");
   assert.equal(container.querySelector("textarea"), null);
 
   await click("a", "Synthetic Customer");
   assert.equal(browser.location.search, "?conversation=linked");
   assert.equal(row.hasAttribute("aria-current"), true);
-  assert.equal(row.querySelector(".badge"), null);
+  assert.equal(row.querySelector(".badge-counter"), null);
   assert.equal(unread, 0);
   assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.equal(
@@ -426,7 +453,7 @@ test("landing keeps unread, selection reads one conversation, and browser Back r
   assert.equal(document.activeElement, row);
 
   await click("button", "Next");
-  assert.match(container.textContent, /General inquiry/);
+  assert.match(container.textContent, /General conversation/);
   assert.equal(
     find("a", "General Customer").querySelector(".badge").textContent,
     "3 unread",
@@ -489,13 +516,13 @@ test("missing conversations cannot expose a composer and an empty or failed list
   failInbox = false;
   empty = true;
   await act(async () => find("button", "Try again").click());
-  assert.match(container.textContent, /No conversations yet/);
+  assert.match(container.textContent, /No open conversations/);
 
   await mount("");
   assert.match(container.textContent, /This conversation is unavailable/);
   assert.equal(container.querySelector("textarea"), null);
   assert.equal(
-    requests.filter(({ path }) => path !== "/conversations").length,
+    requests.filter(({ path }) => path !== "/conversation-inbox").length,
     1,
   );
 });
@@ -511,6 +538,15 @@ test("the compact organizer brief shows agreed details and preserves the submitt
   const facts = container.querySelector(".organizer-inquiry-context");
   assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests100/);
   await click("button", "Event details");
+  const tabList = container.querySelector("dialog [role=tablist]");
+  assert.deepEqual(
+    [...tabList.querySelectorAll("button")].map((button) => button.textContent),
+    ["Overview", "Planning", "Booking"],
+  );
+  assert.equal(
+    tabList.querySelector("[aria-selected=true]").textContent,
+    "Overview",
+  );
   const brief = container.querySelector("dialog .inquiry-record");
   assert.match(brief.textContent, /Agreed venueGarden Hall/);
   const original = brief.querySelector("details");
@@ -536,25 +572,27 @@ test("an explicitly cleared date stays cleared in the thread and original dates 
 test("inquiry filters expose counts and open one conversation inside Messages", async () => {
   reset();
   await mount(undefined, "inquiries");
-  const filters = container.querySelector('[aria-label="Inquiry filters"]');
-  const allOpen = filters.querySelector('[data-tab-value="all_open"]');
-  const newFilter = filters.querySelector('[data-tab-value="new"]');
-  assert.equal(allOpen.getAttribute("aria-pressed"), "true");
-  assert.match(newFilter.textContent, /New.*1/);
+  const filters = container.querySelector(
+    '[aria-label="Filter conversations"]',
+  );
+  assert.equal(filters.value, "all_open");
+  assert.match(filters.textContent, /New.*1/);
+  assert.equal(container.querySelector('[aria-label="Inbox views"]'), null);
   assert.doesNotMatch(container.textContent, /Date not provided/);
   assert.match(container.textContent, /Latest message/);
   assert.match(container.textContent, /Call the venue/);
 
-  await act(async () => newFilter.click());
+  await changeFilter("new");
   assert.ok(
     requests.some(
-      ({ path, query }) => path === "/inquiries" && query.filter === "new",
+      ({ path, query }) =>
+        path === "/conversation-inbox" && query.filter === "new",
     ),
   );
   await click("a", "Wedding");
   assert.equal(
     browser.location.pathname + browser.location.search,
-    bookingPath,
+    `${inboxPath}?conversation=linked`,
   );
   assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.match(
@@ -565,11 +603,11 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
     container.querySelector('[role="log"]').textContent,
     /Latest message/,
   );
-  assert.equal(newFilter.getAttribute("aria-pressed"), "true");
+  assert.equal(filters.value, "new");
   assert.equal(requests.filter(({ body }) => body).length, 0);
 });
 
-test("the same inquiry stays selected and keeps its draft across inbox views", async () => {
+test("the same inquiry stays selected and keeps its draft across status filters", async () => {
   reset();
   await mount(conversationId);
   const composer = container.querySelector("textarea");
@@ -582,12 +620,12 @@ test("the same inquiry stays selected and keeps its draft across inbox views", a
     composer.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-  await click("button", "Inquiries");
+  await changeFilter("needs_reply");
   assert.equal(find("a", "Wedding").getAttribute("aria-current"), "true");
   await click("a", "Wedding");
   assert.equal(container.querySelector("textarea"), composer);
   assert.equal(composer.value, text);
-  assert.equal(browser.location.search, "?conversation=linked&view=inquiries");
+  assert.equal(browser.location.search, "?conversation=linked");
 });
 
 test("ordinary conversations still reply without inquiry actions or metadata", async () => {
@@ -617,6 +655,11 @@ test("ordinary conversations still reply without inquiry actions or metadata", a
 test("form requires catalog preview and retries the same scoped reply after refreshing", async () => {
   reset();
   await mount(inquiryId, "inquiries");
+  const toggle = find("button", "Reply options");
+  const options = document.getElementById(toggle.getAttribute("aria-controls"));
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await act(async () => toggle.click());
+  assert.equal(options.dataset.expanded, "true");
   const checkbox = container.querySelector('input[type="checkbox"]');
   assert.equal(checkbox.checked, false);
 

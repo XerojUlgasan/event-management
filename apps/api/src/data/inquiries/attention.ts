@@ -118,6 +118,12 @@ export const inquiryFilters = {
   history: sql<boolean>`not (${open})`,
 } satisfies Record<InquiryFilter, ReturnType<typeof sql<boolean>>>;
 
+// The inbox and event queue show the same preview for text, catalog shares and photos.
+export const messagePreview = sql<string | null>`coalesce(
+  nullif(m.body, ''), m.shared_catalog->>'name',
+  case when exists (select 1 from message_images where message_id = m.id) then 'Photo' end
+)`;
+
 export const inquiryAttentionSelections = [
   inquiryFilters.new.as("is_new"),
   inquiryFilters.needs_reply.as("needs_reply"),
@@ -128,12 +134,7 @@ export const inquiryAttentionSelections = [
   ),
   inquiryFilters.follow_up_due.as("follow_up_due"),
   sql<string | null>`(
-    select coalesce(
-      nullif(m.body, ''),
-      m.shared_catalog->>'name',
-      case when exists (select 1 from message_images where message_id = m.id) then 'Photo' end
-    )
-    from messages m where m.conversation_id = inquiry.conversation_id
+    select ${messagePreview} from messages m where m.conversation_id = inquiry.conversation_id
     order by m.created_at desc, m.id desc limit 1
   )`.as("latest_message"),
 ] as const;

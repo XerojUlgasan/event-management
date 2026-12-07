@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import {
   Button,
+  Icon,
   Input,
   Select,
   Textarea,
@@ -218,7 +219,7 @@ function WorkflowContent({
   if (!state)
     return (
       <section className="inquiry-record-section">
-        <h2>Inquiry workflow</h2>
+        <h2>Event planning</h2>
         {error ? (
           <>
             <p role="alert">{error}</p>
@@ -245,9 +246,8 @@ function WorkflowContent({
   return (
     <section
       className="inquiry-record-section inquiry-workflow"
-      aria-label="Inquiry workflow"
+      aria-label="Event planning"
     >
-      <h2>Inquiry workflow</h2>
       {error && (
         <div className="inquiry-workflow-error">
           <p role="alert">{error}</p>
@@ -266,7 +266,7 @@ function WorkflowContent({
           This inquiry is {state.terminalState}. Workflow edits are unavailable.
         </p>
       )}
-      <h3>Feasibility</h3>
+      <h3>Availability checks</h3>
       {state.checks.map((check) => (
         <details
           key={check.group}
@@ -275,13 +275,16 @@ function WorkflowContent({
           }
         >
           <summary>
-            {labels[check.group]} ·{" "}
-            {check.status === "unchecked"
-              ? "Unchecked"
-              : check.status === "works"
-                ? "Works"
-                : "Issue"}
-            {check.stale ? " · Review needed" : ""}
+            <span>{labels[check.group]}</span>
+            <small>
+              {check.status === "unchecked"
+                ? "Unchecked"
+                : check.status === "works"
+                  ? "Works"
+                  : "Issue"}
+              {check.stale ? " · Review needed" : ""}
+            </small>
+            <Icon name="chevron" size={16} />
           </summary>
           <p>
             {check.checkedAt
@@ -338,8 +341,12 @@ function WorkflowContent({
           )}
         </details>
       ))}
+      <h3>Coordination</h3>
       <details>
-        <summary>Agreed details</summary>
+        <summary>
+          Agreed details
+          <Icon name="chevron" size={16} />
+        </summary>
         <p>
           Updates to agreed details appear in the customer’s conversation. Event
           times use {state.timeZone}.
@@ -429,6 +436,7 @@ function WorkflowContent({
           {state.followUp
             ? `: ${state.followUp.action} · ${state.followUp.dueOn ?? "Unscheduled"}`
             : ""}
+          <Icon name="chevron" size={16} />
         </summary>
         {state.followUp && (
           <p>
@@ -483,7 +491,10 @@ function WorkflowContent({
         )}
       </details>
       <details>
-        <summary>Consultation</summary>
+        <summary>
+          Consultation
+          <Icon name="chevron" size={16} />
+        </summary>
         {state.consultation ? (
           <p>
             {state.consultation.kind} · {state.consultation.date}{" "}
@@ -601,9 +612,13 @@ function WorkflowContent({
           </>
         )}
       </details>
+      <h3>Record management</h3>
       {!readOnly && (
         <details>
-          <summary>Close inquiry</summary>
+          <summary>
+            Close inquiry
+            <Icon name="chevron" size={16} />
+          </summary>
           <form
             onSubmit={(e) =>
               submit(e, (d) => ({
@@ -645,7 +660,10 @@ function WorkflowContent({
         </details>
       )}
       <details>
-        <summary>Private history</summary>
+        <summary>
+          Private history
+          <Icon name="chevron" size={16} />
+        </summary>
         {state.history.length === 0 ? (
           <p>No history yet.</p>
         ) : (

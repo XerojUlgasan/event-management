@@ -35,6 +35,7 @@
     "test:organizer-assistant": "tsx --test --test-concurrency=1 tests/ai/search-public-catalog.test.ts tests/conversational-booking.test.ts tests/guest-chat.test.ts tests/organizer-inquiries.test.ts",
     "test:guest-chat": "tsx --test tests/guest-chat.test.ts",
     "test:organizer-subscriptions": "tsx --test tests/organizer-subscriptions.test.ts",
+    "test:organizer-operations": "tsx --test tests/organizer-operations.test.ts",
     "test:organizer-inquiries": "tsx --test tests/organizer-inquiries.test.ts",
     "test:platform": "tsx --test tests/platform.test.ts",
     "test:messages": "tsx --test tests/messages.test.ts tests/chat-images.test.ts tests/image-message-jobs-migration.test.ts tests/conversation-activity-migration.test.ts",

@@ -3,16 +3,54 @@
   overflow-wrap: anywhere;
 }
 
+.inquiry-workflow.inquiry-record-section {
+  gap: 0;
+}
+
+.inquiry-workflow > h3 {
+  margin-block: 1.5rem 0.375rem;
+}
+
+.inquiry-workflow > h3:first-child {
+  margin-block-start: 0;
+}
+
 .inquiry-workflow > details {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--border-subtle);
 }
 
 .inquiry-workflow summary {
-  padding-block: 0.375rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.875rem;
+  padding-block: 0.5rem;
   cursor: pointer;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.inquiry-workflow summary::-webkit-details-marker {
+  display: none;
+}
+
+.inquiry-workflow summary small {
+  margin-inline-start: auto;
+  font-weight: 400;
+}
+
+.inquiry-workflow summary svg {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--text-muted);
+}
+
+.inquiry-workflow summary small + svg {
+  margin-inline-start: 0;
+}
+
+.inquiry-workflow details[open] > summary svg {
+  transform: rotate(90deg);
 }
 
 .inquiry-workflow form,
