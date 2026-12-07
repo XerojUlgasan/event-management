@@ -41,14 +41,12 @@ export function OrganizerShell({
   section,
   inquiryId,
   conversationId,
-  inquiryView,
 }: {
   organizer: OrganizerMembership;
   accountId: string;
   section: OrganizerSection;
   inquiryId?: string;
   conversationId?: string;
-  inquiryView?: boolean;
 }) {
   const [name, setName] = useState(organizer.name);
 
@@ -144,7 +142,6 @@ export function OrganizerShell({
             inquiryId={inquiryId}
             canQuote={!inquiryOnly && !organizer.setupRequired}
             conversationId={conversationId}
-            inquiryView={inquiryView}
           />
         )}
       </WorkspaceSessionShell>

@@ -83,6 +83,7 @@ routes.use("/organizer-operations/*", requireSession);
 for (const path of [
   "inquiries",
   "inquiries/*",
+  "conversation-inbox",
   "conversations",
   "conversations/*",
   "quotations",

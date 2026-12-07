@@ -54,3 +54,25 @@ export const inquiryReplySchema = z.object({
 });
 
 export type InquiryReply = z.infer<typeof inquiryReplySchema>;
+
+export const organizerConversationInboxSchema = z.object({
+  items: z.array(
+    z.object({
+      conversationId: z.uuid().nullable(),
+      inquiryId: z.uuid().nullable(),
+      customerName: z.string(),
+      eventType: z.string().nullable(),
+      updatedAt: z.iso.datetime(),
+      lastMessageId: z.uuid().nullable(),
+      preview: z.string().nullable(),
+      unreadCount: z.number().int().nonnegative(),
+      attention: inquiryAttentionSchema.nullable(),
+    }),
+  ),
+  counts: inquiryCountsSchema,
+  nextCursor: z.string().nullable(),
+});
+
+export type OrganizerConversationInbox = z.infer<
+  typeof organizerConversationInboxSchema
+>;

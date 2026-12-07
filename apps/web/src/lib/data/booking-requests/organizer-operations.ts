@@ -4,14 +4,11 @@ import type {
   Quotation,
   QuotationItem,
 } from "@event-management/contracts/quotations";
-import type {
-  ChatConversation,
-  ChatThread,
-  ChatMessage,
-} from "../messages/conversations";
+import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
   InquiryCatalogItem,
+  OrganizerConversationInbox,
   InquiryFilter,
   InquiryReply,
 } from "@event-management/contracts/inquiry-desk";
@@ -135,14 +132,20 @@ export const getInquiryCatalog = (
   }>(organizerId, id, `/catalog?${query}`);
 };
 
-export const getOrganizerConversations = (
+export const getOrganizerConversationInbox = (
   organizerId: string,
+  filter: InquiryFilter,
   cursor?: string,
-) =>
-  operation<{ conversations: ChatConversation[]; nextCursor: string | null }>(
+) => {
+  const query = new URLSearchParams({ filter });
+
+  if (cursor) query.set("cursor", cursor);
+
+  return operation<OrganizerConversationInbox>(
     { "X-Organizer-Id": organizerId },
-    `/conversations${cursorQuery(cursor)}`,
+    `/conversation-inbox?${query}`,
   );
+};
 
 export const getOrganizerThread = (
   organizerId: string,

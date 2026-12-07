@@ -67,65 +67,107 @@
   border-radius: var(--radius-control);
 }
 
-.inquiry-drawer {
-  width: min(100%, 34rem);
+.detail-drawer.inquiry-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 35rem);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.inquiry-drawer > .drawer-title {
-  margin-block-end: 1rem;
-}
-
-.inquiry-drawer > .inquiry-record {
-  padding-block-end: 0.875rem;
-}
-
-.inquiry-drawer-quotes {
-  display: grid;
-  justify-items: start;
-  gap: 0.75rem;
-  padding-block: 0.75rem;
-}
-
-.inquiry-empty,
-.inquiry-list > .demo-stack,
-.inquiry-list > [role="status"] {
-  margin: 0;
-  padding: 0.875rem 1rem;
-}
-
-.inquiry-filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.25rem 0.5rem;
-  padding: 0.5rem;
-  border-block-end: 1px solid var(--border-subtle);
-}
-
-.inquiry-filters.tab-row button {
-  min-block-size: 2.75rem;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem;
-  padding: 0.25rem 0.375rem;
-  text-align: start;
-  white-space: normal;
-  font-size: 0.75rem;
-  line-height: 1.2;
-}
-
-.inquiry-filters.tab-row button > span {
+.inquiry-drawer .drawer-title {
   flex: none;
-  min-inline-size: 1.25rem;
-  padding: 0.125rem 0.25rem;
-  font-size: 0.6875rem;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+  margin: 0;
+  padding: 1.5rem 4rem 0 1.5rem;
+  font: 650 1.5rem/1.25 var(--font-sans);
 }
 
-.inquiry-list > .ui-pagination {
-  border-block-start: 1px solid var(--border-subtle);
-  padding: 0.75rem 1rem;
+.inquiry-drawer .modal-close {
+  width: 2.75rem;
+  height: 2.75rem;
+  top: 0.875rem;
+  right: 1rem;
+}
+
+.event-drawer-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 1.5rem 1.25rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.inquiry-drawer .event-drawer-tabs {
+  flex: none;
+  gap: 1.25rem;
+  padding-inline: 1.5rem;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.event-drawer-tabs button {
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+}
+
+.event-drawer-panel {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem 1.5rem max(1.5rem, env(safe-area-inset-bottom));
+}
+
+.event-drawer-panel:focus-visible {
+  outline-offset: -3px;
+}
+
+.event-drawer-panel h2,
+.event-drawer-panel h3 {
+  margin: 0;
+  font: 650 1rem/1.4 var(--font-sans);
+}
+
+.event-drawer-panel > .inquiry-record-section {
+  border: 0;
+  padding: 0;
+}
+
+.event-drawer-panel > .inquiry-record > .inquiry-fields {
+  padding: 1rem;
+  gap: 1rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.event-drawer-panel .inquiry-fields dd {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.inquiry-brief-details {
+  border-block: 1px solid var(--border-subtle);
+}
+
+.inquiry-brief-details[open] > .inquiry-record {
+  padding-block: 0.5rem 1rem;
+}
+
+@media (max-width: 420px) {
+  .inquiry-drawer .drawer-title {
+    padding-inline-start: 1rem;
+  }
+  .inquiry-drawer
+    :is(.event-drawer-panel, .event-drawer-context, .event-drawer-tabs) {
+    padding-inline: 1rem;
+  }
+  .inquiry-drawer .event-drawer-tabs {
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
 }
 
 .inquiry-row-snippet {

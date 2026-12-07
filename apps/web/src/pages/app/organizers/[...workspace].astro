@@ -1,7 +1,7 @@
 ---
 import {
   organizerBookingHref,
-  organizerInquiryInboxHref,
+  organizerMessagesHref,
   organizerMessagesLocation,
   organizerSetupHref,
   organizerWorkspaceHref,
@@ -46,7 +46,7 @@ if (legacyInquiries) {
   const legacyId = rest[0] ?? params.get("inquiry");
   const redirect = Astro.redirect(
     legacyId === null
-      ? organizerInquiryInboxHref(base)
+      ? organizerMessagesHref(base)
       : organizerBookingHref(base, legacyId),
   );
   redirect.headers.set("Cache-Control", "private, no-store");
@@ -57,7 +57,7 @@ if (legacyInquiries) {
 const inquiryOnly = organizer.role === "customer";
 
 if (inquiryOnly && section === "overview")
-  return Astro.redirect(organizerInquiryInboxHref(base));
+  return Astro.redirect(organizerMessagesHref(base));
 
 if (inquiryOnly && section !== "messages") return workspaceError(403);
 
@@ -74,7 +74,7 @@ if (setupRequired !== (section === "setup") && section !== "messages") {
   return redirect;
 }
 
-const { inquiryId, conversationId, inquiryView } = organizerMessagesLocation(
+const { inquiryId, conversationId } = organizerMessagesLocation(
   section === "messages" ? Astro.url.search : "",
 );
 
@@ -109,7 +109,6 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
     accountId={profile.id}
     {section}
     inquiryId={inquiryId ?? undefined}
-    {inquiryView}
     conversationId={conversationId ?? undefined}
   />
 </SalikhaWorkspaceDocument>

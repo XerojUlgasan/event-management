@@ -1,8 +1,11 @@
 import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
 import type { MouseEvent, ReactNode } from "react";
-import type { InquiryAttention } from "@event-management/contracts/inquiry-desk";
+import type {
+  InquiryAttention,
+  OrganizerConversationInbox,
+} from "@event-management/contracts/inquiry-desk";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { Badge } from "@event-management/ui";
+import { Avatar, Badge } from "@event-management/ui";
 import {
   BookingStatusBadge,
   bookingDate,
@@ -11,7 +14,16 @@ import {
 } from "../../../booking-requests/BookingRequestDisplay";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
 import { InquirySelections } from "../../../booking-requests/InquirySelections";
-import { formatEnPh } from "../../../../lib/utils/formatting/dates";
+import { initialsFromName } from "../../../../lib/utils/formatting/name";
+import {
+  organizerBookingHref,
+  organizerConversationHref,
+} from "../../../../lib/navigation/salikha-routes";
+import {
+  enPhTimeFormatter,
+  formatEnPh,
+  formatEnPhDateTime,
+} from "../../../../lib/utils/formatting/dates";
 import {
   bookingHoursLabel,
   formatPesosFromMinor,
@@ -24,13 +36,11 @@ const submissionZone = "Asia/Manila";
 const guestCountFormat = new Intl.NumberFormat("en-PH");
 
 export function InquiryStatus({
-  inquiry: { status, salesMilestone },
+  inquiry,
   attention,
-  compact,
 }: {
-  inquiry: BookingRequest;
-  attention?: InquiryAttention;
-  compact?: boolean;
+  inquiry?: BookingRequest;
+  attention?: InquiryAttention | null;
 }) {
   if (attention?.confirmed) return <Badge tone="success">Confirmed</Badge>;
 
@@ -46,17 +56,15 @@ export function InquiryStatus({
   if (attention?.followUpDue)
     return <Badge tone="warning">Follow-up due</Badge>;
 
-  if (compact) return null;
+  if (!inquiry) return null;
+
+  const { status, salesMilestone } = inquiry;
 
   return Object.hasOwn(bookingStatusLabels, status) ? (
     <BookingStatusBadge status={status} milestone={salesMilestone} />
   ) : (
     <Badge tone="neutral">Unknown status</Badge>
   );
-}
-
-function inquiryTitle(inquiry: BookingRequest) {
-  return inquiry.eventType?.trim() || "Event inquiry";
 }
 
 function submittedLabel(inquiry: BookingRequest) {
@@ -107,52 +115,104 @@ function budgetLabel(value: string | null) {
     : budget;
 }
 
-export function InquiryRows({
-  inquiries,
-  selectedId,
-  hrefFor,
+export function ConversationRows({
+  rows,
+  workspaceHref,
+  activeConversationId,
+  activeInquiryId,
+  readMessages,
   onOpen,
 }: {
-  inquiries: (BookingRequest & { attention?: InquiryAttention })[];
-  selectedId?: string;
-  hrefFor: (id: string) => string;
-  onOpen: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
+  rows: OrganizerConversationInbox["items"];
+  workspaceHref: string;
+  activeConversationId?: string;
+  activeInquiryId?: string;
+  readMessages: Record<string, string>;
+  onOpen: (
+    event: MouseEvent<HTMLAnchorElement>,
+    selection: { kind: "conversation" | "inquiry"; id: string },
+  ) => void;
 }) {
+  const today = new Date().toDateString();
+
   return (
     <ul className="inquiry-rows">
-      {inquiries.map((inquiry) => {
-        const customer = inquiry.contactName?.trim();
-        const latest = inquiry.attention?.latestMessage?.trim();
+      {rows.map((row) => {
+        const { conversationId, inquiryId, attention } = row;
+        const target = conversationId
+          ? { kind: "conversation" as const, id: conversationId }
+          : inquiryId
+            ? { kind: "inquiry" as const, id: inquiryId }
+            : null;
+
+        if (!target) return null;
+
+        const key = `${target.kind}:${target.id}`;
+        const selected =
+          activeConversationId === conversationId ||
+          activeInquiryId === inquiryId;
+        const unread =
+          conversationId && readMessages[conversationId] === row.lastMessageId
+            ? 0
+            : row.unreadCount;
+        const date = new Date(row.updatedAt);
 
         return (
-          <li key={inquiry.id}>
+          <li key={key}>
             <a
-              href={hrefFor(inquiry.id)}
-              aria-current={selectedId === inquiry.id ? "true" : undefined}
-              data-inbox-selection={`inquiry:${inquiry.id}`}
-              onClick={(event) => onOpen(event, inquiry.id)}
+              href={
+                target.kind === "conversation"
+                  ? organizerConversationHref(workspaceHref, target.id)
+                  : organizerBookingHref(workspaceHref, target.id)
+              }
+              aria-current={selected || undefined}
+              data-inbox-selection={key}
+              data-inbox-inquiry={
+                inquiryId ? `inquiry:${inquiryId}` : undefined
+              }
+              onClick={(event) => onOpen(event, target)}
             >
+              <span aria-hidden="true">
+                <Avatar
+                  initials={initialsFromName(row.customerName)}
+                  size="sm"
+                />
+              </span>
               <div className="organizer-message-preview">
                 <div className="organizer-message-preview-top">
-                  <strong>{inquiryTitle(inquiry)}</strong>
-                  <InquiryStatus
-                    inquiry={inquiry}
-                    attention={inquiry.attention}
-                    compact
-                  />
+                  <strong>{row.customerName}</strong>
+                  <time
+                    dateTime={row.updatedAt}
+                    title={formatEnPhDateTime(date)}
+                  >
+                    {date.toDateString() === today
+                      ? enPhTimeFormatter.format(date)
+                      : formatEnPh(date, { month: "short", day: "numeric" })}
+                  </time>
                 </div>
-                {customer && (
-                  <span className="organizer-message-topic">{customer}</span>
-                )}
-                {latest && (
-                  <span className="inquiry-row-snippet">{latest}</span>
-                )}
-                {inquiry.attention?.followUpDue &&
-                  inquiry.attention.nextAction && (
-                    <span className="inquiry-row-snippet">
-                      Follow-up: {inquiry.attention.nextAction}
-                    </span>
+                <div className="organizer-event-line">
+                  <span className="organizer-message-topic">
+                    {row.eventType ||
+                      (inquiryId ? "Event inquiry" : "General conversation")}
+                  </span>
+                  <InquiryStatus attention={attention} />
+                </div>
+                <div className="organizer-message-preview-bottom">
+                  <span className="inquiry-row-snippet">
+                    {row.preview || "No messages yet"}
+                  </span>
+                  {unread > 0 && (
+                    <Badge variant="counter" tone="accent">
+                      {unread}
+                      <span className="sr-only"> unread</span>
+                    </Badge>
                   )}
+                </div>
+                {attention?.followUpDue && attention.nextAction && (
+                  <span className="inquiry-row-snippet">
+                    Follow-up: {attention.nextAction}
+                  </span>
+                )}
               </div>
             </a>
           </li>
@@ -227,8 +287,8 @@ export function InquiryScopeFacts({
           >
             {venue || "Not provided"}
           </InquiryField>
-          <InquiryField label="Event contact">
-            {inquiry.contactName?.trim() || "Not provided"}
+          <InquiryField label="Contact number">
+            {inquiry.phoneNumber?.trim() || "Not provided"}
           </InquiryField>
         </>
       )}
@@ -254,6 +314,7 @@ export function InquiryRecord({
 
   return (
     <div className="inquiry-record">
+      <h3>Event summary</h3>
       <InquiryScopeFacts inquiry={inquiry} agreedScope={agreedScope} />
       <details className="inquiry-brief-details">
         <summary>Original request</summary>

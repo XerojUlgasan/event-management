@@ -20,7 +20,7 @@ import {
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import {
   organizerBookingHref,
-  organizerInquiryInboxHref,
+  organizerMessagesHref,
 } from "../../../../lib/navigation/salikha-routes";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import "../../../../styles/workspaces/organizer/overview.css";
@@ -134,7 +134,7 @@ export function OrganizerOverview({
   workspaceHref: string;
   storefrontHref: string | null;
 }) {
-  const inquiriesHref = organizerInquiryInboxHref(workspaceHref);
+  const messagesHref = organizerMessagesHref(workspaceHref);
   const scheduleHref = `${workspaceHref}/calendar`;
   const catalogHref = `${workspaceHref}/catalog`;
 
@@ -153,8 +153,8 @@ export function OrganizerOverview({
             </Badge>
           }
           actions={
-            <ActionLink href={inquiriesHref} variant="solid">
-              Review inquiries
+            <ActionLink href={messagesHref} variant="solid">
+              Open conversations
             </ActionLink>
           }
         />

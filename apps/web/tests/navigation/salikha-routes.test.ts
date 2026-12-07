@@ -83,13 +83,12 @@ test("record links encode IDs and explicit selections remain explicit", () => {
   );
 });
 
-test("an inquiry selection takes precedence and the inbox view is independent", () => {
+test("old view links resolve to the same inbox and preserve the selected record", () => {
   assert.deepEqual(
     organizerMessagesLocation("?inquiry=record&conversation=thread&view=all"),
     {
       inquiryId: "record",
       conversationId: null,
-      inquiryView: false,
     },
   );
   assert.deepEqual(
@@ -97,7 +96,6 @@ test("an inquiry selection takes precedence and the inbox view is independent", 
     {
       inquiryId: null,
       conversationId: "thread",
-      inquiryView: true,
     },
   );
   assert.equal(organizerMessagesLocation("?inquiry=").inquiryId, "");
