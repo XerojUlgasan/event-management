@@ -35,7 +35,20 @@ export async function resolveCatalogSectionsService(
   canvas: unknown,
   organizerId?: string,
 ) {
-  const sections = storedSectionsSchema.parse(canvas);
+  return (
+    await resolveCatalogSectionsBatchService(db, [canvas], organizerId)
+  )[0]!;
+}
+
+async function resolveCatalogSectionsBatchService(
+  db: Database,
+  canvases: unknown[],
+  organizerId?: string,
+) {
+  const allSections = canvases.map((canvas) =>
+    storedSectionsSchema.parse(canvas),
+  );
+  const sections = allSections.flat();
 
   const serviceIds = [
     ...new Set(
@@ -74,39 +87,43 @@ export async function resolveCatalogSectionsService(
     packages.map((item) => [item.id, canvasReference(item)]),
   );
 
-  return sectionsSchema.parse(
-    sections.map((section) => ({
-      ...section,
-      widgets: section.widgets
-        .filter(({ mediaId }) => !organizerId || !mediaId || byId.has(mediaId))
-        .map(({ mediaId, ...widget }) => {
-          if (widget.type === "package")
+  return allSections.map((canvasSections) =>
+    sectionsSchema.parse(
+      canvasSections.map((section) => ({
+        ...section,
+        widgets: section.widgets
+          .filter(
+            ({ mediaId }) => !organizerId || !mediaId || byId.has(mediaId),
+          )
+          .map(({ mediaId, ...widget }) => {
+            if (widget.type === "package")
+              return {
+                ...widget,
+                media: null,
+                package: packageById.get(widget.packageId ?? "") ?? null,
+              };
+
+            if (widget.type === "service")
+              return {
+                ...widget,
+                media: null,
+                service: serviceById.get(widget.serviceId ?? "") ?? null,
+              };
+
+            if (!mediaId) return { ...widget, media: null };
+
+            const media = byId.get(mediaId);
+
+            if (!media)
+              throw new Error(`Catalog media ${mediaId} is unavailable`);
+
             return {
               ...widget,
-              media: null,
-              package: packageById.get(widget.packageId ?? "") ?? null,
+              media: canvasMedia(media),
             };
-
-          if (widget.type === "service")
-            return {
-              ...widget,
-              media: null,
-              service: serviceById.get(widget.serviceId ?? "") ?? null,
-            };
-
-          if (!mediaId) return { ...widget, media: null };
-
-          const media = byId.get(mediaId);
-
-          if (!media)
-            throw new Error(`Catalog media ${mediaId} is unavailable`);
-
-          return {
-            ...widget,
-            media: canvasMedia(media),
-          };
-        }),
-    })),
+          }),
+      })),
+    ),
   );
 }
 
@@ -117,4 +134,31 @@ export async function listCatalogMediaIdsService(
   const sections = await readStoredCanvasData(db, owner);
 
   return canvasMediaIds(sections);
+}
+
+export async function resolvePublicCatalogPageSections(
+  db: Database,
+  rows: { organizer_id: string; canvas: unknown }[],
+) {
+  const groups = new Map<string, number[]>();
+  rows.forEach((row, index) => {
+    const indices = groups.get(row.organizer_id) ?? [];
+    indices.push(index);
+    groups.set(row.organizer_id, indices);
+  });
+  const result: Awaited<ReturnType<typeof resolveCatalogSectionsService>>[] =
+    [];
+  await Promise.all(
+    Array.from(groups, async ([organizerId, indices]) => {
+      const resolved = await resolveCatalogSectionsBatchService(
+        db,
+        indices.map((index) => rows[index]!.canvas),
+        organizerId,
+      );
+      indices.forEach((index, position) => {
+        result[index] = resolved[position]!;
+      });
+    }),
+  );
+  return result;
 }

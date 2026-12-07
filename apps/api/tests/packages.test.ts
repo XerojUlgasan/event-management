@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { CATALOG_COLUMNS } from "@event-management/contracts/catalog";
 import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
 import { hashSessionToken } from "../src/utils/session.js";
@@ -1463,6 +1463,163 @@ test("public package and service filters apply before pagination", async () => {
   }
 
   await read(await call("/services?guests=10"), 400);
+});
+
+test("public catalog pages batch repeated canvas references and preserve detail output", async (t) => {
+  const otherOrganizerId = randomUUID();
+  const linkedPackageId = randomUUID();
+  const linkedServiceId = randomUUID();
+  const mediaId = randomUUID();
+  const price = 917314;
+  const organizerIds = [
+    testOrganizerId,
+    testOrganizerId,
+    testOrganizerId,
+    otherOrganizerId,
+  ];
+
+  const packageIds: string[] = [];
+  const serviceIds: string[] = [];
+
+  t.after(async () => {
+    await pool.query("DELETE FROM packages WHERE id = ANY($1)", [
+      [...packageIds, linkedPackageId],
+    ]);
+    await pool.query("DELETE FROM services WHERE id = ANY($1)", [
+      [...serviceIds, linkedServiceId],
+    ]);
+    await pool.query("DELETE FROM media_assets WHERE id = $1", [mediaId]);
+    await pool.query("DELETE FROM organizers WHERE id = $1", [
+      otherOrganizerId,
+    ]);
+  });
+
+  await pool.query(
+    "INSERT INTO organizers (id, slug, name, published_at) VALUES ($1, $2, $3, now())",
+    [otherOrganizerId, "catalog-batch-test", "Catalog batch test"],
+  );
+  await pool.query(
+    "INSERT INTO packages (id, name, slug, price, max_guests) VALUES ($1, 'Batch reference', 'batch-reference', 500, 100)",
+    [linkedPackageId],
+  );
+  await pool.query(
+    "INSERT INTO services (id, name, slug, description, hourly_rate_pesos) VALUES ($1, 'Batch reference', 'batch-reference', '', 500)",
+    [linkedServiceId],
+  );
+  await pool.query(
+    "INSERT INTO media_assets (id, kind, source, url) VALUES ($1, 'image', 'sample', '/images/wedding.jpg')",
+    [mediaId],
+  );
+  const widget = (type: "photo" | "package" | "service", y: number) => ({
+    id: randomUUID(),
+    type,
+    x: 0,
+    y,
+    w: 6,
+    h: 4,
+    markdown: "",
+    alt: "",
+    caption: "",
+    mediaId: type === "photo" ? mediaId : null,
+    autoplay: false,
+    ...(type === "package" ? { packageId: linkedPackageId } : {}),
+    ...(type === "service" ? { serviceId: linkedServiceId } : {}),
+  });
+  const canvas = JSON.stringify([
+    {
+      id: randomUUID(),
+      title: "Repeated links",
+      columns: CATALOG_COLUMNS,
+      widgets: [widget("photo", 0), widget("package", 4), widget("service", 8)],
+    },
+  ]);
+
+  for (const [index, organizerId] of organizerIds.entries()) {
+    const slug = "batch-list-" + index;
+    const values = [organizerId, "Batch listing " + index, slug, canvas, price];
+    packageIds.push(
+      (
+        await pool.query<{ id: string }>(
+          "INSERT INTO packages (organizer_id, name, slug, canvas, price, max_guests) VALUES ($1, $2, $3, $4, $5, 100) RETURNING id",
+          values,
+        )
+      ).rows[0]!.id,
+    );
+    serviceIds.push(
+      (
+        await pool.query<{ id: string }>(
+          "INSERT INTO services (organizer_id, name, slug, canvas, hourly_rate_pesos, description) VALUES ($1, $2, $3, $4, $5, '') RETURNING id",
+          values,
+        )
+      ).rows[0]!.id,
+    );
+  }
+
+  const selectQueries: string[] = [];
+  const query = Client.prototype.query;
+  const mock = t.mock.method(
+    Client.prototype,
+    "query",
+    function (this: Client, ...args: unknown[]) {
+      const statement = args[0];
+      const sql =
+        typeof statement === "string"
+          ? statement
+          : (statement as { text?: string } | undefined)?.text;
+
+      if (sql?.startsWith("select ")) selectQueries.push(sql);
+
+      return Reflect.apply(query, this, args);
+    },
+  );
+
+  for (const [kind, ids] of [
+    ["packages", packageIds],
+    ["services", serviceIds],
+  ] as const) {
+    selectQueries.length = 0;
+    const pricing = kind === "services" ? "&pricingType=hourly" : "";
+    const page = await read(
+      await call(
+        "/" +
+          kind +
+          "?limit=4&minPricePesos=" +
+          price +
+          "&maxPricePesos=" +
+          price +
+          pricing,
+      ),
+      200,
+    );
+
+    // One list query plus three deduplicated lookups for each of two organizers.
+    assert.equal(selectQueries.length, 7);
+    assert.ok(selectQueries.every((sql) => !sql.startsWith('select "canvas"')));
+    assert.deepEqual(
+      new Set(page[kind].map(({ id }: { id: string }) => id)),
+      new Set(ids),
+    );
+
+    for (const item of page[kind]) {
+      const detail = await read(await call("/" + kind + "/" + item.id), 200);
+      assert.deepEqual(item, detail);
+      const widgets = item.sections[0].widgets;
+      if (item.id === ids.at(-1)) {
+        assert.deepEqual(
+          widgets.map(({ type }: { type: string }) => type),
+          ["package", "service"],
+        );
+        assert.equal(widgets[0].package, null);
+        assert.equal(widgets[1].service, null);
+      } else {
+        assert.equal(widgets[0].media.url, "/images/wedding.jpg");
+        assert.equal(widgets[1].package.id, linkedPackageId);
+        assert.equal(widgets[2].service.id, linkedServiceId);
+      }
+    }
+  }
+
+  mock.mock.restore();
 });
 
 test("public package search matches literal name and description text before pagination", async () => {

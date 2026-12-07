@@ -2,6 +2,7 @@ import {
   supportingDocumentSearchRequestSchema,
   supportingDocumentSearchResponseSchema,
 } from "@event-management/contracts/supporting-documents";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { createRoute } from "@hono/zod-openapi";
 import {
   searchSupportingDocumentsService,
@@ -34,12 +35,12 @@ export const searchSupportingDocumentsRoute = createRoute({
 
 export const searchSupportingDocumentsRouteHandler: AppRouteHandler<
   typeof searchSupportingDocumentsRoute
-> = (c) => searchDocuments(c, c.req.valid("json").query);
+> = (c) => searchDocuments(c, c.req.valid("json").query, initialOrganizerId);
 
 export async function searchDocuments(
   c: Parameters<typeof searchSupportingDocumentsRouteHandler>[0],
   query: string,
-  organizerId?: string,
+  organizerId: string,
 ) {
   try {
     return c.json(

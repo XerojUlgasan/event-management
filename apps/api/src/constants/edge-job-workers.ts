@@ -10,6 +10,13 @@ export const edgeJobWorkers = {
     interval: "10 seconds",
     jobTypes: ["embed_package", "embed_service"],
   },
+  documents: {
+    path: "/_internal/supporting-documents",
+    secret: "clemora_supporting_document_worker_signing",
+    scheduleName: "clemora-supporting-documents",
+    interval: "10 seconds",
+    jobTypes: ["extract_supporting_document", "embed_document_chunk"],
+  },
   images: {
     path: "/_internal/image-messages",
     secret: "clemora_image_message_worker_signing",

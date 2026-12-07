@@ -10,6 +10,7 @@ export type AssistantToolContext = {
   db: Kysely<DB>;
   customerMessageId: string;
   turnId: string;
+  organizerId: string;
   organizerCatalog?: OrganizerCatalogScope;
   assertActive: () => Promise<void>;
   onPersistenceFailure: () => void;
