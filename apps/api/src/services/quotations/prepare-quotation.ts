@@ -1,10 +1,17 @@
+import { privateDraftSchema } from "../../controllers/quotations/schemas.js";
+import {
+  quotationEventScope,
+  quotationScopeRevision,
+} from "../../data/booking-requests/quotation-event-scope.js";
+import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
 import type {
   QuotationItem,
   QuotationPreparation,
 } from "@event-management/contracts/quotations";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
 import { findQuotationBookingData } from "../../data/quotations/find-quotation-booking.js";
+import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import type { DB } from "../../db/types.js";
 import { quotationAddons } from "./quotation-addons.js";
@@ -18,6 +25,7 @@ import {
 export async function prepareQuotationService(
   db: Kysely<DB>,
   bookingId: string,
+  organizerDesk = false,
 ) {
   return db
     .transaction()
@@ -28,7 +36,18 @@ export async function prepareQuotationService(
 
       if (!booking) return failure("Booking request not found", 404);
 
-      if (closed(booking)) return failure("This request is closed", 409);
+      const workflow = await selectInquiryWorkflow(trx, booking.id)
+        .select([
+          "brief.confirmed_at",
+          "workflow.closed_at",
+          sql<unknown>`workflow.details -> 'quotationDraft'`.as(
+            "quotation_draft",
+          ),
+        ])
+        .executeTakeFirst();
+
+      if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
+        return failure("This request is closed", 409);
 
       const pkg = await resolveBookingPackageData(trx, booking);
 
@@ -66,7 +85,26 @@ export async function prepareQuotationService(
         ),
       ];
 
+      const priorScope = eventScopeSchema.safeParse(offer?.event_scope);
+      const scope = organizerDesk
+        ? await quotationEventScope(
+            trx,
+            booking,
+            pkg,
+            priorScope.success ? priorScope.data.terms : null,
+          )
+        : null;
+
       return {
+        ...(scope
+          ? {
+              scope,
+              draft: workflow?.quotation_draft
+                ? privateDraftSchema.parse(workflow.quotation_draft)
+                : null,
+              expectedScopeRevision: quotationScopeRevision(scope),
+            }
+          : {}),
         bookingRequestId: booking.id,
         expectedBookingUpdatedAt: booking.revision,
         packageId: pkg.id,

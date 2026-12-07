@@ -19,6 +19,7 @@ import {
 } from "../../data/booking-requests/booking-revision.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { lockRequestedAddonServices } from "../../data/booking-requests/lock-requested-addon-services.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { error } from "./booking-request-rules.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
@@ -76,6 +77,7 @@ export async function createBookingRequestInTransaction(
           "organizer_id",
         ])
         .where("id", "=", input.conversationId)
+        .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
         .forUpdate()
         .executeTakeFirst()
     : undefined;

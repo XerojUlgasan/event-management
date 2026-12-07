@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inquiryCatalogItemSchema } from "./inquiry-desk.js";
 import {
   messageImageSchema,
   messageProcessingSchema,
@@ -38,6 +39,10 @@ export type CatalogBrowse = z.infer<typeof catalogBrowseSchema>;
 const recommendationFields = {
   id: z.uuid(),
   slug: z.string(),
+  url: z
+    .string()
+    .regex(/^\/o\/[^/]+\/(?:packages|services)\/[^/]+$/)
+    .optional(),
   name: z.string(),
   description: z.string(),
   imageUrl: z.string().nullable(),
@@ -84,6 +89,18 @@ export const chatMessageSchema = z.object({
   images: z.array(messageImageSchema),
   processing: messageProcessingSchema.nullable(),
   quotationId: z.string().uuid().nullable(),
+  inquiryMilestone: z.literal(true).optional(),
+  sharedCatalog: inquiryCatalogItemSchema
+    .extend({
+      withdrawn: z.boolean(),
+      url: z
+        .string()
+        .regex(/^\/o\/[^/]+\/(?:packages|services|venues)\/[^/]+$/)
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
   catalogBrowse: catalogBrowseSchema.optional(),
   catalogRecommendations: catalogRecommendationsSchema.optional(),
   suggestedReplies: suggestedRepliesSchema.optional(),

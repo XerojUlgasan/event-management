@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { confirmInquirySchema } from "@event-management/contracts/inquiry-confirmation";
 import { matchRouteFamily } from "../src/edge/match-route.js";
 import {
+  inquiryBodyLimit,
   messageBodyLimit,
   MESSAGE_UPLOAD_BODY_LIMIT_BYTES,
   bookingBodyLimit,
@@ -132,6 +135,10 @@ test("package attachment uses the booking route family and small body cap", () =
 
 test("message image reads and multipart send caps agree in Node and Edge paths", () => {
   assert.equal(matchRouteFamily("/v1/message-images/id"), "message-images");
+  assert.equal(
+    matchRouteFamily("/v1/catalog-media/media-id/messages/message-id"),
+    "catalog-media",
+  );
 
   for (const path of [
     "/v1/messages/conversation/messages",
@@ -153,4 +160,43 @@ test("message image reads and multipart send caps agree in Node and Edge paths",
     messageBodyLimit("/guest/conversations/id/claim", "multipart/form-data"),
     SMALL_JSON_BODY_LIMIT_BYTES,
   );
+});
+
+test("confirmation caps fit maximum UTF-8 and JSON-escaped tasks in both runtime path formats", () => {
+  const full = confirmInquirySchema.parse({
+    quotationId: randomUUID(),
+    ruleRevision: randomUUID(),
+    evidence: "証".repeat(2000),
+    tasks: Array.from({ length: 30 }, () => ({
+      action: "準".repeat(500),
+      dueOn: "2099-07-10",
+    })),
+  });
+
+  const json = JSON.stringify(full);
+  const encoded = Buffer.byteLength(json);
+  const escaped = json
+    .replaceAll("準", String.raw`\u6e96`)
+    .replaceAll("証", String.raw`\u8a3c`);
+  assert.deepEqual(JSON.parse(escaped), full);
+  assert.ok(encoded > SMALL_JSON_BODY_LIMIT_BYTES);
+
+  for (const prefix of ["/v1", ""]) {
+    const path = prefix + "/organizer-operations/inquiries/id";
+    assert.ok(
+      Buffer.byteLength(escaped) <= inquiryBodyLimit(path + "/confirmation"),
+    );
+    assert.equal(
+      inquiryBodyLimit(path + "/confirmation/rule"),
+      SMALL_JSON_BODY_LIMIT_BYTES,
+    );
+    assert.equal(
+      inquiryBodyLimit(path + "/quotations/draft"),
+      QUOTATION_JSON_BODY_LIMIT_BYTES,
+    );
+    assert.equal(
+      inquiryBodyLimit(path + "/quotations/send"),
+      QUOTATION_JSON_BODY_LIMIT_BYTES,
+    );
+  }
 });

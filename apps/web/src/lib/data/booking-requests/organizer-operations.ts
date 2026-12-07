@@ -1,3 +1,4 @@
+import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
 import { request } from "../../http/request";
 import type {
   Quotation,
@@ -8,6 +9,12 @@ import type {
   ChatThread,
   ChatMessage,
 } from "../messages/conversations";
+import type {
+  InquiryAttention,
+  InquiryCatalogItem,
+  InquiryFilter,
+  InquiryReply,
+} from "@event-management/contracts/inquiry-desk";
 import type { BookingRequest } from "./requests";
 
 export type OrganizerQuotation = {
@@ -23,7 +30,10 @@ export type OrganizerQuotation = {
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &
-  Pick<Quotation, "baseAmountMinor" | "revisionReason" | "supersededAt"> & {
+  Pick<
+    Quotation,
+    "baseAmountMinor" | "revisionReason" | "supersededAt" | "scope"
+  > & {
     conversationId: string | null;
     previousVersion: Quotation["version"] | null;
     items: Pick<
@@ -58,20 +68,72 @@ function operation<T>(
   );
 }
 
+export function organizerInquiryRequest<T>(
+  organizerId: string,
+  bookingId: string,
+  path: string,
+  body?: unknown,
+  method?: "PATCH" | "DELETE",
+) {
+  return request<T>(
+    "/organizer-operations/inquiries/" + encodeURIComponent(bookingId) + path,
+    body,
+    undefined,
+    method,
+    { "X-Organizer-Id": organizerId },
+  );
+}
+
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getOrganizerInquiries = (organizerId: string, cursor?: string) =>
-  operation<{ bookingRequests: BookingRequest[]; nextCursor: string | null }>(
-    { "X-Organizer-Id": organizerId },
-    `/inquiries${cursorQuery(cursor)}`,
-  );
+export const getOrganizerInquiries = (
+  organizerId: string,
+  filter: InquiryFilter = "all_open",
+  cursor?: string,
+) => {
+  const query = new URLSearchParams({ filter });
+
+  if (cursor) query.set("cursor", cursor);
+
+  return operation<{
+    bookingRequests: (BookingRequest & { attention: InquiryAttention })[];
+    counts: Record<InquiryFilter, number>;
+    nextCursor: string | null;
+  }>({ "X-Organizer-Id": organizerId }, `/inquiries?${query}`);
+};
 
 export const getOrganizerInquiry = (organizerId: string, id: string) =>
-  operation<{ bookingRequest: BookingRequest; conversationId: string | null }>(
-    { "X-Organizer-Id": organizerId },
-    `/inquiries/${encodeURIComponent(id)}`,
-  );
+  operation<{
+    bookingRequest: BookingRequest;
+    agreedScope: InquiryAgreedScope | null;
+    conversationId: string | null;
+    attention: InquiryAttention;
+  }>({ "X-Organizer-Id": organizerId }, `/inquiries/${encodeURIComponent(id)}`);
+
+export const clearInquiryWait = (
+  organizerId: string,
+  id: string,
+  waitingMessageId: string,
+) =>
+  organizerInquiryRequest(organizerId, id, "/clear-wait", { waitingMessageId });
+
+export const getInquiryCatalog = (
+  organizerId: string,
+  id: string,
+  kind: InquiryCatalogItem["kind"],
+  search: string,
+  cursor?: string,
+) => {
+  const query = new URLSearchParams({ kind, q: search });
+
+  if (cursor) query.set("cursor", cursor);
+
+  return organizerInquiryRequest<{
+    items: InquiryCatalogItem[];
+    nextCursor: string | null;
+  }>(organizerId, id, `/catalog?${query}`);
+};
 
 export const getOrganizerConversations = (
   organizerId: string,
@@ -97,11 +159,12 @@ export const replyToOrganizerThread = (
   id: string,
   body: string,
   requestId: string,
+  inquiryReply?: InquiryReply,
 ) =>
   operation<{ message: ChatMessage }>(
     { "X-Organizer-Id": organizerId },
     `/conversations/${encodeURIComponent(id)}/messages`,
-    { body, requestId },
+    { body, requestId, ...inquiryReply },
   );
 
 export const getOrganizerQuotations = (slug: string, cursor?: string) =>

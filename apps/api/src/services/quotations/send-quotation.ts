@@ -1,14 +1,19 @@
+import {
+  quotationEventScope,
+  quotationScopeRevision,
+} from "../../data/booking-requests/quotation-event-scope.js";
 import { createHash } from "node:crypto";
 import {
   MAX_QUOTATION_ITEMS,
   type QuotationItem,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
+import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { createQuotationMessageData } from "../../data/messages/create-quotation-message.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { createQuotationData } from "../../data/quotations/create-quotation.js";
@@ -57,7 +62,11 @@ export async function sendQuotationService(
           existing.created_by === actor &&
           existing.sent_at
         ) {
-          const event = await findQuoteSendAuditData(trx, existing.id);
+          const event = await findQuoteSendAuditData(
+            trx,
+            existing.id,
+            booking.organizer_id,
+          );
           const metadata = event?.metadata;
 
           if (
@@ -72,7 +81,30 @@ export async function sendQuotationService(
         return failure("Quotation send request ID has already been used", 409);
       }
 
-      if (closed(booking)) return failure("This request is closed", 409);
+      const workflow = await selectInquiryWorkflow(trx, booking.id)
+        .select([
+          "brief.confirmed_at",
+          "workflow.closed_at",
+          sql<
+            string | null
+          >`workflow.details #>> '{quotationDraft,revision}'`.as(
+            "quotation_draft_revision",
+          ),
+        ])
+        .executeTakeFirst();
+
+      if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
+        return failure("This request is closed", 409);
+
+      if (
+        input.expectedDraftRevision !== undefined &&
+        input.expectedDraftRevision !==
+          (workflow?.quotation_draft_revision ?? null)
+      )
+        return failure(
+          "The private quotation draft changed. Refresh before sending",
+          409,
+        );
 
       if (booking.revision !== input.expectedBookingUpdatedAt)
         return failure("Booking request changed. Refresh and try again", 409);
@@ -146,6 +178,22 @@ export async function sendQuotationService(
       if (total === null || total < 0)
         return failure("Quotation total is outside the supported range", 400);
 
+      const scope = await quotationEventScope(
+        trx,
+        booking,
+        pkg,
+        input.terms?.trim() || null,
+      );
+
+      if (
+        input.expectedScopeRevision &&
+        input.expectedScopeRevision !== quotationScopeRevision(scope)
+      )
+        return failure(
+          "The event scope changed. Refresh the quotation and review it again",
+          409,
+        );
+
       const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
       const now = new Date();
 
@@ -157,6 +205,7 @@ export async function sendQuotationService(
       const row = await createQuotationData(trx, {
         id: input.requestId,
         booking_request_id: booking.id,
+        event_scope: JSON.stringify(scope),
         version,
         currency: "PHP",
         base_amount_minor: base,
@@ -181,6 +230,7 @@ export async function sendQuotationService(
       if (!conversationId) throw new MissingBookingConversation();
 
       await createAuditEventData(trx, {
+        organizer_id: booking.organizer_id,
         actor_id: actor,
         action: "quotation.sent",
         entity_type: "quotation",
@@ -207,6 +257,13 @@ export async function sendQuotationService(
           },
         },
       );
+
+      if (workflow?.quotation_draft_revision)
+        await trx
+          .updateTable("inquiry_workflows")
+          .set({ details: sql`details - 'quotationDraft'` })
+          .where("booking_request_id", "=", booking.id)
+          .execute();
 
       return dto(row);
     });

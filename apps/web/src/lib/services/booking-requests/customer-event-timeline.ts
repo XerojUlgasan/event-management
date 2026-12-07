@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import type { BookingRequest } from "../../data/booking-requests/requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 
@@ -6,9 +7,15 @@ export function latestCustomerEvent(
   current: BookingRequest,
   updated: BookingRequest,
 ) {
+  const terminal = inquiryTerminalState(current);
+
   return current.updatedAt > updated.updatedAt ||
-    (["declined", "cancelled"].includes(current.status) &&
-      current.status !== updated.status)
+    (terminal &&
+      terminal !== "closed" &&
+      terminal !== inquiryTerminalState(updated)) ||
+    (terminal === "closed" &&
+      current.updatedAt === updated.updatedAt &&
+      !inquiryTerminalState(updated))
     ? current
     : updated;
 }
@@ -33,7 +40,7 @@ export const customerEventGroups = [
   {
     key: "closed",
     label: "Closed requests",
-    description: "Cancelled and declined requests.",
+    description: "Closed, cancelled, and declined requests.",
   },
 ] as const;
 
@@ -51,8 +58,9 @@ export function customerEventPosition(item: BookingRequest, now = new Date()) {
   const nextDate = dates.find((date) => date >= today);
 
   const date = nextDate ?? dates.at(-1) ?? null;
+  const terminal = inquiryTerminalState(item);
   const group: CustomerEventGroup =
-    item.status === "declined" || item.status === "cancelled"
+    terminal && terminal !== "confirmed"
       ? "closed"
       : !date
         ? "undated"
@@ -87,4 +95,24 @@ export function groupCustomerEvents(items: BookingRequest[], now = new Date()) {
         );
       }),
   }));
+}
+
+// Names are not unique. Keep records without an organizer ID separate until
+// the server can identify their business.
+export function groupEventsByOrganizer(items: BookingRequest[]) {
+  const groups = new Map<string, { name: string; items: BookingRequest[] }>();
+
+  for (const item of items) {
+    const key = item.organizerId
+      ? `organizer:${item.organizerId}`
+      : `request:${item.id}`;
+    const group = groups.get(key) ?? {
+      name: item.organizerName || "Organizer unavailable",
+      items: [],
+    };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+
+  return [...groups.entries()].map(([key, group]) => ({ key, ...group }));
 }

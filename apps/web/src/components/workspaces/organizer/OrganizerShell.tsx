@@ -18,7 +18,6 @@ import { OrganizerSetup } from "./settings/OrganizerSetup";
 const sections = {
   overview: { label: "Overview", icon: "grid" },
   catalog: { label: "Catalog", icon: "box" },
-  bookings: { label: "Inquiries", icon: "clipboard" },
   messages: { label: "Messages", icon: "message" },
   quotations: { label: "Quotations", icon: "clipboard" },
   calendar: { label: "Schedule", icon: "calendar" },
@@ -42,12 +41,14 @@ export function OrganizerShell({
   section,
   inquiryId,
   conversationId,
+  inquiryView,
 }: {
   organizer: OrganizerMembership;
   accountId: string;
   section: OrganizerSection;
   inquiryId?: string;
   conversationId?: string;
+  inquiryView?: boolean;
 }) {
   const [name, setName] = useState(organizer.name);
 
@@ -68,7 +69,7 @@ export function OrganizerShell({
   const nav: DemoNavItem[] = Object.entries(sections)
     .filter(([key]) =>
       inquiryOnly || (organizer.setupRequired && section !== "setup")
-        ? key === "bookings" || key === "messages"
+        ? key === "messages"
         : organizer.setupRequired
           ? key === "setup"
           : key !== "setup",
@@ -141,7 +142,9 @@ export function OrganizerShell({
             section={section}
             workspaceHref={base}
             inquiryId={inquiryId}
+            canQuote={!inquiryOnly && !organizer.setupRequired}
             conversationId={conversationId}
+            inquiryView={inquiryView}
           />
         )}
       </WorkspaceSessionShell>

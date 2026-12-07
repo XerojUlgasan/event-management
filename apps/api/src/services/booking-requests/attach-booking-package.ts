@@ -1,3 +1,4 @@
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { findAvailablePackageData } from "../../data/booking-requests/find-available-package.js";
@@ -28,7 +29,7 @@ export async function attachBookingPackageService(
       booking.revision !== input.expectedBookingUpdatedAt ||
       booking.package_id ||
       (await findCustomPackageData(trx, id)) ||
-      ["declined", "cancelled"].includes(booking.status)
+      (await getInquiryTerminalState(trx, booking))
     )
       return error("Booking request changed or already has a package", 409);
 
@@ -48,6 +49,7 @@ export async function attachBookingPackageService(
       booking.guest_count != null && booking.guest_count > pkg.max_guests,
     );
     await createAuditEventData(trx, {
+      organizer_id: booking.organizer_id,
       actor_id: actor,
       action: "booking.catalog_package_attached",
       entity_type: "booking_request",

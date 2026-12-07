@@ -9,6 +9,7 @@ import {
   type ChatMessage,
 } from "@event-management/contracts/messages";
 import type { MessageWithSender } from "../data/messages/types.js";
+import { inquiryCatalogItemSchema } from "@event-management/contracts/inquiry-desk";
 
 export function messageDto(row: MessageWithSender): ChatMessage {
   const role: ChatMessage["senderRole"] =
@@ -24,6 +25,9 @@ export function messageDto(row: MessageWithSender): ChatMessage {
   const suggestedReplies = chatMessageSchema.shape.suggestedReplies.safeParse(
     row.suggested_replies,
   );
+  const sharedCatalog = inquiryCatalogItemSchema.safeParse(row.shared_catalog);
+
+  const destination = row.shared_catalog_destination;
 
   return {
     id: row.id,
@@ -49,6 +53,23 @@ export function messageDto(row: MessageWithSender): ChatMessage {
     }),
     body: row.body,
     quotationId: row.quotation_id,
+    ...(role === "admin" && row.inquiry_milestone
+      ? { inquiryMilestone: true as const }
+      : {}),
+    ...(role === "admin" && sharedCatalog.success
+      ? {
+          sharedCatalog: {
+            ...sharedCatalog.data,
+            photoUrl: sharedCatalog.data.photoUrl
+              ? `${sharedCatalog.data.photoUrl}/messages/${row.id}`
+              : null,
+            url: destination
+              ? `/o/${encodeURIComponent(destination.organizerSlug)}/${sharedCatalog.data.kind}s/${encodeURIComponent(destination.listingSlug)}`
+              : null,
+            withdrawn: !destination,
+          },
+        }
+      : {}),
     ...(role === "assistant" && browse.success
       ? { catalogBrowse: browse.data }
       : {}),

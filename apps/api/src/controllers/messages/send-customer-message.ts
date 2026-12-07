@@ -51,12 +51,6 @@ export const sendCustomerMessageRouteHandler: AppRouteHandler<
 
     return c.json(result, 201);
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message === "Organizer inquiry replies support text only"
-    )
-      return jsonError(c, error.message, 400);
-
     if (error instanceof Error && error.message === "Conversation not found") {
       return jsonError(c, error.message, 404);
     }

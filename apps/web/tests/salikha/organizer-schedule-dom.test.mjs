@@ -183,7 +183,7 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
   );
   assert.equal(
     next.querySelector("a").getAttribute("href"),
-    `${workspaceHref}/bookings/wedding%2Finquiry`,
+    `${workspaceHref}/messages?inquiry=wedding%2Finquiry`,
   );
   assert.match(agenda.textContent, /Reception.*Asia\/Singapore/);
 

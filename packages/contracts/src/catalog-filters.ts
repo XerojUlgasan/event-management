@@ -25,6 +25,7 @@ export type PublicCatalogPageQuery = PaginationQuery & CatalogFilters;
 
 export type PublicPackagePageQuery = PublicCatalogPageQuery & {
   search?: string;
+  forBookingRequest?: boolean;
 };
 
 export const MAX_CATALOG_FILTER_PRICE_PESOS = 2147483647;

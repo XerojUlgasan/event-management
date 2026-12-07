@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { useState } from "react";
 import {
   Button,
@@ -10,6 +11,7 @@ import type { ServicePricing } from "@event-management/contracts/catalog";
 import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { CatalogReferencePickerDialog } from "../catalog/CatalogReferencePickerDialog";
+import { getOrganizerServicePricing } from "../../lib/data/catalog/organizer-catalog";
 import { getAdminService } from "../../lib/data/catalog/services";
 import { ServicePricingFields } from "../catalog/ServiceDetailsFields";
 import {
@@ -39,11 +41,15 @@ export function BookingOfferAddons({
   onChanged,
   disabled = false,
   onBusyChange,
+  organizer,
+  includedServices,
 }: {
   booking: BookingRequest;
   onChanged: (booking: BookingRequest) => void | Promise<void>;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  organizer?: { id: string; slug: string };
+  includedServices?: ReadonlySet<string>;
 }) {
   const { notify, notifyError } = useNotifications();
   const [pickerRevision, setPickerRevision] = useState<string | null>(null);
@@ -54,9 +60,7 @@ export function BookingOfferAddons({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const editable =
-    !disabled &&
-    ["under_review", "needs_details", "accepted"].includes(booking.status);
+  const editable = !disabled && !inquiryTerminalState(booking);
 
   const offered = booking.requestedServices.filter((service) => service.offer);
 
@@ -98,11 +102,20 @@ export function BookingOfferAddons({
         pricing,
       };
       const result = editor.addonId
-        ? await updateBookingAddon(booking.id, editor.addonId, body)
-        : await addBookingAddon(booking.id, {
-            ...body,
-            serviceId: editor.serviceId,
-          });
+        ? await updateBookingAddon(
+            booking.id,
+            editor.addonId,
+            body,
+            organizer?.id,
+          )
+        : await addBookingAddon(
+            booking.id,
+            {
+              ...body,
+              serviceId: editor.serviceId,
+            },
+            organizer?.id,
+          );
       await onChanged(result.bookingRequest);
       setEditor(null);
       notify("Booking add-on saved.");
@@ -130,6 +143,7 @@ export function BookingOfferAddons({
         booking.id,
         removing.service.id,
         removing.expectedBookingUpdatedAt,
+        organizer?.id,
       );
       await onChanged(result.bookingRequest);
       setRemoving(null);
@@ -214,47 +228,59 @@ export function BookingOfferAddons({
             >
               <div className="booking-addon-copy">
                 <strong>{service.name}</strong>
-                <span>{bookingHoursLabel(service.hours)} · For review</span>
+                <span>
+                  {bookingHoursLabel(service.hours)} ·{" "}
+                  {service.serviceId && includedServices?.has(service.serviceId)
+                    ? "Included in package"
+                    : "For review"}
+                </span>
               </div>
-              {editable && (
-                <Button
-                  variant="secondary"
-                  size="small"
-                  aria-label={`Add ${service.name}`}
-                  onClick={async () => {
-                    if (!service.serviceId) return;
+              {editable &&
+                service.serviceId &&
+                !includedServices?.has(service.serviceId) && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    aria-label={`Add ${service.name}`}
+                    onClick={async () => {
+                      if (!service.serviceId) return;
 
-                    setError("");
+                      setError("");
 
-                    try {
-                      const pricing =
-                        service.catalogPricing ??
-                        (await getAdminService(service.serviceId));
-                      setEditor({
-                        serviceId: service.serviceId,
-                        name: service.name,
-                        addonId: service.id,
-                        pricing,
-                        totalHours: service.hours,
-                        expectedBookingUpdatedAt: booking.updatedAt,
-                      });
-                    } catch (cause) {
-                      setError(
-                        notifyError(cause, "Unable to load service pricing."),
-                      );
-                    }
-                  }}
-                >
-                  Add
-                </Button>
-              )}
+                      try {
+                        const pricing =
+                          service.catalogPricing ??
+                          (await (organizer
+                            ? getOrganizerServicePricing(
+                                organizer.slug,
+                                service.serviceId,
+                              )
+                            : getAdminService(service.serviceId)));
+                        setEditor({
+                          serviceId: service.serviceId,
+                          name: service.name,
+                          addonId: service.id,
+                          pricing,
+                          totalHours: service.hours,
+                          expectedBookingUpdatedAt: booking.updatedAt,
+                        });
+                      } catch (cause) {
+                        setError(
+                          notifyError(cause, "Unable to load service pricing."),
+                        );
+                      }
+                    }}
+                  >
+                    Add
+                  </Button>
+                )}
             </li>
           ))}
         </ul>
       ) : (
         <p className="booking-addon-empty">No services yet.</p>
       )}
-      {editable && (
+      {editable && !organizer && (
         <Button
           variant="secondary"
           size="small"

@@ -12,10 +12,13 @@ import {
   searchPublicCatalogInputSchema,
   searchPublicCatalogService,
 } from "../../src/services/ai/search-public-catalog.js";
+import { getPublicCatalogItemService } from "../../src/services/ai/get-public-catalog-item.js";
 import { KnowledgeSearchUnavailable } from "../../src/services/ai/retrieval/search-catalog-knowledge.js";
 import { syncCatalogKnowledge } from "../../src/services/ai/workflows/sync-catalog-knowledge.js";
 import { catalogKnowledgeDigest } from "../../src/services/ai/catalog-knowledge-hash.js";
 import { saveCatalogKnowledgeEmbeddingData } from "../../src/data/ai/save-catalog-knowledge-embedding.js";
+import { prepareLegacyOrganizer } from "../helpers/legacy-admin-fixture.js";
+import { testOrganizerId } from "../helpers/test-organizer.js";
 import { setTestConfig } from "../helpers/set-test-config.js";
 
 const database = `em_public_search_${randomUUID().replaceAll("-", "")}`;
@@ -56,7 +59,11 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  const pool = new Pool({ ...connection, database });
+  const pool = new Pool({
+    ...connection,
+    database,
+    options: `-c clemora.organizer_id=${testOrganizerId}`,
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const root = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -66,6 +73,8 @@ before(async () => {
     await pool.query(
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
+
+  await prepareLegacyOrganizer(pool);
 });
 after(async () => {
   globalThis.fetch = originalFetch;
@@ -489,7 +498,7 @@ test("service price filters use the selected rate and return full rate units", a
   );
 });
 
-async function photoCanvas(altLabels: string[]) {
+async function photoCanvas(altLabels: string[], organizerId = testOrganizerId) {
   const mediaId = randomUUID();
 
   if (altLabels.length)
@@ -497,6 +506,7 @@ async function photoCanvas(altLabels: string[]) {
       .insertInto("media_assets")
       .values({
         id: mediaId,
+        organizer_id: organizerId,
         kind: "image",
         source: "upload",
         url: null,
@@ -841,4 +851,115 @@ test("photo search skips embedding on unavailable or invalid bytes and distingui
   } finally {
     fail = false;
   }
+});
+
+test("organizer assistant search and details reuse published storefront eligibility", async () => {
+  const [luna, other] = await db
+    .insertInto("organizers")
+    .values([
+      { name: "Luna Search", slug: "luna-search", published_at: new Date() },
+      { name: "Other Search", slug: "other-search", published_at: new Date() },
+    ])
+    .returning(["id", "name", "slug"])
+    .execute();
+  assert.ok(luna && other);
+
+  async function makeService(
+    organizerId: string,
+    slug: string,
+    archivedAt: Date | null,
+  ) {
+    const { id } = await db
+      .insertInto("services")
+      .values({
+        organizer_id: organizerId,
+        name: archivedAt ? "Archived garden styling" : "Garden styling",
+        slug,
+        description: "Garden event styling with fresh flowers",
+        hourly_rate_pesos: 150,
+        archived_at: archivedAt,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    return id;
+  }
+
+  const ours = await makeService(luna.id, "luna-garden", null);
+  const archived = await makeService(luna.id, "luna-archived", new Date());
+  const unrelated = await makeService(other.id, "other-garden", null);
+  await index("service", ours, vector(0.6, 0.8));
+  await index("service", unrelated, vector(1, 0));
+
+  for (const query of [undefined, "garden styling"]) {
+    const result = await searchPublicCatalogService({
+      db,
+      organizerCatalog: luna,
+      input: { catalogType: "service", query },
+    });
+    assert.deepEqual(
+      result.results.map(({ id, url }) => ({ id, url })),
+      [{ id: ours, url: "/o/luna-search/services/luna-garden" }],
+    );
+  }
+
+  for (const id of [archived, unrelated]) {
+    await assert.rejects(
+      getPublicCatalogItemService({
+        db,
+        organizerCatalog: luna,
+        input: { catalogType: "service", id },
+      }),
+    );
+  }
+
+  const item = await getPublicCatalogItemService({
+    db,
+    organizerCatalog: luna,
+    input: { catalogType: "service", id: ours },
+  });
+  assert.match(item.markdown, /luna-search\/services\/luna-garden/);
+  async function makePhotoPackage(
+    organizerId: string,
+    slug: string,
+    embedding: number[],
+  ) {
+    const { canvas } = await photoCanvas(["Garden flowers"], organizerId);
+    const { id } = await db
+      .insertInto("packages")
+      .values({
+        organizer_id: organizerId,
+        slug,
+        name: "Garden photography",
+        description: "Sample venue styling",
+        price: 1000,
+        max_guests: 100,
+        canvas: sql`${JSON.stringify(canvas)}::jsonb`,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await index("package", id, embedding);
+
+    return id;
+  }
+
+  const lunaPhoto = await makePhotoPackage(
+    luna.id,
+    "luna-photo",
+    vector(0.6, 0.8),
+  );
+  await makePhotoPackage(other.id, "other-photo", vector(1, 0));
+  const bytes = await new Image(2, 2).fill(0xff0088ff).encodePNG();
+
+  const photo = await searchPublicCatalogService({
+    db,
+    organizerCatalog: luna,
+    input: { catalogType: "package", photoAttachmentId: randomUUID() },
+    readPhoto: async () => ({ bytes, mimeType: "image/png" }),
+  });
+
+  assert.deepEqual(
+    photo.results.map(({ id }) => id),
+    [lunaPhoto],
+  );
 });

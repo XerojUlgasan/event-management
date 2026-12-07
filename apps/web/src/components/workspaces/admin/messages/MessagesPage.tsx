@@ -365,7 +365,12 @@ export function MessagesPage({
     }
   };
 
-  const send = async (body: string, files: File[], requestId: string) => {
+  const send = async (
+    body: string,
+    files: File[],
+    requestId: string,
+    answeredCustomerMessageId?: string,
+  ) => {
     if (!activeId) return;
 
     const conversationId = activeId;
@@ -374,6 +379,7 @@ export function MessagesPage({
       body,
       requestId,
       files,
+      answeredCustomerMessageId,
     );
     const aiState = rememberAiState(conversationId, result);
     localMessages.current.add(result.message.id);

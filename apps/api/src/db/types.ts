@@ -59,6 +59,7 @@ export interface AuditEvents {
   entity_id: string;
   entity_type: string;
   id: Generated<string>;
+  inquiry_workflow_booking_id: string | null;
   metadata: Generated<Json>;
   organizer_id: Generated<string>;
 }
@@ -153,6 +154,7 @@ export interface Conversations {
   guest_customer_message_count: Generated<number>;
   guest_identity_id: string | null;
   id: Generated<string>;
+  inquiry_attention: Json | null;
   organizer_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -185,6 +187,28 @@ export interface GuestMessageRequests {
   request_id: string;
 }
 
+export interface InquiryEventBriefs {
+  booking_request_id: string;
+  confirmed_at: Generated<Timestamp>;
+  confirmed_by: string;
+  evidence: string;
+  organizer_id: string;
+  quotation_id: string;
+  rule_snapshot: Json;
+  tasks: Generated<Json>;
+}
+
+export interface InquiryWorkflows {
+  booking_request_id: string;
+  closed_at: Timestamp | null;
+  details: Generated<Json>;
+  follow_up_action: string | null;
+  follow_up_due_on: Timestamp | null;
+  follow_up_time_zone: string | null;
+  organizer_id: string;
+  revision: Generated<number>;
+}
+
 export interface MediaAssets {
   byte_size: number | null;
   created_at: Generated<Timestamp>;
@@ -209,6 +233,7 @@ export interface MessageImages {
   mime_type: string;
   position: number;
   storage_key: string;
+  validated_inquiry_photo: Generated<boolean>;
 }
 
 export interface Messages {
@@ -219,11 +244,14 @@ export interface Messages {
   created_at: Generated<Timestamp>;
   guest_origin: Generated<boolean>;
   id: Generated<string>;
+  inquiry_milestone: string | null;
+  inquiry_reply: Json | null;
   quotation_id: string | null;
   read_at: Timestamp | null;
   reply_to_message_id: string | null;
   sender_id: string | null;
   sender_role: Generated<string>;
+  shared_catalog: Json | null;
   suggested_replies: Json | null;
 }
 
@@ -248,6 +276,7 @@ export interface OrganizerMemberships {
 
 export interface Organizers {
   business_named_at: Timestamp | null;
+  confirmation_rule: Json | null;
   id: Generated<string>;
   name: string;
   published_at: Timestamp | null;
@@ -304,6 +333,7 @@ export interface Quotations {
   created_at: Generated<Timestamp>;
   created_by: string;
   currency: Generated<string>;
+  event_scope: Json | null;
   id: Generated<string>;
   items: Generated<Json>;
   offered_package_id: string;
@@ -438,6 +468,8 @@ export interface DB {
   events_day: EventsDay;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
+  inquiry_event_briefs: InquiryEventBriefs;
+  inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;
   messages: Messages;

@@ -29,7 +29,10 @@ import {
   buildPreviousCatalogRecommendationsContext,
   previousPackageBudget,
 } from "./assistant-context.js";
-import { getAgentSettingsService } from "../ai-agent-settings/get-agent-settings.js";
+import {
+  getAgentSettingsService,
+  getOrganizerAssistantSettings,
+} from "../ai-agent-settings/get-agent-settings.js";
 import { createCustomerServiceAgent } from "./agents/create-customer-service-agent.js";
 import { containsRawToolProtocol } from "../messages/suggested-reply-copy.js";
 import { maxConversationMemoryCharacters } from "./tools/update-conversation-memory.js";
@@ -144,7 +147,16 @@ export async function runAssistantTurnService({
   if (history.at(-1)?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
-  const { settings } = await getAgentSettingsService(db);
+  const organizerCatalog = conversation.is_organizer_assistant
+    ? await db
+        .selectFrom("organizers")
+        .select(["id", "name", "slug"])
+        .where("id", "=", conversation.organizer_id)
+        .executeTakeFirstOrThrow()
+    : undefined;
+  const settings = organizerCatalog
+    ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
+    : (await getAgentSettingsService(db)).settings;
   const catalogPhotos = new Map<string, SavedMessageImage>();
 
   if (settings.allowPublicCatalog) {
@@ -310,7 +322,7 @@ export async function runAssistantTurnService({
       role: message.sender_role === "customer" ? "user" : "assistant",
       content:
         message.sender_role === "admin"
-          ? `AMAC team: ${body}`
+          ? `${organizerCatalog ? "Organizer" : "AMAC"} team: ${body}`
           : message.sender_role === "assistant"
             ? `Previous assistant reply (unverified historical claims): ${body}`
             : body,
@@ -348,7 +360,18 @@ export async function runAssistantTurnService({
     const draft = memory
       ? await readBookingDraftData(trx, conversationId)
       : null;
-    const snapshot = { memory, draft, consent: null, reviewChanged: false };
+    const snapshot = {
+      memory,
+      draft,
+      consent: null,
+      reviewChanged: false,
+      inquiryIssue: undefined as
+        | {
+            status: "storefront_closed" | "listing_unavailable";
+            resourceId?: string;
+          }
+        | undefined,
+    };
 
     if (!draft || !customerId || guestIdentityId || jobLease) return snapshot;
 
@@ -372,12 +395,36 @@ export async function runAssistantTurnService({
 
     if (evidence.status !== "review_ready") return changedReview();
 
-    const { createInput, catalogFingerprint } = await resolveBookingDraft(
+    const resolved = await resolveBookingDraft(
       trx,
       draft.fields,
+      false,
+      draft.organizer,
     );
 
-    if (!createInput || catalogFingerprint !== evidence.catalogFingerprint)
+    if (draft.organizer && !resolved.organizer)
+      return {
+        ...snapshot,
+        reviewChanged: true,
+        inquiryIssue: { status: "storefront_closed" as const },
+      };
+
+    const unavailable = draft.organizer && resolved.unavailableListingIds[0];
+
+    if (unavailable)
+      return {
+        ...snapshot,
+        reviewChanged: true,
+        inquiryIssue: {
+          status: "listing_unavailable" as const,
+          resourceId: unavailable,
+        },
+      };
+
+    if (
+      (!resolved.createInput && !resolved.inquiryInput) ||
+      resolved.catalogFingerprint !== evidence.catalogFingerprint
+    )
       return { ...snapshot, reviewChanged: true };
 
     // Only a retry of the originally assessed pin can retry an interrupted
@@ -414,14 +461,14 @@ export async function runAssistantTurnService({
     });
 
     return {
-      memory,
-      draft,
+      ...snapshot,
       consent: { evidence, attempt },
-      reviewChanged: false,
     };
   });
 
   const { memory, draft, consent, reviewChanged } = snapshot;
+  let inquiryIssue =
+    "inquiryIssue" in snapshot ? snapshot.inquiryIssue : undefined;
   const draftScope = {
     ...turnScope,
     expectedRevision: draft?.revision ?? null,
@@ -473,6 +520,15 @@ export async function runAssistantTurnService({
 
       if (result.status === "submitted") return messageDto(result.message);
 
+      if (
+        result.status === "storefront_closed" ||
+        result.status === "listing_unavailable"
+      )
+        inquiryIssue = {
+          status: result.status,
+          ...("resourceId" in result ? { resourceId: result.resourceId } : {}),
+        };
+
       bookingConsent = "review_changed";
     }
   }
@@ -480,6 +536,7 @@ export async function runAssistantTurnService({
   const currentContext = {
     ...context,
     ...(bookingConsent ? { bookingConsent } : {}),
+    ...(inquiryIssue ? { inquirySubmissionIssue: inquiryIssue } : {}),
   };
   const contextMessage = renderContext(currentContext);
 
@@ -622,7 +679,8 @@ export async function runAssistantTurnService({
     db,
     customerMessageId,
     turnId,
-    handoffScope: turnScope,
+    organizerCatalog,
+    ...(!organizerCatalog && { handoffScope: turnScope }),
     ...(memory && (!conversation.booking_request_id || draft)
       ? {
           draftScope,
@@ -799,7 +857,10 @@ export async function runAssistantTurnService({
 
   if (searchedPhotos.size > 1) catalogRecommendations = undefined;
 
-  const attach = agent.tools.attachCatalogRecommendations?.execute;
+  const attach =
+    "attachCatalogRecommendations" in agent.tools
+      ? agent.tools.attachCatalogRecommendations?.execute
+      : undefined;
 
   if (
     attach &&

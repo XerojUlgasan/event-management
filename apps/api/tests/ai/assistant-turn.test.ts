@@ -1,5 +1,8 @@
 import "dotenv/config";
-import { prepareLegacyOrganizer } from "../helpers/legacy-admin-fixture.js";
+import {
+  grantLegacyAdmin,
+  prepareLegacyOrganizer,
+} from "../helpers/legacy-admin-fixture.js";
 import {
   testOrganizerId,
   testOrganizerOptions,
@@ -23,6 +26,7 @@ import {
   conversationsSchema,
 } from "../../src/controllers/messages/schemas.js";
 import { hashSessionToken } from "../../src/utils/session.js";
+import { config } from "../../src/env.js";
 import { saveCatalogKnowledgeEmbeddingData } from "../../src/data/ai/save-catalog-knowledge-embedding.js";
 import { startToolCallData } from "../../src/data/ai/start-tool-call.js";
 import { catalogKnowledgeDigest } from "../../src/services/ai/catalog-knowledge-hash.js";
@@ -260,6 +264,7 @@ before(async () => {
   customer = await session("customer");
   other = await session("customer");
   team = await session("admin");
+  await grantLegacyAdmin(pool, team.id);
   packageId = (
     await db
       .insertInto("packages")
@@ -6250,7 +6255,8 @@ test(
   },
 );
 
-test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async () => {
+test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async (t) => {
+  t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const sourceOrganizer = await db
     .insertInto("organizers")
@@ -6399,7 +6405,8 @@ test("supporting document and business lookups reach the customer model and reta
   }
 });
 
-test("supporting document lookup distinguishes no matches from an unavailable provider", async () => {
+test("supporting document lookup distinguishes no matches from an unavailable provider", async (t) => {
+  t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const vector = [1, ...Array<number>(767).fill(0)];
 
@@ -6454,7 +6461,8 @@ test("supporting document lookup distinguishes no matches from an unavailable pr
   }
 });
 
-test("a completed booking draft uses the standard review after a supporting document lookup", async () => {
+test("a completed booking draft uses the standard review after a supporting document lookup", async (t) => {
+  t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const vector = JSON.stringify([1, ...Array<number>(767).fill(0)]);
   const document = await db
@@ -6548,4 +6556,122 @@ test("a completed booking draft uses the standard review after a supporting docu
       .where("id", "=", document.id)
       .execute();
   }
+});
+
+test("organizer assistant submits a corrected flexible draft through Messages", async () => {
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      name: "Luna Assisted Events",
+      slug: "luna-assisted-events",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const response = await call(
+    "/messages/conversation?organizerSlug=luna-assisted-events",
+    customer.cookie,
+  );
+  assert.equal(response.status, 200);
+  const { conversation } = threadSchema.parse(await response.json());
+  const id = conversation.id;
+
+  useToolCalls([
+    {
+      toolName: "updateBookingDraft",
+      input: {
+        eventType: "Wedding",
+        guestCount: 100,
+        dateFlexible: true,
+        datePreference: "A July weekend",
+        timeZone: "Asia/Manila",
+        venueMode: "outside",
+        preferredVenueLocation: "Family garden",
+        contactName: "Test Person",
+        phoneNumber: "09123456789",
+        upsertServices: [
+          { customName: "Acoustic duo", hours: 2 },
+          { customName: "Flower styling" },
+        ],
+      },
+    },
+  ]);
+  const review = await send(
+    id,
+    "Prepare a flexible wedding inquiry for 100 guests at our family garden.",
+  );
+  assert.equal(review.assistantError, null);
+  assert.match(review.assistantMessage?.body ?? "", /Luna Assisted Events/);
+  assert.match(review.assistantMessage?.body ?? "", /Guest count[^\n]*100/);
+
+  useToolCalls(
+    [{ toolName: "updateBookingDraft", input: { guestCount: 120 } }],
+    undefined,
+    "continue",
+  );
+  const correction = await send(
+    id,
+    "Change the guest count to 120 first.",
+    review.assistantMessage!.id,
+  );
+  assert.equal(correction.assistantError, null);
+  assert.match(correction.assistantMessage?.body ?? "", /Guest count[^\n]*120/);
+  assert.match(correction.assistantMessage?.body ?? "", /Family garden/);
+
+  useConsent();
+  const approval = {
+    conversationId: id,
+    requestId: randomUUID(),
+    reviewMessageId: correction.assistantMessage!.id,
+    body: "Yes, please send the 120-guest inquiry.",
+  };
+  const submitted = await call(
+    "/messages/conversation/messages",
+    customer.cookie,
+    approval,
+  );
+  assert.equal(submitted.status, 201);
+  const receipt = customerMessageResultSchema.parse(await submitted.json());
+  assert.equal(receipt.assistantError, null);
+  assert.match(receipt.assistantMessage?.body ?? "", /Open inquiry/);
+  const replayed = await call(
+    "/messages/conversation/messages",
+    customer.cookie,
+    approval,
+  );
+  const replay = customerMessageResultSchema.parse(await replayed.json());
+  assert.equal(replay.assistantMessage?.id, receipt.assistantMessage?.id);
+
+  const reopened = await call(`/messages/conversations/${id}`, customer.cookie);
+  assert.equal(reopened.status, 200);
+  const thread = threadSchema.parse(await reopened.json());
+  assert.equal(thread.conversation.isOrganizerAssistant, true);
+  assert.ok(
+    thread.messages.some(
+      (message) => message.id === receipt.assistantMessage?.id,
+    ),
+  );
+
+  const privateConversation = await db
+    .selectFrom("conversations")
+    .select(["ai_handoff", "booking_request_id"])
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(privateConversation, {
+    ai_handoff: { visibility: "customer_only" },
+    booking_request_id: null,
+  });
+
+  const records = await db
+    .selectFrom("booking_requests")
+    .select(["organizer_id", "guest_count", "inquiry_details", "reference"])
+    .where("customer_id", "=", customer.id)
+    .where("event_type", "=", "Wedding")
+    .where("guest_count", "=", 120)
+    .where("submitted_at", "is not", null)
+    .execute();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].organizer_id, organizer.id);
+  assert.match(JSON.stringify(records[0].inquiry_details), /Acoustic duo/);
+  assert.ok(receipt.assistantMessage?.body.includes(records[0].reference));
 });

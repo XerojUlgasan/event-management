@@ -1,7 +1,6 @@
-import {
-  prepareLegacyOrganizer,
-  grantLegacyAdmin,
-} from "./helpers/legacy-admin-fixture.js";
+import { grantLegacyAdmin } from "./helpers/legacy-admin-fixture.js";
+import { upgradeHistoricalFixture } from "./helpers/upgrade-historical-fixture.js";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -44,11 +43,15 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  pool = new Pool({ ...connection, database });
+  pool = new Pool({ ...connection, database, options: testOrganizerOptions });
   const root = new URL("../prisma/migrations/", import.meta.url);
+  const packageDetailsMigration =
+    "20261116063852_derive_booking_package_details";
 
   for (const entry of (await readdir(root, { withFileTypes: true }))
-    .filter((item) => item.isDirectory())
+    .filter(
+      (item) => item.isDirectory() && item.name <= packageDetailsMigration,
+    )
     .sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name === "20261030100000_designate_existing_admins") {
       await pool.query(
@@ -146,7 +149,7 @@ before(async () => {
       ).rows[0];
     }
 
-    if (entry.name === "20261116063852_derive_booking_package_details") {
+    if (entry.name === packageDetailsMigration) {
       packageMigrationSnapshot = (
         await pool.query(
           "SELECT to_jsonb(br)-'package_name'-'package_price'-'package_max_guests' AS booking, (SELECT jsonb_agg(h) FROM booking_request_status_history h WHERE h.booking_request_id=br.id) AS history, (SELECT jsonb_agg(d) FROM events_day d WHERE d.booking_request_id=br.id) AS days, (SELECT jsonb_agg(c) FROM conversations c WHERE c.booking_request_id=br.id) AS conversations FROM booking_requests br WHERE br.id=$1",
@@ -159,7 +162,7 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
 
-    if (entry.name === "20261116063852_derive_booking_package_details") {
+    if (entry.name === packageDetailsMigration) {
       const after = (
         await pool.query(
           "SELECT to_jsonb(br) AS booking, (SELECT jsonb_agg(h) FROM booking_request_status_history h WHERE h.booking_request_id=br.id) AS history, (SELECT jsonb_agg(d) FROM events_day d WHERE d.booking_request_id=br.id) AS days, (SELECT jsonb_agg(c) FROM conversations c WHERE c.booking_request_id=br.id) AS conversations FROM booking_requests br WHERE br.id=$1",
@@ -269,6 +272,7 @@ before(async () => {
     }
   }
 
+  await upgradeHistoricalFixture(pool, root, packageDetailsMigration);
   const finalRoles = await pool.query(
     "SELECT email, role FROM users WHERE email IN ('old-admin@example.test', 'old-staff@example.test') ORDER BY email",
   );
@@ -284,7 +288,6 @@ before(async () => {
     ).rowCount,
     0,
   );
-  await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -917,6 +920,15 @@ test("requests enforce roles, published package availability, current package de
       "PATCH",
       { reason: "Change of plans" },
       adminCookie,
+    ),
+    404,
+  );
+  await read(
+    await call(
+      `/booking-requests/${another.id}/cancel`,
+      "PATCH",
+      { reason: "Change of plans" },
+      superAdminCookie,
     ),
     403,
   );
@@ -1729,7 +1741,8 @@ test("owner saves independent per-day times with exact revisions; roles, state a
   const path = timesPath(booking.id, "2099-12-05"),
     input = { ...sampleTimes, expectedUpdatedAt: booking.updatedAt };
   await read(await call(path, "PATCH", input), 401);
-  await read(await call(path, "PATCH", input, adminCookie), 403);
+  await read(await call(path, "PATCH", input, superAdminCookie), 403);
+  await read(await call(path, "PATCH", input, adminCookie), 404);
   await read(await call(path, "PATCH", input, otherCustomerCookie), 404);
 
   for (const invalid of [

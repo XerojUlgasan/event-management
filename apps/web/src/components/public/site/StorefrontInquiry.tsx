@@ -594,7 +594,8 @@ function InquiryFieldReview({
 }) {
   const dates = fields.dateFlexible
     ? ["Flexible date", fields.datePreference].filter(Boolean).join(" · ")
-    : [...fields.dates]
+    : fields.dates
+        .filter(Boolean)
         .sort()
         .map((date) => formatEnPhDate(new Date(`${date}T00:00:00Z`), "UTC"))
         .join(", ");
@@ -608,7 +609,7 @@ function InquiryFieldReview({
         : "");
   const rows = [
     ["Event type", fields.eventType],
-    ["Preferred dates", dates],
+    ["Preferred dates", dates || "Date not provided"],
     ["Contact name", fields.contactName],
     ["Phone number", fields.phoneNumber],
     ["Venue plans", venue],

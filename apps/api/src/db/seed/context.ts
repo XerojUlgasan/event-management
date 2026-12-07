@@ -53,12 +53,9 @@ export function manilaInterval(day: string) {
   };
 }
 
-export async function insertIfNew<
-  T extends Exclude<
-    keyof DB,
-    "guest_message_requests" | "organizer_memberships"
-  >,
->(db: SeedDb, table: T, values: Insertable<DB[T]>) {
+type SeedTableWithId = { [K in keyof DB]: "id" extends keyof DB[K] ? K : never }[keyof DB];
+
+export async function insertIfNew<T extends SeedTableWithId>(db: SeedDb, table: T, values: Insertable<DB[T]>) {
   const inserted = await db
     .insertInto(table)
     .values(values)

@@ -50,9 +50,11 @@ test("filing preserves uploaded photo freshness across folders", () => {
 
 test("R2 missing keys are distinct from upstream failures", async () => {
   const oldFetch = globalThis.fetch;
+
   const oldEnv = Object.fromEntries(
     Object.keys(r2Fixture).map((name) => [name, process.env[name]]),
   );
+
   setTestConfig(r2Fixture);
 
   try {

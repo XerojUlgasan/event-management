@@ -89,7 +89,26 @@ const servicePatchSchema = z
 
 const serviceList = z.array(serviceSchema).max(MAX_BOOKING_ADDON_SERVICES);
 
+export const bookingVenueModeSchema = z.enum([
+  "catalog",
+  "outside",
+  "need_venue",
+]);
+
+const organizerFields = {
+  dateFlexible: z.boolean(),
+  datePreference: text(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
+  venueMode: bookingVenueModeSchema,
+};
+
+export const assistantDraftDetailsSchema = z.strictObject({
+  ...z.object(organizerFields).partial().shape,
+  submissionKey: id,
+});
+
 const scalarFields = {
+  ...organizerFields,
+  venueId: id,
   eventType: text(MAX_EVENT_TYPE_LENGTH),
   durationMode: z.enum(["one_day", "multi_day"]),
   requestedDates,
@@ -113,6 +132,10 @@ export const bookingDraftPatchSchema = z
   .strictObject({
     eventType: scalarFields.eventType.nullable(),
     durationMode: scalarFields.durationMode.nullable(),
+    dateFlexible: scalarFields.dateFlexible.nullable(),
+    datePreference: scalarFields.datePreference.nullable(),
+    venueMode: scalarFields.venueMode.nullable(),
+    venueId: scalarFields.venueId.nullable(),
     requestedDates: requestedDates.nullable(),
     timeZone: timeZone.nullable(),
     guestCount: guestCount.nullable(),

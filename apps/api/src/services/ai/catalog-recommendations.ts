@@ -1,4 +1,8 @@
 import {
+  publicCatalogUrl,
+  type OrganizerCatalogScope,
+} from "./organizer-catalog-scope.js";
+import {
   catalogRecommendationsSchema,
   MAX_NEW_CATALOG_RECOMMENDATIONS,
   type CatalogRecommendation,
@@ -6,7 +10,10 @@ import {
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type { Kysely } from "kysely";
 import { z } from "zod";
-import { getPublicCatalogItemData } from "../../data/ai/get-public-catalog-item.js";
+import {
+  getPublicCatalogItemData,
+  listPublicLinkedServiceIdsData,
+} from "../../data/ai/get-public-catalog-item.js";
 import { listTurnCatalogLookupsData } from "../../data/ai/list-turn-catalog-lookups.js";
 import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
 import type { DB } from "../../db/types.js";
@@ -39,13 +46,21 @@ const listingKey = (type: Selection["catalogType"], id: string) =>
 async function readRecommendation(
   db: Database,
   selection: Selection,
+  organizerCatalog?: OrganizerCatalogScope,
 ): Promise<CatalogRecommendation | null> {
-  const listing = await getPublicCatalogItemData(db, selection);
+  const listing = await getPublicCatalogItemData(
+    db,
+    selection,
+    organizerCatalog?.id,
+  );
 
   if (!listing) return null;
 
   const reference = {
     ...canvasReference(listing),
+    ...(organizerCatalog && {
+      url: publicCatalogUrl(listing.type, listing.slug, organizerCatalog),
+    }),
     description: Array.from(listing.description).slice(0, 240).join(""),
   };
 
@@ -58,15 +73,34 @@ async function readRecommendation(
       includedHours: listing.included_hours,
     };
 
-  const sections = await readCatalogSectionsService(db, {
-    kind: "package",
-    id: listing.id,
-  });
+  const sections = await readCatalogSectionsService(
+    db,
+    {
+      kind: "package",
+      id: listing.id,
+    },
+    organizerCatalog?.id,
+  );
 
-  const inclusions = sections
-    .flatMap(({ widgets }) => widgets)
+  const widgets = sections.flatMap(({ widgets }) => widgets);
+
+  const publicServices = organizerCatalog
+    ? await listPublicLinkedServiceIdsData(
+        db,
+        widgets.flatMap((widget) =>
+          widget.type === "service" && widget.serviceId
+            ? [widget.serviceId]
+            : [],
+        ),
+        organizerCatalog.id,
+      )
+    : null;
+
+  const inclusions = widgets
     .flatMap((widget) =>
-      widget.type === "service" && widget.service
+      widget.type === "service" &&
+      widget.service &&
+      (!publicServices || publicServices.has(widget.service.id))
         ? [
             {
               name: widget.service.name,
@@ -96,11 +130,13 @@ export async function buildCatalogRecommendations({
   turnId,
   customerMessageId,
   items,
+  organizerCatalog,
 }: {
   db: Kysely<DB>;
   turnId: string;
   customerMessageId: string;
   items: Selection[];
+  organizerCatalog?: OrganizerCatalogScope;
 }) {
   const keys = items.map(({ catalogType, id }) => listingKey(catalogType, id));
 
@@ -146,7 +182,11 @@ export async function buildCatalogRecommendations({
       const recommendations = [];
 
       for (const item of items) {
-        const recommendation = await readRecommendation(trx, item);
+        const recommendation = await readRecommendation(
+          trx,
+          item,
+          organizerCatalog,
+        );
 
         if (!recommendation) return null;
 

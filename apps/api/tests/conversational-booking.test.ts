@@ -892,6 +892,220 @@ test("duplicate submission and a competing form promote the linked draft at most
   }
 });
 
+async function organizerDraft() {
+  const customer = await session("customer");
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      name: "Luna Events",
+      slug: `luna-${randomUUID()}`,
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const conversation = await db
+    .insertInto("conversations")
+    .values({
+      customer_id: customer.id,
+      organizer_id: organizer.id,
+      ai_handoff: JSON.stringify({ visibility: "customer_only" }),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const service = await db
+    .insertInto("services")
+    .values({
+      organizer_id: organizer.id,
+      slug: "lighting",
+      name: "Lighting",
+      description: "Stage lighting",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const turn = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Review my Luna request.",
+  );
+  const turnId = randomUUID();
+  await saveDraft(
+    turn,
+    {
+      ...fields,
+      requestedDates: null,
+      durationMode: null,
+      dateFlexible: true,
+      datePreference: "A July weekend",
+      venueMode: "outside",
+      preferredVenueLocation: "The family garden",
+      upsertServices: [
+        { serviceId: service.id, hours: 4, notes: "Warm white" },
+        { customName: "Acoustic duo", hours: 1.5, notes: "Instrumentals only" },
+      ],
+    },
+    turnId,
+  );
+  const draft = await readBookingDraftData(db, conversation.id);
+  assert.equal(draft?.organizer?.id, organizer.id);
+  const storedDraft = await linkedBooking(conversation.id);
+  assert.equal(storedDraft.submission_key, null);
+  assert.deepEqual(storedDraft.inquiry_details, {
+    submissionKey: draft?.organizer?.submissionKey,
+    dateFlexible: true,
+    datePreference: "A July weekend",
+    venueMode: "outside",
+  });
+  const summary = await review(turn, turnId);
+
+  return { customer, organizer, conversation, service, draft: draft!, summary };
+}
+
+test("organizer approval writes one staff inquiry and replay returns its original receipt", async () => {
+  const { customer, organizer, conversation, service, draft, summary } =
+    await organizerDraft();
+  assert.match(summary.body, /Luna Events/);
+  assert.match(summary.body, /Flexible, A July weekend/);
+  assert.match(summary.body, /Outside venue · The family garden/);
+  assert.ok(
+    summary.body.includes(
+      String.raw`Acoustic duo · 1\.5 hours · Instrumentals only`,
+    ),
+  );
+  assert.doesNotMatch(summary.body, /AMAC/);
+
+  const approval = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Yes, send it to Luna.",
+  );
+  const linked = await linkedBooking(conversation.id);
+  await pool.query(`CREATE FUNCTION fail_luna_receipt() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'injected organizer receipt error'; END $$`);
+  await pool.query(`CREATE TRIGGER fail_luna_receipt BEFORE INSERT ON messages
+    FOR EACH ROW WHEN (NEW.sender_role = 'assistant') EXECUTE FUNCTION fail_luna_receipt()`);
+
+  try {
+    await assert.rejects(
+      confirm(approval, summary.id),
+      /injected organizer receipt error/,
+    );
+    assert.deepEqual(await linkedBooking(conversation.id), linked);
+    assert.deepEqual(
+      await db
+        .selectFrom("booking_requests")
+        .select("id")
+        .where("customer_id", "=", customer.id)
+        .where("submitted_at", "is not", null)
+        .execute(),
+      [],
+    );
+  } finally {
+    await pool.query("DROP TRIGGER fail_luna_receipt ON messages");
+    await pool.query("DROP FUNCTION fail_luna_receipt()");
+  }
+
+  const [first, retry] = await Promise.all([
+    confirm(approval, summary.id),
+    confirm(approval, summary.id),
+  ]);
+  assert.ok(first.status === "submitted" && retry.status === "submitted");
+  assert.equal(first.message.id, retry.message.id);
+
+  const bookings = await db
+    .selectFrom("booking_requests")
+    .select([
+      "id",
+      "reference",
+      "organizer_id",
+      "submission_key",
+      "inquiry_details",
+    ])
+    .where("customer_id", "=", customer.id)
+    .execute();
+  assert.equal(bookings.length, 1);
+  const [booking] = bookings;
+  assert.equal(booking.organizer_id, organizer.id);
+  assert.equal(booking.submission_key, draft.organizer?.submissionKey);
+  const brief = booking.inquiry_details as {
+    dateFlexible: boolean;
+    datePreference: string;
+    venueMode: string;
+    venueDetails: string;
+    services: Array<{ serviceId: string; requestedHours: number }>;
+    notes: string;
+  };
+  assert.equal(brief.dateFlexible, true);
+  assert.equal(brief.datePreference, "A July weekend");
+  assert.equal(brief.venueMode, "outside");
+  assert.equal(brief.venueDetails, "The family garden");
+  assert.deepEqual(brief.services, [
+    { serviceId: service.id, requestedHours: 4, name: "Lighting" },
+  ]);
+  assert.match(
+    brief.notes,
+    /Quiet room[\s\S]*Lighting: Warm white[\s\S]*Acoustic duo \(1\.5 hours\) · Instrumentals only/,
+  );
+  assert.equal(await readBookingDraftData(db, conversation.id), null);
+
+  const staffThread = await db
+    .selectFrom("conversations")
+    .selectAll()
+    .where("booking_request_id", "=", booking.id)
+    .executeTakeFirstOrThrow();
+  assert.notEqual(staffThread.id, conversation.id);
+  assert.equal(staffThread.organizer_id, organizer.id);
+  assert.equal(staffThread.ai_enabled, false);
+  assert.notDeepEqual(staffThread.ai_handoff, { visibility: "customer_only" });
+  assert.ok(
+    first.message.body.includes(`/app/messages?conversation=${staffThread.id}`),
+  );
+  assert.ok(first.message.body.includes(booking.reference));
+  assert.match(first.message.body, /Luna Events/);
+  assert.doesNotMatch(first.message.body, /AMAC/);
+});
+
+test("an archived organizer listing blocks approval and preserves the editable draft", async () => {
+  const { customer, conversation, service, draft, summary } =
+    await organizerDraft();
+  await db
+    .updateTable("services")
+    .set({ archived_at: new Date() })
+    .where("id", "=", service.id)
+    .execute();
+  const approval = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Yes, send the inquiry.",
+  );
+  assert.deepEqual(await confirm(approval, summary.id), {
+    status: "listing_unavailable",
+    resourceId: service.id,
+  });
+  assert.deepEqual(await readBookingDraftData(db, conversation.id), draft);
+});
+
+test("organizer draft edits preserve its submission key and date and venue preferences", async () => {
+  const { customer, conversation, draft } = await organizerDraft();
+  const scope = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Update my budget.",
+  );
+  await saveDraft(scope, { budget: "PHP 7,000" });
+
+  const updated = await readBookingDraftData(db, conversation.id);
+  assert.equal(
+    updated?.organizer?.submissionKey,
+    draft.organizer?.submissionKey,
+  );
+  assert.equal(updated?.fields.dateFlexible, true);
+  assert.equal(updated?.fields.datePreference, "A July weekend");
+  assert.equal(updated?.fields.venueMode, "outside");
+  assert.equal(updated?.fields.preferredVenueLocation, "The family garden");
+  assert.equal(updated?.fields.budget, "PHP 7,000");
+  assert.equal((await linkedBooking(conversation.id)).submission_key, null);
+});
+
 test("form promotion uses the form values and clears discarded draft-only details", async () => {
   const { customer, conversation, draft, summary } = await reviewedDraft({
     ...fields,

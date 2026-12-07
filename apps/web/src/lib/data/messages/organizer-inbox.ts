@@ -34,10 +34,11 @@ export const sendOrganizerReply = (
   id: string,
   body: string,
   requestId: string,
+  answeredCustomerMessageId?: string,
 ) =>
   request<{ message: ChatThread["messages"][number] }>(
     `${conversationPath(organizerId, id)}/messages`,
-    { body, requestId },
+    { body, requestId, answeredCustomerMessageId },
   );
 
 export const getOrganizerInquiry = (organizerId: string, id: string) =>

@@ -1,3 +1,4 @@
+import { upgradeHistoricalFixture } from "./helpers/upgrade-historical-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -8,6 +9,7 @@ import {
   bookingDraftFieldsSchema,
   reviewedServiceSchema,
 } from "@event-management/contracts/booking-draft";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
 const migration = "20261122010000_booking_request_drafts";
@@ -29,7 +31,11 @@ test("forward migration preserves submitted requests, active drafts and historic
 
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
-    pool = new Pool({ ...connection, database: name });
+    pool = new Pool({
+      ...connection,
+      database: name,
+      options: testOrganizerOptions,
+    });
     const root = new URL("../prisma/migrations/", import.meta.url);
 
     for (const entry of (await readdir(root, { withFileTypes: true }))
@@ -257,7 +263,12 @@ test("forward migration preserves submitted requests, active drafts and historic
       ),
       { code: "23514" },
     );
-    // Exercise the actual draft reader and customer API against this database.
+
+    // The historical assertions above run at the target migration. The current
+    // runtime below needs the remaining migrations and an owner for fixture rows.
+    await upgradeHistoricalFixture(pool, root, migration);
+
+    // Exercise the current draft reader and customer API against the upgraded data.
     setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(name) });
     ({ db: runtime } = await import("../src/db/client.js"));
     const { readBookingDraftData } =

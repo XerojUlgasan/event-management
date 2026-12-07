@@ -18,6 +18,7 @@ let server,
   NotificationProvider,
   Quotations,
   BookingPackage,
+  BookingList,
   CalendarPage,
   BookingRequestPage,
   BookingOfferAddons;
@@ -304,6 +305,9 @@ before(async () => {
   ({ CalendarPage } = await server.ssrLoadModule(
     "/src/components/workspaces/admin/calendar/CalendarPage.tsx",
   ));
+  ({ BookingList } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingList.tsx",
+  ));
   ({ BookingRequestPage } = await server.ssrLoadModule(
     "/src/components/workspaces/admin/booking-requests/BookingRequestPage.tsx",
   ));
@@ -470,6 +474,53 @@ test("admin booking heading identifies the event", async () => {
   assert.match(container.textContent, /Garden package/);
   assert.doesNotMatch(container.textContent, /BR-private-uuid/);
 });
+
+for (const [status, salesMilestone, badge, editable] of [
+  ["accepted", null, "Accepted for processing", true],
+  ["under_review", "quote_sent", "Quote sent", true],
+  ["under_review", "booking_confirmed", "Booking confirmed", false],
+  ["needs_details", "inquiry_closed", "Inquiry closed", false],
+  ["cancelled", "quote_sent", "Cancelled", false],
+  ["declined", "quote_sent", "Declined", false],
+]) {
+  test(`My events shows ${badge} and the allowed customer actions`, async () => {
+    const booking = {
+      id: "booking-1",
+      reference: "customer-event",
+      eventType: "Wedding",
+      preferredDate: "2099-12-05",
+      requestedDays: [{ date: "2099-12-05" }],
+      requestedServices: [],
+      timeZone: "Asia/Manila",
+      createdAt: time,
+      submittedAt: time,
+      updatedAt: time,
+      status,
+      salesMilestone,
+    };
+    scenario = {
+      intercept(path) {
+        if (path === "/v1/booking-requests/mine")
+          return Promise.resolve(
+            json({ bookingRequests: [booking], nextCursor: null }),
+          );
+
+        if (path === "/v1/booking-requests/booking-1")
+          return Promise.resolve(json({ bookingRequest: booking }));
+      },
+    };
+    await render(BookingList, { requestedId: booking.id });
+    const dialog = document.querySelector("dialog[open]");
+    assert.equal(dialog.querySelector(".badge").textContent, badge);
+    assert.equal(!!button("Cancel request"), editable);
+    assert.equal(!!button("Save times"), editable);
+    assert.ok(button("Quotation"));
+
+    if (!editable) assert.doesNotMatch(dialog.textContent, /not reserved/);
+
+    assert.deepEqual(writes(), []);
+  });
+}
 
 test("admin cancellation requires a customer-visible reason and reveals the saved history", async () => {
   const booking = {
@@ -933,6 +984,91 @@ test("request-only service is offered by its row and removal uses booking revisi
   );
   assert.equal(JSON.parse(writes()[0].body).totalHours, 3);
 });
+
+for (const catalogRate of [null, 50]) {
+  test(`organizer can offer a requested service with catalog hourly rate ${catalogRate}`, async () => {
+    const organizer = { id: "organizer-1", slug: "test-organizer" };
+    const service = {
+      id: "request-1",
+      serviceId: "service-1",
+      name: "Lighting",
+      hours: 3,
+      notes: null,
+      included: false,
+      updatedAt: time,
+    };
+    const booking = {
+      id: "booking-1",
+      status: "under_review",
+      updatedAt: time,
+      requestedServices: [service],
+    };
+    const updatePath =
+      "/v1/organizer-operations/inquiries/booking-1/addons/request-1";
+    scenario = {
+      intercept: (path, method, options) => {
+        if (path === "/v1/admin/organizer-catalog" && method === "GET") {
+          assert.equal(options.headers["X-Organizer-Slug"], organizer.slug);
+
+          return Promise.resolve(
+            json({
+              items: [
+                {
+                  id: service.serviceId,
+                  collection: "services",
+                  archivedAt: null,
+                  pricePesos: null,
+                  includedHours: null,
+                  hourlyRatePesos: catalogRate,
+                },
+              ],
+            }),
+          );
+        }
+
+        if (path === updatePath && method === "PATCH") {
+          assert.equal(options.headers["X-Organizer-Id"], organizer.id);
+
+          return Promise.resolve(json({ bookingRequest: booking }));
+        }
+
+        return null;
+      },
+    };
+    await render(BookingOfferAddons, {
+      booking,
+      organizer,
+      onChanged: () => {},
+    });
+    await click("Add Lighting");
+
+    const rateInput = document.querySelector("dialog[open] input[required]");
+    assert.ok(rateInput, "The add-on pricing form opens");
+    assert.equal(
+      rateInput.value,
+      catalogRate === null ? "" : String(catalogRate),
+    );
+
+    if (catalogRate === null) {
+      await click("Save add-on");
+      assert.equal(writes().length, 0);
+      await change("Hourly rate", "75");
+    }
+
+    await click("Save add-on");
+    assert.equal(writes().length, 1);
+    assert.equal(writes()[0].path, updatePath);
+    assert.deepEqual(JSON.parse(writes()[0].body), {
+      expectedBookingUpdatedAt: time,
+      totalHours: 3,
+      pricing: {
+        fixedPricePesos: null,
+        includedHours: null,
+        hourlyRatePesos: catalogRate ?? 75,
+      },
+    });
+  });
+}
 
 test("preparation shows server-owned add-ons and cancellation writes nothing", async () => {
   scenario = { addons: [addonItem(), hourlyItem()] };

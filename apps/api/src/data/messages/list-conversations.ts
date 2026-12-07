@@ -1,6 +1,7 @@
 import { storefrontConversation } from "../organizers/storefront-conversation.js";
 import type { Kysely } from "kysely";
 import { managedConversationScope } from "../organizers/admin-organizer-access.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 import { selectConversationColumnsData } from "./select-conversation-columns.js";
@@ -26,7 +27,9 @@ export async function listConversationsData(
     if (viewer.reference)
       query = query.where("br.reference", "=", viewer.reference);
   } else if ("organizerId" in viewer) {
-    query = query.where("c.organizer_id", "=", viewer.organizerId);
+    query = query
+      .where("c.organizer_id", "=", viewer.organizerId)
+      .where((eb) => eb.not(organizerAssistantPredicate("c.ai_handoff")));
 
     if (viewer.storefrontOnly) query = query.where(storefrontConversation("c"));
   } else {

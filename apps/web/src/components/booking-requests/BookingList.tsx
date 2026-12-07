@@ -1,3 +1,4 @@
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { BookingIntake } from "./BookingIntake";
 import { InquirySelections } from "./InquirySelections";
 import { BookingStatusHistory } from "./BookingStatusHistory";
@@ -58,7 +59,10 @@ import {
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
-import { latestCustomerEvent } from "../../lib/services/booking-requests/customer-event-timeline";
+import {
+  groupEventsByOrganizer,
+  latestCustomerEvent,
+} from "../../lib/services/booking-requests/customer-event-timeline";
 import { adminBookingRequestPath } from "../app/routes";
 
 export function BookingList(props: {
@@ -284,8 +288,7 @@ function BookingCards({
       <p className="customer-events-notice">
         <Icon name="info" size={17} />
         <span>
-          These are booking requests. Dates and final prices need administrator
-          review; acceptance is not a confirmed booking.
+          Submitting a request does not reserve a date or confirm a booking.
         </span>
       </p>
       {loading && (
@@ -319,26 +322,36 @@ function BookingCards({
       {!loading && items.length > 0 && (
         <>
           <p className="customer-events-caption">
-            Grouped by requested date · {items.length}{" "}
+            Grouped by organizer · {items.length}{" "}
             {nextCursor
               ? "requests loaded"
               : items.length === 1
                 ? "request"
                 : "requests"}
           </p>
-          <CustomerEventTimeline
-            items={items}
-            now={now}
-            hasMore={!!nextCursor}
-            onDetails={(item) => {
-              setCancelError("");
+          {groupEventsByOrganizer(items).map((group, index) => (
+            <section
+              key={group.key}
+              className="customer-events-organizer"
+              aria-labelledby={`organizer-events-${index}`}
+            >
+              <h2 id={`organizer-events-${index}`}>{group.name}</h2>
+              <CustomerEventTimeline
+                items={group.items}
+                now={now}
+                hasMore={!!nextCursor}
+                idPrefix={`organizer-${index}`}
+                onDetails={(item) => {
+                  setCancelError("");
 
-              if (requestedId) dismissLink();
+                  if (requestedId) dismissLink();
 
-              setManualBooking(item);
-            }}
-            onOpenChat={onOpenChat}
-          />
+                  setManualBooking(item);
+                }}
+                onOpenChat={onOpenChat}
+              />
+            </section>
+          ))}
         </>
       )}
       {requestedId && linkError?.id === requestedId && (
@@ -401,7 +414,7 @@ function BookingCards({
           requestActions={
             <>
               {cancelError && <p role="alert">{cancelError}</p>}
-              {!["declined", "cancelled"].includes(selected.status) && (
+              {!inquiryTerminalState(selected) && (
                 <CancelForm
                   key={selected.id}
                   item={selected}
@@ -702,7 +715,10 @@ function AdminBookingList() {
                     </td>
                     <td>{item.contactName}</td>
                     <td>
-                      <BookingStatusBadge status={item.status} />
+                      <BookingStatusBadge
+                        status={item.status}
+                        milestone={item.salesMilestone}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -754,6 +770,7 @@ export function BookingDetails({
   onSaved: (item: BookingRequest) => void;
 }) {
   const [pageTab, setPageTab] = useState("details");
+  const readOnly = !!inquiryTerminalState(item);
   const detailsPanelId = "booking-details-details-panel";
   const packagePanelId = "booking-details-package-panel";
   const quotationPanelId = "booking-details-quotation-panel";
@@ -795,7 +812,10 @@ export function BookingDetails({
         {item.organizerName && (
           <p className="event-timeline-type">{item.organizerName}</p>
         )}
-        <BookingStatusBadge status={item.status} />
+        <BookingStatusBadge
+          status={item.status}
+          milestone={item.salesMilestone}
+        />
         <Tabs
           role="tablist"
           variant="underline"
@@ -917,9 +937,11 @@ export function BookingDetails({
                     </div>
                   )}
                 </dl>
-                <p className="booking-details-note">
-                  Preferred date is not reserved.
-                </p>
+                {!readOnly && (
+                  <p className="booking-details-note">
+                    Preferred date is not reserved.
+                  </p>
+                )}
               </section>
               <section>
                 <h3>Contact</h3>
@@ -951,16 +973,17 @@ export function BookingDetails({
             {item.requestedDays && (
               <section>
                 <h3>Requested days</h3>
-                <p>Times use {item.timeZone}. Dates are not reserved.</p>
+                <p>
+                  Times use {item.timeZone}.
+                  {!readOnly && " Dates are not reserved."}
+                </p>
                 {item.requestedDays.map((day) => (
                   <RequestedDay
                     key={day.date}
                     item={item}
                     day={day}
                     editable={
-                      customerCanEditTimes &&
-                      !["declined", "cancelled"].includes(item.status) &&
-                      !day.eventDayId
+                      customerCanEditTimes && !readOnly && !day.eventDayId
                     }
                     onSaved={onSaved}
                   />

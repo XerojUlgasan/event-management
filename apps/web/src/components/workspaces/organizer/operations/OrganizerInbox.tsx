@@ -161,7 +161,7 @@ function OrganizerThreads({
       loadingOlder={loadingOlder}
       olderError={olderError}
       onLoadOlder={() => void loadOlder()}
-      onSend={async (body, _files, requestId) => {
+      onSend={async (body, _files, requestId, answeredCustomerMessageId) => {
         if (!current || !activeId) return;
 
         const { message } = await sendOrganizerReply(
@@ -169,6 +169,7 @@ function OrganizerThreads({
           activeId,
           body,
           requestId,
+          answeredCustomerMessageId,
         );
         setThread((value) =>
           value?.conversation.id === activeId

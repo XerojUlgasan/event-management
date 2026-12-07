@@ -169,30 +169,31 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   const path = `/organizers/${second.id}/inquiries`;
   const requestedDate = "2099-03-01";
   const input = {
-    requestId: randomUUID(),
+    submissionKey: randomUUID(),
     eventType: "Graduation",
     contactName: "Customer Example",
     phoneNumber: "+63 917 123 4567",
-    details: "We’re planning a gathering for 50 guests.",
+    notes: "We’re planning a gathering for 50 guests.",
     requestedDays: [{ date: requestedDate }],
     timeZone: "Asia/Manila",
-    listing: { collection: "venues", id: venue.id },
+    venueMode: "catalog",
+    venueId: venue.id,
   };
 
   await call(path, 401, undefined, input);
   await call(path, 403, platformAdmin, input);
   await call(path, 404, customer, {
     ...input,
-    listing: { collection: "venues", id: randomUUID() },
+    venueId: randomUUID(),
   });
 
   await call(`/organizers/${first.id}/inquiries`, 404, customer, input);
   await call(`/organizers/${first.id}/inquiries`, 404, customer, {
     ...input,
-    listing: { collection: "venues", id: privateVenue.id },
+    venueId: privateVenue.id,
   });
 
-  const initialMessage = `${input.details}\n\nListing: ${venueName}`;
+  const initialMessage = `${input.notes}\n\nListings: ${venueName}`;
   const [receipt, replay] = await Promise.all([
     call(path, 201, customer, input),
     call(path, 201, customer, input),
@@ -211,7 +212,10 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.equal(booking.organizer_id, second.id);
   assert.equal(booking.customer_id, customer.id);
   assert.equal(booking.status, "under_review");
-  assert.equal(booking.special_requests, input.details);
+  assert.equal(
+    (booking.inquiry_details as { notes: string }).notes,
+    input.notes,
+  );
   const conversation = await db
     .selectFrom("conversations")
     .selectAll()
@@ -444,6 +448,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   const currentDetail = {
     ...summary,
     baseAmountMinor: 150000,
+    scope: null,
     conversationId,
     previousVersion: 2,
     revisionReason: "Updated package for the larger guest list",
@@ -460,6 +465,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     {
       ...list.quotations[1],
       baseAmountMinor: 100000,
+      scope: null,
       conversationId,
       previousVersion: null,
       revisionReason: null,
@@ -479,6 +485,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     {
       ...legacy,
       baseAmountMinor: 100000,
+      scope: null,
       conversationId,
       previousVersion: null,
       revisionReason: null,
@@ -502,7 +509,12 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     `/organizers/${first.id}/inquiries`,
     201,
     customer,
-    { ...input, requestId: randomUUID(), listing: undefined },
+    {
+      ...input,
+      submissionKey: randomUUID(),
+      venueMode: undefined,
+      venueId: undefined,
+    },
     undefined,
     edge,
   );

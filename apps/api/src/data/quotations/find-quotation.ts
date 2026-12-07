@@ -8,11 +8,16 @@ export const findQuoteData = (db: Database, id: string) =>
     .where("id", "=", id)
     .executeTakeFirst();
 
-export const findQuoteSendAuditData = (db: Database, id: string) =>
+export const findQuoteSendAuditData = (
+  db: Database,
+  id: string,
+  organizerId: string,
+) =>
   db
     .selectFrom("audit_events")
     .select("metadata")
     .where("entity_type", "=", "quotation")
     .where("entity_id", "=", id)
+    .where("organizer_id", "=", organizerId)
     .where("action", "=", "quotation.sent")
     .executeTakeFirst();

@@ -1,4 +1,5 @@
 import type { Transaction } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
 
@@ -13,6 +14,7 @@ export async function createQuotationMessageData(
     .selectFrom("conversations")
     .select(["id", "customer_id"])
     .where("booking_request_id", "=", bookingId)
+    .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
     .forUpdate()
     .executeTakeFirst();
 

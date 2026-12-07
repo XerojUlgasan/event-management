@@ -1,3 +1,4 @@
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
@@ -19,7 +20,7 @@ export async function cancelBookingRequestService(
     if (!row || row.customer_id !== customerId)
       return error("Booking request not found", 404);
 
-    if (!["under_review", "needs_details", "accepted"].includes(row.status))
+    if (await getInquiryTerminalState(trx, row))
       return error("Invalid status transition", 409);
 
     await cancelScheduledEventDaysService(trx, id);

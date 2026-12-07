@@ -1,5 +1,8 @@
 import { withConversationActivity } from "../guest-chat/activity.js";
-import { parseAiHandoff } from "../../utils/ai-handoff.js";
+import {
+  organizerAssistantPredicate,
+  parseAiHandoff,
+} from "../../utils/ai-handoff.js";
 import type { Kysely } from "kysely";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
@@ -15,6 +18,7 @@ export function updateConversationAiData(
       .selectFrom("conversations")
       .selectAll()
       .where("id", "=", id)
+      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
       .forUpdate()
       .executeTakeFirst();
 
@@ -41,7 +45,6 @@ export function updateConversationAiData(
         .set({
           ai_enabled: aiEnabled,
           ai_version: aiVersion,
-          ai_handoff: aiHandoff,
         })
         .where("id", "=", id)
         .execute();

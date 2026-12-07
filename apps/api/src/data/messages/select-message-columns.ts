@@ -2,6 +2,7 @@ import { messageProcessingSelection } from "./message-processing.js";
 import { messageImagesSelection } from "./message-images.js";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { sharedCatalogDestinationSelection } from "../inquiries/catalog.js";
 
 type Database = Kysely<DB>;
 
@@ -20,6 +21,7 @@ export function selectMessageColumnsData(db: Database, conversationId: string) {
       messageImagesSelection(),
       messageProcessingSelection(),
       handoffAcknowledgementSelection,
+      sharedCatalogDestinationSelection(),
       "m.id",
       "m.guest_origin",
       "m.reply_to_message_id",
@@ -28,6 +30,8 @@ export function selectMessageColumnsData(db: Database, conversationId: string) {
       "m.sender_role",
       "m.body",
       "m.quotation_id",
+      "m.inquiry_milestone",
+      "m.shared_catalog",
       "m.catalog_browse",
       "m.catalog_recommendations",
       "m.suggested_replies",

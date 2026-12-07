@@ -288,3 +288,52 @@ test("draft organizer catalog is excluded from AI public retrieval", async () =>
     null,
   );
 });
+
+test("Realtime permits organizer assistant discovery only to the owning customer", async () => {
+  const organizerId = randomUUID();
+  await pool.query(
+    "insert into organizers (id, slug, name, published_at) values ($1, 'private-assistant', 'Private assistant', now())",
+    [organizerId],
+  );
+  const customer = await account("customer");
+  const staff = await account("admin", organizerId);
+  const owner = await account("customer");
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role, activated_at) values ($1, $2, 'owner', now())",
+    [organizerId, owner.id],
+  );
+  const {
+    rows: [privateThread, regularThread],
+  } = await pool.query(
+    "insert into conversations (organizer_id, customer_id, ai_handoff) values ($1, $2, $3::jsonb), ($1, $2, null) returning id",
+    [organizerId, customer.id, JSON.stringify({ visibility: "customer_only" })],
+  );
+  const client = await pool.connect();
+
+  try {
+    for (const [thread, actor, expected] of [
+      [privateThread, customer, true],
+      [privateThread, staff, false],
+      [privateThread, owner, false],
+      [regularThread, staff, true],
+      [regularThread, owner, true],
+    ] as const) {
+      await client.query("select set_config('request.jwt.claims', $1, false)", [
+        JSON.stringify({
+          role: "authenticated",
+          clemora_scope: "conversation_messages",
+          clemora_session_id: actor.session,
+          sub: actor.id,
+          conversation_id: thread.id,
+        }),
+      ]);
+      const result = await client.query(
+        "select clemora_realtime_access.can_receive_conversation($1) as allowed",
+        [`conversation:${thread.id}`],
+      );
+      assert.equal(result.rows[0].allowed, expected);
+    }
+  } finally {
+    client.release();
+  }
+});

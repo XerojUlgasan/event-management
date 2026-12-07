@@ -196,7 +196,8 @@ export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
   )
     return "Enter a valid whole number of guests.";
 
-  if (fields.dateFlexible) return "";
+  if (fields.dateFlexible || (fields.dates.length === 1 && !fields.dates[0]))
+    return "";
 
   if (!fields.dates.length || fields.dates.length > maxInquiryDates)
     return `Choose between 1 and ${maxInquiryDates} event dates.`;
@@ -243,7 +244,10 @@ export function inquiryPayload(
     timeZone: fields.timeZone,
     requestedDays: fields.dateFlexible
       ? []
-      : [...fields.dates].sort().map((date) => ({ date })),
+      : fields.dates
+          .filter(Boolean)
+          .sort()
+          .map((date) => ({ date })),
     dateFlexible: fields.dateFlexible,
     datePreference: fields.dateFlexible
       ? fields.datePreference.trim() || undefined

@@ -1,3 +1,4 @@
+import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
 import {
   MAX_QUOTATION_AMOUNT_MINOR,
   MAX_QUOTATION_DESCRIPTION_LENGTH,
@@ -80,6 +81,10 @@ const itemResponseSchema = z.union([
 ]);
 
 const sourceFields = {
+  expectedScopeRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   expectedBookingUpdatedAt: revision,
   packageId: z.string().uuid(),
   expectedPackageUpdatedAt: revision,
@@ -89,6 +94,8 @@ const sourceFields = {
 };
 
 export const sendBody = z.strictObject({
+  expectedDraftRevision: z.uuid().nullable().optional(),
+  terms: z.string().trim().max(4000).nullable().optional(),
   ...sourceFields,
   requestId: z.string().uuid(),
   revisionReason: z
@@ -107,7 +114,20 @@ export const sendBody = z.strictObject({
     ),
 });
 
+export const privateDraftSchema = sendBody
+  .pick({ items: true, terms: true, revisionReason: true })
+  .extend({
+    revision: z.uuid(),
+    terms: z.string().nullable(),
+  });
+
+export const saveDraftBody = sendBody
+  .omit({ requestId: true })
+  .extend({ expectedDraftRevision: z.uuid().nullable() });
+
 export const preparationSchema = z.object({
+  draft: privateDraftSchema.nullable().optional(),
+  scope: eventScopeSchema.optional(),
   ...sourceFields,
   bookingRequestId: z.string().uuid(),
   baseAmountMinor: quotationAmount,
@@ -115,6 +135,7 @@ export const preparationSchema = z.object({
 });
 
 export const quotationSchema = z.object({
+  scope: eventScopeSchema.nullable().optional(),
   id: z.string().uuid(),
   bookingRequestId: z.string().uuid(),
   version: z.number().int(),

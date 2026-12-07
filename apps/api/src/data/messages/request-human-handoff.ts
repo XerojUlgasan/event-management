@@ -5,6 +5,7 @@ import {
 } from "./message-processing.js";
 import type { Kysely } from "kysely";
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import { finishToolCallData } from "../ai/finish-tool-call.js";
@@ -50,8 +51,10 @@ export function requestHumanHandoffData({
       .selectFrom("conversations")
       .selectAll()
       .where("id", "=", scope.conversationId)
+      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
       .forUpdate()
       .executeTakeFirst();
+
     const owned =
       conversation &&
       (scope.guestIdentityId

@@ -12,6 +12,25 @@ import {
 } from "../../src/services/booking-requests/booking-chat-messages.js";
 import { setTestConfig } from "../helpers/set-test-config.js";
 
+test("a submitted organizer inquiry links to its staff conversation", () => {
+  const id = "7b25fd7a-2d17-4f7d-8cff-909a537dd592";
+  const receipt = bookingRequestReceipt(
+    "BR-LUNA",
+    { style: "taglish" },
+    {
+      organizerName: "Luna *Events*",
+      conversationId: id,
+    },
+  );
+
+  assert.ok(receipt.includes(String.raw`Luna \*Events\*`));
+  assert.ok(receipt.includes("BR-LUNA"));
+  assert.ok(
+    receipt.includes(`[Buksan ang inquiry](/app/messages?conversation=${id})`),
+  );
+  assert.doesNotMatch(receipt, /AMAC/);
+});
+
 const history = [
   { sender_role: "customer", body: "Quiero organizar una fiesta." },
   { sender_role: "assistant", body: "What is your phone number?" },

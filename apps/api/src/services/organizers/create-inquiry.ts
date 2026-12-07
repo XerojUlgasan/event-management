@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { InquiryInput } from "../../controllers/organizers/schemas.js";
 import {
@@ -15,176 +15,203 @@ export async function createOrganizerInquiry(
   customerId: string,
   input: InquiryInput,
 ) {
-  return db.transaction().execute(async (trx) => {
-    const key = `storefront:${organizerId}:${customerId}:${input.submissionKey}`;
-    await sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(
-      trx,
+  return db
+    .transaction()
+    .execute((trx) =>
+      createOrganizerInquiryInTransaction(trx, organizerId, customerId, input),
     );
+}
 
-    const prior = await trx
-      .selectFrom("booking_requests as b")
-      .innerJoin("conversations as c", (join) =>
-        join
-          .onRef("c.booking_request_id", "=", "b.id")
-          .onRef("c.organizer_id", "=", "b.organizer_id")
-          .onRef("c.customer_id", "=", "b.customer_id"),
-      )
-      .select(["b.id as inquiryId", "c.id as conversationId", "b.reference"])
-      .where("b.submission_key", "=", input.submissionKey)
-      .where("b.organizer_id", "=", organizerId)
-      .where("b.customer_id", "=", customerId)
-      .executeTakeFirst();
+export function lockOrganizerInquirySubmission(
+  trx: Transaction<DB>,
+  organizerId: string,
+  customerId: string,
+  submissionKey: string,
+) {
+  const key = `storefront:${organizerId}:${customerId}:${submissionKey}`;
 
-    if (prior) return prior;
+  return sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(
+    trx,
+  );
+}
 
-    const organizer = await trx
-      .selectFrom("organizers")
-      .select("id")
-      .where("id", "=", organizerId)
-      .where("published_at", "is not", null)
-      .forShare()
-      .executeTakeFirst();
+export async function createOrganizerInquiryInTransaction(
+  trx: Transaction<DB>,
+  organizerId: string,
+  customerId: string,
+  input: InquiryInput,
+) {
+  await lockOrganizerInquirySubmission(
+    trx,
+    organizerId,
+    customerId,
+    input.submissionKey,
+  );
 
-    if (!organizer)
-      return {
-        message: "This organizer is unavailable for new inquiries.",
-        code: "storefront_closed",
-      } as const;
+  const prior = await trx
+    .selectFrom("booking_requests as b")
+    .innerJoin("conversations as c", (join) =>
+      join
+        .onRef("c.booking_request_id", "=", "b.id")
+        .onRef("c.organizer_id", "=", "b.organizer_id")
+        .onRef("c.customer_id", "=", "b.customer_id"),
+    )
+    .select(["b.id as inquiryId", "c.id as conversationId", "b.reference"])
+    .where("b.submission_key", "=", input.submissionKey)
+    .where("b.organizer_id", "=", organizerId)
+    .where("b.customer_id", "=", customerId)
+    .executeTakeFirst();
 
-    const unavailable = (resourceId: string) => ({
-      message:
-        "A selected listing is no longer available. Choose another listing.",
-      code: "listing_unavailable" as const,
-      resourceId,
-    });
+  if (prior) return prior;
 
-    const pkg = input.packageId
-      ? await publishedPackages(trx, organizer.id)
-          .select(["id", "name"])
-          .where("id", "=", input.packageId)
-          .forUpdate()
-          .executeTakeFirst()
-      : undefined;
+  const organizer = await trx
+    .selectFrom("organizers")
+    .select("id")
+    .where("id", "=", organizerId)
+    .where("published_at", "is not", null)
+    .forShare()
+    .executeTakeFirst();
 
-    if (input.packageId && !pkg) return unavailable(input.packageId);
+  if (!organizer)
+    return {
+      message: "This organizer is unavailable for new inquiries.",
+      code: "storefront_closed",
+    } as const;
 
-    const venue = input.venueId
-      ? await activeVenues(trx, organizer.id)
-          .select(["id", "name"])
-          .where("id", "=", input.venueId)
-          .where("published_at", "is not", null)
-          .forUpdate()
-          .executeTakeFirst()
-      : undefined;
+  const unavailable = (resourceId: string) => ({
+    message:
+      "A selected listing is no longer available. Choose another listing.",
+    code: "listing_unavailable" as const,
+    resourceId,
+  });
 
-    if (input.venueId && !venue) return unavailable(input.venueId);
+  const pkg = input.packageId
+    ? await publishedPackages(trx, organizer.id)
+        .select(["id", "name"])
+        .where("id", "=", input.packageId)
+        .forUpdate()
+        .executeTakeFirst()
+    : undefined;
 
-    const choices = input.services ?? [];
+  if (input.packageId && !pkg) return unavailable(input.packageId);
 
-    const selected = choices.length
-      ? await publishedServices(trx, organizer.id)
-          .select(["id", "name", "updated_at"])
-          .where(
-            "id",
-            "in",
-            choices.map((item) => item.serviceId),
-          )
-          .orderBy("id")
-          .forUpdate()
-          .execute()
-      : [];
+  const venue = input.venueId
+    ? await activeVenues(trx, organizer.id)
+        .select(["id", "name"])
+        .where("id", "=", input.venueId)
+        .where("published_at", "is not", null)
+        .forUpdate()
+        .executeTakeFirst()
+    : undefined;
 
-    const services = new Map(selected.map((service) => [service.id, service]));
+  if (input.venueId && !venue) return unavailable(input.venueId);
 
-    for (const choice of choices)
-      if (!services.has(choice.serviceId)) return unavailable(choice.serviceId);
+  const choices = input.services ?? [];
 
-    const inquiryDetails = {
-      contact: { name: input.contactName, phoneNumber: input.phoneNumber },
-      dateFlexible: input.dateFlexible ?? false,
-      datePreference: input.datePreference ?? null,
-      package: pkg ?? null,
-      venue: venue ?? null,
-      services: choices.map((choice) => ({
+  const selected = choices.length
+    ? await publishedServices(trx, organizer.id)
+        .select(["id", "name", "updated_at"])
+        .where(
+          "id",
+          "in",
+          choices.map((item) => item.serviceId),
+        )
+        .orderBy("id")
+        .forUpdate()
+        .execute()
+    : [];
+
+  const services = new Map(selected.map((service) => [service.id, service]));
+
+  for (const choice of choices)
+    if (!services.has(choice.serviceId)) return unavailable(choice.serviceId);
+
+  const inquiryDetails = {
+    contact: { name: input.contactName, phoneNumber: input.phoneNumber },
+    dateFlexible: input.dateFlexible ?? false,
+    datePreference: input.datePreference ?? null,
+    package: pkg ?? null,
+    venue: venue ?? null,
+    services: choices.map((choice) => ({
+      serviceId: choice.serviceId,
+      name: services.get(choice.serviceId)!.name,
+      requestedHours: choice.requestedHours ?? null,
+    })),
+    venueMode: input.venueMode ?? null,
+    venueDetails: input.venueDetails ?? null,
+    notes: input.notes ?? null,
+    budget: input.budget ?? null,
+  };
+
+  const days = input.requestedDays ?? [];
+
+  const row = await createBookingRequestInTransaction(
+    trx,
+    customerId,
+    {
+      packageId: input.packageId,
+      eventType: input.eventType,
+      durationMode: days.length > 1 ? "multi_day" : "one_day",
+      requestedDays: days,
+      timeZone: input.timeZone,
+      guestCount: input.guestCount,
+      contactName: input.contactName,
+      phoneNumber: input.phoneNumber,
+      preferredVenueLocation: input.venueDetails,
+      specialRequests: input.notes,
+    },
+    {
+      budget: input.budget,
+      venueId: venue?.id,
+      requestedServices: choices.map((choice) => ({
         serviceId: choice.serviceId,
         name: services.get(choice.serviceId)!.name,
-        requestedHours: choice.requestedHours ?? null,
+        hours: choice.requestedHours ?? null,
+        notes: null,
+        included: false,
+        updatedAt: services.get(choice.serviceId)!.updated_at.toISOString(),
       })),
-      venueMode: input.venueMode ?? null,
-      venueDetails: input.venueDetails ?? null,
-      notes: input.notes ?? null,
-      budget: input.budget ?? null,
-    };
+      inquiryDetails,
+    },
+    { organizerId: organizer.id, submissionKey: input.submissionKey },
+  );
 
-    const days = input.requestedDays ?? [];
+  if ("message" in row) return row;
 
-    const row = await createBookingRequestInTransaction(
-      trx,
-      customerId,
-      {
-        packageId: input.packageId,
-        eventType: input.eventType,
-        durationMode: days.length > 1 ? "multi_day" : "one_day",
-        requestedDays: days,
-        timeZone: input.timeZone,
-        guestCount: input.guestCount,
-        contactName: input.contactName,
-        phoneNumber: input.phoneNumber,
-        preferredVenueLocation: input.venueDetails,
-        specialRequests: input.notes,
-      },
-      {
-        budget: input.budget,
-        venueId: venue?.id,
-        requestedServices: choices.map((choice) => ({
-          serviceId: choice.serviceId,
-          name: services.get(choice.serviceId)!.name,
-          hours: choice.requestedHours ?? null,
-          notes: null,
-          included: false,
-          updatedAt: services.get(choice.serviceId)!.updated_at.toISOString(),
-        })),
-        inquiryDetails,
-      },
-      { organizerId: organizer.id, submissionKey: input.submissionKey },
-    );
+  const conversation = await trx
+    .selectFrom("conversations")
+    .select("id")
+    .where("organizer_id", "=", organizer.id)
+    .where("booking_request_id", "=", row.id)
+    .executeTakeFirstOrThrow();
 
-    if ("message" in row) return row;
+  const names = [
+    pkg?.name,
+    venue?.name,
+    ...inquiryDetails.services.map((service) => service.name),
+  ].filter(Boolean);
 
-    const conversation = await trx
-      .selectFrom("conversations")
-      .select("id")
-      .where("organizer_id", "=", organizer.id)
-      .where("booking_request_id", "=", row.id)
-      .executeTakeFirstOrThrow();
+  const opening = await trx
+    .insertInto("messages")
+    .values({
+      conversation_id: conversation.id,
+      sender_id: customerId,
+      sender_role: "customer",
+      created_at: sql`clock_timestamp()`,
+      body: [
+        input.notes || "I submitted an event inquiry.",
+        names.length ? `Listings: ${names.join(", ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await publishConversationMessageData(trx, conversation.id, opening.id);
 
-    const names = [
-      pkg?.name,
-      venue?.name,
-      ...inquiryDetails.services.map((service) => service.name),
-    ].filter(Boolean);
-
-    const opening = await trx
-      .insertInto("messages")
-      .values({
-        conversation_id: conversation.id,
-        sender_id: customerId,
-        sender_role: "customer",
-        body: [
-          input.notes || "I submitted an event inquiry.",
-          names.length ? `Listings: ${names.join(", ")}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await publishConversationMessageData(trx, conversation.id, opening.id);
-
-    return {
-      inquiryId: row.id,
-      conversationId: conversation.id,
-      reference: row.reference,
-    };
-  });
+  return {
+    inquiryId: row.id,
+    conversationId: conversation.id,
+    reference: row.reference,
+  };
 }

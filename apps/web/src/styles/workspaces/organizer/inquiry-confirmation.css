@@ -1,0 +1,24 @@
+.inquiry-confirmation form,
+.inquiry-confirmation fieldset {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+}
+.inquiry-confirmation fieldset {
+  margin: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.inquiry-confirmation .inquiry-task {
+  display: grid;
+  gap: 0.5rem;
+}
+.inquiry-confirmation .quotation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.inquiry-confirmation :is(p, li, dd) {
+  overflow-wrap: anywhere;
+}

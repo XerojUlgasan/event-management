@@ -43,6 +43,21 @@ const legacy = {
   sentAt: null,
 };
 
+const historicalScope = {
+  eventType: "Wedding",
+  dates: ["2099-07-08"],
+  startTime: "10:15",
+  endTime: "17:00",
+  timeZone: "Asia/Manila",
+  guestCount: 75,
+  venue: null,
+  packageName: "Classic package",
+  services: [],
+  setupWindow: null,
+  commitments: null,
+  terms: null,
+};
+
 let browser, server, cache, act, createElement, root, Operations;
 const nativeFetch = globalThis.fetch;
 
@@ -77,7 +92,7 @@ before(async () => {
     cacheDir: cache,
     configFile: false,
     appType: "custom",
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     esbuild: { jsx: "automatic" },
     resolve: {
       noExternal: ["@uiw/react-markdown-preview"],
@@ -168,6 +183,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
       case `${listPath}/${replaced.id}`:
         return Response.json(
           detail(replaced, {
+            scope: historicalScope,
             items: [
               {
                 id: "saved-line",
@@ -213,9 +229,10 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   const drawer = document.querySelector("dialog");
   assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
   assert.match(drawer.textContent, /Early planning discount.*−₱125.50/);
+  assert.match(drawer.textContent, /10:15 – 17:00 · Asia\/Manila/);
   assert.equal(
     drawer.querySelector("a").getAttribute("href"),
-    `${workspaceHref}/bookings/${inquiryId}`,
+    `${workspaceHref}/messages?inquiry=${inquiryId}`,
   );
   assert.equal(
     drawer.querySelectorAll("a")[1].getAttribute("href"),
@@ -248,4 +265,155 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   );
   assert.equal(sentOpens, 2);
   assert.equal(window.location.search, "?existing=1");
+});
+
+test("an organizer can open the exact sent version from a chat message", async () => {
+  const { NotificationProvider } = await server.ssrLoadModule(
+    "@event-management/ui",
+  );
+  const inquiryPath = `/v1/organizer-operations/inquiries/${inquiryId}`;
+  const conversationPath = "/v1/organizer-operations/conversations";
+  const message = {
+    id: "quote-message",
+    quotationId: replaced.id,
+    senderRole: "admin",
+    body: "A quotation is ready for your review.",
+    createdAt: sentAt,
+  };
+  const conversation = {
+    id: conversationId,
+    bookingRequestId: inquiryId,
+    customerName: "Customer Example",
+    eventType: "Wedding",
+    lastMessage: message,
+    unreadCount: 0,
+  };
+
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+
+    const { pathname, searchParams } = new URL(url);
+
+    switch (pathname) {
+      case conversationPath:
+        return Response.json({
+          conversations: [conversation],
+          nextCursor: null,
+        });
+      case `${conversationPath}/${conversationId}`:
+        return Response.json({
+          conversation,
+          messages: [message],
+          nextCursor: null,
+        });
+      case inquiryPath:
+        return Response.json({ bookingRequest: { status: "under_review" } });
+      case `${inquiryPath}/quotations`:
+        assert.equal(searchParams.get("quotationId"), replaced.id);
+
+        return Response.json({
+          quotations: [
+            detail(replaced, {
+              totalAmountMinor: replaced.amountMinor,
+              supersededAt: sentAt,
+            }),
+          ],
+          nextCursor: null,
+        });
+      default:
+        assert.fail(`Unexpected request ${pathname}`);
+    }
+  };
+
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(Operations, {
+          section: "messages",
+          organizerSlug,
+          organizerId: organizerSlug,
+          workspaceHref,
+          conversationId,
+          canQuote: true,
+        }),
+      ),
+    ),
+  );
+  await click("View quotation");
+
+  const dialog = document.querySelector("dialog");
+
+  assert.match(dialog.textContent, /Version 2/);
+  assert.match(dialog.textContent, /₱874.50/);
+  assert.equal(
+    dialog.querySelector("a").getAttribute("href"),
+    `${workspaceHref}/messages?inquiry=${inquiryId}`,
+  );
+});
+
+test("confirmed handoff renders each pinned date and its private recorded evidence", async () => {
+  const { default: ConfirmationPanel } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
+  );
+  const scope = {
+    ...historicalScope,
+    dates: ["2099-07-08", "2099-07-09"],
+    dayTimes: [
+      { date: "2099-07-08", startTime: "10:15", endTime: "12:00" },
+      {
+        date: "2099-07-09",
+        startTime: "20:00",
+        endTime: "01:00",
+        endDate: "2099-07-10",
+      },
+    ],
+  };
+  globalThis.fetch = async (url, options) => {
+    assert.equal(
+      new URL(url).pathname,
+      `/v1/organizer-operations/inquiries/${inquiryId}/confirmation`,
+    );
+    assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+
+    return Response.json({
+      brief: {
+        confirmedAt: sentAt,
+        evidence: "Signed agreement TEST-17",
+        quotation: {
+          version: 2,
+          baseMinor: 100000,
+          totalMinor: 100000,
+          items: [],
+          scope,
+        },
+        tasks: [],
+      },
+    });
+  };
+  await act(async () =>
+    root.render(
+      createElement(ConfirmationPanel, {
+        organizerId: organizerSlug,
+        inquiryId,
+        onChange() {},
+      }),
+    ),
+  );
+
+  const rows = [
+    ...document.querySelectorAll(".quotation-event-scope > div"),
+  ].map((row) => row.textContent);
+
+  assert.ok(rows.some((row) => /Jul 8, 2099.*10:15 – 12:00/.test(row)));
+  assert.ok(
+    rows.some((row) => /Jul 9, 2099.*20:00.*1:00.*Jul 10, 2099/.test(row)),
+  );
+  assert.ok(
+    rows.includes(
+      "Recorded confirmation evidence (private)Signed agreement TEST-17",
+    ),
+  );
+  assert.ok(!rows.some((row) => row.includes("17:00")));
 });

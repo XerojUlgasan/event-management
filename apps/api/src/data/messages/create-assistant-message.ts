@@ -5,6 +5,7 @@ import {
 } from "./message-processing.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
+import { isOrganizerAssistantHandoff } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { linkToolCallsToReplyData } from "../ai/link-tool-calls-to-reply.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
@@ -68,7 +69,10 @@ export function createAssistantMessageData(
 
     // An earlier slow answer must not become the next reply target after a newer
     // turn delivered a booking summary or receipt.
-    if (conversation.booking_request_id) {
+    if (
+      conversation.booking_request_id ||
+      isOrganizerAssistantHandoff(conversation.ai_handoff)
+    ) {
       const laterBookingReply = await trx
         .selectFrom("ai_tool_calls as action")
         .innerJoin(

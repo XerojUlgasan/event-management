@@ -413,7 +413,15 @@ test("catalog browse and suggested replies coexist in both customer chats", asyn
       });
 
       try {
-        await act(async () => root.render(createElement(PublicChat)));
+        await act(async () =>
+          root.render(
+            createElement(
+              NotificationProvider,
+              null,
+              createElement(PublicChat),
+            ),
+          ),
+        );
         await act(async () =>
           container.querySelector(".public-chat-trigger").click(),
         );

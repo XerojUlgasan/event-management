@@ -2,7 +2,10 @@ import {
   reviewedServiceSchema,
   phoneNumberSchema,
 } from "@event-management/contracts/booking-draft";
-import { bookingStatusSchema } from "@event-management/contracts/booking-requests";
+import {
+  bookingStatusSchema,
+  salesMilestoneSchema,
+} from "@event-management/contracts/booking-requests";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import {
   BOOKING_ESTIMATED_DURATIONS,
@@ -194,6 +197,8 @@ export const cancelSchema = z.object({
 export const idParams = z.object({ id: z.string().uuid() });
 
 export const bookingSchema = z.object({
+  organizerId: z.uuid(),
+  salesMilestone: salesMilestoneSchema.nullable(),
   id: z.string().uuid(),
   reference: z.string(),
   organizerName: z.string().nullable(),

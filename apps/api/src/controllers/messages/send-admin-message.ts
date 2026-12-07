@@ -6,7 +6,9 @@ import {
 import { createRoute } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { messageBodySchema, adminMessageResultSchema } from "./schemas.js";
+import { adminMessageResultSchema } from "./schemas.js";
+import { adminReplyBodySchema } from "./inquiry-reply.js";
+import { InquiryMessageError } from "../../data/messages/create-message.js";
 import { json, errors, idParams } from "./http.js";
 import { sendAdminMessageService } from "../../services/messages/send-admin-message.js";
 
@@ -16,7 +18,7 @@ export const sendAdminMessageRoute = createRoute({
   middleware: [authorizeManagedConversation] as const,
   tags: ["Messages"],
   summary: "Reply to a customer as an admin",
-  request: { params: idParams, body: messageRequestBody(messageBodySchema) },
+  request: { params: idParams, body: messageRequestBody(adminReplyBodySchema) },
   responses: {
     201: {
       content: json(adminMessageResultSchema),
@@ -42,9 +44,15 @@ export const sendAdminMessageRouteHandler: AppRouteHandler<
       input.requestId,
       input.images,
       c.req.raw.signal,
+      undefined,
+      false,
+      input.inquiryReply,
     );
   } catch (error) {
-    if (error instanceof Error && error.message === "Message request conflict")
+    if (
+      error instanceof InquiryMessageError ||
+      (error instanceof Error && error.message === "Message request conflict")
+    )
       return jsonError(c, error.message, 409);
 
     throw error;

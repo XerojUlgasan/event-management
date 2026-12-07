@@ -7,13 +7,19 @@ import { body, json } from "../messages/http.js";
 import { createGuestToken, setGuestCookie } from "../../utils/guest-chat.js";
 import { resolveGuestTokenData } from "../../data/guest-chat/guest-conversation.js";
 import { bootstrapGuestChatService } from "../../services/guest-chat/bootstrap-conversation.js";
+import { findStorefrontOrganizer } from "../../services/venues/organizer-catalog.js";
+import { organizerSlugSchema } from "../organizers/schemas.js";
 
 export const bootstrapGuestConversationRoute = createRoute({
   method: "post",
   path: "/guest/conversation",
   tags: ["Guest chat"],
   summary: "Resume or create this browser's anonymous conversation",
-  request: { body: body(z.object({}).strict()) },
+  request: {
+    body: body(
+      z.strictObject({ organizerSlug: organizerSlugSchema.optional() }),
+    ),
+  },
   responses: {
     200: {
       content: json(guestThreadSchema),
@@ -26,11 +32,20 @@ export const bootstrapGuestConversationRoute = createRoute({
 export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
   typeof bootstrapGuestConversationRoute
 > = async (c) => {
+  const db = c.get("db");
+  const { organizerSlug } = c.req.valid("json");
+  const organizer = organizerSlug
+    ? await findStorefrontOrganizer(db, organizerSlug)
+    : undefined;
+
+  if (organizerSlug && !organizer)
+    return c.json({ error: "Storefront not found" }, 404);
+
   const presented = getCookie(c, GUEST_COOKIE);
-  const token = (await resolveGuestTokenData(c.get("db"), presented))
+  const token = (await resolveGuestTokenData(db, presented))
     ? presented!
     : createGuestToken();
-  const result = await bootstrapGuestChatService(c.get("db"), token);
+  const result = await bootstrapGuestChatService(db, token, organizer?.id);
   setGuestCookie(c, token);
 
   return c.json(result, 200);

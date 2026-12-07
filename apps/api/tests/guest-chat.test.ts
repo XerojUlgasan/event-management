@@ -1,4 +1,8 @@
 import {
+  testOrganizerId,
+  testOrganizerOptions,
+} from "./helpers/test-organizer.js";
+import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
 } from "./helpers/legacy-admin-fixture.js";
@@ -73,7 +77,7 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  pool = new Pool({ ...connection, database });
+  pool = new Pool({ ...connection, database, options: testOrganizerOptions });
   const root = new URL("../prisma/migrations/", import.meta.url);
 
   for (const entry of (await readdir(root, { withFileTypes: true }))
@@ -85,9 +89,18 @@ before(async () => {
   }
 
   await prepareLegacyOrganizer(pool);
+  await pool.query(
+    "insert into ai_agent_settings (id, organizer_id) values (1, $1)",
+    [testOrganizerId],
+  );
+  await pool.query(
+    "insert into business_information (id, organizer_id) values (1, $1)",
+    [testOrganizerId],
+  );
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   setTestConfig({ AI_GATEWAY_API_KEY: "fixture-key" });
   setTestConfig({ TEXT_MODEL: modelId });
+  setTestConfig({ EMBEDDING_MODEL: "google/gemini-embedding-2" });
   useReply("Hello from AMAC AI");
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -163,8 +176,8 @@ async function read(response: Response, status: number) {
   return value;
 }
 
-async function guest(cookie = "") {
-  const response = await call("/guest/conversation", cookie, {});
+async function guest(cookie = "", organizerSlug?: string) {
+  const response = await call("/guest/conversation", cookie, { organizerSlug });
   const value = await read(response, 200);
 
   return {
@@ -1716,6 +1729,125 @@ test("a guest conversation expiring before handoff commits receives no handoff m
     .executeTakeFirstOrThrow();
   assert.equal(audit.status, "failed");
   assert.equal(audit.assistant_message_id, null);
+});
+
+test("storefront chat resumes per organizer and customer, with private guest claim", async () => {
+  const firstSlug = "test-organizer";
+  const secondSlug = "second-chat-organizer";
+  const privateSlug = "private-chat-organizer";
+  await db
+    .insertInto("organizers")
+    .values([
+      { slug: secondSlug, name: "Second Organizer", published_at: new Date() },
+      { slug: privateSlug, name: "Private Organizer" },
+    ])
+    .execute();
+
+  await read(
+    await call("/guest/conversation", "", { organizerSlug: privateSlug }),
+    404,
+  );
+  await read(
+    await call(
+      `/messages/conversation?organizerSlug=${privateSlug}`,
+      customer.cookie,
+    ),
+    404,
+  );
+  await read(
+    await call("/guest/conversation", "", { organizerId: randomUUID() }),
+    400,
+  );
+
+  const first = await guest("", firstSlug);
+  const second = await guest(first.cookie, secondSlug);
+  const defaultGuest = await guest(second.cookie);
+  assert.equal(second.cookie, first.cookie);
+  assert.notEqual(second.conversation.id, first.conversation.id);
+  assert.notEqual(defaultGuest.conversation.id, first.conversation.id);
+  assert.equal(
+    (await guest(second.cookie, firstSlug)).conversation.id,
+    first.conversation.id,
+  );
+  assert.equal(
+    (await guest(first.cookie, secondSlug)).conversation.id,
+    second.conversation.id,
+  );
+  assert.equal(second.conversation.organizerName, "Second Organizer");
+  assert.equal(second.conversation.isOrganizerAssistant, true);
+  await read(
+    await call(
+      `/guest/conversations/${first.conversation.id}`,
+      (await guest()).cookie,
+    ),
+    404,
+  );
+
+  const customerChat = async (slug: string) =>
+    read(
+      await call(
+        `/messages/conversation?organizerSlug=${slug}`,
+        customer.cookie,
+      ),
+      200,
+    );
+
+  const [original, concurrent, elsewhere] = await Promise.all([
+    customerChat(firstSlug),
+    customerChat(firstSlug),
+    customerChat(secondSlug),
+  ]);
+  assert.equal(concurrent.conversation.id, original.conversation.id);
+  assert.notEqual(elsewhere.conversation.id, original.conversation.id);
+
+  const id = first.conversation.id;
+  await db
+    .updateTable("conversations")
+    .set({ ai_enabled: false })
+    .where("id", "=", id)
+    .execute();
+  const sent = await read(
+    await send(first, "Keep this organizer question"),
+    201,
+  );
+  const claim = await read(
+    await call(
+      `/guest/conversations/${id}/claim`,
+      `${customer.cookie}; ${first.cookie}`,
+      {},
+    ),
+    200,
+  );
+  assert.equal(claim.conversationId, id);
+  const claimed = await customerChat(firstSlug);
+  assert.equal(claimed.conversation.id, id);
+  assert.equal(claimed.messages[0].id, sent.message.id);
+  assert.equal(
+    (await customerChat(secondSlug)).conversation.id,
+    elsewhere.conversation.id,
+  );
+  assert.equal(
+    (await read(await call("/messages/conversation", customer.cookie), 200))
+      .conversation.isOrganizerAssistant,
+    false,
+  );
+
+  await read(await call(`/guest/conversations/${id}`, first.cookie), 404);
+  await read(await call(`/messages/conversations/${id}`, other.cookie), 404);
+  await read(await call(`/admin/conversations/${id}`, team.cookie), 403);
+  await read(
+    await call(`/admin/conversations/${id}/read`, team.cookie, {
+      messageId: sent.message.id,
+    }),
+    403,
+  );
+  await read(
+    await call(
+      `/organizer-workspaces/${firstSlug}/conversations/${id}`,
+      team.cookie,
+    ),
+    404,
+  );
 });
 
 test("validation, foreign cookie isolation, body caps, OpenAPI and Edge route registration match", async () => {

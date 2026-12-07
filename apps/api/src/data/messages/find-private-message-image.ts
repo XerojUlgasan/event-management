@@ -1,7 +1,12 @@
 import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
+import {
+  isOrganizerMember,
+  storefrontConversation,
+} from "../organizers/storefront-conversation.js";
 
 export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
   return db
@@ -13,11 +18,16 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "i.mime_type",
       "i.byte_size",
       "i.interpretation",
+      "i.validated_inquiry_photo",
       "c.customer_id",
       "c.organizer_id",
       "c.guest_identity_id",
     ])
     .select(guestIsActive().as("guest_active"))
+    .select(storefrontConversation("c").as("is_storefront_inquiry"))
+    .select(
+      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
+    )
     .where("i.id", "=", id)
     .executeTakeFirst();
 }
@@ -41,11 +51,16 @@ export async function canAdminReadMessageImageData(
   db: Kysely<DB>,
   organizerId: string,
   userId: string,
+  isStorefrontInquiry = false,
 ) {
   return !!(await db
     .selectFrom("organizers as o")
     .select("o.id")
     .where("o.id", "=", organizerId)
-    .where(canAdminAccessOrganizer(sql.ref("o.id"), userId))
+    .where(
+      isStorefrontInquiry
+        ? isOrganizerMember(sql.ref("o.id"), userId)
+        : canAdminAccessOrganizer(sql.ref("o.id"), userId),
+    )
     .executeTakeFirst());
 }

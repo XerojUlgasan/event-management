@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   organizerBookingHref,
   organizerConversationHref,
+  organizerMessagesLocation,
   organizerRecordSelection,
   organizerWorkspaceHref,
   organizerWorkspaceSegments,
@@ -13,9 +14,13 @@ test("record links encode IDs and explicit selections remain explicit", () => {
   const workspace = organizerWorkspaceHref("example");
   const booking = organizerBookingHref(workspace, "id / one");
   const message = organizerConversationHref(workspace, "id / one");
-  assert.equal(booking, "/app/organizers/example/bookings/id%20%2F%20one");
   assert.equal(
-    organizerRecordSelection("bookings", booking, "", workspace),
+    booking,
+    "/app/organizers/example/messages?inquiry=id%20%2F%20one",
+  );
+  assert.equal(
+    organizerMessagesLocation(new URL(booking, "https://example.test").search)
+      .inquiryId,
     "id / one",
   );
   assert.equal(
@@ -76,4 +81,24 @@ test("record links encode IDs and explicit selections remain explicit", () => {
     platformOrganizerHref("id/one"),
     "/app/platform/organizers/id%2Fone",
   );
+});
+
+test("an inquiry selection takes precedence and the inbox view is independent", () => {
+  assert.deepEqual(
+    organizerMessagesLocation("?inquiry=record&conversation=thread&view=all"),
+    {
+      inquiryId: "record",
+      conversationId: null,
+      inquiryView: false,
+    },
+  );
+  assert.deepEqual(
+    organizerMessagesLocation("?view=inquiries&conversation=thread"),
+    {
+      inquiryId: null,
+      conversationId: "thread",
+      inquiryView: true,
+    },
+  );
+  assert.equal(organizerMessagesLocation("?inquiry=").inquiryId, "");
 });

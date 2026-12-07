@@ -9,6 +9,7 @@ export type MessageDto = ChatMessage;
 export type ConversationDto = {
   id: string;
   organizerName: string;
+  isOrganizerAssistant: boolean;
   textOnly: boolean;
   customerId: string | null;
   customerName: string;
@@ -40,6 +41,7 @@ export function conversationDto(
   return {
     id: row.id,
     organizerName: row.organizer_name,
+    isOrganizerAssistant: row.is_organizer_assistant,
     textOnly: row.text_only,
     customerId: row.customer_id,
     customerName: row.customer_display_name ?? row.customer_email ?? "Guest",

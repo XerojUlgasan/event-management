@@ -1,3 +1,5 @@
+import type { EventScope } from "./inquiry-confirmation.js";
+
 export type QuotationDirection = "add" | "deduct";
 
 export type QuotationKind =
@@ -52,6 +54,7 @@ export type QuotationItemInput = ManualQuotationItem & { serviceId: null };
 type QuotationOfferRevision = { id: string; updatedAt: string };
 
 type QuotationSource = {
+  expectedScopeRevision?: string;
   expectedBookingUpdatedAt: string;
   packageId: string;
   expectedPackageUpdatedAt: string;
@@ -59,18 +62,30 @@ type QuotationSource = {
 };
 
 export type QuotationPreparation = QuotationSource & {
+  draft?: QuotationDraft | null;
+  scope?: EventScope;
   bookingRequestId: string;
   baseAmountMinor: number;
   items: QuotationItem[];
 };
 
 export type SendQuotationInput = QuotationSource & {
+  expectedDraftRevision?: string | null;
+  terms?: string | null;
   requestId: string;
   revisionReason: string | null;
   items: QuotationItemInput[];
 };
 
+export type QuotationDraft = {
+  revision: string;
+  items: QuotationItemInput[];
+  terms: string | null;
+  revisionReason: string | null;
+};
+
 export type Quotation = {
+  scope?: EventScope | null;
   id: string;
   bookingRequestId: string;
   version: number;

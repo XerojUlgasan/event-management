@@ -1,3 +1,4 @@
+import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -125,6 +126,7 @@ export async function saveCustomPackageService(
   actorId: string,
   input: CustomPackageInput,
   create: boolean,
+  options: { fromScratch?: boolean } = {},
 ) {
   const stagedIds: string[] = [];
   let previousMediaIds: string[] = [];
@@ -136,7 +138,8 @@ export async function saveCustomPackageService(
 
     const custom = await findCustomPackageData(db, id);
     const sourceId = create
-      ? (input.sourcePackageId ?? booking.package_id)
+      ? (input.sourcePackageId ??
+        (options.fromScratch ? null : booking.package_id))
       : custom?.id;
     const source = sourceId
       ? await findAnyPackageData(db, sourceId)
@@ -146,7 +149,7 @@ export async function saveCustomPackageService(
 
     if (!create && !source) return error("Package not found", 404);
 
-    if (["declined", "cancelled"].includes(booking.status))
+    if (await getInquiryTerminalState(db, booking))
       return error("Closed booking requests cannot be customized", 409);
 
     if (
@@ -208,7 +211,7 @@ export async function saveCustomPackageService(
       )
         return error("Booking or package changed. Refresh and try again", 409);
 
-      if (["declined", "cancelled"].includes(currentBooking.status))
+      if (await getInquiryTerminalState(trx, currentBooking))
         return error("Closed booking requests cannot be customized", 409);
 
       if (
@@ -235,6 +238,7 @@ export async function saveCustomPackageService(
         ? await createCustomPackageData(
             trx,
             id,
+            currentBooking.organizer_id,
             content,
             now,
             `private:${randomUUID()}`,

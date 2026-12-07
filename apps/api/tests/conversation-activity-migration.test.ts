@@ -1,3 +1,5 @@
+import { upgradeHistoricalFixture } from "./helpers/upgrade-historical-fixture.js";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -24,7 +26,11 @@ test("derived conversation activity preserves history and makes a formerly close
 
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
-    pool = new Pool({ ...connection, database: name });
+    pool = new Pool({
+      ...connection,
+      database: name,
+      options: testOrganizerOptions,
+    });
     const root = new URL("../prisma/migrations/", import.meta.url);
 
     for (const entry of (await readdir(root, { withFileTypes: true }))
@@ -128,6 +134,8 @@ test("derived conversation activity preserves history and makes a formerly close
       "INSERT INTO conversations(guest_identity_id) VALUES($1)",
       [identity],
     );
+    // Exercise today's delivery service after checking the historical schema in isolation.
+    await upgradeHistoricalFixture(pool, root, migration);
     setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(name) });
     ({ db: runtime } = await import("../src/db/client.js"));
     const { prepareQuotationService } =

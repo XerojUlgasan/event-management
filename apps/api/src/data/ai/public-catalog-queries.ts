@@ -1,0 +1,41 @@
+import type { Database } from "../catalog-canvas/catalog-canvas-types.js";
+import {
+  publishedPackages,
+  publishedServices,
+} from "../organizers/organizers.js";
+
+export function publicCatalogPackages(db: Database, organizerId?: string) {
+  const packages = organizerId
+    ? publishedPackages(db, organizerId)
+    : db
+        .selectFrom("packages")
+        .where("package_type", "=", "catalog")
+        .where("archived_at", "is", null)
+        .where("published_at", "is not", null);
+
+  return packages.where((eb) =>
+    eb.exists(
+      eb
+        .selectFrom("organizers as public_organizer")
+        .select("public_organizer.id")
+        .whereRef("public_organizer.id", "=", "packages.organizer_id")
+        .where("public_organizer.published_at", "is not", null),
+    ),
+  );
+}
+
+export function publicCatalogServices(db: Database, organizerId?: string) {
+  const services = organizerId
+    ? publishedServices(db, organizerId)
+    : db.selectFrom("services").where("archived_at", "is", null);
+
+  return services.where((eb) =>
+    eb.exists(
+      eb
+        .selectFrom("organizers as public_organizer")
+        .select("public_organizer.id")
+        .whereRef("public_organizer.id", "=", "services.organizer_id")
+        .where("public_organizer.published_at", "is not", null),
+    ),
+  );
+}

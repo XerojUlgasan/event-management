@@ -1,7 +1,7 @@
 import { reviewedServiceSchema } from "@event-management/contracts/booking-draft";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import { pesosToCentavos } from "@event-management/contracts/money";
-import type { Kysely, Selectable, Transaction } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { DB, BookingRequests } from "../../db/types.js";
 import type { BookingEstimatedDuration } from "@event-management/contracts/limits/booking-requests";
 import type { Status } from "../../controllers/booking-requests/schemas.js";
@@ -44,6 +44,34 @@ export async function bookingRequestDtos(
     ).map((day) => [day.id, day]),
   );
 
+  const milestones = await db
+    .selectFrom("booking_requests as b")
+    .leftJoin("inquiry_workflows as w", "w.booking_request_id", "b.id")
+    .leftJoin(
+      "inquiry_event_briefs as brief",
+      "brief.booking_request_id",
+      "b.id",
+    )
+    .select([
+      "b.id",
+      sql<"booking_confirmed" | "inquiry_closed" | "quote_sent" | null>`case
+      when brief.confirmed_at is not null then 'booking_confirmed'
+      when b.status in ('declined', 'cancelled') then null
+      when w.closed_at is not null then 'inquiry_closed'
+      when exists (select 1 from quotations q where q.booking_request_id=b.id and q.sent_at is not null and q.status <> 'draft') then 'quote_sent'
+      end`.as("milestone"),
+    ])
+    .where(
+      "b.id",
+      "in",
+      rows.map((row) => row.id),
+    )
+    .execute();
+
+  const publicMilestones = new Map(
+    milestones.map((row) => [row.id, row.milestone]),
+  );
+
   return rows.map((r) => {
     const inquiryDetails =
       r.inquiry_details == null
@@ -80,6 +108,8 @@ export async function bookingRequestDtos(
     return {
       id: r.id,
       reference: r.reference,
+      organizerId: r.organizer_id,
+      salesMilestone: publicMilestones.get(r.id) ?? null,
       organizerName: organizers.get(r.organizer_id) ?? null,
       customerId: r.customer_id,
       packageId: r.package_id,

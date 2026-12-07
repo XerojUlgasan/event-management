@@ -2,6 +2,7 @@ import {
   reviewForComposition,
   reviewForSend,
 } from "../../lib/services/messages/booking-review";
+import { observedInquiryCustomerMessageId } from "../../lib/services/messages/observed-inquiry-message";
 import { latestSuggestedReplyMessage } from "../../lib/services/messages/suggested-replies";
 import { navigateWorkspace } from "../../lib/navigation/workspace-navigation";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
@@ -41,6 +42,7 @@ import {
 import "../../styles/messages/messages.css";
 import { MessageAttachments, MessageImages } from "./MessageImages";
 import { CatalogRecommendations } from "./CatalogRecommendations";
+import { SharedCatalogCard } from "./SharedCatalogCard";
 import { CatalogBrowseActions } from "./CatalogBrowseActions";
 import { SuggestedReplies } from "./SuggestedReplies";
 import { MessageProcessing } from "./MessageProcessing";
@@ -146,7 +148,8 @@ export function MessagesWorkspace({
     body: string,
     files: File[],
     requestId: string,
-    reviewMessageId?: string,
+    // Customer booking review or the customer message observed by staff.
+    relatedMessageId?: string,
   ) => Promise<void>;
   failedMessageIds?: string[];
   failedMessageErrors?: Record<string, string>;
@@ -176,7 +179,6 @@ export function MessagesWorkspace({
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
   const detailsPanelId = useId();
-  const agentProfile = useAgentProfile();
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -202,7 +204,15 @@ export function MessagesWorkspace({
   const [fileDrafts, setFileDrafts] = useState<Record<string, File[]>>({});
   const files = activeId ? (fileDrafts[activeId] ?? []) : [];
   const sendKeys = useRef<
-    Record<string, { body: string; files: File[]; requestId: string }>
+    Record<
+      string,
+      {
+        body: string;
+        files: File[];
+        requestId: string;
+        answeredCustomerMessageId?: string;
+      }
+    >
   >({});
   const [pendingSends, setPendingSends] = useState<Record<string, boolean>>({});
   const sending = !!activeId && !!pendingSends[activeId];
@@ -224,6 +234,11 @@ export function MessagesWorkspace({
     (activeConversation?.id === activeId ? activeConversation : null) ??
     conversations.find((item) => item.id === activeId) ??
     null;
+
+  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
+  const assistantLabel = active?.isOrganizerAssistant
+    ? "AI assistant"
+    : agentProfile.senderLabel;
 
   const aiReplyPending =
     !!activeId &&
@@ -434,17 +449,26 @@ export function MessagesWorkspace({
           )
         : undefined;
 
-    const requestId =
+    const sameAttempt =
       !suggestion &&
       previous &&
       previous.body === body &&
       previous.files.length === sentFiles.length &&
       previous.files.every((file, i) => file === sentFiles[i])
-        ? previous.requestId
-        : crypto.randomUUID();
+        ? previous
+        : undefined;
 
-    if (!suggestion)
-      sendKeys.current[conversationId] = { body, files, requestId };
+    const attempt = sameAttempt ?? {
+      body,
+      files: sentFiles,
+      requestId: crypto.randomUUID(),
+      answeredCustomerMessageId: isTeam
+        ? undefined
+        : observedInquiryCustomerMessageId(active, messages),
+    };
+    const { requestId } = attempt;
+
+    if (!suggestion) sendKeys.current[conversationId] = attempt;
 
     if (isTeam) {
       if (suggestedMessage)
@@ -468,7 +492,12 @@ export function MessagesWorkspace({
     setSendError("");
 
     try {
-      await onSend(body, sentFiles, requestId);
+      await onSend(
+        body,
+        sentFiles,
+        requestId,
+        attempt.answeredCustomerMessageId,
+      );
       delete sendKeys.current[conversationId];
       setFileDrafts((previous) =>
         previous[conversationId] === sentFiles
@@ -517,7 +546,10 @@ export function MessagesWorkspace({
         )}
         {conversations.map((conversation) => {
           const name = isTeam
-            ? conversation.eventType || "General questions"
+            ? conversation.eventType ||
+              (conversation.isOrganizerAssistant &&
+                conversation.organizerName) ||
+              "General questions"
             : conversation.customerName;
           const conversationAvatar = isTeam
             ? initialsFromName(conversation.organizerName ?? "Organizer")
@@ -920,6 +952,12 @@ export function MessagesWorkspace({
                   ) : (
                     <Markdown source={message.body} variant="message" />
                   )}
+                  {message.sharedCatalog && (
+                    <SharedCatalogCard
+                      item={message.sharedCatalog}
+                      organizerName={active?.organizerName}
+                    />
+                  )}
                   <MessageImages
                     message={{
                       ...message,
@@ -953,7 +991,7 @@ export function MessagesWorkspace({
                   )}
                   <small className="message-meta">
                     {!mine &&
-                      `${message.senderRole === "assistant" ? agentProfile.senderLabel : message.senderName} · `}
+                      `${message.senderRole === "assistant" ? assistantLabel : message.senderName} · `}
                     {enPhTimeFormatter.format(new Date(message.createdAt))}
                   </small>
                 </div>
@@ -1071,6 +1109,7 @@ export function MessagesWorkspace({
             key={visibleQuotationId}
             quotationId={visibleQuotationId}
             bookingId={active?.bookingRequestId ?? undefined}
+            organizerId={organizerWorkspace?.id}
             admin={!isTeam}
           />
         </Dialog>

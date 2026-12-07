@@ -1,3 +1,7 @@
+import {
+  publicCatalogUrl,
+  type OrganizerCatalogScope,
+} from "./organizer-catalog-scope.js";
 import { MAX_CURSOR_LENGTH } from "@event-management/contracts/pagination";
 import { z } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
@@ -6,6 +10,7 @@ import type { DB } from "../../db/types.js";
 import {
   getPublicCatalogItemData,
   listPublicLinkedPackageIdsData,
+  listPublicLinkedServiceIdsData,
 } from "../../data/ai/get-public-catalog-item.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
@@ -32,16 +37,15 @@ const PAGE_CODE_POINTS = 4000;
 
 const positionSchema = z.strictObject({ offset: z.number().int().positive() });
 
-const link = (type: "package" | "service", slug: string) =>
-  `/${type === "package" ? "packages" : "services"}/${encodeURIComponent(slug)}`;
-
 export async function getPublicCatalogItemService({
   db,
   input: rawInput,
+  organizerCatalog,
   abortSignal,
 }: {
   db: Kysely<DB>;
   input: Input;
+  organizerCatalog?: OrganizerCatalogScope;
   abortSignal?: AbortSignal;
 }): Promise<{ markdown: string; nextCursor: string | null }> {
   const input = getPublicCatalogItemInputSchema.parse(rawInput);
@@ -51,14 +55,22 @@ export async function getPublicCatalogItemService({
     .transaction()
     .setIsolationLevel("repeatable read")
     .execute(async (trx) => {
-      const item = await getPublicCatalogItemData(trx, input);
+      const item = await getPublicCatalogItemData(
+        trx,
+        input,
+        organizerCatalog?.id,
+      );
 
       if (!item) throw new PublicCatalogItemNotFound();
 
-      const sections = await readCatalogSectionsService(trx, {
-        kind: input.catalogType,
-        id: item.id,
-      });
+      const sections = await readCatalogSectionsService(
+        trx,
+        {
+          kind: input.catalogType,
+          id: item.id,
+        },
+        organizerCatalog?.id,
+      );
 
       const packageIds = [
         ...new Set(
@@ -73,12 +85,28 @@ export async function getPublicCatalogItemService({
       const publicPackages = await listPublicLinkedPackageIdsData(
         trx,
         packageIds,
+        organizerCatalog?.id,
       );
+
+      const publicServices = organizerCatalog
+        ? await listPublicLinkedServiceIdsData(
+            trx,
+            sections.flatMap(({ widgets }) =>
+              widgets.flatMap((widget) =>
+                widget.type === "service" && widget.serviceId
+                  ? [widget.serviceId]
+                  : [],
+              ),
+            ),
+            organizerCatalog.id,
+          )
+        : null;
+
       const lines = [
         `# ${item.name}`,
         `Type: ${item.type}`,
         `ID: ${item.id}`,
-        `URL: ${link(item.type, item.slug)}`,
+        `URL: ${publicCatalogUrl(item.type, item.slug, organizerCatalog)}`,
         `Updated at: ${new Date(item.updated_at).toISOString()}`,
         `Description: ${item.description}`,
         ...(item.type === "package"
@@ -124,7 +152,15 @@ export async function getPublicCatalogItemService({
               widget.type === "package" ? widget.package : widget.service;
 
             if (
+              widget.type === "service" &&
+              publicServices &&
+              (!widget.serviceId || !publicServices.has(widget.serviceId))
+            )
+              continue;
+
+            if (
               !reference &&
+              !organizerCatalog &&
               item.type === "package" &&
               widget.type === "service"
             ) {
@@ -149,7 +185,7 @@ export async function getPublicCatalogItemService({
               `Linked ${widget.type}: ${reference.name}`,
               `ID: ${reference.id}`,
               `Type: ${widget.type}`,
-              `URL: ${link(widget.type, reference.slug)}`,
+              `URL: ${publicCatalogUrl(widget.type, reference.slug, organizerCatalog)}`,
               `Caption: ${widget.caption}`,
               ...(item.type === "package" && widget.type === "service"
                 ? includedServiceTermsLines(widget.serviceTerms)

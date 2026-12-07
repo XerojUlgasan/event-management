@@ -95,7 +95,10 @@ function EventDetails({
     <div className="conversation-details">
       <div className="conversation-details-heading">
         <span>Booking request</span>
-        <BookingStatusBadge status={booking.status} />
+        <BookingStatusBadge
+          status={booking.status}
+          milestone={booking.salesMilestone}
+        />
       </div>
       <h3>{booking.eventType}</h3>
       <dl className="conversation-details-fields">
@@ -134,7 +137,9 @@ function EventDetails({
       <InquirySelections details={booking.inquiryDetails} />
       <h4>Requested dates</h4>
       <p className="conversation-details-note">
-        Times use {booking.timeZone}. These dates are not reserved.
+        Times use {booking.timeZone}.
+        {booking.salesMilestone !== "booking_confirmed" &&
+          " These dates are not reserved."}
       </p>
       {booking.requestedDays?.length ? (
         <ul className="conversation-requested-days">
@@ -176,9 +181,11 @@ function EventDetails({
           )}
         </dl>
       )}
-      <p className="conversation-details-note">
-        An inquiry does not confirm a booking.
-      </p>
+      {booking.salesMilestone !== "booking_confirmed" && (
+        <p className="conversation-details-note">
+          An inquiry does not confirm a booking.
+        </p>
+      )}
       {!scopedOrganizer && (
         <ActionLink
           href={

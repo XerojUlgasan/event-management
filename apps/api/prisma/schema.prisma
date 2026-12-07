@@ -3,6 +3,7 @@ datasource db {
 }
 
 model User {
+  confirmedInquiryBriefs InquiryEventBrief[]
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   firebaseUid  String?   @unique @map("firebase_uid")
   passwordHash String?   @map("password_hash")
@@ -28,6 +29,7 @@ model User {
 }
 
 model Organizer {
+  confirmationRule Json? @map("confirmation_rule") @db.JsonB
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   slug String @unique
   name String
@@ -110,6 +112,7 @@ model Conversation {
   aiVersion       Int       @default(0) @map("ai_version")
   aiHandoff       Json?     @map("ai_handoff") @db.JsonB
   conversationMemory String? @map("conversation_memory") @db.Text
+  inquiryAttention Json? @map("inquiry_attention") @db.JsonB
   bookingRequestId String?  @unique @map("booking_request_id") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -143,6 +146,9 @@ model Message {
   readAt         DateTime?    @map("read_at") @db.Timestamptz(6)
   guestOrigin Boolean @default(false) @map("guest_origin")
   quotationId    String?      @unique @map("quotation_id") @db.Uuid
+  inquiryMilestone String? @map("inquiry_milestone")
+  inquiryReply Json? @map("inquiry_reply") @db.JsonB
+  sharedCatalog Json? @map("shared_catalog") @db.JsonB
   catalogBrowse Json? @map("catalog_browse") @db.JsonB
   catalogRecommendations Json? @map("catalog_recommendations") @db.JsonB
   suggestedReplies Json? @map("suggested_replies") @db.JsonB
@@ -163,6 +169,7 @@ model Message {
 
 model MessageImage {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  validatedInquiryPhoto Boolean @default(false) @map("validated_inquiry_photo")
   messageId String @map("message_id") @db.Uuid
   position Int
   storageKey String @unique @map("storage_key")
@@ -443,6 +450,7 @@ model SupportingDocumentChunk {
 }
 
 model Quotation {
+  inquiryEventBriefs InquiryEventBrief[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
   version Int
@@ -457,6 +465,7 @@ model Quotation {
   sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
   supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
   offeredPackageId String @map("offered_package_id") @db.Uuid
+  eventScope Json? @map("event_scope") @db.JsonB
   adjustmentsReviewed Boolean @default(true) @map("adjustments_reviewed")
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
   revisionReason String? @map("revision_reason")
@@ -467,6 +476,7 @@ model Quotation {
   message Message?
 
   @@unique([bookingRequestId, version])
+  @@unique([bookingRequestId, id], map: "quotations_booking_id_id_key")
   @@index([bookingRequestId, status])
   @@index([createdBy])
   @@index([previousQuotationId])
@@ -482,6 +492,8 @@ model AuditEvent {
   entityType String @map("entity_type")
   entityId String @map("entity_id") @db.Uuid
   metadata Json @default("{}") @db.JsonB
+  inquiryWorkflowBookingId String? @map("inquiry_workflow_booking_id") @db.Uuid
+  inquiryWorkflow InquiryWorkflow? @relation(fields: [organizerId, inquiryWorkflowBookingId], references: [organizerId, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "audit_events_inquiry_workflow_fkey")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
@@ -492,6 +504,8 @@ model AuditEvent {
 }
 
 model BookingRequest {
+  inquiryWorkflow InquiryWorkflow?
+  inquiryEventBriefs InquiryEventBrief[]
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   submittedAt DateTime? @default(now()) @map("submitted_at") @db.Timestamptz(6)
@@ -646,4 +660,39 @@ model ShowcaseRecord {
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@map("showcase_records")
+}
+
+// Private acquisition state. Tenant FK, due-date index and checks are specified in SQL.
+model InquiryWorkflow {
+  bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
+  bookingRequestId String @id @map("booking_request_id") @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+  followUpAction String? @map("follow_up_action")
+  followUpDueOn DateTime? @map("follow_up_due_on") @db.Date
+  followUpTimeZone String? @map("follow_up_time_zone")
+  revision Int @default(0)
+  details Json @default("{}") @db.JsonB
+  history AuditEvent[]
+
+  @@unique([organizerId, bookingRequestId], map: "inquiry_workflows_organizer_booking_key")
+
+  @@map("inquiry_workflows")
+}
+
+model InquiryEventBrief {
+  bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
+  quotation Quotation @relation(fields: [bookingRequestId, quotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction)
+  confirmer User @relation(fields: [confirmedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  bookingRequestId String @id @map("booking_request_id") @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  quotationId String @map("quotation_id") @db.Uuid
+  confirmedBy String @map("confirmed_by") @db.Uuid
+  confirmedAt DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  ruleSnapshot Json @map("rule_snapshot") @db.JsonB
+  evidence String
+  tasks Json @default("[]") @db.JsonB
+
+  @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")
+  @@map("inquiry_event_briefs")
 }

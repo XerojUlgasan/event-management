@@ -14,6 +14,7 @@ import type { AssistantToolContext } from "./assistant-tool-context.js";
 export function createAttachCatalogRecommendationsTool({
   db,
   customerMessageId,
+  organizerCatalog,
   turnId,
   assertActive,
   onPersistenceFailure,
@@ -86,6 +87,7 @@ export function createAttachCatalogRecommendationsTool({
         errorCode = "recommendations_unavailable";
         const recommendations = await buildCatalogRecommendations({
           db,
+          organizerCatalog,
           turnId,
           customerMessageId,
           items,

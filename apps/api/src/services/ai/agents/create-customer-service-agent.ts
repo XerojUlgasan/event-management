@@ -1,3 +1,4 @@
+import { createListOrganizerVenuesTool } from "../tools/list-organizer-venues.js";
 import { NoObjectGeneratedError, Output, ToolLoopAgent } from "ai";
 import { z } from "zod";
 import type { AgentSettings } from "@event-management/contracts/ai-agent-settings";
@@ -135,7 +136,8 @@ export function createCustomerServiceAgent({
   let resultCharactersRemaining = options.resultCharacterBudget ?? 200_000;
   const instructions = `${buildCustomerServicePrompt(settings, {
     catalogAttachments: true,
-  })}\n\n${suggestedReplyInstructions}`;
+    organizer: options.organizerCatalog,
+  })}\n\n${options.organizerCatalog ? suggestedReplyInstructions.replaceAll("AMAC ", "") : suggestedReplyInstructions}`;
 
   const toolContext = {
     ...options,
@@ -160,8 +162,10 @@ export function createCustomerServiceAgent({
     instructions,
     output: replyOutput,
     tools: {
-      searchSupportingDocuments:
-        createSearchSupportingDocumentsTool(toolContext),
+      ...(!options.organizerCatalog && {
+        searchSupportingDocuments:
+          createSearchSupportingDocumentsTool(toolContext),
+      }),
       ...(options.handoffScope
         ? {
             requestHumanHandoff: createRequestHumanHandoffTool({
@@ -177,7 +181,7 @@ export function createCustomerServiceAgent({
             }),
           }
         : {}),
-      ...(settings.allowBusinessInformation
+      ...(settings.allowBusinessInformation && !options.organizerCatalog
         ? {
             getBusinessInformation:
               createGetBusinessInformationTool(toolContext),
@@ -185,10 +189,19 @@ export function createCustomerServiceAgent({
         : {}),
       ...(settings.allowPublicCatalog
         ? {
-            attachCatalogBrowse: createAttachCatalogBrowseTool({
-              ...toolContext,
-              onCatalogBrowseAttached,
-            }),
+            ...(options.organizerCatalog
+              ? {
+                  listOrganizerVenues: createListOrganizerVenuesTool(
+                    toolContext,
+                    options.organizerCatalog,
+                  ),
+                }
+              : {
+                  attachCatalogBrowse: createAttachCatalogBrowseTool({
+                    ...toolContext,
+                    onCatalogBrowseAttached,
+                  }),
+                }),
             searchPublicCatalog: createSearchPublicCatalogTool({
               ...toolContext,
               readPhoto: readCatalogPhoto,

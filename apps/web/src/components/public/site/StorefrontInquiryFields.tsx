@@ -78,14 +78,18 @@ export function StorefrontInquiryFields({
           fields.dates.map((date, index) => (
             <div className="salikha-inquiry-date" key={index}>
               <FormField
-                label={index === 0 ? "Event date" : `Event date ${index + 1}`}
+                label={
+                  index === 0
+                    ? "Event date (optional)"
+                    : `Event date ${index + 1}`
+                }
               >
                 {(props) => (
                   <Input
                     {...props}
                     name={`eventDate-${index + 1}`}
                     type="date"
-                    required
+                    required={fields.dates.length > 1}
                     min={earliest}
                     value={date}
                     onChange={(event) =>
