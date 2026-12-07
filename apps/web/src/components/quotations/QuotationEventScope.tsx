@@ -1,14 +1,17 @@
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import { formatEnPh } from "../../lib/utils/formatting/dates";
+import { formatClockTime, formatEnPh } from "../../lib/utils/formatting/dates";
 
 function eventTime(value: string | null, zone: string | null) {
-  if (!value || !value.includes("T")) return value;
+  if (!value) return null;
+
+  if (!value.includes("T")) return formatClockTime(value);
 
   return formatEnPh(new Date(value), {
     hour: "numeric",
     minute: "2-digit",
+    hour12: true,
     timeZone: zone ?? "UTC",
   });
 }

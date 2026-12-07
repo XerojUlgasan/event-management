@@ -5,10 +5,11 @@ import type {
   ConfirmInquiryInput,
 } from "@event-management/contracts/inquiry-confirmation";
 import {
-  Badge,
   Button,
   FormField,
+  Icon,
   Input,
+  Panel,
   Select,
   Textarea,
 } from "@event-management/ui";
@@ -97,36 +98,46 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
   if (forbidden) return null;
 
   const quote = data?.brief?.quotation ?? data?.currentQuote;
+  const showConfirmationForm =
+    confirming && data?.canConfirm && quote && data.ruleRevision;
+  const showRuleForm = data?.canManageRule && editing;
+
+  const feedback = error && (
+    <div className="inquiry-drawer-error">
+      <p role="alert">{error}</p>
+      <Button
+        variant="light"
+        disabled={busy}
+        onClick={() => setRefresh((x) => x + 1)}
+      >
+        Refresh
+      </Button>
+    </div>
+  );
 
   return (
-    <section
-      className="inquiry-record-section inquiry-confirmation"
+    <Panel
+      as="section"
+      className="inquiry-record-section inquiry-confirmation inquiry-drawer-section"
       aria-label="Booking confirmation"
     >
       <h2>{data?.brief ? "Event handoff" : "Booking confirmation"}</h2>
-      {error && (
-        <div role="alert">
-          {error}{" "}
-          <Button
-            variant="light"
-            disabled={busy}
-            onClick={() => setRefresh((x) => x + 1)}
-          >
-            Refresh
-          </Button>
-        </div>
-      )}
+      {!showConfirmationForm && !showRuleForm && feedback}
       {!data && !error && <p role="status">Loading confirmation…</p>}
       {data?.brief && quote ? (
         <>
-          <Badge tone="success">Booking confirmed</Badge>
-          <p>
-            Agreed quotation · Version {quote.version} ·{" "}
-            {formatPesosFromMinor(quote.totalMinor)}
-          </p>
+          <dl className="quotation-event-scope">
+            <div>
+              <dt>Agreed quotation · Version {quote.version}</dt>
+              <dd>{formatPesosFromMinor(quote.totalMinor)}</dd>
+            </div>
+          </dl>
           {quote.scope && <QuotationEventScope scope={quote.scope} />}
           <details>
-            <summary>Agreed charges</summary>
+            <summary>
+              Agreed charges
+              <Icon name="chevron" size={16} />
+            </summary>
             <dl className="quotation-event-scope">
               <div>
                 <dt>Package base</dt>
@@ -154,41 +165,51 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
               <dd>{data.brief.evidence}</dd>
             </div>
           </dl>
-          <strong>Delivery tasks</strong>
-          {data.brief.tasks.length ? (
-            <ul>
-              {data.brief.tasks.map((task, i) => (
-                <li key={i}>
-                  {task.action}
-                  {task.dueOn && <> · {bookingDate(task.dueOn)}</>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No outstanding tasks recorded.</p>
-          )}
+          <div className="inquiry-delivery-tasks">
+            <h3>Delivery tasks</h3>
+            {data.brief.tasks.length ? (
+              <ul>
+                {data.brief.tasks.map((task, i) => (
+                  <li key={i}>
+                    {task.action}
+                    {task.dueOn && <> · {bookingDate(task.dueOn)}</>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>No outstanding tasks recorded.</p>
+            )}
+          </div>
         </>
       ) : (
         data && (
           <>
-            <p>
-              {!data.rule ? (
-                "The business owner must define the confirmation rule before a booking can be confirmed."
-              ) : !quote ? (
-                "Send an itemized quotation to enable confirmation."
-              ) : !quote.scope ? (
-                "Send a revised quotation to capture the event details for handoff."
-              ) : (
-                <>
-                  Current quotation · Version {quote.version} ·{" "}
-                  {formatPesosFromMinor(quote.totalMinor)}
-                </>
-              )}
-            </p>
-            {data.rule && (
+            {!data.rule ? (
               <p>
-                <strong>Required evidence</strong> · {data.rule.evidencePrompt}
+                The business owner must define the confirmation rule before a
+                booking can be confirmed.
               </p>
+            ) : !quote ? (
+              <p>Send an itemized quotation to enable confirmation.</p>
+            ) : !quote.scope ? (
+              <p>
+                Send a revised quotation to capture the event details for
+                handoff.
+              </p>
+            ) : null}
+            {data.rule && (
+              <dl className="quotation-event-scope">
+                {quote?.scope && (
+                  <div>
+                    <dt>Current quotation · Version {quote.version}</dt>
+                    <dd>{formatPesosFromMinor(quote.totalMinor)}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Required evidence</dt>
+                  <dd>{data.rule.evidencePrompt}</dd>
+                </div>
+              </dl>
             )}
             {data.canConfirm && !confirming && (
               <Button onClick={() => setConfirming(true)}>
@@ -303,8 +324,13 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
                   and creates the event brief. Any open follow-up becomes a
                   delivery task.
                 </p>
+                {feedback}
                 <div className="quotation-actions">
-                  <Button type="submit" disabled={busy || !evidence.trim()}>
+                  <Button
+                    type="submit"
+                    disabled={!evidence.trim()}
+                    pending={busy}
+                  >
                     Confirm booking
                   </Button>
                   <Button
@@ -371,8 +397,9 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
                     />
                   )}
                 </FormField>
+                {feedback}
                 <div className="quotation-actions">
-                  <Button type="submit" disabled={busy}>
+                  <Button type="submit" pending={busy}>
                     Save rule
                   </Button>
                   <Button
@@ -386,7 +413,7 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
                   {data.rule && (
                     <Button
                       type="button"
-                      variant="light"
+                      variant="danger"
                       disabled={busy}
                       onClick={() =>
                         void save(() =>
@@ -406,6 +433,6 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
           </>
         )
       )}
-    </section>
+    </Panel>
   );
 }

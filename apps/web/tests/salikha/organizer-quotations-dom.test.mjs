@@ -229,7 +229,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   const drawer = document.querySelector("dialog");
   assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
   assert.match(drawer.textContent, /Early planning discount.*−₱125.50/);
-  assert.match(drawer.textContent, /10:15 – 17:00 · Asia\/Manila/);
+  assert.match(drawer.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
   assert.equal(
     drawer.querySelector("a").getAttribute("href"),
     `${workspaceHref}/messages?inquiry=${inquiryId}`,
@@ -406,14 +406,14 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
     ...document.querySelectorAll(".quotation-event-scope > div"),
   ].map((row) => row.textContent);
 
-  assert.ok(rows.some((row) => /Jul 8, 2099.*10:15 – 12:00/.test(row)));
+  assert.ok(rows.some((row) => /Jul 8, 2099.*10:15 AM – 12:00 PM/.test(row)));
   assert.ok(
-    rows.some((row) => /Jul 9, 2099.*20:00.*1:00.*Jul 10, 2099/.test(row)),
+    rows.some((row) => /Jul 9, 2099.*8:00 PM.*1:00 AM.*Jul 10, 2099/.test(row)),
   );
   assert.ok(
     rows.includes(
       "Recorded confirmation evidence (private)Signed agreement TEST-17",
     ),
   );
-  assert.ok(!rows.some((row) => row.includes("17:00")));
+  assert.ok(!rows.some((row) => row.includes("5:00 PM")));
 });

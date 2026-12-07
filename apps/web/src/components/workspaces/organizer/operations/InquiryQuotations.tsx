@@ -5,6 +5,7 @@ import {
   Button,
   FormField,
   Input,
+  Panel,
   useNotifications,
 } from "@event-management/ui";
 import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
@@ -47,6 +48,7 @@ export function InquiryQuotations({
   const pkg = proposal?.package ?? null;
   const needsProposal =
     !pkg || (pkg.packageType === "catalog" && Boolean(pkg.archivedAt));
+  const showProposalForm = !closed && needsProposal && creating && !!proposal;
 
   async function load() {
     const ticket = generation.bump();
@@ -124,21 +126,22 @@ export function InquiryQuotations({
   }
 
   return (
-    <section
+    <Panel
+      as="section"
       id={inquiryQuotationsId}
-      className="inquiry-record-section"
+      className="inquiry-record-section inquiry-drawer-section"
       aria-labelledby={headingId}
     >
       <h2 id={headingId}>Quotations</h2>
-      {error && (
-        <p role="alert">
-          {error}{" "}
+      {error && !showProposalForm && (
+        <div className="inquiry-drawer-error">
+          <p role="alert">{error}</p>
           {!proposal && (
             <Button variant="secondary" onClick={() => void load()}>
               Retry proposal
             </Button>
           )}
-        </p>
+        </div>
       )}
       {!proposal && !error && <p role="status">Loading proposal…</p>}
       {proposal && (
@@ -185,6 +188,11 @@ export function InquiryQuotations({
                     />
                   )}
                 </FormField>
+                {error && (
+                  <div className="inquiry-drawer-error">
+                    <p role="alert">{error}</p>
+                  </div>
+                )}
                 <div className="quotation-actions quotation-actions-start">
                   <Button type="submit" pending={saving}>
                     Save private proposal
@@ -200,7 +208,7 @@ export function InquiryQuotations({
                 </div>
               </form>
             ) : (
-              <Button variant="secondary" onClick={() => setCreating(true)}>
+              <Button onClick={() => setCreating(true)}>
                 Create private proposal
               </Button>
             ))}
@@ -231,6 +239,6 @@ export function InquiryQuotations({
           />
         </>
       )}
-    </section>
+    </Panel>
   );
 }
