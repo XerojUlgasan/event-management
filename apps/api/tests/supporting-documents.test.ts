@@ -23,6 +23,7 @@ import {
 import routes from "../src/controllers/ai/index.js";
 import organizerRoutes from "../src/controllers/organizers/index.js";
 import type { DB } from "../src/db/types.js";
+import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
 import type { HonoEnv } from "../src/types/hono.js";
 import { hashSessionToken } from "../src/utils/session.js";
@@ -206,7 +207,10 @@ const search = (query: string, cookie?: string) =>
   });
 
 const work = () =>
-  runOneBackgroundJob(db, { signal: AbortSignal.timeout(30_000) });
+  runOneBackgroundJob(db, {
+    signal: AbortSignal.timeout(30_000),
+    jobTypes: edgeJobWorkers.documents.jobTypes,
+  });
 
 const documents = async () =>
   supportingDocumentsResponseSchema.parse(
@@ -297,6 +301,21 @@ test("admin can upload, retry, inspect and delete a private PDF and its chunks",
   assert.equal(document.state, "extracting");
   assert.equal(objects.size, 1);
   assert.equal(providerCalls, 0);
+  const unrelated = await db
+    .insertInto("background_jobs")
+    .values([
+      { type: "embed_package", payload: { packageId: randomUUID() } },
+      {
+        type: "process_image_message",
+        payload: {
+          messageId: randomUUID(),
+          conversationId: randomUUID(),
+          aiVersion: 0,
+        },
+      },
+    ])
+    .returning("id")
+    .execute();
 
   assert.equal(await work(), true);
   const chunks = await db
@@ -378,6 +397,27 @@ test("admin can upload, retry, inspect and delete a private PDF and its chunks",
   assert.equal(ready.state, "ready");
   assert.equal(ready.embeddedCount, chunks.length);
   assert.equal(providerCalls, chunks.length + 4);
+  const waiting = await db
+    .selectFrom("background_jobs")
+    .select(["status", "attempts"])
+    .where(
+      "id",
+      "in",
+      unrelated.map(({ id }) => id),
+    )
+    .execute();
+  assert.deepEqual(
+    waiting,
+    unrelated.map(() => ({ status: "pending", attempts: 0 })),
+  );
+  await db
+    .deleteFrom("background_jobs")
+    .where(
+      "id",
+      "in",
+      unrelated.map(({ id }) => id),
+    )
+    .execute();
 
   const query = "  How do I prepare the venue?  ";
   assert.equal((await search(query)).status, 401);

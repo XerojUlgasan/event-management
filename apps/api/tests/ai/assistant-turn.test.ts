@@ -6278,7 +6278,37 @@ test("supporting document and business lookups reach the customer model and reta
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  const foreignDocument = await db
+    .insertInto("supporting_documents")
+    .values({
+      original_filename: "Foreign handbook.pdf",
+      storage_key: `${randomUUID()}.pdf`,
+      mime_type: "application/pdf",
+      byte_size: 500,
+      file_sha256: "c".repeat(64),
+      pipeline_version: "fixture",
+      extraction_status: "complete",
+      page_count: 1,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const vector = JSON.stringify([1, ...Array<number>(767).fill(0)]);
+  const ownedVector = JSON.stringify([0.9, 0.1, ...Array<number>(766).fill(0)]);
+  await db
+    .insertInto("supporting_document_chunks")
+    .values({
+      document_id: foreignDocument.id,
+      ordinal: 1,
+      page_start: 1,
+      page_end: 1,
+      heading_path: ["Foreign"],
+      content_text: "Foreign passage",
+      content_hash: "c".repeat(64),
+      embedding: sql<string>`${vector}`,
+      embedding_model: "google/gemini-embedding-2",
+      embedded_at: new Date(),
+    })
+    .execute();
   await db
     .insertInto("supporting_document_chunks")
     .values(
@@ -6290,7 +6320,7 @@ test("supporting document and business lookups reach the customer model and reta
         heading_path: ["Venue", `Section ${index + 1}`],
         content_text: `Passage ${index + 1}`,
         content_hash: "b".repeat(64),
-        embedding: sql<string>`${vector}`,
+        embedding: sql<string>`${ownedVector}`,
         embedding_model: "google/gemini-embedding-2",
         embedded_at: new Date(),
       })),
@@ -6298,6 +6328,14 @@ test("supporting document and business lookups reach the customer model and reta
     .execute();
   globalThis.fetch = async () =>
     Response.json({ embeddings: [JSON.parse(vector)], warnings: [] });
+
+  const conversationId = (
+    await db
+      .insertInto("conversations")
+      .values({ customer_id: customer.id, organizer_id: sourceOrganizer.id })
+      .returning("id")
+      .executeTakeFirstOrThrow()
+  ).id;
 
   try {
     useToolCalls([
@@ -6308,7 +6346,7 @@ test("supporting document and business lookups reach the customer model and reta
       { toolName: "getBusinessInformation", input: {} },
     ]);
     const result = await send(
-      await conversation(),
+      conversationId,
       "What does the handbook say about access and what are your business details?",
     );
     assert.ok(result.assistantMessage);
@@ -6394,6 +6432,14 @@ test("supporting document and business lookups reach the customer model and reta
     assert.doesNotMatch(JSON.stringify(audit.output), /Passage|Venue handbook/);
   } finally {
     globalThis.fetch = originalFetch;
+    await db
+      .deleteFrom("conversations")
+      .where("id", "=", conversationId)
+      .execute();
+    await db
+      .deleteFrom("supporting_documents")
+      .where("id", "=", foreignDocument.id)
+      .execute();
     await db
       .deleteFrom("supporting_documents")
       .where("id", "=", document.id)

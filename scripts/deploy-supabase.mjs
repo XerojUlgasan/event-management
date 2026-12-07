@@ -137,7 +137,7 @@ function deploy() {
     { SUPABASE_ACCESS_TOKEN },
   );
   run(
-    "Configuring catalog and image-message schedules",
+    "Configuring background worker schedules",
     [
       "--filter",
       "@event-management/api",

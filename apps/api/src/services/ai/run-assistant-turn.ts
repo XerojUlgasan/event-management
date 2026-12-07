@@ -680,6 +680,7 @@ export async function runAssistantTurnService({
     customerMessageId,
     turnId,
     organizerCatalog,
+    organizerId: conversation.organizer_id,
     ...(!organizerCatalog && { handoffScope: turnScope }),
     ...(memory && (!conversation.booking_request_id || draft)
       ? {

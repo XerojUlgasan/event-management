@@ -6,7 +6,7 @@ export async function searchSupportingDocumentsData(
   db: Kysely<DB>,
   embedding: number[],
   model: string,
-  organizerId?: string,
+  organizerId: string,
 ) {
   const extension = await sql<{ schema: string }>`
     select n.nspname as schema from pg_catalog.pg_extension e
@@ -33,12 +33,8 @@ export async function searchSupportingDocumentsData(
       select c.id, c.embedding OPERATOR(${sql.id(schema)}.<=>) ${vector} as distance
       from supporting_document_chunks c
       where c.embedding is not null and c.embedding_model = ${model}
-        ${
-          organizerId !== undefined
-            ? sql`and exists (select 1 from supporting_documents d
-          where d.id = c.document_id and d.organizer_id = ${organizerId}::uuid)`
-            : sql``
-        }
+        and exists (select 1 from supporting_documents d
+          where d.id = c.document_id and d.organizer_id = ${organizerId}::uuid)
       order by distance, c.id
       limit ${SUPPORTING_DOCUMENT_SEARCH_LIMIT}
     )
@@ -50,7 +46,7 @@ export async function searchSupportingDocumentsData(
     left join lateral (
       select created_at from background_jobs
       where type = 'embed_document_chunk' and dedupe_key = c.id::text
-        ${organizerId !== undefined ? sql`and organizer_id = d.organizer_id` : sql``}
+        and organizer_id = d.organizer_id
       order by created_at asc, id asc limit 1
     ) first_job on true
     where ranked.distance < 'Infinity'::double precision

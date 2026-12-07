@@ -138,9 +138,7 @@ async function main() {
 
   try {
     await scheduleEdgeWorkers(client, functionUrl);
-    console.log(
-      "Production catalog and image-message schedules are configured.",
-    );
+    console.log("Production background worker schedules are configured.");
   } finally {
     await client.end();
   }
