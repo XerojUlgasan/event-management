@@ -12,11 +12,11 @@ import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
 } from "@event-management/contracts/limits/booking-requests";
-import type { StorefrontListing } from "../../../lib/data/salikha/storefront";
+import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
   selectInquiryListing,
   type InquirySelections,
-} from "../../../lib/services/salikha/storefront-intent";
+} from "../../lib/services/salikha/storefront-intent";
 
 const collections = ["packages", "services", "venues"] as const;
 

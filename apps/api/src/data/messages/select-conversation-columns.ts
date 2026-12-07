@@ -23,6 +23,7 @@ export function selectConversationColumnsData(db: Database) {
       "c.organizer_id",
       organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
       "o.name as organizer_name",
+      "o.slug as organizer_slug",
       "c.guest_identity_id",
       "c.claimed_guest_identity_id",
       conversationActivity().as("last_activity_at"),

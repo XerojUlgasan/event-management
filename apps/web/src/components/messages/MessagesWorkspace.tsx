@@ -272,6 +272,7 @@ export function MessagesWorkspace({
     setSendError("");
     setContext(null);
     setQuotationId(null);
+    setBookingConversationId(null);
     generation.bump();
 
     return () => {
@@ -698,19 +699,24 @@ export function MessagesWorkspace({
             </h2>
             <small title={activeDetail}>{activeDetail}</small>
           </div>
-          {viewerRole === "customer" && active && !active.bookingRequestId && (
-            <Button
-              variant="secondary"
-              className="message-booking-action"
-              aria-label="Create booking request"
-              title="Create booking request"
-              aria-haspopup="dialog"
-              onClick={() => setBookingConversationId(active.id)}
-            >
-              <Icon name="plus" size={20} />
-              <span>Create booking request</span>
-            </Button>
-          )}
+          {viewerRole === "customer" &&
+            active?.organizerId &&
+            active.organizerSlug &&
+            active.customerId &&
+            !active.isOrganizerAssistant &&
+            !active.bookingRequestId && (
+              <Button
+                variant="secondary"
+                className="message-booking-action"
+                aria-label="Create booking request"
+                title="Create booking request"
+                aria-haspopup="dialog"
+                onClick={() => setBookingConversationId(active.id)}
+              >
+                <Icon name="plus" size={20} />
+                <span>Create booking request</span>
+              </Button>
+            )}
           {active && (active.bookingRequestId || onToggleAi) && (
             <div
               className="message-head-actions"
@@ -1114,16 +1120,22 @@ export function MessagesWorkspace({
           />
         </Dialog>
       )}
-      {bookingConversationId && bookingConversationId === active?.id && (
-        <ConversationBooking
-          conversationId={bookingConversationId}
-          onClose={() => {
-            setBookingConversationId(null);
-            onBookingClosed?.();
-          }}
-          onSubmitted={() => onBookingSubmitted?.()}
-        />
-      )}
+      {bookingConversationId &&
+        bookingConversationId === active?.id &&
+        active.organizerId &&
+        active.organizerSlug && (
+          <ConversationBooking
+            key={`${active.id}:${active.organizerId}:${active.organizerSlug}`}
+            conversationId={bookingConversationId}
+            organizerId={active.organizerId}
+            organizerSlug={active.organizerSlug}
+            onClose={() => {
+              setBookingConversationId(null);
+              onBookingClosed?.();
+            }}
+            onSubmitted={() => onBookingSubmitted?.()}
+          />
+        )}
       {context?.conversationId === activeId && active?.bookingRequestId && (
         <ConversationContext
           key={`${active.id}:${context.view}`}

@@ -1,4 +1,4 @@
-import "../../../styles/public/storefront-inquiry.css";
+import "../../styles/booking-requests/storefront-inquiry.css";
 import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 import {
   ActionLink,
@@ -14,13 +14,13 @@ import {
   type PublicOrganizer,
   type StorefrontInquiryReceipt,
   type StorefrontListing,
-} from "../../../lib/data/salikha/storefront";
-import { useAuth } from "../../../lib/auth/AuthProvider";
+} from "../../lib/data/salikha/storefront";
+import { useAuth } from "../../lib/auth/AuthProvider";
 import {
   customerBookingRequestPath,
   customerConversationPath,
-} from "../../../lib/navigation/workspace-navigation";
-import { ApiError } from "../../../lib/http/request";
+} from "../../lib/navigation/workspace-navigation";
+import { ApiError } from "../../lib/http/request";
 import {
   clearStorefrontInquiryDraft,
   inquiryFieldError,
@@ -34,10 +34,10 @@ import {
   type InquiryFields,
   type StorefrontInquiryContext,
   type StorefrontIntent,
-} from "../../../lib/services/salikha/storefront-intent";
-import { canUseCustomerWorkspace } from "../../app/routes";
-import { formatEnPhDate } from "../../../lib/utils/formatting/dates";
-import { AuthDialog } from "../../auth/AuthDialog";
+} from "../../lib/services/salikha/storefront-intent";
+import { canUseCustomerWorkspace } from "../app/routes";
+import { formatEnPhDate } from "../../lib/utils/formatting/dates";
+import { AuthDialog } from "../auth/AuthDialog";
 import { StorefrontInquiryFields } from "./StorefrontInquiryFields";
 import {
   InquirySelectionSummary,
@@ -101,6 +101,7 @@ export function StorefrontInquiry({
   resume = false,
   autoOpen = false,
   unavailableIntent,
+  conversation,
 }: {
   organizer?: Pick<PublicOrganizer, "id" | "slug" | "name">;
   listing?: StorefrontListing;
@@ -108,6 +109,7 @@ export function StorefrontInquiry({
   resume?: boolean;
   autoOpen?: boolean;
   unavailableIntent?: StorefrontIntent;
+  conversation?: { id: string; onClose: () => void; onSubmitted: () => void };
 }) {
   const { status, profile, sessionCheck, refreshSession, signOut } = useAuth();
   const { notifyError } = useNotifications();
@@ -115,6 +117,7 @@ export function StorefrontInquiry({
     organizerSlug: organizer.slug,
     organizerName: organizer.name,
     organizerId: organizer.id,
+    conversationId: conversation?.id,
     listing:
       unavailableIntent?.listing ??
       (listing
@@ -293,14 +296,17 @@ export function StorefrontInquiry({
 
       setInquiry({ context, draft: { ...draft, attempt } });
 
-      const result = await sendStorefrontInquiry(
-        context.organizerId,
-        inquiryPayload(draft, attempt),
-      );
+      const result = await sendStorefrontInquiry(context.organizerId, {
+        ...inquiryPayload(draft, attempt),
+        ...(context.conversationId
+          ? { conversationId: context.conversationId }
+          : {}),
+      });
       setReceipt(result);
       clearStorefrontInquiryDraft(context);
       setHasSaved(false);
       setStage("receipt");
+      conversation?.onSubmitted();
     } catch (cause) {
       if (
         cause instanceof ApiError &&
@@ -338,7 +344,7 @@ export function StorefrontInquiry({
 
   return (
     <>
-      {(current || hasSaved) && (
+      {!conversation && (current || hasSaved) && (
         <Button
           className="salikha-primary"
           icon="message"
@@ -361,6 +367,7 @@ export function StorefrontInquiry({
             setStage(null);
             setReceipt(null);
             setError("");
+            conversation?.onClose();
           }}
           title={
             <span ref={stageTitle} tabIndex={-1}>
@@ -486,12 +493,18 @@ export function StorefrontInquiry({
                 )}
                 {stage === "receipt" && receipt && (
                   <>
-                    <ActionLink
-                      variant="solid"
-                      href={customerConversationPath(receipt.conversationId)}
-                    >
-                      Open conversation
-                    </ActionLink>
+                    {conversation ? (
+                      <Button onClick={conversation.onClose}>
+                        Back to conversation
+                      </Button>
+                    ) : (
+                      <ActionLink
+                        variant="solid"
+                        href={customerConversationPath(receipt.conversationId)}
+                      >
+                        Open conversation
+                      </ActionLink>
+                    )}
                     <ActionLink
                       href={customerBookingRequestPath(receipt.inquiryId)}
                     >

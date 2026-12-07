@@ -10,8 +10,8 @@ import {
   maxInquiryDates,
   maxInquiryGuests,
   type InquiryFields,
-} from "../../../lib/services/salikha/storefront-intent";
-import { earliestSelectableEventDate } from "../../../lib/utils/booking-requests/booking-dates";
+} from "../../lib/services/salikha/storefront-intent";
+import { earliestSelectableEventDate } from "../../lib/utils/booking-requests/booking-dates";
 
 export function StorefrontInquiryFields({
   fields,

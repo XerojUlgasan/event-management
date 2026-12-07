@@ -108,7 +108,7 @@ before(async () => {
     "/src/lib/auth/AuthProvider.tsx",
   ));
   ({ StorefrontInquiry } = await server.ssrLoadModule(
-    "/src/components/public/site/StorefrontInquiry.tsx",
+    "/src/components/booking-requests/StorefrontInquiry.tsx",
   ));
   service = await server.ssrLoadModule(
     "/src/lib/services/salikha/storefront-intent.ts",
@@ -133,7 +133,7 @@ before(async () => {
         ? Response.json(
             {
               inquiryId: "saved-inquiry",
-              conversationId: "saved-thread",
+              conversationId: posts.at(-1).conversationId ?? "saved-thread",
               reference: "BR-SAVED",
             },
             { status: 201 },
@@ -178,6 +178,7 @@ async function mount(
   resume = false,
   selectedListing = listing,
   unavailableIntent,
+  props,
 ) {
   await unmount();
   container = document.createElement("div");
@@ -197,6 +198,7 @@ async function mount(
             listing: selectedListing,
             items,
             resume,
+            ...props,
           }),
         ),
       ),
@@ -565,4 +567,46 @@ test("service entry preselects the service on the shared selection step", async 
     container.querySelector(".salikha-inquiry-selections").textContent,
     /Garden Reception/,
   );
+});
+
+test("Messages keeps reviewed fields and retries scoped to the originating thread", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  let refreshed = 0;
+
+  const openConversation = (id) =>
+    mount(false, null, undefined, {
+      autoOpen: true,
+      conversation: {
+        id,
+        onClose() {},
+        onSubmitted() {
+          refreshed++;
+        },
+      },
+    });
+
+  await openConversation("thread-one");
+  await click("Continue to event details");
+  await enter('[name="eventType"]', "Event in the first thread");
+  await enter('[type="date"]', "2099-08-18");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await click("Review inquiry");
+
+  await openConversation("thread-two");
+  await click("Continue to event details");
+  assert.equal(container.querySelector('[name="eventType"]').value, "");
+  assert.equal(posts.length, 0);
+
+  await openConversation("thread-one");
+  assert.match(container.textContent, /Event in the first thread/);
+  sendStatus = 500;
+  await click("Send inquiry");
+  sendStatus = 201;
+  await click("Send inquiry");
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[0], posts[1]);
+  assert.equal(posts[0].conversationId, "thread-one");
+  assert.equal(refreshed, 1);
+  assert.match(container.textContent, /BR-SAVED/);
 });

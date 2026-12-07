@@ -18,6 +18,12 @@ export type StorefrontInquiryReceipt = {
   reference: string;
 };
 
+export function getStorefrontCatalog(organizerSlug: string) {
+  return request<OrganizerCatalog>(
+    `/organizers/${encodeURIComponent(organizerSlug)}/catalog`,
+  );
+}
+
 export function sendStorefrontInquiry(
   organizerId: string,
   inquiry: OrganizerInquiryInput,

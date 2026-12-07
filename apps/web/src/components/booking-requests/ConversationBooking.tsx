@@ -1,73 +1,76 @@
-import { useRef, useState } from "react";
-import { Button, Dialog, Icon } from "@event-management/ui";
-import {
-  getPackages,
-  type PublicPackage,
-} from "../../lib/data/catalog/packages";
-import { CatalogPicker, CatalogPickerOption } from "../catalog/CatalogPicker";
-import { BookingRequestDialog } from "./BookingRequestDialog";
-
-async function loadPackages(search: string, cursor?: string) {
-  const page = await getPackages({ search, cursor, forBookingRequest: true });
-
-  return { items: page.packages, nextCursor: page.nextCursor };
-}
+import { useEffect, useState } from "react";
+import { Button, Dialog } from "@event-management/ui";
+import type { OrganizerCatalog } from "@event-management/contracts/organizer-catalog";
+import { getStorefrontCatalog } from "../../lib/data/salikha/storefront";
+import { StorefrontInquiry } from "./StorefrontInquiry";
 
 export function ConversationBooking({
   conversationId,
+  organizerId,
+  organizerSlug,
   onClose,
   onSubmitted,
 }: {
   conversationId: string;
+  organizerId: string;
+  organizerSlug: string;
   onClose: () => void;
   onSubmitted: () => void;
 }) {
-  const searchRef = useRef<HTMLInputElement>(null);
-  const [selected, setSelected] = useState<PublicPackage | null>(null);
-  const [ready, setReady] = useState(false);
+  const [catalog, setCatalog] = useState<OrganizerCatalog | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  if (ready)
+  useEffect(() => {
+    let active = true;
+
+    void getStorefrontCatalog(organizerSlug)
+      .then((result) => {
+        if (!active) return;
+
+        if (result.organizer.id === organizerId) setCatalog(result);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [attempt, organizerId, organizerSlug]);
+
+  if (catalog)
     return (
-      <BookingRequestDialog
-        item={selected}
-        conversationId={conversationId}
-        onClose={onClose}
-        onSubmitted={onSubmitted}
+      <StorefrontInquiry
+        organizer={catalog.organizer}
+        items={catalog.items}
+        autoOpen
+        conversation={{ id: conversationId, onClose, onSubmitted }}
       />
     );
 
   return (
     <Dialog
-      title="Create booking request"
-      intro="Choose a package or discuss a custom package with us."
-      className="pe-reference-picker"
+      title="Event inquiry"
       onClose={onClose}
-      initialFocus={searchRef}
-      actions={<Button onClick={() => setReady(true)}>Continue</Button>}
+      actions={
+        failed && (
+          <Button
+            onClick={() => {
+              setFailed(false);
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Try again
+          </Button>
+        )
+      }
     >
-      <CatalogPicker
-        plural="packages"
-        searchRef={searchRef}
-        loadPage={loadPackages}
-        selectedId={selected?.id}
-        onSelect={setSelected}
-        firstOption={
-          <CatalogPickerOption
-            name="Discuss a custom package"
-            description="Tell us what you have in mind for your event."
-            artwork={<Icon name="message" />}
-            selected={selected === null}
-            onSelect={() => setSelected(null)}
-          />
-        }
-      />
-      {selected && (
-        <p className="pe-reference-picker-note">
-          Selected package: <strong>{selected.name}</strong>
-        </p>
-      )}
-      <p className="pe-reference-picker-note">
-        Your request does not reserve a date or confirm a booking.
+      <p role="status">
+        {failed
+          ? "The organizer’s catalog is unavailable."
+          : "Loading the organizer’s catalog…"}
       </p>
     </Dialog>
   );

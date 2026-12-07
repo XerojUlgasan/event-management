@@ -8,6 +8,8 @@ export type MessageDto = ChatMessage;
 
 export type ConversationDto = {
   id: string;
+  organizerId: string;
+  organizerSlug: string;
   organizerName: string;
   isOrganizerAssistant: boolean;
   textOnly: boolean;
@@ -40,6 +42,8 @@ export function conversationDto(
 ): ConversationDto {
   return {
     id: row.id,
+    organizerId: row.organizer_id,
+    organizerSlug: row.organizer_slug,
     organizerName: row.organizer_name,
     isOrganizerAssistant: row.is_organizer_assistant,
     textOnly: row.text_only,

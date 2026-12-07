@@ -30,6 +30,7 @@ export type StorefrontIntent = {
 export type StorefrontInquiryContext = StorefrontIntent & {
   organizerId: string;
   organizerName: string;
+  conversationId?: string;
 };
 
 export const inquiryFieldLimits = {
@@ -163,8 +164,10 @@ function pathKey({ organizerSlug, listing }: StorefrontIntent) {
   return `salikha.storefront-inquiry.path:${storefrontHref(organizerSlug, listing)}`;
 }
 
-function storageKey({ organizerId }: StorefrontInquiryContext) {
-  return `salikha.storefront-inquiry.v3:${organizerId}`;
+function storageKey({ organizerId, conversationId }: StorefrontInquiryContext) {
+  const key = `salikha.storefront-inquiry.v3:${organizerId}`;
+
+  return conversationId ? `${key}:${conversationId}` : key;
 }
 
 export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
@@ -276,7 +279,9 @@ export function saveStorefrontInquiryDraft(
   try {
     const key = storageKey(context);
     window.sessionStorage.setItem(key, JSON.stringify({ context, draft }));
-    window.sessionStorage.setItem(pathKey(context), key);
+
+    if (!context.conversationId)
+      window.sessionStorage.setItem(pathKey(context), key);
 
     return true;
   } catch {
@@ -363,7 +368,11 @@ export function readStorefrontInquiryDraft(
       window.sessionStorage.getItem(pathKey(intent)),
     );
 
-    return saved?.context.organizerSlug === intent.organizerSlug ? saved : null;
+    return saved &&
+      !saved.context.conversationId &&
+      saved.context.organizerSlug === intent.organizerSlug
+      ? saved
+      : null;
   } catch {
     return null;
   }
@@ -376,7 +385,9 @@ export function hasStorefrontInquiryDraft(intent: StorefrontIntent) {
 export function clearStorefrontInquiryDraft(context: StorefrontInquiryContext) {
   try {
     window.sessionStorage.removeItem(storageKey(context));
-    window.sessionStorage.removeItem(pathKey(context));
+
+    if (!context.conversationId)
+      window.sessionStorage.removeItem(pathKey(context));
   } catch {
     // Storage can be disabled.
   }
