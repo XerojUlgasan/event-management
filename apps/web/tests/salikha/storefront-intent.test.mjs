@@ -571,7 +571,7 @@ test("service entry preselects the service on the shared selection step", async 
 
 test("Messages keeps reviewed fields and retries scoped to the originating thread", async () => {
   profile = { id: "customer-a", role: "customer" };
-  let refreshed = 0;
+  const refreshed = [];
 
   const openConversation = (id) =>
     mount(false, null, undefined, {
@@ -579,8 +579,8 @@ test("Messages keeps reviewed fields and retries scoped to the originating threa
       conversation: {
         id,
         onClose() {},
-        onSubmitted() {
-          refreshed++;
+        onSubmitted(conversationId) {
+          refreshed.push(conversationId);
         },
       },
     });
@@ -607,6 +607,6 @@ test("Messages keeps reviewed fields and retries scoped to the originating threa
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[0], posts[1]);
   assert.equal(posts[0].conversationId, "thread-one");
-  assert.equal(refreshed, 1);
+  assert.deepEqual(refreshed, ["thread-one"]);
   assert.match(container.textContent, /BR-SAVED/);
 });

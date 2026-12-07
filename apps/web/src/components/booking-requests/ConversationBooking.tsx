@@ -15,7 +15,7 @@ export function ConversationBooking({
   organizerId: string;
   organizerSlug: string;
   onClose: () => void;
-  onSubmitted: () => void;
+  onSubmitted: (conversationId: string) => void;
 }) {
   const [catalog, setCatalog] = useState<OrganizerCatalog | null>(null);
   const [failed, setFailed] = useState(false);

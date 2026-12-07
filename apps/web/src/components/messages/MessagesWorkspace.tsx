@@ -127,7 +127,7 @@ export function MessagesWorkspace({
 }: {
   requestedQuotationId?: string | null;
   organizerWorkspace?: { id: string; name: string };
-  onBookingSubmitted?: () => void;
+  onBookingSubmitted?: (conversationId: string) => void;
   onBookingClosed?: () => void;
   viewerRole: "admin" | "customer";
   conversations: ChatConversation[];
@@ -1133,7 +1133,9 @@ export function MessagesWorkspace({
               setBookingConversationId(null);
               onBookingClosed?.();
             }}
-            onSubmitted={() => onBookingSubmitted?.()}
+            onSubmitted={(conversationId) =>
+              onBookingSubmitted?.(conversationId)
+            }
           />
         )}
       {context?.conversationId === activeId && active?.bookingRequestId && (

@@ -109,7 +109,11 @@ export function StorefrontInquiry({
   resume?: boolean;
   autoOpen?: boolean;
   unavailableIntent?: StorefrontIntent;
-  conversation?: { id: string; onClose: () => void; onSubmitted: () => void };
+  conversation?: {
+    id: string;
+    onClose: () => void;
+    onSubmitted: (conversationId: string) => void;
+  };
 }) {
   const { status, profile, sessionCheck, refreshSession, signOut } = useAuth();
   const { notifyError } = useNotifications();
@@ -306,7 +310,7 @@ export function StorefrontInquiry({
       clearStorefrontInquiryDraft(context);
       setHasSaved(false);
       setStage("receipt");
-      conversation?.onSubmitted();
+      conversation?.onSubmitted(result.conversationId);
     } catch (cause) {
       if (
         cause instanceof ApiError &&
