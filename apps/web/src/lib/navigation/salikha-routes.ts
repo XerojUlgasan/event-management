@@ -5,8 +5,18 @@ export const organizerInboxPath = `${organizerWorkspacesPath}/inbox`;
 
 export const platformPath = "/app/platform";
 
-export const organizerPricingPath = "/pricing";
-export const starterCheckoutPath = "/app/home?checkout=starter";
+export const organizerStartPath = "/organizers/start";
+
+export const starterSetupPath = `${organizerStartPath}?plan=starter`;
+
+export function legacyStarterSetupPath(path: string, params: URLSearchParams) {
+  if (!/^\/app\/home\/?$/.test(path) || params.get("checkout") !== "starter")
+    return null;
+
+  return params.get("return") === "payment"
+    ? `${organizerStartPath}?return=payment`
+    : starterSetupPath;
+}
 
 export function organizerInboxHref(
   organizerId: string,

@@ -6,11 +6,11 @@ import {
   organizerBillingHref,
   organizerSetupHref,
   platformPath,
-  starterCheckoutPath,
+  starterSetupPath,
 } from "../../../lib/navigation/salikha-routes";
 import { AuthDialog } from "../../auth/AuthDialog";
 
-const signInHref = `/login?next=${encodeURIComponent(starterCheckoutPath)}`;
+const signInHref = `/login?next=${encodeURIComponent(starterSetupPath)}`;
 
 function starterEntry(profile: Profile) {
   if (profile.role === "super_admin") return platformPath;
@@ -19,7 +19,7 @@ function starterEntry(profile: Profile) {
 
   if (organizer?.setupRequired) return organizerSetupHref(organizer.id);
 
-  return organizer ? organizerBillingHref(organizer.id) : starterCheckoutPath;
+  return organizer ? organizerBillingHref(organizer.id) : starterSetupPath;
 }
 
 export function StarterPlanLink() {
@@ -72,7 +72,7 @@ function StarterPlanAction() {
       {open && (
         <AuthDialog
           title="Continue with Starter"
-          intro="Sign in or create an account to continue to checkout."
+          intro="Sign in or create an account to continue."
           onAuthenticated={(session) =>
             window.location.assign(starterEntry(session))
           }

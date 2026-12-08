@@ -33,11 +33,13 @@ export type AuthMode = "signin" | "register";
 export function AuthForm({
   initialMode = "signin",
   showPageIntro = false,
+  organizerLogin = false,
   onSubmittingChange,
   children,
 }: {
   initialMode?: AuthMode;
   showPageIntro?: boolean;
+  organizerLogin?: boolean;
   onSubmittingChange?: (pending: boolean) => void;
   children?: ReactNode;
 }) {
@@ -176,12 +178,18 @@ export function AuthForm({
       {showPageIntro && (
         <>
           <h1 className="login-title">
-            {mode === "register" ? "Create your account" : "Welcome back"}
+            {mode === "register"
+              ? "Create your account"
+              : organizerLogin
+                ? "Sign in as an organizer"
+                : "Welcome back"}
           </h1>
           <p className="login-intro">
-            {mode === "register"
-              ? "Create a customer account to request packages and track your events."
-              : "Sign in to manage your events, quotations, and messages."}
+            {organizerLogin
+              ? "Use your SALIKHA account to open or set up a workspace."
+              : mode === "register"
+                ? "Create a customer account to request packages and track your events."
+                : "Sign in to manage your events, quotations, and messages."}
           </p>
         </>
       )}

@@ -14,6 +14,8 @@ import {
   organizerEntryPath,
   organizerLoginHref,
   parseOrganizerLoginIntent,
+  showsWorkspaceLoginChoices,
+  workspaceLoginMode,
   workspaceReturnPath,
 } from "../../src/components/app/routes.ts";
 
@@ -75,7 +77,7 @@ test("a saved organizer membership unlocks both modes without changing the accou
     assert.equal(allowedWorkspacePath(profile, "/app/platform"), false);
     assert.equal(
       loginReturnPath(profile, "?next=%2Fapp%2Fhome%3Fcheckout%3Dstarter"),
-      "/app/home?checkout=starter",
+      "/organizers/start?plan=starter",
     );
   }
 
@@ -336,4 +338,106 @@ test("organizer entries reject unsupported actions, plan values, and competing s
     loginReturnPath(customer, "?organizer=create&plan=unknown"),
     "/app/home",
   );
+});
+
+test("plain sign-in offers both workspaces and explicit choices select the landing page", () => {
+  assert.equal(showsWorkspaceLoginChoices(""), true);
+
+  for (const role of ["customer", "organizer"]) {
+    const search = `?workspace=${role}`;
+    assert.equal(workspaceLoginMode(search), role);
+    assert.equal(showsWorkspaceLoginChoices(search), false);
+    assert.equal(
+      loginReturnPath({ role: "super_admin" }, search),
+      "/app/platform",
+    );
+  }
+
+  assert.equal(loginReturnPath(customer, "?workspace=customer"), "/app/events");
+  assert.equal(
+    loginReturnPath(customer, "?workspace=organizer"),
+    "/app/organizers",
+  );
+  assert.equal(allowedWorkspacePath(customer, "/app/organizers"), true);
+  assert.equal(allowedWorkspacePath(customer, `/app/organizers/${id}`), false);
+  assert.equal(loginReturnPath(admin, "?workspace=customer"), "/app/overview");
+});
+
+test("legacy registration, storefront, and inquiry links bypass the workspace choice", () => {
+  for (const search of [
+    "?mode=register",
+    "?guest=conversation",
+    "?book=package",
+    "?booking=resume",
+    "?organizer=create&plan=studio",
+    "?storefront=test-organizer",
+    "?next=%2Fapp%2Fevents",
+  ])
+    assert.equal(showsWorkspaceLoginChoices(search), false, search);
+
+  const inquiry = "/o/test-organizer?inquiry=resume";
+  assert.equal(
+    loginReturnPath(
+      customer,
+      "?storefront=test-organizer&workspace=organizer",
+      inquiry,
+    ),
+    inquiry,
+  );
+  assert.equal(
+    loginReturnPath(
+      customer,
+      "?workspace=organizer&next=%2Fapp%2Fmessages%3Fconversation%3Dsaved",
+    ),
+    "/app/messages?conversation=saved",
+  );
+  assert.equal(
+    workspaceLoginMode("?workspace=customer&workspace=organizer"),
+    null,
+  );
+});
+
+test("an inquiry-only customer can return to messages without gaining management access", () => {
+  const profile = {
+    ...customer,
+    organizerInquiryMemberships: [{ ...membership, role: "customer" as const }],
+  };
+  const workspace = `/app/organizers/${id}`;
+  const messages = `${workspace}/messages?inquiry=saved`;
+
+  assert.equal(
+    loginReturnPath(profile, `?next=${encodeURIComponent(messages)}`),
+    messages,
+  );
+  assert.equal(allowedWorkspacePath(profile, `${workspace}/billing`), false);
+  assert.equal(allowedWorkspacePath(profile, `${workspace}/settings`), false);
+});
+
+test("setup session recovery preserves context on the exact local route", () => {
+  const setup = `/organizers/start?organizerId=${id}&return=payment&plan=starter`;
+  const search = `?next=${encodeURIComponent(setup)}`;
+
+  assert.equal(loginReturnPath(customer, search), setup);
+  assert.equal(loginReturnPath(admin, search), setup);
+  assert.equal(
+    loginReturnPath({ role: "super_admin" }, search),
+    "/app/platform",
+  );
+  assert.equal(
+    workspaceReturnPath(customer, "/app/home?checkout=starter&return=payment"),
+    "/organizers/start?return=payment",
+  );
+  assert.equal(
+    workspaceReturnPath(customer, "/app/home?book=package"),
+    "/app/home?book=package",
+  );
+
+  for (const path of [
+    "https://other.test/organizers/start",
+    "//other.test/organizers/start",
+    "/organizers/start/elsewhere",
+    "/organizers/start/../start",
+    "/app/home/../../organizers/start",
+  ])
+    assert.equal(workspaceReturnPath(customer, path), null, path);
 });

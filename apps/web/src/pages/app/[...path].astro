@@ -1,5 +1,13 @@
 ---
 import WorkspaceDocument from "../../layouts/WorkspaceDocument.astro";
+import { legacyStarterSetupPath } from "../../lib/navigation/salikha-routes";
+
+const starterRedirect = legacyStarterSetupPath(
+  Astro.url.pathname,
+  Astro.url.searchParams,
+);
+
+if (starterRedirect) return Astro.redirect(starterRedirect);
 ---
 
 <WorkspaceDocument />

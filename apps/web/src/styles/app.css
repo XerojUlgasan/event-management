@@ -13,7 +13,6 @@
 @import "./auth/account-settings.css";
 @import "./auth/auth-dialog.css";
 @import "./workspaces/customer/home.css";
-@import "./workspaces/customer/checkout.css";
 @import "./workspaces/navigation.css";
 
 html:has(.public-site) {
@@ -759,6 +758,10 @@ html:has(.public-site) {
 }
 .login-form-wrap {
   width: min(100%, 630px);
+}
+.login-workspace-actions {
+  display: grid;
+  gap: 0.75rem;
 }
 .auth-mode-tabs {
   margin-bottom: 24px;

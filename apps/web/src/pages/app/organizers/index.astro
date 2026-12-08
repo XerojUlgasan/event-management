@@ -1,8 +1,14 @@
 ---
-import { Badge, ListingCard, PageHeader } from "@event-management/ui";
+import { Badge, ListingCard, PageHeader, Panel } from "@event-management/ui";
 import { WorkspaceModeSwitch } from "../../../components/salikha/WorkspaceModeSwitch";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
-import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
+import type { OrganizerSummary } from "../../../lib/data/auth/session";
+import {
+  organizerStartPath,
+  organizerWorkspaceHref,
+  platformPath,
+} from "../../../lib/navigation/salikha-routes";
+import { workspaceRequest } from "../../../lib/server/http/workspace-request";
 import { loadWorkspaceProfile } from "../../../lib/server/organizers/load-workspace-profile";
 
 const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
@@ -10,6 +16,31 @@ const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
 if (profile instanceof Response) return profile;
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
+
+if (profile.role === "super_admin") {
+  const redirect = Astro.redirect(platformPath);
+  redirect.headers.set("Cache-Control", "private, no-store");
+
+  return redirect;
+}
+
+const memberships = profile.organizerMemberships.filter(
+  ({ role }) => role === "admin" || role === "owner",
+);
+
+const hasWorkspaces = memberships.length > 0;
+
+const draftResponse = await workspaceRequest(
+  Astro.request,
+  "/organizer-onboarding/draft",
+);
+
+const onboarding: {
+  organizer: OrganizerSummary | null;
+  status: string;
+} | null = draftResponse.ok ? await draftResponse.json() : null;
+
+const draft = onboarding?.status === "active" ? null : onboarding?.organizer;
 ---
 
 <SalikhaWorkspaceDocument title="Organizer workspaces">
@@ -20,34 +51,73 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
     <span class="demo-wordmark" translate="no">
       SALIKHA
     </span>
-    <WorkspaceModeSwitch
-      client:load
-      active="organizer"
-      accountId={profile.id}
-    />
+    {hasWorkspaces && (
+      <WorkspaceModeSwitch
+        client:load
+        active="organizer"
+        accountId={profile.id}
+      />
+    )}
   </header>
   <main class="organizer-picker" id="organizer-picker" tabindex="-1">
-    <PageHeader title="Choose an organizer workspace" />
-    <ul class="organizer-picker-list" role="list">
-      {profile.organizerMemberships.map((organizer) => (
-        <li>
-          <ListingCard
-            title={organizer.name}
-            titleAs="h2"
-            icon="users"
-            link={{ href: organizerWorkspaceHref(organizer.id) }}
-          >
-            <Badge slot="badge" tone="neutral">
-              {organizer.role === "owner"
-                ? "Owner"
-                : organizer.role === "admin"
-                  ? "Admin"
-                  : "Member"}
-            </Badge>
-          </ListingCard>
-        </li>
-      ))}
-    </ul>
+    <PageHeader
+      title={
+        hasWorkspaces ? "Choose an organizer workspace" : "Organizer workspaces"
+      }
+    />
+    {hasWorkspaces && (
+      <ul class="organizer-picker-list" role="list">
+        {memberships.map((organizer) => (
+          <li>
+            <ListingCard
+              title={organizer.name}
+              titleAs="h2"
+              icon="users"
+              link={{ href: organizerWorkspaceHref(organizer.id) }}
+            >
+              <Badge slot="badge" tone="neutral">
+                {organizer.role === "owner" ? "Owner" : "Admin"}
+              </Badge>
+            </ListingCard>
+          </li>
+        ))}
+      </ul>
+    )}
+    {draft && (
+      <Panel
+        as="section"
+        className="organizer-picker-draft"
+        aria-labelledby="organizer-draft-name"
+      >
+        <h2 class="panel-title" id="organizer-draft-name">
+          {draft.name}
+        </h2>
+        <a
+          class="button button-primary"
+          href={`${organizerStartPath}?organizerId=${encodeURIComponent(draft.id)}`}
+        >
+          Finish Setup
+        </a>
+      </Panel>
+    )}
+    {!draftResponse.ok && (
+      <p class="organizer-picker-note">
+        Draft status is unavailable. Reload to check for unfinished setup.
+      </p>
+    )}
+    <div class="organizer-picker-actions">
+      <a
+        class:list={["button", draft ? "button-secondary" : "button-primary"]}
+        href={organizerStartPath}
+      >
+        {hasWorkspaces ? "Create Another Workspace" : "Register as Organizer"}
+      </a>
+      {!hasWorkspaces && (
+        <a class="button button-secondary" href="/app/events">
+          Continue as Customer
+        </a>
+      )}
+    </div>
   </main>
 </SalikhaWorkspaceDocument>
 
@@ -80,6 +150,28 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
 
   .organizer-picker :global(.page-title) {
     text-wrap: balance;
+  }
+
+  .organizer-picker-actions,
+  .organizer-picker :global(.organizer-picker-draft) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+
+  .organizer-picker :global(.organizer-picker-draft) {
+    justify-content: space-between;
+  }
+
+  .organizer-picker :global(.organizer-picker-draft) h2 {
+    overflow-wrap: anywhere;
+  }
+
+  .organizer-picker-note {
+    margin-top: 1rem;
+    color: var(--text-secondary);
   }
 
   @media (width > 620px) {
