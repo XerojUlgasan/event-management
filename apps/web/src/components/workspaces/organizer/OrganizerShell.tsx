@@ -6,7 +6,6 @@ import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
 import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import type { DemoNavItem } from "../../salikha/DemoWorkspaceShell";
 import { WorkspaceSessionShell } from "../../salikha/WorkspaceSessionShell";
-import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
 import { OrganizerOverview } from "./overview/OrganizerOverview";
@@ -86,14 +85,11 @@ export function OrganizerShell({
         homeHref={storefront ?? "/organizers"}
         homeLabel={storefront ? "Visit storefront" : "Browse organizers"}
         headerAction={
-          <>
-            <NotificationBell
-              key={organizer.id}
-              profileId={accountId}
-              organizerId={organizer.id}
-            />
-            <WorkspaceModeSwitch active="organizer" accountId={accountId} />
-          </>
+          <NotificationBell
+            key={organizer.id}
+            profileId={accountId}
+            organizerId={organizer.id}
+          />
         }
       >
         {!isOverview && section !== "supporting-documents" && (
