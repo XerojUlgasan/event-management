@@ -17,7 +17,6 @@ import {
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { photos } from "../../../demo/catalog/photos";
 import { organizerStartPath } from "../../../lib/navigation/salikha-routes";
-import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
 import { BookingList } from "../../booking-requests/BookingList";
 import { CustomerCatalogPage } from "./catalog/CustomerCatalogPage";
 import { CustomerHomeNextStep } from "./home/CustomerHomeNextStep";
@@ -758,9 +757,6 @@ export function CustomerDashboard({
             </Button>
           ))}
         </nav>
-        {hasOrganizerWorkspace && (
-          <WorkspaceModeSwitch active="customer" accountId={profileId} />
-        )}
         <div className="customer-header-actions">
           <NotificationBell key={profileId} profileId={profileId} />
           <div className="customer-account-menu" ref={accountMenuRef}>

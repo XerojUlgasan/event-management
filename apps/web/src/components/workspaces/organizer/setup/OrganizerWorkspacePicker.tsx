@@ -24,7 +24,6 @@ import {
   useWorkspaceLocation,
 } from "../../../../lib/navigation/workspace-navigation";
 import { initialsFromName } from "../../../../lib/utils/formatting/name";
-import { WorkspaceModeSwitch } from "../../../salikha/WorkspaceModeSwitch";
 import { OrganizerOnboardingDialog } from "./OrganizerOnboardingDialog";
 
 export function OrganizerWorkspacePicker({
@@ -101,9 +100,6 @@ export function OrganizerWorkspacePicker({
           <Icon name="spark" size={22} />
           SALIKHA
         </a>
-        {hasWorkspaces && (
-          <WorkspaceModeSwitch active="organizer" accountId={accountId} />
-        )}
       </header>
       <main id="organizer-picker" className="organizer-picker" tabIndex={-1}>
         <PageHeader
