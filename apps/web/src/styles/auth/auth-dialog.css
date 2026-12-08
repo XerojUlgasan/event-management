@@ -17,6 +17,10 @@
   margin: 8px 0 0;
 }
 
+.auth-dialog .login-workspace-toggle {
+  margin: 22px 0 0;
+}
+
 .auth-dialog .auth-mode-tabs {
   margin: 22px 0 18px;
 }

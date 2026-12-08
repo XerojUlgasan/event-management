@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ActionLink, Brand, Button, Icon, Tabs } from "@event-management/ui";
+import { ActionLink, Brand, Button, Icon } from "@event-management/ui";
 import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
 import type { OrganizerLoginIntent } from "../app/routes";
 import { AuthForm, type AuthMode } from "./AuthForm";
+import { AuthWorkspaceSelector } from "./AuthWorkspaceSelector";
 
 export function AuthPage({
   onBack,
@@ -76,27 +77,10 @@ export function AuthPage({
             onSubmittingChange={setSubmitting}
           >
             {workspaceMode && (
-              <Tabs
-                className="login-workspace-toggle"
-                variant="segmented"
-                aria-label="Workspace"
-                active={workspaceMode}
-                items={[
-                  {
-                    value: "customer",
-                    label: "Customer",
-                    disabled: submitting,
-                  },
-                  {
-                    value: "organizer",
-                    label: "Organizer",
-                    disabled: submitting,
-                  },
-                ]}
-                onChange={(workspace) => {
-                  if (workspace === "customer" || workspace === "organizer")
-                    onWorkspaceChange(workspace);
-                }}
+              <AuthWorkspaceSelector
+                workspace={workspaceMode}
+                disabled={submitting}
+                onChange={onWorkspaceChange}
               />
             )}
             {storefrontInquiry && (

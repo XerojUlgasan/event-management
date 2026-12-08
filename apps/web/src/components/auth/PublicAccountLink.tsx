@@ -1,7 +1,7 @@
 import { NotificationProvider } from "@event-management/ui";
 import { useState } from "react";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
-import { appHome } from "../app/routes";
+import { appHome, loginReturnPath } from "../app/routes";
 import { AuthDialog } from "./AuthDialog";
 
 type PublicAccountLinkProps = { className?: string; loginHref?: string };
@@ -16,10 +16,7 @@ export function PublicAccountLink(props: PublicAccountLinkProps) {
   );
 }
 
-export function AccountLink({
-  className,
-  loginHref = "/login",
-}: PublicAccountLinkProps) {
+export function AccountLink({ className, loginHref }: PublicAccountLinkProps) {
   const { profile } = useAuth();
   const [open, setOpen] = useState(false);
 
@@ -27,7 +24,7 @@ export function AccountLink({
     <>
       <a
         className={className}
-        href={profile ? appHome(profile) : loginHref}
+        href={profile ? appHome(profile) : (loginHref ?? "/login")}
         aria-haspopup={profile ? undefined : "dialog"}
         onClick={(event) => {
           if (
@@ -49,8 +46,19 @@ export function AccountLink({
       </a>
       {open && (
         <AuthDialog
+          showWorkspaceSelector={loginHref === undefined}
           onClose={() => setOpen(false)}
-          onAuthenticated={() => setOpen(false)}
+          onAuthenticated={(profile, workspace) => {
+            if (workspace === "organizer") {
+              window.location.assign(
+                loginReturnPath(profile, "?workspace=organizer"),
+              );
+
+              return;
+            }
+
+            setOpen(false);
+          }}
         />
       )}
     </>
