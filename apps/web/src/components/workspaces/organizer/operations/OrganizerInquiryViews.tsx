@@ -5,7 +5,7 @@ import type {
   OrganizerConversationInbox,
 } from "@event-management/contracts/inquiry-desk";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { Avatar, Badge } from "@event-management/ui";
+import { Avatar, Badge, Icon } from "@event-management/ui";
 import {
   BookingStatusBadge,
   bookingDate,
@@ -26,8 +26,7 @@ import {
 } from "../../../../lib/utils/formatting/dates";
 import {
   bookingHoursLabel,
-  formatPesosFromMinor,
-  pesosToCentavos,
+  formatBudget,
 } from "../../../../lib/utils/formatting/money";
 import "../../../../styles/workspaces/organizer/inquiries.css";
 
@@ -95,24 +94,11 @@ function requestedTime(value: string | null, day: string, timeZone: string) {
   try {
     // Include the civil date when a requested interval runs into another day.
     return calendarDateInTimeZone(date, timeZone) === day
-      ? formatEnPh(date, { timeZone, timeStyle: "short" })
+      ? formatEnPh(date, { timeZone, timeStyle: "short", hour12: true })
       : bookingDateTime(value, timeZone);
   } catch {
     return "To be confirmed";
   }
-}
-
-function budgetLabel(value: string | null) {
-  const budget = value?.trim();
-
-  if (!budget) return "Not provided";
-
-  // Intake also accepts free text, including ranges and explicit currencies.
-  const minor = pesosToCentavos(Number(budget));
-
-  return /^\d+(?:\.\d{1,2})?$/.test(budget) && Number.isSafeInteger(minor)
-    ? formatPesosFromMinor(minor)
-    : budget;
 }
 
 export function ConversationRows({
@@ -317,7 +303,10 @@ export function InquiryRecord({
       <h3>Event summary</h3>
       <InquiryScopeFacts inquiry={inquiry} agreedScope={agreedScope} />
       <details className="inquiry-brief-details">
-        <summary>Original request</summary>
+        <summary>
+          Original request
+          <Icon name="chevron" size={16} />
+        </summary>
         <div className="inquiry-record">
           <dl className="inquiry-fields">
             {inquiry.organizerName && (
@@ -391,7 +380,7 @@ export function InquiryRecord({
                   : guestCountFormat.format(inquiry.guestCount)}
               </InquiryField>
               <InquiryField label="Budget">
-                {budgetLabel(inquiry.budget)}
+                {formatBudget(inquiry.budget)}
               </InquiryField>
               <InquiryField label="Preferred location">
                 {inquiry.preferredVenueLocation?.trim() || "Not provided"}

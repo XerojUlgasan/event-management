@@ -84,7 +84,12 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
           checkedAt: null,
           note: null,
           stale: false,
-          scope: [],
+          scope: [
+            { label: "Start time", value: "00:00" },
+            { label: "End time", value: "18:30" },
+            { label: "Date", value: "2099-03-01 (09:00–18:30)" },
+            { label: "Budget", value: "PHP 40,000" },
+          ],
         },
       ],
       followUp: null,
@@ -128,6 +133,10 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
         ),
       ),
     );
+    assert.match(container.textContent, /Start time12:00 AM/);
+    assert.match(container.textContent, /End time6:30 PM/);
+    assert.match(container.textContent, /2099-03-01 \(9:00 AM–6:30 PM\)/);
+    assert.match(container.textContent, /Budget₱40,000\.00/);
     const form = container.querySelector("form");
     const note = form.querySelector('textarea[name="note"]');
     note.value = "Saturday crew booked";
@@ -179,8 +188,13 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
           ),
         ),
       );
-      assert.ok(
-        container.textContent.includes(`This inquiry is ${terminalState}.`),
+      const message =
+        terminalState === "cancelled" || terminalState === "declined"
+          ? `Planning is read-only for ${terminalState} inquiries.`
+          : "Planning is read-only.";
+      assert.equal(
+        container.querySelector(".inquiry-workflow-read-only").textContent,
+        message,
       );
       assert.equal(container.querySelectorAll("form").length, 0);
       assert.match(container.textContent, /Consultation/);

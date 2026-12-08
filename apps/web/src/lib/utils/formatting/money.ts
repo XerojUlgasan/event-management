@@ -14,6 +14,21 @@ export function formatPesosFromMinor(amountMinor: number) {
   }).format(centavosToPesos(amountMinor));
 }
 
+export function formatBudget(value: string | null) {
+  const budget = value?.trim();
+
+  if (!budget) return "Not provided";
+
+  // Intake also accepts free text, including ranges and explicit currencies.
+  const amount = budget.replace(/^PHP\s*/i, "");
+
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(amount)) return budget;
+
+  const minor = pesosToCentavos(Number(amount.replaceAll(",", "")));
+
+  return Number.isSafeInteger(minor) ? formatPesosFromMinor(minor) : budget;
+}
+
 export function formatSignedPesosFromMinor(amountMinor: number) {
   const formatted = formatPesosFromMinor(Math.abs(amountMinor));
 
