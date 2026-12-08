@@ -166,7 +166,7 @@ export async function startOrganizerCheckout(
     session = await createXenditSession(
       payment,
       purpose === "onboarding"
-        ? `/organizers/start?organizerId=${encodeURIComponent(organizerId)}&return=payment`
+        ? `/app/organizers?setup=1&organizerId=${encodeURIComponent(organizerId)}&return=payment`
         : `/app/organizers/${encodeURIComponent(organizerId)}/billing`,
     );
   } catch (error) {

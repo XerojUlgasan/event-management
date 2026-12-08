@@ -129,8 +129,7 @@
   position: relative;
   margin: 0;
 }
-.salikha-hero-media img,
-.salikha-setup-image img {
+.salikha-hero-media img {
   width: 100%;
   height: auto;
   aspect-ratio: 1 / 1.04;
@@ -336,28 +335,16 @@
   flex: 0 0 auto;
   margin-top: 4px;
 }
-.salikha-setup,
 .salikha-listing {
   display: grid;
   grid-template-columns: 1fr 0.8fr;
   align-items: center;
   gap: clamp(24px, 5vw, 76px);
 }
-.salikha-setup .salikha-page-intro {
-  margin-bottom: 14px;
-}
 .salikha-note {
   margin: 0 0 20px;
   font-size: 14px;
   color: var(--salikha-muted);
-}
-.salikha-form {
-  display: grid;
-  gap: 14px;
-  max-width: 480px;
-}
-.salikha-form > .button {
-  justify-self: start;
 }
 .salikha-listing img {
   width: 100%;
@@ -445,7 +432,6 @@
     gap: 12px;
   }
   .salikha-hero,
-  .salikha-setup,
   .salikha-listing,
   .salikha-band-inner,
   .salikha-card-grid,
@@ -458,9 +444,6 @@
   }
   .salikha-hero-media img {
     aspect-ratio: 4 / 3;
-  }
-  .salikha-setup-image {
-    display: none;
   }
   .salikha-home-hero {
     gap: 20px;

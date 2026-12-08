@@ -1,4 +1,5 @@
-import { ActionLink, Brand, Button, Icon } from "@event-management/ui";
+import { useState } from "react";
+import { ActionLink, Brand, Button, Icon, Tabs } from "@event-management/ui";
 import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
 import type { OrganizerLoginIntent } from "../app/routes";
 import { AuthForm, type AuthMode } from "./AuthForm";
@@ -8,16 +9,18 @@ export function AuthPage({
   initialMode = "signin",
   storefrontInquiry,
   organizerIntent,
-  chooseWorkspace,
   workspaceMode,
+  onWorkspaceChange,
 }: {
   onBack: () => void;
   initialMode?: AuthMode;
   storefrontInquiry?: { href: string | null };
   organizerIntent?: OrganizerLoginIntent;
-  chooseWorkspace: boolean;
   workspaceMode?: WorkspaceMode;
+  onWorkspaceChange: (workspace: WorkspaceMode) => void;
 }) {
+  const [submitting, setSubmitting] = useState(false);
+
   return (
     <div className="login-page">
       <a
@@ -64,67 +67,66 @@ export function AuthPage({
               <Brand />
             </Button>
           </div>
-          {chooseWorkspace ? (
-            <>
-              <h1 className="login-title">Sign in to SALIKHA</h1>
+          <AuthForm
+            initialMode={initialMode}
+            showPageIntro
+            organizerLogin={
+              workspaceMode === "organizer" || Boolean(organizerIntent)
+            }
+            onSubmittingChange={setSubmitting}
+          >
+            {workspaceMode && (
+              <Tabs
+                className="login-workspace-toggle"
+                variant="segmented"
+                aria-label="Workspace"
+                active={workspaceMode}
+                items={[
+                  {
+                    value: "customer",
+                    label: "Customer",
+                    disabled: submitting,
+                  },
+                  {
+                    value: "organizer",
+                    label: "Organizer",
+                    disabled: submitting,
+                  },
+                ]}
+                onChange={(workspace) => {
+                  if (workspace === "customer" || workspace === "organizer")
+                    onWorkspaceChange(workspace);
+                }}
+              />
+            )}
+            {storefrontInquiry && (
               <p className="login-intro">
-                Use the same account to plan events and manage your business.
+                {storefrontInquiry.href ? (
+                  <>
+                    Sign in with a customer account to return to your inquiry
+                    review.{" "}
+                    <ActionLink href={storefrontInquiry.href}>
+                      Return to inquiry
+                    </ActionLink>
+                  </>
+                ) : (
+                  <>
+                    This organizer or listing is unavailable.{" "}
+                    <ActionLink href="/organizers">
+                      Find an organizer
+                    </ActionLink>
+                  </>
+                )}
               </p>
-              <div className="login-workspace-actions">
-                <a
-                  className="button button-secondary"
-                  href="/login?workspace=customer"
-                >
-                  Continue as Customer
-                </a>
-                <a
-                  className="button button-secondary"
-                  href="/login?workspace=organizer"
-                >
-                  Continue as Organizer
-                </a>
-              </div>
-            </>
-          ) : (
-            <>
-              {workspaceMode && (
-                <ActionLink href="/login">Change workspace</ActionLink>
-              )}
-              <AuthForm
-                initialMode={initialMode}
-                showPageIntro
-                organizerLogin={workspaceMode === "organizer"}
-              >
-                {storefrontInquiry && (
-                  <p className="login-intro">
-                    {storefrontInquiry.href ? (
-                      <>
-                        Sign in with a customer account to return to your
-                        inquiry review.{" "}
-                        <ActionLink href={storefrontInquiry.href}>
-                          Return to inquiry
-                        </ActionLink>
-                      </>
-                    ) : (
-                      <>
-                        This organizer or listing is unavailable.{" "}
-                        <ActionLink href="/organizers">
-                          Find an organizer
-                        </ActionLink>
-                      </>
-                    )}
-                  </p>
-                )}
-                {organizerIntent && (
-                  <p className="login-intro">
-                    {organizerIntent.action === "open"
-                      ? "Sign in to open your organizer workspace."
-                      : "Sign in or create an account to set up your organizer workspace."}
-                  </p>
-                )}
-              </AuthForm>
-            </>
-          )}
+            )}
+            {organizerIntent && (
+              <p className="login-intro">
+                {organizerIntent.action === "open"
+                  ? "Sign in to open your organizer workspace."
+                  : "Sign in or create an account to set up your organizer workspace."}
+              </p>
+            )}
+          </AuthForm>
         </div>
       </main>
     </div>

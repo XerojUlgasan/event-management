@@ -788,7 +788,7 @@ test("Organizer drafts are owner-only and unlock the original workspace after ve
   assert.equal(payload?.currency, "PHP");
   assert.equal(
     payload?.success_return_url,
-    `https://salikha.example.test/organizers/start?organizerId=${organizer.id}&return=payment`,
+    `https://salikha.example.test/app/organizers?setup=1&organizerId=${organizer.id}&return=payment`,
   );
   assert.equal(payload?.cancel_return_url, payload?.success_return_url);
   const firstPayment = await paymentRow(checkout.paymentId);

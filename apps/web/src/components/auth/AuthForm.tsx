@@ -157,39 +157,37 @@ export function AuthForm({
 
   return (
     <>
-      <Tabs
-        className="auth-mode-tabs"
-        variant="segmented"
-        role="group"
-        aria-label="Account access"
-        active={mode}
-        items={[
-          { value: "signin", label: "Sign in", disabled: submitting },
-          {
-            value: "register",
-            label: "Create account",
-            disabled: submitting,
-          },
-        ]}
-        onChange={(value) => {
-          if (value === "signin" || value === "register") changeMode(value);
-        }}
-      />
+      {!showPageIntro && (
+        <Tabs
+          className="auth-mode-tabs"
+          variant="segmented"
+          role="group"
+          aria-label="Account access"
+          active={mode}
+          items={[
+            { value: "signin", label: "Sign in", disabled: submitting },
+            {
+              value: "register",
+              label: "Create account",
+              disabled: submitting,
+            },
+          ]}
+          onChange={(value) => {
+            if (value === "signin" || value === "register") changeMode(value);
+          }}
+        />
+      )}
       {showPageIntro && (
         <>
           <h1 className="login-title">
-            {mode === "register"
-              ? "Create your account"
-              : organizerLogin
-                ? "Sign in as an organizer"
-                : "Welcome back"}
+            {mode === "register" ? "Create your account" : "Sign in to SALIKHA"}
           </h1>
           <p className="login-intro">
             {organizerLogin
               ? "Use your SALIKHA account to open or set up a workspace."
               : mode === "register"
-                ? "Create a customer account to request packages and track your events."
-                : "Sign in to manage your events, quotations, and messages."}
+                ? "Use one account for your events and your business."
+                : "Open My Events to view your bookings and inquiries."}
           </p>
         </>
       )}
@@ -378,6 +376,24 @@ export function AuthForm({
             Continue with Google
           </Button>
         </>
+      )}
+      {showPageIntro && (
+        <div className="login-account-action">
+          <span>
+            {mode === "register"
+              ? "Already have an account?"
+              : "New to SALIKHA?"}
+          </span>
+          <Button
+            variant="link"
+            onClick={() =>
+              changeMode(mode === "register" ? "signin" : "register")
+            }
+            disabled={submitting}
+          >
+            {mode === "register" ? "Sign in" : "Create an account"}
+          </Button>
+        </div>
       )}
     </>
   );

@@ -6,8 +6,8 @@ Use one SALIKHA account to book events and manage businesses. Save each new busi
 
 ## User flow
 
-1. **Sign in.** On `/login`, choose **Continue as Customer** or **Continue as Organizer**. Customer sign-in opens My Events or returns the customer to the inquiry they were working on. Organizer sign-in opens the workspace picker at `/app/organizers`.
-2. **Choose a business.** Open an existing workspace or select **Create Another Workspace**. If the account manages none, show **Register as Organizer** and **Continue as Customer**. Both creation buttons use the same setup. If a draft already exists, show **Finish Setup** for that draft.
+1. **Sign in.** On `/login`, switch between **Customer** and **Organizer** above the shared sign-in form. Customer sign-in opens My Events or returns the customer to the inquiry they were working on. Organizer sign-in opens the workspace picker at `/app/organizers`.
+2. **Choose a business.** Open an existing workspace or select **Create Another Workspace**. If the account manages none, show **Register as Organizer** and **Continue as Customer**. Both creation buttons open the setup dialog inside `/app/organizers`. If a draft already exists, show **Finish Setup** to reopen the dialog for that draft.
 3. **Save the business details.** Ask for the business name and suggest an editable storefront URL. For example, **Luna Events** suggests `/o/luna-events`. Check that the address is available and save the draft with that unique address.
 4. **Choose a plan and pay.** Show the available plans, price, and term. When the user continues to Xendit, save the selected plan on the payment attempt. Offer **Resume Payment** for an open checkout or **Check Payment** while confirmation is pending.
 5. **Open the workspace.** After the server verifies the first payment, open `/app/organizers/{id}` for the same business. The owner can now manage it. Storefront publishing remains a separate action.

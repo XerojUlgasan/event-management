@@ -1,38 +1,14 @@
 ---
-import { OrganizerOnboarding } from "../../components/public/site/OrganizerOnboarding";
-import SalikhaDocument from "../../layouts/SalikhaDocument.astro";
+import {
+  organizerSetupDialogHref,
+  organizerSetupLocation,
+} from "../../lib/navigation/salikha-routes";
 
-const params = Astro.url.searchParams;
+const redirect = Astro.redirect(
+  organizerSetupDialogHref(organizerSetupLocation(Astro.url.searchParams)),
+);
 
-Astro.response.headers.set("Cache-Control", "private, no-store");
-Astro.response.headers.set("X-Robots-Tag", "noindex");
+redirect.headers.set("Cache-Control", "private, no-store");
+
+return redirect;
 ---
-
-<SalikhaDocument
-  title="List your business"
-  description="Create a private organizer workspace."
->
-  <section class="salikha-wrap salikha-section salikha-setup">
-    <div>
-      <header class="salikha-page-intro">
-        <h1>Set up your event business</h1>
-        <p>Your storefront stays private until you publish it.</p>
-      </header>
-      <OrganizerOnboarding
-        organizerId={params.get("organizerId") || undefined}
-        preferredPlan={params.get("plan") || undefined}
-        returningFromPayment={params.get("return") === "payment"}
-        client:load
-      />
-    </div>
-    <div class="salikha-setup-image">
-      <img
-        src="/images/wedding.jpg"
-        alt="An event space prepared for a wedding"
-        width="760"
-        height="860"
-        fetchpriority="high"
-      />
-    </div>
-  </section>
-</SalikhaDocument>

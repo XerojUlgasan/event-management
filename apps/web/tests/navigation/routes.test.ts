@@ -14,7 +14,7 @@ import {
   organizerEntryPath,
   organizerLoginHref,
   parseOrganizerLoginIntent,
-  showsWorkspaceLoginChoices,
+  showsWorkspaceLoginToggle,
   workspaceLoginMode,
   workspaceReturnPath,
 } from "../../src/components/app/routes.ts";
@@ -45,7 +45,7 @@ test("plain login and return paths follow saved platform and organizer access", 
   };
 
   assert.equal(loginReturnPath(platform, ""), "/app/platform");
-  assert.equal(loginReturnPath(organizer, ""), "/app/organizers");
+  assert.equal(loginReturnPath(organizer, ""), "/app/events");
   assert.equal(appHome(customer), "/app/home");
   assert.equal(
     workspaceReturnPath(organizer, `${workspace}/messages`),
@@ -77,7 +77,7 @@ test("a saved organizer membership unlocks both modes without changing the accou
     assert.equal(allowedWorkspacePath(profile, "/app/platform"), false);
     assert.equal(
       loginReturnPath(profile, "?next=%2Fapp%2Fhome%3Fcheckout%3Dstarter"),
-      "/organizers/start?plan=starter",
+      "/app/organizers?setup=1&plan=starter",
     );
   }
 
@@ -112,7 +112,7 @@ test("stored Organizer mode opens the picker while explicit workspace links keep
     else Reflect.deleteProperty(globalThis, "window");
   });
 
-  assert.equal(loginReturnPath(profile, ""), "/app/organizers");
+  assert.equal(loginReturnPath(profile, ""), "/app/events");
   assert.equal(
     appHome({
       ...profile,
@@ -123,7 +123,7 @@ test("stored Organizer mode opens the picker while explicit workspace links keep
   assert.equal(loginReturnPath(profile, next), deepLink);
   assert.equal(appHome({ ...profile, organizerMemberships: [] }), "/app/home");
   preferences.set("salikha:workspace-mode:v1:account", "customer");
-  assert.equal(loginReturnPath(profile, ""), "/app/home");
+  assert.equal(loginReturnPath(profile, ""), "/app/events");
 });
 
 test("business information is an admin workspace route", () => {
@@ -269,7 +269,7 @@ test("customer storefront continuation preserves existing sign-in destinations",
   assert.equal(loginReturnPath(customer, storefront, inquiry), inquiry);
   assert.equal(loginReturnPath(customer, storefront), "/app/home");
   assert.equal(loginReturnPath(admin, storefront, inquiry), inquiry);
-  assert.equal(loginReturnPath(customer, "", inquiry), "/app/home");
+  assert.equal(loginReturnPath(customer, "", inquiry), "/app/events");
   assert.equal(loginReturnPath(admin, ""), "/app/overview");
   assert.equal(
     loginReturnPath(customer, `${storefront}&book=legacy`, inquiry),
@@ -294,23 +294,20 @@ test("organizer sign-in returns customers to the resolver or planned account set
     organizerLoginHref(create),
     "/login?organizer=create&plan=studio",
   );
-  assert.equal(
-    loginReturnPath(customer, "?organizer=open"),
-    "/app/organizers?account=1",
-  );
+  assert.equal(loginReturnPath(customer, "?organizer=open"), "/app/organizers");
   assert.equal(
     loginReturnPath(customer, "?organizer=create&plan=studio"),
-    "/organizers/start?account=1&plan=studio",
+    "/app/organizers?setup=1&plan=studio",
   );
   assert.equal(
     loginReturnPath(customer, "?organizer=create&plan=starter"),
-    "/organizers/start?account=1&plan=starter",
+    "/app/organizers?setup=1&plan=starter",
   );
   assert.equal(loginReturnPath(admin, "?organizer=open"), "/app/overview");
-  assert.equal(organizerEntryPath(open, false), "/app/organizers");
+  assert.equal(organizerEntryPath(open), "/app/organizers");
   assert.equal(
-    organizerEntryPath(create, false),
-    "/organizers/start?plan=studio",
+    organizerEntryPath(create),
+    "/app/organizers?setup=1&plan=studio",
   );
 });
 
@@ -341,12 +338,13 @@ test("organizer entries reject unsupported actions, plan values, and competing s
 });
 
 test("plain sign-in offers both workspaces and explicit choices select the landing page", () => {
-  assert.equal(showsWorkspaceLoginChoices(""), true);
+  assert.equal(showsWorkspaceLoginToggle(""), true);
+  assert.equal(showsWorkspaceLoginToggle("?mode=register"), true);
 
   for (const role of ["customer", "organizer"]) {
     const search = `?workspace=${role}`;
     assert.equal(workspaceLoginMode(search), role);
-    assert.equal(showsWorkspaceLoginChoices(search), false);
+    assert.equal(showsWorkspaceLoginToggle(search), true);
     assert.equal(
       loginReturnPath({ role: "super_admin" }, search),
       "/app/platform",
@@ -363,9 +361,8 @@ test("plain sign-in offers both workspaces and explicit choices select the landi
   assert.equal(loginReturnPath(admin, "?workspace=customer"), "/app/overview");
 });
 
-test("legacy registration, storefront, and inquiry links bypass the workspace choice", () => {
+test("explicit organizer, storefront, and inquiry links bypass the workspace toggle", () => {
   for (const search of [
-    "?mode=register",
     "?guest=conversation",
     "?book=package",
     "?booking=resume",
@@ -373,7 +370,7 @@ test("legacy registration, storefront, and inquiry links bypass the workspace ch
     "?storefront=test-organizer",
     "?next=%2Fapp%2Fevents",
   ])
-    assert.equal(showsWorkspaceLoginChoices(search), false, search);
+    assert.equal(showsWorkspaceLoginToggle(search), false, search);
 
   const inquiry = "/o/test-organizer?inquiry=resume";
   assert.equal(
@@ -414,18 +411,25 @@ test("an inquiry-only customer can return to messages without gaining management
 });
 
 test("setup session recovery preserves context on the exact local route", () => {
-  const setup = `/organizers/start?organizerId=${id}&return=payment&plan=starter`;
+  const setup = `/app/organizers?setup=1&organizerId=${id}&plan=starter&return=payment`;
   const search = `?next=${encodeURIComponent(setup)}`;
 
   assert.equal(loginReturnPath(customer, search), setup);
   assert.equal(loginReturnPath(admin, search), setup);
+  assert.equal(
+    workspaceReturnPath(
+      customer,
+      `/organizers/start?organizerId=${id}&return=payment&plan=starter`,
+    ),
+    setup,
+  );
   assert.equal(
     loginReturnPath({ role: "super_admin" }, search),
     "/app/platform",
   );
   assert.equal(
     workspaceReturnPath(customer, "/app/home?checkout=starter&return=payment"),
-    "/organizers/start?return=payment",
+    "/app/organizers?setup=1&return=payment",
   );
   assert.equal(
     workspaceReturnPath(customer, "/app/home?book=package"),

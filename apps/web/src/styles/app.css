@@ -757,11 +757,22 @@ html:has(.public-site) {
   overflow-y: auto;
 }
 .login-form-wrap {
-  width: min(100%, 630px);
+  width: min(100%, 30rem);
 }
-.login-workspace-actions {
-  display: grid;
-  gap: 0.75rem;
+.login-workspace-toggle {
+  margin-bottom: 1.25rem;
+}
+.login-workspace-toggle > button {
+  flex: 1;
+}
+.login-account-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 1.25rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
 }
 .auth-mode-tabs {
   margin-bottom: 24px;
@@ -778,7 +789,7 @@ html:has(.public-site) {
 .login-intro {
   margin: 7px 0 26px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.875rem;
 }
 .login-form {
   display: flex;

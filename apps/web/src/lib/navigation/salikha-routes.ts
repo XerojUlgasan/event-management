@@ -5,16 +5,50 @@ export const organizerInboxPath = `${organizerWorkspacesPath}/inbox`;
 
 export const platformPath = "/app/platform";
 
-export const organizerStartPath = "/organizers/start";
+export const legacyOrganizerStartPath = "/organizers/start";
 
-export const starterSetupPath = `${organizerStartPath}?plan=starter`;
+export type OrganizerSetupLocation = {
+  organizerId?: string;
+  preferredPlan?: string;
+  returningFromPayment?: boolean;
+};
+
+export function organizerSetupDialogHref({
+  organizerId,
+  preferredPlan,
+  returningFromPayment,
+}: OrganizerSetupLocation = {}) {
+  const params = new URLSearchParams({ setup: "1" });
+
+  if (organizerId) params.set("organizerId", organizerId);
+
+  if (preferredPlan) params.set("plan", preferredPlan);
+
+  if (returningFromPayment) params.set("return", "payment");
+
+  return `${organizerWorkspacesPath}?${params}`;
+}
+
+export function organizerSetupLocation(params: URLSearchParams) {
+  return {
+    organizerId: params.get("organizerId") || undefined,
+    preferredPlan: params.get("plan") || undefined,
+    returningFromPayment: params.get("return") === "payment",
+  };
+}
+
+export const organizerStartPath = organizerSetupDialogHref();
+
+export const starterSetupPath = organizerSetupDialogHref({
+  preferredPlan: "starter",
+});
 
 export function legacyStarterSetupPath(path: string, params: URLSearchParams) {
   if (!/^\/app\/home\/?$/.test(path) || params.get("checkout") !== "starter")
     return null;
 
   return params.get("return") === "payment"
-    ? `${organizerStartPath}?return=payment`
+    ? organizerSetupDialogHref({ returningFromPayment: true })
     : starterSetupPath;
 }
 
