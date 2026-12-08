@@ -1,21 +1,19 @@
 import type { Kysely, Selectable } from "kysely";
 import type { DB, OrganizerSubscriptionPayments } from "../../db/types.js";
 import { reconcilePendingCheckout } from "./fulfill-xendit-webhook.js";
+import { starterPlan } from "./plans.js";
 import {
   createXenditSession,
   getXenditSession,
   XenditRequestError,
 } from "./xendit.js";
 
-type Payment = Selectable<OrganizerSubscriptionPayments>;
-
-const starter = {
-  plan_code: "starter",
-  amount_centavos: 49_950,
-  currency: "PHP",
-} as const;
-
-function checkoutLink(payment: Payment) {
+export function checkoutLink(
+  payment: Pick<
+    Selectable<OrganizerSubscriptionPayments>,
+    "id" | "status" | "checkout_url" | "checkout_expires_at"
+  >,
+) {
   if (
     payment.status !== "pending" ||
     !payment.checkout_url ||
@@ -106,7 +104,7 @@ export async function startOrganizerCheckout(
 
         closed = session.status === "CANCELED" ? "canceled" : "expired";
       } else if (pending.checkout_expires_at.getTime() <= Date.now()) {
-        closed = "expired";
+        return { kind: "processing" } as const;
       }
 
       if (!closed) return { kind: "wait", payment: pending } as const;
@@ -121,7 +119,9 @@ export async function startOrganizerCheckout(
     const payment = await trx
       .insertInto("organizer_subscription_payments")
       .values({
-        ...starter,
+        plan_code: starterPlan.code,
+        amount_centavos: starterPlan.amountMinor,
+        currency: starterPlan.currency,
         subscription_id: subscription.id,
         status: "pending",
         checkout_expires_at: new Date(Date.now() + 30 * 60_000),
@@ -142,8 +142,8 @@ export async function startOrganizerCheckout(
     const deadline = Date.now() + 8_500;
 
     // One caller creates the session. Concurrent callers can reuse its link
-    // once published. An ambiguous provider outcome leaves the reservation
-    // pending until expiry rather than issuing a second chargeable link.
+    // once published. An ambiguous create can still produce a provider session,
+    // so only provider confirmation can close the reservation.
     while (Date.now() < deadline) {
       const current = await db
         .selectFrom("organizer_subscription_payments")
@@ -166,7 +166,7 @@ export async function startOrganizerCheckout(
     session = await createXenditSession(
       payment,
       purpose === "onboarding"
-        ? "/app/home?checkout=starter&return=payment"
+        ? `/organizers/start?organizerId=${encodeURIComponent(organizerId)}&return=payment`
         : `/app/organizers/${encodeURIComponent(organizerId)}/billing`,
     );
   } catch (error) {

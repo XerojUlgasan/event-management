@@ -159,7 +159,10 @@ test("subscription endpoints require the selected organizer's admin membership",
     );
   }
 
-  assert.equal((await request(paymentsPath, { cookie: alphaAdmin })).status, 400);
+  assert.equal(
+    (await request(paymentsPath, { cookie: alphaAdmin })).status,
+    400,
+  );
   const history = await request(paymentsPath, {
     cookie: alphaAdmin,
     slug: "alpha",
@@ -596,39 +599,185 @@ test("reading status recovers a missed callback after verified capture and a lat
   assert.deepEqual(await (await status()).json(), recovered);
 });
 
-test("Starter onboarding grants one private workspace only after verified capture", async () => {
-  const path = "/organizer-onboarding";
+const onboardingPath = "/organizer-onboarding";
 
-  const status = (cookie = customer) => request(path, { cookie });
+const draftPath = `${onboardingPath}/draft`;
 
-  const start = (cookie = customer) =>
-    request(`${path}/checkout`, { method: "POST", cookie });
+function readDraft(cookie = customer, organizerId?: string, check = false) {
+  const query = new URLSearchParams();
 
-  const name = (cookie = customer) =>
-    request(`${path}/business`, {
-      method: "PATCH",
-      cookie,
-      body: { name: "  Sample Events  " },
+  if (organizerId) query.set("organizerId", organizerId);
+
+  if (check) query.set("checkPayment", "1");
+
+  return request(`${draftPath}?${query}`, { cookie });
+}
+
+function saveDraft(name: string, slug: string, cookie = customer) {
+  return request(draftPath, { method: "POST", body: { name, slug }, cookie });
+}
+
+function startDraft(
+  organizerId?: string,
+  cookie = customer,
+  planCode = "starter",
+) {
+  return request(`${onboardingPath}/checkout`, {
+    method: "POST",
+    cookie,
+    body: organizerId ? { organizerId, planCode } : undefined,
+  });
+}
+
+test("Edge dispatch documents and authenticates organizer draft routes", async () => {
+  const { app: edge } = await import("../src/edge/server.js");
+  const document = await edge.request("/openapi.json");
+  assert.equal(document.status, 200);
+  const { paths } = await document.json();
+  const draft = paths[`/v1${draftPath}`];
+  assert.ok(
+    draft.get.responses[200].content["application/json"].schema.properties
+      .plans,
+  );
+  assert.ok(draft.post.requestBody.required);
+
+  for (const method of ["GET", "POST"])
+    assert.equal(
+      (await edge.request(`/v1${draftPath}`, { method })).status,
+      401,
+    );
+
+  const authenticated = await edge.request(`/v1${draftPath}`, {
+    headers: { cookie: customer },
+  });
+  assert.equal(authenticated.status, 200);
+  assert.equal((await authenticated.json()).status, "details");
+});
+
+test("Organizer drafts are owner-only and unlock the original workspace after verified capture", async () => {
+  const plans = [
+    {
+      code: "starter",
+      name: "Starter",
+      amountMinor: 49_950,
+      currency: "PHP",
+      termMonths: 1,
+    },
+  ];
+  const empty = {
+    organizer: null,
+    status: "details",
+    needsDetails: true,
+    plans,
+    checkout: null,
+  };
+
+  assert.equal((await request(draftPath)).status, 401);
+  assert.equal((await readDraft(platformAdmin)).status, 403);
+  assert.equal(
+    (await saveDraft("Platform", "platform", platformAdmin)).status,
+    403,
+  );
+  assert.equal((await startDraft(undefined, platformAdmin)).status, 403);
+  assert.equal((await startDraft()).status, 409);
+  assert.deepEqual(await (await readDraft()).json(), empty);
+  assert.deepEqual(await (await readDraft(alphaAdmin)).json(), empty);
+  assert.equal((await saveDraft("Invalid", "invalid_address")).status, 400);
+  assert.equal((await saveDraft("Existing Address", "alpha")).status, 409);
+
+  const saves = await Promise.all([
+    saveDraft("  Sample Events  ", "sample-events"),
+    saveDraft("Sample Events", "sample-events"),
+  ]);
+  assert.equal(saves[0].status, 200, await saves[0].clone().text());
+  const { organizer } = await saves[0].json();
+  assert.equal(saves[1].status, 200);
+  assert.deepEqual(await saves[1].json(), { organizer });
+  assert.deepEqual(organizer, {
+    id: organizer.id,
+    slug: "sample-events",
+    name: "Sample Events",
+  });
+  assert.deepEqual(await (await readDraft()).json(), {
+    organizer,
+    status: "ready",
+    needsDetails: false,
+    plans,
+    checkout: null,
+  });
+  assert.equal((await subscriptionRow(organizer.id)).plan_code, null);
+  assert.equal((await subscriptionRow(organizer.id)).expires_at, null);
+  assert.equal((await startDraft()).status, 409);
+
+  const collision = await saveDraft(
+    "Other Business",
+    organizer.slug,
+    betaAdmin,
+  );
+  assert.equal(collision.status, 409);
+  assert.deepEqual(await collision.json(), {
+    error: "This storefront address is already taken",
+  });
+  assert.deepEqual(await (await readDraft(betaAdmin)).json(), empty);
+  assert.equal((await readDraft(betaAdmin, organizer.id, true)).status, 404);
+  assert.equal((await startDraft(organizer.id, betaAdmin)).status, 404);
+  assert.equal(
+    (await startDraft(organizer.id, customer, "unknown")).status,
+    400,
+  );
+
+  const profile = async () =>
+    (await request("/me", { cookie: customer })).json();
+
+  const workspaceDetails = () =>
+    request(`/organizer-workspaces/${organizer.slug}/details`, {
+      cookie: customer,
     });
 
-  const ready = { status: "ready", organizer: null };
-  const pending = { status: "pending", organizer: null };
+  const publicCatalog = () => request(`/organizers/${organizer.slug}/catalog`);
 
-  assert.equal((await request(path)).status, 401);
-  assert.equal((await status(platformAdmin)).status, 403);
-  assert.equal((await start(platformAdmin)).status, 403);
-  assert.equal((await name(platformAdmin)).status, 403);
-  assert.deepEqual(await (await status(alphaAdmin)).json(), {
-    status: "complete",
-    organizer: { id: alphaId, slug: "alpha", name: "Alpha" },
-  });
-  assert.equal((await request("/organizers/alpha/catalog")).status, 200);
-  assert.equal((await start(alphaAdmin)).status, 409);
-  assert.deepEqual(await (await status()).json(), ready);
-  assert.equal((await name()).status, 409);
+  assert.deepEqual((await profile()).organizerMemberships, []);
+  assert.deepEqual(
+    (await profile()).organizerInquiryMemberships.map(
+      ({ id }: { id: string }) => id,
+    ),
+    [alphaId],
+  );
+  assert.deepEqual(
+    await (await request("/organizer-workspaces", { cookie: customer })).json(),
+    {
+      organizers: [{ id: alphaId, name: "Alpha", slug: "alpha" }],
+    },
+  );
+  assert.equal((await workspaceDetails()).status, 403);
+  assert.equal(
+    (
+      await request(`/organizer-workspaces/${organizer.slug}/conversations`, {
+        cookie: customer,
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await request(subscriptionPath, {
+        cookie: customer,
+        slug: organizer.slug,
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await publicCatalog()).status, 404);
+  assert.equal(
+    (await request(`/public/organizers/${organizer.slug}/details`)).status,
+    404,
+  );
 
   const priorSessions = createBodies.length;
-  const [first, second] = await Promise.all([start(), start()]);
+  const [first, second] = await Promise.all([
+    startDraft(organizer.id),
+    startDraft(organizer.id),
+  ]);
   assert.equal(first.status, 200, await first.clone().text());
   assert.equal(second.status, 200, await second.clone().text());
   const checkout = await first.json();
@@ -636,199 +785,217 @@ test("Starter onboarding grants one private workspace only after verified captur
   assert.equal(createBodies.length, priorSessions + 1);
   const payload = createBodies.at(-1);
   assert.equal(payload?.amount, 499.5);
+  assert.equal(payload?.currency, "PHP");
   assert.equal(
     payload?.success_return_url,
-    "https://salikha.example.test/app/home?checkout=starter&return=payment",
+    `https://salikha.example.test/organizers/start?organizerId=${organizer.id}&return=payment`,
   );
   assert.equal(payload?.cancel_return_url, payload?.success_return_url);
-  assert.deepEqual(await (await status()).json(), pending);
-  assert.deepEqual(await (await start()).json(), checkout);
-
-  const {
-    rows: [draft],
-  } = await pool.query(
-    `select membership.organizer_id as id, o.slug, o.published_at, membership.activated_at
-    from organizer_memberships membership
-    join organizers o on o.id = membership.organizer_id
-    join users u on u.id = membership.user_id
-    where u.email = 'customer@example.test' and membership.role = 'owner'`,
-  );
-  assert.ok(draft);
-  assert.equal(draft.published_at, null);
-  assert.equal(draft.activated_at, null);
-
-  const customerProfile = async () =>
-    (await request("/me", { cookie: customer })).json();
-
-  assert.deepEqual((await customerProfile()).organizerMemberships, []);
-  await assert.rejects(
-    pool.query(
-      `insert into organizer_memberships (organizer_id, user_id, role)
-       select $1, id, 'owner' from users where email = 'beta-admin@example.test'`,
-      [draft.id],
-    ),
-    { constraint: "organizer_memberships_one_owner_per_organizer_idx" },
-  );
-  await assert.rejects(
-    pool.query(
-      `insert into organizer_memberships (organizer_id, user_id, role)
-       select $1, id, 'owner' from users where email = 'customer@example.test'`,
-      [betaId],
-    ),
-    { constraint: "organizer_memberships_one_pending_owner_per_user_idx" },
-  );
+  const firstPayment = await paymentRow(checkout.paymentId);
+  assert.equal(firstPayment.plan_code, "starter");
   assert.equal(
-    (await request("/organizer-workspaces", { cookie: customer })).status,
-    200,
+    firstPayment.subscription_id,
+    (await subscriptionRow(organizer.id)).id,
   );
-  assert.equal(
-    (await request(subscriptionPath, { cookie: customer, slug: draft.slug }))
-      .status,
-    403,
-  );
-  assert.equal(
-    (await request(paymentsPath, { cookie: customer, slug: draft.slug })).status,
-    403,
-  );
-  assert.equal(
-    (await request(`/organizers/${draft.slug}/catalog`)).status,
-    404,
-  );
+  assert.deepEqual(await (await startDraft()).json(), checkout);
 
-  const canceled = sessions.get(
-    (await paymentRow(checkout.paymentId)).xendit_session_id,
-  )!;
+  const canceled = sessions.get(firstPayment.xendit_session_id)!;
   canceled.status = "CANCELED";
-  assert.deepEqual(await (await status()).json(), ready);
+  assert.deepEqual(await (await readDraft()).json(), {
+    organizer,
+    status: "open",
+    needsDetails: false,
+    plans,
+    checkout,
+  });
+  assert.equal((await paymentRow(checkout.paymentId)).status, "pending");
+  assert.equal((await readDraft(customer, organizer.id, true)).status, 200);
   assert.equal((await paymentRow(checkout.paymentId)).status, "canceled");
-  const replacement = await (await start()).json();
+  assert.equal((await workspaceDetails()).status, 403);
+  const replacement = await (await startDraft(organizer.id)).json();
   assert.notEqual(replacement.paymentId, checkout.paymentId);
+
   const completed = sessions.get(
     (await paymentRow(replacement.paymentId)).xendit_session_id,
   )!;
-  const verified = capture(replacement.paymentId, new Date().toISOString());
   completed.status = "COMPLETED";
+  const verified = capture(replacement.paymentId, new Date().toISOString());
   completed.payment_id = verified.data.payment_id;
   payments.set(verified.data.payment_id, {
     ...verified.data,
     status: "AUTHORIZED",
   });
-
-  assert.deepEqual(await (await status()).json(), pending);
-  assert.equal((await name()).status, 409);
+  assert.deepEqual(
+    await (await readDraft(customer, organizer.id, true)).json(),
+    {
+      organizer,
+      status: "processing",
+      needsDetails: false,
+      plans,
+      checkout: null,
+    },
+  );
+  assert.equal((await startDraft(organizer.id)).status, 409);
+  assert.equal((await subscriptionRow(organizer.id)).plan_code, null);
+  assert.equal((await workspaceDetails()).status, 403);
 
   payments.set(verified.data.payment_id, verified.data);
-  const recovered = await Promise.all([status(), status()]);
-  const setup = {
-    status: "setup",
-    organizer: { id: draft.id, slug: draft.slug, name: "Starter workspace" },
-  };
-  assert.deepEqual(await recovered[0].json(), setup);
-  assert.deepEqual(await recovered[1].json(), setup);
-  const ownerHistory = await request(paymentsPath, {
-    cookie: customer,
-    slug: draft.slug,
-  });
-  assert.equal(ownerHistory.status, 200);
-  const { payments: attempts } = await ownerHistory.json();
-  assert.equal(attempts.length, 2);
-  assert.deepEqual(attempts.map(({ status }: { status: string }) => status), [
-    "paid",
-    "canceled",
+  const recovered = await Promise.all([
+    readDraft(customer, organizer.id, true),
+    readDraft(customer, organizer.id, true),
   ]);
-  assert.equal((await paymentRow(replacement.paymentId)).status, "paid");
 
-  const activation = async () =>
+  for (const result of recovered) {
+    assert.deepEqual(await result.json(), {
+      organizer,
+      status: "active",
+      needsDetails: false,
+      plans,
+      checkout: null,
+    });
+  }
+
+  const ownerGrant = async () =>
     (
       await pool.query(
         "select activated_at from organizer_memberships where organizer_id = $1 and role = 'owner'",
-        [draft.id],
+        [organizer.id],
       )
     ).rows[0].activated_at;
 
-  const activatedAt = await activation();
-  assert.ok(activatedAt instanceof Date);
-  const expiry = (await subscriptionRow(draft.id)).expires_at;
+  const expiry = (await subscriptionRow(organizer.id)).expires_at;
+  const paidAt = new Date(verified.data.captures[0].capture_timestamp);
+  assert.deepEqual(await ownerGrant(), paidAt);
+  assert.deepEqual((await paymentRow(replacement.paymentId)).paid_at, paidAt);
   assert.equal((await webhook(verified)).status, 200);
-  assert.deepEqual((await subscriptionRow(draft.id)).expires_at, expiry);
-  assert.deepEqual(await activation(), activatedAt);
-  assert.equal((await start()).status, 409);
+  assert.deepEqual((await subscriptionRow(organizer.id)).expires_at, expiry);
+  assert.deepEqual(await ownerGrant(), paidAt);
+  assert.equal((await startDraft(organizer.id)).status, 409);
 
-  const profileResponse = await customerProfile();
-  assert.equal(profileResponse.role, "customer");
-  assert.deepEqual(profileResponse.organizerMemberships, [
-    { ...setup.organizer, role: "owner", isPublic: false, setupRequired: true },
+  assert.deepEqual((await profile()).organizerMemberships, [
+    { ...organizer, role: "owner", isPublic: false, setupRequired: false },
   ]);
-  assert.equal(
-    (await request(subscriptionPath, { cookie: customer, slug: draft.slug }))
-      .status,
-    200,
+  assert.equal((await workspaceDetails()).status, 200);
+  assert.equal((await publicCatalog()).status, 404);
+  assert.deepEqual(await (await readDraft()).json(), empty);
+  assert.deepEqual(
+    await (await readDraft(customer, undefined, true)).json(),
+    empty,
   );
-  assert.equal(
-    (await request(subscriptionPath, { cookie: alphaAdmin, slug: draft.slug }))
-      .status,
-    403,
-  );
-  assert.equal(
-    (await request(subscriptionPath, { cookie: customer, slug: "alpha" }))
-      .status,
-    403,
-  );
-  assert.equal((await name(betaAdmin)).status, 409);
 
-  const saved = { organizer: { ...setup.organizer, name: "Sample Events" } };
-  const naming = await Promise.all([name(), name()]);
+  const another = await saveDraft("Second Workspace", "second-workspace");
+  assert.equal(another.status, 200, await another.clone().text());
+  const secondId = (await another.json()).organizer.id;
+  assert.notEqual(secondId, organizer.id);
+  assert.deepEqual(
+    (await profile()).organizerMemberships.map(({ id }: { id: string }) => id),
+    [organizer.id],
+  );
 
-  for (const result of naming) {
-    assert.equal(result.status, 200, await result.clone().text());
-    assert.deepEqual(await result.json(), saved);
+  providerUnavailable = true;
+
+  try {
+    assert.equal((await startDraft(secondId)).status, 503);
+  } finally {
+    providerUnavailable = false;
   }
 
-  assert.deepEqual(await (await name()).json(), saved);
-  assert.deepEqual(await (await status()).json(), {
-    status: "complete",
-    ...saved,
-  });
-  assert.deepEqual((await customerProfile()).organizerMemberships, [
-    {
-      ...saved.organizer,
-      role: "owner",
-      isPublic: false,
-      setupRequired: false,
-    },
-  ]);
-  assert.equal(
-    (await request(`/organizers/${draft.slug}/catalog`)).status,
-    404,
+  // Losing a create response leaves no session ID to verify with Xendit.
+  const {
+    rows: [reserved],
+  } = await pool.query(
+    `update organizer_subscription_payments set checkout_expires_at = now() - interval '1 minute'
+     where subscription_id = (select id from organizer_subscriptions where organizer_id = $1)
+     returning id`,
+    [secondId],
   );
-  assert.ok(
-    (
-      await pool.query(
-        "select business_named_at from organizers where id = $1",
-        [draft.id],
-      )
-    ).rows[0].business_named_at instanceof Date,
+  assert.equal(
+    (await (await readDraft(customer, secondId, true)).json()).status,
+    "processing",
+  );
+  assert.equal((await startDraft(secondId)).status, 409);
+  assert.equal((await paymentRow(reserved.id)).status, "pending");
+});
+
+test("Legacy checkout returns without an ID and paid naming still work", async () => {
+  const id = randomUUID();
+  const slug = `starter-${id}`;
+  await pool.query(
+    "insert into organizers (id, slug, name) values ($1, $2, 'Starter workspace')",
+    [id, slug],
   );
   await pool.query(
-    `insert into organizer_memberships (organizer_id, user_id, role)
-     select $1, id, 'admin' from users where email in ('alpha-admin@example.test', 'beta-admin@example.test')`,
-    [draft.id],
+    "insert into organizer_memberships (organizer_id, user_id, role) select $1, id, 'owner' from users where email = 'beta-admin@example.test'",
+    [id],
   );
+  const { startOrganizerCheckout } =
+    await import("../src/services/organizer-subscriptions/checkout.js");
+  const old = await startOrganizerCheckout(db, id);
+  assert.ok(old);
+
+  assert.deepEqual(await (await startDraft(undefined, betaAdmin)).json(), old);
+  assert.equal((await readDraft(betaAdmin)).status, 200);
+  const verified = capture(old.paymentId, new Date().toISOString());
+  const provider = sessions.get(
+    (await paymentRow(old.paymentId)).xendit_session_id,
+  )!;
+  provider.status = "COMPLETED";
+  provider.payment_id = verified.data.payment_id;
+  const returned = await readDraft(betaAdmin, undefined, true);
+  assert.equal(returned.status, 200);
+  assert.equal((await returned.json()).status, "active");
+  assert.equal((await (await readDraft(betaAdmin)).json()).organizer, null);
+
+  const returnedAfterWebhook = await readDraft(betaAdmin, undefined, true);
+  const organizer = { id, slug, name: "Starter workspace" };
+  const status = await returnedAfterWebhook.json();
+  assert.equal(status.status, "active");
+  assert.equal(status.needsDetails, true);
+  assert.deepEqual(status.organizer, organizer);
   assert.deepEqual(
-    (
-      await pool.query(
-        "select role from organizer_memberships where organizer_id = $1 order by role",
-        [draft.id],
-      )
-    ).rows.map(({ role }) => role),
-    ["admin", "admin", "owner"],
+    await (await request(onboardingPath, { cookie: betaAdmin })).json(),
+    {
+      status: "setup",
+      organizer,
+    },
   );
-  assert.equal(
-    (await request(subscriptionPath, { cookie: betaAdmin, slug: draft.slug }))
-      .status,
-    200,
+  const named = await request(`${onboardingPath}/business`, {
+    method: "PATCH",
+    cookie: betaAdmin,
+    body: { organizerId: id, name: "Legacy Events" },
+  });
+  assert.deepEqual(await named.json(), {
+    organizer: { ...organizer, name: "Legacy Events" },
+  });
+});
+
+test("Saving legacy details keeps the original checkout and return path usable", async () => {
+  const id = randomUUID();
+  await pool.query(
+    "insert into organizers (id, slug, name) values ($1, $2, 'Starter workspace')",
+    [id, `starter-${id}`],
   );
-  assert.equal((await name(betaAdmin)).status, 409);
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role) select $1, id, 'owner' from users where email = 'alpha-admin@example.test'",
+    [id],
+  );
+  const { startOrganizerCheckout } =
+    await import("../src/services/organizer-subscriptions/checkout.js");
+  const old = await startOrganizerCheckout(db, id);
+  assert.ok(old);
+
+  const saved = await saveDraft("Renamed Legacy", "renamed-legacy", alphaAdmin);
+  const organizer = { id, slug: "renamed-legacy", name: "Renamed Legacy" };
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { organizer });
+  assert.deepEqual(await (await startDraft(id, alphaAdmin)).json(), old);
+  await sendCapture(old.paymentId, new Date().toISOString());
+
+  const returned = await (await readDraft(alphaAdmin, undefined, true)).json();
+  assert.equal(returned.status, "active");
+  assert.equal(returned.needsDetails, false);
+  assert.deepEqual(returned.organizer, organizer);
+  assert.equal((await (await readDraft(alphaAdmin)).json()).organizer, null);
 });
 
 test("organizer setup saves only the selected activated owner membership", async () => {
@@ -905,7 +1072,10 @@ test("Billing returns only the most recent 20 saved Starter attempts for its org
     [betaId, alphaId],
   );
 
-  const result = await request(paymentsPath, { cookie: betaAdmin, slug: "beta" });
+  const result = await request(paymentsPath, {
+    cookie: betaAdmin,
+    slug: "beta",
+  });
 
   assert.equal(result.status, 200);
   assert.equal(result.headers.get("Cache-Control"), "private, no-store");

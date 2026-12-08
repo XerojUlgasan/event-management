@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Selectable } from "kysely";
 import { listAdminOrganizerMembershipsData } from "../../data/auth/list-admin-organizer-memberships.js";
 import type { DB, Organizers } from "../../db/types.js";
-import { startOrganizerCheckout } from "./checkout.js";
+import { checkoutLink, startOrganizerCheckout } from "./checkout.js";
 import { reconcilePendingCheckout } from "./fulfill-xendit-webhook.js";
+import { starterPlan } from "./plans.js";
+import { isXenditCheckoutConfigured } from "./xendit.js";
 
 type OrganizerSummary = Pick<Selectable<Organizers>, "id" | "slug" | "name">;
 
@@ -44,8 +45,179 @@ function findOnboarding(db: Kysely<DB>, userId: string) {
       "organizer.published_at",
       "subscription.plan_code",
       "payment.id as pending_payment_id",
+      "payment.checkout_url",
+      "payment.checkout_expires_at",
       "owner.activated_at",
     ]);
+}
+
+function readCheckout(onboarding: {
+  pending_payment_id: string | null;
+  checkout_url: string | null;
+  checkout_expires_at: Date | null;
+}) {
+  return onboarding.pending_payment_id && onboarding.checkout_expires_at
+    ? checkoutLink({
+        id: onboarding.pending_payment_id,
+        status: "pending",
+        checkout_url: onboarding.checkout_url,
+        checkout_expires_at: onboarding.checkout_expires_at,
+      })
+    : null;
+}
+
+export async function readOrganizerDraft(
+  db: Kysely<DB>,
+  userId: string,
+  organizerId?: string,
+  checkPayment = false,
+) {
+  const owned = findOnboarding(db, userId);
+  let onboarding = await (
+    organizerId
+      ? owned.where("organizer.id", "=", organizerId)
+      : owned.where("owner.activated_at", "is", null)
+  ).executeTakeFirst();
+
+  if (!onboarding && !organizerId && checkPayment) {
+    // Only legacy attempts could begin before the owner saved business details.
+    onboarding = await owned
+      .where("owner.activated_at", "is not", null)
+      .where("subscription.plan_code", "is not", null)
+      .where((eb) =>
+        eb.or([
+          eb("organizer.slug", "=", sql<string>`'starter-' || organizer.id`),
+          eb.exists(
+            eb
+              .selectFrom("organizer_subscription_payments as legacy")
+              .select("legacy.id")
+              .whereRef("legacy.subscription_id", "=", "subscription.id")
+              .whereRef(
+                "legacy.created_at",
+                "<",
+                "organizer.business_named_at",
+              ),
+          ),
+        ]),
+      )
+      .executeTakeFirst();
+  }
+
+  if (!onboarding && organizerId) return null;
+
+  let processingPaymentId: string | undefined;
+
+  if (
+    checkPayment &&
+    onboarding?.pending_payment_id &&
+    !onboarding.activated_at
+  ) {
+    processingPaymentId = await reconcilePendingCheckout(db, onboarding.id);
+    onboarding = await owned
+      .where("organizer.id", "=", onboarding.id)
+      .executeTakeFirst();
+
+    if (!onboarding && organizerId) return null;
+  }
+
+  const needsDetails =
+    !onboarding?.business_named_at && !onboarding?.published_at;
+  const checkout =
+    onboarding &&
+    !onboarding.activated_at &&
+    onboarding.pending_payment_id !== processingPaymentId
+      ? readCheckout(onboarding)
+      : null;
+
+  let status: "details" | "ready" | "open" | "processing" | "active";
+
+  if (onboarding?.activated_at) status = "active";
+  else if (checkout) status = "open";
+  else if (onboarding?.pending_payment_id || onboarding?.plan_code)
+    status = "processing";
+  else status = needsDetails ? "details" : "ready";
+
+  return {
+    organizer: onboarding ? summary(onboarding) : null,
+    status,
+    needsDetails,
+    plans: [starterPlan],
+    checkout,
+  };
+}
+
+export async function saveOrganizerDraft(
+  db: Kysely<DB>,
+  userId: string,
+  details: { name: string; slug: string },
+) {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      // There may be no draft to lock yet. Serialize saves for this account.
+      const user = await trx
+        .selectFrom("users")
+        .select("role")
+        .where("id", "=", userId)
+        .forNoKeyUpdate()
+        .executeTakeFirst();
+
+      if (!user || user.role === "super_admin")
+        return { kind: "forbidden" } as const;
+
+      const draft = await ownerMemberships(trx, userId)
+        .where("owner.activated_at", "is", null)
+        .select("owner.organizer_id")
+        .forUpdate()
+        .executeTakeFirst();
+
+      const organizer = draft
+        ? await trx
+            .updateTable("organizers")
+            .set({
+              ...details,
+              business_named_at: sql<Date>`coalesce(business_named_at, clock_timestamp())`,
+            })
+            .where("id", "=", draft.organizer_id)
+            .returning(["id", "name", "slug"])
+            .executeTakeFirstOrThrow()
+        : await trx
+            .insertInto("organizers")
+            .values({
+              ...details,
+              business_named_at: sql<Date>`clock_timestamp()`,
+            })
+            .returning(["id", "name", "slug"])
+            .executeTakeFirstOrThrow();
+
+      if (!draft)
+        await trx
+          .insertInto("organizer_memberships")
+          .values({
+            user_id: userId,
+            organizer_id: organizer.id,
+            role: "owner",
+          })
+          .execute();
+
+      await trx
+        .insertInto("organizer_subscriptions")
+        .values({ organizer_id: organizer.id })
+        .onConflict((conflict) => conflict.column("organizer_id").doNothing())
+        .execute();
+
+      return { kind: "saved", organizer } as const;
+    });
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error &&
+      "constraint" in error &&
+      error.constraint === "organizers_slug_key"
+    )
+      return { kind: "slug_taken" } as const;
+
+    throw error;
+  }
 }
 
 export async function readOrganizerOnboarding(
@@ -92,45 +264,34 @@ export async function readOrganizerOnboarding(
 export async function startOrganizerOnboardingCheckout(
   db: Kysely<DB>,
   userId: string,
+  organizerId?: string,
 ) {
-  const organizerId = await db.transaction().execute(async (trx) => {
-    // Serialize first checkout requests before creating any organizer rows.
-    const owner = await trx
-      .selectFrom("users")
-      .select("role")
-      .where("id", "=", userId)
-      .forNoKeyUpdate()
-      .executeTakeFirst();
+  const owned = findOnboarding(db, userId);
+  const onboarding = await (
+    organizerId
+      ? owned.where("organizer.id", "=", organizerId)
+      : owned.where("owner.activated_at", "is", null)
+  ).executeTakeFirst();
 
-    if (!owner || owner.role === "super_admin") return null;
+  if (!onboarding && organizerId) return { kind: "not_found" } as const;
 
-    const onboarding = await findOnboarding(trx, userId).executeTakeFirst();
+  if (!onboarding || onboarding.plan_code || onboarding.activated_at)
+    return { kind: "processing" } as const;
 
-    if (onboarding)
-      return onboarding.plan_code || onboarding.activated_at
-        ? null
-        : onboarding.id;
+  const canStart = organizerId && onboarding.business_named_at;
 
-    const [existing] = await listAdminOrganizerMembershipsData(trx, userId);
+  if (canStart && !isXenditCheckoutConfigured())
+    return { kind: "unavailable" } as const;
 
-    if (existing) return null;
+  // Existing browsers may resume their Starter session with no request body.
+  // A placeholder can resume its old link, but must save details to retry.
+  const checkout = canStart
+    ? await startOrganizerCheckout(db, onboarding.id, "onboarding")
+    : (await readOrganizerDraft(db, userId, onboarding.id, true))?.checkout;
 
-    const id = randomUUID();
-    await trx
-      .insertInto("organizers")
-      .values({ id, slug: `starter-${id}`, name: "Starter workspace" })
-      .execute();
-    await trx
-      .insertInto("organizer_memberships")
-      .values({ user_id: userId, organizer_id: id, role: "owner" })
-      .execute();
-
-    return id;
-  });
-
-  if (!organizerId) return null;
-
-  return startOrganizerCheckout(db, organizerId, "onboarding");
+  return checkout
+    ? ({ kind: "checkout", checkout } as const)
+    : ({ kind: "processing" } as const);
 }
 
 export async function nameOrganizerBusiness(
