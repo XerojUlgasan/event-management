@@ -1,6 +1,6 @@
 import { ActionLink, Brand, Button, Icon } from "@event-management/ui";
 import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
-import { organizerEntryPath, type OrganizerLoginIntent } from "../app/routes";
+import type { OrganizerLoginIntent } from "../app/routes";
 import { AuthForm, type AuthMode } from "./AuthForm";
 
 export function AuthPage({
@@ -119,12 +119,7 @@ export function AuthPage({
                   <p className="login-intro">
                     {organizerIntent.action === "open"
                       ? "Sign in to open your organizer workspace."
-                      : "Sign in or create an account to set up your organizer workspace."}{" "}
-                    <ActionLink
-                      href={organizerEntryPath(organizerIntent, false)}
-                    >
-                      Continue in demo
-                    </ActionLink>
+                      : "Sign in or create an account to set up your organizer workspace."}
                   </p>
                 )}
               </AuthForm>

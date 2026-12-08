@@ -2,34 +2,26 @@
 import { OrganizerOnboarding } from "../../components/public/site/OrganizerOnboarding";
 import SalikhaDocument from "../../layouts/SalikhaDocument.astro";
 
-const requestedPlan = Astro.url.searchParams.get("plan");
+const params = Astro.url.searchParams;
 
-const plan =
-  requestedPlan === "starter" || requestedPlan === "studio"
-    ? requestedPlan
-    : undefined;
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex");
 ---
 
 <SalikhaDocument
   title="List your business"
   description="Create a private organizer workspace."
-  demo
 >
   <section class="salikha-wrap salikha-section salikha-setup">
     <div>
       <header class="salikha-page-intro">
         <h1>Set up your event business</h1>
-        <p>
-          Create a private workspace. Your storefront address is claimed when a
-          plan activates, and your site goes live when you publish it.
-        </p>
+        <p>Your storefront stays private until you publish it.</p>
       </header>
-      <p class="salikha-note">
-        Use sample information. Your demo workspace is saved in this browser.
-      </p>
       <OrganizerOnboarding
-        {plan}
-        accountMode={Astro.url.searchParams.get("account") === "1"}
+        organizerId={params.get("organizerId") || undefined}
+        preferredPlan={params.get("plan") || undefined}
+        returningFromPayment={params.get("return") === "payment"}
         client:load
       />
     </div>

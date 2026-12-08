@@ -4,249 +4,359 @@ import {
   Button,
   FormField,
   Input,
+  InputGroup,
   NotificationProvider,
   Select,
   Toast,
 } from "@event-management/ui";
-import { createDemoOrganizer } from "../../../lib/services/salikha/organizers";
-import {
-  demoAccountOwnerId,
-  demoBusinessHref,
-  getDemoPersonId,
-  getManagedDemoOrganizers,
-  setDemoPersonId,
-  subscribeDemoPerson,
-} from "../../../lib/services/salikha/person";
-import type { DemoPlan } from "../../../demo/salikha/organizers";
-import {
-  demoPeople,
-  type DemoPersonId,
-  type DemoWorkspaceOwnerId,
-} from "../../../demo/salikha/person";
-import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
-import {
-  getDemoSessionFallback,
-  setDemoSessionFallback,
-} from "../../../lib/services/salikha/demo-session-mode";
 import { AuthProvider, useAuth } from "../../../lib/auth/AuthProvider";
-import { organizerEntryPath, organizerLoginHref } from "../../app/routes";
+import {
+  readOrganizerWorkspaceDraft,
+  saveOrganizerWorkspaceDraft,
+  startOrganizerWorkspaceCheckout,
+  type OrganizerWorkspaceDraft,
+} from "../../../lib/data/salikha/onboarding";
+import { ApiError } from "../../../lib/http/request";
+import {
+  organizerStartPath,
+  organizerWorkspaceHref,
+  organizerWorkspacesPath,
+  platformPath,
+} from "../../../lib/navigation/salikha-routes";
+import { rememberWorkspaceMode } from "../../../lib/navigation/workspace-mode";
+import { centavosToPesos } from "@event-management/contracts/money";
 
-export function OrganizerOnboarding(props: {
-  plan?: DemoPlan;
-  accountMode?: boolean;
-}) {
+type SetupLocation = {
+  organizerId?: string;
+  preferredPlan?: string;
+  returningFromPayment: boolean;
+};
+
+function setupHref({
+  organizerId,
+  preferredPlan,
+  returningFromPayment,
+}: SetupLocation) {
+  const params = new URLSearchParams();
+
+  if (organizerId) params.set("organizerId", organizerId);
+
+  if (preferredPlan) params.set("plan", preferredPlan);
+
+  if (returningFromPayment) params.set("return", "payment");
+
+  return `${organizerStartPath}${params.size ? `?${params}` : ""}`;
+}
+
+function suggestedSlug(name: string) {
+  return name
+    .normalize("NFKD")
+    .replace(/\p{Mark}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export function OrganizerOnboarding(props: SetupLocation) {
   return (
     <NotificationProvider>
       <AuthProvider revalidateSignedOut>
-        <OrganizerOnboardingContent {...props} />
+        <OrganizerOnboardingAccount {...props} />
       </AuthProvider>
     </NotificationProvider>
   );
 }
 
-function OrganizerOnboardingContent({
-  plan,
-  accountMode = false,
-}: {
-  plan?: DemoPlan;
-  accountMode?: boolean;
-}) {
-  const intent = { action: "create", plan } as const;
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-  const [person, setPerson] = useState<DemoPersonId>("visitor");
+function OrganizerOnboardingAccount(props: SetupLocation) {
   const { profile, sessionCheck, refreshSession } = useAuth();
-  const [localMode, setLocalMode] = useState(getDemoSessionFallback);
-  const fallbackActive = localMode && sessionCheck === "unavailable";
-  const owner: DemoWorkspaceOwnerId | null =
-    !fallbackActive &&
-    sessionCheck === "verified" &&
-    profile?.role === "customer"
-      ? demoAccountOwnerId(profile.id)
-      : null;
-  const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    if (sessionCheck === "verified" || sessionCheck === "unauthorized") {
-      setDemoSessionFallback(false);
-      setLocalMode(false);
-    }
-  }, [sessionCheck]);
-
-  useEffect(() => {
-    const sync = () => setPerson(getDemoPersonId());
-
-    sync();
-    const unsubscribe = subscribeDemoPerson(sync);
-
-    return () => {
-      unsubscribe();
-    };
-  }, []);
-
-  async function createWorkspace(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (creating) return;
-
-    if (!name.trim()) {
-      setError("Enter your business name.");
-
-      return;
-    }
-
-    setCreating(true);
-
-    if (owner) {
-      try {
-        const profile = await refreshSession(true);
-
-        if (
-          !profile ||
-          profile.role !== "customer" ||
-          demoAccountOwnerId(profile.id) !== owner
-        )
-          throw new Error("Account changed");
-      } catch {
-        setError(
-          "Your account could not be verified. Sign in again and reload this page.",
-        );
-        setCreating(false);
-
-        return;
-      }
-    }
-
-    try {
-      const workspace = createDemoOrganizer(
-        name,
-        plan,
-        owner ?? getDemoPersonId(),
-      );
-
-      window.location.assign(organizerWorkspaceHref(workspace.id));
-    } catch {
-      setCreating(false);
-      setError(
-        "This browser couldn't save your workspace. Allow local storage and try again.",
-      );
-    }
-  }
 
   if (sessionCheck === "checking")
     return <p role="status">Checking your account…</p>;
 
-  if (sessionCheck === "unavailable" && !fallbackActive)
-    return (
-      <div className="salikha-form" role="alert">
-        <p>
-          We could not check your account. Try again or use a sample workspace
-          in this browser.
-        </p>
-        <Button onClick={() => void refreshSession().catch(() => {})}>
-          Try again
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setDemoSessionFallback(true);
-            setLocalMode(true);
-          }}
-        >
-          Continue in demo
-        </Button>
-      </div>
-    );
-
-  if (accountMode && !owner && !fallbackActive)
+  if (sessionCheck === "unavailable")
     return (
       <div className="salikha-form">
-        <p>Sign in to create a workspace for your account.</p>
-        <ActionLink href={organizerLoginHref(intent)}>Sign in</ActionLink>
-        <ActionLink href={organizerEntryPath(intent, false)}>
-          Continue in demo
-        </ActionLink>
+        <Toast tone="danger" placement="inline">
+          We couldn’t check your account.
+        </Toast>
+        <Button onClick={() => void refreshSession(true).catch(() => {})}>
+          Try Again
+        </Button>
       </div>
     );
 
-  const managed = getManagedDemoOrganizers(owner ?? person);
-  const existingHref = managed.length
-    ? demoBusinessHref(managed, owner ?? person)
-    : organizerLoginHref({ action: "open" });
+  if (!profile) {
+    const params = new URLSearchParams({ next: setupHref(props) });
+
+    return (
+      <ActionLink href={`/login?${params}`} variant="solid">
+        Sign In to Set Up Your Business
+      </ActionLink>
+    );
+  }
+
+  if (profile.role === "super_admin")
+    return <ActionLink href={platformPath}>Open Platform Workspace</ActionLink>;
 
   return (
-    <form className="salikha-form" onSubmit={createWorkspace}>
-      {!owner && (
-        <ActionLink href={organizerLoginHref(intent)}>
-          Sign in to create with my account
-        </ActionLink>
-      )}
-      {plan && (
-        <p className="salikha-note">
-          Selected plan: {plan === "studio" ? "Studio" : "Starter"}. You can
-          change it at checkout.
-        </p>
-      )}
-      <FormField label="Business name">
-        {(props) => (
-          <Input
-            {...props}
-            required
-            maxLength={100}
-            value={name}
-            placeholder="e.g. Styled by AMAC"
-            onChange={(event) => {
-              setName(event.target.value);
-              setError("");
-            }}
-          />
-        )}
-      </FormField>
+    <OrganizerOnboardingContent
+      key={profile.id}
+      {...props}
+      accountId={profile.id}
+    />
+  );
+}
+
+function OrganizerOnboardingContent({
+  accountId,
+  organizerId,
+  preferredPlan,
+  returningFromPayment,
+}: SetupLocation & { accountId: string }) {
+  const [draft, setDraft] = useState<OrganizerWorkspaceDraft>();
+  const [pending, setPending] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [editedSlug, setEditedSlug] = useState<string>();
+  const [planCode, setPlanCode] = useState(preferredPlan);
+
+  useEffect(() => {
+    let current = true;
+
+    readOrganizerWorkspaceDraft(organizerId, returningFromPayment || reload > 0)
+      .then((result) => {
+        if (!current) return;
+
+        if (result.status === "active" && result.organizer) {
+          rememberWorkspaceMode(accountId, "organizer");
+          window.location.replace(organizerWorkspaceHref(result.organizer.id));
+
+          return;
+        }
+
+        setDraft(result);
+        setPending(false);
+      })
+      .catch((cause: unknown) => {
+        if (!current) return;
+
+        setError(
+          cause instanceof ApiError && cause.status === 404
+            ? "This workspace setup isn’t available for your account."
+            : "We couldn’t check your setup. Try again.",
+        );
+        setPending(false);
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [accountId, organizerId, reload, returningFromPayment]);
+
+  function checkPayment() {
+    setError("");
+    setPending(true);
+    setReload((count) => count + 1);
+  }
+
+  const slug = editedSlug ?? suggestedSlug(name);
+
+  async function saveDetails(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (pending) return;
+
+    setError("");
+    setPending(true);
+
+    try {
+      const result = await saveOrganizerWorkspaceDraft(name.trim(), slug);
+
+      window.location.replace(
+        setupHref({
+          organizerId: result.organizer.id,
+          preferredPlan,
+          returningFromPayment,
+        }),
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && [400, 409].includes(cause.status)
+          ? cause.message
+          : "We couldn’t save your business details. Try again.",
+      );
+      setPending(false);
+    }
+  }
+
+  const plan =
+    draft?.plans.find(({ code }) => code === planCode) ?? draft?.plans[0];
+
+  const workspace = draft?.organizer;
+
+  async function openCheckout() {
+    if (pending || !plan || !workspace) return;
+
+    setError("");
+    setPending(true);
+
+    try {
+      const checkout = await startOrganizerWorkspaceCheckout(
+        workspace.id,
+        plan.code,
+      );
+
+      window.location.assign(checkout.checkoutUrl);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        checkPayment();
+
+        return;
+      }
+
+      setError("We couldn’t open payment. Try again.");
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="salikha-form [overflow-wrap:anywhere]">
       {error && (
         <Toast tone="danger" placement="inline">
           {error}
         </Toast>
       )}
-      <Button
-        type="submit"
-        icon="arrow"
-        className="salikha-primary"
-        disabled={creating}
-      >
-        Create demo workspace
-      </Button>
-      {(!owner || managed.length > 0) && (
-        <ActionLink href={existingHref}>Open my workspace</ActionLink>
-      )}
-      {!owner && (
-        <details>
-          <summary>Switch demo person</summary>
-          <FormField
-            label="Demo person"
-            description="Choose whose sample workspaces to open in this browser."
-          >
-            {(props) => (
-              <Select
-                {...props}
-                value={person}
+      {!draft &&
+        (pending ? (
+          <p role="status">
+            {returningFromPayment
+              ? "Checking payment…"
+              : "Loading workspace setup…"}
+          </p>
+        ) : (
+          <Button onClick={checkPayment}>Try Again</Button>
+        ))}
+      {draft?.needsDetails && (
+        <form className="salikha-form" onSubmit={saveDetails}>
+          <FormField label="Business name">
+            {(field) => (
+              <Input
+                {...field}
+                name="businessName"
+                autoComplete="organization"
+                required
+                maxLength={160}
+                placeholder="e.g. Luna Events…"
+                value={name}
                 onChange={(event) => {
-                  try {
-                    setDemoPersonId(event.target.value as DemoPersonId);
-                  } catch {
-                    setError("This browser couldn't save your demo selection.");
-                  }
+                  setName(event.target.value);
+                  setError("");
                 }}
-              >
-                {demoPeople.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </Select>
+              />
             )}
           </FormField>
-        </details>
+          <FormField
+            label="Storefront address"
+            description="Use lowercase letters, numbers, and hyphens. The address is reserved when you save."
+          >
+            {(field) => (
+              <InputGroup leading={<span aria-hidden="true">/o/</span>}>
+                <Input
+                  {...field}
+                  name="slug"
+                  variant="plain"
+                  required
+                  maxLength={160}
+                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={slug}
+                  onChange={(event) => {
+                    setEditedSlug(event.target.value);
+                    setError("");
+                  }}
+                />
+              </InputGroup>
+            )}
+          </FormField>
+          <Button type="submit" className="salikha-primary" pending={pending}>
+            {pending ? "Saving…" : "Save and Continue"}
+          </Button>
+        </form>
       )}
-    </form>
+      {draft && workspace && !draft.needsDetails && (
+        <>
+          <h2>{workspace.name}</h2>
+          <p className="salikha-note">/o/{workspace.slug}</p>
+          {(draft.status === "open" || draft.status === "processing") && (
+            <>
+              <p role="status">
+                {draft.status === "processing"
+                  ? "Waiting for payment confirmation."
+                  : "You have an open Xendit checkout."}
+              </p>
+              {draft.status === "open" && draft.checkout && (
+                <ActionLink href={draft.checkout.checkoutUrl} variant="solid">
+                  Resume Payment
+                </ActionLink>
+              )}
+              <Button
+                variant="secondary"
+                onClick={checkPayment}
+                pending={pending}
+              >
+                {pending ? "Checking Payment…" : "Check Payment"}
+              </Button>
+            </>
+          )}
+          {draft.status === "ready" && plan && (
+            <>
+              {draft.plans.length > 1 ? (
+                <FormField label="Plan">
+                  {(field) => (
+                    <Select
+                      {...field}
+                      name="plan"
+                      value={plan.code}
+                      disabled={pending}
+                      onChange={(event) => setPlanCode(event.target.value)}
+                    >
+                      {draft.plans.map(({ code, name }) => (
+                        <option key={code} value={code}>
+                          {name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </FormField>
+              ) : (
+                <h3>{plan.name}</h3>
+              )}
+              <p>
+                {new Intl.NumberFormat("en-PH", {
+                  style: "currency",
+                  currency: plan.currency,
+                }).format(centavosToPesos(plan.amountMinor))}{" "}
+                for {plan.termMonths}{" "}
+                {plan.termMonths === 1 ? "month" : "months"}
+              </p>
+              <Button
+                className="salikha-primary"
+                onClick={() => void openCheckout()}
+                pending={pending}
+              >
+                {pending ? "Opening Payment…" : "Continue to Xendit"}
+              </Button>
+            </>
+          )}
+          {draft.status === "ready" && !plan && (
+            <p role="status">No plans are available right now.</p>
+          )}
+        </>
+      )}
+      <ActionLink href={organizerWorkspacesPath}>Back to Workspaces</ActionLink>
+    </div>
   );
 }
