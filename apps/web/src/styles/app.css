@@ -774,9 +774,6 @@ html:has(.public-site) {
   color: var(--text-secondary);
   font-size: 0.875rem;
 }
-.auth-mode-tabs {
-  margin-bottom: 24px;
-}
 .login-form-wrap > .eyebrow {
   margin-bottom: 9px;
 }

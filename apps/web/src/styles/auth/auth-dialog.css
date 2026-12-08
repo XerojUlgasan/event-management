@@ -21,8 +21,8 @@
   margin: 22px 0 0;
 }
 
-.auth-dialog .auth-mode-tabs {
-  margin: 22px 0 18px;
+.auth-dialog .login-form {
+  margin-top: 18px;
 }
 
 .auth-dialog .login-form > label > span,

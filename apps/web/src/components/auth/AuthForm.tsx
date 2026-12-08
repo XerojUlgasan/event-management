@@ -5,7 +5,6 @@ import {
   Icon,
   Input,
   InputGroup,
-  Tabs,
   useNotifications,
 } from "@event-management/ui";
 import {
@@ -157,26 +156,6 @@ export function AuthForm({
 
   return (
     <>
-      {!showPageIntro && (
-        <Tabs
-          className="auth-mode-tabs"
-          variant="segmented"
-          role="group"
-          aria-label="Account access"
-          active={mode}
-          items={[
-            { value: "signin", label: "Sign in", disabled: submitting },
-            {
-              value: "register",
-              label: "Create account",
-              disabled: submitting,
-            },
-          ]}
-          onChange={(value) => {
-            if (value === "signin" || value === "register") changeMode(value);
-          }}
-        />
-      )}
       {showPageIntro && (
         <>
           <h1 className="login-title">
@@ -377,24 +356,20 @@ export function AuthForm({
           </Button>
         </>
       )}
-      {showPageIntro && (
-        <div className="login-account-action">
-          <span>
-            {mode === "register"
-              ? "Already have an account?"
-              : "New to SALIKHA?"}
-          </span>
-          <Button
-            variant="link"
-            onClick={() =>
-              changeMode(mode === "register" ? "signin" : "register")
-            }
-            disabled={submitting}
-          >
-            {mode === "register" ? "Sign in" : "Create an account"}
-          </Button>
-        </div>
-      )}
+      <div className="login-account-action">
+        <span>
+          {mode === "register" ? "Already have an account?" : "New to SALIKHA?"}
+        </span>
+        <Button
+          variant="link"
+          onClick={() =>
+            changeMode(mode === "register" ? "signin" : "register")
+          }
+          disabled={submitting}
+        >
+          {mode === "register" ? "Sign in" : "Create an account"}
+        </Button>
+      </div>
     </>
   );
 }
