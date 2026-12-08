@@ -1,121 +1,43 @@
 ---
-import { Badge, ListingCard, PageHeader } from "@event-management/ui";
-import { WorkspaceModeSwitch } from "../../../components/salikha/WorkspaceModeSwitch";
+import { OrganizerWorkspacePicker } from "../../../components/workspaces/organizer/setup/OrganizerWorkspacePicker";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
-import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
+import type { OrganizerWorkspaceDraft } from "../../../lib/data/salikha/onboarding";
+import { platformPath } from "../../../lib/navigation/salikha-routes";
+import { workspaceRequest } from "../../../lib/server/http/workspace-request";
 import { loadWorkspaceProfile } from "../../../lib/server/organizers/load-workspace-profile";
+import "../../../styles/workspaces/organizer/picker.css";
 
 const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
 
 if (profile instanceof Response) return profile;
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
+
+if (profile.role === "super_admin") {
+  const redirect = Astro.redirect(platformPath);
+  redirect.headers.set("Cache-Control", "private, no-store");
+
+  return redirect;
+}
+
+const draftResponse = await workspaceRequest(
+  Astro.request,
+  "/organizer-onboarding/draft",
+);
+
+const onboarding: Pick<OrganizerWorkspaceDraft, "organizer" | "status"> | null =
+  draftResponse.ok ? await draftResponse.json() : null;
 ---
 
 <SalikhaWorkspaceDocument title="Organizer workspaces">
-  <a class="sr-only focus:not-sr-only" href="#organizer-picker">
-    Skip to workspaces
-  </a>
-  <header class="organizer-picker-header">
-    <span class="demo-wordmark" translate="no">
-      SALIKHA
-    </span>
-    <WorkspaceModeSwitch
-      client:load
-      active="organizer"
-      accountId={profile.id}
-    />
-  </header>
-  <main class="organizer-picker" id="organizer-picker" tabindex="-1">
-    <PageHeader title="Choose an organizer workspace" />
-    <ul class="organizer-picker-list" role="list">
-      {profile.organizerMemberships.map((organizer) => (
-        <li>
-          <ListingCard
-            title={organizer.name}
-            titleAs="h2"
-            icon="users"
-            link={{ href: organizerWorkspaceHref(organizer.id) }}
-          >
-            <Badge slot="badge" tone="neutral">
-              {organizer.role === "owner"
-                ? "Owner"
-                : organizer.role === "admin"
-                  ? "Admin"
-                  : "Member"}
-            </Badge>
-          </ListingCard>
-        </li>
-      ))}
-    </ul>
-  </main>
+  <OrganizerWorkspacePicker
+    client:load
+    accountId={profile.id}
+    memberships={profile.organizerMemberships}
+    initialDraft={
+      onboarding?.status === "active" ? null : (onboarding?.organizer ?? null)
+    }
+    draftUnavailable={!draftResponse.ok}
+    initialLocation={Astro.url.pathname + Astro.url.search}
+  />
 </SalikhaWorkspaceDocument>
-
-<style>
-  .organizer-picker-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1.5rem;
-    padding: 1rem clamp(1rem, 4vw, 3rem);
-    border-bottom: 1px solid var(--border-default);
-    background: var(--surface-base);
-  }
-
-  .organizer-picker {
-    width: min(100%, 54rem);
-    margin-inline: auto;
-    padding: clamp(2rem, 6vw, 4.5rem) 1rem 2rem;
-  }
-
-  .organizer-picker-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-    margin: 1.5rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .organizer-picker :global(.page-title) {
-    text-wrap: balance;
-  }
-
-  @media (width > 620px) {
-    .organizer-picker-list :global(.ui-listing-card) {
-      height: 100%;
-      border-color: var(--border-default);
-      border-radius: var(--radius-panel);
-    }
-
-    .organizer-picker-list :global(.ui-listing-card-main) {
-      min-height: 7.5rem;
-      padding: 1.125rem;
-    }
-
-    .organizer-picker-list :global(.ui-listing-card-media) {
-      display: none;
-    }
-
-    .organizer-picker-list :global(.ui-listing-card-title) {
-      display: block;
-      font: 700 1.125rem / 1.3 var(--font-sans);
-      overflow: visible;
-    }
-
-    .organizer-picker-list :global(.ui-listing-card-badge) {
-      margin-top: 0.75rem;
-    }
-
-    .organizer-picker-list :global(.ui-listing-card-main:hover) {
-      outline: 1px solid var(--border-emphasis);
-    }
-  }
-
-  @media (max-width: 42rem) {
-    .organizer-picker-list {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-</style>

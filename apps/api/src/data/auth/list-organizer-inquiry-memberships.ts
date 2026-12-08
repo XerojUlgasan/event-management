@@ -23,6 +23,12 @@ export function listOrganizerInquiryMembershipsData(
       ),
     ])
     .where("m.user_id", "=", userId)
+    .where((eb) =>
+      eb.or([
+        eb("m.role", "!=", "owner"),
+        eb("m.activated_at", "is not", null),
+      ]),
+    )
     .orderBy("m.created_at")
     .orderBy("o.id");
 }

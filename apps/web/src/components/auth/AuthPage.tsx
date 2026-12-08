@@ -1,5 +1,7 @@
-import { ActionLink, Brand, Button, Icon } from "@event-management/ui";
-import { organizerEntryPath, type OrganizerLoginIntent } from "../app/routes";
+import { useState } from "react";
+import { ActionLink, Brand, Button, Icon, Tabs } from "@event-management/ui";
+import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
+import type { OrganizerLoginIntent } from "../app/routes";
 import { AuthForm, type AuthMode } from "./AuthForm";
 
 export function AuthPage({
@@ -7,14 +9,26 @@ export function AuthPage({
   initialMode = "signin",
   storefrontInquiry,
   organizerIntent,
+  workspaceMode,
+  onWorkspaceChange,
 }: {
   onBack: () => void;
   initialMode?: AuthMode;
   storefrontInquiry?: { href: string | null };
   organizerIntent?: OrganizerLoginIntent;
+  workspaceMode?: WorkspaceMode;
+  onWorkspaceChange: (workspace: WorkspaceMode) => void;
 }) {
+  const [submitting, setSubmitting] = useState(false);
+
   return (
     <div className="login-page">
+      <a
+        className="button button-secondary sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-10"
+        href="#login-main"
+      >
+        Skip to sign-in
+      </a>
       <div className="login-visual">
         <div className="login-photo"></div>
         <div className="login-photo-overlay"></div>
@@ -38,7 +52,7 @@ export function AuthPage({
         </div>
       </div>
 
-      <main className="login-main">
+      <main className="login-main" id="login-main" tabIndex={-1}>
         <div className="login-form-wrap">
           <div className="login-form-brand">
             <Button
@@ -53,7 +67,38 @@ export function AuthPage({
               <Brand />
             </Button>
           </div>
-          <AuthForm initialMode={initialMode} showPageIntro>
+          <AuthForm
+            initialMode={initialMode}
+            showPageIntro
+            organizerLogin={
+              workspaceMode === "organizer" || Boolean(organizerIntent)
+            }
+            onSubmittingChange={setSubmitting}
+          >
+            {workspaceMode && (
+              <Tabs
+                className="login-workspace-toggle"
+                variant="segmented"
+                aria-label="Workspace"
+                active={workspaceMode}
+                items={[
+                  {
+                    value: "customer",
+                    label: "Customer",
+                    disabled: submitting,
+                  },
+                  {
+                    value: "organizer",
+                    label: "Organizer",
+                    disabled: submitting,
+                  },
+                ]}
+                onChange={(workspace) => {
+                  if (workspace === "customer" || workspace === "organizer")
+                    onWorkspaceChange(workspace);
+                }}
+              />
+            )}
             {storefrontInquiry && (
               <p className="login-intro">
                 {storefrontInquiry.href ? (
@@ -78,10 +123,7 @@ export function AuthPage({
               <p className="login-intro">
                 {organizerIntent.action === "open"
                   ? "Sign in to open your organizer workspace."
-                  : "Sign in or create an account to set up your organizer workspace."}{" "}
-                <ActionLink href={organizerEntryPath(organizerIntent, false)}>
-                  Continue in demo
-                </ActionLink>
+                  : "Sign in or create an account to set up your organizer workspace."}
               </p>
             )}
           </AuthForm>

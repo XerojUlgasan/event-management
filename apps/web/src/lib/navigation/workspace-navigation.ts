@@ -26,11 +26,15 @@ export function isReactWorkspacePath(path: string) {
 
 export function navigateWorkspace(destination: string, replace = false) {
   const url = new URL(destination, window.location.href);
+  const sameDocument =
+    url.pathname === window.location.pathname &&
+    (url.pathname === "/login" || url.pathname === organizerWorkspacesPath);
 
   if (
     url.origin !== window.location.origin ||
-    !isReactWorkspacePath(window.location.pathname) ||
-    !isReactWorkspacePath(url.pathname)
+    (!sameDocument &&
+      (!isReactWorkspacePath(window.location.pathname) ||
+        !isReactWorkspacePath(url.pathname)))
   ) {
     window.location.assign(url.href);
 

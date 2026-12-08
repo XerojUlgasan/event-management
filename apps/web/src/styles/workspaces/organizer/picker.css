@@ -1,0 +1,186 @@
+.organizer-picker-page {
+  min-height: 100svh;
+  background: var(--surface-subtle);
+}
+
+.organizer-picker-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding: 1rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-base);
+}
+
+.organizer-picker-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.organizer-picker {
+  display: grid;
+  gap: 1.25rem;
+  width: min(100%, 44rem);
+  margin-inline: auto;
+  padding: clamp(2rem, 6vw, 5rem) 1rem 2rem;
+}
+
+.organizer-picker .page-head {
+  margin: 0 0 0.25rem;
+}
+
+.organizer-picker .page-title {
+  text-wrap: balance;
+}
+
+.panel.organizer-picker-businesses {
+  padding: 0.25rem;
+}
+
+.organizer-picker-businesses ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.organizer-picker-businesses li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.organizer-picker-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.875rem;
+  align-items: center;
+  padding: 0.875rem 1rem;
+  color: var(--text-primary);
+  border-radius: var(--radius-panel);
+  text-decoration: none;
+}
+
+.organizer-picker-row:hover {
+  background: var(--surface-subtle);
+}
+
+.organizer-picker-row:focus-visible {
+  outline: 2px solid var(--border-emphasis);
+  outline-offset: -2px;
+}
+
+.organizer-picker-row-label,
+.organizer-setup-business {
+  display: grid;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.organizer-picker-row-label > span,
+.organizer-setup-business > span,
+.organizer-picker-draft p,
+.organizer-picker-empty p {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.panel.organizer-picker-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.25rem;
+}
+
+.organizer-picker-draft h2,
+.organizer-picker-empty h2 {
+  margin: 0;
+  font: 700 1.125rem / 1.35 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.organizer-picker-draft .badge {
+  margin-bottom: 0.4rem;
+}
+
+.organizer-picker-draft p,
+.organizer-picker-empty p {
+  margin: 0.25rem 0 0;
+}
+
+.panel.organizer-picker-empty {
+  display: grid;
+  justify-items: start;
+  padding: clamp(1.25rem, 4vw, 2rem);
+}
+
+.organizer-picker-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+}
+
+.organizer-picker-empty .button {
+  margin-top: 1.25rem;
+}
+
+.organizer-picker-actions:empty {
+  display: none;
+}
+
+.modal.organizer-setup-dialog {
+  width: min(100%, 31rem);
+  padding: clamp(1.25rem, 5vw, 2rem);
+}
+
+.organizer-setup-body {
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.organizer-setup-dialog > .organizer-setup-body {
+  margin-top: 1.25rem;
+}
+
+.organizer-setup-body > p {
+  margin: 0;
+}
+
+.organizer-setup-plan {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+}
+
+.organizer-setup-plan dt {
+  font-weight: 700;
+}
+
+.organizer-setup-plan dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 30rem) {
+  .organizer-picker-row {
+    gap: 0.5rem;
+    padding-inline: 0.625rem;
+  }
+
+  .organizer-picker-draft > .button {
+    width: 100%;
+  }
+}

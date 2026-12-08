@@ -21,14 +21,5 @@ export async function loadWorkspaceProfile(
 
   if (!response.ok) return workspaceError(response.status);
 
-  const profile: Profile = await response.json();
-
-  const organizerMemberships = [
-    ...profile.organizerMemberships,
-    ...(profile.organizerInquiryMemberships ?? []),
-  ];
-
-  if (!organizerMemberships.length) return workspaceError(403);
-
-  return { ...profile, organizerMemberships };
+  return response.json();
 }

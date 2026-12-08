@@ -16,9 +16,8 @@ import {
 
 import { NotificationBell } from "../../notifications/NotificationBell";
 import { photos } from "../../../demo/catalog/photos";
-import { organizerPricingPath } from "../../../lib/navigation/salikha-routes";
+import { organizerStartPath } from "../../../lib/navigation/salikha-routes";
 import { WorkspaceModeSwitch } from "../../salikha/WorkspaceModeSwitch";
-import { StarterCheckoutDialog } from "./billing/StarterCheckoutDialog";
 import { BookingList } from "../../booking-requests/BookingList";
 import { CustomerCatalogPage } from "./catalog/CustomerCatalogPage";
 import { CustomerHomeNextStep } from "./home/CustomerHomeNextStep";
@@ -121,9 +120,6 @@ export function CustomerDashboard({
   };
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const checkoutParams = new URLSearchParams(search);
-  const showCheckout =
-    path === customerPaths.Home && checkoutParams.get("checkout") === "starter";
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
@@ -788,7 +784,7 @@ export function CustomerDashboard({
             {accountMenuOpen && (
               <div className="account-menu" id="customer-account-menu">
                 {!hasOrganizerWorkspace && (
-                  <a className="ui-button-plain" href={organizerPricingPath}>
+                  <a className="ui-button-plain" href={organizerStartPath}>
                     Set up an event business
                   </a>
                 )}
@@ -810,15 +806,6 @@ export function CustomerDashboard({
           </div>
         </div>
       </header>
-
-      {showCheckout && (
-        <StarterCheckoutDialog
-          key={profileId}
-          accountId={profileId}
-          returningFromPayment={checkoutParams.get("return") === "payment"}
-          onClose={() => navigateWorkspace(customerPaths.Home, true)}
-        />
-      )}
 
       <main className="customer-main">
         {tab === "Home" && (

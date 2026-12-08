@@ -1,6 +1,7 @@
 import type { Kysely, Transaction } from "kysely";
 import { recordXenditWebhook } from "../../data/webhooks/record-xendit-webhook.js";
 import type { DB } from "../../db/types.js";
+import { starterPlan } from "./plans.js";
 import { getXenditPayment, getXenditSession } from "./xendit.js";
 
 type ObjectValue = Record<string, unknown>;
@@ -33,14 +34,14 @@ function capture(value: ObjectValue) {
 }
 
 // Philippine civil time is UTC+08:00. Clamp the date before restoring the time.
-function addMonth(date: Date) {
+function addMonths(date: Date, months: number) {
   const shifted = new Date(date.getTime() + 8 * 60 * 60 * 1000);
   const year = shifted.getUTCFullYear();
   const month = shifted.getUTCMonth();
   const day = shifted.getUTCDate();
-  const last = new Date(Date.UTC(year, month + 2, 0)).getUTCDate();
+  const last = new Date(Date.UTC(year, month + months + 1, 0)).getUTCDate();
   shifted.setUTCDate(1);
-  shifted.setUTCMonth(month + 1);
+  shifted.setUTCMonth(month + months);
   shifted.setUTCDate(Math.min(day, last));
 
   return new Date(shifted.getTime() - 8 * 60 * 60 * 1000);
@@ -120,8 +121,8 @@ async function applyPaymentUpdate(
   if (
     !payment ||
     payment.status === "paid" ||
-    payment.plan_code !== "starter" ||
-    payment.currency !== "PHP" ||
+    payment.plan_code !== starterPlan.code ||
+    payment.currency !== starterPlan.currency ||
     (payment.xendit_business_id && payment.xendit_business_id !== businessId) ||
     (sessionEvent &&
       payment.xendit_session_id &&
@@ -243,16 +244,16 @@ async function applyPaymentUpdate(
   let expiry: Date | null = null;
 
   for (const row of paid) {
-    if (row.plan_code !== "starter" || !row.paid_at)
+    if (row.plan_code !== starterPlan.code || !row.paid_at)
       throw new Error("Unsupported paid subscription plan");
 
     const start: Date = expiry && expiry > row.paid_at ? expiry : row.paid_at;
-    expiry = addMonth(start);
+    expiry = addMonths(start, starterPlan.termMonths);
   }
 
   await db
     .updateTable("organizer_subscriptions")
-    .set({ plan_code: "starter", expires_at: expiry })
+    .set({ plan_code: payment.plan_code, expires_at: expiry })
     .where("id", "=", subscription.id)
     .execute();
 
@@ -287,28 +288,22 @@ export async function reconcilePendingCheckout(
       "subscription.id",
       "payment.subscription_id",
     )
-    .select(["payment.id", "payment.xendit_session_id"])
+    .select([
+      "payment.id",
+      "payment.xendit_session_id",
+      "payment.xendit_business_id",
+      "payment.amount_centavos",
+      "payment.currency",
+    ])
     .where("subscription.organizer_id", "=", organizerId)
     .where("payment.status", "=", "pending")
     .executeTakeFirst();
 
-  if (!pending) return;
-
-  if (!pending.xendit_session_id) {
-    await db
-      .updateTable("organizer_subscription_payments")
-      .set({ status: "expired" })
-      .where("id", "=", pending.id)
-      .where("status", "=", "pending")
-      .where("xendit_session_id", "is", null)
-      .where("checkout_expires_at", "<=", new Date())
-      .execute();
-
-    return;
-  }
+  if (!pending?.xendit_session_id) return;
 
   let session: Awaited<ReturnType<typeof getXenditSession>>;
   let payment: ObjectValue | undefined;
+  let processingPaymentId: string | undefined;
 
   try {
     session = await getXenditSession(pending.xendit_session_id);
@@ -316,22 +311,27 @@ export async function reconcilePendingCheckout(
     if (
       session.status === "ACTIVE" ||
       session.reference_id !== pending.id ||
-      session.payment_session_id !== pending.xendit_session_id
+      session.payment_session_id !== pending.xendit_session_id ||
+      session.business_id !== pending.xendit_business_id ||
+      session.amount !== pending.amount_centavos / 100 ||
+      session.currency !== pending.currency
     )
       return;
 
     if (session.status === "COMPLETED") {
-      if (!session.payment_id) return;
+      processingPaymentId = pending.id;
+
+      if (!session.payment_id) return processingPaymentId;
 
       payment = object(await getXenditPayment(session.payment_id));
 
-      if (!payment) return;
+      if (!payment) return processingPaymentId;
     }
   } catch {
     // Keep serving the last recorded entitlement during a provider outage.
     console.error("Could not refresh pending organizer checkout");
 
-    return;
+    return processingPaymentId;
   }
 
   const event = {
@@ -345,6 +345,8 @@ export async function reconcilePendingCheckout(
     .execute((trx) =>
       applyPaymentUpdate(trx, event, session.business_id, session, payment),
     );
+
+  return processingPaymentId;
 }
 
 export async function processXenditWebhook(

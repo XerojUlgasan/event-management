@@ -31,6 +31,8 @@ import {
   loginReturnPath,
   normalizePath,
   parseOrganizerLoginIntent,
+  showsWorkspaceLoginToggle,
+  workspaceLoginMode,
 } from "./routes";
 
 export default function App({
@@ -224,6 +226,16 @@ function Workspace({
     return (
       <AuthPage
         initialMode={mode}
+        workspaceMode={
+          showsWorkspaceLoginToggle(search)
+            ? (workspaceLoginMode(search) ?? "customer")
+            : undefined
+        }
+        onWorkspaceChange={(workspace) => {
+          const params = new URLSearchParams(search);
+          params.set("workspace", workspace);
+          navigateWorkspace(`/login?${params}`, true);
+        }}
         storefrontInquiry={
           storefrontLogin ? { href: storefrontInquiryHref } : undefined
         }

@@ -22,6 +22,13 @@ const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
 
 if (profile instanceof Response) return profile;
 
+const memberships = [
+  ...profile.organizerMemberships,
+  ...(profile.organizerInquiryMemberships ?? []),
+];
+
+if (!memberships.length) return workspaceError(403);
+
 const [workspaceId, requestedSection = "overview", ...rest] =
   organizerWorkspaceSegments(Astro.url.pathname);
 
@@ -29,9 +36,7 @@ const legacyInquiries = requestedSection === "bookings";
 
 const section = legacyInquiries ? "messages" : requestedSection;
 
-const organizer = profile.organizerMemberships.find(
-  ({ id }) => id === workspaceId,
-);
+const organizer = memberships.find(({ id }) => id === workspaceId);
 
 if (!organizer || !isOrganizerSection(section)) return workspaceError(404);
 

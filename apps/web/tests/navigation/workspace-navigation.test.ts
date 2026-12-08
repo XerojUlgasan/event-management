@@ -70,6 +70,23 @@ test("workspace navigation pushes URLs, replaces redirects, and leaves history a
   assert.equal(browser.current.pathname, "/app/overview");
 });
 
+test("login mode and organizer setup stay on the current document", () => {
+  for (const [page, query] of [
+    ["/login", "?workspace=organizer"],
+    ["/app/organizers", "?setup=1"],
+  ]) {
+    browser.location.assign(`https://clemora.test${page}`);
+    navigateWorkspace(`${page}${query}`);
+    assert.equal(
+      browser.entries[browser.index],
+      `https://clemora.test${page}${query}`,
+    );
+    browser.history.replaceState(null, "", page);
+  }
+
+  browser.location.assign("https://clemora.test/app/overview");
+});
+
 class FakeElement {
   closest() {
     return this;

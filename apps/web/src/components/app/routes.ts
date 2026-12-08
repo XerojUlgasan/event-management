@@ -1,9 +1,16 @@
 import type { NavKey } from "./navigation-types";
 import type { DemoPlan } from "../../demo/salikha/organizers";
 import type { OrganizerMembership } from "../../lib/data/auth/session";
-import { readWorkspaceMode } from "../../lib/navigation/workspace-mode.ts";
 import {
+  readWorkspaceMode,
+  type WorkspaceMode,
+} from "../../lib/navigation/workspace-mode.ts";
+import {
+  legacyOrganizerStartPath,
+  legacyStarterSetupPath,
   organizerInboxPath,
+  organizerSetupDialogHref,
+  organizerSetupLocation,
   organizerWorkspaceSegments,
   organizerWorkspacesPath,
   platformPath,
@@ -147,9 +154,9 @@ export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
 
   if (path === organizerInboxPath) return memberships.length > 0;
 
-  if (memberships.length) {
-    if (path === organizerWorkspacesPath) return true;
+  if (path === organizerWorkspacesPath) return profile.role !== "super_admin";
 
+  if (memberships.length) {
     if (path.startsWith(`${organizerWorkspacesPath}/`)) {
       const [id, section] = organizerWorkspaceSegments(path);
 
@@ -179,18 +186,29 @@ export function workspaceReturnPath(
   profile: WorkspaceProfile,
   value: string | null,
 ) {
-  if (!value?.startsWith("/app/") || value.includes("\\")) return null;
+  if (!value || value.includes("\\")) return null;
+
+  const isLegacySetup = value.split(/[?#]/, 1)[0] === legacyOrganizerStartPath;
+
+  if (!isLegacySetup && !value.startsWith("/app/")) return null;
 
   try {
     const url = new URL(value, "https://clemora.invalid");
 
-    if (
-      url.origin !== "https://clemora.invalid" ||
-      !allowedWorkspacePath(profile, normalizePath(url.pathname))
-    )
+    if (url.origin !== "https://clemora.invalid") return null;
+
+    if (isLegacySetup)
+      return profile.role === "customer" || profile.role === "admin"
+        ? organizerSetupDialogHref(organizerSetupLocation(url.searchParams))
+        : null;
+
+    if (!allowedWorkspacePath(profile, normalizePath(url.pathname)))
       return null;
 
-    return `${url.pathname}${url.search}${url.hash}`;
+    return (
+      legacyStarterSetupPath(url.pathname, url.searchParams) ??
+      `${url.pathname}${url.search}${url.hash}`
+    );
   } catch {
     return null;
   }
@@ -202,6 +220,33 @@ function hasLegacyLoginIntent(params: URLSearchParams) {
     !!params.get("book") ||
     params.get("booking") === "resume" ||
     !!params.get("next")
+  );
+}
+
+export function workspaceLoginMode(search: string): WorkspaceMode | null {
+  const params = new URLSearchParams(search);
+  const modes = params.getAll("workspace");
+
+  if (
+    modes.length !== 1 ||
+    params.has("storefront") ||
+    params.has("organizer") ||
+    hasLegacyLoginIntent(params)
+  )
+    return null;
+
+  const [mode] = modes;
+
+  return mode === "customer" || mode === "organizer" ? mode : null;
+}
+
+export function showsWorkspaceLoginToggle(search: string) {
+  const params = new URLSearchParams(search);
+
+  return (
+    !params.has("storefront") &&
+    !params.has("organizer") &&
+    !hasLegacyLoginIntent(params)
   );
 }
 
@@ -250,21 +295,10 @@ export function parseOrganizerLoginIntent(
     : null;
 }
 
-export function organizerEntryPath(
-  intent: OrganizerLoginIntent,
-  account: boolean,
-) {
-  const params = new URLSearchParams();
-
-  if (account) params.set("account", "1");
-
-  if (intent.action === "create" && intent.plan)
-    params.set("plan", intent.plan);
-
-  const path =
-    intent.action === "open" ? "/app/organizers" : "/organizers/start";
-
-  return params.size ? `${path}?${params}` : path;
+export function organizerEntryPath(intent: OrganizerLoginIntent) {
+  return intent.action === "open"
+    ? organizerWorkspacesPath
+    : organizerSetupDialogHref({ preferredPlan: intent.plan });
 }
 
 export function loginReturnPath(
@@ -273,6 +307,13 @@ export function loginReturnPath(
   storefrontInquiryHref: string | null = null,
 ) {
   const params = new URLSearchParams(search);
+  const mode = workspaceLoginMode(search);
+
+  if (mode === "organizer" && profile.role !== "super_admin")
+    return organizerWorkspacesPath;
+
+  if (showsWorkspaceLoginToggle(search) && canUseCustomerWorkspace(profile))
+    return customerPaths["My events"];
 
   if (storefrontInquiryHref && isStorefrontInquiryLogin(search))
     return storefrontInquiryHref;
@@ -301,7 +342,7 @@ export function loginReturnPath(
       return organizerWorkspacesPath;
 
     if (organizerIntent && profile.role === "customer")
-      return organizerEntryPath(organizerIntent, true);
+      return organizerEntryPath(organizerIntent);
   }
 
   return workspaceReturnPath(profile, params.get("next")) ?? appHome(profile);
