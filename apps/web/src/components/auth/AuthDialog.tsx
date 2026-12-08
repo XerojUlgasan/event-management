@@ -2,21 +2,26 @@ import { Dialog } from "@event-management/ui";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../lib/auth/AuthProvider";
 import type { Profile } from "../../lib/data/auth/session";
+import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
 import { AuthForm } from "./AuthForm";
+import { AuthWorkspaceSelector } from "./AuthWorkspaceSelector";
 
 export function AuthDialog({
   title = "Your account",
   intro,
+  showWorkspaceSelector = false,
   onAuthenticated,
   onClose,
 }: {
   title?: string;
   intro?: string;
-  onAuthenticated: (profile: Profile) => void;
+  showWorkspaceSelector?: boolean;
+  onAuthenticated: (profile: Profile, workspace?: WorkspaceMode) => void;
   onClose: () => void;
 }) {
   const { profile, status, clearError } = useAuth();
   const [submitting, setSubmitting] = useState(false);
+  const [workspace, setWorkspace] = useState<WorkspaceMode>("customer");
   const completed = useRef(false);
 
   useEffect(() => {
@@ -24,8 +29,8 @@ export function AuthDialog({
 
     completed.current = true;
     window.dispatchEvent(new Event("clemora:session-check"));
-    onAuthenticated(profile);
-  }, [onAuthenticated, profile, status]);
+    onAuthenticated(profile, showWorkspaceSelector ? workspace : undefined);
+  }, [onAuthenticated, profile, showWorkspaceSelector, status, workspace]);
 
   return (
     <Dialog
@@ -39,6 +44,13 @@ export function AuthDialog({
         onClose();
       }}
     >
+      {showWorkspaceSelector && (
+        <AuthWorkspaceSelector
+          workspace={workspace}
+          disabled={submitting}
+          onChange={setWorkspace}
+        />
+      )}
       <AuthForm onSubmittingChange={setSubmitting} />
     </Dialog>
   );
