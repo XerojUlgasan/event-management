@@ -722,39 +722,60 @@ test("conversation booking keeps the chosen package when a new search hides it",
   const { ConversationBooking } = await server.ssrLoadModule(
     "/src/components/booking-requests/ConversationBooking.tsx",
   );
-  const queries = [];
+  const { AuthProvider } = await server.ssrLoadModule(
+    "/src/lib/auth/AuthProvider.tsx",
+  );
+  const organizer = {
+    id: "test-organizer",
+    slug: "test-events",
+    name: "Test Events",
+  };
+  let catalogLoads = 0;
   t.mock.method(globalThis, "fetch", async (url) => {
     const path = new URL(url);
 
     if (path.pathname.endsWith("/me")) return json({ role: "customer" });
 
-    assert.ok(path.pathname.endsWith("/packages"));
-    const search = path.searchParams.get("search");
-    queries.push(search);
+    assert.ok(path.pathname.endsWith("/organizers/test-events/catalog"));
+    catalogLoads++;
 
-    return json({ packages: search ? [] : [packageItem], nextCursor: null });
+    return json({
+      organizer,
+      items: [{ ...packageItem, collection: "packages" }],
+    });
   });
-  await render(ConversationBooking, {
-    conversationId: "test-thread",
-    onSubmitted: () => assert.fail("Continue must only open the booking form"),
-    onClose() {},
-  });
-  const choices = document.querySelectorAll("button[aria-pressed]");
-  assert.equal(choices[0].getAttribute("aria-pressed"), "true");
-  assert.ok(choices[1].textContent.includes(packageItem.name));
-  await act(async () => choices[1].click());
-  await change("Search packages", "no match");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  });
-  assert.deepEqual(queries, [null, "no match"]);
-  assert.ok(
-    document.body.textContent.includes("No packages match your search."),
+  await render(() =>
+    createElement(
+      AuthProvider,
+      null,
+      createElement(ConversationBooking, {
+        conversationId: "test-thread",
+        organizerId: organizer.id,
+        organizerSlug: organizer.slug,
+        onSubmitted: () => assert.fail("Continue must only open event details"),
+        onClose() {},
+      }),
+    ),
   );
-  await click("Continue");
-  assert.ok(
-    document
-      .querySelector(".booking-intro")
-      .textContent.includes(packageItem.name),
+  const option = document.querySelector(".pe-reference-option");
+  assert.match(option.textContent, /Celebration/);
+  await act(async () => option.click());
+  assert.equal(option.getAttribute("aria-pressed"), "true");
+  const search = document.querySelector('[aria-label="Search packages"]');
+  const { set } = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value",
+  );
+  await act(async () => {
+    set.call(search, "no match");
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(catalogLoads, 1);
+  assert.match(document.body.textContent, /No packages match your search/);
+  await click("Continue to event details");
+  assert.match(document.body.textContent, /Tell us about your event/);
+  assert.match(
+    document.querySelector(".salikha-inquiry-selections").textContent,
+    /Celebration/,
   );
 });

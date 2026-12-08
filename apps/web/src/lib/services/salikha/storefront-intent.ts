@@ -170,25 +170,37 @@ function storageKey({ organizerId, conversationId }: StorefrontInquiryContext) {
   return conversationId ? `${key}:${conversationId}` : key;
 }
 
-export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
-  if (
-    !fields.eventType.trim() ||
-    !fields.contactName.trim() ||
-    !fields.phoneNumber.trim()
-  )
-    return "Enter an event type, contact name, and phone number.";
+export type InquiryValidationErrors = Partial<Record<string, string>>;
+
+export function inquiryFieldErrors(
+  fields: InquiryFields,
+  { venue }: InquirySelections,
+  now = new Date(),
+) {
+  const errors: InquiryValidationErrors = {};
+
+  if (!fields.eventType.trim()) errors.eventType = "Enter an event type.";
+
+  if (!fields.contactName.trim()) errors.contactName = "Enter a contact name.";
 
   if (!isValidPhoneNumber(fields.phoneNumber))
-    return "Enter a valid phone number.";
+    errors.phoneNumber = fields.phoneNumber.trim()
+      ? "Enter a phone number with 7 to 15 digits."
+      : "Enter a phone number.";
 
   for (const [key, max] of Object.entries(inquiryFieldLimits)) {
+    if (
+      (key === "datePreference" && !fields.dateFlexible) ||
+      (key === "venueDetails" && (venue || !fields.venueMode))
+    )
+      continue;
+
     const value = fields[key as keyof typeof inquiryFieldLimits];
 
-    if (value.length > max)
-      return "Shorten the inquiry details to fit the field limits.";
-
-    if (value.includes("\0"))
-      return "Remove invalid characters from your inquiry.";
+    if (value.trim().length > max)
+      errors[key] = `Use ${max} characters or fewer.`;
+    else if (value.includes("\0"))
+      errors[key] = "Remove invalid characters from this field.";
   }
 
   const guests = Number(fields.guestCount);
@@ -197,41 +209,43 @@ export function inquiryFieldError(fields: InquiryFields, now = new Date()) {
     fields.guestCount &&
     (!Number.isInteger(guests) || guests < 1 || guests > maxInquiryGuests)
   )
-    return "Enter a valid whole number of guests.";
+    errors.guestCount = `Enter a whole number from 1 to ${maxInquiryGuests}.`;
 
   if (fields.dateFlexible || (fields.dates.length === 1 && !fields.dates[0]))
-    return "";
+    return errors;
 
-  if (!fields.dates.length || fields.dates.length > maxInquiryDates)
-    return `Choose between 1 and ${maxInquiryDates} event dates.`;
+  if (!fields.dates.length || fields.dates.length > maxInquiryDates) {
+    errors.dates = `Choose between 1 and ${maxInquiryDates} event dates.`;
+
+    return errors;
+  }
 
   const earliest = earliestSelectableEventDate(now);
 
   for (const [index, date] of fields.dates.entries()) {
     const error = dateError(date, index, fields.dates, earliest);
 
-    if (error) return error;
+    if (error) errors[`eventDate-${index + 1}`] = error;
   }
 
-  return "";
+  return errors;
 }
 
-export function inquirySelectionError({ services }: InquirySelections) {
-  if (
-    services.some(({ requestedHours }) => {
-      const hours = Number(requestedHours);
+export function inquirySelectionErrors({ services }: InquirySelections) {
+  const errors: InquiryValidationErrors = {};
 
-      return (
-        requestedHours &&
-        (!Number.isInteger(hours) ||
-          hours < 1 ||
-          hours > MAX_BOOKING_ADDON_HOURS)
-      );
-    })
-  )
-    return "Enter a valid whole number of hours for each service.";
+  for (const { id, requestedHours } of services) {
+    const hours = Number(requestedHours);
 
-  return "";
+    if (
+      requestedHours &&
+      (!Number.isInteger(hours) || hours < 1 || hours > MAX_BOOKING_ADDON_HOURS)
+    )
+      errors[`requestedHours-${id}`] =
+        `Enter a whole number from 1 to ${MAX_BOOKING_ADDON_HOURS}.`;
+  }
+
+  return errors;
 }
 
 export function inquiryPayload(

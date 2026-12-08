@@ -23,15 +23,16 @@ import {
 import { ApiError } from "../../lib/http/request";
 import {
   clearStorefrontInquiryDraft,
-  inquiryFieldError,
+  inquiryFieldErrors,
   inquiryPayload,
-  inquirySelectionError,
+  inquirySelectionErrors,
   readStorefrontInquiryDraft,
   saveStorefrontInquiryDraft,
   selectInquiryListing,
   storefrontHref,
   type InquiryDraft,
   type InquiryFields,
+  type InquiryValidationErrors,
   type StorefrontInquiryContext,
   type StorefrontIntent,
 } from "../../lib/services/salikha/storefront-intent";
@@ -45,6 +46,8 @@ import {
 } from "./StorefrontInquirySelections";
 
 type Stage = "selections" | "details" | "review" | "receipt";
+
+type EditableStage = "selections" | "details";
 
 const stageTitles: Record<Stage, string> = {
   selections: "Event inquiry",
@@ -136,12 +139,15 @@ export function StorefrontInquiry({
   const [stage, setStage] = useState<Stage | null>(null);
   const [receipt, setReceipt] = useState<StorefrontInquiryReceipt | null>(null);
   const [error, setError] = useState("");
+  const [validationErrors, setValidationErrors] =
+    useState<InquiryValidationErrors>({});
   const [pending, setPending] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
   const busy = useRef(false);
   const stageTitle = useRef<HTMLSpanElement>(null);
   const stageBody = useRef<HTMLDivElement>(null);
+  const focusInvalid = useRef(false);
   const detailsFormId = useId();
   const context = inquiry?.context;
   const draft = inquiry?.draft;
@@ -176,6 +182,7 @@ export function StorefrontInquiry({
     setInquiry({ context: nextContext, draft: next });
     setHasSaved(saveStorefrontInquiryDraft(nextContext, next));
     setError(next.rejection ?? "");
+    setValidationErrors({});
     setStage(next.editing ?? "review");
   }
 
@@ -195,6 +202,41 @@ export function StorefrontInquiry({
     if (stage) stageTitle.current?.focus({ preventScroll: true });
   }, [stage]);
 
+  useEffect(() => {
+    if (!focusInvalid.current) return;
+
+    focusInvalid.current = false;
+    const invalidControl = stageBody.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]',
+    );
+
+    (invalidControl ?? stageTitle.current)?.focus();
+  }, [validationErrors]);
+
+  function errorsForStep(step: EditableStage, draft: InquiryDraft) {
+    const errors =
+      step === "selections"
+        ? inquirySelectionErrors(draft.selections)
+        : inquiryFieldErrors(draft.fields, draft.selections);
+
+    if (stage !== step || !stageBody.current) return errors;
+
+    // Browsers can expose incomplete dates and numbers as an empty value.
+    const controls = stageBody.current.querySelectorAll<HTMLInputElement>(
+      'input[type="date"], input[type="number"]',
+    );
+
+    for (const control of controls) {
+      if (control.validity.badInput)
+        errors[control.name] =
+          control.type === "date"
+            ? "Choose a valid date."
+            : "Enter a whole number.";
+    }
+
+    return errors;
+  }
+
   function save(next: InquiryDraft) {
     if (!context) return false;
 
@@ -206,26 +248,47 @@ export function StorefrontInquiry({
     return saved;
   }
 
-  function edit(nextStage: "selections" | "details") {
+  function change(next: InquiryDraft, step: EditableStage) {
+    save(next);
+
+    if (Object.keys(validationErrors).length)
+      setValidationErrors(errorsForStep(step, next));
+  }
+
+  function edit(nextStage: EditableStage) {
     if (!draft) return;
 
     save({ ...draft, attempt: undefined, editing: nextStage });
     setError(draft.rejection ?? "");
+    setValidationErrors({});
     setStage(nextStage);
+  }
+
+  function validateStep(step: EditableStage, draft: InquiryDraft) {
+    const errors = errorsForStep(step, draft);
+
+    if (!Object.keys(errors).length) return true;
+
+    if (step !== stage) edit(step);
+
+    focusInvalid.current = true;
+    setValidationErrors(errors);
+
+    return false;
   }
 
   function review(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!draft) return;
+    if (
+      !draft ||
+      !validateStep("details", draft) ||
+      !validateStep("selections", draft)
+    )
+      return;
 
-    const invalid =
-      inquiryFieldError(draft.fields) ||
-      inquirySelectionError(draft.selections);
-    setError(invalid);
-
-    if (invalid) return;
-
+    setError("");
+    setValidationErrors({});
     save({
       ...draft,
       attempt: undefined,
@@ -263,6 +326,12 @@ export function StorefrontInquiry({
       !customerAccount ||
       accountMismatch ||
       busy.current
+    )
+      return;
+
+    if (
+      !draft.attempt &&
+      (!validateStep("selections", draft) || !validateStep("details", draft))
     )
       return;
 
@@ -363,7 +432,11 @@ export function StorefrontInquiry({
       )}
       {stage && context && draft && (
         <Dialog
-          className="salikha-inquiry"
+          className={
+            conversation
+              ? "salikha-inquiry salikha-inquiry--messages"
+              : "salikha-inquiry"
+          }
           initialFocus={stageTitle}
           onClose={() => {
             if (busy.current) return;
@@ -371,8 +444,10 @@ export function StorefrontInquiry({
             setStage(null);
             setReceipt(null);
             setError("");
+            setValidationErrors({});
             conversation?.onClose();
           }}
+          eyebrow={conversation ? "Booking request" : undefined}
           title={
             <span ref={stageTitle} tabIndex={-1}>
               {stageTitles[stage]}
@@ -404,10 +479,7 @@ export function StorefrontInquiry({
                   <Button
                     className="salikha-primary"
                     onClick={() => {
-                      const invalid = inquirySelectionError(draft.selections);
-
-                      if (invalid) setError(invalid);
-                      else edit("details");
+                      if (validateStep("selections", draft)) edit("details");
                     }}
                   >
                     Continue to event details
@@ -525,21 +597,27 @@ export function StorefrontInquiry({
               <StorefrontInquirySelections
                 items={items}
                 selections={draft.selections}
+                errors={validationErrors}
                 initialCollection={listing?.collection}
-                onChange={(selections) => save({ ...draft, selections })}
+                catalogCards={Boolean(conversation)}
+                onChange={(selections) =>
+                  change({ ...draft, selections }, "selections")
+                }
               />
             )}
             {stage === "details" && (
               <form
                 id={detailsFormId}
                 className="salikha-inquiry-form"
+                noValidate
                 onSubmit={review}
               >
                 <InquirySelectionSummary selections={draft.selections} />
                 <StorefrontInquiryFields
                   fields={draft.fields}
+                  errors={validationErrors}
                   catalogVenue={draft.selections.venue?.name}
-                  onChange={(fields) => save({ ...draft, fields })}
+                  onChange={(fields) => change({ ...draft, fields }, "details")}
                 />
               </form>
             )}

@@ -10,7 +10,8 @@ export type PublicOrganizer = OrganizerCatalog["organizer"];
 export type StorefrontListing = Pick<
   OrganizerCatalogItem,
   "id" | "slug" | "collection" | "name"
->;
+> &
+  Partial<Pick<OrganizerCatalogItem, "description" | "imageUrl">>;
 
 export type StorefrontInquiryReceipt = {
   inquiryId: string;

@@ -16,7 +16,9 @@ import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
   selectInquiryListing,
   type InquirySelections,
+  type InquiryValidationErrors,
 } from "../../lib/services/salikha/storefront-intent";
+import { CatalogPickerOption } from "../catalog/CatalogPicker";
 
 const collections = ["packages", "services", "venues"] as const;
 
@@ -25,12 +27,16 @@ type Collection = (typeof collections)[number];
 export function StorefrontInquirySelections({
   items,
   selections,
+  errors,
   initialCollection,
+  catalogCards = false,
   onChange,
 }: {
   items: readonly StorefrontListing[];
   selections: InquirySelections;
+  errors: InquiryValidationErrors;
   initialCollection?: StorefrontListing["collection"];
+  catalogCards?: boolean;
   onChange: (selections: InquirySelections) => void;
 }) {
   const id = useId();
@@ -57,7 +63,11 @@ export function StorefrontInquirySelections({
 
   return (
     <>
-      <InquirySelectionSummary selections={selections} onChange={onChange} />
+      <InquirySelectionSummary
+        selections={selections}
+        errors={errors}
+        onChange={onChange}
+      />
       <section
         aria-label="Organizer catalog"
         className="salikha-inquiry-picker"
@@ -104,6 +114,7 @@ export function StorefrontInquirySelections({
                     items={results}
                     collection={collection}
                     selections={selections}
+                    catalogCards={catalogCards}
                     onChange={onChange}
                   />
                 ) : (
@@ -126,11 +137,13 @@ function OfferingList({
   items,
   collection,
   selections,
+  catalogCards,
   onChange,
 }: {
   items: StorefrontListing[];
   collection: Collection;
   selections: InquirySelections;
+  catalogCards: boolean;
   onChange: (selections: InquirySelections) => void;
 }) {
   const single =
@@ -147,13 +160,39 @@ function OfferingList({
           {MAX_BOOKING_ADDON_SERVICES}.
         </p>
       )}
-      <ul className="salikha-inquiry-offerings">
+      <ul
+        className={
+          catalogCards
+            ? "salikha-inquiry-catalog-cards"
+            : "salikha-inquiry-offerings"
+        }
+      >
         {items.map((item) => {
           const isService = collection === "services";
 
           const selected = isService
             ? selections.services.some(({ id }) => id === item.id)
             : single?.id === item.id;
+
+          const onSelect = selected
+            ? undefined
+            : () => onChange(selectInquiryListing(selections, item));
+
+          const disabled = !selected && serviceLimit;
+
+          if (catalogCards)
+            return (
+              <li key={item.id}>
+                <CatalogPickerOption
+                  name={item.name}
+                  description={item.description ?? ""}
+                  imageUrl={item.imageUrl}
+                  selected={selected}
+                  disabled={disabled}
+                  onSelect={onSelect}
+                />
+              </li>
+            );
 
           const action = selected
             ? "Selected"
@@ -169,15 +208,11 @@ function OfferingList({
                 variant={selected ? "plain" : "secondary"}
                 className={selected ? "salikha-inquiry-selected" : undefined}
                 aria-disabled={selected || undefined}
-                disabled={!selected && serviceLimit}
+                disabled={disabled}
                 tabIndex={selected ? -1 : undefined}
                 icon={action === "Add" ? "plus" : undefined}
                 aria-label={`${action} ${item.name}`}
-                onClick={
-                  selected
-                    ? undefined
-                    : () => onChange(selectInquiryListing(selections, item))
-                }
+                onClick={onSelect}
               >
                 {selected && <Icon name="check" size={15} />}
                 {action}
@@ -192,9 +227,11 @@ function OfferingList({
 
 export function InquirySelectionSummary({
   selections,
+  errors,
   onChange,
 }: {
   selections: InquirySelections;
+  errors?: InquiryValidationErrors;
   onChange?: (selections: InquirySelections) => void;
 }) {
   const { package: pkg, venue, services } = selections;
@@ -250,6 +287,7 @@ export function InquirySelectionSummary({
                         <span className="sr-only"> for {name}</span> (optional)
                       </>
                     }
+                    error={errors?.[`requestedHours-${id}`]}
                   >
                     {(props) => (
                       <Input
