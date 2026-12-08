@@ -240,6 +240,13 @@
   list-style: none;
 }
 
+.inquiry-catalog-results .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
 .inquiry-brief-details > summary {
   padding-block: 0.625rem;
   cursor: pointer;
