@@ -1,3 +1,4 @@
+import { useId } from "react";
 import {
   Button,
   FormField,
@@ -10,19 +11,23 @@ import {
   maxInquiryDates,
   maxInquiryGuests,
   type InquiryFields,
-} from "../../../lib/services/salikha/storefront-intent";
-import { earliestSelectableEventDate } from "../../../lib/utils/booking-requests/booking-dates";
+  type InquiryValidationErrors,
+} from "../../lib/services/salikha/storefront-intent";
+import { earliestSelectableEventDate } from "../../lib/utils/booking-requests/booking-dates";
 
 export function StorefrontInquiryFields({
   fields,
+  errors,
   catalogVenue,
   onChange,
 }: {
   fields: InquiryFields;
+  errors: InquiryValidationErrors;
   catalogVenue?: string;
   onChange: (fields: InquiryFields) => void;
 }) {
   const earliest = earliestSelectableEventDate();
+  const dateGroupErrorId = useId();
 
   function update(
     field: keyof typeof inquiryFieldLimits | "guestCount",
@@ -33,7 +38,7 @@ export function StorefrontInquiryFields({
 
   return (
     <>
-      <FormField label="Event type">
+      <FormField label="Event type" error={errors.eventType}>
         {(props) => (
           <Input
             {...props}
@@ -45,8 +50,18 @@ export function StorefrontInquiryFields({
           />
         )}
       </FormField>
-      <fieldset className="salikha-inquiry-dates">
+      <fieldset
+        className="salikha-inquiry-dates"
+        aria-describedby={errors.dates ? dateGroupErrorId : undefined}
+        aria-invalid={errors.dates ? true : undefined}
+        tabIndex={errors.dates ? -1 : undefined}
+      >
         <legend>Preferred dates</legend>
+        {errors.dates && (
+          <small className="ui-field-error" id={dateGroupErrorId}>
+            {errors.dates}
+          </small>
+        )}
         <label className="salikha-inquiry-check">
           <Input
             variant="plain"
@@ -60,7 +75,10 @@ export function StorefrontInquiryFields({
           My date is flexible
         </label>
         {fields.dateFlexible && (
-          <FormField label="Preferred dates or months (optional)">
+          <FormField
+            label="Preferred dates or months (optional)"
+            error={errors.datePreference}
+          >
             {(props) => (
               <Input
                 {...props}
@@ -79,10 +97,11 @@ export function StorefrontInquiryFields({
             <div className="salikha-inquiry-date" key={index}>
               <FormField
                 label={
-                  index === 0
+                  fields.dates.length === 1
                     ? "Event date (optional)"
                     : `Event date ${index + 1}`
                 }
+                error={errors[`eventDate-${index + 1}`]}
               >
                 {(props) => (
                   <Input
@@ -132,7 +151,7 @@ export function StorefrontInquiryFields({
         )}
       </fieldset>
       <div className="salikha-inquiry-pair">
-        <FormField label="Contact name">
+        <FormField label="Contact name" error={errors.contactName}>
           {(props) => (
             <Input
               {...props}
@@ -145,7 +164,7 @@ export function StorefrontInquiryFields({
             />
           )}
         </FormField>
-        <FormField label="Phone number">
+        <FormField label="Phone number" error={errors.phoneNumber}>
           {(props) => (
             <Input
               {...props}
@@ -189,6 +208,7 @@ export function StorefrontInquiryFields({
               ? "Venue name or location (optional)"
               : "Preferred venue location (optional)"
           }
+          error={errors.venueDetails}
         >
           {(props) => (
             <Input
@@ -202,7 +222,7 @@ export function StorefrontInquiryFields({
         </FormField>
       )}
       <div className="salikha-inquiry-pair">
-        <FormField label="Guest count (optional)">
+        <FormField label="Guest count (optional)" error={errors.guestCount}>
           {(props) => (
             <Input
               {...props}
@@ -216,7 +236,7 @@ export function StorefrontInquiryFields({
             />
           )}
         </FormField>
-        <FormField label="Budget (optional)">
+        <FormField label="Budget (optional)" error={errors.budget}>
           {(props) => (
             <Input
               {...props}
@@ -228,7 +248,10 @@ export function StorefrontInquiryFields({
           )}
         </FormField>
       </div>
-      <FormField label="What help do you need? (optional)">
+      <FormField
+        label="What help do you need? (optional)"
+        error={errors.details}
+      >
         {(props) => (
           <Textarea
             {...props}

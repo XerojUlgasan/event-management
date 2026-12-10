@@ -24,12 +24,14 @@ export function CatalogPickerOption({
   imageUrl,
   artwork,
   selected,
+  disabled,
   onSelect,
 }: Pick<CatalogServicePreview, "name" | "description"> & {
   imageUrl?: string | null;
   artwork?: ReactNode;
   selected: boolean;
-  onSelect: () => void;
+  disabled?: boolean;
+  onSelect?: () => void;
 }) {
   return (
     <Button
@@ -37,6 +39,7 @@ export function CatalogPickerOption({
       type="button"
       className="pe-reference-option"
       aria-pressed={selected}
+      disabled={disabled}
       onClick={onSelect}
     >
       {artwork ? (
@@ -51,7 +54,7 @@ export function CatalogPickerOption({
       )}
       <span className="pe-reference-option-copy">
         <strong>{name}</strong>
-        <span>{description}</span>
+        {description && <span>{description}</span>}
       </span>
       {selected && <Badge>Selected</Badge>}
     </Button>

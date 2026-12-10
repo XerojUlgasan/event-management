@@ -33,7 +33,7 @@ import type {
   ChatMessage,
 } from "../../lib/data/messages/conversations";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import { ConversationBooking } from "../booking-requests/ConversationBooking";
+import { ConversationEventInquiry } from "../booking-requests/ConversationEventInquiry";
 import { Quotations } from "../quotations/Quotations";
 import {
   ConversationContext,
@@ -127,7 +127,7 @@ export function MessagesWorkspace({
 }: {
   requestedQuotationId?: string | null;
   organizerWorkspace?: { id: string; name: string };
-  onBookingSubmitted?: () => void;
+  onBookingSubmitted?: (conversationId: string) => void;
   onBookingClosed?: () => void;
   viewerRole: "admin" | "customer";
   conversations: ChatConversation[];
@@ -235,6 +235,10 @@ export function MessagesWorkspace({
     conversations.find((item) => item.id === activeId) ??
     null;
 
+  const hasOrganizerInquiry = Boolean(
+    active?.organizerId && active.organizerSlug,
+  );
+
   const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
   const assistantLabel = active?.isOrganizerAssistant
     ? "AI assistant"
@@ -272,6 +276,7 @@ export function MessagesWorkspace({
     setSendError("");
     setContext(null);
     setQuotationId(null);
+    setBookingConversationId(null);
     generation.bump();
 
     return () => {
@@ -698,19 +703,23 @@ export function MessagesWorkspace({
             </h2>
             <small title={activeDetail}>{activeDetail}</small>
           </div>
-          {viewerRole === "customer" && active && !active.bookingRequestId && (
-            <Button
-              variant="secondary"
-              className="message-booking-action"
-              aria-label="Create booking request"
-              title="Create booking request"
-              aria-haspopup="dialog"
-              onClick={() => setBookingConversationId(active.id)}
-            >
-              <Icon name="plus" size={20} />
-              <span>Create booking request</span>
-            </Button>
-          )}
+          {viewerRole === "customer" &&
+            active &&
+            !active.bookingRequestId &&
+            (!hasOrganizerInquiry ||
+              (active.customerId && !active.isOrganizerAssistant)) && (
+              <Button
+                variant="secondary"
+                className="message-booking-action"
+                aria-label="Create booking request"
+                title="Create booking request"
+                aria-haspopup="dialog"
+                onClick={() => setBookingConversationId(active.id)}
+              >
+                <Icon name="plus" size={20} />
+                <span>Create booking request</span>
+              </Button>
+            )}
           {active && (active.bookingRequestId || onToggleAi) && (
             <div
               className="message-head-actions"
@@ -1115,13 +1124,16 @@ export function MessagesWorkspace({
         </Dialog>
       )}
       {bookingConversationId && bookingConversationId === active?.id && (
-        <ConversationBooking
+        <ConversationEventInquiry
+          key={`${active.id}:${active.organizerId ?? ""}:${active.organizerSlug ?? ""}`}
           conversationId={bookingConversationId}
+          organizerId={active.organizerId}
+          organizerSlug={active.organizerSlug}
           onClose={() => {
             setBookingConversationId(null);
             onBookingClosed?.();
           }}
-          onSubmitted={() => onBookingSubmitted?.()}
+          onSubmitted={(conversationId) => onBookingSubmitted?.(conversationId)}
         />
       )}
       {context?.conversationId === activeId && active?.bookingRequestId && (

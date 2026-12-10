@@ -718,9 +718,9 @@ test("private editor keeps changes after a failed save and can retry", async () 
   assert.equal(saved.sections[0].widgets[0].serviceTerms.includedHours, 6);
 });
 
-test("conversation booking keeps the chosen package when a new search hides it", async (t) => {
-  const { ConversationBooking } = await server.ssrLoadModule(
-    "/src/components/booking-requests/ConversationBooking.tsx",
+test("conversation booking without organizer metadata keeps the chosen package when a new search hides it", async (t) => {
+  const { ConversationEventInquiry } = await server.ssrLoadModule(
+    "/src/components/booking-requests/ConversationEventInquiry.tsx",
   );
   const queries = [];
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -734,7 +734,7 @@ test("conversation booking keeps the chosen package when a new search hides it",
 
     return json({ packages: search ? [] : [packageItem], nextCursor: null });
   });
-  await render(ConversationBooking, {
+  await render(ConversationEventInquiry, {
     conversationId: "test-thread",
     onSubmitted: () => assert.fail("Continue must only open the booking form"),
     onClose() {},
@@ -756,5 +756,67 @@ test("conversation booking keeps the chosen package when a new search hides it",
     document
       .querySelector(".booking-intro")
       .textContent.includes(packageItem.name),
+  );
+});
+
+test("shared event inquiry keeps the chosen package when a new search hides it", async (t) => {
+  const { ConversationEventInquiry } = await server.ssrLoadModule(
+    "/src/components/booking-requests/ConversationEventInquiry.tsx",
+  );
+  const { AuthProvider } = await server.ssrLoadModule(
+    "/src/lib/auth/AuthProvider.tsx",
+  );
+  const organizer = {
+    id: "test-organizer",
+    slug: "test-events",
+    name: "Test Events",
+  };
+  let catalogLoads = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const path = new URL(url);
+
+    if (path.pathname.endsWith("/me")) return json({ role: "customer" });
+
+    assert.ok(path.pathname.endsWith("/organizers/test-events/catalog"));
+    catalogLoads++;
+
+    return json({
+      organizer,
+      items: [{ ...packageItem, collection: "packages" }],
+    });
+  });
+  await render(() =>
+    createElement(
+      AuthProvider,
+      null,
+      createElement(ConversationEventInquiry, {
+        conversationId: "test-thread",
+        organizerId: organizer.id,
+        organizerSlug: organizer.slug,
+        onSubmitted: () => assert.fail("Continue must only open event details"),
+        onClose() {},
+      }),
+    ),
+  );
+  const option = document.querySelector(".pe-reference-option");
+  assert.match(option.textContent, /Celebration/);
+  await act(async () => option.click());
+  assert.equal(option.getAttribute("aria-pressed"), "true");
+  const search = document.querySelector('[aria-label="Search packages"]');
+  const { set } = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value",
+  );
+  await act(async () => {
+    set.call(search, "no match");
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(catalogLoads, 1);
+  assert.match(document.body.textContent, /No packages match your search/);
+  await click("Continue to event details");
+  assert.match(document.body.textContent, /Tell us about your event/);
+  assert.match(
+    document.querySelector(".salikha-inquiry-selections").textContent,
+    /Celebration/,
   );
 });

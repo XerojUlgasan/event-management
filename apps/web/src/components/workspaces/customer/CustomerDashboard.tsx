@@ -927,7 +927,11 @@ export function CustomerDashboard({
                     : current,
                 );
               }}
-              onBookingSubmitted={() => setThreadRevision((value) => value + 1)}
+              onBookingSubmitted={(conversationId) => {
+                if (selectedConversationRef.current === conversationId)
+                  refreshThread.current();
+                else void inbox.refresh();
+              }}
               onBookingClosed={() => {
                 const url = new URL(window.location.href);
 

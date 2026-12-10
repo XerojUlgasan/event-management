@@ -35,7 +35,7 @@ import {
 } from "./OrganizerStorefrontFooter";
 import { ShowcaseCover } from "./ShowcaseCard";
 import { ShowcaseGallery } from "./ShowcaseGallery";
-import { StorefrontInquiry } from "./StorefrontInquiry";
+import { StorefrontInquiry } from "../../booking-requests/StorefrontInquiry";
 import PublicChat from "./PublicChat";
 
 const collections = Object.entries(catalogCollections) as [
