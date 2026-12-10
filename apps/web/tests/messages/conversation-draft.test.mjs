@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-test("a customer can return to a single conversation in the inbox and reopen its draft", async (t) => {
+test("customer drafts survive inbox navigation and a failed first send", async (t) => {
   const window = new Window();
   const cacheDir = await mkdtemp(join(tmpdir(), "clemora-conversation-draft-"));
   const server = await createServer({
@@ -38,6 +38,8 @@ test("a customer can return to a single conversation in the inbox and reopen its
   for (const [name, value] of Object.entries({
     window,
     document: window.document,
+    HTMLDialogElement: window.HTMLDialogElement,
+    MutationObserver: window.MutationObserver,
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -70,7 +72,7 @@ test("a customer can return to a single conversation in the inbox and reopen its
   const sent = [];
 
   try {
-    const render = (conversationOpen) =>
+    const render = (conversationOpen, overrides = {}) =>
       root.render(
         createElement(
           NotificationProvider,
@@ -90,6 +92,7 @@ test("a customer can return to a single conversation in the inbox and reopen its
             conversationOpen,
             listEmpty: empty,
             threadEmpty: empty,
+            ...overrides,
           }),
         ),
       );
@@ -129,7 +132,10 @@ test("a customer can return to a single conversation in the inbox and reopen its
 
     const input = container.querySelector('input[type="file"]');
     const file = new File(["image"], "example.png", { type: "image/png" });
-    Object.defineProperty(input, "files", { value: [file] });
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
     await act(async () =>
       input.dispatchEvent(new window.Event("change", { bubbles: true })),
     );
@@ -143,6 +149,47 @@ test("a customer can return to a single conversation in the inbox and reopen its
         .click(),
     );
     assert.equal(preview.textContent, emptyPreview);
+
+    const firstMessages = [];
+    await act(async () =>
+      render(true, {
+        modernWorkspace: true,
+        newConversation: true,
+        newChatRequested: true,
+        activeId: null,
+        onSendNewConversation: async (body, files) => {
+          firstMessages.push({ body, files });
+
+          if (firstMessages.length === 1) throw new Error("Try again");
+
+          render(true, { modernWorkspace: true });
+
+          return true;
+        },
+      }),
+    );
+    assert.ok(container.querySelector(".messages-welcome"));
+    const welcomeDraft = container.querySelector("textarea");
+    const welcomeFile = new File(["image"], "venue.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [welcomeFile] });
+    await act(async () => {
+      input.dispatchEvent(new window.Event("change", { bubbles: true }));
+      setValue.call(welcomeDraft, "Can you help with my event?");
+      welcomeDraft.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await act(async () => welcomeDraft.form.requestSubmit());
+    assert.ok(container.querySelector(".messages-welcome"));
+    assert.equal(welcomeDraft.value, "Can you help with my event?");
+    assert.ok(container.querySelector('button[aria-label="Remove venue.png"]'));
+    assert.ok(container.querySelector(".messages-send-error"));
+    await act(async () => welcomeDraft.form.requestSubmit());
+    assert.deepEqual(firstMessages, [
+      { body: "Can you help with my event?", files: [welcomeFile] },
+      { body: "Can you help with my event?", files: [welcomeFile] },
+    ]);
+    assert.equal(container.querySelector(".messages-welcome"), null);
+    assert.equal(container.querySelector("textarea"), welcomeDraft);
+    assert.equal(window.document.activeElement, welcomeDraft);
   } finally {
     await act(async () => root.unmount());
   }
