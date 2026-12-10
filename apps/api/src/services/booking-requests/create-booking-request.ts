@@ -44,6 +44,24 @@ export async function createBookingRequestService(
   });
 }
 
+export function lockBookingConversation(
+  trx: Transaction<DB>,
+  conversationId: string,
+  customerId: string,
+  organizerId: string,
+) {
+  return trx
+    .selectFrom("conversations")
+    .select(["id", "booking_request_id"])
+    .where("id", "=", conversationId)
+    .where("customer_id", "=", customerId)
+    .where("organizer_id", "=", organizerId)
+    .where("guest_identity_id", "is", null)
+    .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+    .forUpdate()
+    .executeTakeFirst();
+}
+
 export async function createBookingRequestInTransaction(
   trx: Transaction<DB>,
   customerId: string,
@@ -54,7 +72,13 @@ export async function createBookingRequestInTransaction(
     inquiryDetails?: InquiryDetails;
     venueId?: string;
   },
-  storefront?: { organizerId: string; submissionKey: string },
+  storefront?: {
+    organizerId: string;
+    submissionKey: string;
+    conversation?: NonNullable<
+      Awaited<ReturnType<typeof lockBookingConversation>>
+    >;
+  },
 ) {
   const organizerId = storefront?.organizerId ?? initialOrganizerId;
   const inquiryDetails = extra?.inquiryDetails;
@@ -67,28 +91,19 @@ export async function createBookingRequestInTransaction(
     .map(({ date }) => ({ date, startsAt: null, endsAt: null }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const conversation = input.conversationId
-    ? await trx
-        .selectFrom("conversations")
-        .select([
-          "booking_request_id",
-          "customer_id",
-          "guest_identity_id",
-          "organizer_id",
-        ])
-        .where("id", "=", input.conversationId)
-        .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
-        .forUpdate()
-        .executeTakeFirst()
-    : undefined;
+  const conversationId = storefront?.conversation?.id ?? input.conversationId;
+  const conversation =
+    storefront?.conversation ??
+    (conversationId
+      ? await lockBookingConversation(
+          trx,
+          conversationId,
+          customerId,
+          organizerId,
+        )
+      : undefined);
 
-  if (
-    input.conversationId &&
-    (!conversation ||
-      conversation.customer_id !== customerId ||
-      conversation.guest_identity_id ||
-      conversation.organizer_id !== organizerId)
-  )
+  if (conversationId && !conversation)
     return error("Conversation is unavailable", 409);
 
   const pkg = input.packageId
@@ -224,10 +239,12 @@ export async function createBookingRequestInTransaction(
         .updateTable("booking_requests")
         .set({
           ...values,
+          ...(storefront ? { submission_key: storefront.submissionKey } : {}),
           updated_at: nextBookingRevision,
           submitted_at: sql<Date>`clock_timestamp()`,
         })
         .where("id", "=", draftId)
+        .where("organizer_id", "=", organizerId)
         .where("customer_id", "=", customerId)
         .where("submitted_at", "is", null)
         .returningAll()
@@ -243,13 +260,13 @@ export async function createBookingRequestInTransaction(
 
   await addStatusHistoryData(trx, row.id, "under_review", customerId, null);
 
-  if (input.conversationId && !draftId) {
+  if (conversation && !draftId) {
     await trx
       .updateTable("conversations")
       .set({ booking_request_id: row.id })
-      .where("id", "=", input.conversationId)
+      .where("id", "=", conversation.id)
       .execute();
-  } else if (!input.conversationId) {
+  } else if (!conversation) {
     await createBookingConversationData(trx, {
       customer_id: customerId,
       booking_request_id: row.id,
