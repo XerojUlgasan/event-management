@@ -104,8 +104,24 @@ export function platformOrganizerHref(id: string) {
   return `${platformOrganizersPath}/${encodeURIComponent(id)}`;
 }
 
-export function organizerBookingHref(workspaceHref: string, id: string) {
-  return `${workspaceHref}/messages?inquiry=${encodeURIComponent(id)}`;
+export function organizerBookingHref(
+  workspaceHref: string,
+  id: string,
+  panel?: "booking",
+) {
+  const href = `${workspaceHref}/messages?inquiry=${encodeURIComponent(id)}`;
+
+  return panel ? `${href}&panel=${panel}` : href;
+}
+
+export function organizerPreparationHref(
+  workspaceHref: string,
+  bookingId: string,
+  dayId?: string,
+) {
+  const path = `${workspaceHref}/preparation/${encodeURIComponent(bookingId)}`;
+
+  return dayId ? `${path}?tab=timeline&day=${encodeURIComponent(dayId)}` : path;
 }
 
 export function organizerMessagesHref(workspaceHref: string) {

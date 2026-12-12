@@ -67,6 +67,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.organizer-schedule-row .ui-listing-card-link-cue {
+  display: block;
+  flex-basis: 100%;
+  margin-block-start: 0.25rem;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  order: 3;
+}
+
 @media (width > 620px) {
   .organizer-schedule-list {
     gap: 0;

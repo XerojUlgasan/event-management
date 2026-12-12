@@ -6,13 +6,17 @@ import { Pool } from "pg";
 import { testDatabaseUrl } from "../helpers/set-test-config.js";
 
 const migration = "20261212082000_simplify_booking_planning";
+const preparationMigration = "20261212115000_event_preparation";
 
 const root = new URL("../../prisma/migrations/", import.meta.url);
 
 const privateTables = [
   "booking_requests",
+  "event_checklist_items",
+  "event_customer_requirements",
   "event_days",
   "event_services",
+  "event_timeline_items",
   "inquiry_feasibility_checks",
   "inquiry_consultations",
   "inquiry_workflows",
@@ -36,7 +40,9 @@ export async function testBookingPlanningSchema(t: TestContext) {
     ).rows.map(({ rolname }) => rolname);
 
     const migrations = (await readdir(root, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory() && entry.name <= migration)
+      .filter(
+        (entry) => entry.isDirectory() && entry.name <= preparationMigration,
+      )
       .map(({ name }) => name)
       .sort();
 

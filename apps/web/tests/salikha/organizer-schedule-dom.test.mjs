@@ -273,3 +273,52 @@ test("next marker advances at the scheduled start and clears when no future rows
   );
   assert.equal(document.querySelector("[data-next]"), null);
 });
+
+test("Schedule opens the selected day's timeline and preserves the inquiry link", async () => {
+  const inquiryId = "inquiry-1";
+  root = createRoot(document.body);
+  const { ScheduleAgenda } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/ScheduleAgenda.tsx",
+  );
+
+  const eventDays = [1, 2, 3].map((n) => ({
+    id: `day-${n}`,
+    inquiryId,
+    day: `2026-10-0${n}`,
+    startsAt: `2026-10-0${n}T02:00:00Z`,
+    endsAt: `2026-10-0${n}T05:00:00Z`,
+    timeZone: "Asia/Manila",
+    eventType: "Wedding",
+    canPrepare: n !== 3,
+  }));
+
+  await act(async () =>
+    root.render(
+      createElement(ScheduleAgenda, {
+        workspaceHref,
+        eventDays,
+        selectedDate: "",
+      }),
+    ),
+  );
+  const cards = [...document.querySelectorAll("article")];
+  assert.equal(cards.length, 3);
+  assert.deepEqual(
+    cards.map((card) =>
+      card
+        .querySelector('a[aria-label^="Open timeline"]')
+        ?.getAttribute("href"),
+    ),
+    [
+      `${workspaceHref}/preparation/${inquiryId}?tab=timeline&day=day-1`,
+      `${workspaceHref}/preparation/${inquiryId}?tab=timeline&day=day-2`,
+      undefined,
+    ],
+  );
+  assert.equal(
+    document.querySelectorAll(
+      `a[href="${workspaceHref}/messages?inquiry=${inquiryId}"]`,
+    ).length,
+    3,
+  );
+});

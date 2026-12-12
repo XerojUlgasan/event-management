@@ -1,0 +1,746 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, afterEach, before, test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
+import { createServer } from "vite";
+import {
+  eventPreparationSchema,
+  preparationActionSchema,
+} from "@event-management/contracts/event-preparation";
+
+const rootDir = fileURLToPath(new URL("../../", import.meta.url));
+
+const organizerId = "3e7746a7-79bd-4475-a160-db1a002c088a";
+const bookingId = "ce6122b5-faa6-4dce-9c9a-0c0f0911199d";
+const day1 = "11111111-1111-4111-8111-111111111111";
+const day2 = "22222222-2222-4222-8222-222222222222";
+const taskId = "33333333-3333-4333-8333-333333333333";
+const requirementId = "44444444-4444-4444-8444-444444444444";
+const activityId = "55555555-5555-4555-8555-555555555555";
+const revision = "2026-12-01T00:00:00.000Z";
+const workspaceHref = "/app/organizers/example";
+
+const path = `${workspaceHref}/preparation/${bookingId}`;
+
+const baseUrl = `http://localhost${path}?keep=yes#details`;
+
+function fixture() {
+  return {
+    bookingId,
+    eventType: "Wedding",
+    contactName: "Morgan",
+    timeZone: "Asia/Manila",
+    days: [
+      {
+        id: day1,
+        day: "2026-12-20",
+        startsAt: "2026-12-20T01:00:00.000Z",
+        endsAt: "2026-12-20T09:00:00.000Z",
+      },
+      {
+        id: day2,
+        day: "2026-12-21",
+        startsAt: "2026-12-21T01:00:00.000Z",
+        endsAt: "2026-12-21T09:00:00.000Z",
+      },
+    ],
+    tasks: [
+      {
+        id: taskId,
+        updatedAt: revision,
+        task: "Confirm venue",
+        notes: "Call owner",
+        dueAt: "2020-12-10T02:00:00.000Z",
+        isRequired: true,
+        completedAt: null,
+      },
+      {
+        id: "66666666-6666-4666-8666-666666666666",
+        updatedAt: revision,
+        task: "Optional decorations",
+        notes: null,
+        dueAt: "2020-12-09T02:00:00.000Z",
+        isRequired: false,
+        completedAt: null,
+      },
+      {
+        id: "77777777-7777-4777-8777-777777777777",
+        updatedAt: revision,
+        task: "Undated task",
+        notes: null,
+        dueAt: null,
+        isRequired: true,
+        completedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ],
+    requirements: [
+      {
+        id: requirementId,
+        updatedAt: revision,
+        requirement: "Guest list",
+        description: "Final names",
+        notes: "Keep private",
+        dueAt: "2020-12-10T02:00:00.000Z",
+        isRequired: true,
+        receivedAt: null,
+        receivedVia: null,
+      },
+    ],
+    activities: [
+      {
+        id: activityId,
+        updatedAt: revision,
+        eventDayId: day1,
+        activity: "Staff arrival",
+        description: "Brief crew",
+        scheduledAt: "2026-12-20T01:00:00.000Z",
+        status: "pending",
+        finishedAt: null,
+      },
+      {
+        id: "88888888-8888-4888-8888-888888888888",
+        updatedAt: revision,
+        eventDayId: day2,
+        activity: "Second day setup",
+        description: null,
+        scheduledAt: "2026-12-21T02:00:00.000Z",
+        status: "pending",
+        finishedAt: null,
+      },
+    ],
+  };
+}
+
+let browser,
+  server,
+  cache,
+  act,
+  createElement,
+  createRoot,
+  Page,
+  NotificationProvider,
+  root,
+  originalFetch;
+
+before(async () => {
+  browser = new Window({ url: baseUrl });
+
+  for (const name of [
+    "window",
+    "document",
+    "navigator",
+    "HTMLElement",
+    "HTMLInputElement",
+    "HTMLTextAreaElement",
+    "HTMLDialogElement",
+    "HTMLFormElement",
+    "Element",
+    "Node",
+    "Event",
+    "FormData",
+    "MutationObserver",
+  ]) {
+    Object.defineProperty(globalThis, name, {
+      value: browser[name],
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  ({ act, createElement } = await import("react"));
+  ({ createRoot } = await import("react-dom/client"));
+  cache = await mkdtemp(join(tmpdir(), "event-preparation-"));
+  server = await createServer({
+    root: rootDir,
+    cacheDir: cache,
+    configFile: false,
+    appType: "custom",
+    server: { middlewareMode: true },
+    esbuild: { jsx: "automatic" },
+    resolve: { external: ["@babel/runtime"] },
+    ssr: {
+      noExternal: [
+        "@uiw/react-markdown-preview",
+        "@uiw/react-md-editor",
+        "@event-management/ui",
+      ],
+    },
+    logLevel: "silent",
+  });
+  ({ EventPreparationPage: Page } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/preparation/EventPreparationPage.tsx",
+  ));
+  const uiPath = fileURLToPath(
+    new URL("../../../../packages/ui/src/index.ts", import.meta.url),
+  );
+  ({ NotificationProvider } = await server.ssrLoadModule(`/@fs${uiPath}`));
+  originalFetch = globalThis.fetch;
+});
+afterEach(async () => {
+  if (root) await act(async () => root.unmount());
+
+  root = undefined;
+  document.body.replaceChildren();
+  globalThis.fetch = originalFetch;
+  window.history.replaceState(null, "", baseUrl);
+});
+after(async () => {
+  await server?.close();
+  browser?.close();
+
+  if (cache) await rm(cache, { recursive: true, force: true });
+});
+
+function backend(state = fixture()) {
+  const requests = [];
+  let failGet = false,
+    failWrite = false;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(
+      new URL(url).pathname,
+      `/v1/organizer-operations/inquiries/${bookingId}/preparation`,
+    );
+    assert.equal(options.headers["X-Organizer-Id"], organizerId);
+    assert.equal(options.credentials, "include");
+    const action = options.body
+      ? preparationActionSchema.parse(JSON.parse(options.body))
+      : null;
+    requests.push({ method: options.method, action });
+
+    if (options.method === "GET") {
+      if (failGet) {
+        failGet = false;
+
+        return Response.json({ error: "Load failed" }, { status: 503 });
+      }
+    } else {
+      assert.equal(options.method, "POST");
+
+      if (failWrite) {
+        failWrite = false;
+
+        return Response.json({ error: "Save failed" }, { status: 503 });
+      }
+
+      const item = [
+        ...state.tasks,
+        ...state.requirements,
+        ...state.activities,
+      ].find((entry) => entry.id === action.id);
+
+      if (action.kind === "set_task_completion")
+        item.completedAt = action.completed ? "2026-12-12T04:00:00.000Z" : null;
+
+      if (action.kind === "mark_received")
+        Object.assign(item, {
+          receivedAt: action.receivedAt,
+          receivedVia: action.receivedVia,
+          notes: action.notes,
+        });
+
+      if (action.kind === "complete_activity")
+        Object.assign(item, {
+          status: "completed",
+          finishedAt: "2026-12-12T04:00:00.000Z",
+        });
+
+      if (action.kind === "edit_finish_time")
+        item.finishedAt = action.finishedAt;
+
+      if (action.kind === "reopen_activity")
+        Object.assign(item, { status: "pending", finishedAt: null });
+
+      const { kind, id, expectedUpdatedAt, ...fields } = action;
+
+      if (
+        kind === "edit_task" ||
+        kind === "edit_requirement" ||
+        kind === "edit_activity"
+      )
+        Object.assign(item, fields);
+
+      if (kind === "add_task")
+        state.tasks.push({
+          id: randomUUID(),
+          updatedAt: revision,
+          completedAt: null,
+          ...fields,
+        });
+
+      if (kind === "add_requirement")
+        state.requirements.push({
+          id: randomUUID(),
+          updatedAt: revision,
+          receivedAt: null,
+          receivedVia: null,
+          ...fields,
+        });
+
+      if (kind === "add_activity")
+        state.activities.push({
+          id: randomUUID(),
+          updatedAt: revision,
+          status: "pending",
+          finishedAt: null,
+          ...fields,
+        });
+
+      if (id) assert.equal(expectedUpdatedAt, item.updatedAt);
+    }
+
+    return Response.json(eventPreparationSchema.parse(state));
+  };
+
+  return {
+    requests,
+    state,
+    failNextLoad() {
+      failGet = true;
+    },
+    failNextWrite() {
+      failWrite = true;
+    },
+  };
+}
+
+async function render(props = {}) {
+  root ??= createRoot(document.body);
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(Page, {
+          organizerId,
+          bookingId,
+          workspaceHref,
+          ...props,
+        }),
+      ),
+    ),
+  );
+}
+
+function button(label, scope = document) {
+  const match = [
+    ...scope.querySelectorAll("button, input[type=checkbox]"),
+  ].find(
+    (node) =>
+      (node.getAttribute("aria-label") ?? node.textContent.trim()) === label,
+  );
+
+  assert.ok(match, `Missing button: ${label}`);
+
+  return match;
+}
+
+async function click(label, scope) {
+  await act(async () => button(label, scope).click());
+}
+
+function field(label) {
+  const labels = [...document.querySelectorAll("label")];
+
+  const node = labels.find(
+    (item) =>
+      (item.querySelector("span")?.textContent ?? item.textContent).trim() ===
+      label,
+  );
+
+  assert.ok(node, `Missing field: ${label}`);
+  const input = node.control ?? node.querySelector("input, textarea, select");
+  assert.ok(input, `Missing control: ${label}`);
+
+  return input;
+}
+
+async function fill(label, value) {
+  const input = field(label);
+  await act(async () => {
+    if (input.type === "checkbox") input.click();
+    else {
+      const prototype =
+        input instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, "value").set.call(
+        input,
+        value,
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+}
+
+function lastAction(api) {
+  return api.requests.at(-1).action;
+}
+
+function row(title) {
+  return button(title).closest("li");
+}
+
+test("the authorized page snapshot is immediately editable without a second read", async () => {
+  const api = backend();
+  await render({
+    initialPreparation: {
+      data: fixture(),
+      tab: "checklist",
+      loadedAt: Date.now(),
+    },
+  });
+  assert.equal(api.requests.length, 0);
+  await click("Complete Confirm venue");
+  assert.deepEqual(
+    api.requests.map(({ method }) => method),
+    ["POST"],
+  );
+  assert.match(row("Confirm venue").textContent, /Completed/);
+});
+
+// URL state belongs to the page, while tasks and requirements belong to the booking.
+test("tabs and days survive reload while booking lists stay shared", async () => {
+  const api = backend();
+  await render();
+  assert.match(document.body.textContent, /Wedding/);
+  assert.match(document.body.textContent, /Morgan/);
+  assert.equal(
+    document.querySelector(".page-head a").getAttribute("href"),
+    `${workspaceHref}/messages?inquiry=${bookingId}&panel=booking`,
+  );
+  assert.equal(document.querySelectorAll("h1").length, 1);
+  assert.match(document.body.textContent, /1 of 3 completed/);
+  assert.match(document.body.textContent, /1 required outstanding/);
+  assert.match(row("Optional decorations").textContent, /Overdue/);
+  assert.match(row("Confirm venue").textContent, /Overdue/);
+  assert.doesNotMatch(row("Undated task").textContent, /Overdue/);
+  const text = document.body.textContent;
+  assert.ok(
+    text.indexOf("Optional decorations") < text.indexOf("Confirm venue"),
+  );
+  assert.ok(text.indexOf("Confirm venue") < text.indexOf("Undated task"));
+  await click("Customer Requirements");
+  assert.match(document.body.textContent, /Guest list/);
+  assert.match(row("Guest list").textContent, /Overdue/);
+  await click("Event Timeline");
+  assert.match(document.body.textContent, /Staff arrival/);
+  assert.doesNotMatch(document.body.textContent, /Second day setup/);
+
+  const dayButton = [...document.querySelectorAll("button")].find(
+    (node) =>
+      /21/.test(node.textContent) && node.textContent !== "Event Timeline",
+  );
+
+  assert.ok(dayButton, "second day selector");
+  await act(async () => dayButton.click());
+  assert.match(document.body.textContent, /Second day setup/);
+  assert.doesNotMatch(document.body.textContent, /Staff arrival/);
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
+  assert.equal(
+    new URL(window.location.href).searchParams.get("tab"),
+    "timeline",
+  );
+  assert.equal(new URL(window.location.href).searchParams.get("keep"), "yes");
+  assert.equal(window.location.hash, "#details");
+  await act(async () => root.unmount());
+  root = undefined;
+  await render();
+  assert.match(document.body.textContent, /Second day setup/);
+  await click("Checklist");
+  assert.match(document.body.textContent, /Confirm venue/);
+  await click("Customer Requirements");
+  assert.match(document.body.textContent, /Guest list/);
+  assert.equal(
+    api.requests.filter((request) => request.method === "GET").length,
+    2,
+  );
+});
+
+test("invalid or missing days fall back and empty timeline explains scheduling", async () => {
+  backend();
+  window.history.replaceState(null, "", `${path}?tab=timeline&day=invalid`);
+  await render();
+  assert.match(document.body.textContent, /Staff arrival/);
+  await act(async () => root.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  const state = fixture();
+  state.days = [];
+  state.activities = [];
+  backend(state);
+  await render({ initialDayId: day2 });
+  assert.match(
+    document.body.textContent,
+    /Schedule an event day to start its timeline\./,
+  );
+  await click("Checklist");
+  assert.match(document.body.textContent, /Confirm venue/);
+  await click("Customer Requirements");
+  assert.match(document.body.textContent, /Guest list/);
+});
+
+test("checkbox writes immediately, updates counts and can reopen after reload", async () => {
+  const api = backend();
+  await render();
+  await click("Complete Confirm venue");
+  assert.deepEqual(lastAction(api), {
+    kind: "set_task_completion",
+    id: taskId,
+    expectedUpdatedAt: revision,
+    completed: true,
+  });
+  assert.match(document.body.textContent, /2 of 3 completed/);
+  assert.match(document.body.textContent, /0 required outstanding/);
+  assert.doesNotMatch(row("Confirm venue").textContent, /Overdue/);
+  assert.match(row("Optional decorations").textContent, /Overdue/);
+  await act(async () => root.unmount());
+  root = undefined;
+  await render();
+  await click("Reopen Confirm venue");
+  assert.equal(lastAction(api).completed, false);
+  assert.match(document.body.textContent, /1 of 3 completed/);
+});
+
+test("load failure retries and failed form submission retains values", async () => {
+  const api = backend();
+  api.failNextLoad();
+  await render();
+  assert.match(document.body.textContent, /Load failed/);
+  await click("Retry");
+  assert.match(document.body.textContent, /Confirm venue/);
+  await click("Add task");
+  await fill("Task", "Book florist");
+  await fill("Notes", "Use local flowers");
+  api.failNextWrite();
+  await click("Save task");
+  assert.match(document.body.textContent, /Save failed/);
+  assert.equal(field("Task").value, "Book florist");
+  assert.equal(field("Notes").value, "Use local flowers");
+  const failed = lastAction(api);
+  await click("Save task");
+  assert.deepEqual(lastAction(api), failed);
+  assert.equal(failed.kind, "add_task");
+});
+
+test("receipt and activity actions send zoned instants and preserve notes", async () => {
+  const api = backend();
+  await render();
+  await click("Customer Requirements");
+  await click("Mark received");
+  await fill("Receipt date and time", "2026-12-09T15:30");
+  await fill("Channel", "Messenger");
+  await click(
+    "Mark received",
+    document.querySelector('[role="dialog"]') ??
+      document.querySelector("dialog"),
+  );
+  assert.deepEqual(lastAction(api), {
+    kind: "mark_received",
+    id: requirementId,
+    expectedUpdatedAt: revision,
+    receivedAt: "2026-12-09T07:30:00.000Z",
+    receivedVia: "Messenger",
+    notes: "Keep private",
+  });
+  assert.match(document.body.textContent, /1 of 1 received/);
+  assert.doesNotMatch(row("Guest list").textContent, /Overdue/);
+  await click("Guest list");
+  assert.equal(field("Notes").value, "Keep private");
+  assert.ok(
+    document.querySelector('dialog time[datetime="2026-12-09T07:30:00.000Z"]'),
+  );
+  await click("Cancel");
+  await click("Event Timeline");
+  await click("Mark completed");
+  assert.deepEqual(lastAction(api), {
+    kind: "complete_activity",
+    id: activityId,
+    expectedUpdatedAt: revision,
+  });
+  await click("Edit finish time");
+  await fill("Finish date and time", "2026-12-20T08:45");
+  await click("Save finish time");
+  assert.deepEqual(lastAction(api), {
+    kind: "edit_finish_time",
+    id: activityId,
+    expectedUpdatedAt: revision,
+    finishedAt: "2026-12-20T00:45:00.000Z",
+  });
+  assert.ok(
+    row("Staff arrival").querySelector(
+      'time[datetime="2026-12-20T01:00:00.000Z"]',
+    ),
+  );
+  assert.ok(
+    row("Staff arrival").querySelector(
+      'time[datetime="2026-12-20T00:45:00.000Z"]',
+    ),
+  );
+  await act(async () => root.unmount());
+  root = undefined;
+  await render();
+  await click("Reopen");
+  assert.deepEqual(lastAction(api), {
+    kind: "reopen_activity",
+    id: activityId,
+    expectedUpdatedAt: revision,
+  });
+  assert.match(row("Staff arrival").textContent, /Pending/);
+  assert.equal(row("Staff arrival").querySelectorAll("time").length, 1);
+});
+
+test("task and requirement editors send their fields in the event time zone", async () => {
+  const api = backend();
+  await render();
+  await click("Confirm venue");
+  assert.equal(field("Notes").value, "Call owner");
+  await fill("Task", "Confirm venue access");
+  await fill("Due date and time", "2026-12-11T10:15");
+  await click("Save task");
+  assert.deepEqual(lastAction(api), {
+    kind: "edit_task",
+    id: taskId,
+    expectedUpdatedAt: revision,
+    task: "Confirm venue access",
+    notes: "Call owner",
+    dueAt: "2026-12-11T02:15:00.000Z",
+    isRequired: true,
+  });
+  await click("Customer Requirements");
+  await click("Guest list");
+  assert.equal(field("Notes").value, "Keep private");
+  await fill("Requirement", "Final guest list");
+  await fill("Deadline", "2026-12-11T14:00");
+  await click("Save requirement");
+  assert.deepEqual(lastAction(api), {
+    kind: "edit_requirement",
+    id: requirementId,
+    expectedUpdatedAt: revision,
+    requirement: "Final guest list",
+    description: "Final names",
+    notes: "Keep private",
+    dueAt: "2026-12-11T06:00:00.000Z",
+    isRequired: true,
+  });
+  await click("Add requirement");
+  await fill("Requirement", "Table plan");
+  await fill("Description", "Guest seating");
+  await click("Save requirement");
+  assert.equal(lastAction(api).kind, "add_requirement");
+  assert.equal(lastAction(api).requirement, "Table plan");
+  assert.equal(lastAction(api).description, "Guest seating");
+});
+
+test("activity editor schedules on the selected day and changes preserve description", async () => {
+  const api = backend();
+  await render({ initialDayId: day2 });
+  await click("Event Timeline");
+  await click("Add activity");
+  await fill("Activity", "Sound check");
+  await fill("Description", "Test microphones");
+  assert.equal(field("Scheduled time").type, "time");
+  await fill("Scheduled time", "13:30");
+  await click("Save activity");
+  assert.deepEqual(lastAction(api), {
+    kind: "add_activity",
+    eventDayId: day2,
+    activity: "Sound check",
+    description: "Test microphones",
+    scheduledAt: "2026-12-21T05:30:00.000Z",
+  });
+  await click("Second day setup");
+  await fill("Activity", "Second day setup revised");
+  await fill("Scheduled time", "11:45");
+  await click("Save activity");
+  assert.deepEqual(lastAction(api), {
+    kind: "edit_activity",
+    id: "88888888-8888-4888-8888-888888888888",
+    expectedUpdatedAt: revision,
+    eventDayId: day2,
+    activity: "Second day setup revised",
+    description: null,
+    scheduledAt: "2026-12-21T03:45:00.000Z",
+  });
+});
+
+test("a failed direct completion leaves the task open and can be retried", async () => {
+  const api = backend();
+  await render();
+  api.failNextWrite();
+  await click("Complete Confirm venue");
+  assert.match(document.body.textContent, /Save failed/);
+  assert.match(document.body.textContent, /1 of 3 completed/);
+  const failed = lastAction(api);
+  await click("Complete Confirm venue");
+  assert.deepEqual(lastAction(api), failed);
+  assert.match(document.body.textContent, /2 of 3 completed/);
+});
+
+test("keyboard tabs activate panels and a dismissed dialog restores focus", async () => {
+  backend();
+  await render();
+  const checklist = button("Checklist");
+  checklist.focus();
+  await act(async () =>
+    checklist.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  const requirements = button("Customer Requirements");
+  assert.equal(document.activeElement, requirements);
+  assert.equal(requirements.getAttribute("aria-selected"), "true");
+  assert.equal(
+    new URL(window.location.href).searchParams.get("tab"),
+    "requirements",
+  );
+
+  const add = button("Add requirement");
+  add.focus();
+  await click("Add requirement");
+  assert.equal(document.activeElement, field("Requirement"));
+  const dialog = document.querySelector("dialog");
+  await act(async () =>
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(document.activeElement, add);
+});
+
+test("timeline sorts unsorted event days and activities and opens the requested day", async () => {
+  const state = fixture();
+  state.days.reverse();
+  state.activities.push({
+    ...state.activities[1],
+    id: randomUUID(),
+    activity: "Earlier check",
+    scheduledAt: "2026-12-21T01:05:00.000Z",
+  });
+  backend(state);
+  window.history.replaceState(null, "", `${path}?tab=timeline&day=${day2}`);
+  await render();
+  const dayButtons = [
+    ...document.querySelectorAll(".preparation-day-picker button"),
+  ];
+  assert.deepEqual(
+    dayButtons.map((day) => day.querySelector("time").dateTime),
+    ["2026-12-20", "2026-12-21"],
+  );
+  assert.equal(dayButtons[1].getAttribute("aria-pressed"), "true");
+  assert.deepEqual(
+    [...document.querySelectorAll("ol .preparation-row-title")].map(
+      (title) => title.textContent,
+    ),
+    ["Earlier check", "Second day setup"],
+  );
+  assert.doesNotMatch(document.body.textContent, /Staff arrival/);
+});

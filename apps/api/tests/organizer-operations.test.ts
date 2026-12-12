@@ -1,4 +1,8 @@
 import { submittedInquiry } from "./helpers/submitted-inquiry.js";
+import {
+  eventPreparationSchema,
+  type PreparationAction,
+} from "@event-management/contracts/event-preparation";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -542,6 +546,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.equal(eventDays[0].contactName, input.contactName);
   assert.equal(eventDays[0].id, eventDay.id);
   assert.equal(eventDays[0].day, requestedDate);
+  assert.equal(eventDays[0].canPrepare, true);
   assert.deepEqual((await call(schedulePath, 200, firstAdmin)).eventDays, []);
 
   const secondReceipt = await call(
@@ -951,4 +956,569 @@ test("storefront retries keep service notes and original dates while quotes free
       days: ["requested"],
     },
   ]);
+});
+
+test("confirmed organizers can manage private booking lists and per-day preparation", async (t) => {
+  const [organizer, other] = await db
+    .insertInto("organizers")
+    .values([
+      { slug: "preparation-events", name: "Preparation Events" },
+      { slug: "other-preparation-events", name: "Other Preparation Events" },
+    ])
+    .returning(["id", "slug"])
+    .execute();
+  const [owner, admin, otherAdmin, customer, pendingOwner, platform] =
+    await Promise.all([
+      account("admin", organizer.id),
+      account("admin", organizer.id),
+      account("admin", other.id),
+      account("customer"),
+      account("admin"),
+      account("super_admin"),
+    ]);
+  await db
+    .updateTable("organizer_memberships")
+    .set({ role: "owner", activated_at: new Date() })
+    .where("user_id", "=", owner.id)
+    .execute();
+  await db
+    .insertInto("organizer_memberships")
+    .values([
+      { user_id: customer.id, organizer_id: organizer.id, role: "customer" },
+      { user_id: pendingOwner.id, organizer_id: other.id, role: "owner" },
+      { user_id: platform.id, organizer_id: organizer.id, role: "admin" },
+    ])
+    .execute();
+
+  const fixture = {
+    organizer_id: organizer.id,
+    customer_id: customer.id,
+    event_type: "Wedding",
+    time_zone: "Asia/Manila",
+    inquiry_details: JSON.stringify(submittedInquiry()),
+  };
+  const [booking, legacy, unconfirmed, foreign, draft] = await db
+    .insertInto("booking_requests")
+    .values([
+      { ...fixture, reference: "PREP-CONFIRMED", submission_key: randomUUID() },
+      { ...fixture, reference: "PREP-LEGACY", status: "accepted" },
+      { ...fixture, reference: "PREP-UNCONFIRMED" },
+      {
+        ...fixture,
+        reference: "PREP-OTHER",
+        organizer_id: other.id,
+        status: "accepted",
+      },
+      {
+        ...fixture,
+        reference: "PREP-DRAFT",
+        submitted_at: null,
+        status: "accepted",
+      },
+    ])
+    .returning("id")
+    .execute();
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: organizer.id,
+      name: "Preparation Package",
+      slug: "preparation-package",
+      max_guests: 50,
+      price: 1000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const quote = await db
+    .insertInto("quotations")
+    .values({
+      booking_request_id: booking.id,
+      offered_package_id: pkg.id,
+      version: 1,
+      base_amount_minor: 100_000,
+      total_amount_minor: 100_000,
+      created_by: owner.id,
+      status: "sent",
+      sent_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("inquiry_event_briefs")
+    .values({
+      booking_request_id: booking.id,
+      organizer_id: organizer.id,
+      quotation_id: quote.id,
+      confirmed_by: owner.id,
+      rule_snapshot: JSON.stringify({
+        authority: "owner",
+        evidencePrompt: "Agreement reference",
+        revision: randomUUID(),
+      }),
+      evidence: "Signed agreement",
+      tasks: JSON.stringify([
+        { action: "Existing delivery task", dueOn: null },
+      ]),
+    })
+    .execute();
+
+  function preparationRequest(
+    action?: unknown,
+    options: {
+      bookingId?: string;
+      cookie?: string;
+      organizerId?: string;
+      runtime?: typeof app;
+    } = {},
+  ) {
+    const {
+      bookingId = booking.id,
+      cookie = admin.cookie,
+      organizerId = organizer.id,
+      runtime = app,
+    } = options;
+
+    return runtime.request(
+      `/v1/organizer-operations/inquiries/${bookingId}/preparation`,
+      {
+        method: action === undefined ? "GET" : "POST",
+        headers: {
+          Cookie: cookie,
+          "X-Organizer-Id": organizerId,
+          ...(action === undefined
+            ? {}
+            : { "Content-Type": "application/json" }),
+        },
+        body: action === undefined ? undefined : JSON.stringify(action),
+      },
+    );
+  }
+
+  async function read(
+    action?: PreparationAction,
+    options?: Parameters<typeof preparationRequest>[1],
+  ) {
+    const response = await preparationRequest(action, options);
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+
+    return eventPreparationSchema.parse(await response.json());
+  }
+
+  async function reject(
+    status: number,
+    action?: unknown,
+    options?: Parameters<typeof preparationRequest>[1],
+  ) {
+    const response = await preparationRequest(action, options);
+    assert.equal(response.status, status, await response.clone().text());
+  }
+
+  const task = {
+    kind: "add_task",
+    task: "Choose caterer",
+    notes: null,
+    dueAt: null,
+    isRequired: true,
+  } as const;
+  const requirement = {
+    kind: "add_requirement",
+    requirement: "Guest list",
+    description: null,
+    notes: null,
+    isRequired: true,
+    dueAt: "2000-02-25T12:00:00.000Z",
+  } as const;
+
+  const revision = (item: { id: string; updatedAt: string }) => ({
+    id: item.id,
+    expectedUpdatedAt: item.updatedAt,
+  });
+
+  const schedulePath = "/organizer-operations/schedule?month=2000-03-01";
+
+  await t.test(
+    "allows both eligibility paths, denies other workspaces and inquiry-only members",
+    async () => {
+      assert.equal(
+        (await read(undefined, { bookingId: legacy.id })).bookingId,
+        legacy.id,
+      );
+      const initial = await read(undefined, {
+        cookie: owner.cookie,
+        runtime: edge,
+      });
+      assert.equal(initial.timeZone, "Asia/Manila");
+      assert.equal(initial.contactName, "Customer");
+      assert.equal(initial.eventType, "Wedding");
+      assert.deepEqual(initial.days, []);
+      assert.deepEqual(initial.tasks, []);
+      assert.deepEqual(initial.requirements, []);
+      assert.deepEqual(initial.activities, []);
+
+      for (const [status, options] of [
+        [401, { cookie: "" }],
+        [403, { cookie: customer.cookie }],
+        [
+          403,
+          {
+            cookie: pendingOwner.cookie,
+            organizerId: other.id,
+            bookingId: foreign.id,
+          },
+        ],
+        [403, { cookie: platform.cookie }],
+        [403, { cookie: otherAdmin.cookie }],
+        [404, { cookie: otherAdmin.cookie, organizerId: other.id }],
+        [404, { bookingId: unconfirmed.id }],
+        [404, { bookingId: draft.id }],
+      ] as const) {
+        await reject(status, undefined, options);
+        await reject(status, task, options);
+      }
+
+      await reject(400, { action: task });
+      await reject(400, { ...task, dueAt: "invalid" });
+    },
+  );
+
+  await t.test(
+    "keeps undated tasks last and persists task edits, checks and receipt details without scheduled days",
+    async () => {
+      await read(task);
+      await read({
+        ...task,
+        task: "Pick backup decor",
+        dueAt: "2000-02-20T05:00:00.000Z",
+        isRequired: false,
+      });
+      const { tasks } = await read({
+        ...task,
+        task: "Confirm venue",
+        dueAt: "2000-02-22T05:00:00.000Z",
+      });
+      assert.deepEqual(
+        tasks.map((item) => item.task),
+        ["Pick backup decor", "Confirm venue", "Choose caterer"],
+      );
+      assert.deepEqual(
+        tasks.map((item) => item.isRequired),
+        [false, true, true],
+      );
+      assert.ok(tasks[0].dueAt && Date.parse(tasks[0].dueAt) < Date.now());
+      assert.equal(tasks[0].completedAt, null);
+      assert.equal(tasks[2].dueAt, null);
+
+      const edit = {
+        ...task,
+        ...revision(tasks[2]),
+        kind: "edit_task",
+        task: "Choose caterer and confirm capacity",
+      } as const;
+      const edits = await Promise.all([
+        preparationRequest(edit),
+        preparationRequest({ ...edit, notes: "Call again" }),
+      ]);
+      assert.deepEqual(edits.map(({ status }) => status).sort(), [200, 409]);
+      const edited = (await read()).tasks[2];
+      assert.equal(edited.task, edit.task);
+      assert.ok(edited.updatedAt > tasks[2].updatedAt);
+      await reject(409, {
+        kind: "set_task_completion",
+        ...revision(tasks[2]),
+        completed: true,
+      });
+      await reject(
+        404,
+        { ...edit, ...revision(edited) },
+        { bookingId: legacy.id },
+      );
+
+      const completed = (
+        await read({
+          kind: "set_task_completion",
+          ...revision(edited),
+          completed: true,
+        })
+      ).tasks[2];
+      assert.ok(completed.completedAt);
+      assert.deepEqual((await read()).tasks[2], completed);
+      await read({
+        kind: "set_task_completion",
+        ...revision(completed),
+        completed: false,
+      });
+      assert.equal((await read()).tasks[2].completedAt, null);
+
+      await read({ ...requirement, requirement: "Program", dueAt: null });
+      const list = await read(requirement, { runtime: edge });
+      const [guestList] = list.requirements;
+      assert.deepEqual(
+        list.requirements.map((item) => item.requirement),
+        ["Guest list", "Program"],
+      );
+      assert.equal(guestList.receivedAt, null);
+      assert.ok(guestList.dueAt && Date.parse(guestList.dueAt) < Date.now());
+      assert.deepEqual(list.days, []);
+      const receipt = {
+        kind: "mark_received",
+        ...revision(guestList),
+        receivedAt: "2000-02-26T03:05:00.000Z",
+        receivedVia: "Messenger",
+        notes: "Customer sent the guest list yesterday.",
+      } as const;
+      await reject(404, receipt, { bookingId: legacy.id });
+      const received = (await read(receipt)).requirements[0];
+      assert.equal(received.receivedAt, receipt.receivedAt);
+      assert.equal(received.receivedVia, receipt.receivedVia);
+      assert.equal(received.notes, receipt.notes);
+      assert.deepEqual((await read()).requirements[0], received);
+      await reject(409, { ...receipt, ...revision(received) });
+
+      await read({
+        ...requirement,
+        ...revision(received),
+        kind: "edit_requirement",
+        description: "Final guests and meal preferences",
+        notes: received.notes,
+      });
+      const revised = (await read()).requirements[0];
+      assert.equal(revised.description, "Final guests and meal preferences");
+      assert.equal(revised.receivedAt, receipt.receivedAt);
+      assert.equal(revised.receivedVia, receipt.receivedVia);
+    },
+  );
+
+  await t.test(
+    "keeps timelines separate and validates edits without mutating the operational schedule",
+    async () => {
+      const eventDay = (
+        bookingId: string,
+        date: string,
+        status = "scheduled",
+      ) => ({
+        booking_request_id: bookingId,
+        day: date,
+        status,
+        starts_at: status === "requested" ? null : `${date}T02:00:00.000Z`,
+        ends_at: status === "requested" ? null : `${date}T05:00:00.000Z`,
+      });
+
+      const [
+        second,
+        first,
+        cancelled,
+        requested,
+        foreignDay,
+        unconfirmedDay,
+        legacyDay,
+      ] = await db
+        .insertInto("event_days")
+        .values([
+          eventDay(booking.id, "2000-03-02"),
+          eventDay(booking.id, "2000-03-01"),
+          eventDay(booking.id, "2000-03-03", "cancelled"),
+          eventDay(booking.id, "2000-03-04", "requested"),
+          eventDay(foreign.id, "2000-03-01"),
+          eventDay(unconfirmed.id, "2000-03-05"),
+          eventDay(legacy.id, "2000-03-06"),
+        ])
+        .returning("id")
+        .execute();
+      const originalSchedule = await call(schedulePath, 200, admin);
+      assert.deepEqual(
+        originalSchedule.eventDays.map(
+          ({ id, canPrepare }: { id: string; canPrepare: boolean }) => [
+            id,
+            canPrepare,
+          ],
+        ),
+        [
+          [first.id, true],
+          [second.id, true],
+          [unconfirmedDay.id, false],
+          [legacyDay.id, true],
+        ],
+      );
+      const originalBooking = await db
+        .selectFrom("booking_requests")
+        .selectAll()
+        .where("id", "=", booking.id)
+        .executeTakeFirstOrThrow();
+      const originalHandoff = await db
+        .selectFrom("inquiry_event_briefs")
+        .selectAll()
+        .where("booking_request_id", "=", booking.id)
+        .executeTakeFirstOrThrow();
+      const originalQuotation = await db
+        .selectFrom("quotations")
+        .selectAll()
+        .where("id", "=", quote.id)
+        .executeTakeFirstOrThrow();
+      const sharedLists = await read();
+
+      const activity = {
+        kind: "add_activity",
+        eventDayId: first.id,
+        activity: "Staff arrival",
+        description: null,
+        scheduledAt: "2000-02-29T16:15:00.000Z",
+      } as const;
+      await reject(400, {
+        ...activity,
+        scheduledAt: "2000-03-01T16:00:00.000Z",
+      });
+      await reject(404, { ...activity, eventDayId: foreignDay.id });
+      await reject(409, { ...activity, eventDayId: cancelled.id });
+      await reject(409, { ...activity, eventDayId: requested.id });
+      await read({
+        ...activity,
+        eventDayId: second.id,
+        activity: "Pack supplies",
+        scheduledAt: "2000-03-02T03:00:00.000Z",
+      });
+      await read({
+        ...activity,
+        activity: "Decorate venue",
+        scheduledAt: "2000-03-01T04:00:00.000Z",
+      });
+      const prepared = await read(activity);
+      assert.deepEqual(
+        prepared.days.map((item) => item.id),
+        [first.id, second.id],
+      );
+      assert.deepEqual(
+        prepared.activities.map((item) => [
+          item.eventDayId,
+          item.activity,
+          item.status,
+        ]),
+        [
+          [first.id, "Staff arrival", "pending"],
+          [first.id, "Decorate venue", "pending"],
+          [second.id, "Pack supplies", "pending"],
+        ],
+      );
+      assert.deepEqual(prepared.tasks, sharedLists.tasks);
+      assert.deepEqual(prepared.requirements, sharedLists.requirements);
+
+      const [pending] = prepared.activities;
+      const edit = {
+        ...activity,
+        ...revision(pending),
+        kind: "edit_activity",
+        description: "Use the side entrance",
+      } as const;
+      await reject(409, { ...edit, eventDayId: second.id });
+      await reject(409, { ...edit, eventDayId: foreignDay.id });
+      await reject(409, { kind: "reopen_activity", ...revision(pending) });
+      await reject(409, {
+        kind: "edit_finish_time",
+        ...revision(pending),
+        finishedAt: activity.scheduledAt,
+      });
+      await reject(
+        404,
+        { kind: "complete_activity", ...revision(pending) },
+        { bookingId: legacy.id },
+      );
+      const edited = (await read(edit)).activities[0];
+      assert.equal(edited.description, edit.description);
+      await reject(409, { kind: "complete_activity", ...revision(pending) });
+      const beforeCompletion = Date.now();
+      const completed = (
+        await read({ kind: "complete_activity", ...revision(edited) })
+      ).activities[0];
+      assert.equal(completed.status, "completed");
+      assert.ok(
+        completed.finishedAt &&
+          Date.parse(completed.finishedAt) >= beforeCompletion,
+      );
+      assert.ok(Date.parse(completed.finishedAt) <= Date.now());
+      await reject(409, { kind: "complete_activity", ...revision(completed) });
+
+      const earlyFinish = "2000-02-29T16:00:00.000Z";
+      const corrected = (
+        await read({
+          kind: "edit_finish_time",
+          ...revision(completed),
+          finishedAt: earlyFinish,
+        })
+      ).activities[0];
+      assert.equal(corrected.finishedAt, earlyFinish);
+      assert.equal(corrected.scheduledAt, activity.scheduledAt);
+      assert.deepEqual((await read()).activities[0], corrected);
+      const reopened = (
+        await read({ kind: "reopen_activity", ...revision(corrected) })
+      ).activities[0];
+      assert.equal(reopened.status, "pending");
+      assert.equal(reopened.finishedAt, null);
+      assert.deepEqual((await read()).activities[0], reopened);
+
+      for (const [status, finishedAt] of [
+        ["completed", null],
+        ["pending", earlyFinish],
+      ])
+        await assert.rejects(
+          pool.query(
+            "UPDATE event_timeline_items SET status = $1, finished_at = $2 WHERE id = $3",
+            [status, finishedAt, reopened.id],
+          ),
+          { code: "23514" },
+        );
+
+      await assert.rejects(
+        pool.query(
+          "UPDATE event_timeline_items SET status = 'past_due' WHERE id = $1",
+          [reopened.id],
+        ),
+        { code: "22P02" },
+      );
+      assert.deepEqual(await call(schedulePath, 200, admin), originalSchedule);
+      assert.deepEqual(
+        await db
+          .selectFrom("booking_requests")
+          .selectAll()
+          .where("id", "=", booking.id)
+          .executeTakeFirstOrThrow(),
+        originalBooking,
+      );
+      assert.deepEqual(
+        await db
+          .selectFrom("inquiry_event_briefs")
+          .selectAll()
+          .where("booking_request_id", "=", booking.id)
+          .executeTakeFirstOrThrow(),
+        originalHandoff,
+      );
+      assert.deepEqual(
+        await db
+          .selectFrom("quotations")
+          .selectAll()
+          .where("id", "=", quote.id)
+          .executeTakeFirstOrThrow(),
+        originalQuotation,
+      );
+
+      await db
+        .updateTable("event_days")
+        .set({ status: "cancelled" })
+        .where("id", "=", first.id)
+        .execute();
+      await reject(409, { kind: "complete_activity", ...revision(reopened) });
+      assert.deepEqual(
+        (await read()).activities.map((item) => item.eventDayId),
+        [second.id],
+      );
+    },
+  );
+
+  const openapi = await app.request("/openapi.json");
+  assert.equal(openapi.status, 200, await openapi.clone().text());
+  const { paths } = await openapi.json();
+  const path = paths["/v1/organizer-operations/inquiries/{id}/preparation"];
+  assert.ok(path.get.responses["200"]);
+  assert.ok(path.post.responses["200"]);
+  assert.ok(path.post.requestBody.content["application/json"].schema.oneOf);
 });

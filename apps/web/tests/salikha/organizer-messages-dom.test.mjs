@@ -296,6 +296,9 @@ before(async () => {
     if (path === `/inquiries/${inquiryId}/catalog`)
       return Response.json({ items: [venue], nextCursor: null });
 
+    if (path === `/inquiries/${inquiryId}/confirmation`)
+      return Response.json({ brief: null, rule: null });
+
     if (path === "/conversations" && !failInbox) {
       return Response.json({
         conversations: empty ? [] : cursor ? [general] : [current],
@@ -377,7 +380,7 @@ function reset() {
   replyCatalog = undefined;
 }
 
-async function mount(id, section = "messages") {
+async function mount(id, section = "messages", canQuote = false, panel = "") {
   if (root) await act(async () => root.unmount());
 
   container?.remove();
@@ -386,7 +389,7 @@ async function mount(id, section = "messages") {
     "",
     section === "inquiries"
       ? id
-        ? bookingPath
+        ? bookingPath + panel
         : `${inboxPath}?view=inquiries`
       : id === undefined
         ? inboxPath
@@ -425,6 +428,7 @@ async function mount(id, section = "messages") {
           organizerId,
           organizerSlug: "synthetic",
           workspaceHref,
+          canQuote,
           conversationId: section === "messages" ? id : undefined,
           inquiryId: section === "inquiries" ? id : undefined,
         }),
@@ -604,6 +608,37 @@ test("the compact organizer brief shows agreed details and preserves the submitt
   assert.match(brief.textContent, /Agreed details.*Guest count30/);
   assert.match(brief.textContent, /exceeds the selected package/);
   assert.equal(original.open, false);
+});
+
+test("Messages links an accepted, unscheduled booking to its workspace preparation page for managers", async (t) => {
+  reset();
+  const status = booking.status;
+  t.after(() => {
+    booking.status = status;
+  });
+  booking.status = "accepted";
+
+  for (const manager of [true, false]) {
+    await mount(inquiryId, "inquiries", manager);
+    await click("button", "Event details");
+    await click('[role="tab"]', "Booking");
+    const link = container.querySelector("dialog .inquiry-confirmation a");
+    assert.equal(
+      link?.getAttribute("href"),
+      manager ? `${workspaceHref}/preparation/${inquiryId}` : undefined,
+    );
+  }
+});
+
+test("Back to booking opens the Booking panel directly and consumes the link", async () => {
+  reset();
+  await mount(inquiryId, "inquiries", true, "&panel=booking");
+  assert.equal(
+    container.querySelector('dialog [role="tab"][aria-selected="true"]')
+      ?.textContent,
+    "Booking",
+  );
+  assert.equal(browser.location.search, `?inquiry=${inquiryId}`);
 });
 
 test("separate requested days appear in the summary even without a single resolved date", async () => {

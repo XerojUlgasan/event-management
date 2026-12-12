@@ -401,6 +401,8 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
       createElement(ConfirmationPanel, {
         organizerId: organizerSlug,
         inquiryId,
+        accepted: false,
+        preparationHref: `${workspaceHref}/preparation/${inquiryId}`,
         onChange() {},
       }),
     ),
@@ -424,4 +426,36 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
     ),
   );
   assert.ok(!rows.some((row) => row.includes("5:00 PM")));
+  assert.equal(
+    document.querySelector("a")?.getAttribute("href"),
+    `${workspaceHref}/preparation/${inquiryId}`,
+  );
+  assert.match(document.querySelector("a").textContent, /Open preparation/);
+});
+
+test("an accepted booking can open preparation without a brief, an unconfirmed inquiry cannot", async () => {
+  const { default: ConfirmationPanel } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
+  );
+  globalThis.fetch = async () => Response.json({ brief: null, rule: null });
+  const preparationHref = `${workspaceHref}/preparation/${inquiryId}`;
+
+  for (const accepted of [true, false]) {
+    await act(async () =>
+      root.render(
+        createElement(ConfirmationPanel, {
+          key: String(accepted),
+          organizerId: organizerSlug,
+          inquiryId,
+          accepted,
+          preparationHref,
+          onChange() {},
+        }),
+      ),
+    );
+    assert.equal(
+      document.querySelector("a")?.getAttribute("href"),
+      accepted ? preparationHref : undefined,
+    );
+  }
 });

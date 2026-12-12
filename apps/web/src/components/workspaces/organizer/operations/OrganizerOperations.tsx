@@ -78,6 +78,8 @@ import {
   organizerBookingHref,
   organizerConversationHref,
   organizerMessagesLocation,
+  organizerPreparationHref,
+  organizerWorkspaceHref,
 } from "../../../../lib/navigation/salikha-routes";
 import {
   formatPesosFromMinor,
@@ -245,12 +247,14 @@ const inquiryFilters = [
   { value: "history", label: "History" },
 ] as const;
 
+type InquiryDetailsTab = "overview" | "planning" | "booking";
+
 function InquiryDetails({
   organizerId,
   organizerSlug,
   inquiry,
   canQuote,
-  focusDate,
+  initialTab = "overview",
   onClose,
   onChange,
 }: {
@@ -258,7 +262,7 @@ function InquiryDetails({
   organizerSlug: string;
   inquiry: InquiryDetail;
   canQuote?: boolean;
-  focusDate?: boolean;
+  initialTab?: InquiryDetailsTab;
   onClose: () => void;
   onChange: () => void;
 }) {
@@ -269,7 +273,7 @@ function InquiryDetails({
     ...(canQuote ? [{ value: "quotes", label: "Quotes" }] : []),
     { value: "booking", label: "Booking" },
   ];
-  const [tab, setTab] = useState(focusDate ? "planning" : "overview");
+  const [tab, setTab] = useState<string>(initialTab);
   const [visited, setVisited] = useState(new Set([tab]));
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
@@ -325,7 +329,7 @@ function InquiryDetails({
               key={`workflow-${workflowVersion}-${inquiryTerminalState(bookingRequest)}`}
               organizerId={organizerId}
               inquiryId={inquiryId}
-              openDateCheck={focusDate}
+              openDateCheck={initialTab === "planning"}
               onChange={refreshConfirmation}
             />
           )}
@@ -346,6 +350,15 @@ function InquiryDetails({
               key={`confirmation-${confirmationVersion}`}
               organizerId={organizerId}
               inquiryId={inquiryId}
+              accepted={bookingRequest.status === "accepted"}
+              preparationHref={
+                canQuote
+                  ? organizerPreparationHref(
+                      organizerWorkspaceHref(organizerId),
+                      inquiryId,
+                    )
+                  : undefined
+              }
               onChange={() => {
                 setWorkflowVersion((version) => version + 1);
                 onChange();
@@ -655,7 +668,27 @@ function OrganizerThread({
     refresh,
   );
 
-  const [recordOpen, setRecordOpen] = useState(false);
+  const [recordOpen, setRecordOpen] = useState<
+    "booking" | "overview" | undefined
+  >(() => {
+    if (selection.kind !== "inquiry" || typeof window === "undefined") return;
+
+    const params = new URLSearchParams(window.location.search);
+
+    return params.get("inquiry") === selection.id &&
+      params.get("panel") === "booking"
+      ? "booking"
+      : undefined;
+  });
+
+  // Consume the return link once so a later visit opens Messages normally.
+  useEffect(() => {
+    if (recordOpen !== "booking") return;
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete("panel");
+    window.history.replaceState(window.history.state, "", url);
+  }, [recordOpen]);
 
   return (
     <>
@@ -668,6 +701,7 @@ function OrganizerThread({
               {...props}
               inquiry={inquiry}
               initialThread={thread}
+              openBooking={recordOpen === "booking"}
             />
           ) : inquiry ? (
             <div className="organizer-messages-placeholder">
@@ -675,15 +709,19 @@ function OrganizerThread({
               <Icon name="clipboard" size={26} />
               <h2>{inquiry.bookingRequest.eventType || "Event inquiry"}</h2>
               <p>No conversation is linked to this inquiry.</p>
-              <Button variant="secondary" onClick={() => setRecordOpen(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => setRecordOpen("overview")}
+              >
                 Event details
               </Button>
               {recordOpen && (
                 <InquiryDetails
                   {...props}
                   inquiry={inquiry}
+                  initialTab={recordOpen}
                   onChange={props.onReply}
-                  onClose={() => setRecordOpen(false)}
+                  onClose={() => setRecordOpen(undefined)}
                 />
               )}
             </div>
@@ -703,9 +741,11 @@ function OrganizerThreadContent({
   onReply,
   inquiry,
   initialThread,
+  openBooking,
 }: OrganizerThreadProps & {
   inquiry?: InquiryDetail;
   initialThread: ChatThread;
+  openBooking: boolean;
 }) {
   const id = initialThread.conversation.id;
   const attention = inquiry?.attention;
@@ -746,7 +786,9 @@ function OrganizerThreadContent({
     inquiry?.bookingRequest.inquiryDetails.contact.name?.trim() ||
     conversation.customerName;
   const detailsId = useId();
-  const [details, setDetails] = useState<"brief" | "date">();
+  const [details, setDetails] = useState<InquiryDetailsTab | undefined>(
+    openBooking && inquiry ? "booking" : undefined,
+  );
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [waitForReply, setWaitForReply] = useState(false);
@@ -960,7 +1002,7 @@ function OrganizerThreadContent({
                 aria-controls={!inquiry && details ? detailsId : undefined}
                 onClick={() =>
                   setDetails((current) =>
-                    !inquiry && current ? undefined : "brief",
+                    !inquiry && current ? undefined : "overview",
                   )
                 }
               >
@@ -983,7 +1025,7 @@ function OrganizerThreadContent({
                 variant="plain"
                 size="small"
                 aria-haspopup="dialog"
-                onClick={() => setDetails("date")}
+                onClick={() => setDetails("planning")}
               >
                 Check date and crew
               </Button>
@@ -1221,7 +1263,7 @@ function OrganizerThreadContent({
           organizerSlug={organizerSlug}
           canQuote={canQuote}
           inquiry={inquiry}
-          focusDate={details === "date"}
+          initialTab={details}
           onChange={onReply}
           onClose={() => setDetails(undefined)}
         />
