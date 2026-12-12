@@ -328,6 +328,7 @@ function PreparationWorkspace({
                     clock={clock}
                     busy={saving}
                     onEdit={openEditor}
+                    onSave={quickSave}
                   />
                 ) : (
                   <Timeline
