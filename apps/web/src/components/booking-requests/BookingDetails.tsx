@@ -1,7 +1,9 @@
+import "../../styles/booking-requests/event-drawer.css";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import {
   Button,
   FormField,
+  Icon,
   Input,
   NativeDialog,
   Tabs,
@@ -50,12 +52,14 @@ type BookingDay = NonNullable<BookingRequest["requestedDays"]>[number];
 export function BookingDetails({
   item,
   onClose,
+  onRestoreFocus,
   onOpenChat,
   onSaved,
   requestActions,
 }: {
   item: BookingRequest;
   onClose: () => void;
+  onRestoreFocus: () => void;
   onOpenChat?: (reference: string) => void;
   onSaved: (item: BookingRequest) => void;
   requestActions: ReactNode;
@@ -70,15 +74,14 @@ export function BookingDetails({
   const focusQuotation = useRef(false);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const element = dialog.current;
     element?.showModal();
 
     return () => {
       element?.close();
-      if (opener?.isConnected) opener.focus();
+      onRestoreFocus();
     };
-  }, []);
+  }, [onRestoreFocus]);
 
   useEffect(() => {
     let active = true;
@@ -90,6 +93,7 @@ export function BookingDetails({
         if (active) setQuoteState("unavailable");
       },
     );
+
     return () => {
       active = false;
     };
@@ -103,17 +107,22 @@ export function BookingDetails({
   }, [pageTab]);
 
   const section = sections.find(({ value }) => value === pageTab)!;
+
   const days = item.requestedDays ?? [];
+
   const hasOrganizerSchedule = days.some(
     ({ eventDayId, operationalSchedule }) => eventDayId || operationalSchedule,
   );
+
   const hasRequestedDate =
     days.length > 0 ||
     Boolean(item.preferredDate && !item.inquiryDetails?.dateFlexible);
+
   const hasTimes =
     days.some(({ startsAt, endsAt, operationalSchedule }) =>
       Boolean(startsAt || endsAt || operationalSchedule),
     ) || Boolean(item.startsAt || item.endsAt);
+
   const budget = item.budget?.trim();
   const contactName = item.contactName?.trim();
   const phoneNumber = item.phoneNumber?.trim();
@@ -121,38 +130,35 @@ export function BookingDetails({
   return createPortal(
     <NativeDialog
       ref={dialog}
-      className="booking-details-dialog"
+      className="modal-backdrop booking-details-dialog"
       aria-labelledby="booking-details-title"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
     >
-      <div className="booking-details-body">
-        <header className="booking-details-header">
-          <Button
-            size="icon"
-            variant="light"
-            icon="close"
-            className="booking-details-close"
-            aria-label="Close request details"
-            onClick={onClose}
-          />
-          <h2 id="booking-details-title">
-            {bookingRequestLabel(item.eventType, null)}
-          </h2>
-          <p className="booking-details-organizer">
-            {item.organizerName || "Organizer unavailable"}
-          </p>
+      <div className="modal inquiry-drawer">
+        <Button
+          variant="plain"
+          icon="close"
+          className="modal-close"
+          aria-label="Close request details"
+          onClick={onClose}
+        />
+        <h2 id="booking-details-title" className="drawer-title">
+          {bookingRequestLabel(item.eventType, null)}
+        </h2>
+        <div className="event-drawer-context">
+          <span>{item.organizerName || "Organizer unavailable"}</span>
           <BookingStatusBadge
             status={item.status}
             milestone={item.salesMilestone}
           />
-        </header>
+        </div>
         <Tabs
           role="tablist"
           variant="underline"
-          className="booking-request-tabs"
+          className="event-drawer-tabs"
           active={pageTab}
           onChange={setPageTab}
           aria-label="Booking sections"
@@ -165,49 +171,51 @@ export function BookingDetails({
           role="tabpanel"
           tabIndex={0}
           aria-labelledby={section.id}
-          className="booking-details-panel"
+          className="event-drawer-panel"
         >
           {pageTab === "overview" && (
             <>
               <div className="booking-details-overview">
-                {(quoteState !== "loading" || onOpenChat) && (
-                  <div className="booking-details-next">
-                    {quoteState === "available" ? (
-                      <Button
-                        onClick={() => {
-                          focusQuotation.current = true;
-                          setPageTab("quotation");
-                        }}
-                      >
-                        View quotation
-                      </Button>
-                    ) : (
-                      <>
-                        {quoteState === "missing" && <p>No quotation yet</p>}
-                        {quoteState === "unavailable" && (
-                          <p>Unable to check for a quotation</p>
-                        )}
-                        {onOpenChat && (
-                          <Button
-                            variant="secondary"
-                            icon="message"
-                            onClick={() => onOpenChat(item.reference)}
-                          >
-                            Open chat
-                          </Button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
+                <div className="booking-details-next">
+                  {quoteState === "loading" ? (
+                    <p role="status">Checking for a quotation…</p>
+                  ) : quoteState === "available" ? (
+                    <Button
+                      onClick={() => {
+                        focusQuotation.current = true;
+                        setPageTab("quotation");
+                      }}
+                    >
+                      View quotation
+                    </Button>
+                  ) : (
+                    <>
+                      {quoteState === "missing" && <p>No quotation yet</p>}
+                      {quoteState === "unavailable" && (
+                        <p>Unable to check for a quotation</p>
+                      )}
+                      {onOpenChat && (
+                        <Button
+                          variant="secondary"
+                          icon="message"
+                          onClick={() => onOpenChat(item.reference)}
+                        >
+                          Open chat
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
                 <section
                   className="booking-details-schedule"
                   aria-label="Requested schedule"
                 >
-                  <h3>Requested schedule</h3>
-                  {hasTimes && (
-                    <p className="booking-details-zone">{item.timeZone}</p>
-                  )}
+                  <div className="booking-details-heading">
+                    <h3>Requested schedule</h3>
+                    {hasTimes && (
+                      <p className="booking-details-zone">{item.timeZone}</p>
+                    )}
+                  </div>
                   {days.length > 0 ? (
                     days.map((day) => (
                       <RequestedDay
@@ -254,8 +262,10 @@ export function BookingDetails({
                   )}
                 </section>
                 <div className="booking-details-more">
-                  <details>
-                    <summary>Contact information</summary>
+                  <details className="inquiry-brief-details">
+                    <summary>
+                      Contact information <Icon name="chevron" size={16} />
+                    </summary>
                     {contactName || phoneNumber ? (
                       <dl>
                         {contactName && (
@@ -269,8 +279,10 @@ export function BookingDetails({
                       <p>Contact information unavailable.</p>
                     )}
                   </details>
-                  <details>
-                    <summary>Intake answers</summary>
+                  <details className="inquiry-brief-details">
+                    <summary>
+                      Intake answers <Icon name="chevron" size={16} />
+                    </summary>
                     <dl>
                       {item.estimatedDuration && (
                         <Detail label="Estimated length">
@@ -296,13 +308,21 @@ export function BookingDetails({
                       budget={budget ? formatBudget(budget) : null}
                     />
                     <InquirySelections details={item.inquiryDetails} />
+                    <p className="booking-details-empty">
+                      No intake answers provided.
+                    </p>
                   </details>
                   <BookingStatusHistory
                     id={item.id}
                     admin={false}
                     revision={item.updatedAt}
                     timeZone={item.timeZone}
-                    summary="Request history"
+                    className="inquiry-brief-details booking-history"
+                    summary={
+                      <>
+                        Request history <Icon name="chevron" size={16} />
+                      </>
+                    }
                   />
                 </div>
               </div>
@@ -337,6 +357,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 function requestedTime(value: string, day: string, timeZone: string) {
   const local = localInput(value, timeZone);
+
   return local.slice(0, 10) === day
     ? formatClockTime(local.slice(11))
     : bookingDateTime(value, timeZone);
@@ -350,6 +371,7 @@ function OperationalSchedule({
   timeZone: string;
 }) {
   const schedule = day.operationalSchedule;
+
   if (!schedule)
     return day.eventDayId ? "Schedule unavailable" : "Not scheduled";
 
@@ -551,6 +573,7 @@ function RequestedDay({
                   variant="secondary"
                   onClick={async () => {
                     setBusy(true);
+
                     try {
                       const result = await getMyBookingRequest(item.id);
 

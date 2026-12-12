@@ -67,6 +67,8 @@ function BookingCards({
   requestedId?: string | null;
 }) {
   const { notify, notifyError } = useNotifications();
+  const eventsPage = useRef<HTMLDivElement>(null);
+  const detailsOpener = useRef<HTMLButtonElement | null>(null);
   const mounted = useRef(true);
   const generation = useRequestGeneration();
   const [items, setItems] = useState<BookingRequest[]>([]);
@@ -153,6 +155,7 @@ function BookingCards({
     if (!requestedId) return;
 
     let active = true;
+    detailsOpener.current = null;
     setLinkedBooking(null);
     setLinkError(null);
     setManualBooking(null);
@@ -173,6 +176,24 @@ function BookingCards({
       active = false;
     };
   }, [requestedId, notifyError, linkAttempt]);
+
+  const restoreListFocus = useCallback(() => {
+    const opener = detailsOpener.current;
+
+    if (opener?.isConnected) {
+      opener.focus({ preventScroll: true });
+
+      return;
+    }
+
+    // Direct links and requests moved out of the list have no opener.
+    const heading = eventsPage.current?.querySelector("h1");
+
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }, []);
 
   function dismissLink() {
     const url = new URL(window.location.href);
@@ -215,7 +236,7 @@ function BookingCards({
   };
 
   return (
-    <div className="customer-events-page">
+    <div className="customer-events-page" ref={eventsPage}>
       <PageHeader
         title="My events"
         description="Your plans, requested dates, and updates from your organizers."
@@ -283,7 +304,8 @@ function BookingCards({
                 now={now}
                 hasMore={!!nextCursor}
                 idPrefix={`organizer-${index}`}
-                onDetails={(item) => {
+                onDetails={(item, opener) => {
+                  detailsOpener.current = opener;
                   setCancelError("");
 
                   if (requestedId) dismissLink();
@@ -343,6 +365,7 @@ function BookingCards({
         <BookingDetails
           key={selected.id}
           item={selected}
+          onRestoreFocus={restoreListFocus}
           onOpenChat={onOpenChat}
           onClose={() => {
             if (!busy) {
