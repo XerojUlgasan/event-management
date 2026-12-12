@@ -7,6 +7,7 @@ import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
   InquiryCatalogItem,
+  InquiryCatalogPreview,
   OrganizerConversationInbox,
   InquiryFilter,
   InquiryReply,
@@ -103,6 +104,7 @@ export const getOrganizerInquiries = (
 export const getOrganizerInquiry = (organizerId: string, id: string) =>
   operation<{
     bookingRequest: BookingRequest;
+    catalogPreview: InquiryCatalogPreview;
     conversationId: string | null;
     attention: InquiryAttention;
   }>({ "X-Organizer-Id": organizerId }, `/inquiries/${encodeURIComponent(id)}`);

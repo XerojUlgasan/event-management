@@ -1,3 +1,6 @@
+import { InquirySelections } from "../booking-requests/InquirySelections";
+import { BookingOfferAddons } from "../booking-requests/BookingOfferAddons";
+import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
 import { QuotationEventScope } from "./QuotationEventScope";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import {
@@ -208,6 +211,7 @@ function requestedDates(inquiry: BookingRequest) {
 type Operation = "prepare" | "send" | "package" | "draft";
 
 export function QuotationComposer({
+  inquiryQuote,
   bookingId,
   currentOffer,
   organizerId,
@@ -219,6 +223,7 @@ export function QuotationComposer({
   onBusyChange,
 }: {
   bookingId: string;
+  inquiryQuote?: InquiryQuoteContext;
   organizerId?: string;
   bookingRevision?: string;
   currentOffer: Quotation | null;
@@ -562,6 +567,41 @@ export function QuotationComposer({
     </section>
   );
 
+  const originalRequest = inquiry && (
+    <section className="quotation-inquiry-brief" aria-label="Event brief">
+      <h3>Event brief</h3>
+      <dl>
+        {inquiry.inquiryDetails.guestCount !== null && (
+          <div>
+            <dt>Guest count</dt>
+            <dd>{inquiry.inquiryDetails.guestCount}</dd>
+          </div>
+        )}
+        {!!inquiry.requestedDays?.length && (
+          <div>
+            <dt>Requested dates</dt>
+            <dd>
+              {inquiry.requestedDays
+                .map(({ date }) => bookingDate(date))
+                .join(", ")}
+            </dd>
+          </div>
+        )}
+        {!inquiry.inquiryDetails.venue &&
+          inquiry.inquiryDetails.venuePreference && (
+            <div>
+              <dt>Preferred location</dt>
+              <dd>{inquiry.inquiryDetails.venuePreference}</dd>
+            </div>
+          )}
+      </dl>
+      <InquirySelections details={inquiry.inquiryDetails} />
+      {inquiry.inquiryDetails.dateFlexible && (
+        <p>Date subject to confirmation.</p>
+      )}
+    </section>
+  );
+
   return (
     <section aria-labelledby={composerId} className="quotation-stack">
       <h2
@@ -593,23 +633,58 @@ export function QuotationComposer({
           </Button>
         </div>
       )}
-      {inquiry && (
-        <section className="quotation-inquiry-brief" aria-label="Event brief">
-          <h3>Event brief</h3>
-          <dl>
-            <ScopeFields
-              scope={inquiry.resolvedDetails}
-              requestedDates={requestedDates(inquiry)}
-              servicesLabel={
-                Object.hasOwn(inquiry.agreedDetails, "services")
-                  ? "Agreed services"
-                  : "Requested services"
-              }
-            />
-          </dl>
-          <CapacityNotice booking={inquiry} />
-        </section>
+      {inquiryQuote && (
+        <div className="inquiry-quote-services">
+          <BookingOfferAddons
+            booking={inquiry ?? inquiryQuote.booking}
+            organizer={inquiryQuote.organizer}
+            includedServices={inquiryQuote.includedServices}
+            disabled={!!operation || !!editing}
+            onBusyChange={(busy) => {
+              if (busy) begin("package");
+              else if (inFlight.current === "package") finish();
+            }}
+            onChanged={async (updated) => {
+              inquiryQuote.onChanged(updated);
+              setInquiry(updated);
+              finish();
+              await loadPreparation();
+            }}
+          />
+          <p className="quotation-lede">
+            Add-on changes are saved to the booking. The customer sees the new
+            total only after you send the quote.
+          </p>
+        </div>
       )}
+      {inquiryQuote && originalRequest ? (
+        <details className="inquiry-quote-details">
+          <summary>
+            <Icon name="clipboard" size={18} />
+            Original request
+            <Icon name="chevron" size={16} />
+          </summary>
+          {originalRequest}
+        </details>
+      ) : (
+        inquiry && (
+          <section className="quotation-inquiry-brief" aria-label="Event brief">
+            <h3>Event brief</h3>
+            <dl>
+              <ScopeFields
+                scope={inquiry.resolvedDetails}
+                requestedDates={requestedDates(inquiry)}
+                servicesLabel={
+                  Object.hasOwn(inquiry.agreedDetails, "services")
+                    ? "Agreed services"
+                    : "Requested services"
+                }
+              />
+            </dl>
+          </section>
+        )
+      )}
+      {inquiry && <CapacityNotice booking={inquiry} />}
       {preparation ? (
         <fieldset className="quotation-stack" disabled={!!operation}>
           {preparation.scope && (

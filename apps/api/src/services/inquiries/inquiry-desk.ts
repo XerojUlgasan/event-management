@@ -17,7 +17,10 @@ import {
   type InquiryScope,
 } from "../../data/inquiries/attention.js";
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
-import { listInquiryCatalogData } from "../../data/inquiries/catalog.js";
+import {
+  getInquiryCatalogPreview,
+  listInquiryCatalogData,
+} from "../../data/inquiries/catalog.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import {
   encodePageCursor,
@@ -123,9 +126,20 @@ export async function getInquiryDeskDetail(
   if (!row) return null;
 
   const [bookingRequest] = await bookingRequestDtos(db, [row]);
+  const booking = bookingRequest!;
+
+  const services = booking.requestedServices.filter((item) => !item.origin);
+
+  const catalogPreview = await getInquiryCatalogPreview(
+    db,
+    scope.organizerId,
+    booking.inquiryDetails.package?.id ?? booking.packageId,
+    services.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
+  );
 
   return {
-    bookingRequest: bookingRequest!,
+    bookingRequest: booking,
+    catalogPreview,
     conversationId: row.conversation_id,
     attention: attentionDto(row),
   };

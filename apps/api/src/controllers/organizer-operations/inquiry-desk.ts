@@ -3,6 +3,7 @@ import {
   inquiryAttentionSchema,
   inquiryCatalogItemSchema,
   inquiryCatalogKindSchema,
+  inquiryCatalogPreviewSchema,
   inquiryCountsSchema,
   inquiryFilterSchema,
   organizerConversationInboxSchema,
@@ -111,6 +112,7 @@ export function registerInquiryDeskRoutes(routes: OpenAPIHono<HonoEnv>) {
           content: json(
             z.object({
               bookingRequest: bookingSchema,
+              catalogPreview: inquiryCatalogPreviewSchema,
               conversationId: z.uuid().nullable(),
               attention: inquiryAttentionSchema,
             }),

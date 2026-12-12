@@ -1,10 +1,17 @@
 import type { MouseEvent, ReactNode } from "react";
 import type {
   InquiryAttention,
+  InquiryCatalogPreview,
   OrganizerConversationInbox,
 } from "@event-management/contracts/inquiry-desk";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { Avatar, Badge, Icon } from "@event-management/ui";
+import {
+  Avatar,
+  Badge,
+  CatalogThumbnail,
+  Icon,
+  type IconName,
+} from "@event-management/ui";
 import {
   AgreedDetails,
   CapacityNotice,
@@ -16,14 +23,19 @@ import {
   requestedSummary,
 } from "../../../booking-requests/BookingRequestDisplay";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
+import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { InquirySelections } from "../../../booking-requests/InquirySelections";
-import { initialsFromName } from "../../../../lib/utils/formatting/name";
+import {
+  firstName,
+  initialsFromName,
+} from "../../../../lib/utils/formatting/name";
 import {
   organizerBookingHref,
   organizerConversationHref,
 } from "../../../../lib/navigation/salikha-routes";
 import {
   enPhTimeFormatter,
+  formatClockTime,
   formatEnPh,
   formatEnPhDateTime,
 } from "../../../../lib/utils/formatting/dates";
@@ -198,15 +210,20 @@ export function ConversationRows({
 }
 
 function InquiryField({
+  icon,
   label,
   children,
 }: {
+  icon?: IconName;
   label: string;
   children: ReactNode;
 }) {
   return (
     <div>
-      <dt>{label}</dt>
+      <dt>
+        {icon && <Icon name={icon} />}
+        {label}
+      </dt>
       <dd>{children}</dd>
     </div>
   );
@@ -261,18 +278,257 @@ export function InquiryScopeFacts({
   );
 }
 
-export function InquiryRecord({ inquiry }: { inquiry: BookingRequest }) {
-  const { inquiryDetails, requestedDays, timeZone } = inquiry;
-  const days = requestedDays ?? [];
+function OverviewSchedule({ inquiry }: { inquiry: BookingRequest }) {
+  const { agreedDetails, resolvedDetails, inquiryDetails, timeZone } = inquiry;
+  const days = inquiry.requestedDays ?? [];
+  const dateAgreed = Object.hasOwn(agreedDetails, "eventDate");
+  const date = dateAgreed ? resolvedDetails.eventDate : days[0]?.date;
 
-  const services = inquiry.requestedServices.filter(
-    (service) => service.origin !== "admin",
-  );
+  const day = days.find((item) => item.date === date);
+
+  const civilDate = date ? new Date(`${date}T00:00:00Z`) : null;
+  const flexible = !dateAgreed && inquiryDetails.dateFlexible;
+  const displayZone = resolvedDetails.timeZone ?? timeZone;
+
+  const clock = (field: "startTime" | "endTime", requested?: string | null) => {
+    if (!Object.hasOwn(agreedDetails, field)) {
+      if (dateAgreed && !date) return null;
+
+      if (day && requested && displayZone === timeZone)
+        return requestedTime(requested, day.date, timeZone);
+    }
+
+    const resolved = resolvedDetails[field];
+
+    return resolved ? formatClockTime(resolved) : null;
+  };
+
+  const start = clock("startTime", day?.startsAt);
+  const end = clock("endTime", day?.endsAt);
+  const times =
+    start && end
+      ? `${start} – ${end}`
+      : start
+        ? `Starts ${start}`
+        : end
+          ? `Ends ${end}`
+          : null;
+  const preference = inquiryDetails.datePreference;
 
   return (
-    <div className="inquiry-record">
-      <h3>Event summary</h3>
-      <InquiryScopeFacts inquiry={inquiry} />
+    <div className="inquiry-overview-date">
+      {civilDate && (
+        <time dateTime={date ?? undefined} aria-hidden="true">
+          <span>
+            {formatEnPh(civilDate, { month: "short", timeZone: "UTC" })}
+          </span>
+          <strong>{civilDate.getUTCDate()}</strong>
+        </time>
+      )}
+      <div>
+        <h3>
+          {civilDate
+            ? formatEnPh(civilDate, { dateStyle: "full", timeZone: "UTC" })
+            : flexible
+              ? "Flexible date"
+              : "Date not provided"}
+        </h3>
+        {times && (
+          <p>
+            {times}
+            {displayZone !== submissionZone && ` · ${displayZone}`}
+          </p>
+        )}
+        {dateAgreed && date && <p>Agreed date</p>}
+        {!dateAgreed && days.length > 1 && <p>{days.length} requested dates</p>}
+        {flexible && (preference || date) && (
+          <p>{preference || "Dates are flexible"}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OverviewServices({
+  title,
+  items,
+}: {
+  title: string;
+  items: { name: string; photoUrl?: string | null }[];
+}) {
+  if (!items.length) return null;
+
+  const rows = items.map(({ name, photoUrl }, index) => (
+    <li key={`${name}-${index}`}>
+      {photoUrl && <CatalogThumbnail src={catalogMediaSrc(photoUrl)} />}
+      <span>{name}</span>
+    </li>
+  ));
+
+  return (
+    <section className="inquiry-overview-group">
+      <h3>{title}</h3>
+      <ul>{rows.slice(0, 4)}</ul>
+      {rows.length > 4 && (
+        <details>
+          <summary>
+            {rows.length - 4} more {rows.length === 5 ? "service" : "services"}
+          </summary>
+          <ul>{rows.slice(4)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+export function InquiryRecord({
+  inquiry,
+  catalogPreview,
+}: {
+  inquiry: BookingRequest;
+  catalogPreview?: InquiryCatalogPreview;
+}) {
+  const {
+    inquiryDetails,
+    agreedDetails,
+    resolvedDetails: current,
+    timeZone,
+  } = inquiry;
+  const days = inquiry.requestedDays ?? [];
+
+  const services = inquiry.requestedServices.filter(
+    (service) => !service.origin,
+  );
+
+  const packageName = inquiryDetails.package?.name ?? inquiry.packageName;
+  const servicesAgreed = Object.hasOwn(agreedDetails, "services");
+
+  // An edited package name does not establish a catalog identity.
+  const samePackage =
+    current.packageName && current.packageName === packageName;
+  const packagePhoto = samePackage && catalogPreview?.packagePhotoUrl;
+
+  const catalog = new Map(
+    catalogPreview?.services.map((item) => [item.id, item]),
+  );
+
+  const included = [];
+  const includedIds = new Set<string>();
+
+  if (samePackage && !servicesAgreed) {
+    for (const item of catalog.values()) {
+      if (!item.included) continue;
+
+      includedIds.add(item.id);
+      included.push(item);
+    }
+
+    const sameBookingPackage =
+      !inquiryDetails.package ||
+      inquiryDetails.package.id === inquiry.packageId;
+
+    if (sameBookingPackage) {
+      for (const item of services) {
+        if (
+          !item.included ||
+          (item.serviceId && includedIds.has(item.serviceId))
+        )
+          continue;
+
+        if (item.serviceId) includedIds.add(item.serviceId);
+
+        included.push({
+          name: item.name,
+          photoUrl: item.serviceId
+            ? catalog.get(item.serviceId)?.photoUrl
+            : null,
+        });
+      }
+    }
+  }
+
+  const requested = !servicesAgreed
+    ? services
+        .filter(({ serviceId }) => !serviceId || !includedIds.has(serviceId))
+        .map(({ name, serviceId }) => ({
+          name,
+          photoUrl: serviceId ? catalog.get(serviceId)?.photoUrl : null,
+        }))
+    : [];
+
+  const note = inquiryDetails.notes?.trim();
+  const name = inquiryDetails.contact.name?.trim();
+
+  return (
+    <div className="inquiry-record inquiry-overview">
+      <OverviewSchedule inquiry={inquiry} />
+      <dl className="inquiry-overview-facts">
+        <InquiryField
+          icon="location"
+          label={
+            !Object.hasOwn(agreedDetails, "venue") ? "Venue" : "Agreed venue"
+          }
+        >
+          {current.venue ||
+            (!Object.hasOwn(agreedDetails, "venue") &&
+            inquiryDetails.venueMode === "need_venue"
+              ? "Needs a venue"
+              : "Not provided")}
+        </InquiryField>
+        <InquiryField
+          icon="users"
+          label={
+            !Object.hasOwn(agreedDetails, "guestCount")
+              ? "Guests"
+              : "Agreed guests"
+          }
+        >
+          {current.guestCount == null
+            ? "Not provided"
+            : guestCountFormat.format(current.guestCount)}
+        </InquiryField>
+        {current.budget && (
+          <InquiryField
+            icon="bank"
+            label={
+              !Object.hasOwn(agreedDetails, "budget")
+                ? "Budget"
+                : "Agreed budget"
+            }
+          >
+            {formatBudget(current.budget)}
+          </InquiryField>
+        )}
+      </dl>
+      {(current.packageName || current.services || requested.length > 0) && (
+        <section className="inquiry-overview-services">
+          {current.packageName && (
+            <div className="inquiry-overview-package">
+              {packagePhoto && (
+                <CatalogThumbnail src={catalogMediaSrc(packagePhoto)} />
+              )}
+              <div>
+                <h3>Package</h3>
+                <p>{current.packageName}</p>
+              </div>
+            </div>
+          )}
+          <OverviewServices title="Included services" items={included} />
+          <OverviewServices title="Requested services" items={requested} />
+          {current.services && servicesAgreed && (
+            <div>
+              <h3>Agreed services</h3>
+              <p>{current.services}</p>
+            </div>
+          )}
+        </section>
+      )}
+      {note && (
+        <section className="inquiry-overview-note">
+          <h3>{name ? `Note from ${firstName(name)}` : "Customer note"}</h3>
+          <p>{note}</p>
+        </section>
+      )}
       <CapacityNotice booking={inquiry} />
       <AgreedDetails booking={inquiry} className="inquiry-fields" />
       {days.some((day) => day.operationalSchedule) && (
@@ -290,6 +546,7 @@ export function InquiryRecord({ inquiry }: { inquiry: BookingRequest }) {
       )}
       <details className="inquiry-brief-details">
         <summary>
+          <Icon name="clipboard" size={17} />
           Original request
           <Icon name="chevron" size={16} />
         </summary>

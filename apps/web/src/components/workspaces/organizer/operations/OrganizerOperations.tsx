@@ -323,12 +323,18 @@ function InquiryDetails({
           id={`${tabId}-panel-${value}`}
           aria-labelledby={`${tabId}-${value}`}
         >
-          {value === "overview" && <InquiryRecord inquiry={bookingRequest} />}
+          {value === "overview" && (
+            <InquiryRecord
+              inquiry={bookingRequest}
+              catalogPreview={inquiry.catalogPreview}
+            />
+          )}
           {value === "planning" && visited.has(value) && (
             <InquiryWorkflowPanel
               key={`workflow-${workflowVersion}-${inquiryTerminalState(bookingRequest)}`}
               organizerId={organizerId}
               inquiryId={inquiryId}
+              contactName={bookingRequest.inquiryDetails.contact.name}
               openDateCheck={initialTab === "planning"}
               onChange={refreshConfirmation}
             />

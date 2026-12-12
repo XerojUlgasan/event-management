@@ -34,6 +34,10 @@ import {
   type BookingStatus,
 } from "../../lib/data/booking-requests/requests";
 import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
+import {
+  InquiryQuoteSummary,
+  type InquiryQuoteContext,
+} from "./InquiryQuoteSummary";
 import { QuotationComposer } from "./QuotationComposer";
 
 type AddonItem = Extract<QuotationItem, { addon: object }>;
@@ -87,39 +91,30 @@ function readingIntro(quotation: Quotation) {
 export function QuotationSummaryRead({
   quotation,
   current = false,
+  inquiryQuote,
+  revise,
 }: {
   quotation: Quotation;
   current?: boolean;
+  inquiryQuote?: InquiryQuoteContext;
+  revise?: React.ReactNode;
 }) {
   const currentFallback = current && quotation.status === "superseded";
 
-  return (
-    <div className="quotation-offer">
-      <div className="quotation-offer-hero">
-        <div>
-          <p className="quotation-lede">
-            Offer total · Version {quotation.version}
-          </p>
-          <strong className="quotation-hero-total">
-            {quotation.items.some(
-              (item) =>
-                item.amountMinor === null || item.addon?.requiresRemoval,
-            )
-              ? "Incomplete"
-              : formatPesosFromMinor(quotation.totalAmountMinor)}
-          </strong>
-        </div>
-        {currentFallback ? (
-          <Badge tone="info">Current offer</Badge>
-        ) : (
-          <QuotationStatusBadge status={quotation.status} />
-        )}
-      </div>
-      <p className="quotation-lede">
-        {currentFallback && quotation.sentAt
-          ? `Version ${quotation.version} was sent on ${formatWhen(quotation.sentAt)}.`
-          : readingIntro(quotation)}
-      </p>
+  const total = quotation.items.some(
+    (item) => item.amountMinor === null || item.addon?.requiresRemoval,
+  )
+    ? "Incomplete"
+    : formatPesosFromMinor(quotation.totalAmountMinor);
+
+  const badge = currentFallback ? (
+    <Badge tone="info">Current offer</Badge>
+  ) : (
+    <QuotationStatusBadge status={quotation.status} />
+  );
+
+  const details = (
+    <>
       {quotation.scope && <QuotationEventScope scope={quotation.scope} />}
       {quotation.revisionReason && (
         <p className="quotation-meta">
@@ -164,6 +159,39 @@ export function QuotationSummaryRead({
           </div>
         ))}
       </div>
+    </>
+  );
+
+  if (inquiryQuote)
+    return (
+      <InquiryQuoteSummary
+        quotation={quotation}
+        context={inquiryQuote}
+        total={total}
+        badge={badge}
+        action={revise}
+      >
+        {details}
+      </InquiryQuoteSummary>
+    );
+
+  return (
+    <div className="quotation-offer">
+      <div className="quotation-offer-hero">
+        <div>
+          <p className="quotation-lede">
+            Offer total · Version {quotation.version}
+          </p>
+          <strong className="quotation-hero-total">{total}</strong>
+        </div>
+        {badge}
+      </div>
+      <p className="quotation-lede">
+        {currentFallback && quotation.sentAt
+          ? `Version ${quotation.version} was sent on ${formatWhen(quotation.sentAt)}.`
+          : readingIntro(quotation)}
+      </p>
+      {details}
       <p className="quotation-fine">
         This offer does not confirm the booking or reserve the date.
       </p>
@@ -172,6 +200,7 @@ export function QuotationSummaryRead({
 }
 
 type QuotationsProps = {
+  inquiryQuote?: InquiryQuoteContext;
   bookingId?: string;
   admin: boolean;
   quotationId?: string;
@@ -196,6 +225,7 @@ export function Quotations(props: QuotationsProps) {
 }
 
 function QuotationsView({
+  inquiryQuote,
   bookingId,
   admin,
   quotationId,
@@ -376,6 +406,9 @@ function QuotationsView({
     else void load();
   }
 
+  const canCompose = canWrite && page && proposalAvailable && !composing;
+  const inquirySummary = inquiryQuote && currentOffer;
+
   return (
     <section
       ref={heading}
@@ -426,17 +459,38 @@ function QuotationsView({
         </p>
       )}
 
-      {currentOffer && (
-        <div className="quotation-stack">
-          <QuotationSummaryRead
-            quotation={currentOffer}
-            current={!quotationId}
-          />
-          {!admin && (
-            <p className="quotation-lede">Discuss this offer in Messages.</p>
+      {inquiryQuote && currentOffer
+        ? !composing && (
+            <QuotationSummaryRead
+              quotation={currentOffer}
+              current
+              inquiryQuote={inquiryQuote}
+              revise={
+                canCompose && (
+                  <Button
+                    ref={opener}
+                    icon="edit"
+                    onClick={() => setComposing(true)}
+                  >
+                    Revise quote
+                  </Button>
+                )
+              }
+            />
+          )
+        : currentOffer && (
+            <div className="quotation-stack">
+              <QuotationSummaryRead
+                quotation={currentOffer}
+                current={!quotationId}
+              />
+              {!admin && (
+                <p className="quotation-lede">
+                  Discuss this offer in Messages.
+                </p>
+              )}
+            </div>
           )}
-        </div>
-      )}
       {page &&
         !currentOffer &&
         !loading &&
@@ -455,7 +509,7 @@ function QuotationsView({
           <p className="quotation-lede">No quotations yet.</p>
         ))}
 
-      {canWrite && page && proposalAvailable && !composing && (
+      {canCompose && !inquirySummary && (
         <div className="quotation-actions quotation-actions-start">
           <Button
             ref={opener}
@@ -469,6 +523,7 @@ function QuotationsView({
 
       {canWrite && bookingId && composing && (
         <QuotationComposer
+          inquiryQuote={inquiryQuote}
           bookingId={bookingId}
           organizerId={organizerId}
           bookingRevision={bookingRevision}

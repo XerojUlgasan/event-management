@@ -1666,13 +1666,21 @@ test("organizers can quote and revise package-free storefront inquiries within t
 });
 
 test("mixed storefront quotations preserve package inclusions and can replace an archived catalog proposal", async () => {
-  const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 1200) returning id",
+  const {
+    rows: [cover, thumbnail],
+  } = await pool.query(
+    `insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size)
+     values ($1, 'image', 'upload', 'catalog/coordination-package.png', 'image/png', 100),
+            ($1, 'image', 'upload', 'catalog/coordination-service.png', 'image/png', 100) returning id`,
     [betaId],
+  );
+  const service = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, thumbnail_media_id) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 1200, $2) returning id",
+    [betaId, thumbnail.id],
   );
   const serviceId = service.rows[0].id;
   const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, canvas) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $2::jsonb) returning id",
+    "insert into packages (organizer_id, name, slug, max_guests, price, canvas, thumbnail_media_id) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $2::jsonb, $3) returning id",
     [
       betaId,
       JSON.stringify([
@@ -1698,6 +1706,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
           ],
         },
       ]),
+      cover.id,
     ],
   );
   const venue = await pool.query(
@@ -1741,7 +1750,18 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     return response.json();
   }
 
-  const { bookingRequest } = await scoped("", undefined, 200);
+  const { bookingRequest, catalogPreview } = await scoped("", undefined, 200);
+  assert.deepEqual(catalogPreview, {
+    packagePhotoUrl: `/v1/catalog-media/${cover.id}`,
+    services: [
+      {
+        id: serviceId,
+        name: "Beta Coordination",
+        included: true,
+        photoUrl: `/v1/catalog-media/${thumbnail.id}`,
+      },
+    ],
+  });
   assert.equal(bookingRequest.inquiryDetails.venue.id, venue.rows[0].id);
   assert.equal(bookingRequest.requestedServices[0].hours, 3);
   assert.equal(bookingRequest.requestedServices[0].included, true);
@@ -1782,6 +1802,9 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   await pool.query("update packages set archived_at = now() where id = $1", [
     pkg.rows[0].id,
   ]);
+  const archived = await scoped("", undefined, 200);
+  assert.equal(archived.catalogPreview.packagePhotoUrl, null);
+  assert.equal(archived.catalogPreview.services[0].included, false);
   await scoped("/quotations/prepare", undefined, 409);
   const { package: replacement } = await scoped(
     "/custom-package",
