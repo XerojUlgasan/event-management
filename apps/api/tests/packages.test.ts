@@ -2453,6 +2453,36 @@ test("stale package saves leave new media pending and untouched", async () => {
   assert.equal(storedImages.has(storageObjectPath(pendingKey)), false);
 });
 
+test("concurrent listings cannot claim the same uploads in opposite thumbnail and canvas roles", async () => {
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const first = await read(await uploadCanvas(png, "image/png"), 201);
+  const second = await read(await uploadCanvas(png, "image/png"), 201);
+
+  const results = await Promise.all(
+    [first, second].map((thumbnail, index) => {
+      const sections = structuredClone(data.sections);
+      sections[0].widgets[0].media = index === 0 ? second : first;
+
+      return call(
+        "/admin/packages",
+        "POST",
+        {
+          ...data,
+          name: "Concurrent listing " + index,
+          thumbnailMediaId: thumbnail.id,
+          sections,
+        },
+        adminCookie,
+      );
+    }),
+  );
+
+  assert.deepEqual(
+    results.map((response) => response.status).sort(),
+    [201, 400],
+  );
+});
+
 test("admin archived media is private and unclaimed uploads cannot be taken by another admin", async () => {
   const token = randomUUID();
   const user = await db
@@ -2482,6 +2512,48 @@ test("admin archived media is private and unclaimed uploads cannot be taken by a
     .execute();
   const other = `em_session=${token}`;
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+
+  for (const kind of ["packages", "services"] as const) {
+    const thumbnail = await read(await uploadCanvas(png, "image/png"), 201);
+    const base =
+      kind === "packages"
+        ? data
+        : {
+            description: "Gallery",
+            hourlyRatePesos: 200,
+            fixedPricePesos: null,
+            includedHours: null,
+            sections: data.sections,
+          };
+    const listing = {
+      ...base,
+      name: "Shared thumbnail " + kind,
+      thumbnailMediaId: thumbnail.id,
+    };
+    await read(await call("/admin/" + kind, "POST", listing, other), 400);
+    const saved = await read(
+      await call("/admin/" + kind, "POST", listing, adminCookie),
+      201,
+    );
+    const sections = structuredClone(data.sections);
+    sections[0].widgets[0].media = thumbnail;
+    const updated = await read(
+      await call(
+        "/admin/" + kind + "/" + saved.id,
+        "PATCH",
+        {
+          ...listing,
+          sections,
+          expectedUpdatedAt: saved.updatedAt,
+        },
+        other,
+      ),
+      200,
+    );
+    assert.equal(updated.sections[0].widgets[0].media.id, thumbnail.id);
+    assert.equal(updated.imageUrl, thumbnail.url);
+  }
+
   const media = await read(await uploadCanvas(png, "image/png"), 201);
   assert.equal((await app.request(media.url)).status, 404);
   assert.equal(
@@ -4284,8 +4356,46 @@ test("organizer venues isolate records and photos across draft, publish, and edi
 
   const storefront = (slug: string) => `/organizers/${slug}/catalog`;
 
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const thumbnail = await read(
+    await uploadCanvas(png, "image/png", firstAdmin),
+    201,
+  );
+  const video = await read(
+    await uploadCanvas(
+      new Uint8Array([
+        0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0, 105,
+        115, 111, 109,
+      ]),
+      "video/mp4",
+      firstAdmin,
+    ),
+    201,
+  );
+  const withThumbnail = { ...draft, thumbnailMediaId: thumbnail.id };
+
+  for (const thumbnailMediaId of [undefined, null, video.id, randomUUID()]) {
+    await read(
+      await call(
+        "/admin/venues",
+        "POST",
+        { ...draft, thumbnailMediaId },
+        firstAdmin,
+      ),
+      400,
+    );
+  }
+
+  await read(
+    await call("/admin/venues", "POST", withThumbnail, otherAdmin),
+    400,
+  );
+  await read(
+    await call("/admin/venues", "POST", withThumbnail, secondEditor),
+    400,
+  );
   const created = await read(
-    await call("/admin/venues", "POST", draft, firstAdmin),
+    await call("/admin/venues", "POST", withThumbnail, firstAdmin),
     201,
   );
   const detail = `${storefront(first.slug)}/venues/${created.slug}`;
@@ -4301,6 +4411,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     200,
   );
   assert.equal(ownVenue.id, created.id);
+  assert.equal(ownVenue.imageUrl, thumbnail.url);
   assert.equal(ownVenue.publishedAt, null);
   await read(await call(adminDetail, "GET", undefined, otherAdmin), 404);
   await read(await call(detail), 404);
@@ -4311,7 +4422,6 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     403,
   );
 
-  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
   const ownPhoto = await read(
     await uploadCanvas(png, "image/png", firstAdmin),
     201,
@@ -4349,6 +4459,15 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await call(
       adminDetail,
       "PUT",
+      { ...edit, thumbnailMediaId: otherPhoto.id },
+      firstAdmin,
+    ),
+    400,
+  );
+  await read(
+    await call(
+      adminDetail,
+      "PUT",
       { ...edit, sections: sections(otherPhoto) },
       firstAdmin,
     ),
@@ -4367,7 +4486,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     ),
     200,
   );
-  assert.equal(saved.imageUrl, ownPhoto.url);
+  assert.equal(saved.imageUrl, thumbnail.url);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
   await read(
@@ -4427,13 +4546,28 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await call(`${storefront(second.slug)}/venues/${created.slug}`),
     404,
   );
-  await read(await call("/admin/venues", "POST", draft, otherAdmin), 201);
+  assert.equal(firstCatalog.items[0].imageUrl, thumbnail.url);
+  assert.equal((await call(`/catalog-media/${thumbnail.id}`)).status, 200);
+  await read(
+    await call(
+      "/admin/venues",
+      "POST",
+      {
+        ...draft,
+        thumbnailMediaId: otherPhoto.id,
+        sections: sections(otherPhoto),
+      },
+      otherAdmin,
+    ),
+    201,
+  );
   const adminCatalog = await read(
     await call("/admin/organizer-catalog", "GET", undefined, otherAdmin),
     200,
   );
   assert.equal(adminCatalog.items.length, 1);
   assert.equal(adminCatalog.items[0].publishedAt, null);
+  assert.equal(adminCatalog.items[0].imageUrl, otherPhoto.url);
 
   await read(
     await call(
@@ -4442,12 +4576,19 @@ test("organizer venues isolate records and photos across draft, publish, and edi
       {
         ...publishedChange,
         published: false,
+        thumbnailMediaId: null,
         expectedUpdatedAt: published.updatedAt,
       },
       firstAdmin,
     ),
     200,
   );
+  const reset = await read(
+    await call(adminDetail, "GET", undefined, firstAdmin),
+    200,
+  );
+  assert.equal(reset.imageUrl, null);
+  assert.equal(reset.sections[0].widgets[0].media.url, ownPhoto.url);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
 });

@@ -4,6 +4,7 @@ import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas
 import type { DB, JsonValue, Venues } from "../../db/types.js";
 import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
 import { lockVenueData } from "../../data/venues/venue-queries.js";
+import { lockCatalogMediaSetData } from "../../data/catalog-media/lock-catalog-media.js";
 import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
 import { catalogTitle, duplicateTitle } from "../../utils/catalog-title.js";
 import {
@@ -48,13 +49,15 @@ export async function saveVenueService(
 
   const mediaIds = canvasMediaIds(sections);
 
-  const firstPhoto = sections
-    .flatMap((section) => section.widgets)
-    .find((widget) => widget.type === "photo");
+  if (!edit && !input.thumbnailMediaId)
+    return serviceError("Choose a card thumbnail.", 400);
 
-  const thumbnailId = firstPhoto?.mediaId ?? null;
-
-  if (input.published && !thumbnailId)
+  if (
+    input.published &&
+    !sections.some(({ widgets }) =>
+      widgets.some((widget) => widget.type === "photo" && widget.mediaId),
+    )
+  )
     return serviceError("Add a photo before publishing this venue.", 400);
 
   try {
@@ -83,21 +86,16 @@ export async function saveVenueService(
         previousMedia.push(previous.thumbnail_media_id);
 
       const previousIds = new Set(previousMedia);
+      const thumbnailId =
+        input.thumbnailMediaId === undefined
+          ? (previous?.thumbnail_media_id ?? null)
+          : (input.thumbnailMediaId?.toLowerCase() ?? null);
       const requestedIds = new Set(mediaIds);
 
-      const ids = [...new Set([...previousIds, ...requestedIds])];
-      const assets = ids.length
-        ? await trx
-            .selectFrom("media_assets")
-            .selectAll()
-            .where("organizer_id", "=", organizerId)
-            .where("id", "in", ids)
-            .orderBy("id")
-            .forUpdate()
-            .execute()
-        : [];
+      if (thumbnailId) requestedIds.add(thumbnailId);
 
-      const byId = new Map(assets.map((asset) => [asset.id, asset]));
+      const ids = [...new Set([...previousIds, ...requestedIds])];
+      const byId = await lockCatalogMediaSetData(trx, ids, organizerId);
 
       for (const id of requestedIds) {
         const asset = byId.get(id);
@@ -110,7 +108,12 @@ export async function saveVenueService(
           ),
         );
 
-        if (!asset || asset.source !== "upload" || mismatchedKind)
+        if (
+          !asset ||
+          asset.source !== "upload" ||
+          (id === thumbnailId && asset.kind !== "image") ||
+          mismatchedKind
+        )
           return serviceError("Selected media is unavailable.", 400);
 
         if (

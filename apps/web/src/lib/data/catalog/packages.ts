@@ -43,17 +43,25 @@ export const getAdminPackage = (id: string) =>
 export const createPackage = (
   content: PackageContent,
   thumbnailMediaId?: string | null,
+  organizerSlug?: string,
 ) =>
-  request<AdminPackage>("/admin/packages", {
-    ...content,
-    ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
-  });
+  request<AdminPackage>(
+    "/admin/packages",
+    {
+      ...content,
+      ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
+    },
+    undefined,
+    "POST",
+    organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
+  );
 
 export const updatePackage = (
   id: string,
   content: PackageContent,
   expectedUpdatedAt: string,
   thumbnailMediaId?: string | null,
+  organizerSlug?: string,
 ) =>
   request<AdminPackage>(
     `/admin/packages/${encodeURIComponent(id)}`,
@@ -66,6 +74,7 @@ export const updatePackage = (
     },
     undefined,
     "PATCH",
+    organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
   );
 
 export const archivePackage = (id: string) =>

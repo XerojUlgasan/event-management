@@ -4,6 +4,7 @@ import type { Content } from "../../controllers/packages/schemas.js";
 import { createPackageData } from "../../data/packages/create-package.js";
 import {
   InvalidCatalogMedia,
+  validateCatalogThumbnail,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { packageDto } from "./package-response.js";
@@ -27,10 +28,11 @@ export async function createPackageService(
         return error("A package with this title already exists", 409);
 
       const now = new Date();
+      await validateCatalogThumbnail(trx, actorId, content);
       const row = await createPackageData(trx, content, title.slug, now);
       await replaceCatalogSectionsService(
         trx,
-        { kind: "package", id: row.id },
+        { kind: "package", id: row.id, organizerId: row.organizer_id },
         content,
         actorId,
       );

@@ -76,6 +76,7 @@ export const venueInputSchema = z
     location: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH).nullable(),
     maxGuests: z.number().int().positive().max(2147483647).nullable(),
     published: z.boolean(),
+    thumbnailMediaId: z.string().uuid().nullable().optional(),
     sections: sectionsSchema,
   })
   .strict()

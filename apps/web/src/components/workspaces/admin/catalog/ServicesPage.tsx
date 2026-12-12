@@ -1,6 +1,5 @@
 import { usePagination } from "../../../../lib/pagination/use-pagination";
-import { CatalogCard, CatalogCardActions } from "../../../catalog/CatalogCard";
-import type { ReactNode } from "react";
+import { CatalogCardActions } from "../../../catalog/CatalogCard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -12,7 +11,6 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import { ApiError } from "../../../../lib/http/request";
-import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import {
   archiveService,
   createService,
@@ -24,62 +22,8 @@ import {
   type ServiceContent,
 } from "../../../../lib/data/catalog/services";
 import { ServiceCanvas } from "../../../catalog/CatalogContent";
-import { servicePricingLabels } from "../../../../lib/utils/formatting/money";
 import { CatalogDetailPreview } from "../../../catalog/CatalogDetailPreview";
-import { CatalogEditor } from "../../../catalog/CatalogEditor";
-import { CatalogCreateDialog } from "../../../catalog/CatalogCreateDialog";
-import { useThumbnail } from "../../../../lib/services/catalog/use-thumbnail";
-import { ServiceDetailsFields } from "../../../catalog/ServiceDetailsFields";
-import { validateServiceDetails } from "../../../../lib/utils/catalog/details-validation";
-
-const empty = (): ServiceContent => ({
-  name: "",
-  description: "",
-  hourlyRatePesos: null,
-  fixedPricePesos: null,
-  includedHours: null,
-  sections: [{ id: crypto.randomUUID(), title: "", widgets: [] }],
-  eventType: null,
-});
-
-const content = (version: AdminService): ServiceContent => ({
-  name: version.name,
-  description: version.description,
-  hourlyRatePesos: version.hourlyRatePesos,
-  fixedPricePesos: version.fixedPricePesos,
-  includedHours: version.includedHours,
-  sections: version.sections?.length
-    ? version.sections
-    : [{ id: crypto.randomUUID(), title: "", widgets: [] }],
-  eventType: version.eventType ?? null,
-});
-
-function ServiceCard({
-  item,
-  action,
-}: {
-  item: ServiceContent & { imageUrl?: string | null };
-  action?: ReactNode;
-}) {
-  const pricing = servicePricingLabels(item);
-
-  return (
-    <CatalogCard
-      image={item.imageUrl ? catalogMediaSrc(item.imageUrl) : undefined}
-      eyebrow="Event service"
-      title={item.name || "Untitled service"}
-      description={item.description}
-      metadata={[
-        { label: "Price", value: pricing.price },
-        ...(pricing.excess
-          ? [{ label: "Extra time", value: pricing.excess }]
-          : []),
-      ]}
-      eventTypeBadge={item.eventType ?? null}
-      action={action}
-    />
-  );
-}
+import { ServiceCard, ServiceEditor } from "../../../catalog/ServiceEditor";
 
 export function ServicesPage() {
   const { notify, notifyError } = useNotifications();
@@ -100,18 +44,9 @@ export function ServicesPage() {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState("Services");
   const [search, setSearch] = useState("");
-  const [creating, setCreating] = useState<ServiceContent | null>(null);
-  const [editing, setEditing] = useState<ServiceContent | null>(null);
-
-  // Thumbnail for the create dialog. Reset each time "+ Create service" is clicked.
-  const createThumbnail = useThumbnail();
-  // Thumbnail for the edit editor. Seeded from imageUrl when opening an existing service.
-  const editThumbnail = useThumbnail();
-  const savedRef = useRef<{ id: string | null; updatedAt: string | null }>({
-    id: null,
-    updatedAt: null,
-  });
-  const savedDuringEditRef = useRef(false);
+  const [editing, setEditing] = useState<AdminService | null | undefined>(
+    undefined,
+  );
   const [preview, setPreview] = useState<AdminService | null>(null);
   const [confirm, setConfirm] = useState<{
     item: AdminService;
@@ -162,13 +97,7 @@ export function ServicesPage() {
 
       if (!mounted.current) return;
 
-      savedDuringEditRef.current = false;
-      savedRef.current = { id, updatedAt: item.updatedAt };
-      // Reset to untouched, seed preview from the existing imageUrl.
-      editThumbnail.reset(
-        item.imageUrl ? catalogMediaSrc(item.imageUrl) : null,
-      );
-      setEditing(content(item));
+      setEditing(item);
     } catch (err) {
       if (!mounted.current) return;
 
@@ -183,13 +112,9 @@ export function ServicesPage() {
     thumbnailId: string | null | undefined,
   ) => {
     try {
-      const { id, updatedAt } = savedRef.current;
-      const result =
-        id && updatedAt
-          ? await updateService(id, form, updatedAt, thumbnailId)
-          : await createService(form, thumbnailId);
-      savedRef.current = { id: result.id, updatedAt: result.updatedAt };
-      savedDuringEditRef.current = true;
+      if (editing)
+        await updateService(editing.id, form, editing.updatedAt, thumbnailId);
+      else await createService(form, thumbnailId);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409)
         throw new Error(
@@ -252,15 +177,7 @@ export function ServicesPage() {
         description="Manage your service catalog."
         actions={
           tab === "Services" && (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                savedDuringEditRef.current = false;
-                savedRef.current = { id: null, updatedAt: null };
-                createThumbnail.reset();
-                setCreating(empty());
-              }}
-            >
+            <Button disabled={busy} onClick={() => setEditing(null)}>
               + Create service
             </Button>
           )
@@ -369,86 +286,15 @@ export function ServicesPage() {
           <ServiceCanvas item={preview} />
         </CatalogDetailPreview>
       )}
-      {creating && (
-        <CatalogCreateDialog
-          entity="service"
-          initial={creating}
-          uploading={createThumbnail.uploading}
-          onClose={() => {
-            createThumbnail.cancelAndCleanup();
-            setCreating(null);
-          }}
-          onContinue={(form) => {
-            setCreating(null);
-            // Transfer the create thumbnail into the edit slot before opening the editor.
-            editThumbnail.reset(
-              createThumbnail.previewUrl,
-              createThumbnail.mediaIdRef.current,
-            );
-            setEditing(form);
-          }}
-          validate={validateServiceDetails}
-          renderDetails={(form, setForm) => (
-            <ServiceDetailsFields
-              content={form}
-              onChange={setForm}
-              thumbnail={createThumbnail}
-            />
-          )}
-        />
-      )}
-      {editing && (
-        <CatalogEditor
+      {editing !== undefined && (
+        <ServiceEditor
           initial={editing}
-          entity="service"
-          nameBadge={(c) => (c.eventType ? <span>{c.eventType}</span> : null)}
-          onClose={() => {
-            editThumbnail.cancelAndCleanup();
-            setEditing(null);
-
-            if (savedDuringEditRef.current) void load();
-          }}
-          onSave={(form) => save(form, editThumbnail.mediaIdRef.current)}
-          uploadingThumbnail={editThumbnail.uploading}
+          onSave={save}
+          onClose={() => setEditing(undefined)}
           onSaved={() => {
-            setEditing(null);
+            setEditing(undefined);
             void load();
           }}
-          validate={validateServiceDetails}
-          validateCanvas={(form) => {
-            if (
-              !form.sections.some((section) =>
-                section.widgets.some(
-                  (widget) => widget.type === "photo" && widget.media,
-                ),
-              )
-            )
-              return "Add a service image before saving.";
-          }}
-          renderDetails={(form, setForm) => (
-            <ServiceDetailsFields
-              content={form}
-              onChange={setForm}
-              thumbnail={editThumbnail}
-            />
-          )}
-          renderPreview={(form, mode) =>
-            mode === "customer" ? (
-              <ServiceCanvas item={form} />
-            ) : (
-              <div className="pe-card-preview">
-                <ServiceCard
-                  item={{ ...form, imageUrl: editThumbnail.previewUrl }}
-                  action={
-                    <CatalogCardActions
-                      name={form.name}
-                      status={{ tone: "success", label: "Published" }}
-                    />
-                  }
-                />
-              </div>
-            )
-          }
         />
       )}
       {confirm && (
