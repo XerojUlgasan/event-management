@@ -23,10 +23,11 @@ import {
   localInput,
   zonedInstant,
 } from "../../lib/utils/event-days/event-day-time";
-import { formatClockTime } from "../../lib/utils/formatting/dates";
+import { formatClockTime, formatEnPh } from "../../lib/utils/formatting/dates";
 import { formatBudget } from "../../lib/utils/formatting/money";
 import { Quotations } from "../quotations/Quotations";
 import { BookingIntake } from "./BookingIntake";
+import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
   bookingDate,
@@ -176,45 +177,47 @@ export function BookingDetails({
           {pageTab === "overview" && (
             <>
               <div className="booking-details-overview">
-                <div className="booking-details-next">
-                  {quoteState === "loading" ? (
-                    <p role="status">Checking for a quotation…</p>
-                  ) : quoteState === "available" ? (
-                    <Button
-                      onClick={() => {
-                        focusQuotation.current = true;
-                        setPageTab("quotation");
-                      }}
-                    >
-                      View quotation
-                    </Button>
-                  ) : (
-                    <>
-                      {quoteState === "missing" && <p>No quotation yet</p>}
-                      {quoteState === "unavailable" && (
-                        <p>Unable to check for a quotation</p>
-                      )}
-                      {onOpenChat && (
-                        <Button
-                          variant="secondary"
-                          icon="message"
-                          onClick={() => onOpenChat(item.reference)}
-                        >
-                          Open chat
-                        </Button>
-                      )}
-                    </>
-                  )}
-                </div>
                 <section
                   className="booking-details-schedule"
                   aria-label="Requested schedule"
                 >
                   <div className="booking-details-heading">
-                    <h3>Requested schedule</h3>
-                    {hasTimes && (
-                      <p className="booking-details-zone">{item.timeZone}</p>
-                    )}
+                    <div>
+                      <h3>Requested schedule</h3>
+                      {hasTimes && (
+                        <p className="booking-details-zone">{item.timeZone}</p>
+                      )}
+                    </div>
+                    <div className="booking-details-next">
+                      {quoteState === "loading" ? (
+                        <p role="status">Checking for a quotation…</p>
+                      ) : quoteState === "available" ? (
+                        <Button
+                          onClick={() => {
+                            focusQuotation.current = true;
+                            setPageTab("quotation");
+                          }}
+                        >
+                          View quotation
+                        </Button>
+                      ) : (
+                        <>
+                          {quoteState === "missing" && <p>No quotation yet</p>}
+                          {quoteState === "unavailable" && (
+                            <p>Unable to check for a quotation</p>
+                          )}
+                          {onOpenChat && (
+                            <Button
+                              variant="secondary"
+                              icon="message"
+                              onClick={() => onOpenChat(item.reference)}
+                            >
+                              Open chat
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                   {days.length > 0 ? (
                     days.map((day) => (
@@ -228,14 +231,21 @@ export function BookingDetails({
                       />
                     ))
                   ) : (
-                    <div className="booking-details-legacy-date">
-                      <p>
-                        {item.inquiryDetails?.dateFlexible
-                          ? "Flexible date"
+                    <RequestDate
+                      date={
+                        item.inquiryDetails?.dateFlexible
+                          ? null
                           : item.preferredDate
-                            ? bookingDate(item.preferredDate)
-                            : "Date not provided"}
-                      </p>
+                      }
+                      fallback={
+                        item.inquiryDetails?.dateFlexible
+                          ? "Flexible date"
+                          : "Date not provided"
+                      }
+                    >
+                      {item.inquiryDetails?.datePreference && (
+                        <p>{item.inquiryDetails.datePreference}</p>
+                      )}
                       {item.startsAt && (
                         <p>
                           Requested start ·{" "}
@@ -248,7 +258,7 @@ export function BookingDetails({
                           {bookingDateTime(item.endsAt, item.timeZone)}
                         </p>
                       )}
-                    </div>
+                    </RequestDate>
                   )}
                   {!terminal && hasRequestedDate && (
                     <p className="booking-details-note">
@@ -261,11 +271,14 @@ export function BookingDetails({
                     </p>
                   )}
                 </section>
+                <BookingOverview item={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
                     <summary>
-                      Contact information <Icon name="chevron" size={16} />
+                      <Icon name="clipboard" size={17} /> Original request{" "}
+                      <Icon name="chevron" size={16} />
                     </summary>
+                    <h3>Contact information</h3>
                     {contactName || phoneNumber ? (
                       <dl>
                         {contactName && (
@@ -278,39 +291,37 @@ export function BookingDetails({
                     ) : (
                       <p>Contact information unavailable.</p>
                     )}
-                  </details>
-                  <details className="inquiry-brief-details">
-                    <summary>
-                      Intake answers <Icon name="chevron" size={16} />
-                    </summary>
-                    <dl>
-                      {item.estimatedDuration && (
-                        <Detail label="Estimated length">
-                          {durationLabel(
-                            item.estimatedDuration,
-                            item.estimatedDurationDays,
-                          )}
-                        </Detail>
-                      )}
-                      {item.preferredVenueLocation?.trim() && (
-                        <Detail label="Preferred venue">
-                          {item.preferredVenueLocation}
-                        </Detail>
-                      )}
-                      {item.specialRequests?.trim() && (
-                        <Detail label="Special requests">
-                          {item.specialRequests}
-                        </Detail>
-                      )}
-                    </dl>
-                    <BookingIntake
-                      requestedServices={item.requestedServices}
-                      budget={budget ? formatBudget(budget) : null}
-                    />
-                    <InquirySelections details={item.inquiryDetails} />
-                    <p className="booking-details-empty">
-                      No intake answers provided.
-                    </p>
+                    <h3>Intake answers</h3>
+                    <div className="booking-details-intake">
+                      <dl>
+                        {item.estimatedDuration && (
+                          <Detail label="Estimated length">
+                            {durationLabel(
+                              item.estimatedDuration,
+                              item.estimatedDurationDays,
+                            )}
+                          </Detail>
+                        )}
+                        {item.preferredVenueLocation?.trim() && (
+                          <Detail label="Preferred venue">
+                            {item.preferredVenueLocation}
+                          </Detail>
+                        )}
+                        {item.specialRequests?.trim() && (
+                          <Detail label="Special requests">
+                            {item.specialRequests}
+                          </Detail>
+                        )}
+                      </dl>
+                      <BookingIntake
+                        requestedServices={item.requestedServices}
+                        budget={budget ? formatBudget(budget) : null}
+                      />
+                      <InquirySelections details={item.inquiryDetails} />
+                      <p className="booking-details-empty">
+                        No intake answers provided.
+                      </p>
+                    </div>
                   </details>
                   <BookingStatusHistory
                     id={item.id}
@@ -320,7 +331,8 @@ export function BookingDetails({
                     className="inquiry-brief-details booking-history"
                     summary={
                       <>
-                        Request history <Icon name="chevron" size={16} />
+                        <Icon name="clock" size={17} /> Request history{" "}
+                        <Icon name="chevron" size={16} />
                       </>
                     }
                   />
@@ -351,6 +363,38 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
     <div>
       <dt>{label}</dt>
       <dd>{children}</dd>
+    </div>
+  );
+}
+
+function RequestDate({
+  date,
+  fallback = "To be confirmed",
+  children,
+}: {
+  date: string | null;
+  fallback?: string;
+  children?: ReactNode;
+}) {
+  const civil = date ? new Date(`${date}T00:00:00Z`) : null;
+  const valid = civil && !Number.isNaN(civil.getTime());
+
+  return (
+    <div className="booking-overview-date">
+      {valid && (
+        <time dateTime={date ?? undefined} aria-hidden="true">
+          <span>{formatEnPh(civil, { month: "short", timeZone: "UTC" })}</span>
+          <strong>{civil.getUTCDate()}</strong>
+        </time>
+      )}
+      <div>
+        <h4>
+          {valid
+            ? formatEnPh(civil, { dateStyle: "full", timeZone: "UTC" })
+            : fallback}
+        </h4>
+        {children}
+      </div>
     </div>
   );
 }
@@ -489,7 +533,13 @@ function RequestedDay({
   return (
     <article className="requested-day">
       <div className="requested-day-heading">
-        <h4>{bookingDate(day.date)}</h4>
+        <RequestDate date={day.date}>
+          <p>
+            {day.startsAt && day.endsAt
+              ? `${requestedTime(day.startsAt, day.date, item.timeZone)} to ${requestedTime(day.endsAt, day.date, item.timeZone)}`
+              : "Requested times not provided"}
+          </p>
+        </RequestDate>
         {editable && (
           <Button
             ref={editButton}
@@ -509,11 +559,6 @@ function RequestedDay({
           </Button>
         )}
       </div>
-      <p>
-        {day.startsAt && day.endsAt
-          ? `${requestedTime(day.startsAt, day.date, item.timeZone)} to ${requestedTime(day.endsAt, day.date, item.timeZone)}`
-          : "Requested times not provided"}
-      </p>
       {showOrganizerSchedule && (
         <p className="requested-day-operational">
           Organizer schedule ·{" "}

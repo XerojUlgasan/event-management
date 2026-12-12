@@ -79,6 +79,16 @@ test("My events keeps the list and restores focus after card and linked details"
       ...common,
       salesMilestone: "quote_sent",
       budget: "68500",
+      guestCount: 120,
+      preferredVenueLocation: "Reception hall",
+      specialRequests: "Leave space for a guest book.",
+      packageId: "garden",
+      packageName: "Garden celebration",
+      requestedServices: [
+        { serviceId: "florals", name: "Table florals", included: true },
+        { serviceId: "lights", name: "String lights", included: false },
+        { serviceId: "archived", name: "Photo booth", included: false },
+      ],
       requestedDays: [
         requestedDay,
         {
@@ -97,14 +107,44 @@ test("My events keeps the list and restores focus after card and linked details"
         },
       ],
     };
-    const earlier = { ...common, id: "earlier", eventType: "Reunion" };
+
+    const earlier = {
+      ...common,
+      id: "earlier",
+      eventType: "Reunion",
+      budget: "Negotiable",
+      inquiryDetails: {
+        dateFlexible: true,
+        datePreference: "Any Saturday",
+        venueMode: "need_venue",
+        services: Array.from({ length: 5 }, (_, index) => ({
+          serviceId: `extra-${index}`,
+          name: `Extra ${index + 1}`,
+        })),
+      },
+    };
+
+    const previewRequests = [];
     const linked = { ...common, id: "linked", eventType: "Birthday" };
     const pages = [];
     const offer = Promise.withResolvers();
     globalThis.fetch = async (input) => {
       const url = new URL(input);
 
+      if (url.pathname.startsWith("/v1/services/extra-")) {
+        previewRequests.push(url.pathname);
+
+        return Response.json({ imageUrl: null });
+      }
+
       switch (url.pathname) {
+        case "/v1/packages/garden":
+        case "/v1/services/lights":
+          return Response.json({ name: "Renamed", imageUrl: "/photo.jpg" });
+        case "/v1/services/florals":
+          return Response.json({ imageUrl: null });
+        case "/v1/services/archived":
+          return Response.json({ error: "Archived" }, { status: 404 });
         case "/v1/booking-requests/mine": {
           const cursor = url.searchParams.get("cursor");
           pages.push(cursor);
@@ -207,10 +247,37 @@ test("My events keeps the list and restores focus after card and linked details"
       /₱68,500\.00/,
     );
     const rows = popup.querySelectorAll(".booking-details-more summary");
-    assert.equal(rows.length, 3);
+    const tiles = popup.querySelectorAll(".booking-overview-date time");
+    assert.equal(tiles.length, 2);
+    assert.equal(tiles[0].getAttribute("datetime"), "2027-01-16");
+    assert.match(popup.textContent, /Saturday, January 16, 2027/);
+    const facts = popup.querySelector(".booking-overview-facts");
+    assert.deepEqual(
+      [...facts.querySelectorAll("dd")].map((row) => row.textContent),
+      ["Reception hall", "120", "₱68,500.00"],
+    );
+    const catalog = popup.querySelector(".booking-overview-services");
+    assert.match(catalog.textContent, /Garden celebration/);
+    assert.match(catalog.textContent, /Included servicesTable florals/);
+    assert.match(
+      catalog.textContent,
+      /Requested servicesString lightsPhoto booth/,
+    );
+    assert.doesNotMatch(catalog.textContent, /Renamed/);
+    assert.equal(catalog.querySelectorAll('img[src="/photo.jpg"]').length, 2);
+    assert.match(
+      popup.querySelector(".booking-overview-note").textContent,
+      /guest book/,
+    );
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].textContent, /Original request/);
+    assert.match(rows[1].textContent, /Request history/);
     assert.ok([...rows].every((row) => row.querySelector("svg")));
-    await act(async () => rows[1].click());
-    assert.equal(rows[1].parentElement.open, true);
+    assert.equal(rows[0].parentElement.open, false);
+    await act(async () => rows[0].click());
+    assert.equal(rows[0].parentElement.open, true);
+    assert.match(rows[0].parentElement.textContent, /Contact information/);
+    assert.match(rows[0].parentElement.textContent, /Intake answers/);
     await act(async () =>
       popup.querySelector(".booking-details-next button").click(),
     );
@@ -258,6 +325,19 @@ test("My events keeps the list and restores focus after card and linked details"
     // Pointer activation can leave focus on a different card.
     opener.focus();
     await act(async () => earlierButton.click());
+    const flexible = document.querySelector("dialog[open]");
+    assert.match(flexible.textContent, /Flexible date/);
+    assert.match(flexible.textContent, /Any Saturday/);
+    assert.equal(flexible.querySelector(".booking-overview-date time"), null);
+    const flexibleFacts = flexible.querySelector(".booking-overview-facts");
+    assert.match(flexibleFacts.textContent, /Needs a venue/);
+    assert.match(flexibleFacts.textContent, /Negotiable/);
+    const more = flexible.querySelector(".booking-overview-services details");
+    assert.equal(more.open, false);
+    assert.equal(previewRequests.length, 4);
+    await act(async () => more.querySelector("summary").click());
+    assert.equal(more.open, true);
+    assert.match(more.textContent, /Extra 5/);
     const close = 'button[aria-label="Close request details"]';
     await act(async () => document.querySelector(close).click());
     assert.ok(document.activeElement === earlierButton);
@@ -273,6 +353,13 @@ test("My events keeps the list and restores focus after card and linked details"
     assert.match(older.textContent, /Birthday/);
     assert.match(older.textContent, /Date not provided/);
     assert.match(older.textContent, /No quotation yet/);
+    assert.equal(older.querySelector(".booking-overview-date time"), null);
+    assert.equal(older.querySelector(".booking-overview-services"), null);
+    assert.equal(older.querySelector(".booking-overview-note"), null);
+    assert.equal(
+      older.querySelectorAll(".booking-overview-facts dd").length,
+      2,
+    );
     assert.equal(
       older.querySelector(".booking-details-next .button-primary"),
       null,
