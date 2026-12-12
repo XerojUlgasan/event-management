@@ -24,6 +24,7 @@ const listing = {
 const replacement = {
   ...listing,
   id: "replacement-listing",
+  slug: "city-wedding",
   name: "City Wedding",
 };
 
@@ -41,7 +42,14 @@ const serviceItem = {
   name: "Styling",
 };
 
-const items = [listing, replacement, venue, serviceItem];
+const secondService = {
+  ...serviceItem,
+  id: "service-b",
+  slug: "lighting",
+  name: "Lighting",
+};
+
+const items = [listing, replacement, venue, serviceItem, secondService];
 
 const context = {
   organizerId: organizer.id,
@@ -208,7 +216,9 @@ async function mount(
 }
 
 async function click(label) {
-  const button = [...container.querySelectorAll("button")].find(
+  const scope = container.querySelector("dialog[open]") ?? container;
+
+  const button = [...scope.querySelectorAll("button")].find(
     (element) =>
       element.textContent.trim() === label ||
       element.getAttribute("aria-label") === label,
@@ -233,17 +243,18 @@ async function enter(selector, value) {
 
 async function fillAndReview() {
   await click("Book a package");
+  assert.match(container.textContent, /Tell us about your event/);
   assert.match(
-    container.querySelector(".salikha-inquiry-selections").textContent,
+    container.querySelector(".salikha-inquiry-display-item").textContent,
     /Garden Reception/,
   );
-  await click("Continue to event details");
   await enter('[name="eventType"]', "Garden wedding");
   await enter('[type="date"]', "2099-08-18");
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
-  await click("Review inquiry");
-  assert.match(container.textContent, /Review your inquiry/);
+  await click("Continue to extras");
+  await click("Skip to review");
+  assert.match(container.textContent, /Review your booking request/);
 }
 
 test("continuation URLs carry only a validated storefront and listing path", () => {
@@ -278,18 +289,22 @@ test("review remains editable and resumes without sending until the customer act
   assert.match(container.textContent, /First Organizer/);
   assert.match(container.textContent, /Garden Reception/);
   assert.match(container.textContent, /Sign in to continue/);
-  await click("Edit details");
+  await click("Edit event details");
+  await enter('[name="contactName"]', "");
+  await click("Back to review");
+  assert.match(container.textContent, /Ana Reyes/);
+  await click("Edit event details");
   await enter('[name="guestCount"]', "72");
-  await click("Review inquiry");
+  await click("Save details");
   assert.match(container.textContent, /Guests72/);
   assert.equal(posts.length, 0);
 
   profile = { id: "customer-a", role: "customer" };
   await mount(true);
-  assert.match(container.textContent, /Review your inquiry/);
+  assert.match(container.textContent, /Review your booking request/);
   assert.match(container.textContent, /Guests72/);
   assert.equal(posts.length, 0);
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].guestCount, 72);
   assert.equal(posts[0].packageId, listing.id);
@@ -325,7 +340,7 @@ test("failed and cancelled sign-in preserve the unsent review", async () => {
   );
   assert.ok(cancel);
   await act(async () => cancel.click());
-  assert.match(container.textContent, /Review your inquiry/);
+  assert.match(container.textContent, /Review your booking request/);
   assert.match(container.textContent, /First Organizer/);
   assert.equal(posts.length, 0);
   assert.ok(service.readStorefrontInquiryDraft(context));
@@ -336,7 +351,7 @@ test("an account change during session refresh sends nothing", async () => {
   await mount();
   await fillAndReview();
   profile = { id: "customer-b", role: "customer" };
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.match(container.textContent, /Your session changed/);
   assert.equal(posts.length, 0);
   assert.equal(
@@ -359,7 +374,7 @@ test("send waits until the attempted request can be recovered from the tab", asy
   });
 
   try {
-    await click("Send inquiry");
+    await click("Submit Booking Request");
     assert.match(container.textContent, /couldn’t save your inquiry for retry/);
     assert.equal(posts.length, 0);
   } finally {
@@ -367,7 +382,7 @@ test("send waits until the attempted request can be recovered from the tab", asy
     else delete browser.sessionStorage;
   }
 
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.match(container.textContent, /Under review/);
 });
@@ -377,13 +392,13 @@ test("an uncertain submission retries the identical reviewed payload and request
   sendStatus = 503;
   await mount();
   await fillAndReview();
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.match(container.textContent, /Temporary issue/);
   assert.equal(posts.length, 1);
 
   sendStatus = 201;
   await mount(true, null, context);
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.deepEqual(posts, [posts[0], posts[0]]);
   assert.match(container.textContent, /Under review/);
 });
@@ -393,7 +408,7 @@ test("stale selection keeps the reviewed UUID and lets the customer reselect wit
   await mount();
   await fillAndReview();
   assert.match(container.textContent, /Use a customer account/);
-  assert.doesNotMatch(container.textContent, /Send inquiry/);
+  assert.doesNotMatch(container.textContent, /Submit Booking Request/);
   assert.equal(posts.length, 0);
 
   profile = { id: "customer-a", role: "customer" };
@@ -408,7 +423,7 @@ test("stale selection keeps the reviewed UUID and lets the customer reselect wit
   sendStatus = 404;
   sendCode = "listing_unavailable";
   resourceId = listing.id;
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.match(
     container.textContent,
     /Garden Reception is no longer available/,
@@ -419,17 +434,13 @@ test("stale selection keeps the reviewed UUID and lets the customer reselect wit
     "Garden wedding",
   );
 
-  await click("Edit selections");
-  await click("Replace City Wedding");
-  await click("Continue to event details");
-  assert.equal(
-    container.querySelector('[name="eventType"]').value,
-    "Garden wedding",
-  );
+  await click("Edit primary selection");
+  await click("Packages");
+  await click("Select City Wedding");
+  assert.match(container.textContent, /Garden wedding/);
   assert.equal(posts.length, 1);
-  await click("Review inquiry");
   sendStatus = 201;
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts[1].packageId, replacement.id);
   assert.notEqual(posts[0].submissionKey, posts[1].submissionKey);
 });
@@ -438,8 +449,8 @@ test("custom events keep optional details and submit all preferred dates in orde
   profile = { id: "customer-a", role: "customer" };
   await mount(false, null);
   await click("Plan a custom event");
-  assert.match(container.textContent, /continue with a custom request/);
-  await click("Continue to event details");
+  assert.match(container.textContent, /What would you like to book/);
+  await click("Plan a custom event");
   await enter('[name="eventType"]', "Outdoor reception");
   await enter('[type="date"]', "2099-08-20");
   await click("Add another date");
@@ -457,9 +468,10 @@ test("custom events keep optional details and submit all preferred dates in orde
     venuePlans.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await enter('[name="venueDetails"]', "Community hall");
-  await click("Review inquiry");
-  assert.match(container.textContent, /custom request/);
-  await click("Send inquiry");
+  await click("Continue to extras");
+  await click("Skip to review");
+  assert.match(container.textContent, /Custom event/);
+  await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].packageId, undefined);
   assert.equal(posts[0].budget, "₱50,000 to ₱70,000");
@@ -530,18 +542,10 @@ test("venue prefill shares selection editing, flexible dates and one send", asyn
   await mount(false, venue);
   await click("Book a venue");
   assert.match(
-    container.querySelector(".salikha-inquiry-selections").textContent,
+    container.querySelector(".salikha-inquiry-display-item").textContent,
     /Hilltop Pavilion/,
   );
-  await click("Packages");
-  await click("Add Garden Reception");
-  await click("Replace City Wedding");
-  await click("Services");
-  await click("Add Styling");
-  await click("Remove Styling");
-  await click("Add Styling");
-  await enter('[name="requestedHours-service-a"]', "3");
-  await click("Continue to event details");
+  assert.equal(container.querySelector('[name="venueMode"]'), null);
   await enter('[name="eventType"]', "Wedding");
   await act(async () =>
     container.querySelector('[name="dateFlexible"]').click(),
@@ -549,10 +553,24 @@ test("venue prefill shares selection editing, flexible dates and one send", asyn
   await enter('[name="datePreference"]', "Any Saturday in June");
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
-  await click("Review inquiry");
+  await click("Continue to extras");
+  assert.equal(
+    container
+      .querySelector('[aria-label="Additional categories"]')
+      .textContent.includes("Venues"),
+    false,
+  );
+  await click("Add Garden Reception");
+  await click("Replace City Wedding");
+  await click("Services");
+  await click("Add Styling");
+  await click("Remove Styling");
+  await click("Add Styling");
+  await enter('[name="requestedHours-service-a"]', "3");
+  await click("Review booking request");
   assert.match(container.textContent, /Flexible date · Any Saturday in June/);
   assert.equal(posts.length, 0);
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].venueId, venue.id);
   assert.equal(posts[0].packageId, replacement.id);
@@ -565,7 +583,7 @@ test("venue prefill shares selection editing, flexible dates and one send", asyn
   assert.match(container.textContent, /Hilltop Pavilion/);
 });
 
-test("service entry preselects the service on the shared selection step", async () => {
+test("service entry preselects the service and opens the shared details step", async () => {
   await mount(false, serviceItem);
   await click("Book a service");
   assert.match(
@@ -592,8 +610,11 @@ test("invalid selections and details show field errors before the next step", as
   await click("Book a service");
   const hours = '[name="requestedHours-service-a"]';
 
+  await enter('[name="eventType"]', "Garden wedding");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "+63 917 123 4567");
   await enter(hours, "1.5");
-  await click("Continue to event details");
+  await click("Continue to extras");
   assert.equal(
     document.activeElement,
     expectFieldError(hours, /Enter a whole number/),
@@ -603,14 +624,14 @@ test("invalid selections and details show field errors before the next step", as
     container.querySelector(hours).hasAttribute("aria-invalid"),
     false,
   );
-  await click("Continue to event details");
-
+  await enter('[name="eventType"]', "");
+  await enter('[name="contactName"]', "");
   await enter('[name="phoneNumber"]', "123");
   await enter('[name="guestCount"]', "0");
   await enter('[name="eventDate-1"]', "2099-08-18");
   await click("Add another date");
   await enter('[name="eventDate-2"]', "2099-08-18");
-  await click("Review inquiry");
+  await click("Continue to extras");
   assert.equal(
     document.activeElement,
     expectFieldError('[name="eventType"]', /Enter an event type/),
@@ -627,8 +648,9 @@ test("invalid selections and details show field errors before the next step", as
   await enter('[name="guestCount"]', "");
   await enter('[name="eventDate-2"]', "2099-08-19");
   assert.equal(container.querySelectorAll('[aria-invalid="true"]').length, 0);
-  await click("Review inquiry");
-  assert.match(container.textContent, /Review your inquiry/);
+  await click("Continue to extras");
+  await click("Skip to review");
+  assert.match(container.textContent, /Review your booking request/);
   assert.match(container.textContent, /2 hr/);
 });
 
@@ -642,7 +664,7 @@ test("send rechecks dates when resuming a review that was never sent", async () 
     fields: { ...draft.fields, dates: ["2000-01-01"] },
   });
   await mount(true);
-  await click("Send inquiry");
+  await click("Submit Booking Request");
 
   assert.equal(posts.length, 0);
   assert.match(container.textContent, /Tell us about your event/);
@@ -671,37 +693,31 @@ test("Messages keeps reviewed fields and retries scoped to the originating threa
     });
 
   await openConversation("thread-one");
-  assert.match(
-    container.querySelector(".pe-reference-option")?.textContent ?? "",
-    /Outdoor reception with a covered backup plan/,
-  );
+  assert.match(container.textContent, /What would you like to book/);
   await click("Services");
-  await click("Styling");
+  await click("Select Styling");
   await enter('[name="requestedHours-service-a"]', "2");
-  await click("Venues");
-  await click("Hilltop Pavilion");
-  await click("Continue to event details");
   await enter('[name="eventType"]', "Event in the first thread");
   await enter('[type="date"]', "2099-08-18");
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
-  await click("Review inquiry");
+  await click("Continue to extras");
+  await click("Venues");
+  await click("Add Hilltop Pavilion");
+  await click("Review booking request");
 
   await openConversation("thread-two");
-  assert.doesNotMatch(
-    container.querySelector(".salikha-inquiry-selections").textContent,
-    /Styling|Hilltop Pavilion/,
-  );
-  await click("Continue to event details");
+  assert.doesNotMatch(container.textContent, /Styling|Hilltop Pavilion/);
+  await click("Plan a custom event");
   assert.equal(container.querySelector('[name="eventType"]').value, "");
   assert.equal(posts.length, 0);
 
   await openConversation("thread-one");
   assert.match(container.textContent, /Event in the first thread/);
   sendStatus = 500;
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   sendStatus = 201;
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[0], posts[1]);
   assert.equal(posts[0].conversationId, "thread-one");
@@ -718,30 +734,31 @@ test("catalog and custom service details survive review, resume, and retry witho
   await mount(false, serviceItem);
   await click("Book a service");
   await enter('[name="serviceNotes-service-a"]', "Use blue linens");
+  await enter('[name="eventType"]', "Reception");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await act(async () => container.querySelectorAll("summary")[1].click());
   await click("Add custom service");
   const custom = '[name^="customName-"]';
   await enter(custom, "styling");
-  await click("Continue to event details");
+  await click("Continue to extras");
   expectFieldError(custom, /only once/);
   await enter(custom, "Sign language interpreter");
   const id = container.querySelector(custom).name.slice("customName-".length);
   await enter(`[name="requestedHours-${id}"]`, "2.5");
   await enter(`[name="serviceNotes-${id}"]`, "Include the rehearsal");
-  await click("Continue to event details");
-  await enter('[name="eventType"]', "Reception");
-  await enter('[name="contactName"]', "Ana Reyes");
-  await enter('[name="phoneNumber"]', "09171234567");
-  await click("Review inquiry");
+  await click("Continue to extras");
+  await click("Review booking request");
   await mount(true, serviceItem);
   assert.match(container.textContent, /Use blue linens/);
   assert.match(
     container.textContent,
-    /Sign language interpreter2\.5 hrInclude the rehearsal/,
+    /Sign language interpreterPrice on request2\.5 hr requested · Include the rehearsal/,
   );
   sendStatus = 503;
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   sendStatus = 201;
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1], posts[0]);
   assert.deepEqual(posts[0].services, [
@@ -755,4 +772,65 @@ test("catalog and custom service details survive review, resume, and retry witho
   assert.equal(posts[0].dateFlexible, false);
   assert.deepEqual(posts[0].requestedDays, []);
   assert.ok(!("durationMode" in posts[0]));
+});
+
+test("a different listing CTA preselects that listing and preserves existing details", async () => {
+  await mount();
+  await fillAndReview();
+
+  await mount(false, replacement);
+  await click("Book a package");
+  assert.match(container.textContent, /Tell us about your event/);
+  assert.match(
+    container.querySelector(".salikha-inquiry-display-item").textContent,
+    /City Wedding/,
+  );
+  assert.equal(
+    container.querySelector('[name="contactName"]').value,
+    "Ana Reyes",
+  );
+  assert.equal(posts.length, 0);
+});
+
+test("switching to another primary service replaces the prior primary", async () => {
+  await mount(false, serviceItem);
+  await click("Book a service");
+  await click("Change primary selection");
+  await click("Services");
+  await click("Select Lighting");
+  assert.match(
+    container.querySelector(".salikha-inquiry-display-item").textContent,
+    /Lighting/,
+  );
+  assert.equal(
+    container.querySelector('[name="requestedHours-service-a"]'),
+    null,
+  );
+  assert.ok(container.querySelector('[name="requestedHours-service-b"]'));
+});
+
+test("optional service hours must be valid before review, and primary metadata stays out of the request", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  await mount();
+  await fillAndReview();
+  await click("Edit additional selections");
+  await click("Services");
+  await click("Add Styling");
+  const hours = '[name="requestedHours-service-a"]';
+  await enter(hours, "-2");
+  await click("Save additions");
+  assert.equal(
+    document.activeElement,
+    expectFieldError(hours, /Enter a whole number/),
+  );
+  assert.equal(posts.length, 0);
+  await enter(hours, "2");
+  await click("Save additions");
+  assert.match(container.textContent, /2 hr requested/);
+  await click("Submit Booking Request");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].primary, undefined);
+  assert.deepEqual(posts[0].services, [
+    { serviceId: serviceItem.id, requestedHours: 2 },
+  ]);
 });

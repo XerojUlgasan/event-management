@@ -5,15 +5,23 @@ import type {
 } from "@event-management/contracts/organizer-catalog";
 import { priceLabel, servicePricingLabels } from "../formatting/money";
 
-export function organizerListingPrice(item: OrganizerCatalogItem) {
-  if (item.collection === "packages" && item.pricePesos !== null)
+export function organizerListingPrice(
+  item: Pick<OrganizerCatalogItem, "collection"> &
+    Partial<
+      Pick<
+        OrganizerCatalogItem,
+        "pricePesos" | "hourlyRatePesos" | "includedHours"
+      >
+    >,
+) {
+  if (item.collection === "packages" && item.pricePesos != null)
     return priceLabel({ amountMinor: 100 * item.pricePesos });
 
   if (item.collection === "services")
     return servicePricingLabels({
-      fixedPricePesos: item.pricePesos,
-      hourlyRatePesos: item.hourlyRatePesos,
-      includedHours: item.includedHours,
+      fixedPricePesos: item.pricePesos ?? null,
+      hourlyRatePesos: item.hourlyRatePesos ?? null,
+      includedHours: item.includedHours ?? null,
     }).price;
 
   return undefined;
