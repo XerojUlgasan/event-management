@@ -3,7 +3,10 @@ import {
   retryableSubmissionError,
 } from "../../../lib/services/messages/booking-review";
 import { ApiError } from "../../../lib/http/request";
-import { navigateWorkspace } from "../../../lib/navigation/workspace-navigation";
+import {
+  customerConversationPath,
+  navigateWorkspace,
+} from "../../../lib/navigation/workspace-navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Avatar,
@@ -147,13 +150,18 @@ export function CustomerDashboard({
   >(null);
   const selectedConversationRef = useRef(selectedConversationId);
   selectedConversationRef.current = selectedConversationId;
-  const pendingBookingReference = new URLSearchParams(search).get("request");
-  const requestedConversation = new URLSearchParams(search).get("conversation");
-  const requestedQuotation = new URLSearchParams(search).get("quotation");
+  const params = new URLSearchParams(search);
+  const requestedConversation = params.get("conversation");
+  const pendingBookingReference = requestedConversation
+    ? null
+    : params.get("request");
+  const requestedQuotation = params.get("quotation");
   const routeConversation = useRef<string | null>(null);
   useEffect(() => {
     if (tab !== "Messages") {
       routeConversation.current = null;
+      referenceSelection.current++;
+      setStartingChat(false);
 
       return;
     }
@@ -185,7 +193,6 @@ export function CustomerDashboard({
   const [startingChat, setStartingChat] = useState(false);
   const startingRequest = useRef(false);
   const [threadRevision, setThreadRevision] = useState(0);
-  const handledReference = useRef<string | null>(null);
   const referenceSelection = useRef(0);
   const [referenceAttempt, setReferenceAttempt] = useState(0);
   const [historyNotice, setHistoryNotice] = useState("");
@@ -233,11 +240,7 @@ export function CustomerDashboard({
   useEffect(() => {
     if (tab !== "Messages") return;
 
-    if (
-      pendingBookingReference &&
-      handledReference.current !== pendingBookingReference
-    )
-      return;
+    if (pendingBookingReference) return;
 
     if (
       !requestedConversation &&
@@ -256,25 +259,28 @@ export function CustomerDashboard({
   ]);
 
   useEffect(() => {
-    if (
-      tab !== "Messages" ||
-      !pendingBookingReference ||
-      handledReference.current === pendingBookingReference
-    )
-      return;
+    if (tab !== "Messages" || !pendingBookingReference) return;
 
     let active = true;
-    const selection = referenceSelection.current;
+    const selection = ++referenceSelection.current;
+    setStartingChat(false);
+    setSelectedConversationId(null);
+    setMobilePane("thread");
+    setThreadLoading(false);
+    setThreadError("");
     getMyConversations(undefined, pendingBookingReference)
       .then((result) => {
         if (!active || selection !== referenceSelection.current) return;
 
-        handledReference.current = pendingBookingReference;
-        setSelectedConversationId(
-          result.conversations[0]?.id ?? messageConversations[0]?.id ?? null,
-        );
+        const conversation = result.conversations[0];
 
-        if (result.conversations.length) setMobilePane("thread");
+        if (!conversation) {
+          setThreadError("Unable to find this booking conversation.");
+
+          return;
+        }
+
+        navigateWorkspace(customerConversationPath(conversation.id), true);
       })
       .catch((cause) => {
         if (active && selection === referenceSelection.current)
@@ -294,8 +300,7 @@ export function CustomerDashboard({
     !inbox.nextCursor;
   const newConversation =
     !requestedConversation &&
-    (!pendingBookingReference ||
-      handledReference.current === pendingBookingReference) &&
+    !pendingBookingReference &&
     (startingChat ||
       (!selectedConversationId &&
         !messagesLoading &&
@@ -304,7 +309,11 @@ export function CustomerDashboard({
   const conversationOpen =
     newConversation ||
     (mobilePane ? mobilePane === "thread" : singleConversation);
-  const threadVisible = useThreadVisible(conversationOpen, 768);
+  const threadVisible =
+    useThreadVisible(conversationOpen, 768) &&
+    !pendingBookingReference &&
+    (!requestedConversation ||
+      requestedConversation === selectedConversationId);
   const pollingVisible = useRef(false);
   pollingVisible.current = tab === "Messages" && threadVisible;
 
@@ -676,9 +685,8 @@ export function CustomerDashboard({
 
   const startNewChat = () => {
     referenceSelection.current++;
-    handledReference.current = pendingBookingReference;
 
-    if (routeConversation.current) {
+    if (routeConversation.current || pendingBookingReference) {
       routeConversation.current = null;
       navigateWorkspace(customerPaths.Messages, true);
     }
@@ -723,7 +731,6 @@ export function CustomerDashboard({
   const selectConversation = (id: string) => {
     setStartingChat(false);
     referenceSelection.current++;
-    handledReference.current = pendingBookingReference;
     setHistoryNotice("");
     setThreadError("");
     setSelectedConversationId(id);
@@ -981,7 +988,7 @@ export function CustomerDashboard({
               }
               activeId={selectedConversationId}
               onSelect={(id) => {
-                if (requestedConversation) {
+                if (requestedConversation || pendingBookingReference) {
                   routeConversation.current = null;
                   navigateWorkspace(customerPaths.Messages, true);
                 }
@@ -1062,8 +1069,10 @@ export function CustomerDashboard({
                   void deliverMessage(conversation, item.message);
               }}
               onBack={() => {
-                if (requestedConversation)
-                  navigateWorkspace("/app/messages", true);
+                referenceSelection.current++;
+
+                if (requestedConversation || pendingBookingReference)
+                  navigateWorkspace(customerPaths.Messages, true);
 
                 setMobilePane("inbox");
               }}
