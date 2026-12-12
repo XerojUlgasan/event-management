@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import {
   applyBookingDraftPatch,
+  assistantDraftDetailsSchema,
   type BookingDraftFields,
   type BookingDraftPatch,
 } from "@event-management/contracts/booking-draft";
-import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import { writeBookingIntakeData } from "../booking-requests/booking-intake.js";
 import type { DB } from "../../db/types.js";
 import { finishToolCallData } from "../ai/finish-tool-call.js";
 import {
@@ -60,17 +61,11 @@ export function updateBookingDraftData({
           submissionKey: randomUUID(),
         })
       : undefined;
-    const { dateFlexible, datePreference, venueMode, venueId, ...legacyPatch } =
-      patch;
-    const notes = fields.specialRequests;
-    const legacyNotes = notes && notes.length > MAX_SPECIAL_REQUESTS_LENGTH;
+    const { venueMode, venueId, ...commonPatch } = patch;
     const next = applyBookingDraftPatch(
-      legacyNotes ? { ...fields, specialRequests: undefined } : fields,
-      organizer ? patch : legacyPatch,
+      fields,
+      organizer ? patch : commonPatch,
     );
-
-    if (legacyNotes && patch.specialRequests === undefined)
-      next.specialRequests = notes;
 
     if (!next.requestedDates?.length) delete next.requestedDates;
 
@@ -86,12 +81,7 @@ export function updateBookingDraftData({
         delete next.venueMode;
     }
 
-    const resolved = await resolveBookingDraft(
-      trx,
-      next,
-      organizer !== undefined || patch.packageId != null,
-      organizer,
-    );
+    const resolved = await resolveBookingDraft(trx, next, true, organizer);
 
     const invalidSelections = resolved.missingFields.filter(
       (field) =>
@@ -106,19 +96,8 @@ export function updateBookingDraftData({
 
     // A package ID must refer to an available catalog row before it can
     // replace the current selection. Keep other valid edits from this turn.
-    const invalidPackage =
-      patch.packageId != null && invalidSelections.includes("packageId");
-    let outOfRange = resolved.outOfRange;
-
-    if (invalidPackage) {
-      if (fields.packageId) {
-        next.packageId = fields.packageId;
-        outOfRange = (await resolveBookingDraft(trx, next, false, organizer))
-          .outOfRange;
-      } else {
-        delete next.packageId;
-      }
-    }
+    if (patch.packageId && invalidSelections.includes("packageId"))
+      restoreField(next, fields, "packageId");
 
     if (
       organizer &&
@@ -130,7 +109,6 @@ export function updateBookingDraftData({
     }
 
     if (
-      organizer &&
       patch.upsertServices?.length &&
       invalidSelections.includes("requestedServices")
     ) {
@@ -146,71 +124,69 @@ export function updateBookingDraftData({
           (previous) => previous.serviceId === item.serviceId,
         );
       });
-
-      if (!fields.requestedServices && !next.requestedServices?.length)
-        delete next.requestedServices;
     }
+
+    if (!next.requestedServices?.length) delete next.requestedServices;
 
     const changed = JSON.stringify(fields) !== JSON.stringify(next);
     let revision = previous?.revision ?? null;
 
     if (changed) {
-      const requestedDays = next.requestedDates?.map((date) => ({
-        date,
-        startsAt: null,
-        endsAt: null,
-      }));
-
+      const details = assistantDraftDetailsSchema.parse({
+        contact:
+          next.contactName || next.phoneNumber
+            ? { name: next.contactName, phoneNumber: next.phoneNumber }
+            : undefined,
+        guestCount: next.guestCount,
+        venuePreference: next.preferredVenueLocation,
+        notes: next.specialRequests,
+        budget: next.budget,
+        dateIntent: next.dateIntent,
+        dateFlexible: next.dateFlexible,
+        datePreference: next.datePreference,
+        venueMode: next.venueMode,
+      });
       const values = {
         package_id: next.packageId ?? null,
+        venue_id: next.venueId ?? null,
         event_type: next.eventType ?? null,
-        duration_mode: next.durationMode ?? null,
-        preferred_date: requestedDays?.[0]?.date ?? null,
-        requested_days: requestedDays?.length
-          ? JSON.stringify(requestedDays)
-          : null,
         time_zone: next.timeZone ?? null,
-        guest_count: next.guestCount ?? null,
-        contact_name: next.contactName ?? null,
-        phone_number: next.phoneNumber ?? null,
-        preferred_venue_location: next.preferredVenueLocation ?? null,
-        special_requests: next.specialRequests ?? null,
-        budget: next.budget ?? null,
-        requested_services: next.requestedServices
-          ? JSON.stringify(next.requestedServices)
-          : null,
-        out_of_range: outOfRange,
-        ...(organizer
-          ? {
-              venue_id: next.venueId ?? null,
-              inquiry_details: JSON.stringify({
-                submissionKey: organizer.submissionKey,
-                dateFlexible: next.dateFlexible,
-                datePreference: next.datePreference,
-                venueMode: next.venueMode,
-              }),
-            }
-          : {}),
+        submission_key: organizer?.submissionKey ?? null,
+        inquiry_details: JSON.stringify(details),
       };
       const draft = previous
         ? await trx
             .updateTable("booking_requests")
             .set({ ...values, updated_at: nextBookingRevision })
             .where("id", "=", previous.id)
+            .where("organizer_id", "=", conversation.organizer_id)
             .where("submitted_at", "is", null)
-            .returning(["id", bookingRevision.as("revision")])
+            .returning(["id", "organizer_id", bookingRevision.as("revision")])
             .executeTakeFirstOrThrow()
         : await trx
             .insertInto("booking_requests")
             .values({
               ...values,
-              ...(organizer ? { organizer_id: organizer.id } : {}),
+              organizer_id: conversation.organizer_id,
               customer_id: conversation.customer_id,
               reference: `BR-${randomUUID().toUpperCase()}`,
               submitted_at: null,
             })
-            .returning(["id", bookingRevision.as("revision")])
+            .returning(["id", "organizer_id", bookingRevision.as("revision")])
             .executeTakeFirstOrThrow();
+
+      await writeBookingIntakeData(
+        trx,
+        draft,
+        next.requestedDates ?? [],
+        resolved.requestedServices,
+        !!previous,
+        next.requestedServices?.flatMap(({ serviceId }) =>
+          serviceId && resolved.unavailableListingIds.includes(serviceId)
+            ? [serviceId]
+            : [],
+        ),
+      );
 
       if (!previous)
         await trx
@@ -306,6 +282,11 @@ export async function removeLinkedBookingDraftData(
     .where("booking_request_id", "=", draftId)
     .returning("id")
     .executeTakeFirstOrThrow();
+  await trx
+    .deleteFrom("event_days")
+    .where("booking_request_id", "=", draftId)
+    .where("status", "=", "requested")
+    .execute();
   await trx
     .deleteFrom("booking_requests")
     .where("id", "=", draftId)

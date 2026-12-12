@@ -685,16 +685,16 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   ).json();
   assert.equal(alphaBooking.packageId, alphaPackageId);
   assert.equal(alphaBooking.organizerName, "Alpha Events");
-  assert.equal(alphaBooking.outOfRange, true);
+  assert.equal(alphaBooking.exceedsGuestCapacity, true);
   assert.equal(alphaBooking.status, "under_review");
-  assert.equal(alphaBooking.budget, "15000 PHP");
+  assert.equal(alphaBooking.inquiryDetails.budget, "15000 PHP");
   const { bookingRequest: betaBooking } = await (
     await request(betaBookingPath, betaAdmin)
   ).json();
   assert.equal(betaBooking.packageId, betaPackageId);
   assert.equal(alphaBooking.packageName, "Garden Wedding");
   assert.equal(betaBooking.packageName, alphaBooking.packageName);
-  assert.equal(betaBooking.specialRequests, "Garden setup");
+  assert.equal(betaBooking.inquiryDetails.notes, "Garden setup");
   const serviceThread = await (
     await request(`${alphaInboxPath}/${service.conversationId}`, alphaAdmin)
   ).json();
@@ -887,7 +887,6 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   } = submission();
   const created = await request("/booking-requests", buyer, {
     ...fields,
-    durationMode: "one_day",
     preferredVenueLocation: venueDetails,
     specialRequests: notes,
   });
@@ -963,8 +962,13 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
     venueId: venue.rows[0].id,
     venueMode: "catalog",
     services: [
-      { serviceId: alphaServiceId, requestedHours: 3 },
+      { serviceId: alphaServiceId, requestedHours: 3, notes: "Ivory roses" },
       { serviceId: second.rows[0].id },
+      {
+        customName: "Bilingual host",
+        requestedHours: 1.5,
+        notes: "Cebuano and English",
+      },
     ],
   };
   const path = `/organizers/${alphaId}/inquiries`;
@@ -982,75 +986,93 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
 
   assert.deepEqual(retry, receipt);
   const { rows } = await pool.query(
-    `select preferred_date, requested_days, inquiry_details, venue_id, requested_services,
-      contact_name, phone_number, preferred_venue_location, special_requests, budget
-      from booking_requests where id = $1`,
+    "select * from booking_requests where id = $1",
     [receipt.inquiryId],
   );
-  assert.equal(rows[0].preferred_date, null);
-  assert.equal(rows[0].requested_days, null);
-  assert.equal(rows[0].contact_name, null);
-  assert.equal(rows[0].phone_number, null);
-  assert.equal(rows[0].preferred_venue_location, null);
-  assert.equal(rows[0].special_requests, null);
-  assert.equal(rows[0].budget, null);
+  assert.equal(Object.keys(rows[0]).length, 15);
+  assert.deepEqual(rows[0].agreed_details, {});
   assert.equal(rows[0].venue_id, venue.rows[0].id);
-  assert.deepEqual(
-    rows[0].requested_services.map(
-      ({
-        serviceId,
-        name,
-        hours,
-        notes,
-        included,
-        offer,
-      }: {
-        serviceId: string;
-        name: string;
-        hours: number | null;
-        notes: string | null;
-        included: boolean;
-        offer?: unknown;
-      }) => ({ serviceId, name, hours, notes, included, offer }),
-    ),
-    [
-      {
-        serviceId: alphaServiceId,
-        name: "Alpha Florals",
-        hours: 3,
-        notes: null,
-        included: false,
-        offer: undefined,
-      },
-      {
-        serviceId: second.rows[0].id,
-        name: "Music",
-        hours: null,
-        notes: null,
-        included: false,
-        offer: undefined,
-      },
-    ],
+  const days = await pool.query(
+    "select id from event_days where booking_request_id = $1",
+    [receipt.inquiryId],
   );
+  assert.equal(days.rowCount, 0);
+  const services = await pool.query(
+    `select organizer_id, service_id, service_name, requested_hours, notes, added_by, pricing, offer
+     from event_services where booking_request_id = $1 order by created_at, id`,
+    [receipt.inquiryId],
+  );
+  assert.deepEqual(services.rows, [
+    {
+      organizer_id: alphaId,
+      service_id: alphaServiceId,
+      service_name: "Alpha Florals",
+      requested_hours: "3",
+      notes: "Ivory roses",
+      added_by: "customer",
+      pricing: {
+        hourlyRatePesos: 1000,
+        fixedPricePesos: null,
+        includedHours: null,
+      },
+      offer: null,
+    },
+    {
+      organizer_id: alphaId,
+      service_id: second.rows[0].id,
+      service_name: "Music",
+      requested_hours: null,
+      notes: null,
+      added_by: "customer",
+      pricing: null,
+      offer: null,
+    },
+    {
+      organizer_id: alphaId,
+      service_id: null,
+      service_name: "Bilingual host",
+      requested_hours: "1.5",
+      notes: "Cebuano and English",
+      added_by: "customer",
+      pricing: null,
+      offer: null,
+    },
+  ]);
   assert.deepEqual(rows[0].inquiry_details, {
     contact: { name: "Test Buyer", phoneNumber: "09171234567" },
     dateFlexible: true,
     datePreference: "Any Saturday",
     package: { id: alphaPackageId, name: "Garden Wedding" },
     venue: { id: venue.rows[0].id, name: "Garden Hall" },
-    services: [
-      { serviceId: alphaServiceId, name: "Alpha Florals", requestedHours: 3 },
-      { serviceId: second.rows[0].id, name: "Music", requestedHours: null },
-    ],
+    guestCount: 55,
     venueMode: "catalog",
-    venueDetails: "Davao",
+    venuePreference: "Davao",
     notes: "Garden setup",
     budget: "15000 PHP",
   });
-  assert.equal(
-    (await request(path, buyer, { ...submission(), requestedDays: [] })).status,
-    201,
+  const unknown = await request(path, buyer, {
+    ...submission(),
+    requestedDays: [],
+  });
+  assert.equal(unknown.status, 201);
+  const unknownRecord = await pool.query(
+    `select inquiry_details, (select count(*)::int from event_days where booking_request_id = b.id) as days
+     from booking_requests b where id = $1`,
+    [(await unknown.json()).inquiryId],
   );
+  assert.equal(unknownRecord.rows[0].inquiry_details.dateFlexible, false);
+  assert.equal(unknownRecord.rows[0].days, 0);
+
+  for (const services of [
+    [{ customName: "Host" }, { customName: " host " }],
+    [{ serviceId: alphaServiceId }, { serviceId: alphaServiceId }],
+    [{ serviceId: alphaServiceId, customName: "Host" }],
+  ])
+    assert.equal(
+      (await request(path, buyer, { ...submission(), services })).status,
+      400,
+    );
+
   assert.equal(
     (await request(path, buyer, { ...submission(), phoneNumber: "" })).status,
     400,
@@ -1077,11 +1099,18 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
   });
   assert.equal(multi.status, 201, await multi.clone().text());
   const record = await pool.query(
-    "select preferred_date, requested_days from booking_requests where id = $1",
+    "select day::text, status, starts_at, ends_at from event_days where booking_request_id = $1 order by day",
     [(await multi.json()).inquiryId],
   );
-  assert.equal(record.rows[0].preferred_date, "2099-07-08");
-  assert.equal(record.rows[0].requested_days.length, 2);
+  assert.deepEqual(
+    record.rows,
+    ["2099-07-08", "2099-07-09"].map((day) => ({
+      day,
+      status: "requested",
+      starts_at: null,
+      ends_at: null,
+    })),
+  );
 });
 
 test("Messages inquiry and the legacy form can compete for the same thread and package", async () => {
@@ -1098,7 +1127,6 @@ test("Messages inquiry and the legacy form can compete for the same thread and p
     phoneNumber: reviewed.phoneNumber,
     timeZone: reviewed.timeZone,
     requestedDays: reviewed.requestedDays,
-    durationMode: "one_day",
   };
 
   const results = await Promise.all([
@@ -1220,7 +1248,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
     customerRecord.bookingRequest.organizerName,
     "Alpha Events Renamed",
   );
-  assert.equal(customerRecord.bookingRequest.specialRequests, input.notes);
+  assert.equal(customerRecord.bookingRequest.inquiryDetails.notes, input.notes);
   const inquiry = await operations(`/inquiries/${receipt.inquiryId}`, buyer);
   assert.equal(inquiry.status, 200);
   assert.equal(
@@ -1350,9 +1378,12 @@ test("organizers can quote and revise package-free storefront inquiries within t
 
   const { bookingRequest } = await read(scoped(""));
   assert.equal(bookingRequest.packageId, null);
-  assert.equal(bookingRequest.guestCount, 100);
+  assert.equal(bookingRequest.inquiryDetails.guestCount, 100);
   assert.equal(bookingRequest.inquiryDetails.dateFlexible, true);
-  assert.equal(bookingRequest.inquiryDetails.venueDetails, "Customer garden");
+  assert.equal(
+    bookingRequest.inquiryDetails.venuePreference,
+    "Customer garden",
+  );
   assert.equal(bookingRequest.requestedServices[0].hours, 3);
   await read(scoped("/quotations/prepare"), 409);
   await read(scoped("/quotations", alphaAdmin, alphaId), 404);
@@ -1679,7 +1710,9 @@ test("mixed storefront quotations preserve package inclusions and can replace an
 
   const { bookingRequest } = await scoped("", undefined, 200);
   assert.equal(bookingRequest.inquiryDetails.venue.id, venue.rows[0].id);
-  assert.equal(bookingRequest.inquiryDetails.services[0].requestedHours, 3);
+  assert.equal(bookingRequest.requestedServices[0].hours, 3);
+  assert.equal(bookingRequest.requestedServices[0].included, true);
+  assert.equal(bookingRequest.requestedServices[0].offer, undefined);
   const conflict = await scoped(
     "/addons",
     {
@@ -1898,7 +1931,10 @@ test("confirmation requires the business rule, pins the issued scope and creates
       expectedRevision: before.revision,
       expectedBookingRevision: before.bookingRevision,
       requestId: randomUUID(),
-      action: step,
+      action:
+        step.kind === "record_consultation_outcome"
+          ? { ...step, consultationId: before.consultations[0].id }
+          : step,
     });
   }
 
@@ -2848,8 +2884,8 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
     rows: [draft],
   } = await pool.query(
     `insert into booking_requests
-       (organizer_id, customer_id, reference, event_type, submitted_at, out_of_range)
-       values ($1, $2, 'BR-MESSAGES-DRAFT', 'Old draft event', null, false)
+       (organizer_id, customer_id, reference, event_type, submitted_at)
+       values ($1, $2, 'BR-MESSAGES-DRAFT', 'Old draft event', null)
        returning id, reference`,
     [organizerId, customerId],
   );
@@ -3019,9 +3055,7 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
   assert.equal(saved.eventType, input.eventType);
   assert.equal(saved.inquiryDetails.venue.id, venue.id);
   assert.deepEqual(
-    saved.inquiryDetails.services.map(
-      ({ requestedHours }: { requestedHours: number | null }) => requestedHours,
-    ),
+    saved.requestedServices.map(({ hours }: { hours: number | null }) => hours),
     [2, null],
   );
   const desk = await app.request(

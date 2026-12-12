@@ -256,38 +256,39 @@ export async function buildAssistantContext({
   return {
     currentDateTime: new Date().toISOString(),
     timeZone: booking?.timeZone ?? "Asia/Manila",
-    bookingRequest: booking
-      ? {
-          reference: booking.reference,
-          status: booking.status,
-          eventType: booking.eventType,
-          guestCount: booking.guestCount,
-          timeZone: booking.timeZone,
-          requestedDays:
-            booking.requestedDays?.map((day) => ({
-              date: day.date,
-              startsAt: day.startsAt,
-              endsAt: day.endsAt,
-              operationalSchedule: day.operationalSchedule
-                ? {
-                    day: day.operationalSchedule.day,
-                    startsAt: day.operationalSchedule.startsAt,
-                    endsAt: day.operationalSchedule.endsAt,
-                    timeZone: day.operationalSchedule.timeZone,
-                    status: day.operationalSchedule.status,
-                  }
-                : null,
-            })) ?? null,
-          ...(booking.requestedDays === null
-            ? {
-                preferredDate: booking.preferredDate,
-                startsAt: booking.startsAt,
-                endsAt: booking.endsAt,
-              }
-            : {}),
-          preferredVenueLocation: booking.preferredVenueLocation,
-          specialRequests: booking.specialRequests,
-        }
-      : null,
+    bookingRequest: booking ? projectBookingContext(booking) : null,
+  };
+}
+
+// Keep customer contact details, internal IDs and staff-only data out of the model.
+export function projectBookingContext(
+  booking: NonNullable<Awaited<ReturnType<typeof getBookingRequestService>>>,
+) {
+  return {
+    reference: booking.reference,
+    status: booking.status,
+    eventType: booking.eventType,
+    guestCount: booking.resolvedDetails.guestCount ?? null,
+    timeZone: booking.timeZone,
+    requestedDays: (booking.requestedDays ?? []).map(
+      ({ date, startsAt, endsAt, operationalSchedule }) => ({
+        date,
+        startsAt,
+        endsAt,
+        operationalSchedule: operationalSchedule
+          ? {
+              day: operationalSchedule.day,
+              startsAt: operationalSchedule.startsAt,
+              endsAt: operationalSchedule.endsAt,
+              timeZone: operationalSchedule.timeZone,
+              status: operationalSchedule.status,
+            }
+          : null,
+      }),
+    ),
+    dateFlexible: booking.inquiryDetails.dateFlexible,
+    datePreference: booking.inquiryDetails.datePreference,
+    preferredVenueLocation: booking.resolvedDetails.venue ?? null,
+    specialRequests: booking.inquiryDetails.notes,
   };
 }

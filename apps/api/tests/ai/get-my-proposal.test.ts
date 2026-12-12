@@ -1,3 +1,4 @@
+import { addBookingServices, inquiryFixture } from "./booking-fixtures.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -81,11 +82,8 @@ async function booking(customerId: string, packageId: string | null) {
         customer_id: customerId,
         package_id: packageId,
         event_type: "Wedding",
-        preferred_date: "2099-01-01",
         time_zone: "Asia/Manila",
-        contact_name: "Fixture",
-        phone_number: "fixture",
-        out_of_range: false,
+        inquiry_details: inquiryFixture(),
       })
       .returning("id")
       .executeTakeFirstOrThrow()
@@ -334,13 +332,7 @@ test("booking details return current service offers and unpriced requests for th
   const conversationId = await conversation(customerId, bookingId);
   const requestedServices = [
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Lighting",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: 4,
         fixedPricePesos: 2000,
@@ -349,13 +341,7 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Photographer",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: 4,
         fixedPricePesos: null,
@@ -364,13 +350,7 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Sound",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: null,
         fixedPricePesos: 1200,
@@ -379,13 +359,7 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Large offer",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: 1,
         fixedPricePesos: 2147483647,
@@ -394,21 +368,10 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      serviceId: null,
       name: "Host",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
     },
   ];
-  await db
-    .updateTable("booking_requests")
-    .set({
-      requested_services: sql`${JSON.stringify(requestedServices)}::jsonb`,
-    })
-    .where("id", "=", bookingId)
-    .execute();
+  await addBookingServices(db, bookingId, requestedServices);
   const { getBookingDetailsService } =
     await import("../../src/services/ai/get-my-booking-facts.js");
   const result = await getBookingDetailsService({
@@ -455,8 +418,8 @@ test("booking details return current service offers and unpriced requests for th
   assert.equal(result.bookingRequest.selectedCatalogPackage, null);
   assert.equal(result.bookingRequest.eventType, "Wedding");
   assert.equal(result.bookingRequest.timeZone, "Asia/Manila");
-  assert.equal(result.bookingRequest.requestedDays, null);
-  assert.equal(result.bookingRequest.preferredDate, "2099-01-01");
+  assert.deepEqual(result.bookingRequest.requestedDays, []);
+  assert.equal(result.bookingRequest.dateFlexible, false);
   assert.doesNotMatch(
     JSON.stringify(result),
     /contactName|phoneNumber|customerId|bookingRequestId/,

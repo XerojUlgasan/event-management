@@ -181,7 +181,6 @@ test("a booking review keeps customer language and renders verified details", as
   const body = bookingReviewBody(
     {
       eventType: "Birthday *with karaoke*",
-      durationMode: "one_day",
       requestedDates: ["2030-07-22"],
       timeZone: "Asia/Manila",
       contactName: "Rosa Rivera",
@@ -207,7 +206,7 @@ test("a booking review keeps customer language and renders verified details", as
           updatedAt: null,
         },
       ],
-      outOfRange: true,
+      exceedsGuestCapacity: true,
     },
     false,
     copy.copy,
