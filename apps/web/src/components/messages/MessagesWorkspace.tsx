@@ -33,13 +33,24 @@ import type {
   ChatMessage,
 } from "../../lib/data/messages/conversations";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import { ConversationBooking } from "../booking-requests/ConversationBooking";
+import {
+  ConversationEventInquiry,
+  ConversationInquiryAction,
+} from "../booking-requests/ConversationEventInquiry";
 import { Quotations } from "../quotations/Quotations";
 import {
   ConversationContext,
   type ConversationContextView,
 } from "./ConversationContext";
 import "../../styles/messages/messages.css";
+import {
+  MessageBack,
+  MessageComposer,
+  MessageHeader,
+  MessageHistory,
+  MessagesLayout,
+  messagesNarrowQuery,
+} from "./MessagesLayout";
 import { MessageAttachments, MessageImages } from "./MessageImages";
 import { CatalogRecommendations } from "./CatalogRecommendations";
 import { SharedCatalogCard } from "./SharedCatalogCard";
@@ -90,6 +101,7 @@ const handoffReason = {
 
 export function MessagesWorkspace({
   viewerRole,
+  modernWorkspace = false,
   conversations,
   activeConversation,
   conversationFeed,
@@ -98,6 +110,8 @@ export function MessagesWorkspace({
   messages,
   loading,
   error,
+  inboxLoading = loading,
+  inboxError = error,
   onRetry,
   onSend,
   failedMessageIds = [],
@@ -112,6 +126,9 @@ export function MessagesWorkspace({
   threadEmpty,
   onNewChat,
   newChatBusy = false,
+  newConversation = false,
+  newChatRequested = false,
+  onSendNewConversation,
   sendDisabled = false,
   hasOlder = false,
   loadingOlder = false,
@@ -127,9 +144,10 @@ export function MessagesWorkspace({
 }: {
   requestedQuotationId?: string | null;
   organizerWorkspace?: { id: string; name: string };
-  onBookingSubmitted?: () => void;
+  onBookingSubmitted?: (conversationId: string) => void;
   onBookingClosed?: () => void;
   viewerRole: "admin" | "customer";
+  modernWorkspace?: boolean;
   conversations: ChatConversation[];
   activeConversation?: ChatConversation | null;
   conversationFeed?: {
@@ -143,6 +161,8 @@ export function MessagesWorkspace({
   messages: ChatMessage[];
   loading: boolean;
   error: string | null;
+  inboxLoading?: boolean;
+  inboxError?: string | null;
   onRetry?: () => void;
   onSend: (
     body: string,
@@ -167,6 +187,9 @@ export function MessagesWorkspace({
   threadEmpty: { title: string; body: string };
   onNewChat?: () => void;
   newChatBusy?: boolean;
+  newConversation?: boolean;
+  newChatRequested?: boolean;
+  onSendNewConversation?: (body: string, files: File[]) => Promise<boolean>;
   sendDisabled?: boolean;
   hasOlder?: boolean;
   loadingOlder?: boolean;
@@ -182,14 +205,15 @@ export function MessagesWorkspace({
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const draft = activeId ? (drafts[activeId] ?? "") : "";
+  const draftKey = newConversation ? "" : activeId;
+  const draft = draftKey === null ? "" : (drafts[draftKey] ?? "");
   const reviewPins = useRef<Record<string, string | null | undefined>>({});
   const respondedToSuggestion = useRef<Record<string, string>>({});
 
   const setDraft = (value: string) => {
-    if (!activeId) return;
+    if (draftKey === null) return;
 
-    if (viewerRole === "customer")
+    if (viewerRole === "customer" && activeId)
       reviewPins.current[activeId] = reviewForComposition(
         draft,
         value,
@@ -198,11 +222,11 @@ export function MessagesWorkspace({
       );
 
     setSendError("");
-    setDrafts((previous) => ({ ...previous, [activeId]: value }));
+    setDrafts((previous) => ({ ...previous, [draftKey]: value }));
   };
 
   const [fileDrafts, setFileDrafts] = useState<Record<string, File[]>>({});
-  const files = activeId ? (fileDrafts[activeId] ?? []) : [];
+  const files = draftKey === null ? [] : (fileDrafts[draftKey] ?? []);
   const sendKeys = useRef<
     Record<
       string,
@@ -225,6 +249,8 @@ export function MessagesWorkspace({
   const generation = useRequestGeneration();
   const thread = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const welcomeHeading = useRef<HTMLHeadingElement>(null);
+  const welcomeComposerPosition = useRef<number | null>(null);
   const inbox = useRef<HTMLElement>(null);
   const inboxBoundary = useRef<HTMLDivElement>(null);
   const historyBoundary = useRef<HTMLDivElement>(null);
@@ -247,7 +273,9 @@ export function MessagesWorkspace({
   const isTeam = viewerRole === "customer";
   const detailsOpen =
     context?.conversationId === active?.id && context?.view === "details";
-  const composerDisabled = !activeId || (!isTeam && sending) || sendDisabled;
+  const composerDisabled = newConversation
+    ? !onSendNewConversation
+    : !activeId || (!isTeam && sending) || sendDisabled;
   const suggestedMessage =
     isTeam && active && !composerDisabled && !aiReplyPending
       ? latestSuggestedReplyMessage(messages)
@@ -272,6 +300,7 @@ export function MessagesWorkspace({
     setSendError("");
     setContext(null);
     setQuotationId(null);
+    setBookingConversationId(null);
     generation.bump();
 
     return () => {
@@ -417,9 +446,66 @@ export function MessagesWorkspace({
     conversationOpen,
   ]);
 
+  useLayoutEffect(() => {
+    if (!newChatRequested) return;
+
+    const focus = window.matchMedia(messagesNarrowQuery).matches
+      ? welcomeHeading.current
+      : composer.current;
+    focus?.focus({ preventScroll: true });
+  }, [newChatRequested]);
+
+  useLayoutEffect(() => {
+    if (newConversation || welcomeComposerPosition.current === null) return;
+
+    const form = composer.current?.form;
+    const from = welcomeComposerPosition.current;
+    welcomeComposerPosition.current = null;
+
+    if (
+      !form ||
+      typeof form.animate !== "function" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+
+    form.animate(
+      [
+        {
+          transform: `translateY(${from - form.getBoundingClientRect().top}px)`,
+        },
+        { transform: "translateY(0)" },
+      ],
+      { duration: 180, easing: "ease-out" },
+    );
+  }, [newConversation]);
+
   async function send(suggestion?: { messageId: string; body: string }) {
     const body = suggestion?.body ?? draft.trim();
     const sentFiles = suggestion ? [] : files;
+
+    if (newConversation && onSendNewConversation) {
+      if ((!body && !sentFiles.length) || newChatBusy) return;
+
+      setSendError("");
+      welcomeComposerPosition.current =
+        composer.current?.form?.getBoundingClientRect().top ?? null;
+
+      try {
+        if (await onSendNewConversation(body, sentFiles)) {
+          setDrafts((previous) => ({ ...previous, "": "" }));
+          setFileDrafts((previous) => ({ ...previous, "": [] }));
+          composer.current?.focus({ preventScroll: true });
+        } else {
+          welcomeComposerPosition.current = null;
+        }
+      } catch (cause) {
+        welcomeComposerPosition.current = null;
+        setSendError(notifyError(cause, "Unable to start a new chat."));
+      }
+
+      return;
+    }
 
     if (
       (!body && !sentFiles.length) ||
@@ -525,191 +611,180 @@ export function MessagesWorkspace({
     }
   }
 
-  return (
-    <div
-      className={`customer-messages messages-workspace ${conversationOpen ? "conversation-open" : ""}`}
-    >
-      <aside ref={inbox} tabIndex={0} aria-label="Conversations">
-        {isTeam && onNewChat && (
-          <div className="messages-sidebar-head">
-            <Button
-              variant="secondary"
-              type="button"
-              className="messages-new-chat"
-              icon="plus"
-              onClick={onNewChat}
-              disabled={newChatBusy}
-            >
-              {newChatBusy ? "Starting…" : "New chat"}
-            </Button>
-          </div>
-        )}
-        {conversations.map((conversation) => {
-          const name = isTeam
-            ? conversation.eventType ||
-              (conversation.isOrganizerAssistant &&
-                conversation.organizerName) ||
-              "General questions"
-            : conversation.customerName;
-          const conversationAvatar = isTeam
-            ? initialsFromName(conversation.organizerName ?? "Organizer")
-            : initialsFromName(conversation.customerName);
+  const conversationList = (
+    <>
+      {isTeam && onNewChat && (
+        <div className="messages-sidebar-head">
+          <Button
+            variant="secondary"
+            type="button"
+            className="messages-new-chat"
+            icon="plus"
+            onClick={onNewChat}
+            disabled={newChatBusy}
+          >
+            {newChatBusy ? "Starting…" : "New chat"}
+          </Button>
+        </div>
+      )}
+      {conversations.map((conversation) => {
+        const name = isTeam
+          ? conversation.eventType ||
+            (conversation.isOrganizerAssistant && conversation.organizerName) ||
+            "General questions"
+          : conversation.customerName;
+        const conversationAvatar = isTeam
+          ? initialsFromName(conversation.organizerName ?? "Organizer")
+          : initialsFromName(conversation.customerName);
 
-          return (
-            <Button
-              variant="plain"
-              type="button"
-              key={conversation.id}
-              className={`conversation-row ${conversation.id === activeId ? "active" : ""}`}
-              aria-pressed={conversation.id === activeId}
-              onClick={() => onSelect(conversation.id)}
-            >
-              <Avatar
-                className="conversation-row-avatar"
-                tone={isTeam ? "accent" : "default"}
-                initials={conversationAvatar}
-              />
-              <span className="conversation-copy">
-                <span className="conversation-identity">
-                  <strong title={name}>{name}</strong>
-                  {!isTeam &&
-                    conversation.bookingRequestId &&
-                    conversation.eventType && (
-                      <Badge
-                        className="conversation-event"
-                        title={conversation.eventType}
-                      >
-                        {conversation.eventType}
-                      </Badge>
-                    )}
-                </span>
-                {isTeam && conversation.bookingRequestId && (
-                  <small className="conversation-reference">
-                    {[
-                      conversation.organizerName,
-                      conversation.eventPreferredDate
-                        ? `Requested ${bookingDate(conversation.eventPreferredDate)}`
-                        : "Date to be arranged",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                )}
-                <small className="conversation-preview">
-                  {preview(conversation)}
-                </small>
-                {(drafts[conversation.id] ||
-                  (fileDrafts[conversation.id]?.length ?? 0) > 0) && (
-                  <small className="conversation-draft">Draft</small>
-                )}
-              </span>
-              <span className="conversation-badges">
-                <time
-                  dateTime={conversation.updatedAt}
-                  title={new Date(conversation.updatedAt).toLocaleString()}
-                >
-                  {dayKey(conversation.updatedAt) ===
-                  dayKey(new Date().toISOString())
-                    ? enPhTimeFormatter.format(new Date(conversation.updatedAt))
-                    : `${dayLabel(conversation.updatedAt)} · ${enPhTimeFormatter.format(new Date(conversation.updatedAt))}`}
-                </time>
-                {conversation.unreadCount > 0 && (
-                  <Badge
-                    className="conversation-unread"
-                    tone="accent"
-                    variant="counter"
-                    aria-label={`${conversation.unreadCount} unread messages`}
-                  >
-                    {conversation.unreadCount > 9
-                      ? "9+"
-                      : conversation.unreadCount}
-                  </Badge>
-                )}
-                {viewerRole === "admin" && conversation.aiHandoff?.pending && (
-                  <Badge tone="warning">Needs attention</Badge>
-                )}
-              </span>
-            </Button>
-          );
-        })}
-        {!loading && conversations.length === 0 && (
-          <div className="messages-list-empty">
-            <strong>
-              {error ? "Could not load messages" : listEmpty.title}
-            </strong>
-            <p>{error || listEmpty.body}</p>
-            {error && onRetry && (
-              <Button
-                variant="secondary"
-                size="small"
-                type="button"
-                className="messages-retry"
-                onClick={onRetry}
-              >
-                Try again
-              </Button>
-            )}
-          </div>
-        )}
-        {conversationFeed && (
-          <div className="messages-list-footer" ref={inboxBoundary}>
-            {conversationFeed.error ? (
-              <div role="alert">
-                <p>{conversationFeed.error}</p>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={conversationFeed.onLoadMore}
-                >
-                  Try again
-                </Button>
-              </div>
-            ) : (
-              <p role="status">
-                {conversationFeed.pending || (loading && !conversations.length)
-                  ? "Loading conversations…"
-                  : conversationFeed.hasMore
-                    ? "Scroll for more conversations"
-                    : conversations.length
-                      ? "All conversations loaded"
-                      : ""}
-              </p>
-            )}
-          </div>
-        )}
-      </aside>
-
-      <section aria-label="Conversation">
-        <header className="message-thread-head">
+        return (
           <Button
             variant="plain"
             type="button"
-            className="message-back"
-            onClick={onBack}
-            aria-label="Back to conversations"
+            key={conversation.id}
+            className={`conversation-row ${conversation.id === activeId ? "active" : ""}`}
+            aria-pressed={conversation.id === activeId}
+            onClick={() => onSelect(conversation.id)}
           >
-            <Icon name="chevron" size={16} />
-            <span>Back</span>
+            <Avatar
+              className="conversation-row-avatar"
+              tone={isTeam ? "accent" : "default"}
+              initials={conversationAvatar}
+            />
+            <span className="conversation-copy">
+              <span className="conversation-identity">
+                <strong title={name}>{name}</strong>
+                {!isTeam &&
+                  conversation.bookingRequestId &&
+                  conversation.eventType && (
+                    <Badge
+                      className="conversation-event"
+                      title={conversation.eventType}
+                    >
+                      {conversation.eventType}
+                    </Badge>
+                  )}
+              </span>
+              {isTeam && conversation.bookingRequestId && (
+                <small className="conversation-reference">
+                  {[
+                    conversation.organizerName,
+                    conversation.eventPreferredDate
+                      ? `Requested ${bookingDate(conversation.eventPreferredDate)}`
+                      : "Date to be arranged",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              )}
+              <small className="conversation-preview">
+                {preview(conversation)}
+              </small>
+              {(drafts[conversation.id] ||
+                (fileDrafts[conversation.id]?.length ?? 0) > 0) && (
+                <small className="conversation-draft">Draft</small>
+              )}
+            </span>
+            <span className="conversation-badges">
+              <time
+                dateTime={conversation.updatedAt}
+                title={new Date(conversation.updatedAt).toLocaleString()}
+              >
+                {dayKey(conversation.updatedAt) ===
+                dayKey(new Date().toISOString())
+                  ? enPhTimeFormatter.format(new Date(conversation.updatedAt))
+                  : `${dayLabel(conversation.updatedAt)} · ${enPhTimeFormatter.format(new Date(conversation.updatedAt))}`}
+              </time>
+              {conversation.unreadCount > 0 && (
+                <Badge
+                  className="conversation-unread"
+                  tone="accent"
+                  variant="counter"
+                  aria-label={`${conversation.unreadCount} unread messages`}
+                >
+                  {conversation.unreadCount > 9
+                    ? "9+"
+                    : conversation.unreadCount}
+                </Badge>
+              )}
+              {viewerRole === "admin" && conversation.aiHandoff?.pending && (
+                <Badge tone="warning">Needs attention</Badge>
+              )}
+            </span>
           </Button>
-          <Avatar tone={isTeam ? "accent" : "default"} initials={avatar} />
-          <div className="message-thread-title">
-            <h2 className="message-thread-name" title={activeName}>
-              {activeName}
-            </h2>
-            <small title={activeDetail}>{activeDetail}</small>
-          </div>
-          {viewerRole === "customer" && active && !active.bookingRequestId && (
+        );
+      })}
+      {inboxLoading && !conversations.length && !conversationFeed && (
+        <p className="messages-list-empty" role="status">
+          Loading conversations…
+        </p>
+      )}
+      {!inboxLoading && conversations.length === 0 && (
+        <div className="messages-list-empty">
+          <strong>
+            {inboxError ? "Could not load messages" : listEmpty.title}
+          </strong>
+          <p>{inboxError || listEmpty.body}</p>
+          {inboxError && onRetry && (
             <Button
               variant="secondary"
-              className="message-booking-action"
-              aria-label="Create booking request"
-              title="Create booking request"
-              aria-haspopup="dialog"
-              onClick={() => setBookingConversationId(active.id)}
+              size="small"
+              type="button"
+              className="messages-retry"
+              onClick={onRetry}
             >
-              <Icon name="plus" size={20} />
-              <span>Create booking request</span>
+              Try again
             </Button>
+          )}
+        </div>
+      )}
+      {conversationFeed && (
+        <div className="messages-list-footer" ref={inboxBoundary}>
+          {conversationFeed.error ? (
+            <div role="alert">
+              <p>{conversationFeed.error}</p>
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={conversationFeed.onLoadMore}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <p role="status">
+              {conversationFeed.pending ||
+              (inboxLoading && !conversations.length)
+                ? "Loading conversations…"
+                : conversationFeed.hasMore
+                  ? "Scroll for more conversations"
+                  : conversations.length
+                    ? "All conversations loaded"
+                    : ""}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  function renderConversation() {
+    if (newConversation) return null;
+
+    return (
+      <>
+        <MessageHeader
+          back={<MessageBack onClick={onBack} />}
+          initials={avatar}
+          accent={isTeam}
+          name={activeName}
+          detail={activeDetail}
+        >
+          {viewerRole === "customer" && active && !active.bookingRequestId && (
+            <ConversationInquiryAction
+              conversation={active}
+              onClick={() => setBookingConversationId(active.id)}
+            />
           )}
           {active && (active.bookingRequestId || onToggleAi) && (
             <div
@@ -822,7 +897,7 @@ export function MessagesWorkspace({
                 ))}
             </div>
           )}
-        </header>
+        </MessageHeader>
         {active?.bookingRequestId && (
           <div className="message-event-context">
             <Icon name="calendar" size={16} />
@@ -844,11 +919,8 @@ export function MessagesWorkspace({
           </div>
         )}
 
-        <div
-          className="message-thread"
+        <MessageHistory
           ref={thread}
-          tabIndex={0}
-          aria-label="Message history"
           aria-live="polite"
           onScroll={() => {
             const element = thread.current;
@@ -1026,69 +1098,13 @@ export function MessagesWorkspace({
               <AssistantTyping />
             </div>
           )}
-        </div>
+        </MessageHistory>
+      </>
+    );
+  }
 
-        {sendError && (
-          <p className="messages-send-error" role="alert">
-            {sendError}
-          </p>
-        )}
-
-        <form
-          className="message-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <span id={composerShortcutId} className="sr-only">
-            Enter to send. Shift plus Enter for a new line.
-          </span>
-          <MessageAttachments
-            files={files}
-            textOnly={!!organizerWorkspace || active?.textOnly === true}
-            onChange={(next) =>
-              activeId &&
-              setFileDrafts((previous) => ({ ...previous, [activeId]: next }))
-            }
-            disabled={composerDisabled}
-          >
-            <Textarea
-              variant="plain"
-              ref={composer}
-              rows={1}
-              aria-label="Write a message"
-              aria-describedby={composerShortcutId}
-              placeholder="Message…"
-              value={draft}
-              disabled={composerDisabled}
-              maxLength={MAX_MESSAGE_BODY_LENGTH}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            <Button
-              type="submit"
-              className="message-send"
-              icon="arrow"
-              pending={!isTeam && sending}
-              aria-label="Send message"
-              title="Send message"
-              disabled={composerDisabled || (!draft.trim() && !files.length)}
-            >
-              <span>Send</span>
-            </Button>
-          </MessageAttachments>
-        </form>
-      </section>
+  const details = (
+    <>
       {visibleQuotationId && (
         <Dialog
           title="Quotation"
@@ -1115,13 +1131,16 @@ export function MessagesWorkspace({
         </Dialog>
       )}
       {bookingConversationId && bookingConversationId === active?.id && (
-        <ConversationBooking
+        <ConversationEventInquiry
+          key={`${active.id}:${active.organizerId ?? ""}:${active.organizerSlug ?? ""}`}
           conversationId={bookingConversationId}
+          organizerId={active.organizerId}
+          organizerSlug={active.organizerSlug}
           onClose={() => {
             setBookingConversationId(null);
             onBookingClosed?.();
           }}
-          onSubmitted={() => onBookingSubmitted?.()}
+          onSubmitted={(conversationId) => onBookingSubmitted?.(conversationId)}
         />
       )}
       {context?.conversationId === activeId && active?.bookingRequestId && (
@@ -1137,6 +1156,103 @@ export function MessagesWorkspace({
           onClose={() => setContext(null)}
         />
       )}
-    </div>
+    </>
+  );
+
+  return (
+    <MessagesLayout
+      className="customer-messages"
+      modern={modernWorkspace}
+      desktopView={newChatRequested ? "draft" : activeId ? "thread" : "inbox"}
+      threadOpen={conversationOpen}
+      inboxRef={inbox}
+      inbox={conversationList}
+      details={details}
+    >
+      {() => (
+        <>
+          {renderConversation()}
+          <div
+            className={
+              newConversation ? "messages-welcome" : "messages-composer-area"
+            }
+          >
+            {newConversation && (
+              <div>
+                <h2 ref={welcomeHeading} tabIndex={-1}>
+                  What are you planning?
+                </h2>
+                <p>Ask about packages, dates, or your event.</p>
+              </div>
+            )}
+            {sendError && (
+              <p className="messages-send-error" role="alert">
+                {sendError}
+              </p>
+            )}
+
+            <MessageComposer
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send();
+              }}
+            >
+              <span id={composerShortcutId} className="sr-only">
+                Enter to send. Shift plus Enter for a new line.
+              </span>
+              <MessageAttachments
+                files={files}
+                textOnly={!!organizerWorkspace || active?.textOnly === true}
+                onChange={(next) =>
+                  draftKey !== null &&
+                  setFileDrafts((previous) => ({
+                    ...previous,
+                    [draftKey]: next,
+                  }))
+                }
+                disabled={composerDisabled || (newConversation && newChatBusy)}
+              >
+                <Textarea
+                  variant="plain"
+                  ref={composer}
+                  rows={1}
+                  aria-label="Write a message"
+                  aria-describedby={composerShortcutId}
+                  placeholder={newConversation ? "Ask a question…" : "Message…"}
+                  value={draft}
+                  disabled={composerDisabled}
+                  readOnly={newConversation && newChatBusy}
+                  maxLength={MAX_MESSAGE_BODY_LENGTH}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                />
+                <Button
+                  type="submit"
+                  className="message-send"
+                  icon="arrow"
+                  pending={newConversation ? newChatBusy : !isTeam && sending}
+                  aria-label="Send message"
+                  title="Send message"
+                  disabled={
+                    composerDisabled || (!draft.trim() && !files.length)
+                  }
+                >
+                  <span>Send</span>
+                </Button>
+              </MessageAttachments>
+            </MessageComposer>
+          </div>
+        </>
+      )}
+    </MessagesLayout>
   );
 }

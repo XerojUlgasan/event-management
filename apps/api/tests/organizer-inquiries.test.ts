@@ -1084,6 +1084,38 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
   assert.equal(record.rows[0].requested_days.length, 2);
 });
 
+test("Messages inquiry and the legacy form can compete for the same thread and package", async () => {
+  const thread = await (
+    await request("/messages/conversations", stranger, {})
+  ).json();
+  const conversationId = thread.conversation.id;
+  const reviewed = submission();
+  const legacy = {
+    conversationId,
+    packageId: alphaPackageId,
+    eventType: reviewed.eventType,
+    contactName: reviewed.contactName,
+    phoneNumber: reviewed.phoneNumber,
+    timeZone: reviewed.timeZone,
+    requestedDays: reviewed.requestedDays,
+    durationMode: "one_day",
+  };
+
+  const results = await Promise.all([
+    request("/booking-requests", stranger, legacy),
+    request(`/organizers/${alphaId}/inquiries`, stranger, {
+      ...reviewed,
+      conversationId,
+      packageId: alphaPackageId,
+    }),
+  ]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [201, 409]);
+  const reread = await (
+    await request(`/messages/conversations/${conversationId}`, stranger)
+  ).json();
+  assert.ok(reread.conversation.bookingRequestId);
+});
+
 test("closed storefront replay, atomic recovery, and member inbox notification revocation", async () => {
   const path = `/organizers/${alphaId}/inquiries`;
   const memberPath = `/organizer-workspaces/${alphaId}`;
@@ -2795,4 +2827,268 @@ test("photo-only customer reply reopens a closed inquiry and stays private", asy
   } finally {
     globalThis.fetch = fetch;
   }
+});
+
+test("Messages inquiry promotes the reviewed draft in place and safely replays the receipt", async () => {
+  const { id: customerId } = await (
+    await request("/me", catalogCustomer)
+  ).json();
+  const organizerId = randomUUID();
+  await pool.query(
+    "insert into organizers (id, slug, name, published_at) values ($1, 'message-events', 'Message Events', now())",
+    [organizerId],
+  );
+  const { id: adminId } = await (await request("/me", betaAdmin)).json();
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role, activated_at) values ($1, $2, 'admin', null)",
+    [organizerId, adminId],
+  );
+
+  const {
+    rows: [draft],
+  } = await pool.query(
+    `insert into booking_requests
+       (organizer_id, customer_id, reference, event_type, submitted_at, out_of_range)
+       values ($1, $2, 'BR-MESSAGES-DRAFT', 'Old draft event', null, false)
+       returning id, reference`,
+    [organizerId, customerId],
+  );
+  const {
+    rows: [thread, otherThread],
+  } = await pool.query(
+    `insert into conversations (organizer_id, customer_id, booking_request_id, updated_at)
+       values ($1, $2, $3, '2025-01-01'), ($1, $2, null, '2025-01-01')
+       returning id`,
+    [organizerId, customerId, draft.id],
+  );
+  const {
+    rows: [earlier],
+  } = await pool.query(
+    `insert into messages (conversation_id, sender_id, body, created_at)
+       values ($1, $2, 'Earlier chat message', '2025-01-01') returning id`,
+    [thread.id, customerId],
+  );
+  const {
+    rows: [venue],
+  } = await pool.query(
+    `insert into venues (organizer_id, name, slug, published_at)
+       values ($1, 'Garden Room', 'garden-room', now()) returning id`,
+    [organizerId],
+  );
+  const { rows: services } = await pool.query(
+    `insert into services (organizer_id, name, slug, description)
+       values ($1, 'Music', 'music', 'Music'), ($1, 'Styling', 'styling', 'Styling')
+       returning id, name`,
+    [organizerId],
+  );
+  const inbox = await (
+    await request("/messages/conversations", catalogCustomer)
+  ).json();
+
+  const summary = inbox.conversations.find(
+    ({ id }: { id: string }) => id === thread.id,
+  );
+
+  const { conversation } = await (
+    await request(`/messages/conversations/${thread.id}`, catalogCustomer)
+  ).json();
+
+  for (const item of [summary, conversation]) {
+    assert.equal(item.organizerId, organizerId);
+    assert.equal(item.organizerSlug, "message-events");
+    assert.equal(item.bookingRequestId, null);
+  }
+
+  const catalog = await (
+    await request(`/organizers/${conversation.organizerSlug}/catalog`)
+  ).json();
+  assert.equal(catalog.organizer.id, conversation.organizerId);
+  const path = `/organizers/${conversation.organizerId}/inquiries`;
+  const input = {
+    ...submission(),
+    conversationId: conversation.id,
+    requestedDays: [],
+    dateFlexible: true,
+    datePreference: "Any Saturday",
+    venueId: venue.id,
+    venueMode: "catalog",
+    services: [
+      { serviceId: services[0].id, requestedHours: 2 },
+      { serviceId: services[1].id },
+    ],
+  };
+
+  assert.equal((await request(path, stranger, input)).status, 409);
+  assert.equal(
+    (await request(`/organizers/${betaId}/inquiries`, catalogCustomer, input))
+      .status,
+    409,
+  );
+  assert.equal(
+    (
+      await request(path, catalogCustomer, {
+        ...input,
+        packageId: betaPackageId,
+      })
+    ).status,
+    404,
+  );
+  await pool.query("update venues set published_at = null where id = $1", [
+    venue.id,
+  ]);
+  const unavailable = await request(path, catalogCustomer, input);
+
+  assert.equal(unavailable.status, 404);
+  const listingError = await unavailable.json();
+
+  assert.equal(listingError.code, "listing_unavailable");
+  assert.equal(listingError.resourceId, venue.id);
+  await pool.query("update venues set published_at = now() where id = $1", [
+    venue.id,
+  ]);
+  await pool.query(
+    `update conversations set ai_handoff = '{"visibility":"customer_only"}' where id = $1`,
+    [otherThread.id],
+  );
+  assert.equal(
+    (
+      await request(path, catalogCustomer, {
+        ...input,
+        conversationId: otherThread.id,
+      })
+    ).status,
+    409,
+  );
+
+  await pool.query(`
+    create function fail_messages_inquiry() returns trigger language plpgsql as $$
+    begin
+      raise exception 'fixture rejects inquiry message';
+    end $$;
+    create trigger fail_messages_inquiry before insert on messages
+      for each row execute function fail_messages_inquiry();
+  `);
+
+  try {
+    assert.equal((await request(path, catalogCustomer, input)).status, 500);
+    const saved = await pool.query(
+      "select event_type, submission_key, submitted_at from booking_requests where id = $1",
+      [draft.id],
+    );
+    assert.deepEqual(saved.rows, [
+      {
+        event_type: "Old draft event",
+        submission_key: null,
+        submitted_at: null,
+      },
+    ]);
+  } finally {
+    await pool.query(
+      "drop trigger fail_messages_inquiry on messages; drop function fail_messages_inquiry()",
+    );
+  }
+
+  const result = await request(path, catalogCustomer, input);
+  assert.equal(result.status, 201, await result.clone().text());
+  const receipt = await result.json();
+  assert.deepEqual(receipt, {
+    inquiryId: draft.id,
+    reference: draft.reference,
+    conversationId: thread.id,
+  });
+
+  const customerThread = await (
+    await request(`/messages/conversations/${thread.id}`, catalogCustomer)
+  ).json();
+  assert.equal(customerThread.conversation.bookingRequestId, draft.id);
+  assert.equal(customerThread.messages.length, 2);
+  assert.equal(customerThread.messages[0].id, earlier.id);
+  assert.ok(
+    new Date(customerThread.conversation.updatedAt) > new Date("2025-01-01"),
+  );
+
+  const events = await (
+    await request("/booking-requests/mine", catalogCustomer)
+  ).json();
+
+  const saved = events.bookingRequests.find(
+    ({ id }: { id: string }) => id === draft.id,
+  );
+
+  assert.equal(saved.status, "under_review");
+  assert.equal(saved.eventType, input.eventType);
+  assert.equal(saved.inquiryDetails.venue.id, venue.id);
+  assert.deepEqual(
+    saved.inquiryDetails.services.map(
+      ({ requestedHours }: { requestedHours: number | null }) => requestedHours,
+    ),
+    [2, null],
+  );
+  const desk = await app.request(
+    `/v1/organizer-operations/inquiries/${draft.id}`,
+    {
+      headers: { cookie: betaAdmin, "X-Organizer-Id": organizerId },
+    },
+  );
+  assert.equal(desk.status, 200);
+  assert.deepEqual(
+    (await desk.json()).bookingRequest.inquiryDetails,
+    saved.inquiryDetails,
+  );
+  assert.equal(
+    (
+      await request(
+        `/organizer-workspaces/alpha/conversations/${thread.id}`,
+        alphaAdmin,
+      )
+    ).status,
+    404,
+  );
+
+  await pool.query("update venues set published_at = null where id = $1", [
+    venue.id,
+  ]);
+  const retry = await request(path, catalogCustomer, input);
+  assert.equal(retry.status, 201);
+  assert.deepEqual(await retry.json(), receipt);
+  assert.equal(
+    (
+      await request(path, catalogCustomer, {
+        ...input,
+        submissionKey: randomUUID(),
+      })
+    ).status,
+    409,
+  );
+  await pool.query("update conversations set ai_handoff = null where id = $1", [
+    otherThread.id,
+  ]);
+  assert.equal(
+    (
+      await request(path, catalogCustomer, {
+        ...input,
+        conversationId: otherThread.id,
+      })
+    ).status,
+    409,
+  );
+  const counts = await pool.query(
+    `select
+       (select count(*) from booking_request_status_history where booking_request_id = $1)::int as history,
+       (select count(*) from messages where conversation_id = $2)::int as messages`,
+    [draft.id, thread.id],
+  );
+  assert.deepEqual(counts.rows, [{ history: 1, messages: 2 }]);
+
+  const custom = {
+    ...submission(),
+    conversationId: otherThread.id,
+    requestedDays: [],
+    dateFlexible: true,
+  };
+  const responses = await Promise.all([
+    request(path, catalogCustomer, custom),
+    request(path, catalogCustomer, { ...custom, submissionKey: randomUUID() }),
+  ]);
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 409]);
 });

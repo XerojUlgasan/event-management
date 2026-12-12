@@ -385,3 +385,75 @@
     min-height: 44px;
   }
 }
+
+.modal.salikha-inquiry--messages {
+  --inquiry-gutter: clamp(16px, 4vw, 28px);
+
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  width: min(100%, 680px);
+}
+
+.salikha-inquiry--messages > .eyebrow {
+  margin: 0;
+  padding: var(--inquiry-gutter) calc(var(--inquiry-gutter) + 48px) 0
+    var(--inquiry-gutter);
+}
+
+.salikha-inquiry--messages > .modal-title {
+  padding-top: 6px;
+  font: 600 clamp(1.875rem, 4vw, 2.5rem) / 1.15 var(--font-serif);
+  letter-spacing: normal;
+}
+
+.salikha-inquiry--messages > .modal-intro {
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+
+.salikha-inquiry--messages > .modal-close {
+  inset: 18px 18px auto auto;
+  background: var(--surface-muted);
+}
+
+.salikha-inquiry--messages > .modal-close:hover {
+  background: var(--surface-subtle);
+}
+
+.salikha-inquiry--messages > .form-actions {
+  padding-bottom: var(--inquiry-gutter);
+  border-top: 0;
+  background: var(--surface-base);
+}
+
+.salikha-inquiry--messages .salikha-inquiry-progress {
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+}
+
+.salikha-inquiry--messages :is(.salikha-inquiry-body, .salikha-inquiry-form) {
+  gap: 16px;
+}
+
+.salikha-inquiry--messages .salikha-inquiry-field-review > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.salikha-inquiry--messages .salikha-inquiry-field-review dt {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.salikha-inquiry-catalog-cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+}
+
+.salikha-inquiry-catalog-cards > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+}

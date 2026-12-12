@@ -418,3 +418,10 @@
   padding: 0;
   list-style: none;
 }
+
+.inquiry-catalog-results .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

@@ -19,12 +19,10 @@ import type {
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import {
   ActionLink,
-  Avatar,
   Badge,
   Button,
   Dialog,
   Drawer,
-  FormField,
   Icon,
   Input,
   Markdown,
@@ -36,6 +34,13 @@ import {
   Select,
   Toast,
 } from "@event-management/ui";
+import {
+  MessageBack,
+  MessageComposer,
+  MessageHeader,
+  MessageHistory,
+  MessagesLayout,
+} from "../../../messages/MessagesLayout";
 import {
   clearInquiryWait,
   getOrganizerInquiry,
@@ -72,7 +77,6 @@ import "../../../../styles/workspaces/organizer/quotations.css";
 import {
   organizerBookingHref,
   organizerConversationHref,
-  organizerMessagesHref,
   organizerMessagesLocation,
 } from "../../../../lib/navigation/salikha-routes";
 import {
@@ -389,7 +393,6 @@ function OrganizerMessages({
         : undefined;
   const previousKey = useRef(activeKey);
   const page = usePagination(JSON.stringify([organizerId, filter]));
-  const inboxHref = organizerMessagesHref(workspaceHref);
 
   const refreshInbox = useCallback(() => setRefresh((value) => value + 1), []);
 
@@ -439,7 +442,7 @@ function OrganizerMessages({
 
   function navigate(
     event: MouseEvent<HTMLAnchorElement>,
-    next: InboxSelection | null,
+    next: InboxSelection,
   ) {
     if (
       event.defaultPrevented ||
@@ -455,29 +458,12 @@ function OrganizerMessages({
 
     if (
       selectionKey(next) === activeKey ||
-      (next?.kind === "inquiry" && next.id === activeInquiryId) ||
-      (next?.kind === "conversation" && next.id === activeConversationId)
+      (next.kind === "inquiry" && next.id === activeInquiryId) ||
+      (next.kind === "conversation" && next.id === activeConversationId)
     )
       return;
 
-    const { href } = event.currentTarget;
-
-    if (next === null) {
-      if (window.history.state?.organizerMessagesFromInbox === inboxHref) {
-        window.history.back();
-
-        return;
-      }
-
-      window.history.replaceState(null, "", href);
-    } else {
-      window.history.pushState(
-        selection === null ? { organizerMessagesFromInbox: inboxHref } : null,
-        "",
-        href,
-      );
-    }
-
+    window.history.pushState(null, "", event.currentTarget.href);
     setSelection(next);
   }
 
@@ -497,18 +483,21 @@ function OrganizerMessages({
 
   return (
     <div className="organizer-messages">
-      <div
+      <MessagesLayout
+        modern
         className="organizer-messages-layout"
-        data-thread-open={selection !== null}
-      >
-        <section
-          className="organizer-messages-inbox"
-          aria-label="Conversations"
-          tabIndex={-1}
-          ref={inboxPane}
-        >
+        inboxClassName="organizer-messages-inbox"
+        threadClassName="organizer-messages-main"
+        threadOpen={selection !== null}
+        inboxRef={inboxPane}
+        threadRef={threadPane}
+        inboxTabIndex={-1}
+        inboxHeader={(close) => (
           <header className="organizer-inbox-header">
-            <h2>Conversations</h2>
+            <div className="organizer-inbox-heading">
+              <h2>Conversations</h2>
+              {close}
+            </div>
             <Select
               aria-label="Filter conversations"
               name="conversation-filter"
@@ -531,6 +520,8 @@ function OrganizerMessages({
               ))}
             </Select>
           </header>
+        )}
+        inbox={
           <div className="organizer-messages-list">
             <OperationResult operation={operation}>
               {({ items, nextCursor }) => (
@@ -581,47 +572,39 @@ function OrganizerMessages({
               )}
             </OperationResult>
           </div>
-        </section>
-        <section
-          className="organizer-messages-main"
-          aria-label="Conversation"
-          tabIndex={-1}
-          ref={threadPane}
-        >
-          {selection === null ? (
-            <div className="organizer-messages-placeholder">
-              <Icon name="message" size={26} />
-              <h2>Select a conversation</h2>
-            </div>
-          ) : (
-            <>
-              <a
-                className="organizer-messages-back"
-                href={inboxHref}
-                onClick={(event) => navigate(event, null)}
-              >
-                <Icon name="arrow" size={16} />
-                Back to conversations
-              </a>
-              <OrganizerThread
-                key={activeKey}
-                selection={selection}
-                organizerId={organizerId}
-                organizerSlug={organizerSlug}
-                canQuote={canQuote}
-                onRead={noteRead}
-                onReply={refreshInbox}
-                refresh={refresh}
-              />
-            </>
-          )}
-        </section>
-      </div>
+        }
+      >
+        {(openInbox) => (
+          <>
+            {selection === null ? (
+              <div className="organizer-messages-placeholder">
+                <Icon name="message" size={26} />
+                <h2>Select a conversation</h2>
+              </div>
+            ) : (
+              <>
+                <OrganizerThread
+                  key={activeKey}
+                  selection={selection}
+                  openInbox={openInbox}
+                  organizerId={organizerId}
+                  organizerSlug={organizerSlug}
+                  canQuote={canQuote}
+                  onRead={noteRead}
+                  onReply={refreshInbox}
+                  refresh={refresh}
+                />
+              </>
+            )}
+          </>
+        )}
+      </MessagesLayout>
     </div>
   );
 }
 
 type OrganizerThreadProps = {
+  openInbox: () => void;
   organizerId: string;
   organizerSlug: string;
   canQuote?: boolean;
@@ -672,39 +655,44 @@ function OrganizerThread({
   const [recordOpen, setRecordOpen] = useState(false);
 
   return (
-    <OperationResult operation={operation}>
-      {({ thread, inquiry }) =>
-        thread ? (
-          <OrganizerThreadContent
-            key={thread.conversation.id}
-            {...props}
-            inquiry={inquiry}
-            initialThread={thread}
-          />
-        ) : inquiry ? (
-          <div className="organizer-messages-placeholder">
-            <Icon name="clipboard" size={26} />
-            <h2>{inquiry.bookingRequest.eventType || "Event inquiry"}</h2>
-            <p>No conversation is linked to this inquiry.</p>
-            <Button variant="secondary" onClick={() => setRecordOpen(true)}>
-              Event details
-            </Button>
-            {recordOpen && (
-              <InquiryDetails
-                {...props}
-                inquiry={inquiry}
-                onChange={props.onReply}
-                onClose={() => setRecordOpen(false)}
-              />
-            )}
-          </div>
-        ) : null
-      }
-    </OperationResult>
+    <>
+      {!operation.data && <MessageBack onClick={props.openInbox} />}
+      <OperationResult operation={operation}>
+        {({ thread, inquiry }) =>
+          thread ? (
+            <OrganizerThreadContent
+              key={thread.conversation.id}
+              {...props}
+              inquiry={inquiry}
+              initialThread={thread}
+            />
+          ) : inquiry ? (
+            <div className="organizer-messages-placeholder">
+              <MessageBack onClick={props.openInbox} />
+              <Icon name="clipboard" size={26} />
+              <h2>{inquiry.bookingRequest.eventType || "Event inquiry"}</h2>
+              <p>No conversation is linked to this inquiry.</p>
+              <Button variant="secondary" onClick={() => setRecordOpen(true)}>
+                Event details
+              </Button>
+              {recordOpen && (
+                <InquiryDetails
+                  {...props}
+                  inquiry={inquiry}
+                  onChange={props.onReply}
+                  onClose={() => setRecordOpen(false)}
+                />
+              )}
+            </div>
+          ) : null
+        }
+      </OperationResult>
+    </>
   );
 }
 
 function OrganizerThreadContent({
+  openInbox,
   organizerId,
   organizerSlug,
   canQuote,
@@ -947,16 +935,12 @@ function OrganizerThreadContent({
   return (
     <div className="organizer-thread-details-layout">
       <div className="organizer-messages-thread">
-        <header className="organizer-message-header">
-          <div className="organizer-message-person">
-            <span aria-hidden="true">
-              <Avatar initials={initialsFromName(customerName)} />
-            </span>
-            <div>
-              <h2>{customerName}</h2>
-              <p>{conversation.eventType ?? "General conversation"}</p>
-            </div>
-          </div>
+        <MessageHeader
+          back={<MessageBack onClick={openInbox} />}
+          initials={initialsFromName(customerName)}
+          name={customerName}
+          detail={conversation.eventType ?? "General conversation"}
+        >
           {(inquiry || conversation.bookingRequestId) && (
             <div className="organizer-message-actions">
               <Button
@@ -976,7 +960,7 @@ function OrganizerThreadContent({
               </Button>
             </div>
           )}
-        </header>
+        </MessageHeader>
         {inquiry && (
           <div className="organizer-inquiry-context">
             <div className="organizer-inquiry-facts">
@@ -1003,7 +987,7 @@ function OrganizerThreadContent({
           </div>
         )}
 
-        <div
+        <MessageHistory
           ref={historyPane}
           onScroll={(event) => {
             const pane = event.currentTarget;
@@ -1098,7 +1082,7 @@ function OrganizerThreadContent({
               </article>
             )}
           </div>
-        </div>
+        </MessageHistory>
 
         {attention?.waitingMessageId && canWorkInquiry && (
           <div className="inquiry-toolbar inquiry-wait">
@@ -1115,29 +1099,26 @@ function OrganizerThreadContent({
           </div>
         )}
 
-        <form
+        <MessageComposer
           className="organizer-message-compose"
           onSubmit={(event) => void send(event)}
         >
-          <FormField label="Reply">
-            {(props) => (
-              <Textarea
-                {...props}
-                ref={composer}
-                name="reply"
-                autoComplete="off"
-                placeholder="Write a reply…"
-                value={draft}
-                rows={2}
-                maxLength={MAX_MESSAGE_BODY_LENGTH}
-                readOnly={sending}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  draftChanged();
-                }}
-              />
-            )}
-          </FormField>
+          <Textarea
+            variant="plain"
+            ref={composer}
+            name="reply"
+            aria-label="Reply"
+            autoComplete="off"
+            placeholder="Write a reply…"
+            value={draft}
+            rows={1}
+            maxLength={MAX_MESSAGE_BODY_LENGTH}
+            readOnly={sending}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              draftChanged();
+            }}
+          />
           {error && (
             <Toast tone="danger" placement="inline">
               {error}
@@ -1215,7 +1196,7 @@ function OrganizerThreadContent({
               {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
             </Button>
           </div>
-        </form>
+        </MessageComposer>
         {catalog && canWorkInquiry && inquiryId && (
           <InquiryCatalogDialog
             organizerId={organizerId}
