@@ -4,7 +4,6 @@ export const PREPARATION_LIMITS = {
   title: 200,
   description: 1000,
   notes: 1000,
-  channel: 100,
 } as const;
 
 const text = (max: number) =>
@@ -22,8 +21,6 @@ const title = text(PREPARATION_LIMITS.title);
 const notes = text(PREPARATION_LIMITS.notes).nullable();
 
 const description = text(PREPARATION_LIMITS.description).nullable();
-
-const receivedVia = text(PREPARATION_LIMITS.channel).nullable();
 
 const id = z.uuid().toLowerCase();
 
@@ -58,13 +55,7 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
     ...existing,
     ...requirement,
   }),
-  z.strictObject({
-    kind: z.literal("mark_received"),
-    ...existing,
-    receivedAt: instant,
-    receivedVia,
-    notes,
-  }),
+  z.strictObject({ kind: z.literal("mark_received"), ...existing }),
   z.strictObject({ kind: z.literal("add_activity"), ...activity }),
   z.strictObject({
     kind: z.literal("edit_activity"),
@@ -72,11 +63,6 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
     ...activity,
   }),
   z.strictObject({ kind: z.literal("complete_activity"), ...existing }),
-  z.strictObject({
-    kind: z.literal("edit_finish_time"),
-    ...existing,
-    finishedAt: instant,
-  }),
   z.strictObject({ kind: z.literal("reopen_activity"), ...existing }),
 ]);
 
@@ -98,7 +84,6 @@ export const eventPreparationSchema = z.object({
       ...item,
       ...requirement,
       receivedAt: instant.nullable(),
-      receivedVia,
     }),
   ),
   activities: z.array(

@@ -39,9 +39,7 @@ type Day = EventPreparation["days"][number];
 export type PreparationEditor =
   | { kind: "task"; item?: Task }
   | { kind: "requirement"; item?: Requirement }
-  | { kind: "receipt"; item: Requirement }
-  | { kind: "activity"; day: Day; item?: Activity }
-  | { kind: "finish"; item: Extract<Activity, { status: "completed" }> };
+  | { kind: "activity"; day: Day; item?: Activity };
 
 const titles = {
   task: { add: "Add task", edit: "Edit task", save: "Save task" },
@@ -50,20 +48,10 @@ const titles = {
     edit: "Edit requirement",
     save: "Save requirement",
   },
-  receipt: {
-    add: "Mark received",
-    edit: "Mark received",
-    save: "Mark received",
-  },
   activity: {
     add: "Add activity",
     edit: "Edit activity",
     save: "Save activity",
-  },
-  finish: {
-    add: "Edit finish time",
-    edit: "Edit finish time",
-    save: "Save finish time",
   },
 };
 
@@ -111,14 +99,12 @@ function submission(
   form: FormData,
   timeZone: string,
 ): PreparationAction {
-  const notes = textValue(form, "notes") || null;
-
   switch (editor.kind) {
     case "task":
     case "requirement": {
       const deadline = textValue(form, "deadline");
       const common = {
-        notes,
+        notes: textValue(form, "notes") || null,
         dueAt: deadline
           ? dateValue(deadline, "deadline", timeZone, editor.item?.dueAt)
           : null,
@@ -153,19 +139,6 @@ function submission(
           }
         : { kind: "add_requirement", requirement, description, ...common };
     }
-    case "receipt":
-      return {
-        kind: "mark_received",
-        id: editor.item.id,
-        expectedUpdatedAt: editor.item.updatedAt,
-        receivedAt: dateValue(
-          textValue(form, "receivedAt"),
-          "receivedAt",
-          timeZone,
-        ),
-        receivedVia: textValue(form, "channel") || null,
-        notes,
-      };
     case "activity": {
       const { day, item } = editor;
       const activity = titleValue(form, "an activity");
@@ -192,18 +165,6 @@ function submission(
           }
         : { kind: "add_activity", ...fields };
     }
-    case "finish":
-      return {
-        kind: "edit_finish_time",
-        id: editor.item.id,
-        expectedUpdatedAt: editor.item.updatedAt,
-        finishedAt: dateValue(
-          textValue(form, "finishedAt"),
-          "finishedAt",
-          timeZone,
-          editor.item.finishedAt,
-        ),
-      };
   }
 }
 
@@ -340,37 +301,12 @@ export function PreparationDialog({
               <time dateTime={editor.item.receivedAt}>
                 {formatEnPhDateTime(new Date(editor.item.receivedAt), timeZone)}
               </time>
-              {editor.item.receivedVia && ` via ${editor.item.receivedVia}`}
             </p>
           )}
         </>
       );
       break;
     }
-    case "receipt":
-      intro = `${editor.item.requirement} · ${timeZone}`;
-      fields = (
-        <>
-          {field("Receipt date and time", {
-            name: "receivedAt",
-            type: "datetime-local",
-            ref: focus,
-            defaultValue: localInput(new Date().toISOString(), timeZone),
-            required: true,
-          })}
-          {field("Channel", {
-            name: "channel",
-            maxLength: PREPARATION_LIMITS.channel,
-          })}
-          {longText(
-            "Notes",
-            "notes",
-            editor.item.notes,
-            PREPARATION_LIMITS.notes,
-          )}
-        </>
-      );
-      break;
     case "activity": {
       const date = formatEnPhDate(
         new Date(`${editor.day.day}T00:00:00Z`),
@@ -405,16 +341,6 @@ export function PreparationDialog({
       );
       break;
     }
-    case "finish":
-      intro = `${editor.item.activity} · ${timeZone}`;
-      fields = field("Finish date and time", {
-        name: "finishedAt",
-        type: "datetime-local",
-        ref: focus,
-        defaultValue: localInput(editor.item.finishedAt, timeZone),
-        required: true,
-      });
-      break;
   }
 
   return (

@@ -87,7 +87,6 @@ function fixture() {
         dueAt: "2020-12-10T02:00:00.000Z",
         isRequired: true,
         receivedAt: null,
-        receivedVia: null,
       },
     ],
     activities: [
@@ -237,20 +236,13 @@ function backend(state = fixture()) {
         item.completedAt = action.completed ? "2026-12-12T04:00:00.000Z" : null;
 
       if (action.kind === "mark_received")
-        Object.assign(item, {
-          receivedAt: action.receivedAt,
-          receivedVia: action.receivedVia,
-          notes: action.notes,
-        });
+        item.receivedAt = "2026-12-09T07:30:00.000Z";
 
       if (action.kind === "complete_activity")
         Object.assign(item, {
           status: "completed",
           finishedAt: "2026-12-12T04:00:00.000Z",
         });
-
-      if (action.kind === "edit_finish_time")
-        item.finishedAt = action.finishedAt;
 
       if (action.kind === "reopen_activity")
         Object.assign(item, { status: "pending", finishedAt: null });
@@ -277,7 +269,6 @@ function backend(state = fixture()) {
           id: randomUUID(),
           updatedAt: revision,
           receivedAt: null,
-          receivedVia: null,
           ...fields,
         });
 
@@ -528,50 +519,62 @@ test("load failure retries and failed form submission retains values", async () 
   assert.equal(failed.kind, "add_task");
 });
 
-test("receipt and activity actions send zoned instants and preserve notes", async () => {
+test("one click records receipt with the server time and preserves requirement notes", async () => {
   const api = backend();
   await render();
   await click("Customer Requirements");
+  assert.doesNotMatch(document.body.textContent, /Received via/);
+  button("Mark received").focus();
   await click("Mark received");
-  await fill("Receipt date and time", "2026-12-09T15:30");
-  await fill("Channel", "Messenger");
-  await click(
-    "Mark received",
-    document.querySelector('[role="dialog"]') ??
-      document.querySelector("dialog"),
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(document.activeElement, button("Guest list"));
+  assert.equal(
+    api.requests.filter(({ method }) => method === "POST").length,
+    1,
   );
   assert.deepEqual(lastAction(api), {
     kind: "mark_received",
     id: requirementId,
     expectedUpdatedAt: revision,
-    receivedAt: "2026-12-09T07:30:00.000Z",
-    receivedVia: "Messenger",
-    notes: "Keep private",
   });
   assert.match(document.body.textContent, /1 of 1 received/);
-  assert.doesNotMatch(row("Guest list").textContent, /Overdue/);
+  assert.match(document.body.textContent, /0 required outstanding/);
+  assert.doesNotMatch(row("Guest list").textContent, /Overdue|Mark received/);
+  assert.match(row("Guest list").textContent, /Received at.*3:30 PM/);
   await click("Guest list");
   assert.equal(field("Notes").value, "Keep private");
   assert.ok(
     document.querySelector('dialog time[datetime="2026-12-09T07:30:00.000Z"]'),
   );
-  await click("Cancel");
+});
+
+test("a failed receipt leaves the requirement outstanding for retry", async () => {
+  const api = backend();
+  await render();
+  await click("Customer Requirements");
+  api.failNextWrite();
+  await click("Mark received");
+  assert.match(document.body.textContent, /Save failed/);
+  assert.match(document.body.textContent, /1 required outstanding/);
+  const failed = lastAction(api);
+  await click("Mark received");
+  assert.deepEqual(lastAction(api), failed);
+  assert.match(document.body.textContent, /1 of 1 received/);
+});
+
+test("completed activities show a read-only finish time and can reopen", async () => {
+  const api = backend();
+  await render();
   await click("Event Timeline");
+  button("Mark completed").focus();
   await click("Mark completed");
+  assert.equal(document.activeElement, button("Staff arrival"));
   assert.deepEqual(lastAction(api), {
     kind: "complete_activity",
     id: activityId,
     expectedUpdatedAt: revision,
   });
-  await click("Edit finish time");
-  await fill("Finish date and time", "2026-12-20T08:45");
-  await click("Save finish time");
-  assert.deepEqual(lastAction(api), {
-    kind: "edit_finish_time",
-    id: activityId,
-    expectedUpdatedAt: revision,
-    finishedAt: "2026-12-20T00:45:00.000Z",
-  });
+  assert.doesNotMatch(row("Staff arrival").textContent, /Edit finish time/);
   assert.ok(
     row("Staff arrival").querySelector(
       'time[datetime="2026-12-20T01:00:00.000Z"]',
@@ -579,7 +582,7 @@ test("receipt and activity actions send zoned instants and preserve notes", asyn
   );
   assert.ok(
     row("Staff arrival").querySelector(
-      'time[datetime="2026-12-20T00:45:00.000Z"]',
+      'time[datetime="2026-12-12T04:00:00.000Z"]',
     ),
   );
   await act(async () => root.unmount());

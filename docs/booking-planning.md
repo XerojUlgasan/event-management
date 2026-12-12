@@ -30,7 +30,7 @@ Customers receive agreed changes, appointment updates, closure updates and confi
 Business owners and admins can open preparation once a booking is confirmed in Messages or has an **Accepted** status. In **Messages**, open **Event details**, select **Booking**, and choose **Open preparation**. In **Schedule**, select a scheduled event to open that day's timeline directly. **Back to booking** returns to the Booking tab in Messages.
 
 - **Checklist** is shared across the booking. Select **Add task** or open a task to edit it. Tick or clear its checkbox to save immediately. Delivery tasks in the original handoff stay separate.
-- **Customer Requirements** tracks items received outside SALIKHA. Choose **Mark received** to record the actual time, channel and notes, even if the customer sent the item earlier. No upload is needed.
-- **Event Timeline** shows one scheduled day at a time. Select **Add activity** to enter a planned time. **Mark completed** records the current time. **Edit finish time** corrects it and **Reopen** clears it. These actions leave the operational schedule unchanged.
+- **Customer Requirements** tracks items received outside SALIKHA. Select **Mark received** once to save the current time under **Received at**. Existing requirement notes stay unchanged.
+- **Event Timeline** shows one scheduled day at a time. Select **Add activity** to enter a planned time. **Mark completed** records the current time. The finish time is read-only. **Reopen** clears it and returns the activity to pending. These actions leave the operational schedule unchanged.
 
 Both booking lists work before any day is scheduled. They show the earliest deadlines first and undated items last. Optional items can be overdue, but only unfinished required items count toward the remaining required work. Times use the booking's time zone.
