@@ -232,20 +232,17 @@ function backend(state = fixture()) {
         ...state.activities,
       ].find((entry) => entry.id === action.id);
 
-      if (action.kind === "set_task_completion")
+      if (action.kind === "set_completion" && action.target === "task")
         item.completedAt = action.completed ? "2026-12-12T04:00:00.000Z" : null;
 
-      if (action.kind === "mark_received")
-        item.receivedAt = "2026-12-09T07:30:00.000Z";
+      if (action.kind === "set_completion" && action.target === "requirement")
+        item.receivedAt = action.completed ? "2026-12-09T07:30:00.000Z" : null;
 
-      if (action.kind === "complete_activity")
+      if (action.kind === "set_completion" && action.target === "activity")
         Object.assign(item, {
-          status: "completed",
-          finishedAt: "2026-12-12T04:00:00.000Z",
+          status: action.completed ? "completed" : "pending",
+          finishedAt: action.completed ? "2026-12-12T04:00:00.000Z" : null,
         });
-
-      if (action.kind === "reopen_activity")
-        Object.assign(item, { status: "pending", finishedAt: null });
 
       const { kind, id, expectedUpdatedAt, ...fields } = action;
 
@@ -481,7 +478,8 @@ test("checkbox writes immediately, updates counts and can reopen after reload", 
   await render();
   await click("Complete Confirm venue");
   assert.deepEqual(lastAction(api), {
-    kind: "set_task_completion",
+    kind: "set_completion",
+    target: "task",
     id: taskId,
     expectedUpdatedAt: revision,
     completed: true,
@@ -519,33 +517,52 @@ test("load failure retries and failed form submission retains values", async () 
   assert.equal(failed.kind, "add_task");
 });
 
-test("one click records receipt with the server time and preserves requirement notes", async () => {
+test("requirement checkbox records receipt and reopens after reload", async () => {
   const api = backend();
   await render();
   await click("Customer Requirements");
   assert.doesNotMatch(document.body.textContent, /Received via/);
-  button("Mark received").focus();
-  await click("Mark received");
+  const checkbox = button("Mark received Guest list");
+  checkbox.focus();
+  await click("Mark received Guest list");
   assert.equal(document.querySelector("dialog"), null);
-  assert.equal(document.activeElement, button("Guest list"));
+  assert.equal(document.activeElement, checkbox);
+  assert.equal(checkbox.checked, true);
   assert.equal(
     api.requests.filter(({ method }) => method === "POST").length,
     1,
   );
   assert.deepEqual(lastAction(api), {
-    kind: "mark_received",
+    kind: "set_completion",
+    target: "requirement",
     id: requirementId,
     expectedUpdatedAt: revision,
+    completed: true,
   });
   assert.match(document.body.textContent, /1 of 1 received/);
   assert.match(document.body.textContent, /0 required outstanding/);
-  assert.doesNotMatch(row("Guest list").textContent, /Overdue|Mark received/);
+  assert.doesNotMatch(row("Guest list").textContent, /Overdue/);
   assert.match(row("Guest list").textContent, /Received at.*3:30 PM/);
   await click("Guest list");
   assert.equal(field("Notes").value, "Keep private");
   assert.ok(
     document.querySelector('dialog time[datetime="2026-12-09T07:30:00.000Z"]'),
   );
+  await act(async () => root.unmount());
+  root = undefined;
+  await render();
+  await click("Reopen Guest list");
+  assert.deepEqual(lastAction(api), {
+    kind: "set_completion",
+    target: "requirement",
+    id: requirementId,
+    expectedUpdatedAt: revision,
+    completed: false,
+  });
+  assert.equal(button("Mark received Guest list").checked, false);
+  assert.match(document.body.textContent, /1 required outstanding/);
+  assert.match(row("Guest list").textContent, /Overdue/);
+  assert.equal(row("Guest list").querySelectorAll("time").length, 1);
 });
 
 test("a failed receipt leaves the requirement outstanding for retry", async () => {
@@ -553,11 +570,12 @@ test("a failed receipt leaves the requirement outstanding for retry", async () =
   await render();
   await click("Customer Requirements");
   api.failNextWrite();
-  await click("Mark received");
+  await click("Mark received Guest list");
   assert.match(document.body.textContent, /Save failed/);
   assert.match(document.body.textContent, /1 required outstanding/);
+  assert.equal(button("Mark received Guest list").checked, false);
   const failed = lastAction(api);
-  await click("Mark received");
+  await click("Mark received Guest list");
   assert.deepEqual(lastAction(api), failed);
   assert.match(document.body.textContent, /1 of 1 received/);
 });
@@ -566,13 +584,17 @@ test("completed activities show a read-only finish time and can reopen", async (
   const api = backend();
   await render();
   await click("Event Timeline");
-  button("Mark completed").focus();
-  await click("Mark completed");
-  assert.equal(document.activeElement, button("Staff arrival"));
+  const checkbox = button("Complete Staff arrival");
+  checkbox.focus();
+  await click("Complete Staff arrival");
+  assert.equal(document.activeElement, checkbox);
+  assert.equal(checkbox.checked, true);
   assert.deepEqual(lastAction(api), {
-    kind: "complete_activity",
+    kind: "set_completion",
+    target: "activity",
     id: activityId,
     expectedUpdatedAt: revision,
+    completed: true,
   });
   assert.doesNotMatch(row("Staff arrival").textContent, /Edit finish time/);
   assert.ok(
@@ -588,11 +610,13 @@ test("completed activities show a read-only finish time and can reopen", async (
   await act(async () => root.unmount());
   root = undefined;
   await render();
-  await click("Reopen");
+  await click("Reopen Staff arrival");
   assert.deepEqual(lastAction(api), {
-    kind: "reopen_activity",
+    kind: "set_completion",
+    target: "activity",
     id: activityId,
     expectedUpdatedAt: revision,
+    completed: false,
   });
   assert.match(row("Staff arrival").textContent, /Pending/);
   assert.equal(row("Staff arrival").querySelectorAll("time").length, 1);

@@ -1237,7 +1237,8 @@ test("confirmed organizers can manage private booking lists and per-day preparat
 
       const completed = (
         await read({
-          kind: "set_task_completion",
+          kind: "set_completion",
+          target: "task",
           ...revision(edited),
           completed: true,
         })
@@ -1289,6 +1290,33 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       const revised = (await read()).requirements[0];
       assert.equal(revised.description, "Final guests and meal preferences");
       assert.equal(revised.receivedAt, received.receivedAt);
+
+      const reopenRequirement = {
+        kind: "set_completion",
+        target: "requirement",
+        ...revision(revised),
+        completed: false,
+      } as const;
+      await reject(404, reopenRequirement, { bookingId: legacy.id });
+      const reopened = (await read(reopenRequirement, { runtime: edge }))
+        .requirements[0];
+      assert.equal(reopened.receivedAt, null);
+      assert.equal(reopened.notes, revised.notes);
+      assert.equal(reopened.description, revised.description);
+      assert.equal(reopened.dueAt, revised.dueAt);
+      assert.equal(reopened.isRequired, revised.isRequired);
+      assert.ok(reopened.updatedAt > revised.updatedAt);
+      await reject(409, { ...reopenRequirement, ...revision(reopened) });
+      await reject(409, { ...reopenRequirement, completed: true });
+      const receivedAgain = (
+        await read({
+          ...reopenRequirement,
+          ...revision(reopened),
+          completed: true,
+        })
+      ).requirements[0];
+      assert.ok(receivedAgain.receivedAt);
+      assert.deepEqual((await read()).requirements[0], receivedAgain);
     },
   );
 
@@ -1425,7 +1453,12 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       await reject(409, { kind: "complete_activity", ...revision(pending) });
       const beforeCompletion = Date.now();
       const completed = (
-        await read({ kind: "complete_activity", ...revision(edited) })
+        await read({
+          kind: "set_completion",
+          target: "activity",
+          completed: true,
+          ...revision(edited),
+        })
       ).activities[0];
       assert.equal(completed.status, "completed");
       assert.ok(
@@ -1449,7 +1482,12 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       assert.equal(completed.scheduledAt, activity.scheduledAt);
       assert.deepEqual((await read()).activities[0], completed);
       const reopened = (
-        await read({ kind: "reopen_activity", ...revision(completed) })
+        await read({
+          kind: "set_completion",
+          target: "activity",
+          completed: false,
+          ...revision(completed),
+        })
       ).activities[0];
       assert.equal(reopened.status, "pending");
       assert.equal(reopened.finishedAt, null);

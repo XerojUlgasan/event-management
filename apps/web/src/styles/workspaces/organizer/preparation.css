@@ -64,7 +64,7 @@
 .preparation-count span,
 .preparation-empty,
 .preparation-empty-value,
-.preparation-requirement-title small {
+.preparation-item-title small {
   color: var(--text-muted);
 }
 
@@ -81,6 +81,8 @@
 }
 
 .preparation-list {
+  --preparation-columns: minmax(0, 2fr) minmax(0, 1.25fr) minmax(0, 1.25fr)
+    minmax(0, 0.8fr);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-panel);
   background: var(--surface-base);
@@ -90,21 +92,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.preparation-checklist {
-  --preparation-columns: minmax(0, 2fr) minmax(0, 1.35fr) minmax(0, 0.6fr)
-    minmax(0, 0.8fr);
-}
-
-.preparation-requirements {
-  --preparation-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1fr)
-    minmax(0, 0.8fr) minmax(0, 8rem);
-}
-
-.preparation-timeline {
-  --preparation-columns: minmax(0, 0.9fr) minmax(0, 1.65fr) minmax(0, 1fr)
-    minmax(5.5rem, 0.75fr) minmax(0, 12.75rem);
 }
 
 .preparation-row {
@@ -136,7 +123,7 @@
   font-weight: 700;
 }
 
-.preparation-checklist .preparation-columns > :first-child {
+.preparation-columns > :first-child {
   padding-inline-start: 2.75rem;
 }
 
@@ -171,9 +158,10 @@
   outline-offset: 3px;
 }
 
-.preparation-requirement-title {
+.preparation-item-title {
   display: grid;
   justify-items: start;
+  min-width: 0;
 }
 
 .preparation-row-title.ui-button-plain {
@@ -195,13 +183,6 @@
 
 .preparation-row-title.ui-button-plain:hover {
   text-decoration-color: currentColor;
-}
-
-.preparation-row-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.625rem;
 }
 
 .preparation-day-picker {
@@ -308,10 +289,6 @@
     color: var(--text-muted);
     font-size: 0.75rem;
     font-weight: 700;
-  }
-
-  .preparation-row-actions {
-    justify-content: flex-start;
   }
 }
 
