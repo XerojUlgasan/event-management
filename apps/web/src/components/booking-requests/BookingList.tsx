@@ -1,4 +1,8 @@
-import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
+import {
+  inquiryTerminalState,
+  type CustomerBookingFilters,
+  type CustomerBookingOptions,
+} from "@event-management/contracts/booking-requests";
 import { BookingIntake } from "./BookingIntake";
 import { InquirySelections } from "./InquirySelections";
 import { BookingStatusHistory } from "./BookingStatusHistory";
@@ -58,6 +62,7 @@ import {
   bookingRequestLabel,
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
+import { CustomerEventFilters } from "./CustomerEventFilters";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
 import {
   groupEventsByOrganizer,
@@ -128,6 +133,12 @@ function BookingCards({
   const mounted = useRef(true);
   const generation = useRequestGeneration();
   const [items, setItems] = useState<BookingRequest[]>([]);
+  const [filters, setFilters] = useState<CustomerBookingFilters>({});
+  const [options, setOptions] = useState<CustomerBookingOptions>();
+  const [initialTab, setInitialTab] = useState<"details" | "quotation">(
+    "details",
+  );
+  const list = useRef<HTMLDivElement>(null);
   const [manualBooking, setManualBooking] = useState<BookingRequest | null>(
     null,
   );
@@ -166,18 +177,32 @@ function BookingCards({
   }, []);
 
   const load = useCallback(
-    async (cursor?: string) => {
+    async (
+      cursor?: string,
+      selections: CustomerBookingFilters = {},
+      includeOptions = false,
+    ) => {
       const current = generation.bump();
 
       if (cursor) setLoadingMore(true);
-      else setLoading(true);
+      else {
+        setLoading(true);
+        setNextCursor(null);
+        setItems([]);
+      }
 
       setError("");
 
       try {
-        const result = await getMyBookingRequests(cursor);
+        const result = await getMyBookingRequests(
+          cursor,
+          selections,
+          includeOptions,
+        );
 
         if (!mounted.current || !generation.isCurrent(current)) return;
+
+        if (result.filterOptions) setOptions(result.filterOptions);
 
         setItems((rows) => {
           if (!cursor) return result.bookingRequests;
@@ -204,8 +229,15 @@ function BookingCards({
   );
 
   useEffect(() => {
-    void load();
+    void load(undefined, {}, true);
   }, [load]);
+
+  const filtered = Object.values(filters).some(Boolean);
+  const firstVisit = !loading && !error && !filtered && !items.length;
+  function changeFilters(next: CustomerBookingFilters) {
+    setFilters(next);
+    void load(undefined, next);
+  }
 
   useEffect(() => {
     if (!requestedId) return;
@@ -273,24 +305,38 @@ function BookingCards({
   };
 
   return (
-    <div className="customer-events-page">
+    <div className="customer-events-page" ref={list} tabIndex={-1}>
       <PageHeader
         title="My events"
-        description="Your plans, requested dates, and updates from your organizers."
+        description="Track your inquiries, quotations, and confirmed bookings."
         actions={
-          onExplore ? (
-            <Button icon="calendar" onClick={onExplore}>
-              Plan an event
-            </Button>
+          onExplore && !firstVisit && options ? (
+            <Button onClick={onExplore}>Plan an event</Button>
           ) : undefined
         }
       />
-      <p className="customer-events-notice">
-        <Icon name="info" size={17} />
-        <span>
-          Submitting a request does not reserve a date or confirm a booking.
-        </span>
-      </p>
+      {options && !firstVisit && (
+        <CustomerEventFilters
+          options={options}
+          filters={filters}
+          onChange={changeFilters}
+          summary={
+            loadingMore
+              ? "Loading earlier requests…"
+              : loading
+                ? "Loading requests…"
+                : error && !items.length
+                  ? "Requests unavailable"
+                  : `${items.length} ${items.length === 1 ? "request" : "requests"}${nextCursor ? " loaded" : ""}`
+          }
+        />
+      )}
+      {!loading && !error && filtered && !items.length && (
+        <section className="customer-events-empty">
+          <h2>No requests match these filters</h2>
+          <p>Remove a selection or clear all filters to see your requests.</p>
+        </section>
+      )}
       {loading && (
         <div className="customer-events-loading" role="status">
           <span>Loading your event requests…</span>
@@ -299,7 +345,7 @@ function BookingCards({
           <div aria-hidden="true" />
         </div>
       )}
-      {!loading && !error && items.length === 0 && (
+      {firstVisit && (
         <section
           className="customer-events-empty"
           aria-labelledby="events-empty-title"
@@ -307,53 +353,35 @@ function BookingCards({
           <span className="customer-events-empty-icon">
             <Icon name="calendar" size={28} />
           </span>
-          <h2 id="events-empty-title">A place for every celebration</h2>
+          <h2 id="events-empty-title">Plan your first event</h2>
           <p>
-            Planning a wedding, birthday, or get-together? Find a package and
-            share your plans. Your requests and updates will appear here.
+            Explore packages, services, and venues. Your requests will appear
+            here.
           </p>
           {onExplore && (
             <Button onClick={onExplore} icon="arrow">
-              Explore packages
+              Browse Catalogs
             </Button>
           )}
         </section>
       )}
-      {!loading && items.length > 0 && (
-        <>
-          <p className="customer-events-caption">
-            Grouped by organizer · {items.length}{" "}
-            {nextCursor
-              ? "requests loaded"
-              : items.length === 1
-                ? "request"
-                : "requests"}
-          </p>
-          {groupEventsByOrganizer(items).map((group, index) => (
-            <section
-              key={group.key}
-              className="customer-events-organizer"
-              aria-labelledby={`organizer-events-${index}`}
-            >
-              <h2 id={`organizer-events-${index}`}>{group.name}</h2>
-              <CustomerEventTimeline
-                items={group.items}
-                now={now}
-                hasMore={!!nextCursor}
-                idPrefix={`organizer-${index}`}
-                onDetails={(item) => {
-                  setCancelError("");
+      {!loading &&
+        groupEventsByOrganizer(items).map((group) => (
+          <CustomerEventTimeline
+            key={group.key}
+            items={group.items}
+            now={now}
+            onDetails={(item, tab = "details") => {
+              setCancelError("");
 
-                  if (requestedId) dismissLink();
+              if (requestedId) dismissLink();
 
-                  setManualBooking(item);
-                }}
-                onOpenChat={onOpenChat}
-              />
-            </section>
-          ))}
-        </>
-      )}
+              setInitialTab(tab);
+              setManualBooking(item);
+            }}
+            onOpenChat={onOpenChat}
+          />
+        ))}
       {requestedId && linkError?.id === requestedId && (
         <div className="customer-events-error" role="alert">
           <p>{linkError.message}</p>
@@ -370,7 +398,9 @@ function BookingCards({
           <p>{error}</p>
           <Button
             variant="secondary"
-            onClick={() => void load(nextCursor ?? undefined)}
+            onClick={() =>
+              void load(nextCursor ?? undefined, filters, !options)
+            }
           >
             Try again
           </Button>
@@ -382,7 +412,7 @@ function BookingCards({
           <Button
             variant="secondary"
             pending={loadingMore}
-            onClick={() => void load(nextCursor)}
+            onClick={() => void load(nextCursor, filters)}
           >
             {loadingMore
               ? "Loading earlier requests…"
@@ -390,24 +420,21 @@ function BookingCards({
           </Button>
         </div>
       )}
-      <p className="customer-events-live" role="status">
-        {loadingMore
-          ? "Loading earlier requests…"
-          : !loading && items.length
-            ? `${items.length} requests loaded.`
-            : ""}
-      </p>
       {selected && (
         <BookingDetails
           key={selected.id}
           item={selected}
           customerCanEditTimes
+          initialTab={requestedId ? "details" : initialTab}
           onClose={() => {
             if (!busy) {
               setManualBooking(null);
               setLinkedBooking(null);
 
-              if (requestedId) dismissLink();
+              if (requestedId) {
+                dismissLink();
+                requestAnimationFrame(() => list.current?.focus());
+              }
             }
           }}
           onSaved={saveItem}
@@ -759,6 +786,7 @@ function AdminBookingList() {
 export function BookingDetails({
   item,
   customerCanEditTimes = false,
+  initialTab = "details",
   onClose,
   onSaved,
   requestActions,
@@ -766,10 +794,11 @@ export function BookingDetails({
   item: BookingRequest;
   requestActions?: ReactNode;
   customerCanEditTimes?: boolean;
+  initialTab?: "details" | "quotation";
   onClose: () => void;
   onSaved: (item: BookingRequest) => void;
 }) {
-  const [pageTab, setPageTab] = useState("details");
+  const [pageTab, setPageTab] = useState<string>(initialTab);
   const readOnly = !!inquiryTerminalState(item);
   const detailsPanelId = "booking-details-details-panel";
   const packagePanelId = "booking-details-package-panel";
@@ -973,10 +1002,7 @@ export function BookingDetails({
             {item.requestedDays && (
               <section>
                 <h3>Requested days</h3>
-                <p>
-                  Times use {item.timeZone}.
-                  {!readOnly && " Dates are not reserved."}
-                </p>
+                <p>Times use {item.timeZone}.</p>
                 {item.requestedDays.map((day) => (
                   <RequestedDay
                     key={day.date}

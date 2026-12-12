@@ -879,6 +879,7 @@ export function CustomerDashboard({
         {tab === "My events" && (
           <div className="customer-content">
             <BookingList
+              key={profileId}
               requestedId={new URLSearchParams(search).get("bookingRequest")}
               onExplore={() => go("Catalogs")}
               onOpenChat={(reference: string) => {

@@ -1,6 +1,8 @@
 import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import type {
   BookingStatus,
+  CustomerBookingFilters,
+  CustomerBookingOptions,
   SalesMilestone,
 } from "@event-management/contracts/booking-requests";
 import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
@@ -106,10 +108,27 @@ export type BookingRequestFilters = {
 export const createBookingRequest = (body: BookingRequestInput) =>
   request<{ bookingRequest: BookingRequest }>("/booking-requests", body);
 
-export const getMyBookingRequests = (cursor?: string) =>
-  request<{ bookingRequests: BookingRequest[]; nextCursor: string | null }>(
-    `/booking-requests/mine${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-  );
+export function getMyBookingRequests(
+  cursor?: string,
+  filters: CustomerBookingFilters = {},
+  includeFilterOptions = false,
+) {
+  const query = new URLSearchParams();
+
+  if (cursor) query.set("cursor", cursor);
+
+  if (includeFilterOptions) query.set("includeFilterOptions", "true");
+
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) query.set(name, value);
+  }
+
+  return request<{
+    bookingRequests: BookingRequest[];
+    nextCursor: string | null;
+    filterOptions?: CustomerBookingOptions;
+  }>(`/booking-requests/mine${query.size ? `?${query}` : ""}`);
+}
 
 export const getMyBookingRequest = (id: string) =>
   request<{ bookingRequest: BookingRequest }>(

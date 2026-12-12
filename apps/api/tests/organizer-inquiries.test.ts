@@ -1084,6 +1084,91 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
   assert.equal(record.rows[0].requested_days.length, 2);
 });
 
+test("My events filters use the customer's complete submitted history and bind cursors to selections", async () => {
+  const venueId = (
+    await pool.query(
+      "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Courtyard', 'filters-courtyard', now()) returning id",
+      [alphaId],
+    )
+  ).rows[0].id;
+  const inquiry = await request(`/organizers/${alphaId}/inquiries`, buyer, {
+    ...submission(),
+    packageId: alphaPackageId,
+    services: [{ serviceId: alphaServiceId }],
+    venueId,
+    venueMode: "catalog",
+  });
+  assert.equal(inquiry.status, 201);
+  const { inquiryId } = await inquiry.json();
+  const newer = await request(`/organizers/${betaId}/inquiries`, buyer, {
+    ...submission(),
+    packageId: betaPackageId,
+  });
+  assert.equal(newer.status, 201);
+
+  const path = "/booking-requests/mine";
+
+  const page = async (query: string, cookie = buyer) => {
+    const result = await request(`${path}?${query}`, cookie);
+    assert.equal(result.status, 200, await result.clone().text());
+
+    return result.json();
+  };
+
+  const first = await page("limit=1&includeFilterOptions=true");
+  assert.notEqual(first.bookingRequests[0].id, inquiryId);
+  assert.ok(first.nextCursor);
+  assert.deepEqual(
+    new Set(
+      first.filterOptions.packages
+        .filter((pkg: { name: string }) => pkg.name === "Garden Wedding")
+        .map((pkg: { organizerId: string }) => pkg.organizerId),
+    ),
+    new Set([alphaId, betaId]),
+  );
+  assert.ok(
+    first.filterOptions.venues.some((v: { id: string }) => v.id === venueId),
+  );
+  const filters = [
+    `organizerId=${alphaId}`,
+    `packageId=${alphaPackageId}`,
+    `serviceId=${alphaServiceId}`,
+    `venueId=${venueId}`,
+  ];
+
+  for (const filter of [...filters, filters.join("&")]) {
+    const result = await page(`limit=1&${filter}`);
+    assert.equal(result.bookingRequests[0]?.id, inquiryId);
+    assert.equal("filterOptions" in result, false);
+  }
+
+  assert.deepEqual(
+    (await page(`organizerId=${betaId}&venueId=${venueId}`)).bookingRequests,
+    [],
+  );
+  assert.equal(
+    (
+      await request(
+        `${path}?venueId=${venueId}&cursor=${first.nextCursor}`,
+        buyer,
+      )
+    ).status,
+    400,
+  );
+  const other = await page(
+    `venueId=${venueId}&includeFilterOptions=true`,
+    stranger,
+  );
+  assert.deepEqual(other.bookingRequests, []);
+  assert.ok(
+    !other.filterOptions.venues.some((v: { id: string }) => v.id === venueId),
+  );
+  assert.equal(
+    (await request(`/booking-requests/${inquiryId}`, stranger)).status,
+    404,
+  );
+});
+
 test("Messages inquiry and the legacy form can compete for the same thread and package", async () => {
   const thread = await (
     await request("/messages/conversations", stranger, {})
