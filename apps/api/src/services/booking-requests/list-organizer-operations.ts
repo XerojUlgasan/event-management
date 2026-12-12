@@ -19,9 +19,7 @@ const quotationCursor = z.object({
 
 const contactName = sql<
   string | null
->`coalesce(b.inquiry_details #>> '{contact,name}', b.contact_name)`.as(
-  "contactName",
-);
+>`b.inquiry_details #>> '{contact,name}'`.as("contactName");
 
 function organizerQuotations(db: Kysely<DB>, organizerId: string) {
   return db
@@ -142,7 +140,7 @@ export async function listOrganizerScheduleService(
   month: string,
 ) {
   const rows = await db
-    .selectFrom("events_day as e")
+    .selectFrom("event_days as e")
     .innerJoin("booking_requests as b", "b.id", "e.booking_request_id")
     .where("b.organizer_id", "=", organizerId)
     .where("b.submitted_at", "is not", null)
@@ -160,6 +158,7 @@ export async function listOrganizerScheduleService(
       contactName,
       "e.status",
     ])
+    .$narrowType<{ startsAt: Date; endsAt: Date }>()
     .orderBy("e.day", "asc")
     .orderBy("e.starts_at", "asc")
     .execute();

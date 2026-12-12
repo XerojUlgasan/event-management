@@ -1,10 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import {
-  inquiryAgreedScopeSchema,
-  inquiryCheckGroupSchema,
-  inquiryCheckSchema,
-  inquiryConsultationSchema,
   inquiryWorkflowHistorySchema,
   saveInquiryWorkflowSchema,
   type InquiryWorkflow,
@@ -15,9 +11,16 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import {
   bookingRevision,
-  touchBookingRevisionData,
+  nextBookingRevision,
 } from "../../data/booking-requests/booking-revision.js";
-import type { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
+import {
+  listInquiryChecks,
+  listInquiryConsultations,
+  markStaleInquiryChecks,
+  recordInquiryCheck,
+  writeInquiryConsultation,
+} from "../../data/booking-requests/inquiry-workflow-records.js";
+import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
@@ -31,20 +34,20 @@ import {
   inquiryScopeLabels,
   scopeDetail,
   submittedWorkflowScope,
-  type WorkflowScopeDetail,
+  resolvedWorkflowScope,
+  workflowChecks,
 } from "./inquiry-workflow-scope.js";
+import {
+  applyConsultation,
+  conflict,
+  detailText,
+  type PrivateUpdate,
+} from "./inquiry-workflow-consultations.js";
 
 type InquiryTarget = {
   organizerId: string;
   bookingId: string;
   storefrontOnly: boolean;
-};
-
-type PrivateUpdate = {
-  summary: string;
-  note?: string | null;
-  scope?: WorkflowScopeDetail[];
-  milestone?: { kind: string; body: string };
 };
 
 const historyPageSize = 20;
@@ -60,8 +63,6 @@ const closureReasons = {
 
 const notFound = { error: "Inquiry not found", status: 404 } as const;
 
-const conflict = (error: string) => ({ error, status: 409 as const });
-
 function scopedInquiry(db: Kysely<DB>, target: InquiryTarget) {
   return selectSubmittedBookings(db)
     .where("organizer_id", "=", target.organizerId)
@@ -76,48 +77,37 @@ type BookingRow = NonNullable<
 >;
 
 async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
-  const [row, profile, [brief]] = await Promise.all([
-    selectInquiryWorkflow(db, booking.id)
-      .select([
-        "workflow.revision",
-        "workflow.closed_at",
-        "workflow.follow_up_action",
-        "workflow.follow_up_time_zone",
-        "brief.confirmed_at",
-        sql<string | null>`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as(
-          "due_on",
-        ),
-        sql<unknown>`workflow.details -> 'agreedScope'`.as("agreed_scope"),
-        sql<unknown>`workflow.details -> 'feasibilityChecks'`.as(
-          "feasibility_checks",
-        ),
-        sql<unknown>`workflow.details -> 'consultation'`.as("consultation"),
-      ])
-      .executeTakeFirst(),
-    db
-      .selectFrom("business_information")
-      .select("information")
-      .where("organizer_id", "=", booking.organizer_id)
-      .where("id", "=", 1)
-      .executeTakeFirst(),
-    bookingRequestDtos(db, [booking]),
-  ]);
+  const target = { organizerId: booking.organizer_id, bookingId: booking.id };
+  const [row, profile, [brief], savedChecks, consultations] = await Promise.all(
+    [
+      selectInquiryWorkflow(db, booking.id)
+        .select([
+          "workflow.revision",
+          "workflow.closed_at",
+          "workflow.follow_up_action",
+          "workflow.follow_up_time_zone",
+          "brief.confirmed_at",
+          sql<
+            string | null
+          >`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as("due_on"),
+        ])
+        .executeTakeFirst(),
+      db
+        .selectFrom("business_information")
+        .select("information")
+        .where("organizer_id", "=", booking.organizer_id)
+        .where("id", "=", 1)
+        .executeTakeFirst(),
+      bookingRequestDtos(db, [booking]),
+      listInquiryChecks(db, target),
+      listInquiryConsultations(db, target),
+    ],
+  );
   const zone = businessInformationSchema.shape.hours.safeParse(
     (profile?.information as { hours?: unknown } | undefined)?.hours,
   );
   const submittedScope = submittedWorkflowScope(brief!);
-  const agreedScope =
-    row?.agreed_scope == null
-      ? null
-      : inquiryAgreedScopeSchema.parse(row.agreed_scope);
-  const savedChecks = inquiryCheckSchema
-    .array()
-    .parse(row?.feasibility_checks ?? []);
-
-  const scopeFor = (
-    group: (typeof inquiryCheckGroupSchema.options)[number],
-    agreed = agreedScope,
-  ) => feasibilityScope(brief!, submittedScope, agreed, group);
+  const { agreedDetails, resolvedDetails } = brief!;
 
   const state: InquiryWorkflow = {
     revision: row?.revision ?? 0,
@@ -127,29 +117,9 @@ async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
     confirmedAt: row?.confirmed_at?.toISOString() ?? null,
     timeZone: (zone.success && zone.data.timeZone) || "Asia/Manila",
     submittedScope,
-    agreedScope,
-    checks: inquiryCheckGroupSchema.options.map((group) => {
-      const scope = scopeFor(group);
-
-      const saved = savedChecks.find((entry) => entry.group === group);
-
-      if (!saved)
-        return {
-          group,
-          scope,
-          status: "unchecked",
-          checkedAt: null,
-          note: null,
-          stale: false,
-        };
-
-      if (saved.status === "unchecked")
-        return { ...saved, scope, stale: false };
-
-      const stale = saved.stale || !isDeepStrictEqual(saved.scope, scope);
-
-      return { ...saved, stale };
-    }),
+    agreedDetails,
+    resolvedDetails,
+    checks: workflowChecks(brief!, submittedScope, agreedDetails, savedChecks),
     followUp:
       row?.follow_up_action && row.follow_up_time_zone
         ? {
@@ -158,15 +128,38 @@ async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
             timeZone: row.follow_up_time_zone,
           }
         : null,
-    consultation:
-      row?.consultation == null
-        ? null
-        : inquiryConsultationSchema.parse(row.consultation),
+    consultations,
     history: [],
     historyNextCursor: null,
   };
 
-  return { state, scopeFor };
+  return { state, brief: brief! };
+}
+
+// Call after updating requested days or service offers under the booking lock.
+// Only a manual recheck may replace the original snapshot or clear its flag.
+export async function refreshInquiryCheckStaleness(
+  trx: Transaction<DB>,
+  bookingId: string,
+) {
+  const booking = await findBookingRequestData(trx, bookingId);
+
+  if (!booking) return;
+
+  const target = { organizerId: booking.organizer_id, bookingId };
+  const checks = await listInquiryChecks(trx, target);
+
+  if (!checks.some((check) => !check.stale && check.status !== "unchecked"))
+    return;
+
+  const [brief] = await bookingRequestDtos(trx, [booking]);
+  const current = workflowChecks(
+    brief!,
+    submittedWorkflowScope(brief!),
+    brief!.agreedDetails,
+    checks,
+  );
+  await markStaleInquiryChecks(trx, target, current);
 }
 
 const historyAction = "inquiry.workflow_changed";
@@ -229,44 +222,33 @@ export async function getInquiryWorkflow(
   target: InquiryTarget,
   before?: number,
 ) {
-  const booking = await scopedInquiry(db, target).executeTakeFirst();
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .execute(async (trx) => {
+      const booking = await scopedInquiry(trx, target).executeTakeFirst();
 
-  if (!booking) return notFound;
+      if (!booking) return notFound;
 
-  const { state } = await loadWorkflow(db, booking);
+      const { state } = await loadWorkflow(trx, booking);
 
-  return loadHistory(db, target, state, before);
-}
-
-function consultationScope(
-  consultation: NonNullable<InquiryWorkflow["consultation"]>,
-) {
-  return [
-    scopeDetail(
-      "Type",
-      consultation.kind === "call" ? "Video call" : "Site visit",
-    ),
-    scopeDetail("Date", consultation.date),
-    scopeDetail("Time", `${consultation.time} ${consultation.timeZone}`),
-    scopeDetail(
-      consultation.kind === "call" ? "Meeting link" : "Venue address",
-      consultation.location,
-    ),
-  ];
-}
-
-function detailText(details: WorkflowScopeDetail[]) {
-  return details.map(({ label, value }) => `${label}: ${value}`).join("\n");
+      return loadHistory(trx, target, state, before);
+    });
 }
 
 function applyAction(
-  { state, scopeFor }: Awaited<ReturnType<typeof loadWorkflow>>,
+  { state, brief }: Awaited<ReturnType<typeof loadWorkflow>>,
   action: InquiryWorkflowAction,
   at: string,
 ): PrivateUpdate | ReturnType<typeof conflict> | null {
   switch (action.kind) {
     case "record_check": {
-      const scope = scopeFor(action.group);
+      const scope = feasibilityScope(
+        brief,
+        state.submittedScope,
+        state.agreedDetails,
+        action.group,
+      );
       state.checks = state.checks.map((check) =>
         check.group === action.group
           ? {
@@ -275,7 +257,7 @@ function applyAction(
               note: action.note,
               scope,
               stale: false,
-              checkedAt: at,
+              checkedAt: action.status === "unchecked" ? null : at,
             }
           : check,
       );
@@ -287,16 +269,8 @@ function applyAction(
       };
     }
     case "record_agreement": {
-      const previous = state.agreedScope ?? {};
+      const previous = state.agreedDetails;
       const proposed = { ...previous, ...action.scope };
-
-      if (
-        Object.hasOwn(action.scope, "startTime") ||
-        Object.hasOwn(action.scope, "endTime")
-      ) {
-        proposed.timeZone =
-          proposed.startTime || proposed.endTime ? state.timeZone : null;
-      }
 
       const changed = (
         Object.keys(proposed) as (keyof typeof proposed)[]
@@ -308,17 +282,18 @@ function applyAction(
         scopeDetail(inquiryScopeLabels[key], proposed[key]),
       );
 
-      state.agreedScope = proposed;
-      state.checks = state.checks.map((check) => {
-        const current = scopeFor(check.group, proposed);
-
-        return check.status === "unchecked"
-          ? { ...check, scope: current, stale: false }
-          : {
-              ...check,
-              stale: check.stale || !isDeepStrictEqual(check.scope, current),
-            };
-      });
+      state.agreedDetails = proposed;
+      state.resolvedDetails = resolvedWorkflowScope(
+        brief,
+        proposed,
+        state.submittedScope,
+      );
+      state.checks = workflowChecks(
+        brief,
+        state.submittedScope,
+        proposed,
+        state.checks,
+      );
 
       return {
         summary: "Agreed details updated",
@@ -376,75 +351,11 @@ function applyAction(
         },
       };
     }
-    case "schedule_consultation": {
-      const scheduled = state.consultation?.status === "scheduled";
-      const next = {
-        kind: action.type,
-        date: action.date,
-        time: action.time,
-        timeZone: state.timeZone,
-        location: action.location,
-        status: "scheduled" as const,
-      };
-
-      if (isDeepStrictEqual(state.consultation, next)) return null;
-
-      state.consultation = next;
-      const scope = consultationScope(next);
-      const summary = scheduled
-        ? "Consultation rescheduled"
-        : "Consultation scheduled";
-
-      return {
-        summary,
-        scope,
-        milestone: {
-          kind: scheduled
-            ? "consultation_rescheduled"
-            : "consultation_scheduled",
-          body: `${summary}\n${detailText(scope)}`,
-        },
-      };
-    }
-    case "cancel_consultation": {
-      if (state.consultation?.status !== "scheduled")
-        return conflict("No consultation is scheduled");
-
-      const scope = consultationScope(state.consultation);
-      state.consultation = { ...state.consultation, status: "cancelled" };
-      const summary = "Consultation cancelled";
-
-      return {
-        summary,
-        scope,
-        milestone: { kind: "consultation_cancelled", body: summary },
-      };
-    }
-    case "record_consultation_outcome": {
-      if (state.consultation?.status !== "scheduled")
-        return conflict("No consultation is scheduled");
-
-      state.consultation = { ...state.consultation, status: "completed" };
-      const scope = [scopeDetail("Next action", action.nextAction)];
-
-      state.followUp = {
-        action: action.nextAction,
-        dueOn: action.dueOn ?? null,
-        timeZone: state.timeZone,
-      };
-
-      if (action.dueOn) {
-        scope.push(
-          scopeDetail("Due date", `${action.dueOn} (${state.timeZone})`),
-        );
-      }
-
-      return {
-        summary: "Consultation outcome recorded",
-        note: action.decisions,
-        scope,
-      };
-    }
+    case "schedule_consultation":
+    case "reschedule_consultation":
+    case "cancel_consultation":
+    case "record_consultation_outcome":
+      return applyConsultation(state, action);
   }
 }
 
@@ -461,26 +372,14 @@ async function persistWorkflow(
     follow_up_time_zone: state.followUp?.timeZone ?? null,
   };
 
-  const workflowDetails = JSON.stringify({
-    agreedScope: state.agreedScope ?? undefined,
-    feasibilityChecks: state.checks.filter((check) => check.checkedAt),
-    consultation: state.consultation ?? undefined,
-  });
-
   await trx
     .insertInto("inquiry_workflows")
     .values({
       booking_request_id: target.bookingId,
       organizer_id: target.organizerId,
       ...details,
-      details: workflowDetails,
     })
-    .onConflict((oc) =>
-      oc.column("booking_request_id").doUpdateSet({
-        ...details,
-        details: sql`inquiry_workflows.details || excluded.details`,
-      }),
-    )
+    .onConflict((oc) => oc.column("booking_request_id").doUpdateSet(details))
     .execute();
 }
 
@@ -568,17 +467,45 @@ export async function saveInquiryWorkflow(
       input.action.kind === "record_agreement" ||
       input.action.kind === "close"
     ) {
-      await touchBookingRevisionData(trx, target.bookingId);
       const revised = await trx
-        .selectFrom("booking_requests")
-        .select(bookingRevision.as("revision"))
+        .updateTable("booking_requests")
+        .set({
+          ...(input.action.kind === "record_agreement" && {
+            agreed_details: JSON.stringify(state.agreedDetails),
+          }),
+          updated_at: nextBookingRevision,
+        })
         .where("id", "=", target.bookingId)
+        .where("organizer_id", "=", target.organizerId)
+        .returning(bookingRevision.as("revision"))
         .executeTakeFirstOrThrow();
       state.bookingRevision = revised.revision;
     }
 
     state.revision++;
     await persistWorkflow(trx, target, state);
+
+    if (input.action.kind === "record_check") {
+      const { group } = input.action;
+
+      const check = state.checks.find((item) => item.group === group)!;
+
+      await recordInquiryCheck(trx, target, check, actorId);
+    }
+
+    await markStaleInquiryChecks(trx, target, state.checks);
+
+    if (update.consultationChange) {
+      await writeInquiryConsultation(
+        trx,
+        target,
+        actorId,
+        update.consultationChange,
+        now,
+      );
+      state.consultations = await listInquiryConsultations(trx, target);
+    }
+
     await createAuditEventData(trx, {
       organizer_id: target.organizerId,
       entity_id: target.bookingId,

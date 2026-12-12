@@ -12,7 +12,6 @@ import {
   readBookingReviewEvidenceData,
 } from "../../data/messages/booking-review-evidence.js";
 import { createAssistantMessageInTransactionData } from "../../data/messages/create-assistant-message.js";
-import { removeLinkedBookingDraftData } from "../../data/messages/booking-draft-update.js";
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { createBookingRequestInTransaction } from "./create-booking-request.js";
@@ -159,6 +158,7 @@ export function submitReviewedBookingRequestService({
         draft.organizer.id,
         customerId,
         resolved.inquiryInput,
+        { id: draft.id, conversationId: scope.conversationId },
       );
 
       if ("message" in inquiry) {
@@ -180,7 +180,6 @@ export function submitReviewedBookingRequestService({
         organizerName: resolved.organizer.name,
         conversationId: inquiry.conversationId,
       };
-      await removeLinkedBookingDraftData(trx, scope.conversationId, draft.id);
     } else {
       if (!resolved.createInput)
         return finishWithoutSubmission("review_changed");

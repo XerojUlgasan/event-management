@@ -1,4 +1,3 @@
-import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
 import { request } from "../../http/request";
 import type {
   Quotation,
@@ -103,7 +102,6 @@ export const getOrganizerInquiries = (
 export const getOrganizerInquiry = (organizerId: string, id: string) =>
   operation<{
     bookingRequest: BookingRequest;
-    agreedScope: InquiryAgreedScope | null;
     conversationId: string | null;
     attention: InquiryAttention;
   }>({ "X-Organizer-Id": organizerId }, `/inquiries/${encodeURIComponent(id)}`);

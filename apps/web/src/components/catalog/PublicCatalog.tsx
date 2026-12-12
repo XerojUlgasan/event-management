@@ -165,6 +165,7 @@ export function PublicCatalog({
   showFilters = false,
   onOpenDetail,
   publicDetailLayout = false,
+  compactCards = false,
 }: {
   kind: Kind;
   mode?: "featured" | "overview";
@@ -172,6 +173,7 @@ export function PublicCatalog({
   onViewMore?: () => void;
   showFilters?: boolean;
   publicDetailLayout?: boolean;
+  compactCards?: boolean;
   onOpenDetail?: (
     selection: CatalogSelection,
     trigger: HTMLButtonElement,
@@ -259,6 +261,8 @@ export function PublicCatalog({
   };
 
   const openListing = (id: string, trigger: HTMLButtonElement) => {
+    if (compactCards) trigger.focus({ preventScroll: true });
+
     if (onOpenDetail) {
       onOpenDetail(
         { entity: kind === "packages" ? "package" : "service", id },
@@ -335,12 +339,20 @@ export function PublicCatalog({
         </p>
       )}
       {items.length > 0 && (
-        <div className="catalog-grid">
+        <div
+          className={
+            compactCards
+              ? "catalog-grid customer-catalog-offers"
+              : "catalog-grid"
+          }
+          data-catalog-kind={compactCards ? kind : undefined}
+        >
           {kind === "packages"
             ? (items as PublicPackage[]).map((item) => (
                 <PackageCard
                   key={item.id}
                   item={item}
+                  compact={compactCards}
                   onPreview={(event) =>
                     openListing(item.id, event.currentTarget)
                   }
@@ -350,6 +362,7 @@ export function PublicCatalog({
                 <ServiceCard
                   key={item.id}
                   item={item}
+                  compact={compactCards}
                   onPreview={(event) =>
                     openListing(item.id, event.currentTarget)
                   }

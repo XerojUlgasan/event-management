@@ -1,7 +1,7 @@
 import type { Kysely } from "kysely";
-import { requestedDaysSchema } from "../../controllers/booking-requests/schemas.js";
+import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
 import type { ScheduleRequestedDaysInput } from "../../controllers/event-days/schedule-requested-days.js";
-import { updateRequestedDaysData } from "../../data/booking-requests/update-requested-days.js";
+import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
 import { createEventDayData } from "../../data/event-days/create-event-day.js";
 import { listEventDaysData } from "../../data/event-days/list-event-days.js";
 import { lockBookingRequestData } from "../../data/event-days/lock-booking-request.js";
@@ -23,40 +23,31 @@ export function scheduleRequestedDaysService(
     if (booking.revision !== input.expectedUpdatedAt)
       return fail("Booking request changed. Refresh and try again", 409);
 
-    if (booking.requested_days === null)
-      return fail("This booking uses manual event-day scheduling", 409);
+    const requested = (
+      await listRequestedDaySchedulesData(trx, [booking.id])
+    ).get(booking.id);
 
-    const requested = requestedDaysSchema.parse(booking.requested_days);
+    if (!requested)
+      return fail("This booking uses manual event-day scheduling", 409);
 
     const ready = requested.flatMap((day) => {
       if (day.eventDayId || !day.startsAt || !day.endsAt) return [];
 
       return [
-        validateSchedule(
-          { day: day.date, startsAt: day.startsAt, endsAt: day.endsAt },
-          booking.time_zone,
-        ),
+        {
+          id: day.id,
+          schedule: validateSchedule(
+            { day: day.date, startsAt: day.startsAt, endsAt: day.endsAt },
+            booking.time_zone,
+          ),
+        },
       ];
     });
 
-    const links = new Map<string, string>();
+    for (const { id, schedule } of ready)
+      await createEventDayData(trx, booking.id, schedule, id);
 
-    for (const schedule of ready)
-      links.set(
-        schedule.day,
-        await createEventDayData(trx, booking.id, schedule),
-      );
-
-    if (links.size)
-      await updateRequestedDaysData(
-        trx,
-        booking.id,
-        requested.map((day) => {
-          const eventDayId = links.get(day.date);
-
-          return eventDayId ? { ...day, eventDayId } : day;
-        }),
-      );
+    if (ready.length) await touchBookingRevisionData(trx, booking.id);
 
     return responses(trx, await listEventDaysData(trx, booking.id));
   });

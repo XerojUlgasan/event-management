@@ -1,17 +1,15 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { InquiryInput } from "../../controllers/organizers/schemas.js";
-import {
-  publishedPackages,
-  publishedServices,
-} from "../../data/organizers/organizers.js";
+import { readBookingDraftCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import {
   createBookingRequestInTransaction,
   lockBookingConversation,
 } from "../booking-requests/create-booking-request.js";
 import { error } from "../booking-requests/booking-request-rules.js";
 import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
-import { activeVenues } from "../../data/venues/venue-queries.js";
 
 export async function createOrganizerInquiry(
   db: Kysely<DB>,
@@ -44,6 +42,7 @@ export async function createOrganizerInquiryInTransaction(
   organizerId: string,
   customerId: string,
   input: InquiryInput,
+  assistantDraft?: { id: string; conversationId: string },
 ) {
   // Legacy forms and the assistant lock the thread before validating listings.
   const lockedThread = input.conversationId
@@ -75,6 +74,7 @@ export async function createOrganizerInquiryInTransaction(
     )
     .select(["b.id as inquiryId", "c.id as conversationId", "b.reference"])
     .where("b.submission_key", "=", input.submissionKey)
+    .where("b.submitted_at", "is not", null)
     .where("b.organizer_id", "=", organizerId)
     .where("b.customer_id", "=", customerId)
     .executeTakeFirst();
@@ -84,6 +84,20 @@ export async function createOrganizerInquiryInTransaction(
       return error("This submission belongs to another conversation", 409);
 
     return prior;
+  }
+
+  if (!assistantDraft) {
+    const pending = await trx
+      .selectFrom("booking_requests")
+      .select("id")
+      .where("organizer_id", "=", organizerId)
+      .where("customer_id", "=", customerId)
+      .where("submission_key", "=", input.submissionKey)
+      .where("submitted_at", "is", null)
+      .executeTakeFirst();
+
+    if (pending && pending.id !== lockedThread?.booking_request_id)
+      return error("This submission belongs to another conversation", 409);
   }
 
   if (lockedThread?.booking_request_id) {
@@ -99,13 +113,15 @@ export async function createOrganizerInquiryInTransaction(
     if (!draft) return error("This conversation already has an inquiry", 409);
   }
 
-  const organizer = await trx
-    .selectFrom("organizers")
-    .select("id")
-    .where("id", "=", organizerId)
-    .where("published_at", "is not", null)
-    .forShare()
-    .executeTakeFirst();
+  const choices = input.services ?? [];
+
+  const { organizer, pkg, venue, services } = await readBookingDraftCatalog(
+    trx,
+    input.packageId,
+    choices.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
+    true,
+    { id: organizerId, venueId: input.venueId },
+  );
 
   if (!organizer)
     return {
@@ -120,65 +136,32 @@ export async function createOrganizerInquiryInTransaction(
     resourceId,
   });
 
-  const pkg = input.packageId
-    ? await publishedPackages(trx, organizer.id)
-        .select(["id", "name"])
-        .where("id", "=", input.packageId)
-        .forUpdate()
-        .executeTakeFirst()
-    : undefined;
-
   if (input.packageId && !pkg) return unavailable(input.packageId);
-
-  const venue = input.venueId
-    ? await activeVenues(trx, organizer.id)
-        .select(["id", "name"])
-        .where("id", "=", input.venueId)
-        .where("published_at", "is not", null)
-        .forUpdate()
-        .executeTakeFirst()
-    : undefined;
 
   if (input.venueId && !venue) return unavailable(input.venueId);
 
-  const choices = input.services ?? [];
+  const included = pkg
+    ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
+    : new Set<string>();
+  const requestedServices = [];
 
-  const selected = choices.length
-    ? await publishedServices(trx, organizer.id)
-        .select(["id", "name", "updated_at"])
-        .where(
-          "id",
-          "in",
-          choices.map((item) => item.serviceId),
-        )
-        .orderBy("id")
-        .forUpdate()
-        .execute()
-    : [];
+  for (const choice of choices) {
+    const service = choice.serviceId
+      ? services.get(choice.serviceId)
+      : undefined;
 
-  const services = new Map(selected.map((service) => [service.id, service]));
+    if (choice.serviceId && !service) return unavailable(choice.serviceId);
 
-  for (const choice of choices)
-    if (!services.has(choice.serviceId)) return unavailable(choice.serviceId);
-
-  const inquiryDetails = {
-    contact: { name: input.contactName, phoneNumber: input.phoneNumber },
-    dateFlexible: input.dateFlexible ?? false,
-    datePreference: input.datePreference ?? null,
-    package: pkg ?? null,
-    venue: venue ?? null,
-    services: choices.map((choice) => ({
-      serviceId: choice.serviceId,
-      name: services.get(choice.serviceId)!.name,
-      requestedHours: choice.requestedHours ?? null,
-    })),
-    venueMode: input.venueMode ?? null,
-    venueDetails: input.venueDetails ?? null,
-    notes: input.notes ?? null,
-    budget: input.budget ?? null,
-  };
-
-  const days = input.requestedDays ?? [];
+    requestedServices.push({
+      serviceId: service?.id ?? null,
+      name: service?.name ?? choice.customName!,
+      hours: choice.requestedHours ?? null,
+      notes: choice.notes ?? null,
+      included: !!service && included.has(service.id),
+      updatedAt: service?.revision ?? null,
+      catalogPricing: service?.catalogPricing,
+    });
+  }
 
   const row = await createBookingRequestInTransaction(
     trx,
@@ -186,8 +169,9 @@ export async function createOrganizerInquiryInTransaction(
     {
       packageId: input.packageId,
       eventType: input.eventType,
-      durationMode: days.length > 1 ? "multi_day" : "one_day",
-      requestedDays: days,
+      requestedDays: input.requestedDays ?? [],
+      dateFlexible: input.dateFlexible,
+      datePreference: input.datePreference,
       timeZone: input.timeZone,
       guestCount: input.guestCount,
       contactName: input.contactName,
@@ -197,21 +181,15 @@ export async function createOrganizerInquiryInTransaction(
     },
     {
       budget: input.budget,
-      venueId: venue?.id,
-      requestedServices: choices.map((choice) => ({
-        serviceId: choice.serviceId,
-        name: services.get(choice.serviceId)!.name,
-        hours: choice.requestedHours ?? null,
-        notes: null,
-        included: false,
-        updatedAt: services.get(choice.serviceId)!.updated_at.toISOString(),
-      })),
-      inquiryDetails,
+      venue: venue ? { id: venue.id, name: venue.name } : null,
+      venueMode: input.venueMode,
+      requestedServices,
     },
     {
       organizerId: organizer.id,
       submissionKey: input.submissionKey,
       conversation: lockedThread,
+      assistantDraft,
     },
   );
 
@@ -229,7 +207,7 @@ export async function createOrganizerInquiryInTransaction(
   const names = [
     pkg?.name,
     venue?.name,
-    ...inquiryDetails.services.map((service) => service.name),
+    ...requestedServices.map((service) => service.name),
   ].filter(Boolean);
 
   const opening = await trx

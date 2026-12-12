@@ -15,8 +15,9 @@ const workspaceHref = `/app/organizers/${organizerId}`;
 
 const inboxPath = `${workspaceHref}/messages`;
 
-let agreedScope = null;
-let requestedDate = null;
+let agreedDetails = {};
+
+let requestedDates = [];
 
 const inquiryId = "synthetic-inquiry";
 
@@ -35,10 +36,37 @@ const booking = {
   id: inquiryId,
   status: "under_review",
   eventType: "Wedding",
-  contactName: "Synthetic Customer",
-  inquiryDetails: null,
+  inquiryDetails: {
+    contact: { name: "Synthetic Customer", phoneNumber: "5551234567" },
+    guestCount: 22,
+    dateFlexible: false,
+    datePreference: null,
+    package: { id: "original", name: "Original package" },
+    venue: null,
+    venueMode: "outside",
+    venuePreference: "Old hall",
+    budget: "Flexible",
+    notes: "Step-free access",
+  },
+  timeZone: "Asia/Manila",
+  packageMaxGuests: 25,
   reference: "INQ-EXAMPLE",
-  requestedServices: [],
+  requestedServices: [
+    {
+      id: "custom-service",
+      serviceId: null,
+      name: "Interpreter",
+      hours: 2,
+      notes: "Include rehearsal",
+      included: false,
+    },
+    {
+      id: "organizer-service",
+      origin: "admin",
+      name: "Organizer extra",
+      offer: { totalHours: 3 },
+    },
+  ],
 };
 
 const conversationId = "linked";
@@ -234,8 +262,26 @@ before(async () => {
 
     if (path === `/inquiries/${inquiryId}`)
       return Response.json({
-        bookingRequest: { ...booking, preferredDate: requestedDate },
-        agreedScope,
+        bookingRequest: {
+          ...booking,
+          requestedDays: requestedDates.length
+            ? requestedDates.map((date) => ({
+                date,
+                startsAt: null,
+                endsAt: null,
+                operationalSchedule: null,
+              }))
+            : null,
+          agreedDetails,
+          resolvedDetails: {
+            eventDate: requestedDates.length === 1 ? requestedDates[0] : null,
+            guestCount: 22,
+            venue: "Old hall",
+            ...agreedDetails,
+          },
+          exceedsGuestCapacity:
+            agreedDetails.guestCount > booking.packageMaxGuests,
+        },
         conversationId,
         attention,
       });
@@ -318,8 +364,8 @@ after(async () => {
 });
 
 function reset() {
-  agreedScope = null;
-  requestedDate = null;
+  agreedDetails = {};
+  requestedDates = [];
   requests = [];
   unread = 2;
   hasReply = false;
@@ -529,14 +575,14 @@ test("missing conversations cannot expose a composer and an empty or failed list
 
 test("the compact organizer brief shows agreed details and preserves the submitted record", async () => {
   reset();
-  agreedScope = {
-    guestCount: 100,
+  agreedDetails = {
+    guestCount: 30,
     venue: "Garden Hall",
     eventDate: "2099-03-01",
   };
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
-  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests100/);
+  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests30/);
   await click("button", "Event details");
   const tabList = container.querySelector("dialog [role=tablist]");
   assert.deepEqual(
@@ -551,13 +597,29 @@ test("the compact organizer brief shows agreed details and preserves the submitt
   assert.match(brief.textContent, /Agreed venueGarden Hall/);
   const original = brief.querySelector("details");
   assert.match(original.textContent, /Original request.*Date not provided/);
+  assert.match(original.textContent, /Guest count22/);
+  assert.match(original.textContent, /Original package/);
+  assert.match(original.textContent, /Interpreter2 hoursInclude rehearsal/);
+  assert.doesNotMatch(original.textContent, /Organizer extra/);
+  assert.match(brief.textContent, /Agreed details.*Guest count30/);
+  assert.match(brief.textContent, /exceeds the selected package/);
   assert.equal(original.open, false);
+});
+
+test("separate requested days appear in the summary even without a single resolved date", async () => {
+  reset();
+  requestedDates = ["2099-03-01", "2099-03-07"];
+  await mount(inquiryId, "inquiries");
+  const facts = container.querySelector(".organizer-inquiry-context");
+  assert.match(facts.textContent, /Requested date.*2099 \+ 1 more/);
+  await click("button", "Event details");
+  assert.match(document.querySelector("dialog").textContent, /Mar 7, 2099/);
 });
 
 test("an explicitly cleared date stays cleared in the thread and original dates stay in the brief", async () => {
   reset();
-  requestedDate = "2099-03-01";
-  agreedScope = { eventDate: null };
+  requestedDates = ["2099-03-01"];
+  agreedDetails = { eventDate: null };
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
   assert.match(facts.textContent, /Agreed dateNot provided/);

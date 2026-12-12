@@ -54,11 +54,29 @@
   font-size: 12px;
   line-height: 1.4;
 }
-.service-summary small {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+.service-summary li > div,
+.booking-addon-copy,
+.booking-agreement {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.booking-agreement {
+  margin-block: 1rem;
+}
+.booking-agreement h3 {
+  margin-block: 0 0.75rem;
+}
+.booking-agreement dl:not([class]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+.booking-agreement dl:not([class]) dt {
+  color: var(--text-muted);
+}
+.booking-agreement dl:not([class]) dd {
+  margin: 0;
 }
 .service-summary b,
 .booking-addon-amount {

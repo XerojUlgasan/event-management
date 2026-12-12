@@ -55,8 +55,10 @@ export function CatalogReferencePickerDialog({
   onSelect,
   onClose,
   hideCaption = false,
+  loadServicePage = loadServices,
 }: {
   hideCaption?: boolean;
+  loadServicePage?: typeof loadServices;
   kind: "service" | "package";
   selectedId?: string | null;
   caption: string;
@@ -73,7 +75,11 @@ export function CatalogReferencePickerDialog({
   return createPortal(
     <Dialog
       title={`Choose a ${kind}`}
-      intro={`Choose a ${kind} below to add its photo and details to this widget.`}
+      intro={
+        hideCaption
+          ? "Choose a service to price for this booking."
+          : `Choose a ${kind} below to add its photo and details to this widget.`
+      }
       onClose={onClose}
       initialFocus={searchRef}
       className="pe-reference-picker"
@@ -85,7 +91,7 @@ export function CatalogReferencePickerDialog({
     >
       <CatalogPicker<CatalogServicePreview & { pricing?: ServicePricing }>
         plural={plural}
-        loadPage={kind === "package" ? loadPackages : loadServices}
+        loadPage={kind === "package" ? loadPackages : loadServicePage}
         searchRef={searchRef}
         selectedId={selectedId}
         onSelect={onSelect}

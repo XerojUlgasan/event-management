@@ -10,18 +10,14 @@ export async function listBookingRequestDailyCountsData(
   month: string,
   status?: string,
 ) {
-  // DISTINCT keeps each request count once per date, including historical malformed duplicates.
-  const result = await sql<{ preferred_date: string; count: string }>`
-    SELECT dates.preferred_date, count(DISTINCT br.id)::text AS count
+  const result = await sql<{ day: string; count: string }>`
+    SELECT d.day::text, count(*)::text AS count
     FROM booking_requests br
-    CROSS JOIN LATERAL (
-      SELECT br.preferred_date WHERE br.requested_days IS NULL
-      UNION
-      SELECT day->>'date' FROM jsonb_array_elements(br.requested_days) AS requested(day)
-    ) AS dates(preferred_date)
-    WHERE ${managedBookingScope(adminUserId, "br")} AND br.submitted_at IS NOT NULL AND dates.preferred_date LIKE ${month + "-%"}
+    JOIN event_days d ON d.booking_request_id = br.id AND d.status = 'requested'
+    WHERE ${managedBookingScope(adminUserId, "br")} AND br.submitted_at IS NOT NULL
+      AND d.day >= ${month + "-01"}::date AND d.day < ${month + "-01"}::date + interval '1 month'
       ${status ? sql`AND br.status = ${status}` : sql``}
-    GROUP BY dates.preferred_date ORDER BY dates.preferred_date ASC
+    GROUP BY d.day ORDER BY d.day
   `.execute(db);
 
   return result.rows;

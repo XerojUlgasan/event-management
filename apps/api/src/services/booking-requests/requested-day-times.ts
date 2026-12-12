@@ -2,7 +2,6 @@ import {
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
-import type { RequestedDay } from "../../controllers/booking-requests/schemas.js";
 
 function localParts(instant: Date, timeZone: string) {
   const parts = zonedPartValues(zonedFormat(timeZone, "second"), instant);
@@ -69,16 +68,4 @@ export function requestedDayTimesError(
     return "Choose an unambiguous local time outside the daylight-saving transition";
 
   return null;
-}
-
-export function withSavedTimes(
-  day: RequestedDay,
-  startsAt: string,
-  endsAt: string,
-): RequestedDay {
-  return {
-    ...day,
-    startsAt: new Date(startsAt).toISOString(),
-    endsAt: new Date(endsAt).toISOString(),
-  };
 }

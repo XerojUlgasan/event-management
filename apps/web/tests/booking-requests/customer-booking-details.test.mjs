@@ -62,7 +62,22 @@ test("My events keeps the list and restores focus after card and linked details"
       organizerName: "Test Events",
       status: "under_review",
       eventType: "Wedding",
-      preferredDate: null,
+      inquiryDetails: {
+        contact: { name: "Demo Customer", phoneNumber: "5551234567" },
+        dateFlexible: false,
+        datePreference: null,
+        guestCount: null,
+        venueMode: null,
+        venue: null,
+        venuePreference: null,
+        package: null,
+        budget: null,
+        notes: null,
+      },
+      agreedDetails: {},
+      resolvedDetails: {},
+      requestedDayCount: null,
+      durationHours: null,
       requestedDays: null,
       requestedServices: [],
       timeZone: "Asia/Manila",
@@ -78,12 +93,22 @@ test("My events keeps the list and restores focus after card and linked details"
     const item = {
       ...common,
       salesMilestone: "quote_sent",
-      budget: "68500",
-      guestCount: 120,
-      preferredVenueLocation: "Reception hall",
-      specialRequests: "Leave space for a guest book.",
-      packageId: "garden",
-      packageName: "Garden celebration",
+      inquiryDetails: {
+        ...common.inquiryDetails,
+        budget: "68500",
+        guestCount: 120,
+        venuePreference: "Reception hall",
+        notes: "Leave space for a guest book.",
+        package: { id: "garden", name: "Garden celebration" },
+      },
+      agreedDetails: { guestCount: 135, venue: null },
+      resolvedDetails: { guestCount: 135, venue: null },
+      requestedDayCount: 2,
+      packageId: "current",
+      packageName: "Current celebration",
+      packagePrice: { amountMinor: 7000000 },
+      packageMaxGuests: 100,
+      exceedsGuestCapacity: true,
       requestedServices: [
         { serviceId: "florals", name: "Table florals", included: true },
         { serviceId: "lights", name: "String lights", included: false },
@@ -112,16 +137,18 @@ test("My events keeps the list and restores focus after card and linked details"
       ...common,
       id: "earlier",
       eventType: "Reunion",
-      budget: "Negotiable",
       inquiryDetails: {
+        ...common.inquiryDetails,
+        budget: "Negotiable",
         dateFlexible: true,
         datePreference: "Any Saturday",
         venueMode: "need_venue",
-        services: Array.from({ length: 5 }, (_, index) => ({
-          serviceId: `extra-${index}`,
-          name: `Extra ${index + 1}`,
-        })),
       },
+      requestedServices: Array.from({ length: 5 }, (_, index) => ({
+        serviceId: `extra-${index}`,
+        name: `Extra ${index + 1}`,
+        included: false,
+      })),
     };
 
     const previewRequests = [];
@@ -237,7 +264,10 @@ test("My events keeps the list and restores focus after card and linked details"
     assert.equal(popup.querySelector(".booking-details-next button"), null);
     await act(async () => offer.resolve());
     assert.match(dialog.textContent, /8:00 PM to Jan 17, 2027, 1:00 AM/);
-    assert.equal(dialog.querySelectorAll(".booking-details-note").length, 1);
+    assert.equal(
+      dialog.querySelectorAll(".booking-details-reservation").length,
+      1,
+    );
     assert.equal(
       dialog.querySelector(".booking-details-next .button-primary").textContent,
       "View quotation",
@@ -255,6 +285,15 @@ test("My events keeps the list and restores focus after card and linked details"
     assert.deepEqual(
       [...facts.querySelectorAll("dd")].map((row) => row.textContent),
       ["Reception hall", "120", "₱68,500.00"],
+    );
+    assert.match(
+      popup.querySelector(".booking-agreement").textContent,
+      /Guest count135VenueNot provided/,
+    );
+    assert.match(popup.textContent, /Current package · Current celebration/);
+    assert.match(
+      popup.textContent,
+      /exceeds the selected package’s capacity of 100/,
     );
     const catalog = popup.querySelector(".booking-overview-services");
     assert.match(catalog.textContent, /Garden celebration/);

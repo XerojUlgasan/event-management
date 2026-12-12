@@ -292,7 +292,7 @@
 .requested-day-operational,
 .booking-details-record,
 .booking-details-more dt,
-.booking-details-note {
+.booking-details-reservation {
   font-size: 0.8125rem;
   color: var(--text-muted);
 }
@@ -308,10 +308,10 @@
   border-top: 1px solid var(--border-subtle);
 }
 .requested-day-operational,
-.booking-details-note {
+.booking-details-reservation {
   margin: 0.625rem 0 0;
 }
-.booking-details-note {
+.booking-details-reservation {
   color: var(--text-secondary);
 }
 .booking-overview-date {
@@ -508,11 +508,6 @@
 .booking-details-more dd {
   margin: 0.125rem 0 0;
   white-space: pre-wrap;
-}
-.booking-details-more dl:empty,
-.booking-details-intake dl:not(:empty) ~ .booking-details-empty,
-.booking-details-more section ~ .booking-details-empty {
-  display: none;
 }
 .booking-details-more .service-summary small {
   display: block;

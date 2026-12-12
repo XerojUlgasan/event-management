@@ -57,6 +57,7 @@ export function CustomerCatalogPage({ search }: { search: string }) {
                 mode="overview"
                 showFilters
                 publicDetailLayout
+                compactCards
               />
             ))}
         </div>

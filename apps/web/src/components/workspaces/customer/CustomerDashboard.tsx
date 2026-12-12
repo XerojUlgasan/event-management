@@ -187,6 +187,7 @@ export function CustomerDashboard({
     () => new URLSearchParams(search).get("booking") === "resume",
   );
 
+  const [bookingRevision, setBookingRevision] = useState(0);
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadError, setThreadError] = useState("");
   const [newChatBusy, setNewChatBusy] = useState(false);
@@ -875,12 +876,13 @@ export function CustomerDashboard({
                 </div>
               </div>
             </section>
-            <CustomerHomeNextStep key={profileId} />
+            <CustomerHomeNextStep key={`${profileId}:${bookingRevision}`} />
           </div>
         )}
         {tab === "My events" && (
           <div className="customer-content">
             <BookingList
+              key={bookingRevision}
               requestedId={new URLSearchParams(search).get("bookingRequest")}
               onExplore={() => go("Catalogs")}
               onOpenChat={(reference: string) => {
@@ -1106,6 +1108,7 @@ export function CustomerDashboard({
         <BookingRequestDialog
           item={bookingItem}
           resume={bookingResume}
+          onSubmitted={() => setBookingRevision((revision) => revision + 1)}
           onClose={() => {
             setBookingItem(null);
             const url = new URL(window.location.href);

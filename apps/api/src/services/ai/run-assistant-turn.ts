@@ -578,8 +578,6 @@ export async function runAssistantTurnService({
   if (inputCharacters > maxInputCharacters)
     throw new Error("Conversation is too long for an AI reply");
 
-  // readBookingDraftData validates the stored fields and deliberately preserves
-  // oversized migrated notes for correction; do not reapply write limits here.
   const draftFields = draft?.fields;
   const memoryMarkdown = memory?.conversation_memory;
   // JSON escaping uses at most six characters per code unit, plus the field

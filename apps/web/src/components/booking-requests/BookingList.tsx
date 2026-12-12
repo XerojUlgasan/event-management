@@ -25,6 +25,7 @@ import {
 } from "../../lib/data/booking-requests/requests";
 
 import {
+  requestedSummary,
   bookingStatusLabels as labels,
   bookingDate as preferredDateLabel,
   bookingRequestLabel,
@@ -46,15 +47,6 @@ export function BookingList(props: {
   requestedId?: string | null;
 }) {
   return props.admin ? <AdminBookingList /> : <BookingCards {...props} />;
-}
-
-function requestedSummary(item: BookingRequest) {
-  if (item.inquiryDetails?.dateFlexible && !item.requestedDays?.length)
-    return "Flexible date";
-
-  return item.requestedDays
-    ? `${preferredDateLabel(item.requestedDays[0]?.date ?? null)}${item.requestedDays.length > 1 ? ` + ${item.requestedDays.length - 1} more` : ""}`
-    : preferredDateLabel(item.preferredDate);
 }
 
 function BookingCards({
@@ -665,7 +657,7 @@ function AdminBookingList() {
                           event.stopPropagation();
                           navigateWorkspace(adminBookingRequestPath(item.id));
                         }}
-                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.preferredDate)} · ${item.contactName}`}
+                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.requestedDays?.[0]?.date ?? null)} · ${item.inquiryDetails.contact.name}`}
                       >
                         {shortDate(item.submittedAt)}{" "}
                         <span aria-hidden="true">↗</span>
@@ -678,7 +670,7 @@ function AdminBookingList() {
                         {item.packageName ?? "No catalog package selected"}
                       </small>
                     </td>
-                    <td>{item.contactName}</td>
+                    <td>{item.inquiryDetails.contact.name}</td>
                     <td>
                       <BookingStatusBadge
                         status={item.status}

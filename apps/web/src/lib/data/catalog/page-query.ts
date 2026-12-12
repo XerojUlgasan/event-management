@@ -1,6 +1,6 @@
-import type { PublicPackagePageQuery } from "@event-management/contracts/catalog-filters";
+import type { PublicCatalogPageQuery } from "@event-management/contracts/catalog-filters";
 
-export type CatalogPageQuery = PublicPackagePageQuery & {
+export type CatalogPageQuery = PublicCatalogPageQuery & {
   archived?: "all" | "active" | "archived";
 };
 

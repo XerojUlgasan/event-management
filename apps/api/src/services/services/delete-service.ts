@@ -42,7 +42,15 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
 
     return outcome;
   } catch (cause) {
-    if ((cause as { code?: string }).code === "23503")
+    const { code, constraint } = cause as {
+      code?: string;
+      constraint?: string;
+    };
+
+    if (
+      code === "23503" ||
+      (code === "23505" && constraint === "event_services_custom_name_key")
+    )
       return error(
         "Referenced services cannot be deleted; archive instead",
         409,

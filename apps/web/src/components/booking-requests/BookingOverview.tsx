@@ -78,26 +78,25 @@ function ServiceGroup({
 export function BookingOverview({ item }: { item: BookingRequest }) {
   const details = item.inquiryDetails;
   const venue =
-    details?.venue?.name ||
-    item.preferredVenueLocation?.trim() ||
-    (details?.venueMode === "need_venue"
+    details.venue?.name ||
+    details.venuePreference?.trim() ||
+    (details.venueMode === "need_venue"
       ? "Needs a venue"
-      : details?.venueMode === "outside"
+      : details.venueMode === "outside"
         ? "Outside venue"
         : "Not provided");
-  const budget = item.budget?.trim();
-  const note = item.specialRequests?.trim();
-  const packageName = details?.package?.name || item.packageName?.trim();
-  const packageId = details?.package?.id ?? item.packageId;
-  const services = item.requestedServices ?? [];
+  const budget = details.budget?.trim();
+  const note = details.notes?.trim();
+  const packageName = details.package?.name;
+  const packageId = details.package?.id;
+
+  const services = item.requestedServices.filter(
+    (service) => service.origin !== "admin",
+  );
 
   const included = services.filter((service) => service.included);
 
-  const requested = details?.services.length
-    ? details.services
-    : services.filter(
-        (service) => !service.included && service.origin !== "admin",
-      );
+  const requested = services.filter((service) => !service.included);
 
   return (
     <>
@@ -114,7 +113,9 @@ export function BookingOverview({ item }: { item: BookingRequest }) {
             <Icon name="users" size={18} />
             Guests
           </dt>
-          <dd>{item.guestCount?.toLocaleString("en-PH") ?? "Not provided"}</dd>
+          <dd>
+            {details.guestCount?.toLocaleString("en-PH") ?? "Not provided"}
+          </dd>
         </div>
         {budget && (
           <div>

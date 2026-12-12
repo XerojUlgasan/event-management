@@ -48,6 +48,7 @@ async function resolveCatalogSectionsBatchService(
   const allSections = canvases.map((canvas) =>
     storedSectionsSchema.parse(canvas),
   );
+
   const sections = allSections.flat();
 
   const serviceIds = [
@@ -155,10 +156,12 @@ export async function resolvePublicCatalogPageSections(
         indices.map((index) => rows[index]!.canvas),
         organizerId,
       );
+
       indices.forEach((index, position) => {
         result[index] = resolved[position]!;
       });
     }),
   );
+
   return result;
 }

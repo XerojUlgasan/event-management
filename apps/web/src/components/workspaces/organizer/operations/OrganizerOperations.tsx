@@ -273,7 +273,7 @@ function InquiryDetails({
   const [visited, setVisited] = useState(new Set([tab]));
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
-  const { bookingRequest, agreedScope, attention } = inquiry;
+  const { bookingRequest, attention } = inquiry;
   const inquiryId = bookingRequest.id;
 
   function refreshConfirmation() {
@@ -289,7 +289,8 @@ function InquiryDetails({
     >
       <div className="event-drawer-context">
         <span>
-          {bookingRequest.contactName?.trim() || "Customer name unavailable"}
+          {bookingRequest.inquiryDetails.contact.name?.trim() ||
+            "Customer name unavailable"}
         </span>
         <InquiryStatus inquiry={bookingRequest} attention={attention} />
       </div>
@@ -318,9 +319,7 @@ function InquiryDetails({
           id={`${tabId}-panel-${value}`}
           aria-labelledby={`${tabId}-${value}`}
         >
-          {value === "overview" && (
-            <InquiryRecord inquiry={bookingRequest} agreedScope={agreedScope} />
-          )}
+          {value === "overview" && <InquiryRecord inquiry={bookingRequest} />}
           {value === "planning" && visited.has(value) && (
             <InquiryWorkflowPanel
               key={`workflow-${workflowVersion}-${inquiryTerminalState(bookingRequest)}`}
@@ -332,9 +331,13 @@ function InquiryDetails({
           )}
           {value === "quotes" && canQuote && visited.has(value) && (
             <InquiryQuotations
+              key={inquiryId}
               inquiry={bookingRequest}
               organizer={{ id: organizerId, slug: organizerSlug }}
-              onChange={refreshConfirmation}
+              onChange={() => {
+                setWorkflowVersion((version) => version + 1);
+                refreshConfirmation();
+              }}
               readOnly={!!(attention?.closed || attention?.confirmed)}
             />
           )}
@@ -709,7 +712,11 @@ function OrganizerThreadContent({
   const inquiryId = inquiry?.bookingRequest.id;
   const closed = attention?.closed;
   const confirmed = attention?.confirmed;
-  const canWorkInquiry = !!inquiryId && !closed && !confirmed;
+  const canWorkInquiry =
+    !!inquiry &&
+    !closed &&
+    !confirmed &&
+    !inquiryTerminalState(inquiry.bookingRequest);
 
   const [visible, setVisible] = useState(
     () =>
@@ -736,7 +743,8 @@ function OrganizerThreadContent({
   const [thread, setThread] = useState(initialThread);
   const { conversation, messages, nextCursor } = thread;
   const customerName =
-    inquiry?.bookingRequest.contactName?.trim() || conversation.customerName;
+    inquiry?.bookingRequest.inquiryDetails.contact.name?.trim() ||
+    conversation.customerName;
   const detailsId = useId();
   const [details, setDetails] = useState<"brief" | "date">();
   const [quotationId, setQuotationId] = useState<string | null>(null);
@@ -968,11 +976,7 @@ function OrganizerThreadContent({
                 inquiry={inquiry.bookingRequest}
                 attention={attention}
               />
-              <InquiryScopeFacts
-                inquiry={inquiry.bookingRequest}
-                agreedScope={inquiry.agreedScope}
-                compact
-              />
+              <InquiryScopeFacts inquiry={inquiry.bookingRequest} compact />
             </div>
             {canWorkInquiry && (
               <Button
@@ -1515,8 +1519,10 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
 
   const counts: Record<string, number> = {};
 
-  for (const { day } of operation.data?.eventDays ?? [])
-    counts[day] = (counts[day] ?? 0) + 1;
+  const scheduled =
+    operation.data?.eventDays.filter((day) => day.status === "scheduled") ?? [];
+
+  for (const { day } of scheduled) counts[day] = (counts[day] ?? 0) + 1;
 
   return (
     <div className="organizer-schedule">
@@ -1559,7 +1565,7 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
         >
           {operation.data && (
             <ScheduleAgenda
-              eventDays={operation.data.eventDays}
+              eventDays={scheduled}
               selectedDate={selectedDate}
               workspaceHref={workspaceHref}
             />

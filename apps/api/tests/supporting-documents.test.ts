@@ -397,6 +397,7 @@ test("admin can upload, retry, inspect and delete a private PDF and its chunks",
   assert.equal(ready.state, "ready");
   assert.equal(ready.embeddedCount, chunks.length);
   assert.equal(providerCalls, chunks.length + 4);
+
   const waiting = await db
     .selectFrom("background_jobs")
     .select(["status", "attempts"])
@@ -406,6 +407,7 @@ test("admin can upload, retry, inspect and delete a private PDF and its chunks",
       unrelated.map(({ id }) => id),
     )
     .execute();
+
   assert.deepEqual(
     waiting,
     unrelated.map(() => ({ status: "pending", attempts: 0 })),

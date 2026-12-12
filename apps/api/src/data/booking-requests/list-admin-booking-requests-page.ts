@@ -37,10 +37,10 @@ export const listAdminBookingRequestsPageData = (
         : query.where(managedBookingScope(input.viewer.adminUserId));
 
   if (input.preferredDate)
-    query = query.where(sql<boolean>`(
-    (requested_days IS NULL AND preferred_date = ${input.preferredDate}) OR
-    EXISTS (SELECT 1 FROM jsonb_array_elements(requested_days) AS requested(day) WHERE day->>'date' = ${input.preferredDate})
-  )`);
+    query = query.where(sql<boolean>`exists (
+      select 1 from event_days d where d.booking_request_id = booking_requests.id
+      and d.status = 'requested' and d.day = ${input.preferredDate}::date
+    )`);
 
   if (input.position)
     query = query.where(

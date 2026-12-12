@@ -120,11 +120,6 @@
   border-block-start: 1px solid var(--border-subtle);
 }
 
-.inquiry-consultation-outcome h4 {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
 .inquiry-workflow-history {
   display: grid;
   gap: 1rem;
@@ -145,4 +140,36 @@
 
 .inquiry-workflow small {
   color: var(--muted);
+}
+
+.inquiry-consultations
+  :is(details, summary > span, .inquiry-workflow-body, form > label) {
+  min-inline-size: 0;
+}
+
+.inquiry-consultations .inquiry-workflow-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.inquiry-consultations .inquiry-consultation-status {
+  flex-shrink: 0;
+}
+
+@media (max-width: 420px) {
+  .inquiry-consultations summary {
+    flex-wrap: wrap;
+  }
+
+  .inquiry-consultations summary > span {
+    flex: 1 1 100%;
+  }
+
+  .inquiry-consultations summary .inquiry-consultation-status {
+    margin-inline-start: 0;
+    margin-inline-end: auto;
+  }
+
+  .inquiry-consultations .inquiry-workflow-actions > button {
+    flex: 1 1 100%;
+  }
 }

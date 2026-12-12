@@ -6,13 +6,11 @@ export const attachBookingPackageData = (
   db: Transaction<DB>,
   id: string,
   packageId: string,
-  outOfRange: boolean,
 ) =>
   db
     .updateTable("booking_requests")
     .set({
       package_id: packageId,
-      out_of_range: outOfRange,
       updated_at: nextBookingRevision,
     })
     .where("id", "=", id)

@@ -44,16 +44,20 @@ export function InquiryQuotations({
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const closed = readOnly || !!inquiryTerminalState(booking);
+  const closed =
+    readOnly ||
+    !!inquiryTerminalState(inquiry) ||
+    !!inquiryTerminalState(booking);
   const pkg = proposal?.package ?? null;
   const needsProposal =
     !pkg || (pkg.packageType === "catalog" && Boolean(pkg.archivedAt));
   const showProposalForm = !closed && needsProposal && creating && !!proposal;
 
-  async function load() {
+  async function load(keepOpen = false) {
     const ticket = generation.bump();
     setError("");
-    setProposal(undefined);
+
+    if (!keepOpen) setProposal(undefined);
 
     try {
       const [nextPackage, { bookingRequest }] = await Promise.all([
@@ -68,16 +72,18 @@ export function InquiryQuotations({
     } catch (cause) {
       if (generation.isCurrent(ticket))
         setError(notifyError(cause, "Unable to load the inquiry proposal."));
+    } finally {
+      if (generation.isCurrent(ticket)) setSaving(false);
     }
   }
 
   useEffect(() => {
-    void load();
+    void load(true);
 
     return () => {
       generation.bump();
     };
-  }, [inquiry.id, organizer.id]);
+  }, [inquiry.id, inquiry.updatedAt, organizer.id]);
 
   async function saveProposal(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,6 +114,7 @@ export function InquiryQuotations({
           bookingUpdatedAt: result.bookingRequest.updatedAt,
         });
         setCreating(false);
+        onChange?.();
       }
     } catch (cause) {
       if (!generation.isCurrent(ticket)) return;
@@ -166,7 +173,9 @@ export function InquiryQuotations({
                     <Input
                       {...field}
                       name="proposalGuests"
-                      defaultValue={booking.guestCount ?? undefined}
+                      defaultValue={
+                        booking.resolvedDetails.guestCount ?? undefined
+                      }
                       type="number"
                       min="1"
                       max="2147483647"
@@ -212,17 +221,17 @@ export function InquiryQuotations({
                 Create private proposal
               </Button>
             ))}
-          {!closed &&
-            pkg &&
-            !pkg.archivedAt &&
-            booking.requestedServices.length > 0 && (
-              <BookingOfferAddons
-                booking={booking}
-                organizer={organizer}
-                includedServices={includedServiceIds(pkg)}
-                onChanged={setBooking}
-              />
-            )}
+          {!closed && pkg && !pkg.archivedAt && (
+            <BookingOfferAddons
+              booking={booking}
+              organizer={organizer}
+              includedServices={includedServiceIds(pkg)}
+              onChanged={(updated) => {
+                setBooking(updated);
+                onChange?.();
+              }}
+            />
+          )}
           <Quotations
             bookingId={booking.id}
             organizerId={organizer.id}

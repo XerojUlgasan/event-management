@@ -13,7 +13,7 @@ const organizerId = "3e7746a7-79bd-4475-a160-db1a002c088a";
 const inquiryId = "ce6122b5-faa6-4dce-9c9a-0c0f0911199d";
 const bookingRevision = "2026-12-06T02:00:00.000001Z";
 
-test("workflow form keeps an unsaved note and retries the same scoped request", async () => {
+test("planning retries edits, shows prior checks and targets each consultation independently", async () => {
   const browser = new Window({ url: "http://localhost/app" });
   const cache = await mkdtemp(join(tmpdir(), "salikha-workflow-"));
   const server = await createServer({
@@ -75,8 +75,17 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
       closedAt: null,
       confirmedAt: null,
       timeZone: "Asia/Manila",
-      submittedScope: { guestCount: 80 },
-      agreedScope: null,
+      submittedScope: {
+        guestCount: 22,
+        eventDate: "2099-03-01",
+        timeZone: "Asia/Manila",
+      },
+      agreedDetails: {},
+      resolvedDetails: {
+        guestCount: 22,
+        eventDate: "2099-03-01",
+        timeZone: "Asia/Manila",
+      },
       checks: [
         {
           group: "date_and_crew",
@@ -92,8 +101,12 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
           ],
         },
       ],
-      followUp: null,
-      consultation: null,
+      followUp: {
+        action: "Call venue",
+        dueOn: "2099-02-01",
+        timeZone: "Asia/Manila",
+      },
+      consultations: [],
       history: [],
       historyNextCursor: null,
     };
@@ -113,7 +126,9 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
       if (requests.length === 1)
         return Response.json({ error: "Try again" }, { status: 503 });
 
-      return Response.json({ ...state, revision: 4 });
+      state.revision++;
+
+      return Response.json(state);
     };
     const container = document.createElement("div");
     document.body.append(container);
@@ -141,9 +156,9 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
     const note = form.querySelector('textarea[name="note"]');
     note.value = "Saturday crew booked";
 
-    const submit = () =>
+    const submit = (target = form) =>
       act(async () =>
-        form.dispatchEvent(
+        target.dispatchEvent(
           new Event("submit", { bubbles: true, cancelable: true }),
         ),
       );
@@ -166,6 +181,156 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
     assert.equal(requests[0].expectedRevision, 3);
     assert.equal(requests[0].expectedBookingRevision, bookingRevision);
     assert.equal(changes, 1);
+
+    const agreement = container.querySelector(".inquiry-agreement-form");
+    assert.match(agreement.textContent, /Original request · 22/);
+
+    const input = (element, name) => element.querySelector(`[name="${name}"]`);
+
+    input(agreement, "guestCount").value = "22";
+    input(agreement, "timeZone").value = "Asia/Manila";
+    state.agreedDetails = { guestCount: 22, timeZone: "Asia/Manila" };
+    await submit(agreement);
+    assert.deepEqual(requests.at(-1).action, {
+      kind: "record_agreement",
+      scope: { guestCount: 22, timeZone: "Asia/Manila" },
+    });
+    assert.equal(input(agreement, "guestCount").value, "22");
+
+    input(agreement, "guestCount").value = "30";
+    input(agreement, "clear-eventDate").checked = true;
+    state.agreedDetails = {
+      ...state.agreedDetails,
+      guestCount: 30,
+      eventDate: null,
+    };
+    state.resolvedDetails = { ...state.agreedDetails };
+    Object.assign(state.checks[0], {
+      status: "works",
+      stale: true,
+      checkedAt: "2026-12-07T08:00:00.000Z",
+    });
+    await submit(agreement);
+    assert.deepEqual(requests.at(-1).action, {
+      kind: "record_agreement",
+      scope: { guestCount: 30, eventDate: null },
+    });
+    assert.match(agreement.textContent, /Cleared/);
+    assert.equal(input(agreement, "eventDate").value, "");
+    assert.equal(input(agreement, "guestCount").value, "30");
+    assert.match(container.textContent, /Works · Review needed/);
+    assert.match(container.textContent, /Previous check details/);
+    assert.match(container.textContent, /2099-03-01 \(9:00 AM–6:30 PM\)/);
+    assert.match(agreement.textContent, /Original request · 22/);
+
+    const consultations = container.querySelector(".inquiry-consultations");
+
+    const button = (element, label) =>
+      Array.from(element.querySelectorAll("button")).find(
+        (item) => item.textContent === label,
+      );
+
+    const click = (element, label) =>
+      act(async () => button(element, label).click());
+
+    const row = (type) =>
+      Array.from(consultations.querySelectorAll("details")).find((element) =>
+        element.getAttribute("aria-label")?.startsWith(type),
+      );
+
+    const add = consultations.querySelector("form");
+    assert.match(consultations.textContent, /Add consultation/);
+    const call = {
+      id: crypto.randomUUID(),
+      kind: "call",
+      date: "2099-02-25",
+      time: "10:00",
+      timeZone: "Asia/Manila",
+      location: "https://meet.example.test/team",
+      status: "scheduled",
+      decisions: null,
+    };
+    const visit = {
+      ...call,
+      id: crypto.randomUUID(),
+      kind: "visit",
+      time: "11:00",
+      location: "Garden reception hall",
+    };
+
+    for (const appointment of [call, visit]) {
+      input(add, "type").value = appointment.kind;
+      input(add, "date").value = appointment.date;
+      input(add, "time").value = appointment.time;
+      input(add, "location").value = appointment.location;
+      state.consultations.push(appointment);
+      await submit(add);
+      assert.deepEqual(requests.at(-1).action, {
+        kind: "schedule_consultation",
+        type: appointment.kind,
+        date: appointment.date,
+        time: appointment.time,
+        location: appointment.location,
+      });
+      assert.equal(input(add, "location").value, "");
+    }
+
+    assert.match(row("Video call").textContent, /10:00 AM/);
+    assert.match(row("Site visit").textContent, /11:00 AM/);
+    await click(row("Video call"), "Reschedule");
+    const move = row("Video call").querySelector("form");
+    assert.equal(input(move, "location").value, call.location);
+    input(move, "time").value = "14:00";
+    call.time = "14:00";
+    state.consultations.reverse();
+    await submit(move);
+    assert.deepEqual(requests.at(-1).action, {
+      kind: "reschedule_consultation",
+      consultationId: call.id,
+      type: "call",
+      date: call.date,
+      time: "14:00",
+      location: call.location,
+    });
+    assert.match(row("Video call").textContent, /2:00 PM/);
+    call.status = "cancelled";
+    await click(row("Video call"), "Cancel consultation");
+    assert.deepEqual(requests.at(-1).action, {
+      kind: "cancel_consultation",
+      consultationId: call.id,
+    });
+    assert.match(row("Video call").textContent, /cancelled/);
+    assert.equal(row("Video call").querySelectorAll("button").length, 0);
+
+    await click(row("Site visit"), "Record outcome");
+    const outcome = row("Site visit").querySelector("form");
+    assert.match(
+      outcome.textContent,
+      /This replaces the current next action, Call venue/,
+    );
+    input(outcome, "decisions").value = "Private access notes";
+    input(outcome, "nextAction").value = "Send quote";
+    Object.assign(visit, {
+      status: "completed",
+      decisions: "Private access notes",
+    });
+    state.followUp = {
+      action: "Send quote",
+      dueOn: null,
+      timeZone: "Asia/Manila",
+    };
+    await submit(outcome);
+    assert.deepEqual(requests.at(-1).action, {
+      kind: "record_consultation_outcome",
+      consultationId: visit.id,
+      decisions: visit.decisions,
+      nextAction: "Send quote",
+      dueOn: null,
+    });
+    assert.match(row("Site visit").textContent, /Private access notes/);
+    assert.doesNotMatch(row("Video call").textContent, /Private access notes/);
+    assert.equal(input(container, "action").value, "Send quote");
+    assert.equal(input(container, "dueOn").value, "");
 
     for (const terminalState of [
       "cancelled",
@@ -199,6 +364,12 @@ test("workflow form keeps an unsaved note and retries the same scoped request", 
       assert.equal(container.querySelectorAll("form").length, 0);
       assert.match(container.textContent, /Consultation/);
       assert.match(container.textContent, /Agreed details/);
+      assert.match(container.textContent, /Private access notes/);
+      assert.match(container.textContent, /Cleared/);
+      assert.doesNotMatch(
+        container.textContent,
+        /Add consultation|Cancel consultation|Reschedule|Record outcome/,
+      );
     }
   } finally {
     await unmount?.();

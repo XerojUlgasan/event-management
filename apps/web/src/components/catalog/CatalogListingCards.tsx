@@ -11,7 +11,8 @@ import {
 } from "../../lib/utils/formatting/money";
 
 type CardAction =
-  { href: string } | { onPreview: MouseEventHandler<HTMLButtonElement> };
+  | { href: string }
+  | { onPreview: MouseEventHandler<HTMLButtonElement>; compact?: boolean };
 
 export function CatalogListingCard({
   kind,
@@ -29,7 +30,28 @@ export function CatalogListingCard({
   organizerName?: string;
   action: CardAction;
 }) {
-  const preview = "onPreview" in action ? action.onPreview : undefined;
+  const interaction =
+    "href" in action
+      ? {
+          link: {
+            href: action.href,
+            cue: (
+              <>
+                View {kind} <span>↗</span>
+              </>
+            ),
+          },
+        }
+      : action.compact
+        ? { preview: { label: `Open ${item.name}`, onClick: action.onPreview } }
+        : {
+            description: item.description,
+            actions: (
+              <Button variant="secondary" onClick={action.onPreview}>
+                View {kind} <span aria-hidden="true">↗</span>
+              </Button>
+            ),
+          };
 
   return (
     <ListingCard
@@ -37,7 +59,6 @@ export function CatalogListingCard({
       title={item.name}
       image={packageImageSrc(item.imageUrl)}
       eyebrow={organizerName ?? `Event ${kind}`}
-      description={preview ? item.description : undefined}
       metadata={
         (price || secondary) && (
           <>
@@ -47,25 +68,7 @@ export function CatalogListingCard({
         )
       }
       badge={item.eventType && <Badge tone="neutral">{item.eventType}</Badge>}
-      link={
-        "href" in action
-          ? {
-              href: action.href,
-              cue: (
-                <>
-                  View {kind} <span>↗</span>
-                </>
-              ),
-            }
-          : undefined
-      }
-      actions={
-        preview && (
-          <Button variant="secondary" onClick={preview}>
-            View {kind} <span aria-hidden="true">↗</span>
-          </Button>
-        )
-      }
+      {...interaction}
     />
   );
 }

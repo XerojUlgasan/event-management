@@ -6,6 +6,7 @@ import {
   Icon,
   Input,
   NativeDialog,
+  notificationErrorMessage,
   Tabs,
   useNotifications,
 } from "@event-management/ui";
@@ -30,6 +31,10 @@ import { BookingIntake } from "./BookingIntake";
 import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
+  AgreedDetails,
+  CurrentPackage,
+  OperationalSchedule,
+  requestedSummary,
   bookingDate,
   bookingDateTime,
   bookingRequestLabel,
@@ -111,22 +116,14 @@ export function BookingDetails({
 
   const days = item.requestedDays ?? [];
 
-  const hasOrganizerSchedule = days.some(
-    ({ eventDayId, operationalSchedule }) => eventDayId || operationalSchedule,
+  const hasOrganizerSchedule = days.some((day) => day.operationalSchedule);
+
+  const hasTimes = days.some(({ startsAt, endsAt, operationalSchedule }) =>
+    Boolean(startsAt || endsAt || operationalSchedule),
   );
 
-  const hasRequestedDate =
-    days.length > 0 ||
-    Boolean(item.preferredDate && !item.inquiryDetails?.dateFlexible);
-
-  const hasTimes =
-    days.some(({ startsAt, endsAt, operationalSchedule }) =>
-      Boolean(startsAt || endsAt || operationalSchedule),
-    ) || Boolean(item.startsAt || item.endsAt);
-
-  const budget = item.budget?.trim();
-  const contactName = item.contactName?.trim();
-  const phoneNumber = item.phoneNumber?.trim();
+  const details = item.inquiryDetails;
+  const { name: contactName, phoneNumber } = details.contact;
 
   return createPortal(
     <NativeDialog
@@ -225,44 +222,21 @@ export function BookingDetails({
                         key={day.date}
                         item={item}
                         day={day}
-                        editable={!terminal && !day.eventDayId}
+                        editable={!terminal && !day.operationalSchedule}
                         showOrganizerSchedule={hasOrganizerSchedule}
                         onSaved={onSaved}
                       />
                     ))
                   ) : (
-                    <RequestDate
-                      date={
-                        item.inquiryDetails?.dateFlexible
-                          ? null
-                          : item.preferredDate
-                      }
-                      fallback={
-                        item.inquiryDetails?.dateFlexible
-                          ? "Flexible date"
-                          : "Date not provided"
-                      }
-                    >
-                      {item.inquiryDetails?.datePreference && (
-                        <p>{item.inquiryDetails.datePreference}</p>
-                      )}
-                      {item.startsAt && (
-                        <p>
-                          Requested start ·{" "}
-                          {bookingDateTime(item.startsAt, item.timeZone)}
-                        </p>
-                      )}
-                      {item.endsAt && (
-                        <p>
-                          Requested end ·{" "}
-                          {bookingDateTime(item.endsAt, item.timeZone)}
-                        </p>
+                    <RequestDate date={null} fallback={requestedSummary(item)}>
+                      {details.datePreference && (
+                        <p>{details.datePreference}</p>
                       )}
                     </RequestDate>
                   )}
-                  {!terminal && hasRequestedDate && (
-                    <p className="booking-details-note">
-                      Requested dates are preferences and aren’t reserved.
+                  {!terminal && days.length > 0 && (
+                    <p className="booking-details-reservation">
+                      Only scheduled days are reserved.
                     </p>
                   )}
                   {!hasOrganizerSchedule && (
@@ -272,6 +246,8 @@ export function BookingDetails({
                   )}
                 </section>
                 <BookingOverview item={item} />
+                <AgreedDetails booking={item} />
+                <CurrentPackage booking={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
                     <summary>
@@ -294,33 +270,26 @@ export function BookingDetails({
                     <h3>Intake answers</h3>
                     <div className="booking-details-intake">
                       <dl>
-                        {item.estimatedDuration && (
-                          <Detail label="Estimated length">
-                            {durationLabel(
-                              item.estimatedDuration,
-                              item.estimatedDurationDays,
-                            )}
-                          </Detail>
-                        )}
-                        {item.preferredVenueLocation?.trim() && (
-                          <Detail label="Preferred venue">
-                            {item.preferredVenueLocation}
-                          </Detail>
-                        )}
-                        {item.specialRequests?.trim() && (
-                          <Detail label="Special requests">
-                            {item.specialRequests}
-                          </Detail>
-                        )}
+                        <Detail label="Requested dates">
+                          {requestedSummary(item)}
+                        </Detail>
+                        <Detail label="Duration">
+                          {durationLabel(
+                            item.requestedDayCount,
+                            item.durationHours,
+                          )}
+                        </Detail>
+                        <InquirySelections details={details} />
+                        <Detail label="Special requests">
+                          {details.notes || "None"}
+                        </Detail>
                       </dl>
                       <BookingIntake
                         requestedServices={item.requestedServices}
-                        budget={budget ? formatBudget(budget) : null}
+                        budget={
+                          details.budget ? formatBudget(details.budget) : null
+                        }
                       />
-                      <InquirySelections details={item.inquiryDetails} />
-                      <p className="booking-details-empty">
-                        No intake answers provided.
-                      </p>
                     </div>
                   </details>
                   <BookingStatusHistory
@@ -405,38 +374,6 @@ function requestedTime(value: string, day: string, timeZone: string) {
   return local.slice(0, 10) === day
     ? formatClockTime(local.slice(11))
     : bookingDateTime(value, timeZone);
-}
-
-function OperationalSchedule({
-  day,
-  timeZone,
-}: {
-  day: BookingDay;
-  timeZone: string;
-}) {
-  const schedule = day.operationalSchedule;
-
-  if (!schedule)
-    return day.eventDayId ? "Schedule unavailable" : "Not scheduled";
-
-  const status =
-    schedule.status === "cancelled"
-      ? "Cancelled"
-      : schedule.status === "scheduled"
-        ? "Scheduled"
-        : schedule.status;
-
-  return (
-    <>
-      {schedule.id !== day.eventDayId && "Moved · "}
-      {status} · {bookingDateTime(schedule.startsAt, timeZone)} to{" "}
-      {requestedTime(
-        schedule.endsAt,
-        localInput(schedule.startsAt, timeZone).slice(0, 10),
-        timeZone,
-      )}
-    </>
-  );
 }
 
 function RequestedDay({
@@ -524,7 +461,7 @@ function RequestedDay({
       notify("Requested-day times saved.");
     } catch (cause) {
       setStale(cause instanceof ApiError && cause.status === 409);
-      setError(notifyError(cause, "Unable to save times."));
+      setError(notificationErrorMessage(cause, "Unable to save times."));
     } finally {
       setBusy(false);
     }
@@ -561,8 +498,7 @@ function RequestedDay({
       </div>
       {showOrganizerSchedule && (
         <p className="requested-day-operational">
-          Organizer schedule ·{" "}
-          <OperationalSchedule day={day} timeZone={item.timeZone} />
+          Organizer schedule · <OperationalSchedule day={day} />
         </p>
       )}
       {editable && editing && (

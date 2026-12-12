@@ -1,11 +1,13 @@
-import { reviewedServiceSchema } from "@event-management/contracts/booking-draft";
+import { inquiryAgreedScopeSchema } from "@event-management/contracts/inquiry-workflow";
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
+import { resolvedWorkflowScope } from "./inquiry-workflow-scope.js";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { DB, BookingRequests } from "../../db/types.js";
-import type { BookingEstimatedDuration } from "@event-management/contracts/limits/booking-requests";
 import type { Status } from "../../controllers/booking-requests/schemas.js";
-import { requestedDaysSchema } from "../../controllers/booking-requests/schemas.js";
 import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
 import { listBookingPackagesData } from "../../data/booking-requests/list-booking-packages.js";
 
@@ -35,14 +37,10 @@ export async function bookingRequestDtos(
     ).map((pkg) => [pkg.id, pkg]),
   );
 
-  const schedules = new Map(
-    (
-      await listRequestedDaySchedulesData(
-        db,
-        rows.map((r) => r.id),
-      )
-    ).map((day) => [day.id, day]),
-  );
+  const ids = rows.map((row) => row.id);
+
+  const schedules = await listRequestedDaySchedulesData(db, ids);
+  const services = await listEventServicesData(db, ids);
 
   const milestones = await db
     .selectFrom("booking_requests as b")
@@ -73,25 +71,10 @@ export async function bookingRequestDtos(
   );
 
   return rows.map((r) => {
-    const inquiryDetails =
-      r.inquiry_details == null
-        ? null
-        : inquiryDetailsSchema.parse(r.inquiry_details);
-    const contactName = inquiryDetails
-      ? inquiryDetails.contact.name
-      : r.contact_name;
-    const phoneNumber = inquiryDetails
-      ? inquiryDetails.contact.phoneNumber
-      : r.phone_number;
+    const inquiryDetails = inquiryDetailsSchema.parse(r.inquiry_details);
+    const agreedDetails = inquiryAgreedScopeSchema.parse(r.agreed_details);
 
-    if (
-      !r.submitted_at ||
-      r.event_type == null ||
-      r.time_zone == null ||
-      r.customer_id == null ||
-      contactName == null ||
-      phoneNumber == null
-    )
+    if (!r.submitted_at || !r.event_type || !r.time_zone || !r.customer_id)
       throw new Error("Expected a submitted booking request");
 
     const timeZone = r.time_zone;
@@ -100,10 +83,50 @@ export async function bookingRequestDtos(
     if (r.package_id && !pkg)
       throw new Error("Booking request package not found");
 
-    const days =
-      r.requested_days === null
-        ? null
-        : requestedDaysSchema.parse(r.requested_days);
+    const included = pkg
+      ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
+      : new Set<string>();
+
+    const requestedServices = (services.get(r.id) ?? []).map((service) => ({
+      ...service,
+      included: !!service.serviceId && included.has(service.serviceId),
+    }));
+
+    const requestedDays =
+      schedules
+        .get(r.id)
+        ?.map(
+          ({ date, startsAt, endsAt, eventDayId, operationalSchedule }) => ({
+            date,
+            startsAt,
+            endsAt,
+            ...(eventDayId && { eventDayId }),
+            operationalSchedule: operationalSchedule
+              ? { ...operationalSchedule, timeZone }
+              : null,
+          }),
+        ) ?? null;
+
+    const durationHours = requestedDays?.every(
+      (day) => day.startsAt && day.endsAt,
+    )
+      ? requestedDays.reduce(
+          (sum, day) =>
+            sum + Date.parse(day.endsAt!) - Date.parse(day.startsAt!),
+          0,
+        ) / 3_600_000
+      : null;
+
+    const resolvedDetails = resolvedWorkflowScope(
+      {
+        timeZone,
+        requestedDays,
+        requestedServices,
+        packageName: pkg?.name ?? null,
+        inquiryDetails,
+      },
+      agreedDetails,
+    );
 
     return {
       id: r.id,
@@ -123,71 +146,24 @@ export async function bookingRequestDtos(
       packageMaxGuests: pkg?.max_guests ?? null,
       packageName: pkg?.name ?? null,
       eventType: r.event_type,
-      preferredDate: r.preferred_date,
       inquiryDetails,
-      requestedDays:
-        days?.map((day) => {
-          let schedule = day.eventDayId
-            ? schedules.get(day.eventDayId)
-            : undefined;
-          const visited = new Set<string>();
-
-          while (
-            schedule?.replacement_event_day_id &&
-            !visited.has(schedule.id)
-          ) {
-            visited.add(schedule.id);
-            const replacement = schedules.get(
-              schedule.replacement_event_day_id,
-            );
-
-            if (!replacement || replacement.booking_request_id !== r.id) break;
-
-            schedule = replacement;
-          }
-
-          return {
-            ...day,
-            operationalSchedule:
-              schedule && schedule.booking_request_id === r.id
-                ? {
-                    id: schedule.id,
-                    day: schedule.day,
-                    startsAt: schedule.starts_at.toISOString(),
-                    endsAt: schedule.ends_at.toISOString(),
-                    timeZone,
-                    status: schedule.status,
-                  }
-                : null,
-          };
-        }) ?? null,
-      durationMode:
-        days === null
-          ? null
-          : days.length === 1
-            ? ("one_day" as const)
-            : ("multi_day" as const),
-      requestedDayCount: days?.length ?? null,
-      estimatedDuration: r.estimated_duration as BookingEstimatedDuration,
-      estimatedDurationDays: r.estimated_duration_days,
-      startsAt: r.starts_at?.toISOString() ?? null,
-      endsAt: r.ends_at?.toISOString() ?? null,
+      agreedDetails,
+      resolvedDetails,
+      requestedDays,
+      requestedServices,
+      requestedDayCount: requestedDays?.length ?? null,
+      durationMode: !requestedDays
+        ? null
+        : requestedDays.length === 1
+          ? ("one_day" as const)
+          : ("multi_day" as const),
+      durationHours,
       timeZone,
-      guestCount: r.guest_count,
-      contactName,
-      phoneNumber,
-      preferredVenueLocation: inquiryDetails
-        ? inquiryDetails.venueDetails
-        : r.preferred_venue_location,
-      specialRequests: inquiryDetails
-        ? inquiryDetails.notes
-        : r.special_requests,
-      requestedServices: reviewedServiceSchema
-        .array()
-        .parse(r.requested_services ?? []),
-      budget: inquiryDetails ? inquiryDetails.budget : r.budget,
       status: r.status as Status,
-      outOfRange: r.out_of_range,
+      exceedsGuestCapacity:
+        pkg != null &&
+        resolvedDetails.guestCount != null &&
+        resolvedDetails.guestCount > pkg.max_guests,
       submittedAt: r.submitted_at.toISOString(),
       createdAt: r.created_at.toISOString(),
       updatedAt: r.revision,

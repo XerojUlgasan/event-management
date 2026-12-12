@@ -1510,6 +1510,7 @@ test("public catalog pages batch repeated canvas references and preserve detail 
     "INSERT INTO media_assets (id, kind, source, url) VALUES ($1, 'image', 'sample', '/images/wedding.jpg')",
     [mediaId],
   );
+
   const widget = (type: "photo" | "package" | "service", y: number) => ({
     id: randomUUID(),
     type,
@@ -1525,6 +1526,7 @@ test("public catalog pages batch repeated canvas references and preserve detail 
     ...(type === "package" ? { packageId: linkedPackageId } : {}),
     ...(type === "service" ? { serviceId: linkedServiceId } : {}),
   });
+
   const canvas = JSON.stringify([
     {
       id: randomUUID(),
@@ -1557,6 +1559,7 @@ test("public catalog pages batch repeated canvas references and preserve detail 
 
   const selectQueries: string[] = [];
   const query = Client.prototype.query;
+
   const mock = t.mock.method(
     Client.prototype,
     "query",
@@ -1604,6 +1607,7 @@ test("public catalog pages batch repeated canvas references and preserve detail 
       const detail = await read(await call("/" + kind + "/" + item.id), 200);
       assert.deepEqual(item, detail);
       const widgets = item.sections[0].widgets;
+
       if (item.id === ids.at(-1)) {
         assert.deepEqual(
           widgets.map(({ type }: { type: string }) => type),
@@ -2946,7 +2950,6 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     packageId: original.id,
     packageUpdatedAt: original.updatedAt,
     eventType: "Wedding",
-    durationMode: "one_day",
     requestedDays: [{ date: "2099-01-02" }],
     timeZone: "Asia/Manila",
     guestCount: 50,
@@ -3278,7 +3281,6 @@ test("quotations do not retain removed package media or grant historical media a
           packageId: pkg.id,
           packageUpdatedAt: pkg.updatedAt,
           eventType: "Wedding",
-          durationMode: "one_day",
           requestedDays: [{ date: "2099-01-02" }],
           timeZone: "Asia/Manila",
           contactName: "Customer",
@@ -4058,7 +4060,6 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
           packageId: pkg.id,
           packageUpdatedAt: pkg.updatedAt,
           eventType: "Wedding",
-          durationMode: "one_day",
           requestedDays: [{ date: "2099-01-02" }],
           timeZone: "Asia/Manila",
           guestCount: 50,
@@ -4122,35 +4123,39 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
   ).package;
   assert.equal("addonServices" in live, false);
   // Only an offer on the same requested-service row protects the service.
-  const requested = [
-    {
-      serviceId: extra.id,
-      name: extra.name,
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
-    },
-    {
-      id: randomUUID(),
-      serviceId: hourly.id,
-      name: hourly.name,
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
-      offer: {
-        totalHours: 2,
-        fixedPricePesos: null,
-        includedHours: null,
-        hourlyRatePesos: 700,
+  const requestId = randomUUID();
+  const offer = {
+    totalHours: 2,
+    fixedPricePesos: null,
+    includedHours: null,
+    hourlyRatePesos: 700,
+  };
+  await db
+    .insertInto("event_services")
+    .values([
+      {
+        id: requestId,
+        organizer_id: booking.organizerId,
+        booking_request_id: booking.id,
+        service_id: extra.id,
+        service_name: extra.name,
+        requested_hours: 5,
+        notes: "Please arrive early",
+        added_by: "customer",
+        pricing: JSON.stringify(pricing),
       },
-    },
-  ];
-  await pool.query(
-    "update booking_requests set requested_services=$1::jsonb where id=$2",
-    [JSON.stringify(requested), booking.id],
-  );
+      {
+        id: randomUUID(),
+        organizer_id: booking.organizerId,
+        booking_request_id: booking.id,
+        service_id: hourly.id,
+        service_name: hourly.name,
+        added_by: "customer",
+        pricing: JSON.stringify(pricing),
+        offer: JSON.stringify(offer),
+      },
+    ])
+    .execute();
   assert.equal(
     (
       await call(
@@ -4173,6 +4178,44 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
       )
     ).status,
     204,
+  );
+  const retained = await db
+    .selectFrom("event_services")
+    .selectAll()
+    .where("id", "=", requestId)
+    .executeTakeFirstOrThrow();
+  assert.equal(retained.service_id, null);
+  assert.equal(retained.service_name, extra.name);
+  assert.equal(retained.notes, "Please arrive early");
+  assert.deepEqual(retained.pricing, pricing);
+  assert.equal(Number(retained.requested_hours), 5);
+  const reloaded = (
+    await read(
+      await call(
+        `/booking-requests/${booking.id}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+  assert.equal(reloaded.requestedServices.length, 2);
+
+  const detached = reloaded.requestedServices.find(
+    (item: { id: string }) => item.id === requestId,
+  );
+
+  assert.equal(detached.serviceId, null);
+  assert.equal(detached.name, extra.name);
+  assert.equal(detached.hours, 5);
+  assert.equal(detached.notes, retained.notes);
+  assert.deepEqual(detached.catalogPricing, pricing);
+  assert.deepEqual(
+    reloaded.requestedServices.find(
+      (item: { serviceId: string | null }) => item.serviceId === hourly.id,
+    ).offer,
+    offer,
   );
 });
 

@@ -1,3 +1,4 @@
+import { inquiryFixture } from "./booking-fixtures.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -103,10 +104,12 @@ before(async () => {
 after(async () => {
   globalThis.fetch = originalFetch;
 
-  if (originalKey === undefined) setTestConfig({ AI_GATEWAY_API_KEY: undefined });
+  if (originalKey === undefined)
+    setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   else setTestConfig({ AI_GATEWAY_API_KEY: originalKey });
 
-  if (originalModel === undefined) setTestConfig({ EMBEDDING_MODEL: undefined });
+  if (originalModel === undefined)
+    setTestConfig({ EMBEDDING_MODEL: undefined });
   else setTestConfig({ EMBEDDING_MODEL: originalModel });
 
   await db?.destroy();
@@ -328,18 +331,8 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
       customer_id: customer.id,
       package_id: source.id,
       event_type: "Wedding",
-      preferred_date: "2027-06-01",
       time_zone: "Asia/Manila",
-      guest_count: 40,
-      contact_name: "Fixture",
-      phone_number: "+639000000000",
-      preferred_venue_location: null,
-      special_requests: null,
-      out_of_range: false,
-      requested_days: null,
-      estimated_duration_days: null,
-      starts_at: null,
-      ends_at: null,
+      inquiry_details: inquiryFixture({ guestCount: 40 }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();

@@ -18,6 +18,18 @@ export function selectConversationColumnsData(db: Database) {
         .on("br.submitted_at", "is not", null),
     )
     .leftJoin("packages as p", "p.id", "br.package_id")
+    .leftJoinLateral(
+      (eb) =>
+        eb
+          .selectFrom("event_days")
+          .select(["day", "starts_at", "ends_at"])
+          .whereRef("booking_request_id", "=", "br.id")
+          .where("status", "=", "requested")
+          .orderBy("day")
+          .limit(1)
+          .as("first_request"),
+      (join) => join.onTrue(),
+    )
     .select((eb) => [
       "c.id",
       "c.organizer_id",
@@ -44,9 +56,13 @@ export function selectConversationColumnsData(db: Database) {
       sql<boolean>`false`.as("text_only"),
       storefrontConversation("c").as("is_storefront_inquiry"),
       eb.ref("br.event_type").as("event_type"),
-      eb.ref("br.preferred_date").as("event_preferred_date"),
-      eb.ref("br.starts_at").as("event_starts_at"),
-      eb.ref("br.ends_at").as("event_ends_at"),
-      eb.ref("br.guest_count").as("guest_count"),
+      sql<string | null>`first_request.day::text`.as("event_preferred_date"),
+      eb.ref("first_request.starts_at").as("event_starts_at"),
+      eb.ref("first_request.ends_at").as("event_ends_at"),
+      sql<
+        number | null
+      >`(case when br.agreed_details ? 'guestCount' then br.agreed_details else br.inquiry_details end ->> 'guestCount')::integer`.as(
+        "guest_count",
+      ),
     ]);
 }

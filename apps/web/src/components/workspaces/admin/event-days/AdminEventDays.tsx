@@ -10,6 +10,7 @@ import {
   useNotifications,
   notificationErrorMessage,
 } from "@event-management/ui";
+import { requestedSummary } from "../../../booking-requests/BookingRequestDisplay";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
 import {
   cancelEventDay,
@@ -43,14 +44,12 @@ function ScheduleForm({
   const { notifyError } = useNotifications();
   const zone = booking.timeZone;
   const [day, setDay] = useState(
-    initial?.day ?? booking.preferredDate?.slice(0, 10) ?? "",
+    initial?.day ?? booking.resolvedDetails.eventDate ?? "",
   );
   const [start, setStart] = useState(
-    localInput(initial?.startsAt ?? booking.startsAt, zone),
+    localInput(initial?.startsAt ?? null, zone),
   );
-  const [end, setEnd] = useState(
-    localInput(initial?.endsAt ?? booking.endsAt, zone),
-  );
+  const [end, setEnd] = useState(localInput(initial?.endsAt ?? null, zone));
   const [error, setError] = useState("");
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -299,7 +298,7 @@ export function AdminEventDays({
   const entries: DayEntry[] = [];
 
   for (const requested of booking.requestedDays ?? []) {
-    if (!requested.eventDayId)
+    if (!requested.operationalSchedule)
       entries.push({
         key: `requested:${requested.date}`,
         date: requested.date,
@@ -308,6 +307,8 @@ export function AdminEventDays({
   }
 
   for (const day of days) {
+    if (day.status === "requested") continue;
+
     const requested = booking.requestedDays?.find((item) => {
       let id = item.eventDayId;
       const seen = new Set<string>();
@@ -352,7 +353,13 @@ export function AdminEventDays({
   const day = current?.day;
   const requested = current?.requested;
 
-  if (!booking.requestedDays && !accepted && !loading && !error && !days.length)
+  if (
+    !booking.requestedDays?.length &&
+    !accepted &&
+    !loading &&
+    !error &&
+    !days.length
+  )
     return null;
 
   return (
@@ -378,7 +385,7 @@ export function AdminEventDays({
       )}
       {accepted &&
         booking.requestedDays?.some(
-          (item) => !item.eventDayId && item.startsAt && item.endsAt,
+          (item) => !item.operationalSchedule && item.startsAt && item.endsAt,
         ) && (
           <Button
             disabled={locked}
@@ -392,8 +399,8 @@ export function AdminEventDays({
             Schedule ready requested days
           </Button>
         )}
-      {accepted && !booking.requestedDays && (
-        <details className="admin-event-legacy">
+      {accepted && !booking.requestedDays?.length && (
+        <details className="admin-event-create">
           <summary>Add an event day</summary>
           <ScheduleForm
             booking={booking}
@@ -473,7 +480,7 @@ export function AdminEventDays({
           </div>
           <dl className="admin-event-summary">
             <div>
-              <dt>{booking.requestedDays ? "Requested" : "Preferred date"}</dt>
+              <dt>Requested</dt>
               <dd>
                 {requested
                   ? requested.startsAt && requested.endsAt
@@ -483,11 +490,9 @@ export function AdminEventDays({
                         booking.timeZone,
                       )
                     : `${dateLabel(requested.date)} · Time to be confirmed`
-                  : booking.requestedDays
+                  : booking.requestedDays?.length
                     ? "Not linked to a requested day"
-                    : booking.preferredDate
-                      ? dateLabel(booking.preferredDate.slice(0, 10))
-                      : "Not recorded"}
+                    : requestedSummary(booking)}
               </dd>
             </div>
             <div>
