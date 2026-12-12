@@ -132,7 +132,8 @@ const tables = [
   "booking_request_status_history",
   "conversations",
   "messages",
-  "events_day",
+  "event_days",
+  "event_services",
   "quotations",
   "audit_events",
   "showcase_records",
@@ -599,8 +600,20 @@ test("standard seed provisions and preserves the three-organizer rollout", async
           WHERE n.type = 'booking_request_created' AND EXISTS (SELECT 1 FROM organizer_memberships a
             WHERE a.organizer_id = b.organizer_id AND a.user_id = n.recipient_user_id)
             OR n.type IN ('booking_status_updated', 'quotation_sent') AND n.recipient_user_id = b.customer_id) AS notifications,
-        (SELECT count(*)::int FROM events_day e JOIN booking_requests b ON b.id = e.booking_request_id
-          WHERE b.status = 'accepted' AND e.status = 'scheduled' AND e.day::text = b.preferred_date) AS scheduled_days
+        (SELECT count(*)::int FROM booking_requests b
+          WHERE b.inquiry_details #>> '{contact,name}' IS NOT NULL
+            AND b.inquiry_details #>> '{contact,phoneNumber}' IS NOT NULL
+            AND b.inquiry_details->>'guestCount' IS NOT NULL
+            AND b.inquiry_details->>'notes' IS NOT NULL
+            AND b.agreed_details = '{}'::jsonb
+            AND (SELECT count(*) FROM event_days r
+              WHERE r.booking_request_id = b.id AND r.status = 'requested') = 1) AS complete_requests,
+        (SELECT count(*)::int FROM event_days) AS event_days,
+        (SELECT count(*)::int FROM event_days e
+          JOIN booking_requests b ON b.id = e.booking_request_id
+          JOIN event_days r ON r.id = e.requested_event_day_id AND r.booking_request_id = b.id
+          WHERE b.status = 'accepted' AND e.status = 'scheduled' AND r.status = 'requested'
+            AND e.day = r.day AND e.starts_at = r.starts_at AND e.ends_at = r.ends_at) AS scheduled_days
     `)
       ).rows,
       [
@@ -611,6 +624,8 @@ test("standard seed provisions and preserves the three-organizer rollout", async
           history: 17,
           quotes: 3,
           notifications: 20,
+          complete_requests: 11,
+          event_days: 14,
           scheduled_days: 3,
         },
       ],

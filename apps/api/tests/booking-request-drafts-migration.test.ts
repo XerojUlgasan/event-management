@@ -1,20 +1,177 @@
-import { upgradeHistoricalFixture } from "./helpers/upgrade-historical-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Pool } from "pg";
-import {
-  bookingDraftFieldsSchema,
-  reviewedServiceSchema,
-} from "@event-management/contracts/booking-draft";
 import { testOrganizerOptions } from "./helpers/test-organizer.js";
-import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
 const migration = "20261122010000_booking_request_drafts";
 
-test("forward migration preserves submitted requests, active drafts and historical reviews", async () => {
+// Stop at the migration under test. Current booking planning starts with an
+// empty booking table and has no readers for these historical documents.
+async function replayBeforeDrafts(pool: Pool, root: URL) {
+  let resetBookingConversationId: string | undefined;
+  let preservedGeneralConversationId: string | undefined;
+
+  for (const entry of (await readdir(root, { withFileTypes: true }))
+    .filter((item) => item.isDirectory() && item.name < migration)
+    .sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name === "20261030100000_designate_existing_admins") {
+      await pool.query(
+        "INSERT INTO users (email, role, staff_role, password_hash) VALUES ('old-admin@example.test', 'admin', NULL, 'unused'), ('old-staff@example.test', 'admin', 'Waiter', 'unused')",
+      );
+    }
+
+    if (entry.name === "20261101100000_short_booking_intake") {
+      const user = await pool.query(
+        "INSERT INTO users (email, role, password_hash) VALUES ('legacy-booker@example.test', 'customer', 'unused') RETURNING id",
+      );
+      const pkg = await pool.query(
+        "INSERT INTO packages DEFAULT VALUES RETURNING id",
+      );
+      const version = await pool.query(
+        `INSERT INTO package_versions (package_id, version, state, name, event_types, description, guest_min, guest_max, venue_details, inclusions, exclusions, terms, published_at, price_amount_minor)
+        VALUES ($1, 1, 'published', 'Legacy', ARRAY['Wedding'], 'Details', 30, 100, 'Venue', ARRAY[]::text[], ARRAY[]::text[], 'Terms', now(), 100) RETURNING id`,
+        [pkg.rows[0].id],
+      );
+      await pool.query(
+        `INSERT INTO booking_requests (reference, customer_id, package_id, package_version_id, package_name, event_type, starts_at, ends_at, time_zone, guest_count, contact_name, phone_number, preferred_venue_location, out_of_range)
+        VALUES ('LEGACY', $1, $2, $3, 'Legacy', 'Wedding', '2027-01-01T16:30:00Z', '2027-01-01T20:30:00Z', 'Asia/Manila', 10, 'Legacy Customer', '123', 'Manila', false)`,
+        [user.rows[0].id, pkg.rows[0].id, version.rows[0].id],
+      );
+    }
+
+    if (entry.name === "20261102130000_package_canvas") {
+      const legacy = await pool.query(
+        "SELECT id, customer_id FROM booking_requests WHERE reference = 'LEGACY'",
+      );
+      assert.equal(legacy.rowCount, 1);
+      resetBookingConversationId = (
+        await pool.query(
+          "INSERT INTO conversations (customer_id, booking_request_id) VALUES ($1, $2) RETURNING id",
+          [legacy.rows[0].customer_id, legacy.rows[0].id],
+        )
+      ).rows[0].id;
+      await pool.query(
+        "INSERT INTO messages (conversation_id, sender_id, sender_role, body) VALUES ($1, $2, 'customer', 'Old booking transcript')",
+        [resetBookingConversationId, legacy.rows[0].customer_id],
+      );
+      preservedGeneralConversationId = (
+        await pool.query(
+          "INSERT INTO conversations (customer_id) VALUES ($1) RETURNING id",
+          [legacy.rows[0].customer_id],
+        )
+      ).rows[0].id;
+      await pool.query(
+        "INSERT INTO messages (conversation_id, sender_id, sender_role, body) VALUES ($1, $2, 'customer', 'Keep general transcript')",
+        [preservedGeneralConversationId, legacy.rows[0].customer_id],
+      );
+    }
+
+    await pool.query(
+      await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
+    );
+
+    if (entry.name === "20261101100000_short_booking_intake") {
+      const legacy = await pool.query(
+        "SELECT preferred_date, estimated_duration, starts_at, ends_at, preferred_venue_location FROM booking_requests WHERE reference = 'LEGACY'",
+      );
+      assert.equal(legacy.rows[0].preferred_date, "2027-01-02");
+      assert.equal(legacy.rows[0].estimated_duration, "undecided");
+      assert.equal(
+        legacy.rows[0].starts_at.toISOString(),
+        "2027-01-01T16:30:00.000Z",
+      );
+      assert.equal(
+        legacy.rows[0].ends_at.toISOString(),
+        "2027-01-01T20:30:00.000Z",
+      );
+      assert.equal(legacy.rows[0].preferred_venue_location, "Manila");
+    }
+
+    if (entry.name === "20261030100000_designate_existing_admins") {
+      const migrated = await pool.query(
+        "SELECT email, role, staff_role FROM users WHERE email IN ('old-admin@example.test', 'old-staff@example.test') ORDER BY email",
+      );
+      assert.deepEqual(migrated.rows, [
+        {
+          email: "old-admin@example.test",
+          role: "admin",
+          staff_role: "System Administrator",
+        },
+        {
+          email: "old-staff@example.test",
+          role: "staff",
+          staff_role: "Waiter",
+        },
+      ]);
+    }
+
+    if (entry.name === "20261102130000_package_canvas") {
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT id FROM booking_requests WHERE reference = 'LEGACY'",
+          )
+        ).rowCount,
+        0,
+      );
+      assert.equal(
+        (
+          await pool.query("SELECT id FROM conversations WHERE id = $1", [
+            resetBookingConversationId,
+          ])
+        ).rowCount,
+        0,
+      );
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT id FROM messages WHERE conversation_id = $1",
+            [resetBookingConversationId],
+          )
+        ).rowCount,
+        0,
+      );
+      assert.equal(
+        (
+          await pool.query("SELECT id FROM conversations WHERE id = $1", [
+            preservedGeneralConversationId,
+          ])
+        ).rowCount,
+        1,
+      );
+      assert.deepEqual(
+        (
+          await pool.query(
+            "SELECT body FROM messages WHERE conversation_id = $1",
+            [preservedGeneralConversationId],
+          )
+        ).rows,
+        [{ body: "Keep general transcript" }],
+      );
+    }
+  }
+
+  const finalRoles = await pool.query(
+    "SELECT email, role FROM users WHERE email IN ('old-admin@example.test', 'old-staff@example.test') ORDER BY email",
+  );
+  assert.deepEqual(finalRoles.rows, [
+    { email: "old-admin@example.test", role: "admin" },
+    { email: "old-staff@example.test", role: "customer" },
+  ]);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'staff_role'",
+      )
+    ).rowCount,
+    0,
+  );
+}
+
+test("historical migrations preserve general transcripts, submitted requests, active drafts and reviews", async () => {
   const host = process.env.DB_HOST ?? "localhost";
   assert.ok(["localhost", "127.0.0.1", "::1"].includes(host));
   const connection = {
@@ -26,8 +183,6 @@ test("forward migration preserves submitted requests, active drafts and historic
   const name = `em_draft_migration_${randomUUID().replaceAll("-", "")}`;
   const admin = new Pool({ ...connection, database: process.env.DB_NAME });
   let pool: Pool | undefined;
-  let runtime: typeof import("../src/db/client.js").db | undefined;
-  const previousDatabaseUrl = process.env.SUPABASE_DB_URL;
 
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
@@ -38,12 +193,7 @@ test("forward migration preserves submitted requests, active drafts and historic
     });
     const root = new URL("../prisma/migrations/", import.meta.url);
 
-    for (const entry of (await readdir(root, { withFileTypes: true }))
-      .filter((e) => e.isDirectory() && e.name < migration)
-      .sort((a, b) => a.name.localeCompare(b.name)))
-      await pool.query(
-        await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
-      );
+    await replayBeforeDrafts(pool, root);
 
     const customer = (
       await pool.query(
@@ -178,8 +328,16 @@ test("forward migration preserves submitted requests, active drafts and historic
     );
     assert.equal(old.budget, "PHP 50000");
     assert.equal(old.special_requests, "Quiet room\nBlue decor");
-    assert.equal(old.requested_services[0].name, "Host");
-    reviewedServiceSchema.parse(old.requested_services[0]);
+    assert.deepEqual(old.requested_services, [
+      {
+        serviceId: null,
+        name: "Host",
+        hours: 2,
+        notes: "Bilingual",
+        included: false,
+        updatedAt: null,
+      },
+    ]);
     const chats = (
       await pool.query(
         "SELECT id,customer_id,guest_identity_id,booking_request_id FROM conversations WHERE id=ANY($1::uuid[])",
@@ -217,10 +375,7 @@ test("forward migration preserves submitted requests, active drafts and historic
         draft.customer_id === null ? longNotes : "Quiet room\nBlue decor",
       );
       assert.equal(draft.budget, "PHP 50000");
-      assert.equal(draft.requested_services[0].customName, "Acoustic duo");
-      bookingDraftFieldsSchema.parse({
-        requestedServices: draft.requested_services,
-      });
+      assert.deepEqual(draft.requested_services, fields.requestedServices);
     }
 
     const migratedMessage = (
@@ -263,138 +418,7 @@ test("forward migration preserves submitted requests, active drafts and historic
       ),
       { code: "23514" },
     );
-
-    // The historical assertions above run at the target migration. The current
-    // runtime below needs the remaining migrations and an owner for fixture rows.
-    await upgradeHistoricalFixture(pool, root, migration);
-
-    // Exercise the current draft reader and customer API against the upgraded data.
-    setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(name) });
-    ({ db: runtime } = await import("../src/db/client.js"));
-    const { readBookingDraftData } =
-      await import("../src/data/messages/booking-draft-guard.js");
-
-    for (const id of [guestChat, customerChat]) {
-      const draft = await readBookingDraftData(runtime, id);
-      assert.equal(
-        draft?.fields.requestedServices?.[0]?.customName,
-        "Acoustic duo",
-      );
-    }
-
-    const guestDraft = await readBookingDraftData(runtime, guestChat);
-    assert.equal(guestDraft?.fields.specialRequests, longNotes);
-    const customerMessage = (
-      await pool.query(
-        "INSERT INTO messages(conversation_id,sender_role,body,guest_origin) VALUES($1,'customer','Change event type',true) RETURNING id",
-        [guestChat],
-      )
-    ).rows[0].id;
-    const { startToolCallData } =
-      await import("../src/data/ai/start-tool-call.js");
-    const call = await startToolCallData(runtime, {
-      turnId: randomUUID(),
-      toolCallId: "migration-update",
-      toolName: "updateBookingDraft",
-      customerMessageId: customerMessage,
-      input: {},
-    });
-    const { updateBookingDraftData } =
-      await import("../src/data/messages/booking-draft-update.js");
-    const updated = await updateBookingDraftData({
-      db: runtime,
-      callId: call.id,
-      scope: {
-        conversationId: guestChat,
-        customerId: null,
-        guestIdentityId: guest,
-        customerMessageId: customerMessage,
-        aiVersion: 0,
-        expectedRevision: guestDraft?.revision ?? null,
-      },
-      patch: { eventType: "Birthday" },
-    });
-    assert.equal(updated.status, "updated");
-    const saved = await readBookingDraftData(runtime, guestChat);
-    assert.equal(saved?.fields.eventType, "Birthday");
-    assert.equal(saved?.fields.specialRequests, longNotes);
-    assert.ok(saved);
-    const { resolveBookingDraft } =
-      await import("../src/services/booking-requests/resolve-booking-draft.js");
-
-    const resolution = await runtime
-      .transaction()
-      .execute((trx) => resolveBookingDraft(trx, saved.fields));
-
-    assert.equal(resolution.createInput, null);
-    assert.ok(resolution.missingFields.includes("specialRequests"));
-    const correctionMessage = (
-      await pool.query(
-        "INSERT INTO messages(conversation_id,sender_role,body,guest_origin) VALUES($1,'customer','Shorten the notes',true) RETURNING id",
-        [guestChat],
-      )
-    ).rows[0].id;
-    const correctionCall = await startToolCallData(runtime, {
-      turnId: randomUUID(),
-      toolCallId: "migration-correction",
-      toolName: "updateBookingDraft",
-      customerMessageId: correctionMessage,
-      input: {},
-    });
-    const corrected = await updateBookingDraftData({
-      db: runtime,
-      callId: correctionCall.id,
-      scope: {
-        conversationId: guestChat,
-        customerId: null,
-        guestIdentityId: guest,
-        customerMessageId: correctionMessage,
-        aiVersion: 0,
-        expectedRevision: saved.revision,
-      },
-      patch: { specialRequests: "Shortened notes" },
-    });
-    assert.equal(corrected.status, "updated");
-    const correctedDraft = await readBookingDraftData(runtime, guestChat);
-    assert.ok(correctedDraft);
-
-    const correctedResolution = await runtime
-      .transaction()
-      .execute((trx) => resolveBookingDraft(trx, correctedDraft.fields));
-
-    assert.equal(
-      correctedResolution.createInput?.specialRequests,
-      "Shortened notes",
-    );
-    assert.equal(await readBookingDraftData(runtime, submittedChat), null);
-    const token = randomUUID();
-    const { hashSessionToken } = await import("../src/utils/session.js");
-    await pool.query(
-      "INSERT INTO sessions(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '1 hour')",
-      [customer, hashSessionToken(token)],
-    );
-    const { app } = await import("../src/app.js");
-    const response = await app.request("/v1/booking-requests/mine", {
-      headers: { Cookie: `em_session=${token}` },
-    });
-    assert.equal(response.status, 200, await response.clone().text());
-    const result = (await response.json()) as {
-      bookingRequests: { id: string }[];
-    };
-    assert.deepEqual(
-      result.bookingRequests.map((item) => item.id),
-      [submitted.id],
-    );
-    const draftResponse = await app.request(
-      `/v1/booking-requests/${byId.get(customerChat).booking_request_id}`,
-      { headers: { Cookie: `em_session=${token}` } },
-    );
-    assert.equal(draftResponse.status, 404);
   } finally {
-    await runtime?.destroy();
-
-    setTestConfig({ SUPABASE_DB_URL: previousDatabaseUrl });
-
     await pool?.end();
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     await admin.end();

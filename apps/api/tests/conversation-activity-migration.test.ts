@@ -1,4 +1,3 @@
-import { upgradeHistoricalFixture } from "./helpers/upgrade-historical-fixture.js";
 import { testOrganizerOptions } from "./helpers/test-organizer.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
@@ -6,11 +5,10 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Pool } from "pg";
-import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
 const migration = "20261120124456_derive_conversation_activity";
 
-test("derived conversation activity preserves history and makes a formerly closed booking deliverable", async () => {
+test("derived conversation activity removes stored closure while preserving the thread and its quotation", async () => {
   const host = process.env.DB_HOST ?? "localhost";
   assert.ok(["localhost", "127.0.0.1", "::1"].includes(host));
   const connection = {
@@ -22,7 +20,6 @@ test("derived conversation activity preserves history and makes a formerly close
   const name = `em_conversation_activity_${randomUUID().replaceAll("-", "")}`;
   const admin = new Pool({ ...connection, database: process.env.DB_NAME });
   let pool: Pool | undefined;
-  let runtime: typeof import("../src/db/client.js").db | undefined;
 
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
@@ -67,12 +64,10 @@ test("derived conversation activity preserves history and makes a formerly close
         [customer, booking],
       )
     ).rows[0].id;
-    const quote = (
-      await pool.query(
-        "INSERT INTO quotations(booking_request_id,version,base_amount_minor,total_amount_minor,created_by,offered_package_id,adjustments_reviewed) VALUES($1,1,14500000,14500000,$2,$3,true) RETURNING id",
-        [booking, actor, pkg],
-      )
-    ).rows[0].id;
+    await pool.query(
+      "INSERT INTO quotations(booking_request_id,version,base_amount_minor,total_amount_minor,created_by,offered_package_id,adjustments_reviewed) VALUES($1,1,14500000,14500000,$2,$3,true)",
+      [booking, actor, pkg],
+    );
     await pool.query(
       "INSERT INTO messages(conversation_id,sender_id,sender_role,body) VALUES($1,$2,'customer','Keep original history')",
       [conversation, customer],
@@ -134,53 +129,7 @@ test("derived conversation activity preserves history and makes a formerly close
       "INSERT INTO conversations(guest_identity_id) VALUES($1)",
       [identity],
     );
-    // Exercise today's delivery service after checking the historical schema in isolation.
-    await upgradeHistoricalFixture(pool, root, migration);
-    setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(name) });
-    ({ db: runtime } = await import("../src/db/client.js"));
-    const { prepareQuotationService } =
-      await import("../src/services/quotations/prepare-quotation.js");
-    const { sendQuotationService } =
-      await import("../src/services/quotations/send-quotation.js");
-    const prepared = await prepareQuotationService(runtime, booking);
-    assert.ok("bookingRequestId" in prepared);
-    const sentId = randomUUID();
-    const sent = await sendQuotationService(runtime, booking, actor, {
-      requestId: sentId,
-      expectedBookingUpdatedAt: prepared.expectedBookingUpdatedAt,
-      packageId: prepared.packageId,
-      expectedPackageUpdatedAt: prepared.expectedPackageUpdatedAt,
-      currentOffer: prepared.currentOffer,
-      revisionReason: null,
-      items: [],
-    });
-    assert.ok("status" in sent && sent.status === "sent");
-    assert.equal(sent.version, 2);
-    assert.equal(
-      (await pool.query("SELECT status FROM quotations WHERE id=$1", [quote]))
-        .rows[0].status,
-      "draft",
-    );
-    assert.equal(
-      (
-        await pool.query(
-          "SELECT count(*)::int AS count FROM messages WHERE quotation_id=$1",
-          [sentId],
-        )
-      ).rows[0].count,
-      1,
-    );
-    assert.equal(
-      (
-        await pool.query(
-          "SELECT ai_enabled,ai_version FROM conversations WHERE id=$1",
-          [conversation],
-        )
-      ).rows[0].ai_version,
-      7,
-    );
   } finally {
-    await runtime?.destroy();
     await pool?.end();
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     await admin.end();
