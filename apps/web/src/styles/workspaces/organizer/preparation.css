@@ -1,0 +1,333 @@
+.event-preparation {
+  container-type: inline-size;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.event-preparation .page-head {
+  gap: 0.75rem 1.25rem;
+}
+
+.event-preparation .page-head p {
+  font-size: 0.875rem;
+}
+
+.event-preparation .preparation-tabs {
+  gap: clamp(0.375rem, 2cqi, 1.5rem);
+  overflow: visible;
+}
+
+.event-preparation .preparation-tabs > button {
+  flex: 0 1 auto;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.375rem 0.25rem;
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+.event-preparation [role="tabpanel"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.event-preparation :is(button, input)[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.preparation-toolbar,
+.preparation-feedback {
+  display: flex;
+  gap: 0.5rem 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.preparation-toolbar {
+  margin-bottom: 0.75rem;
+}
+
+.preparation-count {
+  display: grid;
+  gap: 0.125rem;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.preparation-count span,
+.preparation-empty,
+.preparation-empty-value,
+.preparation-requirement-title small {
+  color: var(--text-muted);
+}
+
+.preparation-empty {
+  margin: 0;
+  padding-block: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.preparation-feedback p {
+  margin: 0;
+  color: var(--status-danger-text);
+  font-size: 0.875rem;
+}
+
+.preparation-list {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel);
+  background: var(--surface-base);
+}
+
+.preparation-list :is(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preparation-checklist {
+  --preparation-columns: minmax(0, 2fr) minmax(0, 1.35fr) minmax(0, 0.6fr)
+    minmax(0, 0.8fr);
+}
+
+.preparation-requirements {
+  --preparation-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1fr)
+    minmax(0, 0.8fr) minmax(0, 8rem);
+}
+
+.preparation-timeline {
+  --preparation-columns: minmax(0, 0.9fr) minmax(0, 1.65fr) minmax(0, 1fr)
+    minmax(0, 0.75fr) minmax(0, 12.75rem);
+}
+
+.preparation-row {
+  display: grid;
+  grid-template-columns: var(--preparation-columns);
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.preparation-row > * {
+  min-width: 0;
+}
+
+.preparation-row time {
+  font-variant-numeric: tabular-nums;
+}
+
+.preparation-row + .preparation-row,
+.preparation-columns + :is(ul, ol) {
+  border-top: 1px solid var(--border-default);
+}
+
+.preparation-columns {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.preparation-checklist .preparation-columns > :first-child {
+  padding-inline-start: 2.75rem;
+}
+
+.preparation-checklist-task,
+.preparation-required {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.preparation-check-target {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.25rem;
+  min-height: 2.25rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.preparation-check-target input,
+.preparation-required input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.preparation-check-target input:focus-visible,
+.preparation-required input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.preparation-requirement-title {
+  display: grid;
+  justify-items: start;
+}
+
+.preparation-row-title.ui-button-plain {
+  min-width: 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.4rem 0;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.preparation-row-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.preparation-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.preparation-day-picker {
+  margin-bottom: 0.875rem;
+}
+
+.preparation-day-picker .segmented-tabs {
+  flex-wrap: nowrap;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.preparation-day-picker .segmented-tabs > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.preparation-cell-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.preparation-dialog {
+  width: min(31rem, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-wrap: anywhere;
+}
+
+.preparation-fields {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.preparation-fields :is(.ui-field, .ui-control) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.preparation-fields textarea {
+  resize: vertical;
+}
+
+.preparation-required {
+  min-height: 2.25rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.preparation-receipt-detail {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+@container (max-width: 42rem) {
+  .preparation-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.75rem;
+  }
+
+  .preparation-columns {
+    display: none;
+  }
+
+  .preparation-columns + :is(ul, ol) {
+    border-top: 0;
+  }
+
+  .preparation-cell {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .preparation-cell > :not(.preparation-cell-label) {
+    min-width: 0;
+  }
+
+  .preparation-cell-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .preparation-row-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (pointer: coarse) {
+  .event-preparation
+    :is(
+      .button,
+      .preparation-check-target,
+      .preparation-row-title,
+      .segmented-tabs > button
+    ),
+  .preparation-dialog .button {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .preparation-dialog .ui-control {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .preparation-dialog .form-actions > button {
+    flex: 1 1 0;
+  }
+}
