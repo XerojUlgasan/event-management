@@ -5,6 +5,7 @@ import type {
   ConfirmInquiryInput,
 } from "@event-management/contracts/inquiry-confirmation";
 import {
+  ActionLink,
   Button,
   FormField,
   Icon,
@@ -24,13 +25,25 @@ import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 
-type Scope = { organizerId: string; inquiryId: string; onChange: () => void };
+type Scope = {
+  organizerId: string;
+  inquiryId: string;
+  accepted: boolean;
+  preparationHref?: string;
+  onChange: () => void;
+};
 
 export default function InquiryConfirmationPanel(props: Scope) {
   return <Confirmation key={props.organizerId + props.inquiryId} {...props} />;
 }
 
-function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
+function Confirmation({
+  organizerId,
+  inquiryId,
+  accepted,
+  preparationHref,
+  onChange,
+}: Scope) {
   const [data, setData] = useState<ConfirmationState>();
   const [error, setError] = useState("");
   const [forbidden, setForbidden] = useState(false);
@@ -122,6 +135,11 @@ function Confirmation({ organizerId, inquiryId, onChange }: Scope) {
       aria-label="Booking confirmation"
     >
       <h2>{data?.brief ? "Event handoff" : "Booking confirmation"}</h2>
+      {preparationHref && data && (data.brief || accepted) && (
+        <ActionLink href={preparationHref} variant="solid">
+          Open preparation
+        </ActionLink>
+      )}
       {!showConfirmationForm && !showRuleForm && feedback}
       {!data && !error && <p role="status">Loading confirmation…</p>}
       {data?.brief && quote ? (

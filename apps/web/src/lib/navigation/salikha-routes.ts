@@ -108,6 +108,16 @@ export function organizerBookingHref(workspaceHref: string, id: string) {
   return `${workspaceHref}/messages?inquiry=${encodeURIComponent(id)}`;
 }
 
+export function organizerPreparationHref(
+  workspaceHref: string,
+  bookingId: string,
+  dayId?: string,
+) {
+  const path = `${workspaceHref}/preparation/${encodeURIComponent(bookingId)}`;
+
+  return dayId ? `${path}?tab=timeline&day=${encodeURIComponent(dayId)}` : path;
+}
+
 export function organizerMessagesHref(workspaceHref: string) {
   return `${workspaceHref}/messages`;
 }

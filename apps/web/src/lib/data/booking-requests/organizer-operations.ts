@@ -41,6 +41,7 @@ export type OrganizerQuotationDetail = OrganizerQuotation &
 export type OrganizerEventDay = {
   id: string;
   inquiryId: string;
+  canPrepare: boolean;
   eventType: string | null;
   contactName: string | null;
   day: string;

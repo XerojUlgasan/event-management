@@ -9,6 +9,7 @@ import { WorkspaceSessionShell } from "../../salikha/WorkspaceSessionShell";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
 import { OrganizerOverview } from "./overview/OrganizerOverview";
+import { EventPreparationPage } from "./preparation/EventPreparationPage";
 import { OrganizerDetailsPage } from "./settings/OrganizerDetailsPage";
 import { OrganizerBilling } from "./settings/OrganizerBilling";
 import { NotificationBell } from "../../notifications/NotificationBell";
@@ -26,12 +27,12 @@ const sections = {
   setup: { label: "Set up your business", icon: "settings" },
 } as const;
 
-export type OrganizerSection = keyof typeof sections;
+export type OrganizerSection = keyof typeof sections | "preparation";
 
 export function isOrganizerSection(
   section: string,
 ): section is OrganizerSection {
-  return Object.hasOwn(sections, section);
+  return section === "preparation" || Object.hasOwn(sections, section);
 }
 
 export function OrganizerShell({
@@ -39,12 +40,14 @@ export function OrganizerShell({
   accountId,
   section,
   inquiryId,
+  initialDayId,
   conversationId,
 }: {
   organizer: OrganizerMembership;
   accountId: string;
   section: OrganizerSection;
   inquiryId?: string;
+  initialDayId?: string;
   conversationId?: string;
 }) {
   const [name, setName] = useState(organizer.name);
@@ -92,17 +95,29 @@ export function OrganizerShell({
           />
         }
       >
-        {!isOverview && section !== "supporting-documents" && (
-          <PageHeader
-            title={sections[section].label}
-            description={
-              section === "details"
-                ? "Manage the business and contact details customers see on your storefront."
-                : undefined
-            }
-          />
-        )}
-        {section === "setup" ? (
+        {!isOverview &&
+          section !== "supporting-documents" &&
+          section !== "preparation" && (
+            <PageHeader
+              title={sections[section].label}
+              description={
+                section === "details"
+                  ? "Manage the business and contact details customers see on your storefront."
+                  : undefined
+              }
+            />
+          )}
+        {section === "preparation" ? (
+          inquiryId && (
+            <EventPreparationPage
+              key={inquiryId}
+              organizerId={organizer.id}
+              bookingId={inquiryId}
+              initialDayId={initialDayId}
+              workspaceHref={base}
+            />
+          )
+        ) : section === "setup" ? (
           <OrganizerSetup organizerId={organizer.id} />
         ) : section === "details" ? (
           <OrganizerDetailsPage slug={organizer.slug} onSaved={setName} />

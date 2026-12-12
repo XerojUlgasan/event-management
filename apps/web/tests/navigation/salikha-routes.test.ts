@@ -4,11 +4,25 @@ import {
   organizerBookingHref,
   organizerConversationHref,
   organizerMessagesLocation,
+  organizerPreparationHref,
   organizerRecordSelection,
   organizerWorkspaceHref,
   organizerWorkspaceSegments,
   platformOrganizerHref,
 } from "../../src/lib/navigation/salikha-routes";
+
+test("both preparation links share a booking path and Schedule selects the exact day", () => {
+  const workspace = organizerWorkspaceHref("example");
+  const path = organizerPreparationHref(workspace, "booking / one");
+  assert.equal(path, "/app/organizers/example/preparation/booking%20%2F%20one");
+  const url = new URL(
+    organizerPreparationHref(workspace, "booking / one", "day & two"),
+    "https://example.test",
+  );
+  assert.equal(url.pathname, path);
+  assert.equal(url.searchParams.get("tab"), "timeline");
+  assert.equal(url.searchParams.get("day"), "day & two");
+});
 
 test("record links encode IDs and explicit selections remain explicit", () => {
   const workspace = organizerWorkspaceHref("example");

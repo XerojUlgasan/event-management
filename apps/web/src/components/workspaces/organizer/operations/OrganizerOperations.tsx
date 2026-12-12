@@ -78,6 +78,8 @@ import {
   organizerBookingHref,
   organizerConversationHref,
   organizerMessagesLocation,
+  organizerPreparationHref,
+  organizerWorkspaceHref,
 } from "../../../../lib/navigation/salikha-routes";
 import {
   formatPesosFromMinor,
@@ -346,6 +348,15 @@ function InquiryDetails({
               key={`confirmation-${confirmationVersion}`}
               organizerId={organizerId}
               inquiryId={inquiryId}
+              accepted={bookingRequest.status === "accepted"}
+              preparationHref={
+                canQuote
+                  ? organizerPreparationHref(
+                      organizerWorkspaceHref(organizerId),
+                      inquiryId,
+                    )
+                  : undefined
+              }
               onChange={() => {
                 setWorkflowVersion((version) => version + 1);
                 onChange();
