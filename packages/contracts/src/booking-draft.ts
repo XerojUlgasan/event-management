@@ -87,7 +87,20 @@ const servicePatchSchema = z
   })
   .refine(hasServiceIdentity, serviceIdentityError);
 
-const serviceList = z.array(serviceSchema).max(MAX_BOOKING_ADDON_SERVICES);
+function uniqueServices(items: { serviceId?: string; customName?: string }[]) {
+  return (
+    new Set(
+      items.map(
+        (item) => item.serviceId ?? `custom:${item.customName?.toLowerCase()}`,
+      ),
+    ).size === items.length
+  );
+}
+
+const serviceList = z
+  .array(serviceSchema)
+  .max(MAX_BOOKING_ADDON_SERVICES)
+  .refine(uniqueServices, "Choose each service only once");
 
 export const bookingVenueModeSchema = z.enum([
   "catalog",
@@ -95,22 +108,17 @@ export const bookingVenueModeSchema = z.enum([
   "need_venue",
 ]);
 
-const organizerFields = {
+const preferenceFields = {
+  dateIntent: z.enum(["one_day", "multi_day"]),
   dateFlexible: z.boolean(),
   datePreference: text(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
   venueMode: bookingVenueModeSchema,
 };
 
-export const assistantDraftDetailsSchema = z.strictObject({
-  ...z.object(organizerFields).partial().shape,
-  submissionKey: id,
-});
-
 const scalarFields = {
-  ...organizerFields,
+  ...preferenceFields,
   venueId: id,
   eventType: text(MAX_EVENT_TYPE_LENGTH),
-  durationMode: z.enum(["one_day", "multi_day"]),
   requestedDates,
   timeZone,
   guestCount,
@@ -122,6 +130,22 @@ const scalarFields = {
   budget: text(MAX_EVENT_TYPE_LENGTH),
 };
 
+export const assistantDraftDetailsSchema = z
+  .strictObject({
+    ...preferenceFields,
+    contact: z
+      .strictObject({
+        name: scalarFields.contactName,
+        phoneNumber: phoneNumberSchema,
+      })
+      .partial(),
+    guestCount,
+    venuePreference: scalarFields.preferredVenueLocation,
+    notes: scalarFields.specialRequests,
+    budget: scalarFields.budget,
+  })
+  .partial();
+
 export const bookingDraftFieldsSchema = z
   .strictObject({ ...scalarFields, requestedServices: serviceList })
   .partial();
@@ -131,7 +155,7 @@ export type BookingDraftFields = z.infer<typeof bookingDraftFieldsSchema>;
 export const bookingDraftPatchSchema = z
   .strictObject({
     eventType: scalarFields.eventType.nullable(),
-    durationMode: scalarFields.durationMode.nullable(),
+    dateIntent: scalarFields.dateIntent.nullable(),
     dateFlexible: scalarFields.dateFlexible.nullable(),
     datePreference: scalarFields.datePreference.nullable(),
     venueMode: scalarFields.venueMode.nullable(),
@@ -145,7 +169,10 @@ export const bookingDraftPatchSchema = z
     specialRequests: scalarFields.specialRequests.nullable(),
     packageId: id.nullable(),
     budget: scalarFields.budget.nullable(),
-    upsertServices: z.array(servicePatchSchema).max(MAX_BOOKING_ADDON_SERVICES),
+    upsertServices: z
+      .array(servicePatchSchema)
+      .max(MAX_BOOKING_ADDON_SERVICES)
+      .refine(uniqueServices, "Choose each service only once"),
     removeServices: z
       .array(text(MAX_EVENT_TYPE_LENGTH))
       .max(MAX_BOOKING_ADDON_SERVICES),
@@ -174,15 +201,28 @@ export function applyBookingDraftPatch(
 
   if (next.requestedDates) next.requestedDates.sort();
 
+  // Only an unfinished date selection needs an intent. The dates themselves
+  // determine the length of a completed request.
+  if (
+    patch.dateFlexible === true ||
+    (next.dateIntent === "one_day" && next.requestedDates?.length === 1) ||
+    (next.dateIntent === "multi_day" && (next.requestedDates?.length ?? 0) >= 2)
+  )
+    delete next.dateIntent;
+
   const key = (
     service: Pick<z.infer<typeof serviceSchema>, "serviceId" | "customName">,
-  ) => (service.serviceId ?? service.customName ?? "").toLowerCase();
+  ) => service.serviceId ?? `custom:${service.customName?.toLowerCase()}`;
 
   const services = new Map(
     (fields.requestedServices ?? []).map((item) => [key(item), item]),
   );
 
-  for (const name of removeServices) services.delete(name.toLowerCase());
+  for (const name of removeServices) {
+    const normalized = name.toLowerCase();
+
+    if (!services.delete(normalized)) services.delete(`custom:${normalized}`);
+  }
 
   for (const change of upsertServices) {
     const itemKey = key(change);

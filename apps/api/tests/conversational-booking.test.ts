@@ -8,10 +8,13 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import {
-  reviewedServiceSchema,
+  assistantDraftDetailsSchema,
   type BookingDraftPatch,
 } from "@event-management/contracts/booking-draft";
 import { sql } from "kysely";
+import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
+import { inquiryFixture } from "./ai/booking-fixtures.js";
+import { resolveBookingDraft } from "../src/services/booking-requests/resolve-booking-draft.js";
 import { Pool } from "pg";
 import { startToolCallData } from "../src/data/ai/start-tool-call.js";
 import { finishToolCallData } from "../src/data/ai/finish-tool-call.js";
@@ -34,7 +37,6 @@ const database = `em_review_test_${randomUUID().replaceAll("-", "")}`;
 
 const fields = {
   eventType: "Anniversary",
-  durationMode: "multi_day",
   requestedDates: ["2099-07-11", "2099-07-13"],
   timeZone: "Asia/Manila",
   guestCount: 75,
@@ -305,6 +307,40 @@ function linkedBooking(conversationId: string) {
     .executeTakeFirstOrThrow();
 }
 
+function serviceRows(id: string) {
+  return db
+    .selectFrom("event_services")
+    .select([
+      "id",
+      "service_id",
+      "service_name",
+      "requested_hours",
+      "notes",
+      "added_by",
+      "pricing",
+      "offer",
+    ])
+    .where("booking_request_id", "=", id)
+    .orderBy("created_at")
+    .orderBy("id")
+    .execute();
+}
+
+function dayRows(id: string) {
+  return db
+    .selectFrom("event_days")
+    .select([
+      "id",
+      sql<string>`day::text`.as("date"),
+      "status",
+      "starts_at",
+      "ends_at",
+    ])
+    .where("booking_request_id", "=", id)
+    .orderBy("day")
+    .execute();
+}
+
 function statusHistory(bookingId: string) {
   return db
     .selectFrom("booking_request_status_history")
@@ -325,7 +361,6 @@ const { requestedDates } = fields;
 
 const form = {
   eventType: fields.eventType,
-  durationMode: fields.durationMode,
   requestedDays: requestedDates.map((date) => ({ date })),
   timeZone: fields.timeZone,
   contactName: "Form customer",
@@ -345,7 +380,8 @@ test("a partial request stays private, then an assessed chat confirmation promot
   const partial = await linkedBooking(conversation.id);
   assert.equal(partial.event_type, fields.eventType);
   assert.equal(partial.customer_id, customer.id);
-  assert.equal(partial.preferred_date, null);
+  assert.deepEqual(await dayRows(partial.id), []);
+  assert.deepEqual(partial.inquiry_details, {});
   assert.equal(partial.submitted_at, null);
   assert.deepEqual(await statusHistory(partial.id), []);
   assert.deepEqual(await notifications(partial.id), []);
@@ -386,6 +422,13 @@ test("a partial request stays private, then an assessed chat confirmation promot
     turnId,
   );
   const summary = await review(complete, turnId);
+  const beforeServices = await serviceRows(partial.id);
+  const beforeDays = await dayRows(partial.id);
+  assert.equal(beforeServices.length, 1);
+  assert.deepEqual(
+    beforeDays.map(({ date }) => date),
+    requestedDates,
+  );
 
   for (const value of [
     "Test Customer",
@@ -429,26 +472,21 @@ test("a partial request stays private, then an assessed chat confirmation promot
   assert.equal(submitted.reference, partial.reference);
   assert.equal(submitted.status, "under_review");
   assert.ok(submitted.submitted_at);
-  assert.equal(submitted.budget, "PHP 45,000");
-  assert.equal(submitted.special_requests, longNotes);
-  assert.equal(submitted.duration_mode, "multi_day");
-  const requestedServices = reviewedServiceSchema
-    .array()
-    .parse(submitted.requested_services);
-  assert.ok(requestedServices[0].id);
-  assert.deepEqual(
-    requestedServices.map(({ id: _id, ...service }) => service),
-    [
-      {
-        serviceId: null,
-        name: "Acoustic duo",
-        hours: 2,
-        notes: null,
-        included: false,
-        updatedAt: null,
-      },
-    ],
-  );
+  const details = inquiryDetailsSchema.parse(submitted.inquiry_details);
+  assert.equal(details.budget, "PHP 45,000");
+  assert.equal(details.notes, longNotes);
+  assert.deepEqual(await dayRows(submitted.id), beforeDays);
+  assert.deepEqual(await serviceRows(submitted.id), beforeServices);
+  assert.deepEqual(beforeServices[0], {
+    id: beforeServices[0].id,
+    service_id: null,
+    service_name: "Acoustic duo",
+    requested_hours: "2",
+    notes: null,
+    added_by: "customer",
+    pricing: null,
+    offer: null,
+  });
   assert.equal(result.message.reply_to_message_id, approval.customerMessageId);
   assert.match(result.message.body, new RegExp(submitted.reference));
   assert.equal(await readBookingDraftData(db, conversation.id), null);
@@ -470,12 +508,140 @@ test("a partial request stays private, then an assessed chat confirmation promot
       await call(`${prefix}/booking-requests/${submitted.id}`, actor),
       200,
     );
-    assert.equal(body.bookingRequest.budget, submitted.budget);
-    assert.deepEqual(
-      body.bookingRequest.requestedServices,
-      submitted.requested_services,
+    assert.deepEqual(body.bookingRequest.inquiryDetails, details);
+    assert.equal(body.bookingRequest.requestedDayCount, 2);
+    assert.equal(body.bookingRequest.durationHours, null);
+    assert.equal(
+      body.bookingRequest.requestedServices[0].id,
+      beforeServices[0].id,
     );
+    assert.equal(body.bookingRequest.requestedServices[0].hours, 2);
   }
+});
+
+test("a customer can review and submit with unknown dates without implying flexibility", async () => {
+  const { customer, conversation, draft, summary } = await reviewedDraft({
+    ...fields,
+    requestedDates: null,
+  });
+  assert.doesNotMatch(summary.body, /Duration|Flexible|Requested dates/);
+  const approval = await beginTurn(conversation.id, customer.id, "Send it.");
+  assert.equal((await confirm(approval, summary.id)).status, "submitted");
+  const submitted = await linkedBooking(conversation.id);
+  assert.equal(submitted.id, draft.id);
+  assert.deepEqual(await dayRows(submitted.id), []);
+  const details = inquiryDetailsSchema.parse(submitted.inquiry_details);
+  assert.equal(details.dateFlexible, false);
+  assert.equal(details.datePreference, null);
+});
+
+test("unfinished multi-day intent survives reload and service edits until all dates are reviewed", async () => {
+  const customer = await session("customer");
+  const chat = await thread(customer.id);
+  const first = await beginTurn(
+    chat.id,
+    customer.id,
+    "Two days; the first is July 11.",
+  );
+  await saveDraft(first, {
+    ...fields,
+    dateIntent: "multi_day",
+    requestedDates: [requestedDates[0]],
+  });
+  const draft = await readBookingDraftData(db, chat.id);
+  assert.ok(draft);
+  assert.equal(draft.fields.dateIntent, "multi_day");
+  const [day] = await dayRows(draft.id);
+  const [service] = await serviceRows(draft.id);
+  assert.equal(day.date, requestedDates[0]);
+  const incomplete = await reviewBookingDraftData(
+    await toolCall(first, "reviewBookingDraft"),
+  );
+  assert.equal(incomplete.status, "incomplete");
+  assert.deepEqual(
+    incomplete.status === "incomplete" && incomplete.missingFields,
+    ["requestedDates"],
+  );
+
+  const next = await beginTurn(
+    chat.id,
+    customer.id,
+    "Make the duo three hours.",
+  );
+  await saveDraft(next, {
+    upsertServices: [
+      { customName: "Acoustic duo", hours: 3, notes: "Outdoor set" },
+    ],
+  });
+  assert.notEqual(next.expectedRevision, draft.revision);
+  const revision = next.expectedRevision;
+  await saveDraft(next, {});
+  assert.equal(next.expectedRevision, revision);
+  assert.deepEqual(await dayRows(draft.id), [day]);
+  assert.deepEqual(await serviceRows(draft.id), [
+    { ...service, requested_hours: "3", notes: "Outdoor set" },
+  ]);
+
+  const complete = await beginTurn(chat.id, customer.id, "July 11 and 13.");
+  await saveDraft(complete, { requestedDates });
+  const reviewed = await review(complete);
+  assert.match(reviewed.body, /Multiple days/);
+  const approval = await beginTurn(chat.id, customer.id, "Send it.");
+  assert.equal((await confirm(approval, reviewed.id)).status, "submitted");
+  const submitted = await linkedBooking(chat.id);
+  assert.equal(submitted.id, draft.id);
+  assert.equal(
+    "dateIntent" in inquiryDetailsSchema.parse(submitted.inquiry_details),
+    false,
+  );
+  const days = await dayRows(submitted.id);
+  assert.deepEqual(
+    days.map((row) => row.date),
+    requestedDates,
+  );
+  assert.deepEqual(days[0], day);
+  assert.equal((await serviceRows(submitted.id))[0].id, service.id);
+});
+
+test("a service-only edit invalidates a previous approval target", async () => {
+  const { customer, conversation, summary, draft } = await reviewedDraft();
+  const approval = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Change the duo to four hours.",
+  );
+  await saveDraft(approval, {
+    upsertServices: [{ customName: "Acoustic duo", hours: 4 }],
+  });
+  assert.equal((await confirm(approval, summary.id)).status, "review_changed");
+  assert.equal((await linkedBooking(conversation.id)).submitted_at, null);
+  assert.equal((await serviceRows(draft.id))[0].requested_hours, "4");
+});
+
+test("an unavailable service cannot replace a selection or discard unrelated changes", async () => {
+  const { customer, conversation, draft } = await reviewedDraft();
+  const scope = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Add a service and change the contact.",
+  );
+  const original = await serviceRows(draft.id);
+  const result = await updateBookingDraftData({
+    ...(await toolCall(scope, "updateBookingDraft")),
+    patch: {
+      contactName: "New contact",
+      upsertServices: [{ serviceId: randomUUID() }],
+    },
+  });
+  assert.equal(result.status, "updated");
+  assert.deepEqual(result.status === "updated" && result.invalidSelections, [
+    "requestedServices",
+  ]);
+  assert.deepEqual(await serviceRows(draft.id), original);
+  assert.equal(
+    (await readBookingDraftData(db, conversation.id))?.fields.contactName,
+    "New contact",
+  );
 });
 
 test("a slow answer to an earlier message cannot displace the current booking summary", async () => {
@@ -554,7 +720,6 @@ test("a correction, unknown target, ordinary message, or attachment cannot submi
   ] as const) {
     const { conversation, customer, summary, draft } = await reviewedDraft({
       eventType: fields.eventType,
-      durationMode: fields.durationMode,
       requestedDates,
       timeZone: fields.timeZone,
       contactName: fields.contactName,
@@ -731,9 +896,18 @@ test("an unavailable package choice preserves the old choice and saves unrelated
   ]);
   const saved = await linkedBooking(conversation.id);
   assert.equal(saved.id, draft.id);
-  assert.equal(saved.guest_count, 105);
+  assert.equal(
+    assistantDraftDetailsSchema.parse(saved.inquiry_details).guestCount,
+    105,
+  );
   assert.equal(saved.package_id, pkg.id);
-  assert.equal(saved.out_of_range, true);
+  const changed = await readBookingDraftData(db, conversation.id);
+
+  const resolved = await db
+    .transaction()
+    .execute((trx) => resolveBookingDraft(trx, changed!.fields));
+
+  assert.equal(resolved.exceedsGuestCapacity, true);
 });
 
 test("guest claim transfers the existing row, and requires a new signed-in summary", async () => {
@@ -879,16 +1053,18 @@ test("duplicate submission and a competing form promote the linked draft at most
   assert.equal((await statusHistory(booking.id)).length, 1);
   assert.equal((await notifications(booking.id)).length, 2);
 
+  const details = inquiryDetailsSchema.parse(booking.inquiry_details);
+
   if (fromForm.status === 201) {
     assert.equal(fromChat.status, "review_changed");
-    assert.equal(booking.budget, null);
-    assert.equal(booking.requested_services, null);
-    assert.equal(booking.contact_name, form.contactName);
+    assert.equal(details.budget, null);
+    assert.deepEqual(await serviceRows(booking.id), []);
+    assert.equal(details.contact.name, form.contactName);
   } else {
     await read(fromForm, 409);
     assert.equal(fromChat.status, "submitted");
-    assert.equal(booking.budget, "PHP 7,000");
-    assert.equal(booking.contact_name, fields.contactName);
+    assert.equal(details.budget, "PHP 7,000");
+    assert.equal(details.contact.name, fields.contactName);
   }
 });
 
@@ -933,7 +1109,6 @@ async function organizerDraft() {
     {
       ...fields,
       requestedDates: null,
-      durationMode: null,
       dateFlexible: true,
       datePreference: "A July weekend",
       venueMode: "outside",
@@ -948,9 +1123,12 @@ async function organizerDraft() {
   const draft = await readBookingDraftData(db, conversation.id);
   assert.equal(draft?.organizer?.id, organizer.id);
   const storedDraft = await linkedBooking(conversation.id);
-  assert.equal(storedDraft.submission_key, null);
+  assert.equal(storedDraft.submission_key, draft?.organizer?.submissionKey);
   assert.deepEqual(storedDraft.inquiry_details, {
-    submissionKey: draft?.organizer?.submissionKey,
+    contact: { name: fields.contactName, phoneNumber: fields.phoneNumber },
+    guestCount: fields.guestCount,
+    notes: fields.specialRequests,
+    venuePreference: "The family garden",
     dateFlexible: true,
     datePreference: "A July weekend",
     venueMode: "outside",
@@ -959,6 +1137,23 @@ async function organizerDraft() {
 
   return { customer, organizer, conversation, service, draft: draft!, summary };
 }
+
+test("a draft submission key never replays an unsent organizer inquiry", async () => {
+  const { customer, organizer, conversation, draft } = await organizerDraft();
+  const request = await call(
+    `/organizers/${organizer.id}/inquiries`,
+    customer,
+    {
+      submissionKey: draft.organizer!.submissionKey,
+      eventType: fields.eventType,
+      contactName: fields.contactName,
+      phoneNumber: fields.phoneNumber,
+      timeZone: fields.timeZone,
+    },
+  );
+  assert.equal(request.status, 409);
+  assert.deepEqual(await readBookingDraftData(db, conversation.id), draft);
+});
 
 test("organizer approval writes one staff inquiry and replay returns its original receipt", async () => {
   const { customer, organizer, conversation, service, draft, summary } =
@@ -979,6 +1174,7 @@ test("organizer approval writes one staff inquiry and replay returns its origina
     "Yes, send it to Luna.",
   );
   const linked = await linkedBooking(conversation.id);
+  const originalServices = await serviceRows(linked.id);
   await pool.query(`CREATE FUNCTION fail_luna_receipt() RETURNS trigger LANGUAGE plpgsql
     AS $$ BEGIN RAISE EXCEPTION 'injected organizer receipt error'; END $$`);
   await pool.query(`CREATE TRIGGER fail_luna_receipt BEFORE INSERT ON messages
@@ -1026,24 +1222,28 @@ test("organizer approval writes one staff inquiry and replay returns its origina
   const [booking] = bookings;
   assert.equal(booking.organizer_id, organizer.id);
   assert.equal(booking.submission_key, draft.organizer?.submissionKey);
-  const brief = booking.inquiry_details as {
-    dateFlexible: boolean;
-    datePreference: string;
-    venueMode: string;
-    venueDetails: string;
-    services: Array<{ serviceId: string; requestedHours: number }>;
-    notes: string;
-  };
+  assert.equal(booking.id, draft.id);
+  const brief = inquiryDetailsSchema.parse(booking.inquiry_details);
   assert.equal(brief.dateFlexible, true);
   assert.equal(brief.datePreference, "A July weekend");
   assert.equal(brief.venueMode, "outside");
-  assert.equal(brief.venueDetails, "The family garden");
-  assert.deepEqual(brief.services, [
-    { serviceId: service.id, requestedHours: 4, name: "Lighting" },
-  ]);
-  assert.match(
-    brief.notes,
-    /Quiet room[\s\S]*Lighting: Warm white[\s\S]*Acoustic duo \(1\.5 hours\) · Instrumentals only/,
+  assert.equal(brief.venuePreference, "The family garden");
+  assert.equal(brief.notes, "Quiet room");
+  assert.deepEqual(await dayRows(booking.id), []);
+  assert.deepEqual(await serviceRows(booking.id), originalServices);
+  assert.deepEqual(
+    originalServices.map(
+      ({ service_id, service_name, requested_hours, notes }) => [
+        service_id,
+        service_name,
+        requested_hours,
+        notes,
+      ],
+    ),
+    [
+      [service.id, "Lighting", "4", "Warm white"],
+      [null, "Acoustic duo", "1.5", "Instrumentals only"],
+    ],
   );
   assert.equal(await readBookingDraftData(db, conversation.id), null);
 
@@ -1103,7 +1303,10 @@ test("organizer draft edits preserve its submission key and date and venue prefe
   assert.equal(updated?.fields.venueMode, "outside");
   assert.equal(updated?.fields.preferredVenueLocation, "The family garden");
   assert.equal(updated?.fields.budget, "PHP 7,000");
-  assert.equal((await linkedBooking(conversation.id)).submission_key, null);
+  assert.equal(
+    (await linkedBooking(conversation.id)).submission_key,
+    draft.organizer?.submissionKey,
+  );
 });
 
 test("form promotion uses the form values and clears discarded draft-only details", async () => {
@@ -1121,11 +1324,11 @@ test("form promotion uses the form values and clears discarded draft-only detail
   assert.equal(created.bookingRequest.id, draft.id);
   assert.equal(created.bookingRequest.reference, draft.reference);
   assert.equal(
-    created.bookingRequest.preferredVenueLocation,
+    created.bookingRequest.inquiryDetails.venuePreference,
     form.preferredVenueLocation,
   );
-  assert.equal(created.bookingRequest.budget, null);
-  assert.equal(created.bookingRequest.specialRequests, null);
+  assert.equal(created.bookingRequest.inquiryDetails.budget, null);
+  assert.equal(created.bookingRequest.inquiryDetails.notes, null);
   assert.deepEqual(created.bookingRequest.requestedServices, []);
 
   const scope = await beginTurn(conversation.id, customer.id, "Yes, submit");
@@ -1144,6 +1347,8 @@ test("explicit discard unlinks and removes the unsubmitted row, invalidating the
     await toolCall(scope, "updateBookingDraft"),
   );
   assert.equal(discarded.status, "discarded");
+  assert.deepEqual(await dayRows(draft.id), []);
+  assert.deepEqual(await serviceRows(draft.id), []);
   assert.equal(await readBookingDraftData(db, conversation.id), null);
   assert.equal(
     await db
@@ -1197,10 +1402,8 @@ test("customer conversation listing can opt into the latest owned booking draft"
   await db
     .updateTable("booking_requests")
     .set({
-      preferred_date: "2099-07-11",
       time_zone: "Asia/Manila",
-      contact_name: "Test Customer",
-      phone_number: "123",
+      inquiry_details: inquiryFixture(),
       submitted_at: new Date("2099-02-01T00:00:00.000Z"),
       updated_at: new Date("2099-02-01T00:00:00.000Z"),
     })
@@ -1362,8 +1565,14 @@ test(
       const submitted = await linkedBooking(conversation.id);
       assert.equal(submitted.id, draft.id);
       assert.ok(submitted.submitted_at);
-      assert.equal(submitted.budget, draft.budget);
-      assert.match(JSON.stringify(submitted.requested_services), /bilingual/i);
+      assert.equal(
+        inquiryDetailsSchema.parse(submitted.inquiry_details).budget,
+        assistantDraftDetailsSchema.parse(draft.inquiry_details).budget,
+      );
+      assert.match(
+        JSON.stringify(await serviceRows(submitted.id)),
+        /bilingual/i,
+      );
 
       const facts = await send(
         "Which package is currently selected on my request?",

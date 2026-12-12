@@ -1,8 +1,10 @@
-import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
+import {
+  inquiryDetailsSchema,
+  type InquiryDetails,
+} from "@event-management/contracts/organizer-inquiry";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import { randomUUID } from "node:crypto";
@@ -18,7 +20,8 @@ import {
   nextBookingRevision,
 } from "../../data/booking-requests/booking-revision.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
-import { lockRequestedAddonServices } from "../../data/booking-requests/lock-requested-addon-services.js";
+import { readPublishedBookingServices } from "../../data/booking-requests/read-booking-draft-catalog.js";
+import { writeBookingIntakeData } from "../../data/booking-requests/booking-intake.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { error } from "./booking-request-rules.js";
@@ -69,27 +72,25 @@ export async function createBookingRequestInTransaction(
   extra?: {
     budget?: string;
     requestedServices: ReviewedBookingService[];
-    inquiryDetails?: InquiryDetails;
-    venueId?: string;
+    venue?: InquiryDetails["venue"];
+    venueMode?: InquiryDetails["venueMode"];
   },
   storefront?: {
     organizerId: string;
     submissionKey: string;
+    assistantDraft?: { id: string; conversationId: string };
     conversation?: NonNullable<
       Awaited<ReturnType<typeof lockBookingConversation>>
     >;
   },
 ) {
   const organizerId = storefront?.organizerId ?? initialOrganizerId;
-  const inquiryDetails = extra?.inquiryDetails;
   const today = calendarDateInTimeZone(new Date(), input.timeZone);
 
   if (input.requestedDays.some((day) => day.date < today))
     return error("Choose today or a future date", 400);
 
-  const requestedDays = input.requestedDays
-    .map(({ date }) => ({ date, startsAt: null, endsAt: null }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const requestedDays = input.requestedDays.map(({ date }) => date).sort();
 
   const conversationId = storefront?.conversation?.id ?? input.conversationId;
   const conversation =
@@ -107,12 +108,7 @@ export async function createBookingRequestInTransaction(
     return error("Conversation is unavailable", 409);
 
   const pkg = input.packageId
-    ? await findAvailablePackageData(
-        trx,
-        input.packageId,
-        organizerId,
-        storefront !== undefined,
-      )
+    ? await findAvailablePackageData(trx, input.packageId, organizerId, true)
     : undefined;
 
   if (input.packageId && !pkg)
@@ -131,13 +127,12 @@ export async function createBookingRequestInTransaction(
   const requestedServices: ReviewedBookingService[] = [];
 
   if (addons.length) {
-    const rows = await lockRequestedAddonServices(
+    const services = await readPublishedBookingServices(
       trx,
-      addons.map((item) => item.serviceId),
       organizerId,
+      addons.map((item) => item.serviceId),
+      true,
     );
-
-    const services = new Map(rows.map((row) => [row.id, row]));
 
     const included = pkg
       ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
@@ -164,82 +159,67 @@ export async function createBookingRequestInTransaction(
           `${service.name} is already included in the selected package`,
         );
 
-      const pricing = servicePricingSchema.safeParse({
-        hourlyRatePesos: service.hourly_rate_pesos,
-        fixedPricePesos: service.fixed_price_pesos,
-        includedHours: service.included_hours,
-      });
+      const pricing = service.catalogPricing;
 
-      if (!pricing.success)
+      if (!pricing)
         return addonConflict(
           service.id,
           `${service.name} has unavailable pricing. Refresh and try again`,
         );
 
-      const hours = (pricing.data.includedHours ?? 0) + item.hours;
+      const hours = (pricing.includedHours ?? 0) + item.hours;
 
       if (hours <= 0 || hours > MAX_BOOKING_ADDON_HOURS)
         return error(`Choose valid hours for ${service.name}`, 400);
 
       requestedServices.push({
-        id: randomUUID(),
         serviceId: service.id,
         name: service.name,
         hours,
         notes: null,
         included: false,
         updatedAt: service.updated_at.toISOString(),
-        catalogPricing: pricing.data,
-        offer: { ...pricing.data, totalHours: hours },
+        catalogPricing: pricing,
+        offer: { ...pricing, totalHours: hours },
       });
     }
   }
 
-  const services = extra
-    ? extra.requestedServices.map((service) => ({
-        ...service,
-        id: randomUUID(),
-      }))
-    : requestedServices;
+  const details = inquiryDetailsSchema.safeParse({
+    contact: { name: input.contactName, phoneNumber: input.phoneNumber },
+    guestCount: input.guestCount ?? null,
+    dateFlexible: input.dateFlexible ?? false,
+    datePreference: input.datePreference ?? null,
+    package: pkg ? { id: pkg.id, name: pkg.name } : null,
+    venue: extra?.venue ?? null,
+    venueMode: extra?.venueMode ?? null,
+    venuePreference: input.preferredVenueLocation ?? null,
+    notes: input.specialRequests || null,
+    budget: extra?.budget ?? null,
+  });
+
+  if (!details.success) return error("Check your inquiry details", 400);
 
   const values = {
     organizer_id: organizerId,
     customer_id: customerId,
-    package_id: input.packageId ?? null,
-    venue_id: extra?.venueId ?? null,
+    package_id: pkg?.id ?? null,
+    venue_id: extra?.venue?.id ?? null,
     event_type: input.eventType,
-    preferred_date: requestedDays[0]?.date ?? null,
-    requested_days: requestedDays.length ? JSON.stringify(requestedDays) : null,
-    estimated_duration: "undecided",
-    estimated_duration_days: null,
-    duration_mode: requestedDays.length ? input.durationMode : null,
-    starts_at: null,
-    ends_at: null,
     time_zone: input.timeZone,
-    guest_count: input.guestCount ?? null,
-    contact_name: inquiryDetails ? null : input.contactName,
-    phone_number: inquiryDetails ? null : input.phoneNumber,
-    preferred_venue_location: inquiryDetails
-      ? null
-      : (input.preferredVenueLocation ?? null),
-    special_requests: inquiryDetails ? null : input.specialRequests || null,
-    budget: inquiryDetails ? null : (extra?.budget ?? null),
-    inquiry_details: inquiryDetails ? JSON.stringify(inquiryDetails) : null,
-    requested_services: services.length ? JSON.stringify(services) : null,
+    inquiry_details: JSON.stringify(details.data),
     status: "under_review",
-    out_of_range:
-      pkg != null &&
-      input.guestCount != null &&
-      input.guestCount > pkg.max_guests,
+    submission_key: storefront?.submissionKey ?? null,
   };
 
-  const draftId = conversation?.booking_request_id;
+  const assistantDraft = storefront?.assistantDraft;
+  const draftId = assistantDraft?.id ?? conversation?.booking_request_id;
+
   const row = draftId
     ? await trx
         .updateTable("booking_requests")
         .set({
           ...values,
-          ...(storefront ? { submission_key: storefront.submissionKey } : {}),
           updated_at: nextBookingRevision,
           submitted_at: sql<Date>`clock_timestamp()`,
         })
@@ -247,18 +227,41 @@ export async function createBookingRequestInTransaction(
         .where("organizer_id", "=", organizerId)
         .where("customer_id", "=", customerId)
         .where("submitted_at", "is", null)
+        .$if(!!assistantDraft, (query) =>
+          query.where("submission_key", "=", storefront!.submissionKey),
+        )
         .returningAll()
         .returning(bookingRevision.as("revision"))
         .executeTakeFirst()
     : await createBookingRequestData(trx, {
         ...values,
         reference: `BR-${randomUUID().toUpperCase()}`,
-        submission_key: storefront?.submissionKey,
       });
 
   if (!row) return error("Conversation is unavailable", 409);
 
+  await writeBookingIntakeData(
+    trx,
+    row,
+    requestedDays,
+    extra?.requestedServices ?? requestedServices,
+    !!draftId,
+  );
   await addStatusHistoryData(trx, row.id, "under_review", customerId, null);
+
+  // The private discovery chat keeps its history and receipt. Only the new
+  // staff conversation may remain linked to this submitted inquiry.
+  if (assistantDraft)
+    await trx
+      .updateTable("conversations")
+      .set({ booking_request_id: null })
+      .where("id", "=", assistantDraft.conversationId)
+      .where("booking_request_id", "=", row.id)
+      .where("organizer_id", "=", organizerId)
+      .where("customer_id", "=", customerId)
+      .where(organizerAssistantPredicate("ai_handoff"))
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
   if (conversation && !draftId) {
     await trx

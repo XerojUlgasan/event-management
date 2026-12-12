@@ -1,3 +1,4 @@
+import { inquiryFixture } from "./booking-fixtures.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -177,18 +178,8 @@ test("returns current public facts and ordered canvas references with visibility
       customer_id: customer.id,
       package_id: pkg.id,
       event_type: "Wedding",
-      preferred_date: "2027-06-01",
       time_zone: "Asia/Manila",
-      guest_count: 40,
-      contact_name: "Fixture",
-      phone_number: "+639000000000",
-      preferred_venue_location: null,
-      special_requests: null,
-      out_of_range: false,
-      requested_days: null,
-      estimated_duration_days: null,
-      starts_at: null,
-      ends_at: null,
+      inquiry_details: inquiryFixture({ guestCount: 40 }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();

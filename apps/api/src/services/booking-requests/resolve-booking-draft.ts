@@ -5,10 +5,7 @@ import type {
 } from "@event-management/contracts/booking-draft";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import {
-  MAX_BOOKING_ADDON_HOURS,
-  MAX_SPECIAL_REQUESTS_LENGTH,
-} from "@event-management/contracts/limits/booking-requests";
+import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -65,7 +62,8 @@ export async function resolveBookingDraft(
       name: service?.name ?? item.customName!,
       hours: item.hours ?? null,
       notes: item.notes ?? null,
-      included: !organizerDraft && Boolean(service && included.has(service.id)),
+      included: Boolean(service && included.has(service.id)),
+      catalogPricing: service?.catalogPricing,
       updatedAt: service?.revision ?? null,
     });
   }
@@ -91,21 +89,30 @@ export async function resolveBookingDraft(
     );
   }
 
-  const outOfRange =
+  const exceedsGuestCapacity =
     pkg != null &&
     fields.guestCount != null &&
     fields.guestCount > pkg.max_guests;
 
-  if (outOfRange)
+  if (exceedsGuestCapacity)
     warnings.push(
       `Your guest count exceeds this package’s listed capacity of ${pkg.max_guests}. ${organizer?.name ?? (organizerDraft ? "The organizer" : "AMAC")} will review the fit.`,
     );
 
+  const requestedDays = (fields.requestedDates ?? []).map((date) => ({ date }));
+
+  if (
+    (fields.dateIntent === "one_day" && requestedDays.length !== 1) ||
+    (fields.dateIntent === "multi_day" && requestedDays.length < 2)
+  )
+    missingFields.add("requestedDates");
+
   const createResult = !organizerDraft
     ? createSchema.safeParse({
         eventType: fields.eventType,
-        durationMode: fields.durationMode,
-        requestedDays: fields.requestedDates?.map((date) => ({ date })),
+        requestedDays,
+        dateFlexible: fields.dateFlexible,
+        datePreference: fields.datePreference,
         timeZone: fields.timeZone,
         contactName: fields.contactName,
         phoneNumber: fields.phoneNumber,
@@ -121,7 +128,7 @@ export async function resolveBookingDraft(
     ? organizerInquirySchema.safeParse({
         submissionKey: organizerDraft.submissionKey,
         eventType: fields.eventType,
-        requestedDays: fields.requestedDates?.map((date) => ({ date })),
+        requestedDays,
         dateFlexible: fields.dateFlexible,
         datePreference: fields.datePreference,
         timeZone: fields.timeZone,
@@ -131,19 +138,15 @@ export async function resolveBookingDraft(
         venueId: fields.venueId,
         venueMode: fields.venueMode,
         venueDetails: fields.preferredVenueLocation,
-        notes: inquiryBrief(fields.specialRequests, requestedServices),
+        notes: fields.specialRequests,
         budget: fields.budget,
         packageId: fields.packageId,
-        services: requestedServices.flatMap((item) =>
-          item.serviceId
-            ? [
-                {
-                  serviceId: item.serviceId,
-                  requestedHours: item.hours ?? undefined,
-                },
-              ]
-            : [],
-        ),
+        services: selections.map(({ serviceId, customName, hours, notes }) => ({
+          serviceId,
+          customName,
+          requestedHours: hours,
+          notes,
+        })),
       })
     : undefined;
 
@@ -167,14 +170,6 @@ export async function resolveBookingDraft(
       } else if (typeof field === "string") missingFields.add(field);
     }
   }
-
-  if (
-    fields.specialRequests &&
-    fields.specialRequests.length > MAX_SPECIAL_REQUESTS_LENGTH
-  )
-    warnings.push(
-      `The saved special requests exceed ${MAX_SPECIAL_REQUESTS_LENGTH.toLocaleString("en-PH")} characters. Shorten them before submitting.`,
-    );
 
   const today = fields.timeZone
     ? calendarDateInTimeZone(new Date(), fields.timeZone)
@@ -202,11 +197,12 @@ export async function resolveBookingDraft(
         ...(organizerDraft ? { organizer, venue } : {}),
         services: requestedServices
           .filter((service) => service.serviceId !== null)
-          .map(({ serviceId, name, included, updatedAt }) => ({
+          .map(({ serviceId, name, included, updatedAt, catalogPricing }) => ({
             serviceId,
             name,
             included,
             updatedAt,
+            catalogPricing,
           })),
       }),
     )
@@ -218,7 +214,7 @@ export async function resolveBookingDraft(
     selectedVenue: venue,
     catalogFingerprint,
     requestedServices,
-    outOfRange,
+    exceedsGuestCapacity,
     warnings,
     missingFields: [...missingFields],
     unavailableListingIds,
@@ -227,22 +223,4 @@ export async function resolveBookingDraft(
     inquiryInput:
       inquiryResult?.success && !missingFields.size ? inquiryResult.data : null,
   };
-}
-
-function inquiryBrief(
-  notes: string | undefined,
-  services: ReviewedBookingService[],
-) {
-  const details = services.flatMap(({ serviceId, name, hours, notes }) => {
-    if (serviceId) return notes ? [`${name}: ${notes}`] : [];
-
-    const duration =
-      hours === null ? "" : ` (${hours} ${hours === 1 ? "hour" : "hours"})`;
-
-    return [
-      `Requested service: ${name}${duration}${notes ? ` · ${notes}` : ""}`,
-    ];
-  });
-
-  return [notes, ...details].filter(Boolean).join("\n\n") || undefined;
 }
