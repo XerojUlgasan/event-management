@@ -68,12 +68,14 @@ export function quotationSchedule(
   const single = saved.length === 1 ? saved[0] : undefined;
   const timeZone =
     agreed?.timeZone === undefined ? booking.timeZone : agreed.timeZone;
+
   // A zone override changes the zone, not the customer's wall-clock fields.
   // An unchanged zone keeps the exact instant and its original day boundary.
   const clock = (instant: string | null) =>
     timeZone === booking.timeZone
       ? instant
       : rescheduledClock(instant, booking.timeZone);
+
   const eventTimes = {
     startTime: clock(single?.startsAt ?? null),
     endTime: clock(single?.endsAt ?? null),

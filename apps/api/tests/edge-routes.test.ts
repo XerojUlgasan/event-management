@@ -35,6 +35,7 @@ test("storefront service notes fit within the authenticated inquiry body limit",
     customName: "Service " + index,
     notes: "A" + "\u0001".repeat(3999),
   }));
+
   const size = Buffer.byteLength(JSON.stringify({ services }));
   assert.ok(size > BOOKING_CREATE_JSON_BODY_LIMIT_BYTES);
   assert.ok(size < ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES);
