@@ -18,11 +18,10 @@ type ListProps = {
   data: EventPreparation;
   busy: boolean;
   onEdit: (editor: PreparationEditor) => void;
+  onSave: (action: PreparationAction) => Promise<void>;
 };
 
 type BookingListProps = ListProps & { clock: number };
-
-type QuickSave = (action: PreparationAction) => Promise<void>;
 
 function deadlineOrder(
   a: { dueAt: string | null },
@@ -135,7 +134,11 @@ function RowTitle({
   );
 }
 
-function useRowActionFocus(data: EventPreparation) {
+function useRowAction(
+  data: EventPreparation,
+  busy: boolean,
+  onSave: ListProps["onSave"],
+) {
   const pending = useRef<{
     trigger: HTMLButtonElement;
     title?: HTMLButtonElement | null;
@@ -155,11 +158,15 @@ function useRowActionFocus(data: EventPreparation) {
     }
   }, [data]);
 
-  return (trigger: HTMLButtonElement) => {
+  return (event: MouseEvent<HTMLButtonElement>, action: PreparationAction) => {
+    if (busy) return;
+
+    const trigger = event.currentTarget;
     pending.current = {
       trigger,
       title: trigger.closest("li")?.querySelector(".preparation-row-title"),
     };
+    void onSave(action);
   };
 }
 
@@ -169,7 +176,7 @@ export function Checklist({
   busy,
   onEdit,
   onSave,
-}: BookingListProps & { onSave: QuickSave }) {
+}: BookingListProps) {
   const tasks = data.tasks.toSorted(deadlineOrder);
 
   const incomplete = tasks.filter((task) => !task.completedAt);
@@ -244,8 +251,14 @@ export function Checklist({
   );
 }
 
-export function Requirements({ data, clock, busy, onEdit }: BookingListProps) {
-  const rememberAction = useRowActionFocus(data);
+export function Requirements({
+  data,
+  clock,
+  busy,
+  onEdit,
+  onSave,
+}: BookingListProps) {
+  const changeStatus = useRowAction(data, busy, onSave);
   const requirements = data.requirements.toSorted(deadlineOrder);
 
   const outstanding = requirements.filter((item) => !item.receivedAt);
@@ -262,7 +275,7 @@ export function Requirements({ data, clock, busy, onEdit }: BookingListProps) {
       {requirements.length ? (
         <div className="preparation-list preparation-requirements">
           <ListHeading
-            columns={["Requirement", "Deadline", "Received via", "Status", ""]}
+            columns={["Requirement", "Deadline", "Received at", "Status", ""]}
           />
           <ul role="list" aria-label="Customer requirements">
             {requirements.map((item) => {
@@ -283,10 +296,8 @@ export function Requirements({ data, clock, busy, onEdit }: BookingListProps) {
                   <Column label="Deadline">
                     <DateTime value={item.dueAt} zone={data.timeZone} />
                   </Column>
-                  <Column label="Received via">
-                    {item.receivedVia || (
-                      <span className="preparation-empty-value">—</span>
-                    )}
+                  <Column label="Received at">
+                    <DateTime value={item.receivedAt} zone={data.timeZone} />
                   </Column>
                   <Column label="Status">
                     <Badge
@@ -301,12 +312,13 @@ export function Requirements({ data, clock, busy, onEdit }: BookingListProps) {
                         variant="secondary"
                         size="small"
                         aria-disabled={busy || undefined}
-                        onClick={(event) => {
-                          if (busy) return;
-
-                          rememberAction(event.currentTarget);
-                          onEdit({ kind: "receipt", item });
-                        }}
+                        onClick={(event) =>
+                          changeStatus(event, {
+                            kind: "mark_received",
+                            id: item.id,
+                            expectedUpdatedAt: item.updatedAt,
+                          })
+                        }
                       >
                         Mark received
                       </Button>
@@ -336,9 +348,8 @@ export function Timeline({
   days: PreparationDay[];
   day?: PreparationDay;
   onDayChange: (id: string) => void;
-  onSave: QuickSave;
 }) {
-  const rememberAction = useRowActionFocus(data);
+  const changeStatus = useRowAction(data, busy, onSave);
   const dayPicker = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -361,16 +372,6 @@ export function Timeline({
   const completed = activities.filter(
     (item) => item.status === "completed",
   ).length;
-
-  function changeStatus(
-    event: MouseEvent<HTMLButtonElement>,
-    action: PreparationAction,
-  ) {
-    if (busy) return;
-
-    rememberAction(event.currentTarget);
-    void onSave(action);
-  }
 
   return (
     <>
@@ -458,47 +459,24 @@ export function Timeline({
                   </Badge>
                 </Column>
                 <div className="preparation-row-actions">
-                  {item.status === "completed" ? (
-                    <>
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        aria-disabled={busy || undefined}
-                        onClick={() => onEdit({ kind: "finish", item })}
-                      >
-                        Edit finish time
-                      </Button>
-                      <Button
-                        variant="link"
-                        size="small"
-                        aria-disabled={busy || undefined}
-                        onClick={(event) =>
-                          changeStatus(event, {
-                            kind: "reopen_activity",
-                            id: item.id,
-                            expectedUpdatedAt: item.updatedAt,
-                          })
-                        }
-                      >
-                        Reopen
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      aria-disabled={busy || undefined}
-                      onClick={(event) =>
-                        changeStatus(event, {
-                          kind: "complete_activity",
-                          id: item.id,
-                          expectedUpdatedAt: item.updatedAt,
-                        })
-                      }
-                    >
-                      Mark completed
-                    </Button>
-                  )}
+                  <Button
+                    key={item.status}
+                    variant={item.status === "completed" ? "link" : "secondary"}
+                    size="small"
+                    aria-disabled={busy || undefined}
+                    onClick={(event) =>
+                      changeStatus(event, {
+                        kind:
+                          item.status === "completed"
+                            ? "reopen_activity"
+                            : "complete_activity",
+                        id: item.id,
+                        expectedUpdatedAt: item.updatedAt,
+                      })
+                    }
+                  >
+                    {item.status === "completed" ? "Reopen" : "Mark completed"}
+                  </Button>
                 </div>
               </li>
             ))}

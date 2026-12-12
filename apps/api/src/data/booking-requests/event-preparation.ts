@@ -93,7 +93,6 @@ export async function loadPreparationData(db: Kysely<DB>, bookingId: string) {
       "due_at as dueAt",
       "is_required as isRequired",
       "received_at as receivedAt",
-      "received_via as receivedVia",
       "updated_at as updatedAt",
     ])
     .orderBy("due_at", (order) => order.asc().nullsLast())

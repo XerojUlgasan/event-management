@@ -158,11 +158,7 @@ async function saveRequirement(
 
   const fields =
     action.kind === "mark_received"
-      ? {
-          received_at: new Date(action.receivedAt),
-          received_via: action.receivedVia,
-          notes: action.notes,
-        }
+      ? { received_at: now }
       : requirementDetails(action);
 
   await trx
@@ -297,18 +293,11 @@ async function saveActivity(
       await update.set({ status: "completed", finished_at: now }).execute();
 
       return;
-    case "edit_finish_time":
     case "reopen_activity":
       if (current.status !== "completed")
         return serviceError("This activity has not been completed", 409);
 
-      await update
-        .set(
-          action.kind === "reopen_activity"
-            ? { status: "pending", finished_at: null }
-            : { finished_at: new Date(action.finishedAt) },
-        )
-        .execute();
+      await update.set({ status: "pending", finished_at: null }).execute();
   }
 }
 
