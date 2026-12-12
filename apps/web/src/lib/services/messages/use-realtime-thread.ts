@@ -17,23 +17,23 @@ import {
 import { config } from "../../../env";
 
 // Desktop keeps the selected thread visible; on narrow screens the inbox can cover it.
-export function useThreadVisible(open: boolean) {
+export function useThreadVisible(open: boolean, narrowWidth = 760) {
+  const query = `(max-width: ${narrowWidth}px)`;
+
   const [wide, setWide] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(min-width: 761px)").matches,
+    () => typeof window !== "undefined" && !window.matchMedia(query).matches,
   );
 
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 761px)");
+    const media = window.matchMedia(query);
 
-    const update = () => setWide(media.matches);
+    const update = () => setWide(!media.matches);
 
     media.addEventListener("change", update);
     update();
 
     return () => media.removeEventListener("change", update);
-  }, []);
+  }, [query]);
 
   return open || wide;
 }
