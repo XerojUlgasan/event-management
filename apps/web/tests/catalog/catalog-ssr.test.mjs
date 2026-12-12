@@ -589,7 +589,7 @@ test("package cards use a single whole-card action and inert editor or unavailab
 
 test("published storefront cards open their listing under the selected organizer", async () => {
   const { OrganizerCatalogCards } = await server.ssrLoadModule(
-    "/src/components/public/catalog/OrganizerCatalogCards.tsx",
+    "/src/components/catalog/OrganizerCatalogCards.tsx",
   );
 
   for (const collection of ["packages", "services", "venues", "showcases"]) {
@@ -641,7 +641,7 @@ test("published storefront cards open their listing under the selected organizer
 
 test("organizer previews retain storefront links and locations without descriptions", async () => {
   const { OrganizerDirectory } = await server.ssrLoadModule(
-    "/src/components/public/site/OrganizerDirectory.tsx",
+    "/src/components/catalog/OrganizerDirectory.tsx",
   );
   const organizers = [
     {
@@ -667,8 +667,11 @@ test("organizer previews retain storefront links and locations without descripti
 });
 
 test("discovery interleaves organizers, keeps successful catalogs, and skips removed storefronts", async (t) => {
-  const { discoveryListings, loadPublicDiscovery } = await server.ssrLoadModule(
+  const { loadPublicDiscovery } = await server.ssrLoadModule(
     "/src/lib/server/catalog/load-public-discovery.ts",
+  );
+  const { discoveryListings } = await server.ssrLoadModule(
+    "/src/lib/utils/catalog/organizer-catalog.ts",
   );
 
   const organizers = ["first", "failed", "second", "removed"].map((slug) => ({

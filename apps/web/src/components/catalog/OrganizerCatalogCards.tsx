@@ -1,11 +1,11 @@
-import { CatalogListingCard } from "../../catalog/CatalogListingCards";
-import { ShowcaseCover } from "../site/ShowcaseCard";
-import type { DiscoveryListing } from "../../../lib/server/catalog/load-public-discovery";
-import { catalogMediaSrc } from "../../../lib/data/catalog/media";
+import { CatalogListingCard } from "./CatalogListingCards";
+import { ShowcaseCover } from "../public/site/ShowcaseCard";
+import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import {
   capacityLabel,
   organizerListingPrice,
-} from "../../../lib/utils/catalog/organizer-catalog";
+  type DiscoveryListing,
+} from "../../lib/utils/catalog/organizer-catalog";
 
 function OrganizerListingCard({ organizer, listing }: DiscoveryListing) {
   const { collection } = listing;

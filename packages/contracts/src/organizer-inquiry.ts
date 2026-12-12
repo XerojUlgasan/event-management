@@ -18,6 +18,7 @@ const date = z.iso
 export const organizerInquirySchema = z
   .strictObject({
     submissionKey: id,
+    conversationId: id.optional(),
     expectedCustomerId: id.optional(),
     eventType: bookingDraftFieldsSchema.shape.eventType.unwrap(),
     contactName: bookingDraftFieldsSchema.shape.contactName.unwrap(),

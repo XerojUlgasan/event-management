@@ -1,11 +1,5 @@
-import type { OrganizerSummary } from "../../data/auth/session";
+import type { DirectoryOrganizer } from "../../data/catalog/public-discovery";
 import { getServerApiUrl } from "../http/api-url";
-
-export type DirectoryOrganizer = OrganizerSummary & {
-  description: string;
-  location: string;
-  imageUrl: string | null;
-};
 
 export async function loadOrganizerDirectory() {
   const response = await fetch(`${getServerApiUrl()}/organizer-directory`);
