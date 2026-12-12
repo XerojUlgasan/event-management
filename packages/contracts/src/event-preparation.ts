@@ -49,6 +49,12 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
     ...existing,
     completed: z.boolean(),
   }),
+  z.strictObject({
+    kind: z.literal("set_completion"),
+    ...existing,
+    target: z.enum(["task", "requirement", "activity"]),
+    completed: z.boolean(),
+  }),
   z.strictObject({ kind: z.literal("add_requirement"), ...requirement }),
   z.strictObject({
     kind: z.literal("edit_requirement"),

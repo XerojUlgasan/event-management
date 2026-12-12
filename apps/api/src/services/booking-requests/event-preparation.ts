@@ -56,20 +56,54 @@ export function getEventPreparation(db: Kysely<DB>, target: PreparationTarget) {
     });
 }
 
-type TaskAction = Extract<
-  PreparationAction,
-  { kind: "add_task" | "edit_task" | "set_task_completion" }
->;
+type CompletionAction = Extract<PreparationAction, { kind: "set_completion" }>;
 
-type RequirementAction = Extract<
-  PreparationAction,
-  { kind: "add_requirement" | "edit_requirement" | "mark_received" }
->;
+type TaskAction =
+  | Extract<PreparationAction, { kind: "add_task" | "edit_task" }>
+  | CompletionAction;
 
-type ActivityAction = Exclude<
-  PreparationAction,
-  TaskAction | RequirementAction
->;
+type RequirementAction =
+  | Extract<PreparationAction, { kind: "add_requirement" | "edit_requirement" }>
+  | CompletionAction;
+
+type ActivityAction =
+  | Extract<PreparationAction, { kind: "add_activity" | "edit_activity" }>
+  | CompletionAction;
+
+function completionAction(action: PreparationAction) {
+  // Older clients send separate commands for each preparation list.
+  switch (action.kind) {
+    case "set_task_completion":
+      return { ...action, kind: "set_completion", target: "task" } as const;
+    case "mark_received":
+      return {
+        ...action,
+        kind: "set_completion",
+        target: "requirement",
+        completed: true,
+      } as const;
+    case "complete_activity":
+    case "reopen_activity":
+      return {
+        ...action,
+        kind: "set_completion",
+        target: "activity",
+        completed: action.kind === "complete_activity",
+      } as const;
+    default:
+      return action;
+  }
+}
+
+function changeCompletion(
+  completed: boolean,
+  wasCompleted: boolean,
+  conflictMessage: string,
+) {
+  if (completed === wasCompleted) return serviceError(conflictMessage, 409);
+
+  return { timestamp: completed ? now : null };
+}
 
 function deadline(action: { dueAt: string | null; isRequired: boolean }) {
   return {
@@ -107,26 +141,29 @@ async function saveTask(
   if (current.updated_at.toISOString() !== action.expectedUpdatedAt)
     return stale;
 
-  if (
-    action.kind === "set_task_completion" &&
-    (current.completed_at !== null) === action.completed
-  )
-    return serviceError(
-      "This checklist item already has that completion state",
-      409,
-    );
-
-  const fields =
-    action.kind === "edit_task"
-      ? { task: action.task, notes: action.notes, ...deadline(action) }
-      : { completed_at: action.completed ? now : null };
-
-  await trx
+  const update = trx
     .updateTable("event_checklist_items")
-    .set({ ...fields, updated_at: nextUpdatedAt })
+    .set({ updated_at: nextUpdatedAt })
     .where("id", "=", action.id)
-    .where("booking_id", "=", bookingId)
-    .execute();
+    .where("booking_id", "=", bookingId);
+
+  if (action.kind === "edit_task") {
+    await update
+      .set({ task: action.task, notes: action.notes, ...deadline(action) })
+      .execute();
+
+    return;
+  }
+
+  const completion = changeCompletion(
+    action.completed,
+    current.completed_at !== null,
+    "This checklist item already has that completion state",
+  );
+
+  if ("message" in completion) return completion;
+
+  await update.set({ completed_at: completion.timestamp }).execute();
 }
 
 async function saveRequirement(
@@ -153,20 +190,29 @@ async function saveRequirement(
   if (current.updated_at.toISOString() !== action.expectedUpdatedAt)
     return stale;
 
-  if (action.kind === "mark_received" && current.received_at !== null)
-    return serviceError("This requirement is already received", 409);
-
-  const fields =
-    action.kind === "mark_received"
-      ? { received_at: now }
-      : requirementDetails(action);
-
-  await trx
+  const update = trx
     .updateTable("event_customer_requirements")
-    .set({ ...fields, updated_at: nextUpdatedAt })
+    .set({ updated_at: nextUpdatedAt })
     .where("id", "=", action.id)
-    .where("booking_id", "=", bookingId)
-    .execute();
+    .where("booking_id", "=", bookingId);
+
+  if (action.kind === "edit_requirement") {
+    await update.set(requirementDetails(action)).execute();
+
+    return;
+  }
+
+  const completion = changeCompletion(
+    action.completed,
+    current.received_at !== null,
+    action.completed
+      ? "This requirement is already received"
+      : "This requirement has not been received",
+  );
+
+  if ("message" in completion) return completion;
+
+  await update.set({ received_at: completion.timestamp }).execute();
 }
 
 function requirementDetails(
@@ -276,36 +322,41 @@ async function saveActivity(
     .where("event_day_id", "=", day.id)
     .set({ updated_at: nextUpdatedAt });
 
-  switch (action.kind) {
-    case "edit_activity": {
-      const fields = scheduledActivity(action, day.day, timeZone);
+  if (action.kind === "edit_activity") {
+    const fields = scheduledActivity(action, day.day, timeZone);
 
-      if ("message" in fields) return fields;
+    if ("message" in fields) return fields;
 
-      await update.set(fields).execute();
+    await update.set(fields).execute();
 
-      return;
-    }
-    case "complete_activity":
-      if (current.status !== "pending")
-        return serviceError("Only pending activities can be completed", 409);
-
-      await update.set({ status: "completed", finished_at: now }).execute();
-
-      return;
-    case "reopen_activity":
-      if (current.status !== "completed")
-        return serviceError("This activity has not been completed", 409);
-
-      await update.set({ status: "pending", finished_at: null }).execute();
+    return;
   }
+
+  const completion = changeCompletion(
+    action.completed,
+    current.status === "completed",
+    action.completed
+      ? "Only pending activities can be completed"
+      : "This activity has not been completed",
+  );
+
+  if ("message" in completion) return completion;
+
+  await update
+    .set({
+      status: action.completed ? "completed" : "pending",
+      finished_at: completion.timestamp,
+    })
+    .execute();
 }
 
 export function saveEventPreparation(
   db: Kysely<DB>,
   target: PreparationTarget,
-  action: PreparationAction,
+  input: PreparationAction,
 ) {
+  const action = completionAction(input);
+
   return db.transaction().execute(async (trx) => {
     // Schedule and booking changes take the parent booking lock first too.
     const booking = await selectPreparationBooking(trx, target)
@@ -319,16 +370,27 @@ export function saveEventPreparation(
     switch (action.kind) {
       case "add_task":
       case "edit_task":
-      case "set_task_completion":
         error = await saveTask(trx, booking.bookingId, action);
         break;
       case "add_requirement":
       case "edit_requirement":
-      case "mark_received":
         error = await saveRequirement(trx, booking.bookingId, action);
         break;
-      default:
+      case "add_activity":
+      case "edit_activity":
         error = await saveActivity(trx, booking, action);
+        break;
+      case "set_completion":
+        switch (action.target) {
+          case "task":
+            error = await saveTask(trx, booking.bookingId, action);
+            break;
+          case "requirement":
+            error = await saveRequirement(trx, booking.bookingId, action);
+            break;
+          case "activity":
+            error = await saveActivity(trx, booking, action);
+        }
     }
 
     return error ?? readPreparation(trx, booking);

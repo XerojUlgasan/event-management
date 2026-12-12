@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type {
   EventPreparation,
   PreparationAction,
@@ -134,40 +134,89 @@ function RowTitle({
   );
 }
 
-function useRowAction(
-  data: EventPreparation,
-  busy: boolean,
-  onSave: ListProps["onSave"],
-) {
-  const pending = useRef<{
-    trigger: HTMLButtonElement;
-    title?: HTMLButtonElement | null;
-  }>(null);
+type ChecklistRow = {
+  id: string;
+  updatedAt: string;
+  title: string;
+  detail?: string;
+  checked: boolean;
+  late?: boolean;
+  cells: [ReactNode, ReactNode];
+  editor: PreparationEditor;
+};
 
-  useEffect(() => {
-    const action = pending.current;
-    pending.current = null;
+function ChecklistTable({
+  target,
+  columns,
+  label,
+  rows,
+  emptyMessage,
+  completedLabel = "Completed",
+  completionVerb = "Complete",
+  busy,
+  onEdit,
+  onSave,
+}: Pick<ListProps, "busy" | "onEdit" | "onSave"> & {
+  target: Extract<PreparationAction, { kind: "set_completion" }>["target"];
+  columns: [string, string, string];
+  label: string;
+  rows: ChecklistRow[];
+  emptyMessage: string;
+  completedLabel?: string;
+  completionVerb?: string;
+}) {
+  if (!rows.length) return <p className="preparation-empty">{emptyMessage}</p>;
 
-    // A successful receipt, completion or reopen removes its action button.
-    if (
-      action &&
-      !action.trigger.isConnected &&
-      document.activeElement === document.body
-    ) {
-      action.title?.focus();
-    }
-  }, [data]);
+  const List = target === "activity" ? "ol" : "ul";
 
-  return (event: MouseEvent<HTMLButtonElement>, action: PreparationAction) => {
-    if (busy) return;
+  return (
+    <div className="preparation-list">
+      <ListHeading columns={[...columns, "Status"]} />
+      <List role="list" aria-label={label}>
+        {rows.map(
+          ({ id, updatedAt, title, detail, checked, late, cells, editor }) => (
+            <li className="preparation-row" key={id}>
+              <div className="preparation-checklist-task">
+                <label className="preparation-check-target">
+                  <Input
+                    type="checkbox"
+                    variant="plain"
+                    aria-label={`${checked ? "Reopen" : completionVerb} ${title}`}
+                    aria-disabled={busy || undefined}
+                    checked={checked}
+                    onChange={(event) => {
+                      if (busy) return;
 
-    const trigger = event.currentTarget;
-    pending.current = {
-      trigger,
-      title: trigger.closest("li")?.querySelector(".preparation-row-title"),
-    };
-    void onSave(action);
-  };
+                      void onSave({
+                        kind: "set_completion",
+                        target,
+                        id,
+                        expectedUpdatedAt: updatedAt,
+                        completed: event.currentTarget.checked,
+                      });
+                    }}
+                  />
+                </label>
+                <div className="preparation-item-title">
+                  <RowTitle busy={busy} onClick={() => onEdit(editor)}>
+                    {title}
+                  </RowTitle>
+                  {detail && <small>{detail}</small>}
+                </div>
+              </div>
+              <Column label={columns[1]}>{cells[0]}</Column>
+              <Column label={columns[2]}>{cells[1]}</Column>
+              <Column label="Status">
+                <Badge tone={checked ? "success" : late ? "danger" : "neutral"}>
+                  {checked ? completedLabel : late ? "Overdue" : "Pending"}
+                </Badge>
+              </Column>
+            </li>
+          ),
+        )}
+      </List>
+    </div>
+  );
 }
 
 export function Checklist({
@@ -190,63 +239,27 @@ export function Checklist({
         busy={busy}
         onAdd={() => onEdit({ kind: "task" })}
       />
-      {tasks.length ? (
-        <div className="preparation-list preparation-checklist">
-          <ListHeading columns={["Task", "Due date", "Required", "Status"]} />
-          <ul role="list" aria-label="Preparation tasks">
-            {tasks.map((task) => {
-              const checked = task.completedAt !== null;
-              const late = !checked && overdue(task.dueAt, clock);
-
-              return (
-                <li className="preparation-row" key={task.id}>
-                  <div className="preparation-checklist-task">
-                    <label className="preparation-check-target">
-                      <Input
-                        type="checkbox"
-                        variant="plain"
-                        aria-label={`${checked ? "Reopen" : "Complete"} ${task.task}`}
-                        aria-disabled={busy || undefined}
-                        checked={checked}
-                        onChange={(event) => {
-                          if (!busy)
-                            void onSave({
-                              kind: "set_task_completion",
-                              id: task.id,
-                              expectedUpdatedAt: task.updatedAt,
-                              completed: event.currentTarget.checked,
-                            });
-                        }}
-                      />
-                    </label>
-                    <RowTitle
-                      busy={busy}
-                      onClick={() => onEdit({ kind: "task", item: task })}
-                    >
-                      {task.task}
-                    </RowTitle>
-                  </div>
-                  <Column label="Due date">
-                    <DateTime value={task.dueAt} zone={data.timeZone} />
-                  </Column>
-                  <Column label="Required">
-                    {task.isRequired ? "Yes" : "No"}
-                  </Column>
-                  <Column label="Status">
-                    <Badge
-                      tone={checked ? "success" : late ? "danger" : "neutral"}
-                    >
-                      {checked ? "Completed" : late ? "Overdue" : "Pending"}
-                    </Badge>
-                  </Column>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : (
-        <p className="preparation-empty">No preparation tasks yet.</p>
-      )}
+      <ChecklistTable
+        target="task"
+        columns={["Task", "Due date", "Required"]}
+        label="Preparation tasks"
+        emptyMessage="No preparation tasks yet."
+        rows={tasks.map((task) => ({
+          id: task.id,
+          updatedAt: task.updatedAt,
+          title: task.task,
+          checked: task.completedAt !== null,
+          late: overdue(task.dueAt, clock),
+          cells: [
+            <DateTime value={task.dueAt} zone={data.timeZone} />,
+            task.isRequired ? "Yes" : "No",
+          ],
+          editor: { kind: "task", item: task },
+        }))}
+        busy={busy}
+        onEdit={onEdit}
+        onSave={onSave}
+      />
     </>
   );
 }
@@ -258,7 +271,6 @@ export function Requirements({
   onEdit,
   onSave,
 }: BookingListProps) {
-  const changeStatus = useRowAction(data, busy, onSave);
   const requirements = data.requirements.toSorted(deadlineOrder);
 
   const outstanding = requirements.filter((item) => !item.receivedAt);
@@ -272,66 +284,30 @@ export function Requirements({
         busy={busy}
         onAdd={() => onEdit({ kind: "requirement" })}
       />
-      {requirements.length ? (
-        <div className="preparation-list preparation-requirements">
-          <ListHeading
-            columns={["Requirement", "Deadline", "Received at", "Status", ""]}
-          />
-          <ul role="list" aria-label="Customer requirements">
-            {requirements.map((item) => {
-              const received = item.receivedAt !== null;
-              const late = !received && overdue(item.dueAt, clock);
-
-              return (
-                <li className="preparation-row" key={item.id}>
-                  <div className="preparation-requirement-title">
-                    <RowTitle
-                      busy={busy}
-                      onClick={() => onEdit({ kind: "requirement", item })}
-                    >
-                      {item.requirement}
-                    </RowTitle>
-                    <small>{item.isRequired ? "Required" : "Optional"}</small>
-                  </div>
-                  <Column label="Deadline">
-                    <DateTime value={item.dueAt} zone={data.timeZone} />
-                  </Column>
-                  <Column label="Received at">
-                    <DateTime value={item.receivedAt} zone={data.timeZone} />
-                  </Column>
-                  <Column label="Status">
-                    <Badge
-                      tone={received ? "success" : late ? "danger" : "neutral"}
-                    >
-                      {received ? "Received" : late ? "Overdue" : "Pending"}
-                    </Badge>
-                  </Column>
-                  {!received && (
-                    <div className="preparation-row-actions">
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        aria-disabled={busy || undefined}
-                        onClick={(event) =>
-                          changeStatus(event, {
-                            kind: "mark_received",
-                            id: item.id,
-                            expectedUpdatedAt: item.updatedAt,
-                          })
-                        }
-                      >
-                        Mark received
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : (
-        <p className="preparation-empty">No customer requirements yet.</p>
-      )}
+      <ChecklistTable
+        target="requirement"
+        columns={["Requirement", "Deadline", "Received at"]}
+        label="Customer requirements"
+        emptyMessage="No customer requirements yet."
+        completedLabel="Received"
+        completionVerb="Mark received"
+        rows={requirements.map((item) => ({
+          id: item.id,
+          updatedAt: item.updatedAt,
+          title: item.requirement,
+          detail: item.isRequired ? "Required" : "Optional",
+          checked: item.receivedAt !== null,
+          late: overdue(item.dueAt, clock),
+          cells: [
+            <DateTime value={item.dueAt} zone={data.timeZone} />,
+            <DateTime value={item.receivedAt} zone={data.timeZone} />,
+          ],
+          editor: { kind: "requirement", item },
+        }))}
+        busy={busy}
+        onEdit={onEdit}
+        onSave={onSave}
+      />
     </>
   );
 }
@@ -349,7 +325,6 @@ export function Timeline({
   day?: PreparationDay;
   onDayChange: (id: string) => void;
 }) {
-  const changeStatus = useRowAction(data, busy, onSave);
   const dayPicker = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -417,74 +392,34 @@ export function Timeline({
         busy={busy}
         onAdd={() => onEdit({ kind: "activity", day })}
       />
-      {activities.length ? (
-        <div className="preparation-list preparation-timeline">
-          <ListHeading
-            columns={[
-              "Scheduled time",
-              "Activity",
-              "Time finished",
-              "Status",
-              "",
-            ]}
-          />
-          <ol role="list" aria-label="Timeline activities">
-            {activities.map((item) => (
-              <li className="preparation-row" key={item.id}>
-                <Column label="Scheduled time">
-                  <DateTime
-                    value={item.scheduledAt}
-                    zone={data.timeZone}
-                    onDay={day.day}
-                  />
-                </Column>
-                <RowTitle
-                  busy={busy}
-                  onClick={() => onEdit({ kind: "activity", day, item })}
-                >
-                  {item.activity}
-                </RowTitle>
-                <Column label="Time finished">
-                  <DateTime
-                    value={item.finishedAt}
-                    zone={data.timeZone}
-                    onDay={day.day}
-                  />
-                </Column>
-                <Column label="Status">
-                  <Badge
-                    tone={item.status === "completed" ? "success" : "neutral"}
-                  >
-                    {item.status === "completed" ? "Completed" : "Pending"}
-                  </Badge>
-                </Column>
-                <div className="preparation-row-actions">
-                  <Button
-                    key={item.status}
-                    variant={item.status === "completed" ? "link" : "secondary"}
-                    size="small"
-                    aria-disabled={busy || undefined}
-                    onClick={(event) =>
-                      changeStatus(event, {
-                        kind:
-                          item.status === "completed"
-                            ? "reopen_activity"
-                            : "complete_activity",
-                        id: item.id,
-                        expectedUpdatedAt: item.updatedAt,
-                      })
-                    }
-                  >
-                    {item.status === "completed" ? "Reopen" : "Mark completed"}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ) : (
-        <p className="preparation-empty">No activities on this day yet.</p>
-      )}
+      <ChecklistTable
+        target="activity"
+        columns={["Activity", "Scheduled time", "Time finished"]}
+        label="Timeline activities"
+        emptyMessage="No activities on this day yet."
+        rows={activities.map((item) => ({
+          id: item.id,
+          updatedAt: item.updatedAt,
+          title: item.activity,
+          checked: item.status === "completed",
+          cells: [
+            <DateTime
+              value={item.scheduledAt}
+              zone={data.timeZone}
+              onDay={day.day}
+            />,
+            <DateTime
+              value={item.finishedAt}
+              zone={data.timeZone}
+              onDay={day.day}
+            />,
+          ],
+          editor: { kind: "activity", day, item },
+        }))}
+        busy={busy}
+        onEdit={onEdit}
+        onSave={onSave}
+      />
     </>
   );
 }
