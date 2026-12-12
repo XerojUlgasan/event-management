@@ -1,3 +1,5 @@
+import { BookingOfferAddons } from "../booking-requests/BookingOfferAddons";
+import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
 import { QuotationEventScope } from "./QuotationEventScope";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import {
@@ -194,6 +196,7 @@ function QuotationAdjustmentFields({
 type Operation = "prepare" | "send" | "package" | "draft";
 
 export function QuotationComposer({
+  inquiryQuote,
   bookingId,
   currentOffer,
   organizerId,
@@ -205,6 +208,7 @@ export function QuotationComposer({
   onBusyChange,
 }: {
   bookingId: string;
+  inquiryQuote?: InquiryQuoteContext;
   organizerId?: string;
   bookingRevision?: string;
   currentOffer: Quotation | null;
@@ -548,6 +552,41 @@ export function QuotationComposer({
     </section>
   );
 
+  const brief = inquiry && (
+    <section className="quotation-inquiry-brief" aria-label="Event brief">
+      <h3>Event brief</h3>
+      <dl>
+        {inquiry.guestCount !== null && (
+          <div>
+            <dt>Guest count</dt>
+            <dd>{inquiry.guestCount}</dd>
+          </div>
+        )}
+        {!!inquiry.requestedDays?.length && (
+          <div>
+            <dt>Requested dates</dt>
+            <dd>
+              {inquiry.requestedDays
+                .map(({ date }) => bookingDate(date))
+                .join(", ")}
+            </dd>
+          </div>
+        )}
+        {!inquiry.inquiryDetails?.venueDetails &&
+          inquiry.preferredVenueLocation && (
+            <div>
+              <dt>Preferred location</dt>
+              <dd>{inquiry.preferredVenueLocation}</dd>
+            </div>
+          )}
+      </dl>
+      <InquirySelections details={inquiry.inquiryDetails} />
+      {inquiry.inquiryDetails?.dateFlexible && (
+        <p>Date subject to confirmation.</p>
+      )}
+    </section>
+  );
+
   return (
     <section aria-labelledby={composerId} className="quotation-stack">
       <h2
@@ -579,39 +618,41 @@ export function QuotationComposer({
           </Button>
         </div>
       )}
-      {inquiry && (
-        <section className="quotation-inquiry-brief" aria-label="Event brief">
-          <h3>Event brief</h3>
-          <dl>
-            {inquiry.guestCount !== null && (
-              <div>
-                <dt>Guest count</dt>
-                <dd>{inquiry.guestCount}</dd>
-              </div>
-            )}
-            {!!inquiry.requestedDays?.length && (
-              <div>
-                <dt>Requested dates</dt>
-                <dd>
-                  {inquiry.requestedDays
-                    .map(({ date }) => bookingDate(date))
-                    .join(", ")}
-                </dd>
-              </div>
-            )}
-            {!inquiry.inquiryDetails?.venueDetails &&
-              inquiry.preferredVenueLocation && (
-                <div>
-                  <dt>Preferred location</dt>
-                  <dd>{inquiry.preferredVenueLocation}</dd>
-                </div>
-              )}
-          </dl>
-          <InquirySelections details={inquiry.inquiryDetails} />
-          {inquiry.inquiryDetails?.dateFlexible && (
-            <p>Date subject to confirmation.</p>
-          )}
-        </section>
+      {inquiryQuote && inquiryQuote.booking.requestedServices.length > 0 && (
+        <div className="inquiry-quote-services">
+          <BookingOfferAddons
+            booking={inquiry ?? inquiryQuote.booking}
+            organizer={inquiryQuote.organizer}
+            includedServices={inquiryQuote.includedServices}
+            disabled={!!operation || !!editing}
+            onBusyChange={(busy) => {
+              if (busy) begin("package");
+              else if (inFlight.current === "package") finish();
+            }}
+            onChanged={async (updated) => {
+              inquiryQuote.onChanged(updated);
+              setInquiry(updated);
+              finish();
+              await loadPreparation();
+            }}
+          />
+          <p className="quotation-lede">
+            Add-on changes are saved to the booking. The customer sees the new
+            total only after you send the quote.
+          </p>
+        </div>
+      )}
+      {inquiryQuote && brief ? (
+        <details className="inquiry-quote-details">
+          <summary>
+            <Icon name="clipboard" size={18} />
+            Original request
+            <Icon name="chevron" size={16} />
+          </summary>
+          {brief}
+        </details>
+      ) : (
+        brief
       )}
       {preparation ? (
         <fieldset className="quotation-stack" disabled={!!operation}>

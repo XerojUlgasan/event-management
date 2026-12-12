@@ -858,6 +858,143 @@ async function renderAdmin(props = {}) {
   });
 }
 
+function inquiryQuote(requestedServices) {
+  return {
+    booking: {
+      id: "booking-1",
+      status: "under_review",
+      packageId: "package-1",
+      guestCount: 200,
+      requestedServices,
+      updatedAt: time,
+    },
+    catalogPreview: { packagePhotoUrl: "/package.jpg", services: [] },
+    includedServices: new Set(),
+    organizer: { id: "organizer-1", slug: "test-organizer" },
+    onChanged: () => {},
+  };
+}
+
+test("inquiry shows the sent scope and separates outstanding requests from quoted services", async () => {
+  const context = inquiryQuote([
+    { serviceId: "service-1", name: "Lighting" },
+    { serviceId: "service-2", name: "Flowers" },
+    { serviceId: "service-3", name: "Sound system" },
+    { serviceId: "service-4", name: "Staging", origin: "admin" },
+  ]);
+  scenario = {
+    quote: {
+      ...quotation(),
+      items: [addonItem()],
+      totalAmountMinor: 120000,
+      scope: {
+        dates: ["2027-06-12"],
+        guestCount: 100,
+        packageName: "Reception",
+        services: ["Flowers"],
+      },
+    },
+  };
+  await renderAdmin({ inquiryQuote: context });
+  const summary = container.querySelector(".inquiry-quote");
+  assert.match(summary.querySelector("strong").textContent, /1,200/);
+  assert.match(summary.textContent, /Reception.*100 guests/);
+  assert.ok(summary.querySelector(".inquiry-quote-package img"));
+  assert.equal(summary.querySelector("details").open, false);
+  assert.match(summary.querySelector("details").textContent, /Extra lighting/);
+  assert.equal(summary.querySelector("ul").textContent, "Sound system");
+  assert.equal(button("Add Sound system"), undefined);
+  assert.ok(button("Revise quote"));
+  await click("Revise quote");
+  assert.ok(button("Add Sound system"));
+  assert.equal(container.querySelector(".inquiry-quote"), null);
+  await click("Cancel");
+  assert.ok(button("Revise quote"));
+  assert.equal(writes().length, 0);
+});
+
+test("saving a booking add-on refreshes the revision without changing the sent total", async () => {
+  const service = {
+    id: "request-1",
+    serviceId: "service-1",
+    name: "Lighting",
+    hours: 2,
+    catalogPricing: {
+      fixedPricePesos: 200,
+      includedHours: 2,
+      hourlyRatePesos: 50,
+    },
+  };
+  const context = inquiryQuote([service]);
+  const path = "/v1/organizer-operations/inquiries/booking-1";
+  let booking = context.booking;
+  let saved;
+  context.onChanged = (updated) => {
+    saved = updated;
+  };
+  scenario = {
+    quote: {
+      ...quotation(),
+      offeredPackageId: "another-package",
+      scope: { packageName: "Custom reception", dates: [], services: [] },
+      items: [],
+      totalAmountMinor: 100000,
+    },
+    intercept: (url, method) => {
+      if (url === path && method === "GET")
+        return Promise.resolve(json({ bookingRequest: booking }));
+
+      if (url !== path + "/addons/request-1" || method !== "PATCH") return null;
+
+      scenario.addons = [addonItem()];
+      scenario.bookingUpdatedAt = laterRevision;
+      booking = {
+        ...booking,
+        updatedAt: laterRevision,
+        requestedServices: [
+          { ...service, offer: { ...service.catalogPricing, totalHours: 2 } },
+        ],
+      };
+
+      return Promise.resolve(json({ bookingRequest: booking }));
+    },
+  };
+  await renderAdmin({
+    organizerId: context.organizer.id,
+    inquiryQuote: context,
+  });
+  assert.equal(container.querySelector(".inquiry-quote-package img"), null);
+  await click("Revise quote");
+  const reason = await change("Reason for the revision", "Add lighting");
+  await click("Add Lighting");
+  await click("Save add-on");
+  assert.equal(saved.updatedAt, laterRevision);
+  assert.equal(reason.value, "Add lighting");
+  assert.match(
+    container.querySelector(".quotation-math-grand").textContent,
+    /1,200/,
+  );
+  await click("Cancel");
+  assert.match(
+    container.querySelector(".inquiry-quote-total").textContent,
+    /1,000/,
+  );
+  assert.equal(writes().length, 1);
+});
+
+test("read-only legacy quotes do not borrow the current package or offer editing", async () => {
+  scenario = { quote: quotation() };
+  await renderAdmin({
+    readOnly: true,
+    inquiryQuote: inquiryQuote([{ serviceId: "service-1", name: "Lighting" }]),
+  });
+  assert.equal(container.querySelector(".inquiry-quote-package"), null);
+  assert.match(container.textContent, /Check the quote details/);
+  assert.equal(button("Revise quote"), undefined);
+  assert.equal(button("Add Lighting"), undefined);
+  assert.equal(writes().length, 0);
+});
+
 for (const status of [...openStatuses, ...closedStatuses]) {
   test(`quotation actions honor the ${status} booking status`, async () => {
     scenario = { quote: quotation() };

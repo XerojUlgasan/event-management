@@ -1,14 +1,14 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import { useEffect, useId, useState, type SubmitEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import {
   Button,
   FormField,
   Input,
-  Panel,
   useNotifications,
 } from "@event-management/ui";
-import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
+import type { InquiryCatalogPreview } from "@event-management/contracts/inquiry-desk";
+import "../../../../styles/workspaces/organizer/inquiry-quotations.css";
 import { includedServiceIds } from "../../../booking-requests/BookingAddons";
 import { Quotations } from "../../../quotations/Quotations";
 import {
@@ -38,7 +38,7 @@ export function InquiryQuotations({
 }) {
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
-  const headingId = useId();
+  const [catalogPreview, setCatalogPreview] = useState<InquiryCatalogPreview>();
   const [booking, setBooking] = useState(inquiry);
   const [proposal, setProposal] = useState<BookingPackageResult>();
   const [error, setError] = useState("");
@@ -56,13 +56,15 @@ export function InquiryQuotations({
     setProposal(undefined);
 
     try {
-      const [nextPackage, { bookingRequest }] = await Promise.all([
-        getBookingPackage(inquiry.id, true, organizer.id),
-        getOrganizerInquiry(organizer.id, inquiry.id),
-      ]);
+      const [nextPackage, { bookingRequest, catalogPreview }] =
+        await Promise.all([
+          getBookingPackage(inquiry.id, true, organizer.id),
+          getOrganizerInquiry(organizer.id, inquiry.id),
+        ]);
 
       if (!generation.isCurrent(ticket)) return;
 
+      setCatalogPreview(catalogPreview);
       setProposal(nextPackage);
       setBooking(bookingRequest);
     } catch (cause) {
@@ -126,13 +128,11 @@ export function InquiryQuotations({
   }
 
   return (
-    <Panel
-      as="section"
+    <section
       id={inquiryQuotationsId}
-      className="inquiry-record-section inquiry-drawer-section"
-      aria-labelledby={headingId}
+      className="inquiry-quotes"
+      aria-label="Inquiry quotes"
     >
-      <h2 id={headingId}>Quotations</h2>
       {error && !showProposalForm && (
         <div className="inquiry-drawer-error">
           <p role="alert">{error}</p>
@@ -212,18 +212,14 @@ export function InquiryQuotations({
                 Create private proposal
               </Button>
             ))}
-          {!closed &&
-            pkg &&
-            !pkg.archivedAt &&
-            booking.requestedServices.length > 0 && (
-              <BookingOfferAddons
-                booking={booking}
-                organizer={organizer}
-                includedServices={includedServiceIds(pkg)}
-                onChanged={setBooking}
-              />
-            )}
           <Quotations
+            inquiryQuote={{
+              booking,
+              catalogPreview,
+              organizer,
+              includedServices: includedServiceIds(pkg),
+              onChanged: setBooking,
+            }}
             bookingId={booking.id}
             organizerId={organizer.id}
             bookingStatus={booking.status}
@@ -239,6 +235,6 @@ export function InquiryQuotations({
           />
         </>
       )}
-    </Panel>
+    </section>
   );
 }
