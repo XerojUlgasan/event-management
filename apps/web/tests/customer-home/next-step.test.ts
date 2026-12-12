@@ -10,7 +10,6 @@ const booking = (label: string, status: string, reference = label) => ({
   reference,
   status,
   eventType: "Birthday",
-  preferredDate: "2090-04-12",
   requestedDays: [{ date: "2090-04-12" }],
 });
 

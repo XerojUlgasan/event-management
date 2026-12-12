@@ -144,11 +144,13 @@
 
 .salikha-inquiry-selections li > div {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 4px;
 }
 
 .salikha-inquiry-selections .ui-field {
-  width: min(100%, 11rem);
+  width: 100%;
   margin-block: 4px;
   font-size: 0.8125rem;
 }

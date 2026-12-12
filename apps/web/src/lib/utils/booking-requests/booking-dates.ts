@@ -11,7 +11,10 @@ function addCalendarDays(isoDate: string, days: number) {
 }
 
 export function earliestSelectableEventDate(now = new Date()) {
-  return addCalendarDays(calendarDateInTimeZone(now, BOOKING_EVENT_TIME_ZONE), 1);
+  return addCalendarDays(
+    calendarDateInTimeZone(now, BOOKING_EVENT_TIME_ZONE),
+    1,
+  );
 }
 
 export function dateError(
@@ -34,4 +37,56 @@ export function dateError(
     return "Choose a different date for each day.";
 
   return "";
+}
+
+export const maxInquiryDates = 366;
+
+export type DateSelection = {
+  dates: string[];
+  dateFlexible: boolean;
+  datePreference: string;
+};
+
+export function requestedDateFields({
+  dates,
+  dateFlexible,
+  datePreference,
+}: DateSelection) {
+  return {
+    requestedDays: dateFlexible
+      ? []
+      : dates
+          .filter(Boolean)
+          .sort()
+          .map((date) => ({ date })),
+    dateFlexible,
+    datePreference: dateFlexible
+      ? datePreference.trim() || undefined
+      : undefined,
+  };
+}
+
+export function requestedDateErrors(
+  { dates, dateFlexible }: DateSelection,
+  now = new Date(),
+) {
+  const errors: Record<string, string> = {};
+
+  if (dateFlexible || (dates.length === 1 && !dates[0])) return errors;
+
+  if (!dates.length || dates.length > maxInquiryDates) {
+    errors.dates = `Choose between 1 and ${maxInquiryDates} event dates.`;
+
+    return errors;
+  }
+
+  const earliest = earliestSelectableEventDate(now);
+
+  for (const [index, date] of dates.entries()) {
+    const error = dateError(date, index, dates, earliest);
+
+    if (error) errors[`eventDate-${index + 1}`] = error;
+  }
+
+  return errors;
 }

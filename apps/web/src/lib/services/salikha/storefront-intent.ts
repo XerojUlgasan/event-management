@@ -16,8 +16,9 @@ import {
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
 import type { StorefrontListing } from "../../data/salikha/storefront";
 import {
-  dateError,
-  earliestSelectableEventDate,
+  requestedDateErrors,
+  requestedDateFields,
+  maxInquiryDates,
 } from "../../utils/booking-requests/booking-dates";
 
 type ListingIntent = { collection: StorefrontCollection; slug: string };
@@ -61,7 +62,11 @@ export type InquirySelection = {
 export type InquirySelections = {
   package?: InquirySelection;
   venue?: InquirySelection;
-  services: (InquirySelection & { requestedHours?: string })[];
+  services: (InquirySelection & {
+    custom?: true;
+    requestedHours?: string;
+    notes?: string;
+  })[];
 };
 
 export type InquiryDraft = {
@@ -92,7 +97,6 @@ export function selectInquiryListing(
   return { ...selections, services: [...selections.services, item] };
 }
 
-export const maxInquiryDates = 366;
 export const maxInquiryGuests = 2147483647;
 
 function validSlug(value: string | null): value is string {
@@ -211,38 +215,49 @@ export function inquiryFieldErrors(
   )
     errors.guestCount = `Enter a whole number from 1 to ${maxInquiryGuests}.`;
 
-  if (fields.dateFlexible || (fields.dates.length === 1 && !fields.dates[0]))
-    return errors;
-
-  if (!fields.dates.length || fields.dates.length > maxInquiryDates) {
-    errors.dates = `Choose between 1 and ${maxInquiryDates} event dates.`;
-
-    return errors;
-  }
-
-  const earliest = earliestSelectableEventDate(now);
-
-  for (const [index, date] of fields.dates.entries()) {
-    const error = dateError(date, index, fields.dates, earliest);
-
-    if (error) errors[`eventDate-${index + 1}`] = error;
-  }
-
-  return errors;
+  return { ...errors, ...requestedDateErrors(fields, now) };
 }
 
 export function inquirySelectionErrors({ services }: InquirySelections) {
   const errors: InquiryValidationErrors = {};
 
-  for (const { id, requestedHours } of services) {
+  const names = new Set(
+    services
+      .filter((item) => !item.custom)
+      .map((item) => item.name.trim().toLowerCase()),
+  );
+
+  for (const { id, name, custom, requestedHours, notes } of services) {
+    if (custom) {
+      const key = name.trim().toLowerCase();
+
+      if (!key || key.includes("\0") || key.length > MAX_EVENT_TYPE_LENGTH)
+        errors[`customName-${id}`] = "Enter a service name.";
+      else if (names.has(key))
+        errors[`customName-${id}`] = "Request each service only once.";
+
+      names.add(key);
+    }
+
+    if (
+      notes &&
+      (notes.includes("\0") ||
+        notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH)
+    )
+      errors[`serviceNotes-${id}`] = "Check the service notes.";
+
     const hours = Number(requestedHours);
 
     if (
       requestedHours &&
-      (!Number.isInteger(hours) || hours < 1 || hours > MAX_BOOKING_ADDON_HOURS)
+      (!Number.isFinite(hours) ||
+        hours <= 0 ||
+        hours > MAX_BOOKING_ADDON_HOURS ||
+        (!custom && !Number.isInteger(hours)))
     )
-      errors[`requestedHours-${id}`] =
-        `Enter a whole number from 1 to ${MAX_BOOKING_ADDON_HOURS}.`;
+      errors[`requestedHours-${id}`] = custom
+        ? `Enter hours greater than 0 and up to ${MAX_BOOKING_ADDON_HOURS}.`
+        : `Enter a whole number from 1 to ${MAX_BOOKING_ADDON_HOURS}.`;
   }
 
   return errors;
@@ -259,22 +274,16 @@ export function inquiryPayload(
     contactName: fields.contactName.trim(),
     phoneNumber: fields.phoneNumber.trim(),
     timeZone: fields.timeZone,
-    requestedDays: fields.dateFlexible
-      ? []
-      : fields.dates
-          .filter(Boolean)
-          .sort()
-          .map((date) => ({ date })),
-    dateFlexible: fields.dateFlexible,
-    datePreference: fields.dateFlexible
-      ? fields.datePreference.trim() || undefined
-      : undefined,
+    ...requestedDateFields(fields),
     packageId: selections.package?.id,
     venueId: selections.venue?.id,
-    services: selections.services.map(({ id, requestedHours }) => ({
-      serviceId: id,
-      requestedHours: requestedHours ? Number(requestedHours) : undefined,
-    })),
+    services: selections.services.map(
+      ({ id, custom, name, requestedHours, notes }) => ({
+        ...(custom ? { customName: name.trim() } : { serviceId: id }),
+        notes: notes?.trim() || undefined,
+        requestedHours: requestedHours ? Number(requestedHours) : undefined,
+      }),
+    ),
     venueMode: selections.venue ? "catalog" : fields.venueMode || undefined,
     venueDetails:
       !selections.venue && fields.venueMode
@@ -360,6 +369,12 @@ function readStoredDraft(key: string | null): {
     !selections.services.every(
       (service: InquirySelections["services"][number]) =>
         validSelection(service) &&
+        (service.custom === undefined ||
+          (service.custom === true &&
+            service.name.length <= MAX_EVENT_TYPE_LENGTH)) &&
+        (service.notes === undefined ||
+          (typeof service.notes === "string" &&
+            service.notes.length <= MAX_SPECIAL_REQUESTS_LENGTH)) &&
         (service.requestedHours === undefined ||
           (typeof service.requestedHours === "string" &&
             service.requestedHours.length <= 16)),

@@ -21,6 +21,9 @@ import { getAdminConversationMemory } from "../../lib/data/messages/conversation
 import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
 import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
 import {
+  AgreedDetails,
+  OperationalSchedule,
+  requestedSummary,
   bookingDate,
   bookingDateTime,
   BookingStatusBadge,
@@ -101,30 +104,24 @@ function EventDetails({
         />
       </div>
       <h3>{booking.eventType}</h3>
+      <AgreedDetails
+        booking={booking}
+        className="conversation-details-fields"
+      />
+      <h4>Original request</h4>
       <dl className="conversation-details-fields">
-        <div>
-          <dt>Guest count</dt>
-          <dd>
-            {booking.guestCount == null
-              ? "To be discussed"
-              : `${booking.guestCount} guests`}
-          </dd>
-        </div>
-        <div>
-          <dt>Preferred venue</dt>
-          <dd>{booking.preferredVenueLocation || "To be discussed"}</dd>
-        </div>
+        <InquirySelections details={booking.inquiryDetails} />
         <div>
           <dt>Contact person</dt>
-          <dd>{booking.contactName}</dd>
+          <dd>{booking.inquiryDetails.contact.name}</dd>
         </div>
         <div>
           <dt>Phone number</dt>
-          <dd>{booking.phoneNumber}</dd>
+          <dd>{booking.inquiryDetails.contact.phoneNumber}</dd>
         </div>
         <div>
           <dt>Special requests</dt>
-          <dd>{booking.specialRequests || "None provided"}</dd>
+          <dd>{booking.inquiryDetails.notes || "None provided"}</dd>
         </div>
       </dl>
       {admin && !scopedOrganizer && (
@@ -132,14 +129,13 @@ function EventDetails({
       )}
       <BookingIntake
         requestedServices={booking.requestedServices}
-        budget={booking.budget}
+        budget={booking.inquiryDetails.budget}
       />
-      <InquirySelections details={booking.inquiryDetails} />
       <h4>Requested dates</h4>
       <p className="conversation-details-note">
         Times use {booking.timeZone}.
         {booking.salesMilestone !== "booking_confirmed" &&
-          " These dates are not reserved."}
+          " Requested dates alone are not reserved."}
       </p>
       {booking.requestedDays?.length ? (
         <ul className="conversation-requested-days">
@@ -153,33 +149,13 @@ function EventDetails({
                     ? `${bookingDateTime(day.startsAt, booking.timeZone)} – ${bookingDateTime(day.endsAt, booking.timeZone)}`
                     : "Times to be discussed"}
                 </span>
+                <OperationalSchedule day={day} />
               </div>
             </li>
           ))}
         </ul>
       ) : (
-        <dl className="conversation-details-fields">
-          <div>
-            <dt>Preferred date</dt>
-            <dd>
-              {booking.inquiryDetails?.dateFlexible
-                ? "Flexible date"
-                : bookingDate(booking.preferredDate)}
-            </dd>
-          </div>
-          {booking.startsAt && (
-            <div>
-              <dt>Start</dt>
-              <dd>{bookingDateTime(booking.startsAt, booking.timeZone)}</dd>
-            </div>
-          )}
-          {booking.endsAt && (
-            <div>
-              <dt>End</dt>
-              <dd>{bookingDateTime(booking.endsAt, booking.timeZone)}</dd>
-            </div>
-          )}
-        </dl>
+        <p>{requestedSummary(booking)}</p>
       )}
       {booking.salesMilestone !== "booking_confirmed" && (
         <p className="conversation-details-note">

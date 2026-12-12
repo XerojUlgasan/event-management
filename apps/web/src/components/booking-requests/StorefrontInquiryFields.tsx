@@ -1,19 +1,11 @@
-import { useId } from "react";
-import {
-  Button,
-  FormField,
-  Input,
-  Select,
-  Textarea,
-} from "@event-management/ui";
+import { FormField, Input, Select, Textarea } from "@event-management/ui";
 import {
   inquiryFieldLimits,
-  maxInquiryDates,
   maxInquiryGuests,
   type InquiryFields,
   type InquiryValidationErrors,
 } from "../../lib/services/salikha/storefront-intent";
-import { earliestSelectableEventDate } from "../../lib/utils/booking-requests/booking-dates";
+import { InquiryDateFields } from "./InquiryDateFields";
 
 export function StorefrontInquiryFields({
   fields,
@@ -26,9 +18,6 @@ export function StorefrontInquiryFields({
   catalogVenue?: string;
   onChange: (fields: InquiryFields) => void;
 }) {
-  const earliest = earliestSelectableEventDate();
-  const dateGroupErrorId = useId();
-
   function update(
     field: keyof typeof inquiryFieldLimits | "guestCount",
     value: string,
@@ -50,106 +39,7 @@ export function StorefrontInquiryFields({
           />
         )}
       </FormField>
-      <fieldset
-        className="salikha-inquiry-dates"
-        aria-describedby={errors.dates ? dateGroupErrorId : undefined}
-        aria-invalid={errors.dates ? true : undefined}
-        tabIndex={errors.dates ? -1 : undefined}
-      >
-        <legend>Preferred dates</legend>
-        {errors.dates && (
-          <small className="ui-field-error" id={dateGroupErrorId}>
-            {errors.dates}
-          </small>
-        )}
-        <label className="salikha-inquiry-check">
-          <Input
-            variant="plain"
-            type="checkbox"
-            name="dateFlexible"
-            checked={fields.dateFlexible}
-            onChange={(event) =>
-              onChange({ ...fields, dateFlexible: event.target.checked })
-            }
-          />
-          My date is flexible
-        </label>
-        {fields.dateFlexible && (
-          <FormField
-            label="Preferred dates or months (optional)"
-            error={errors.datePreference}
-          >
-            {(props) => (
-              <Input
-                {...props}
-                name="datePreference"
-                maxLength={inquiryFieldLimits.datePreference}
-                value={fields.datePreference}
-                onChange={(event) =>
-                  update("datePreference", event.target.value)
-                }
-              />
-            )}
-          </FormField>
-        )}
-        {!fields.dateFlexible &&
-          fields.dates.map((date, index) => (
-            <div className="salikha-inquiry-date" key={index}>
-              <FormField
-                label={
-                  fields.dates.length === 1
-                    ? "Event date (optional)"
-                    : `Event date ${index + 1}`
-                }
-                error={errors[`eventDate-${index + 1}`]}
-              >
-                {(props) => (
-                  <Input
-                    {...props}
-                    name={`eventDate-${index + 1}`}
-                    type="date"
-                    required={fields.dates.length > 1}
-                    min={earliest}
-                    value={date}
-                    onChange={(event) =>
-                      onChange({
-                        ...fields,
-                        dates: fields.dates.map((value, row) =>
-                          row === index ? event.target.value : value,
-                        ),
-                      })
-                    }
-                  />
-                )}
-              </FormField>
-              {index > 0 && (
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  icon="close"
-                  aria-label={`Remove event date ${index + 1}`}
-                  onClick={() =>
-                    onChange({
-                      ...fields,
-                      dates: fields.dates.filter((_, row) => row !== index),
-                    })
-                  }
-                />
-              )}
-            </div>
-          ))}
-        {!fields.dateFlexible && fields.dates.length < maxInquiryDates && (
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() =>
-              onChange({ ...fields, dates: [...fields.dates, ""] })
-            }
-          >
-            Add another date
-          </Button>
-        )}
-      </fieldset>
+      <InquiryDateFields fields={fields} errors={errors} onChange={onChange} />
       <div className="salikha-inquiry-pair">
         <FormField label="Contact name" error={errors.contactName}>
           {(props) => (

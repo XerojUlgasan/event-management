@@ -9,6 +9,7 @@ import {
 } from "@event-management/ui";
 import {
   bookingDate,
+  requestedSummary,
   bookingStatusLabels,
   BookingStatusBadge,
 } from "../../../booking-requests/BookingRequestDisplay";
@@ -180,8 +181,8 @@ export function OrganizerOverview({
                       <ListingCard
                         title={inquiry.eventType}
                         titleAs="span"
-                        description={inquiry.contactName}
-                        metadata={`Requested · ${bookingDate(inquiry.preferredDate)}`}
+                        description={inquiry.inquiryDetails.contact.name}
+                        metadata={`Requested · ${requestedSummary(inquiry)}`}
                         icon="clipboard"
                         badge={
                           Object.hasOwn(bookingStatusLabels, inquiry.status) ? (

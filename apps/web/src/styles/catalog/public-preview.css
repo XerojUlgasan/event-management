@@ -539,16 +539,11 @@
   font-size: 13px;
   line-height: 1.45;
 }
-.booking-date-row {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 8px;
+.booking-fields .salikha-inquiry-check {
+  display: flex;
 }
-.booking-date-row input[type="date"] {
+.booking-fields .salikha-inquiry-date input[type="date"] {
   cursor: pointer;
-}
-.booking-date-row > button {
-  justify-self: start;
 }
 .booking-step-lead {
   margin-bottom: 16px;

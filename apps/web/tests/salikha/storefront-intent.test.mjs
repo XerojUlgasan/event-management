@@ -578,19 +578,19 @@ test("service entry preselects the service on the shared selection step", async 
   );
 });
 
+function expectFieldError(selector, message) {
+  const input = container.querySelector(selector);
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  const errorId = input.getAttribute("aria-describedby");
+  assert.match(document.getElementById(errorId).textContent, message);
+
+  return input;
+}
+
 test("invalid selections and details show field errors before the next step", async () => {
   await mount(false, serviceItem);
   await click("Book a service");
   const hours = '[name="requestedHours-service-a"]';
-
-  function expectFieldError(selector, message) {
-    const input = container.querySelector(selector);
-    assert.equal(input.getAttribute("aria-invalid"), "true");
-    const errorId = input.getAttribute("aria-describedby");
-    assert.match(document.getElementById(errorId).textContent, message);
-
-    return input;
-  }
 
   await enter(hours, "1.5");
   await click("Continue to event details");
@@ -711,4 +711,48 @@ test("Messages keeps reviewed fields and retries scoped to the originating threa
   ]);
   assert.deepEqual(refreshed, ["thread-one"]);
   assert.match(container.textContent, /BR-SAVED/);
+});
+
+test("catalog and custom service details survive review, resume, and retry without inventing a date", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  await mount(false, serviceItem);
+  await click("Book a service");
+  await enter('[name="serviceNotes-service-a"]', "Use blue linens");
+  await click("Add custom service");
+  const custom = '[name^="customName-"]';
+  await enter(custom, "styling");
+  await click("Continue to event details");
+  expectFieldError(custom, /only once/);
+  await enter(custom, "Sign language interpreter");
+  const id = container.querySelector(custom).name.slice("customName-".length);
+  await enter(`[name="requestedHours-${id}"]`, "2.5");
+  await enter(`[name="serviceNotes-${id}"]`, "Include the rehearsal");
+  await click("Continue to event details");
+  await enter('[name="eventType"]', "Reception");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await click("Review inquiry");
+  await mount(true, serviceItem);
+  assert.match(container.textContent, /Use blue linens/);
+  assert.match(
+    container.textContent,
+    /Sign language interpreter2\.5 hrInclude the rehearsal/,
+  );
+  sendStatus = 503;
+  await click("Send inquiry");
+  sendStatus = 201;
+  await click("Send inquiry");
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1], posts[0]);
+  assert.deepEqual(posts[0].services, [
+    { serviceId: serviceItem.id, notes: "Use blue linens" },
+    {
+      customName: "Sign language interpreter",
+      requestedHours: 2.5,
+      notes: "Include the rehearsal",
+    },
+  ]);
+  assert.equal(posts[0].dateFlexible, false);
+  assert.deepEqual(posts[0].requestedDays, []);
+  assert.ok(!("durationMode" in posts[0]));
 });
