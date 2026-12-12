@@ -4,13 +4,11 @@ import {
   catalogCollectionSchema,
 } from "@event-management/contracts/organizer-catalog";
 import { ActionLink, Icon, Toast } from "@event-management/ui";
-import { OrganizerDirectory } from "../components/public/site/OrganizerDirectory";
-import { OrganizerCatalogCards } from "../components/public/catalog/OrganizerCatalogCards";
+import { OrganizerDirectory } from "../components/catalog/OrganizerDirectory";
+import { OrganizerCatalogCards } from "../components/catalog/OrganizerCatalogCards";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
-import {
-  discoveryListings,
-  loadPublicDiscovery,
-} from "../lib/server/catalog/load-public-discovery";
+import { loadPublicDiscovery } from "../lib/server/catalog/load-public-discovery";
+import { discoveryListings } from "../lib/utils/catalog/organizer-catalog";
 
 const previewSize = 3;
 

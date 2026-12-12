@@ -1,30 +1,34 @@
 import { useId } from "react";
-import type { CatalogKind } from "@event-management/contracts/catalog-filters";
 import { PageHeader, Tabs } from "@event-management/ui";
 import { customerPaths } from "../../../app/routes";
 import { navigateWorkspace } from "../../../../lib/navigation/workspace-navigation";
 import { PublicCatalog } from "../../../catalog/PublicCatalog";
+import { CustomerCatalogDiscovery } from "./CustomerCatalogDiscovery";
 
 export function CustomerCatalogPage({ search }: { search: string }) {
   const id = useId();
   const value = new URLSearchParams(search).get("catalog");
-  const kind: CatalogKind =
-    value === "services" ? value : "packages";
 
-  const items = [
-    { value: "packages", label: "Packages" },
-    { value: "services", label: "Services" },
-  ].map((item) => ({
+  const items = (
+    [
+      { value: "packages", label: "Packages" },
+      { value: "services", label: "Services" },
+      { value: "venues", label: "Venues" },
+      { value: "organizers", label: "Organizers" },
+    ] as const
+  ).map((item) => ({
     ...item,
     id: `${id}-${item.value}-tab`,
     panelId: `${id}-${item.value}-panel`,
   }));
 
+  const kind = items.find((item) => item.value === value)?.value ?? "packages";
+
   return (
     <div className="customer-content customer-catalog">
       <PageHeader
         title="Catalogs"
-        description="Find a package or explore services for your event."
+        description="Find packages, services, venues, and organizers for your event."
       />
       <Tabs
         role="tablist"
@@ -44,15 +48,17 @@ export function CustomerCatalogPage({ search }: { search: string }) {
           hidden={item.value !== kind}
           tabIndex={0}
         >
-          {item.value === kind && (
-            <PublicCatalog
-              key={kind}
-              kind={kind}
-              mode="overview"
-              showFilters
-              publicDetailLayout
-            />
-          )}
+          {item.value === kind &&
+            (kind === "venues" || kind === "organizers" ? (
+              <CustomerCatalogDiscovery kind={kind} />
+            ) : (
+              <PublicCatalog
+                kind={kind}
+                mode="overview"
+                showFilters
+                publicDetailLayout
+              />
+            ))}
         </div>
       ))}
     </div>
