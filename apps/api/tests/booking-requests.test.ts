@@ -2782,9 +2782,21 @@ test("conversational intake preserves partial corrections, distinguishes package
   ])
     assert.equal(bookingDraftPatchSchema.safeParse(patch).success, false);
 
+  const corrected = applyBookingDraftPatch(optional, {
+    requestedDates: ["2099-01-01"],
+  });
+
+  const singleDay = await db
+    .transaction()
+    .execute((trx) => resolveBookingDraft(trx, corrected));
+
+  assert.deepEqual(singleDay.createInput?.requestedDays, [
+    { date: "2099-01-01" },
+  ]);
+
   for (const patch of [
     { requestedDates: ["2000-01-01", "2099-01-01"] },
-    { requestedDates: ["2099-01-01"] },
+    { dateIntent: "multi_day" as const, requestedDates: ["2099-01-01"] },
   ]) {
     const invalid = await db
       .transaction()

@@ -444,6 +444,7 @@ test("manual schedules for undated requests enforce admin access and retain canc
     await call("/admin/event-days", "POST", { ...input, day: "2027-04-02" }),
     400,
   );
+
   const [day, retry] = await Promise.all(
     [0, 1].map(
       async () =>
@@ -451,6 +452,7 @@ test("manual schedules for undated requests enforce admin access and retain canc
           .eventDay,
     ),
   );
+
   assert.equal(retry.id, day.id);
   assert.equal(day.status, "scheduled");
   const cancelled = (
