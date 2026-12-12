@@ -4,7 +4,6 @@ import { InquirySelections } from "./InquirySelections";
 import { BookingStatusHistory } from "./BookingStatusHistory";
 import { usePagination } from "../../lib/pagination/use-pagination";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
-import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 import { navigateWorkspace } from "../../lib/navigation/workspace-navigation";
 import { BookingPackage } from "./BookingPackage";
@@ -52,6 +51,10 @@ import {
 } from "../../lib/data/booking-requests/requests";
 
 import {
+  AgreedDetails,
+  CurrentPackage,
+  OperationalSchedule,
+  requestedSummary,
   bookingStatusLabels as labels,
   bookingDateTime as dateLabel,
   bookingDate as preferredDateLabel,
@@ -73,46 +76,6 @@ export function BookingList(props: {
   requestedId?: string | null;
 }) {
   return props.admin ? <AdminBookingList /> : <BookingCards {...props} />;
-}
-
-function requestedSummary(item: BookingRequest) {
-  if (item.inquiryDetails?.dateFlexible && !item.requestedDays?.length)
-    return "Flexible date";
-
-  return item.requestedDays
-    ? `${preferredDateLabel(item.requestedDays[0]?.date ?? null)}${item.requestedDays.length > 1 ? ` + ${item.requestedDays.length - 1} more` : ""}`
-    : preferredDateLabel(item.preferredDate);
-}
-
-function OperationalSchedule({
-  day,
-}: {
-  day: NonNullable<BookingRequest["requestedDays"]>[number];
-}) {
-  const schedule = day.operationalSchedule;
-
-  if (!schedule)
-    return (
-      <span>
-        {day.eventDayId ? "Operational schedule unavailable" : "Not scheduled"}
-      </span>
-    );
-
-  const moved = schedule.id !== day.eventDayId;
-  const status =
-    schedule.status === "cancelled"
-      ? "Cancelled"
-      : schedule.status === "scheduled"
-        ? "Scheduled"
-        : schedule.status;
-
-  return (
-    <span>
-      {moved ? `Moved · ${status}` : status}: {preferredDateLabel(schedule.day)}{" "}
-      · {dateLabel(schedule.startsAt, schedule.timeZone)} –{" "}
-      {dateLabel(schedule.endsAt, schedule.timeZone)} ({schedule.timeZone})
-    </span>
-  );
 }
 
 function BookingCards({
@@ -700,7 +663,7 @@ function AdminBookingList() {
                           event.stopPropagation();
                           navigateWorkspace(adminBookingRequestPath(item.id));
                         }}
-                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.preferredDate)} · ${item.contactName}`}
+                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.requestedDays?.[0]?.date ?? null)} · ${item.inquiryDetails.contact.name}`}
                       >
                         {shortDate(item.submittedAt)}{" "}
                         <span aria-hidden="true">↗</span>
@@ -713,7 +676,7 @@ function AdminBookingList() {
                         {item.packageName ?? "No catalog package selected"}
                       </small>
                     </td>
-                    <td>{item.contactName}</td>
+                    <td>{item.inquiryDetails.contact.name}</td>
                     <td>
                       <BookingStatusBadge
                         status={item.status}
@@ -807,7 +770,10 @@ export function BookingDetails({
           ×
         </Button>
         <h2 id="booking-details-title">
-          {bookingRequestLabel(item.eventType, item.preferredDate)}
+          {bookingRequestLabel(
+            item.eventType,
+            item.requestedDays?.[0]?.date ?? null,
+          )}
         </h2>
         {item.organizerName && (
           <p className="event-timeline-type">{item.organizerName}</p>
@@ -853,7 +819,7 @@ export function BookingDetails({
           >
             <div className="booking-details-grid">
               <section>
-                <h3>Event details</h3>
+                <h3>Original request</h3>
                 <dl>
                   <div>
                     <dt>Event type</dt>
@@ -870,93 +836,35 @@ export function BookingDetails({
                     </div>
                   )}
                   <div>
-                    <dt>Catalog package</dt>
+                    <dt>Requested dates</dt>
+                    <dd>{requestedSummary(item)}</dd>
+                  </div>
+                  <div>
+                    <dt>Duration</dt>
                     <dd>
-                      {item.packageName && item.packagePrice ? (
-                        <>
-                          {item.packageName} ·{" "}
-                          {formatPesosFromMinor(item.packagePrice.amountMinor)}{" "}
-                          · up to {item.packageMaxGuests} guests
-                        </>
-                      ) : (
-                        "No catalog package selected · Amount to be discussed"
+                      {durationLabel(
+                        item.requestedDayCount,
+                        item.durationHours,
                       )}
                     </dd>
                   </div>
-                  {item.requestedDays ? (
-                    <div>
-                      <dt>Requested dates</dt>
-                      <dd>
-                        {item.requestedDays.length}{" "}
-                        {item.requestedDays.length === 1 ? "day" : "days"}
-                      </dd>
-                    </div>
-                  ) : (
-                    <>
-                      <div>
-                        <dt>Preferred date</dt>
-                        <dd>
-                          {item.inquiryDetails?.dateFlexible
-                            ? "Flexible date"
-                            : preferredDateLabel(item.preferredDate)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Estimated length</dt>
-                        <dd>
-                          {durationLabel(
-                            item.estimatedDuration,
-                            item.estimatedDurationDays,
-                          )}
-                        </dd>
-                      </div>
-                    </>
-                  )}
-                  {item.startsAt && (
-                    <div>
-                      <dt>Start time</dt>
-                      <dd>{dateLabel(item.startsAt, item.timeZone)}</dd>
-                    </div>
-                  )}
-                  {item.endsAt && (
-                    <div>
-                      <dt>End time</dt>
-                      <dd>{dateLabel(item.endsAt, item.timeZone)}</dd>
-                    </div>
-                  )}
-                  {(item.startsAt || item.endsAt) && (
-                    <div>
-                      <dt>Time zone</dt>
-                      <dd>{item.timeZone}</dd>
-                    </div>
-                  )}
-                  {item.preferredVenueLocation && (
-                    <div>
-                      <dt>Preferred venue</dt>
-                      <dd>{item.preferredVenueLocation}</dd>
-                    </div>
-                  )}
+                  <InquirySelections details={item.inquiryDetails} />
                 </dl>
-                {!readOnly && (
-                  <p className="booking-details-note">
-                    Preferred date is not reserved.
-                  </p>
-                )}
               </section>
               <section>
                 <h3>Contact</h3>
                 <dl>
                   <div>
                     <dt>Contact person</dt>
-                    <dd>{item.contactName}</dd>
+                    <dd>{item.inquiryDetails.contact.name}</dd>
                   </div>
                   <div>
                     <dt>Phone number</dt>
-                    <dd>{item.phoneNumber}</dd>
+                    <dd>{item.inquiryDetails.contact.phoneNumber}</dd>
                   </div>
                   <div>
                     <dt>Special requests</dt>
-                    <dd>{item.specialRequests || "None"}</dd>
+                    <dd>{item.inquiryDetails.notes || "None"}</dd>
                   </div>
                   <div>
                     <dt>Requested</dt>
@@ -967,15 +875,16 @@ export function BookingDetails({
             </div>
             <BookingIntake
               requestedServices={item.requestedServices}
-              budget={item.budget}
+              budget={item.inquiryDetails.budget}
             />
-            <InquirySelections details={item.inquiryDetails} />
-            {item.requestedDays && (
+            <AgreedDetails booking={item} />
+            <CurrentPackage booking={item} />
+            {!!item.requestedDays?.length && (
               <section>
                 <h3>Requested days</h3>
                 <p>
                   Times use {item.timeZone}.
-                  {!readOnly && " Dates are not reserved."}
+                  {!readOnly && " Only scheduled days are reserved."}
                 </p>
                 {item.requestedDays.map((day) => (
                   <RequestedDay
@@ -983,7 +892,9 @@ export function BookingDetails({
                     item={item}
                     day={day}
                     editable={
-                      customerCanEditTimes && !readOnly && !day.eventDayId
+                      customerCanEditTimes &&
+                      !readOnly &&
+                      !day.operationalSchedule
                     }
                     onSaved={onSaved}
                   />

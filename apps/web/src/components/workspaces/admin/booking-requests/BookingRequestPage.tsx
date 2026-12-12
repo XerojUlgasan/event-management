@@ -1,4 +1,5 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
+import { InquirySelections } from "../../../booking-requests/InquirySelections";
 import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
 import { AdminBookingStatusHistory } from "./AdminBookingStatusHistory";
 import { BookingStatusEditor } from "./BookingStatusEditor";
@@ -19,8 +20,10 @@ import { getBookingPackage } from "../../../../lib/data/booking-requests/package
 import { ApiError } from "../../../../lib/http/request";
 import { durationLabel } from "../../../../lib/utils/booking-requests/duration";
 import { useRequestGeneration } from "../../../../lib/pagination/use-request-generation";
-import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
 import {
+  AgreedDetails,
+  CurrentPackage,
+  requestedSummary,
   bookingDate,
   bookingDateTime,
   BookingStatusBadge,
@@ -333,7 +336,7 @@ export function BookingRequestPage({
                 aria-labelledby="request-overview-title"
                 aria-busy={savingStatus || refreshing}
               >
-                <h2 id="request-overview-title">Request details</h2>
+                <h2 id="request-overview-title">Original request</h2>
                 <div className="booking-request-info">
                   <dl>
                     <div>
@@ -341,85 +344,43 @@ export function BookingRequestPage({
                       <dd>{item.eventType}</dd>
                     </div>
                     <div>
-                      <dt>Catalog package</dt>
+                      <dt>Requested dates</dt>
                       <dd>
-                        {item.packageName && item.packagePrice ? (
-                          <>
-                            {item.packageName} ·{" "}
-                            {formatPesosFromMinor(
-                              item.packagePrice.amountMinor,
-                            )}{" "}
-                            · up to {item.packageMaxGuests} guests
-                          </>
-                        ) : (
-                          "No catalog package selected · Amount to be discussed"
+                        {item.requestedDays?.length
+                          ? item.requestedDays
+                              .map((day) => bookingDate(day.date))
+                              .join(", ")
+                          : requestedSummary(item)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Duration</dt>
+                      <dd>
+                        {durationLabel(
+                          item.requestedDayCount,
+                          item.durationHours,
                         )}
                       </dd>
                     </div>
-                    {item.requestedDays ? (
-                      <div>
-                        <dt>Requested dates</dt>
-                        <dd>
-                          {item.requestedDays.length}{" "}
-                          {item.requestedDays.length === 1 ? "day" : "days"} ·{" "}
-                          {item.requestedDays
-                            .map((day) => bookingDate(day.date))
-                            .join("; ")}
-                        </dd>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <dt>Preferred date</dt>
-                          <dd>{bookingDate(item.preferredDate)}</dd>
-                        </div>
-                        <div>
-                          <dt>Estimated length</dt>
-                          <dd>
-                            {durationLabel(
-                              item.estimatedDuration,
-                              item.estimatedDurationDays,
-                            )}
-                          </dd>
-                        </div>
-                      </>
-                    )}
-                    {item.startsAt && (
-                      <div>
-                        <dt>Start time</dt>
-                        <dd>{bookingDateTime(item.startsAt, item.timeZone)}</dd>
-                      </div>
-                    )}
-                    {item.endsAt && (
-                      <div>
-                        <dt>End time</dt>
-                        <dd>{bookingDateTime(item.endsAt, item.timeZone)}</dd>
-                      </div>
-                    )}
-                    {item.preferredVenueLocation && (
-                      <div>
-                        <dt>Preferred venue</dt>
-                        <dd>{item.preferredVenueLocation}</dd>
-                      </div>
-                    )}
+                    <InquirySelections details={item.inquiryDetails} />
                   </dl>
                   <dl>
                     <div>
                       <dt>Contact person</dt>
-                      <dd>{item.contactName}</dd>
+                      <dd>{item.inquiryDetails.contact.name}</dd>
                     </div>
                     <div>
                       <dt>Phone number</dt>
-                      <dd>{item.phoneNumber}</dd>
+                      <dd>{item.inquiryDetails.contact.phoneNumber}</dd>
                     </div>
                     <div>
                       <dt>Special requests</dt>
-                      <dd>{item.specialRequests || "None"}</dd>
+                      <dd>{item.inquiryDetails.notes || "None"}</dd>
                     </div>
-                    {item.budget && (
+                    {item.inquiryDetails.budget && (
                       <div>
                         <dt>Budget</dt>
-                        <dd>{item.budget}</dd>
+                        <dd>{item.inquiryDetails.budget}</dd>
                       </div>
                     )}
                     <div>
@@ -430,6 +391,8 @@ export function BookingRequestPage({
                     </div>
                   </dl>
                 </div>
+                <AgreedDetails booking={item} />
+                <CurrentPackage booking={item} />
                 <BookingOfferAddons
                   booking={item}
                   disabled={refreshing || savingStatus || savingDay}
@@ -437,8 +400,8 @@ export function BookingRequestPage({
                 />
                 {!readOnly && (
                   <p className="booking-request-overview-note">
-                    Dates are not reserved. Processing does not confirm the
-                    booking.
+                    Requested dates alone are not reserved. Processing does not
+                    confirm the booking.
                   </p>
                 )}
               </section>

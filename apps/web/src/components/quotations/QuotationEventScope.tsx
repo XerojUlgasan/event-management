@@ -77,6 +77,8 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
         ? scope.agreedPackageName
         : null,
     ],
+    ["Budget", scope.budget],
+    ["Requested services", scope.requestedServices],
     ["Agreed services", scope.agreedServices],
     ["Included services", scope.services.join(", ")],
     ["Setup window", scope.setupWindow],
