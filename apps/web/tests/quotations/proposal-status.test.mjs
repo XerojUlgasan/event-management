@@ -544,6 +544,11 @@ for (const [status, salesMilestone, badge, editable] of [
     assert.match(dialog.textContent, /1 day · Hours unknown/);
     assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);
+    assert.equal(!!button("Edit times"), editable);
+    assert.equal(button("Save times"), undefined);
+
+    if (editable) await click("Edit times");
+
     assert.equal(!!button("Save times"), editable);
     assert.ok(button("Quotation"));
 
@@ -1540,6 +1545,7 @@ test("requested days accept times before scheduling and keep their original date
     },
   };
   await render(BookingList, { requestedId: booking.id });
+  await click("Edit times");
   assert.ok(button("Save times"));
   assert.match(document.querySelector("dialog").textContent, /Not scheduled/);
   await act(async () => root.unmount());
@@ -1553,6 +1559,7 @@ test("requested days accept times before scheduling and keep their original date
     dialog.textContent,
     /May 21, 2099.*Moved · Scheduled.*Jun 12, 2099/,
   );
+  assert.equal(button("Edit times"), undefined);
   assert.equal(button("Save times"), undefined);
   assert.equal(writes().length, 0);
 });
