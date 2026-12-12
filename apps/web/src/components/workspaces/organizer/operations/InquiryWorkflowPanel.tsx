@@ -14,6 +14,8 @@ import {
   type InquiryWorkflowAction,
   type InquiryAgreedScope,
 } from "@event-management/contracts/inquiry-workflow";
+import { MAX_TIME_ZONE_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import { InquiryConsultations } from "./InquiryConsultations";
 import {
   getInquiryWorkflow,
   updateInquiryWorkflow,
@@ -35,7 +37,7 @@ type WorkflowSection =
   | keyof typeof labels
   | "agreement"
   | "follow-up"
-  | "consultation"
+  | `consultation:${string}`
   | "close"
   | "history";
 
@@ -43,6 +45,7 @@ const scopeFields = [
   ["eventDate", "Event date", "date"],
   ["startTime", "Start time", "time"],
   ["endTime", "End time", "time"],
+  ["timeZone", "Time zone", "text"],
   ["venue", "Venue", "text"],
   ["guestCount", "Guest count", "number"],
   ["setupWindow", "Setup window", "text"],
@@ -204,6 +207,8 @@ function WorkflowContent({
       setState(next);
       notify("Workflow saved.", "success");
       onChange();
+
+      return true;
     } catch (cause) {
       if (ticket === generation.current)
         setError(
@@ -367,6 +372,11 @@ function WorkflowContent({
                 check.note && <p>{check.note}</p>
               ) : (
                 <form
+                  key={JSON.stringify([
+                    check.checkedAt,
+                    check.status,
+                    check.note,
+                  ])}
                   onSubmit={(e) =>
                     submit(e, check.group, (d) => ({
                       kind: "record_check",
@@ -421,26 +431,24 @@ function WorkflowContent({
                   <div key={key}>
                     <dt>{label}</dt>
                     <dd>
-                      {formatWorkflowValue(
-                        label,
-                        state.agreedScope &&
-                          Object.hasOwn(state.agreedScope, key)
-                          ? state.agreedScope[key]
-                          : state.submittedScope[key],
-                      )}
+                      {state.agreedDetails[key] === null
+                        ? "Cleared"
+                        : formatWorkflowValue(
+                            label,
+                            state.resolvedDetails[key],
+                          )}
+                      {state.agreedDetails[key] === undefined &&
+                        state.submittedScope[key] != null &&
+                        " (original request)"}
                     </dd>
                   </div>
                 ))}
-                <div>
-                  <dt>Time zone</dt>
-                  <dd>{state.timeZone}</dd>
-                </div>
               </dl>
             ) : (
               <>
                 <p className="inquiry-secondary">
-                  Updates appear in the customer’s conversation. Times use{" "}
-                  {state.timeZone}.
+                  Blank fields keep their current value. Select Clear to remove
+                  a detail. The customer sees these changes in Messages.
                 </p>
                 <form
                   className="inquiry-agreement-form"
@@ -457,7 +465,7 @@ function WorkflowContent({
                           const updated =
                             key === "guestCount" ? Number(raw) : raw;
 
-                          if (updated !== state.agreedScope?.[key])
+                          if (updated !== state.agreedDetails[key])
                             Object.assign(scope, { [key]: updated });
                         }
                       }
@@ -468,13 +476,10 @@ function WorkflowContent({
                 >
                   {scopeFields.map(([key, label, type]) => {
                     const submitted = state.submittedScope[key];
-                    const current =
-                      state.agreedScope && Object.hasOwn(state.agreedScope, key)
-                        ? state.agreedScope[key]
-                        : submitted;
+                    const agreed = state.agreedDetails[key];
 
                     return (
-                      <div key={key}>
+                      <div key={`${key}:${agreed}`}>
                         <label>
                           {label}{" "}
                           <Input
@@ -485,26 +490,37 @@ function WorkflowContent({
                               type === "number" ? limits.guestCount : undefined
                             }
                             maxLength={
-                              type === "text"
-                                ? limits[key as keyof typeof limits]
+                              key === "timeZone"
+                                ? MAX_TIME_ZONE_LENGTH
+                                : type === "text"
+                                  ? limits[key]
+                                  : undefined
+                            }
+                            placeholder={
+                              key === "timeZone"
+                                ? "e.g. Asia/Manila"
                                 : undefined
                             }
-                            defaultValue={state.agreedScope?.[key] ?? ""}
+                            defaultValue={agreed ?? ""}
                           />
                         </label>
                         {submitted != null && (
                           <small>
-                            Submitted: {formatWorkflowValue(label, submitted)}
+                            Original request ·{" "}
+                            {formatWorkflowValue(label, submitted)}
                           </small>
                         )}
-                        {current != null && (
+                        {agreed === null ? (
+                          <small>Cleared</small>
+                        ) : (
                           <label className="inquiry-workflow-clear">
                             <Input
                               variant="plain"
                               type="checkbox"
                               name={`clear-${key}`}
+                              aria-label={`Clear ${label.toLowerCase()}`}
                             />
-                            Mark as not provided
+                            Clear
                           </label>
                         )}
                       </div>
@@ -546,6 +562,7 @@ function WorkflowContent({
               )
             ) : (
               <form
+                key={JSON.stringify(state.followUp)}
                 onSubmit={(e) =>
                   submit(e, "follow-up", (d) => ({
                     kind: "set_follow_up",
@@ -594,167 +611,18 @@ function WorkflowContent({
             {feedback("follow-up")}
           </div>
         </details>
-        <details>
-          <summary>
-            <span>Consultation</span>
-            {state.consultation && (
-              <small className="inquiry-consultation-status">
-                {state.consultation.status}
-              </small>
-            )}
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="inquiry-workflow-body">
-            {readOnly ? (
-              state.consultation ? (
-                <dl className="inquiry-fields">
-                  <div>
-                    <dt>Type</dt>
-                    <dd>
-                      {state.consultation.kind === "call"
-                        ? "Video call"
-                        : "Site visit"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Date</dt>
-                    <dd>{state.consultation.date}</dd>
-                  </div>
-                  <div>
-                    <dt>Time</dt>
-                    <dd>
-                      {formatClockTime(state.consultation.time)} (
-                      {state.consultation.timeZone})
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Link or address</dt>
-                    <dd>{state.consultation.location}</dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="inquiry-secondary">No consultation scheduled.</p>
-              )
-            ) : (
-              <>
-                <form
-                  onSubmit={(e) =>
-                    submit(e, "consultation", (d) => ({
-                      kind: "schedule_consultation",
-                      type: value(d, "type") as "call" | "visit",
-                      date: value(d, "date"),
-                      time: value(d, "time"),
-                      location: value(d, "location"),
-                    }))
-                  }
-                >
-                  <label>
-                    Type{" "}
-                    <Select
-                      name="type"
-                      defaultValue={state.consultation?.kind ?? "call"}
-                    >
-                      <option value="call">Video call</option>
-                      <option value="visit">Site visit</option>
-                    </Select>
-                  </label>
-                  <label>
-                    Date{" "}
-                    <Input
-                      name="date"
-                      type="date"
-                      required
-                      defaultValue={state.consultation?.date ?? ""}
-                    />
-                  </label>
-                  <label>
-                    Time ({state.timeZone}){" "}
-                    <Input
-                      name="time"
-                      type="time"
-                      required
-                      defaultValue={state.consultation?.time ?? ""}
-                    />
-                  </label>
-                  <label>
-                    HTTPS meeting link for a call, or address for a visit{" "}
-                    <Input
-                      name="location"
-                      required
-                      maxLength={limits.location}
-                      defaultValue={state.consultation?.location ?? ""}
-                    />
-                  </label>
-                  <div className="inquiry-workflow-actions">
-                    <Button type="submit" pending={pending}>
-                      {state.consultation?.status === "scheduled"
-                        ? "Post updated time"
-                        : "Post consultation"}
-                    </Button>
-                    {state.consultation?.status === "scheduled" && (
-                      <Button
-                        variant="danger"
-                        disabled={pending}
-                        onClick={() =>
-                          void save("consultation", {
-                            kind: "cancel_consultation",
-                          })
-                        }
-                      >
-                        Cancel consultation
-                      </Button>
-                    )}
-                  </div>
-                </form>
-                {state.consultation?.status === "scheduled" && (
-                  <form
-                    className="inquiry-consultation-outcome"
-                    onSubmit={(e) =>
-                      submit(e, "consultation", (d) => ({
-                        kind: "record_consultation_outcome",
-                        decisions: value(d, "decisions"),
-                        nextAction: value(d, "nextAction"),
-                        dueOn: optional(d, "dueOn"),
-                      }))
-                    }
-                  >
-                    <h4>Outcome</h4>
-                    <label>
-                      Decisions{" "}
-                      <Textarea
-                        name="decisions"
-                        required
-                        maxLength={limits.decisions}
-                      />
-                    </label>
-                    {state.followUp && (
-                      <p>
-                        This replaces the current next action,{" "}
-                        {state.followUp.action}.
-                      </p>
-                    )}
-                    <label>
-                      Next action{" "}
-                      <Input
-                        name="nextAction"
-                        required
-                        maxLength={limits.nextAction}
-                      />
-                    </label>
-                    <label>
-                      Due date (optional) <Input name="dueOn" type="date" />
-                    </label>
-                    <Button type="submit" pending={pending}>
-                      Record outcome
-                    </Button>
-                  </form>
-                )}
-              </>
-            )}
-            {feedback("consultation")}
-          </div>
-        </details>
       </Panel>
+      <InquiryConsultations
+        state={state}
+        pending={pending}
+        save={(action) =>
+          save(
+            `consultation:${"consultationId" in action ? action.consultationId : "new"}`,
+            action,
+          )
+        }
+        feedback={(id) => feedback(`consultation:${id ?? "new"}`)}
+      />
       <Panel
         as="section"
         className="inquiry-drawer-section inquiry-workflow-group"
