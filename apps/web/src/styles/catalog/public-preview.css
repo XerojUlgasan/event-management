@@ -757,20 +757,12 @@
 .booking-table-footer {
   justify-content: space-between;
 }
-.booking-admin h2,
-.booking-details-body h2,
-.booking-details-body h3 {
+.booking-admin h2 {
   margin: 0;
   font-family: var(--font-serif, Georgia, serif);
 }
 .booking-admin h2 {
   font-size: 25px;
-}
-.booking-details-close {
-  font-size: 26px;
-  line-height: 1;
-  min-width: 36px;
-  min-height: 36px;
 }
 .booking-table-head p {
   margin: 6px 0 14px;
@@ -824,93 +816,7 @@
   color: var(--accent-violet-muted);
   font-size: 12px;
 }
-.booking-details-dialog {
-  width: min(720px, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
-  margin: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  color: var(--text-primary);
-  background: var(--surface-base);
-  box-shadow: 0 24px 80px
-    color-mix(in srgb, var(--overlay-black) 26.6667%, var(--transparent));
-}
-.booking-details-dialog::backdrop {
-  background: color-mix(in srgb, var(--overlay-black) 60%, var(--transparent));
-}
-.booking-details-body {
-  padding: 28px;
-  overflow-wrap: anywhere;
-}
-.booking-details-close {
-  float: right;
-}
-.booking-details-body h2 {
-  margin: 0 40px 12px 0;
-  font-size: 27px;
-}
-.booking-details-body h3 {
-  font-size: 20px;
-  margin-bottom: 12px;
-}
-.booking-details-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  border-top: 1px solid var(--border-subtle);
-  margin-top: 22px;
-  padding-top: 20px;
-}
-.booking-details-grid section + section {
-  border-left: 1px solid var(--border-subtle);
-  padding-left: 24px;
-}
-.booking-details-grid dl {
-  margin: 0;
-}
-.booking-details-grid dl div {
-  display: grid;
-  grid-template-columns: minmax(110px, 1fr) 1fr;
-  gap: 10px;
-  margin: 10px 0;
-  font-size: 13px;
-}
-.booking-details-grid dt {
-  color: var(--accent-violet-text);
-}
-.booking-details-grid dd {
-  margin: 0;
-}
-.booking-details-note {
-  padding: 12px;
-  background: var(--surface-muted);
-  border-radius: 6px;
-  font-size: 12px;
-}
-.booking-details-form {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 20px;
-}
-.booking-details-form label {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-  font-size: 13px;
-}
-.booking-details-form select,
-.booking-details-form textarea {
-  width: 100%;
-  padding: 10px;
-  border: 1px solid var(--border-default);
-  border-radius: 6px;
-  font: inherit;
-}
-.booking-details-form textarea {
-  min-height: 80px;
-}
-.booking-admin :focus-visible,
-.booking-details-dialog :focus-visible {
+.booking-admin :focus-visible {
   outline: 3px solid var(--status-warning-muted);
   outline-offset: 2px;
 }
@@ -922,16 +828,5 @@
   .booking-table-footer {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .booking-details-grid {
-    grid-template-columns: 1fr;
-  }
-  .booking-details-grid section + section {
-    border-left: 0;
-    border-top: 1px solid var(--border-subtle);
-    padding: 20px 0 0;
-  }
-  .booking-details-body {
-    padding: 20px;
   }
 }

@@ -145,17 +145,17 @@ export function CustomerDashboard({
     loading: messagesLoading,
     error: messagesError,
   } = inbox;
-  const [selectedConversationId, setSelectedConversationId] = useState<
-    string | null
-  >(null);
-  const selectedConversationRef = useRef(selectedConversationId);
-  selectedConversationRef.current = selectedConversationId;
+  const [selectedId, setSelectedConversationId] = useState<string | null>(null);
   const params = new URLSearchParams(search);
   const requestedConversation = params.get("conversation");
-  const pendingBookingReference = requestedConversation
-    ? null
-    : params.get("request");
   const requestedQuotation = params.get("quotation");
+  const pendingBookingReference =
+    tab === "Messages" && !requestedConversation ? params.get("request") : null;
+  // Opening a thread also marks it read. Never load the previous selection
+  // while a booking link is still resolving.
+  const selectedConversationId = pendingBookingReference ? null : selectedId;
+  const selectedConversationRef = useRef(selectedConversationId);
+  selectedConversationRef.current = selectedConversationId;
   const routeConversation = useRef<string | null>(null);
   useEffect(() => {
     if (tab !== "Messages") {
@@ -272,7 +272,9 @@ export function CustomerDashboard({
       .then((result) => {
         if (!active || selection !== referenceSelection.current) return;
 
-        const conversation = result.conversations[0];
+        const conversation = result.conversations.find(
+          (chat) => chat.bookingRequestReference === pendingBookingReference,
+        );
 
         if (!conversation) {
           setThreadError("Unable to find this booking conversation.");
@@ -1033,7 +1035,11 @@ export function CustomerDashboard({
               historyNotice={historyNotice}
               inboxLoading={messagesLoading}
               inboxError={messagesError}
-              loading={messagesLoading || threadLoading}
+              loading={
+                messagesLoading ||
+                threadLoading ||
+                (!!pendingBookingReference && !threadError)
+              }
               error={threadError}
               onRetry={() => {
                 setThreadRevision((value) => value + 1);

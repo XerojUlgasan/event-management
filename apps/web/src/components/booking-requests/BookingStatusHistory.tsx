@@ -1,5 +1,5 @@
 import { Button, Pagination } from "@event-management/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   getBookingStatusHistory,
   type BookingStatusHistoryEntry,
@@ -21,7 +21,7 @@ export function BookingStatusHistory({
   revision: string;
   timeZone: string;
   className?: string;
-  summary?: string;
+  summary?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<BookingStatusHistoryEntry[]>([]);

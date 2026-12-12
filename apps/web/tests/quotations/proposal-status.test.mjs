@@ -513,6 +513,11 @@ for (const [status, salesMilestone, badge, editable] of [
     const dialog = document.querySelector("dialog[open]");
     assert.equal(dialog.querySelector(".badge").textContent, badge);
     assert.equal(!!button("Cancel request"), editable);
+    assert.equal(!!button("Edit times"), editable);
+    assert.equal(button("Save times"), undefined);
+
+    if (editable) await click("Edit times");
+
     assert.equal(!!button("Save times"), editable);
     assert.ok(button("Quotation"));
 

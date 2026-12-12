@@ -27,7 +27,8 @@ import {
 } from "../booking-requests/BookingRequestDisplay";
 import { PackagePreview } from "../catalog/PackagePreview";
 import { QuotationSummaryRead } from "../quotations/Quotations";
-import { adminBookingRequestPath, customerPaths } from "../app/routes";
+import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
+import { adminBookingRequestPath } from "../app/routes";
 import { ConversationDetailsPanel } from "./ConversationDetailsPanel";
 
 export type ConversationContextView = "details" | "package" | "quotation";
@@ -191,7 +192,7 @@ function EventDetails({
           href={
             admin
               ? adminBookingRequestPath(booking.id)
-              : `${customerPaths["My events"]}?bookingRequest=${encodeURIComponent(booking.id)}`
+              : customerBookingRequestPath(booking.id)
           }
         >
           {admin ? "View inquiry" : "View in My Events"}

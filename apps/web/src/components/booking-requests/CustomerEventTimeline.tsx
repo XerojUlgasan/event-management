@@ -45,7 +45,7 @@ export function CustomerEventTimeline({
   items: BookingRequest[];
   now: Date;
   hasMore: boolean;
-  onDetails: (item: BookingRequest) => void;
+  onDetails: (item: BookingRequest, opener: HTMLButtonElement) => void;
   onOpenChat?: (reference: string) => void;
   idPrefix?: string;
 }) {
@@ -153,7 +153,9 @@ export function CustomerEventTimeline({
                         )}
                         <Button
                           variant="secondary"
-                          onClick={() => onDetails(item)}
+                          onClick={(event) =>
+                            onDetails(item, event.currentTarget)
+                          }
                           aria-label={`View details for ${bookingRequestLabel(item.eventType, date)}`}
                         >
                           View details <Icon name="arrow" size={15} />
