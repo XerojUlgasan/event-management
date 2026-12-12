@@ -9,7 +9,10 @@ import { WorkspaceSessionShell } from "../../salikha/WorkspaceSessionShell";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
 import { OrganizerOverview } from "./overview/OrganizerOverview";
-import { EventPreparationPage } from "./preparation/EventPreparationPage";
+import {
+  EventPreparationPage,
+  type PreparationSnapshot,
+} from "./preparation/EventPreparationPage";
 import { OrganizerDetailsPage } from "./settings/OrganizerDetailsPage";
 import { OrganizerBilling } from "./settings/OrganizerBilling";
 import { NotificationBell } from "../../notifications/NotificationBell";
@@ -41,6 +44,7 @@ export function OrganizerShell({
   section,
   inquiryId,
   initialDayId,
+  initialPreparation,
   conversationId,
 }: {
   organizer: OrganizerMembership;
@@ -48,6 +52,7 @@ export function OrganizerShell({
   section: OrganizerSection;
   inquiryId?: string;
   initialDayId?: string;
+  initialPreparation?: PreparationSnapshot;
   conversationId?: string;
 }) {
   const [name, setName] = useState(organizer.name);
@@ -114,6 +119,7 @@ export function OrganizerShell({
               organizerId={organizer.id}
               bookingId={inquiryId}
               initialDayId={initialDayId}
+              initialPreparation={initialPreparation}
               workspaceHref={base}
             />
           )

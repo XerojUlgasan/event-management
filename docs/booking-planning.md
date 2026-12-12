@@ -27,7 +27,7 @@ Customers receive agreed changes, appointment updates, closure updates and confi
 
 ## Event preparation
 
-Organizers can open preparation once a booking is confirmed in Messages or has an **Accepted** status. In **Messages**, open **Event details**, select **Booking**, and choose **Open preparation**. In **Schedule**, select a scheduled event to open that day's timeline directly.
+Business owners and admins can open preparation once a booking is confirmed in Messages or has an **Accepted** status. In **Messages**, open **Event details**, select **Booking**, and choose **Open preparation**. In **Schedule**, select a scheduled event to open that day's timeline directly. **Back to booking** returns to the Booking tab in Messages.
 
 - **Checklist** is shared across the booking. Select **Add task** or open a task to edit it. Tick or clear its checkbox to save immediately. Delivery tasks in the original handoff stay separate.
 - **Customer Requirements** tracks items received outside SALIKHA. Choose **Mark received** to record the actual time, channel and notes, even if the customer sent the item earlier. No upload is needed.

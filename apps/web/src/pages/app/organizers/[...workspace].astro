@@ -1,4 +1,6 @@
 ---
+import { eventPreparationSchema } from "@event-management/contracts/event-preparation";
+import type { PreparationSnapshot } from "../../../components/workspaces/organizer/preparation/EventPreparationPage";
 import {
   organizerBookingHref,
   organizerMessagesHref,
@@ -98,6 +100,8 @@ const detailPath =
       ? `/organizer-operations/conversations/${encodeURIComponent(conversationId)}`
       : null;
 
+let initialPreparation: PreparationSnapshot | undefined;
+
 if (detailPath) {
   const detail = await workspaceRequest(
     Astro.request,
@@ -112,6 +116,19 @@ if (detailPath) {
         ? 404
         : detail.status,
     );
+
+  if (preparation) {
+    const result = eventPreparationSchema.safeParse(await detail.json());
+
+    if (!result.success || result.data.bookingId !== inquiryId?.toLowerCase())
+      return workspaceError(503);
+
+    initialPreparation = {
+      data: result.data,
+      tab: params.get("tab"),
+      loadedAt: Date.now(),
+    };
+  }
 }
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
@@ -125,6 +142,7 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
     {section}
     inquiryId={inquiryId ?? undefined}
     initialDayId={preparation ? (params.get("day") ?? undefined) : undefined}
+    {initialPreparation}
     conversationId={conversationId ?? undefined}
   />
 </SalikhaWorkspaceDocument>

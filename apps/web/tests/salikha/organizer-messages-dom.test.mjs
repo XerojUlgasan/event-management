@@ -380,7 +380,7 @@ function reset() {
   replyCatalog = undefined;
 }
 
-async function mount(id, section = "messages", canQuote = false) {
+async function mount(id, section = "messages", canQuote = false, panel = "") {
   if (root) await act(async () => root.unmount());
 
   container?.remove();
@@ -389,7 +389,7 @@ async function mount(id, section = "messages", canQuote = false) {
     "",
     section === "inquiries"
       ? id
-        ? bookingPath
+        ? bookingPath + panel
         : `${inboxPath}?view=inquiries`
       : id === undefined
         ? inboxPath
@@ -628,6 +628,17 @@ test("Messages links an accepted, unscheduled booking to its workspace preparati
       manager ? `${workspaceHref}/preparation/${inquiryId}` : undefined,
     );
   }
+});
+
+test("Back to booking opens the Booking panel directly and consumes the link", async () => {
+  reset();
+  await mount(inquiryId, "inquiries", true, "&panel=booking");
+  assert.equal(
+    container.querySelector('dialog [role="tab"][aria-selected="true"]')
+      ?.textContent,
+    "Booking",
+  );
+  assert.equal(browser.location.search, `?inquiry=${inquiryId}`);
 });
 
 test("separate requested days appear in the summary even without a single resolved date", async () => {

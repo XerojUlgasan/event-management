@@ -31,18 +31,25 @@ type PreparationTab = (typeof tabs)[number]["value"];
 
 type Selection = { tab: PreparationTab; dayId: string | undefined };
 
+export type PreparationSnapshot = {
+  data: EventPreparation;
+  tab: string | null;
+  loadedAt: number;
+};
+
 type Props = {
   organizerId: string;
   bookingId: string;
   initialDayId?: string;
+  initialPreparation?: PreparationSnapshot;
   workspaceHref: string;
 };
 
-function readSelection(search: string, initialDayId?: string): Selection {
-  const query = new URLSearchParams(search);
-  const dayId = query.get("day") ?? initialDayId;
-
-  const tab = tabs.find(({ value }) => value === query.get("tab"))?.value;
+function readSelection(
+  requestedTab?: string | null,
+  dayId?: string,
+): Selection {
+  const tab = tabs.find(({ value }) => value === requestedTab)?.value;
 
   return { tab: tab ?? (dayId ? "timeline" : "checklist"), dayId };
 }
@@ -60,16 +67,19 @@ function PreparationWorkspace({
   organizerId,
   bookingId,
   initialDayId,
+  initialPreparation,
   workspaceHref,
 }: Props) {
   const { notify } = useNotifications();
   const baseId = useId();
 
   const [selection, setSelection] = useState(() =>
-    readSelection("", initialDayId),
+    readSelection(initialPreparation?.tab, initialDayId),
   );
 
-  const [data, setData] = useState<EventPreparation | null>(null);
+  const [data, setData] = useState<EventPreparation | null>(
+    initialPreparation?.data ?? null,
+  );
   const [loadError, setLoadError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [editor, setEditor] = useState<PreparationEditor | null>(null);
@@ -80,11 +90,17 @@ function PreparationWorkspace({
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const active = useRef(false);
-  const [clock, setClock] = useState(Date.now);
+
+  const [clock, setClock] = useState(
+    () => initialPreparation?.loadedAt ?? Date.now(),
+  );
 
   useEffect(() => {
     function restoreSelection() {
-      setSelection(readSelection(window.location.search, initialDayId));
+      const query = new URLSearchParams(window.location.search);
+      setSelection(
+        readSelection(query.get("tab"), query.get("day") ?? initialDayId),
+      );
     }
 
     restoreSelection();
@@ -97,29 +113,31 @@ function PreparationWorkspace({
     active.current = true;
     let current = true;
 
-    getEventPreparation(organizerId, bookingId).then(
-      (result) => {
-        if (!current) return;
+    // The private page request already fetched this booking to check access.
+    if (!initialPreparation || refresh > 0)
+      getEventPreparation(organizerId, bookingId).then(
+        (result) => {
+          if (!current) return;
 
-        setData(result);
-        setClock(Date.now());
-      },
-      (cause) => {
-        if (current)
-          setLoadError(
-            notificationErrorMessage(
-              cause,
-              "Unable to load event preparation.",
-            ),
-          );
-      },
-    );
+          setData(result);
+          setClock(Date.now());
+        },
+        (cause) => {
+          if (current)
+            setLoadError(
+              notificationErrorMessage(
+                cause,
+                "Unable to load event preparation.",
+              ),
+            );
+        },
+      );
 
     return () => {
       current = false;
       active.current = false;
     };
-  }, [organizerId, bookingId, refresh]);
+  }, [organizerId, bookingId, refresh, initialPreparation]);
 
   useEffect(() => {
     if (!data) return;
@@ -226,7 +244,11 @@ function PreparationWorkspace({
     setEditor(next);
   }
 
-  const context = [data?.eventType?.trim(), data?.contactName?.trim()]
+  const context = [
+    data?.eventType?.trim(),
+    data?.contactName?.trim(),
+    data?.timeZone,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -236,7 +258,9 @@ function PreparationWorkspace({
         title="Event Preparation"
         description={context || undefined}
         actions={
-          <ActionLink href={organizerBookingHref(workspaceHref, bookingId)}>
+          <ActionLink
+            href={organizerBookingHref(workspaceHref, bookingId, "booking")}
+          >
             Back to booking
           </ActionLink>
         }

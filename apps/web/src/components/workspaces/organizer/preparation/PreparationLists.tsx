@@ -469,7 +469,7 @@ export function Timeline({
                         Edit finish time
                       </Button>
                       <Button
-                        variant="ghost"
+                        variant="link"
                         size="small"
                         aria-disabled={busy || undefined}
                         onClick={(event) =>

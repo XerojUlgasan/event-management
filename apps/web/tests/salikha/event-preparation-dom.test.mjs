@@ -386,6 +386,24 @@ function row(title) {
   return button(title).closest("li");
 }
 
+test("the authorized page snapshot is immediately editable without a second read", async () => {
+  const api = backend();
+  await render({
+    initialPreparation: {
+      data: fixture(),
+      tab: "checklist",
+      loadedAt: Date.now(),
+    },
+  });
+  assert.equal(api.requests.length, 0);
+  await click("Complete Confirm venue");
+  assert.deepEqual(
+    api.requests.map(({ method }) => method),
+    ["POST"],
+  );
+  assert.match(row("Confirm venue").textContent, /Completed/);
+});
+
 // URL state belongs to the page, while tasks and requirements belong to the booking.
 test("tabs and days survive reload while booking lists stay shared", async () => {
   const api = backend();
@@ -394,7 +412,7 @@ test("tabs and days survive reload while booking lists stay shared", async () =>
   assert.match(document.body.textContent, /Morgan/);
   assert.equal(
     document.querySelector(".page-head a").getAttribute("href"),
-    `${workspaceHref}/messages?inquiry=${bookingId}`,
+    `${workspaceHref}/messages?inquiry=${bookingId}&panel=booking`,
   );
   assert.equal(document.querySelectorAll("h1").length, 1);
   assert.match(document.body.textContent, /1 of 3 completed/);
