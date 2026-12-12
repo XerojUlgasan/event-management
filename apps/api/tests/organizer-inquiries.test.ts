@@ -2881,10 +2881,32 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
        returning id, name`,
     [organizerId],
   );
-  const path = `/organizers/${organizerId}/inquiries`;
+  const inbox = await (
+    await request("/messages/conversations", catalogCustomer)
+  ).json();
+
+  const summary = inbox.conversations.find(
+    ({ id }: { id: string }) => id === thread.id,
+  );
+
+  const { conversation } = await (
+    await request(`/messages/conversations/${thread.id}`, catalogCustomer)
+  ).json();
+
+  for (const item of [summary, conversation]) {
+    assert.equal(item.organizerId, organizerId);
+    assert.equal(item.organizerSlug, "message-events");
+    assert.equal(item.bookingRequestId, null);
+  }
+
+  const catalog = await (
+    await request(`/organizers/${conversation.organizerSlug}/catalog`)
+  ).json();
+  assert.equal(catalog.organizer.id, conversation.organizerId);
+  const path = `/organizers/${conversation.organizerId}/inquiries`;
   const input = {
     ...submission(),
-    conversationId: thread.id,
+    conversationId: conversation.id,
     requestedDays: [],
     dateFlexible: true,
     datePreference: "Any Saturday",

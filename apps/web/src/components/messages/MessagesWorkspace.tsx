@@ -33,7 +33,10 @@ import type {
   ChatMessage,
 } from "../../lib/data/messages/conversations";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import { ConversationEventInquiry } from "../booking-requests/ConversationEventInquiry";
+import {
+  ConversationEventInquiry,
+  ConversationInquiryAction,
+} from "../booking-requests/ConversationEventInquiry";
 import { Quotations } from "../quotations/Quotations";
 import {
   ConversationContext,
@@ -234,10 +237,6 @@ export function MessagesWorkspace({
     (activeConversation?.id === activeId ? activeConversation : null) ??
     conversations.find((item) => item.id === activeId) ??
     null;
-
-  const hasOrganizerInquiry = Boolean(
-    active?.organizerId && active.organizerSlug,
-  );
 
   const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
   const assistantLabel = active?.isOrganizerAssistant
@@ -703,23 +702,12 @@ export function MessagesWorkspace({
             </h2>
             <small title={activeDetail}>{activeDetail}</small>
           </div>
-          {viewerRole === "customer" &&
-            active &&
-            !active.bookingRequestId &&
-            (!hasOrganizerInquiry ||
-              (active.customerId && !active.isOrganizerAssistant)) && (
-              <Button
-                variant="secondary"
-                className="message-booking-action"
-                aria-label="Create booking request"
-                title="Create booking request"
-                aria-haspopup="dialog"
-                onClick={() => setBookingConversationId(active.id)}
-              >
-                <Icon name="plus" size={20} />
-                <span>Create booking request</span>
-              </Button>
-            )}
+          {viewerRole === "customer" && active && !active.bookingRequestId && (
+            <ConversationInquiryAction
+              conversation={active}
+              onClick={() => setBookingConversationId(active.id)}
+            />
+          )}
           {active && (active.bookingRequestId || onToggleAi) && (
             <div
               className="message-head-actions"

@@ -718,28 +718,101 @@ test("private editor keeps changes after a failed save and can retry", async () 
   assert.equal(saved.sections[0].widgets[0].serviceTerms.includedHours, 6);
 });
 
-test("conversation booking without organizer metadata keeps the chosen package when a new search hides it", async (t) => {
-  const { ConversationEventInquiry } = await server.ssrLoadModule(
-    "/src/components/booking-requests/ConversationEventInquiry.tsx",
+const organizer = {
+  id: "99999999-9999-4999-8999-999999999999",
+  slug: "test-events",
+  name: "Test Events",
+};
+
+const inquiryId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+const legacyConversation = {
+  id: "77777777-7777-4777-8777-777777777777",
+  customerId: "88888888-8888-4888-8888-888888888888",
+  customerName: "Test Customer",
+  organizerName: organizer.name,
+  isOrganizerAssistant: false,
+  bookingRequestId: null,
+  lastMessage: null,
+  unreadCount: 0,
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+const conversation = {
+  ...legacyConversation,
+  organizerId: organizer.id,
+  organizerSlug: organizer.slug,
+};
+
+async function renderCustomerMessages(t, thread, respond) {
+  const { MessagesWorkspace } = await server.ssrLoadModule(
+    "/src/components/messages/MessagesWorkspace.tsx",
   );
-  const queries = [];
-  t.mock.method(globalThis, "fetch", async (url) => {
+  const { AuthProvider } = await server.ssrLoadModule(
+    "/src/lib/auth/AuthProvider.tsx",
+  );
+  const { getMyConversationById } = await server.ssrLoadModule(
+    "/src/lib/data/messages/conversations.ts",
+  );
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     const path = new URL(url);
 
-    if (path.pathname.endsWith("/me")) return json({ role: "customer" });
+    if (path.pathname.endsWith(`/messages/conversations/${thread.id}`))
+      return json({ conversation: thread, messages: [], nextCursor: null });
 
-    assert.ok(path.pathname.endsWith("/packages"));
-    const search = path.searchParams.get("search");
-    queries.push(search);
+    if (path.pathname.endsWith("/me"))
+      return json({ id: thread.customerId, role: "customer" });
 
-    return json({ packages: search ? [] : [packageItem], nextCursor: null });
+    if (path.pathname.endsWith("/ai/agent-profile"))
+      return json({ displayName: "Assistant", greeting: null });
+
+    return respond(path, options);
   });
-  await render(ConversationEventInquiry, {
-    conversationId: "test-thread",
-    onSubmitted: () => assert.fail("Continue must only open the booking form"),
-    onClose() {},
-  });
-  const choices = document.querySelectorAll("button[aria-pressed]");
+  const { conversation: active, messages } = await getMyConversationById(
+    thread.id,
+  );
+  const submitted = [];
+  const empty = { title: "No messages", body: "" };
+  await render(() =>
+    createElement(
+      AuthProvider,
+      null,
+      createElement(MessagesWorkspace, {
+        viewerRole: "customer",
+        conversations: [active],
+        activeConversation: active,
+        activeId: active.id,
+        conversationOpen: true,
+        messages,
+        loading: false,
+        error: null,
+        listEmpty: empty,
+        threadEmpty: empty,
+        onBookingSubmitted: (id) => submitted.push(id),
+      }),
+    ),
+  );
+
+  return submitted;
+}
+
+test("Messages without organizer metadata keeps the chosen legacy package when a search hides it", async (t) => {
+  const queries = [];
+
+  const submitted = await renderCustomerMessages(
+    t,
+    legacyConversation,
+    (path) => {
+      assert.ok(path.pathname.endsWith("/packages"));
+      const search = path.searchParams.get("search");
+      queries.push(search);
+
+      return json({ packages: search ? [] : [packageItem], nextCursor: null });
+    },
+  );
+
+  await click("Create booking request");
+  const choices = document.querySelectorAll("dialog button[aria-pressed]");
   assert.equal(choices[0].getAttribute("aria-pressed"), "true");
   assert.ok(choices[1].textContent.includes(packageItem.name));
   await act(async () => choices[1].click());
@@ -752,6 +825,7 @@ test("conversation booking without organizer metadata keeps the chosen package w
     document.body.textContent.includes("No packages match your search."),
   );
   await click("Continue");
+  assert.deepEqual(submitted, []);
   assert.ok(
     document
       .querySelector(".booking-intro")
@@ -759,45 +833,36 @@ test("conversation booking without organizer metadata keeps the chosen package w
   );
 });
 
-test("shared event inquiry keeps the chosen package when a new search hides it", async (t) => {
-  const { ConversationEventInquiry } = await server.ssrLoadModule(
-    "/src/components/booking-requests/ConversationEventInquiry.tsx",
-  );
-  const { AuthProvider } = await server.ssrLoadModule(
-    "/src/lib/auth/AuthProvider.tsx",
-  );
-  const organizer = {
-    id: "test-organizer",
-    slug: "test-events",
-    name: "Test Events",
-  };
+test("Messages keeps the chosen storefront package across searches and submits to the original conversation", async (t) => {
   let catalogLoads = 0;
-  t.mock.method(globalThis, "fetch", async (url) => {
-    const path = new URL(url);
+  const posts = [];
 
-    if (path.pathname.endsWith("/me")) return json({ role: "customer" });
+  const submitted = await renderCustomerMessages(
+    t,
+    conversation,
+    ({ pathname }, options) => {
+      if (pathname.endsWith(`/organizers/${organizer.id}/inquiries`)) {
+        assert.equal(options.method, "POST");
+        posts.push(JSON.parse(options.body));
 
-    assert.ok(path.pathname.endsWith("/organizers/test-events/catalog"));
-    catalogLoads++;
+        return json(
+          { inquiryId, conversationId: conversation.id, reference: "BR-TEST" },
+          201,
+        );
+      }
 
-    return json({
-      organizer,
-      items: [{ ...packageItem, collection: "packages" }],
-    });
-  });
-  await render(() =>
-    createElement(
-      AuthProvider,
-      null,
-      createElement(ConversationEventInquiry, {
-        conversationId: "test-thread",
-        organizerId: organizer.id,
-        organizerSlug: organizer.slug,
-        onSubmitted: () => assert.fail("Continue must only open event details"),
-        onClose() {},
-      }),
-    ),
+      assert.ok(pathname.endsWith(`/organizers/${organizer.slug}/catalog`));
+      catalogLoads++;
+
+      return json({
+        organizer,
+        items: [{ ...packageItem, collection: "packages" }],
+      });
+    },
   );
+
+  await click("Create booking request");
+  assert.match(document.querySelector("dialog").textContent, /To Test Events/);
   const option = document.querySelector(".pe-reference-option");
   assert.match(option.textContent, /Celebration/);
   await act(async () => option.click());
@@ -819,4 +884,34 @@ test("shared event inquiry keeps the chosen package when a new search hides it",
     document.querySelector(".salikha-inquiry-selections").textContent,
     /Celebration/,
   );
+  await change("Event type", "Wedding");
+  await change("Contact name", "Test Customer");
+  await change("Phone number", "09123456789");
+  await click("Review inquiry");
+  assert.deepEqual(posts, []);
+  assert.deepEqual(submitted, []);
+  await click("Send inquiry");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].conversationId, conversation.id);
+  assert.equal(posts[0].packageId, packageItem.id);
+  assert.deepEqual(submitted, [conversation.id]);
 });
+
+for (const [name, fields] of [
+  ["submitted booking", { bookingRequestId: inquiryId }],
+  ["private assistant", { isOrganizerAssistant: true }],
+]) {
+  test(`Messages hides Create booking request in a ${name} conversation`, async (t) => {
+    await renderCustomerMessages(t, { ...conversation, ...fields }, () =>
+      assert.fail("No booking request expected"),
+    );
+    assert.equal(
+      container.querySelector('[aria-label="Conversation"] h2').textContent,
+      conversation.organizerName,
+    );
+    assert.equal(
+      container.querySelector('button[aria-label="Create booking request"]'),
+      null,
+    );
+  });
+}

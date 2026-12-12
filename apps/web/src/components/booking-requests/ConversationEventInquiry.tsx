@@ -1,9 +1,39 @@
 import { useEffect, useState } from "react";
-import { Button, Dialog } from "@event-management/ui";
+import { Button, Dialog, Icon } from "@event-management/ui";
 import type { OrganizerCatalog } from "@event-management/contracts/organizer-catalog";
+import type { ChatConversation } from "../../lib/data/messages/conversations";
 import { getStorefrontCatalog } from "../../lib/data/salikha/storefront";
 import { ConversationBooking } from "./ConversationBooking";
 import { StorefrontInquiry } from "./StorefrontInquiry";
+
+export function ConversationInquiryAction({
+  conversation,
+  onClick,
+}: {
+  conversation: ChatConversation;
+  onClick: () => void;
+}) {
+  if (
+    conversation.organizerId &&
+    conversation.organizerSlug &&
+    (!conversation.customerId || conversation.isOrganizerAssistant)
+  )
+    return null;
+
+  return (
+    <Button
+      variant="secondary"
+      className="message-booking-action"
+      aria-label="Create booking request"
+      title="Create booking request"
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      <Icon name="plus" size={20} />
+      <span>Create booking request</span>
+    </Button>
+  );
+}
 
 export function ConversationEventInquiry({
   conversationId,
