@@ -1,4 +1,5 @@
 import { Badge, Button } from "@event-management/ui";
+import { useRef } from "react";
 import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
 import {
@@ -50,20 +51,29 @@ export function ConversationEventPreparation({
   state: ConversationPreparationState;
   onRetry: () => void;
 }) {
-  if (state.status === "loading")
-    return (
-      <p className="conversation-details-note" role="status">
-        Loading event preparation…
-      </p>
-    );
+  const preparation = useRef<HTMLDivElement>(null);
 
-  if (state.status === "failed")
+  if (state.status !== "loaded")
     return (
-      <div role="alert" className="conversation-context-error">
-        <p>Unable to load event preparation.</p>
-        <Button variant="secondary" onClick={onRetry}>
-          Try again
-        </Button>
+      <div ref={preparation} tabIndex={-1}>
+        {state.status === "loading" ? (
+          <p className="conversation-details-note" role="status">
+            Loading event preparation…
+          </p>
+        ) : (
+          <div role="alert" className="conversation-context-error">
+            <p>Unable to load event preparation.</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                preparation.current?.focus({ preventScroll: true });
+                onRetry();
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
       </div>
     );
 
@@ -80,7 +90,7 @@ export function ConversationEventPreparation({
   }
 
   return (
-    <div className="conversation-preparation">
+    <div ref={preparation} className="conversation-preparation" tabIndex={-1}>
       <section>
         <h4>Customer Requirements</h4>
         {requirements.length ? (

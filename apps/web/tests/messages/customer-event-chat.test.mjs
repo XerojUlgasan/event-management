@@ -392,6 +392,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
     "Event details",
   );
   await click(document.querySelector(".conversation-context-error button"));
+  assert.equal(document.activeElement, customerPreparation());
   assert.deepEqual(
     [...customerPreparation().querySelectorAll("h4")].map(
       (section) => section.textContent,
