@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import { createPage } from "@event-management/contracts/pagination";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { eventPreparationEligible } from "../../data/booking-requests/event-preparation.js";
 import {
   encodePageCursor,
   parsePageCursor,
@@ -157,6 +158,7 @@ export async function listOrganizerScheduleService(
       "b.event_type as eventType",
       contactName,
       "e.status",
+      eventPreparationEligible.as("canPrepare"),
     ])
     .$narrowType<{ startsAt: Date; endsAt: Date }>()
     .orderBy("e.day", "asc")

@@ -537,6 +537,8 @@ model BookingRequest {
   history BookingRequestStatusHistory[]
   conversation Conversation? @relation("BookingRequestConversation")
   eventDays EventDay[]
+  checklistItems EventChecklistItem[]
+  customerRequirements EventCustomerRequirement[]
   @@index([customerId, createdAt])
   @@index([organizerId, venueId])
   @@unique([organizerId, id])
@@ -574,12 +576,71 @@ model EventDay {
   firstScheduledDay EventDay? @relation("EventDayRequest")
   replacementEventDay EventDay? @relation("EventDayReplacement", fields: [replacementEventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "event_days_replacement_same_booking_fkey")
   replacedEventDays EventDay[] @relation("EventDayReplacement")
+  timelineItems EventTimelineItem[]
 
   @@unique([id, bookingRequestId])
   @@unique([requestedEventDayId, bookingRequestId])
   @@index([bookingRequestId, day])
   @@index([replacementEventDayId, bookingRequestId])
   @@map("event_days")
+}
+
+enum EventTimelineStatus {
+  pending
+  completed
+
+  @@map("event_timeline_status")
+}
+
+// SQL requires a finish time exactly when the activity is completed.
+model EventTimelineItem {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
+  activity String
+  description String?
+  scheduledAt DateTime @map("scheduled_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  status EventTimelineStatus @default(pending)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([eventDayId, scheduledAt, id], map: "event_timeline_items_day_schedule_idx")
+  @@map("event_timeline_items")
+}
+
+model EventChecklistItem {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String @map("booking_id") @db.Uuid
+  task String
+  notes String?
+  dueAt DateTime? @map("due_at") @db.Timestamptz(6)
+  isRequired Boolean @map("is_required")
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  booking BookingRequest @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([bookingId, dueAt, id], map: "event_checklist_items_booking_due_idx")
+  @@map("event_checklist_items")
+}
+
+model EventCustomerRequirement {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String @map("booking_id") @db.Uuid
+  requirement String
+  description String?
+  dueAt DateTime? @map("due_at") @db.Timestamptz(6)
+  isRequired Boolean @map("is_required")
+  receivedAt DateTime? @map("received_at") @db.Timestamptz(6)
+  receivedVia String? @map("received_via")
+  notes String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  booking BookingRequest @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([bookingId, dueAt, id], map: "event_customer_requirements_booking_due_idx")
+  @@map("event_customer_requirements")
 }
 
 // SQL also enforces case-insensitive uniqueness for custom service names.

@@ -5,6 +5,8 @@
 
 import type { ColumnType } from "kysely";
 
+export type EventTimelineStatus = "completed" | "pending";
+
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
@@ -147,6 +149,32 @@ export interface Conversations {
   updated_at: Generated<Timestamp>;
 }
 
+export interface EventChecklistItems {
+  booking_id: string;
+  completed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  due_at: Timestamp | null;
+  id: Generated<string>;
+  is_required: boolean;
+  notes: string | null;
+  task: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface EventCustomerRequirements {
+  booking_id: string;
+  created_at: Generated<Timestamp>;
+  description: string | null;
+  due_at: Timestamp | null;
+  id: Generated<string>;
+  is_required: boolean;
+  notes: string | null;
+  received_at: Timestamp | null;
+  received_via: string | null;
+  requirement: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface EventDays {
   booking_request_id: string;
   created_at: Generated<Timestamp>;
@@ -172,6 +200,18 @@ export interface EventServices {
   requested_hours: Numeric | null;
   service_id: string | null;
   service_name: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface EventTimelineItems {
+  activity: string;
+  created_at: Generated<Timestamp>;
+  description: string | null;
+  event_day_id: string;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  scheduled_at: Timestamp;
+  status: Generated<EventTimelineStatus>;
   updated_at: Generated<Timestamp>;
 }
 
@@ -497,8 +537,11 @@ export interface DB {
   business_information: BusinessInformation;
   catalog_knowledge: CatalogKnowledge;
   conversations: Conversations;
+  event_checklist_items: EventChecklistItems;
+  event_customer_requirements: EventCustomerRequirements;
   event_days: EventDays;
   event_services: EventServices;
+  event_timeline_items: EventTimelineItems;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
   inquiry_consultations: InquiryConsultations;
