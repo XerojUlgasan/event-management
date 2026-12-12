@@ -1,14 +1,36 @@
+import { isDeepStrictEqual } from "node:util";
+import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import {
+  calendarDateInTimeZone,
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
-import type {
-  InquiryAgreedScope,
-  InquiryCheckGroup,
+import {
+  inquiryCheckGroupSchema,
+  type InquiryAgreedScope,
+  type InquiryCheck,
+  type InquiryCheckGroup,
 } from "@event-management/contracts/inquiry-workflow";
-import type { bookingRequestDtos } from "./booking-request-response.js";
 
-type Booking = Awaited<ReturnType<typeof bookingRequestDtos>>[number];
+type Booking = {
+  requestedDays:
+    { date: string; startsAt: string | null; endsAt: string | null }[] | null;
+  requestedServices: Pick<
+    ReviewedBookingService,
+    "name" | "hours" | "origin" | "notes" | "offer"
+  >[];
+  inquiryDetails: {
+    venue: { name: string } | null;
+    venuePreference: string | null;
+    package: { name: string } | null;
+    guestCount: number | null;
+    budget: string | null;
+    dateFlexible: boolean;
+    datePreference: string | null;
+  };
+  timeZone: string;
+  packageName: string | null;
+};
 
 export type WorkflowScopeDetail = { label: string; value: string };
 
@@ -26,7 +48,7 @@ function localClock(value: string | null, timeZone: string) {
 export function submittedWorkflowScope(booking: Booking): InquiryAgreedScope {
   const { inquiryDetails, requestedDays, timeZone } = booking;
   const day = requestedDays?.length === 1 ? requestedDays[0] : undefined;
-  const venue = [inquiryDetails?.venue?.name, booking.preferredVenueLocation]
+  const venue = [inquiryDetails.venue?.name, inquiryDetails.venuePreference]
     .filter(Boolean)
     .join(" · ");
 
@@ -35,13 +57,13 @@ export function submittedWorkflowScope(booking: Booking): InquiryAgreedScope {
   );
 
   return {
-    eventDate: day?.date ?? booking.preferredDate,
-    startTime: localClock(day?.startsAt ?? booking.startsAt, timeZone),
-    endTime: localClock(day?.endsAt ?? booking.endsAt, timeZone),
+    eventDate: day?.date ?? null,
+    startTime: localClock(day?.startsAt ?? null, timeZone),
+    endTime: localClock(day?.endsAt ?? null, timeZone),
     timeZone,
     venue: venue || null,
-    guestCount: booking.guestCount,
-    packageName: inquiryDetails?.package?.name ?? booking.packageName,
+    guestCount: inquiryDetails.guestCount,
+    packageName: inquiryDetails.package?.name ?? booking.packageName,
     services:
       services
         .map((service) =>
@@ -50,7 +72,26 @@ export function submittedWorkflowScope(booking: Booking): InquiryAgreedScope {
             : `${service.name} (${service.hours} h)`,
         )
         .join(", ") || null,
-    budget: booking.budget,
+    budget: inquiryDetails.budget,
+  };
+}
+
+export function resolvedWorkflowScope(
+  booking: Booking,
+  agreed: InquiryAgreedScope,
+  submitted = submittedWorkflowScope(booking),
+): InquiryAgreedScope {
+  const selected =
+    agreed.eventDate &&
+    booking.requestedDays?.find((day) => day.date === agreed.eventDate);
+
+  return {
+    ...submitted,
+    ...(selected && {
+      startTime: localClock(selected.startsAt, booking.timeZone),
+      endTime: localClock(selected.endsAt, booking.timeZone),
+    }),
+    ...agreed,
   };
 }
 
@@ -82,47 +123,102 @@ export const scopeDetail = (
   value: value == null ? "Not provided" : String(value),
 });
 
+function serviceDetails(booking: Booking) {
+  return booking.requestedServices.flatMap(({ name, notes, offer }) => {
+    const rows = notes ? [scopeDetail(`${name} notes`, notes)] : [];
+
+    if (offer) {
+      const price = [
+        offer.fixedPricePesos != null &&
+          `₱${offer.fixedPricePesos} for ${offer.includedHours} h`,
+        `₱${offer.hourlyRatePesos}/h`,
+        offer.totalHours != null && `${offer.totalHours} h total`,
+      ].filter(Boolean);
+      rows.push(scopeDetail(`${name} offer`, price.join(" · ")));
+    }
+
+    return rows;
+  });
+}
+
 export function feasibilityScope(
-  booking: Booking,
+  booking: Booking & { eventType: string },
   submitted: InquiryAgreedScope,
-  agreed: InquiryAgreedScope | null,
+  agreed: InquiryAgreedScope,
   group: InquiryCheckGroup,
 ) {
-  const scope = { ...submitted, ...agreed };
+  const scope = resolvedWorkflowScope(booking, agreed, submitted);
 
   const keys = (fields: (keyof InquiryAgreedScope)[]) =>
     fields.map((field) => scopeDetail(inquiryScopeLabels[field], scope[field]));
 
   if (group === "services_and_budget")
-    return keys([
-      "guestCount",
-      "packageName",
-      "services",
-      "budget",
-      "commitments",
-    ]);
+    return [
+      ...keys([
+        "guestCount",
+        "packageName",
+        "services",
+        "budget",
+        "commitments",
+      ]),
+      ...serviceDetails(booking),
+    ];
 
   const requestedDays = booking.requestedDays ?? [];
 
-  const dates = requestedDays.map((day) => {
-    const start = localClock(day.startsAt, booking.timeZone);
-    const end = localClock(day.endsAt, booking.timeZone);
+  const dates =
+    agreed.eventDate === undefined && requestedDays.length > 1
+      ? requestedDays.map((day) => {
+          const start =
+            agreed.startTime === undefined
+              ? localClock(day.startsAt, booking.timeZone)
+              : agreed.startTime;
+          const end =
+            agreed.endTime === undefined
+              ? localClock(day.endsAt, booking.timeZone)
+              : agreed.endTime;
 
-    return start && end && requestedDays.length > 1
-      ? `${day.date} (${start}–${end})`
-      : day.date;
-  });
+          return start || end
+            ? `${day.date} (${start ?? "?"}–${end ?? "?"})`
+            : day.date;
+        })
+      : [];
 
   const date =
-    agreed && Object.hasOwn(agreed, "eventDate")
-      ? scope.eventDate
+    agreed.eventDate !== undefined
+      ? agreed.eventDate
       : dates.join(", ") ||
         scope.eventDate ||
-        (booking.inquiryDetails?.dateFlexible ? "Flexible date" : null);
+        (booking.inquiryDetails.dateFlexible ? "Flexible date" : null);
+
+  // The same clock can mean two hours or 26 hours. Keep the day boundary
+  // visible even if an agreement moves a single requested date.
+  const overnight =
+    agreed.endTime === null || agreed.eventDate === null
+      ? []
+      : requestedDays.flatMap((day) => {
+          if (
+            !day.endsAt ||
+            (requestedDays.length > 1 &&
+              agreed.eventDate &&
+              agreed.eventDate !== day.date) ||
+            calendarDateInTimeZone(new Date(day.endsAt), booking.timeZone) ===
+              day.date
+          )
+            return [];
+
+          return [agreed.eventDate ?? day.date];
+        });
+
   const dateAndTime = [
     scopeDetail("Date", date),
     ...keys(["startTime", "endTime", "timeZone"]),
-    ...(!agreed?.eventDate && booking.inquiryDetails?.datePreference
+    ...(overnight.length
+      ? [scopeDetail("Overnight start dates", overnight.join(", "))]
+      : []),
+    ...((agreed.eventDate === undefined ||
+      (agreed.eventDate && agreed.eventDate === submitted.eventDate)) &&
+    booking.inquiryDetails.datePreference
       ? [scopeDetail("Date preference", booking.inquiryDetails.datePreference)]
       : []),
   ];
@@ -134,4 +230,34 @@ export function feasibilityScope(
         ...keys(["commitments"]),
       ]
     : [...dateAndTime, ...keys(["venue", "guestCount", "setupWindow"])];
+}
+
+export function workflowChecks(
+  booking: Booking & { eventType: string },
+  submitted: InquiryAgreedScope,
+  agreed: InquiryAgreedScope,
+  savedChecks: InquiryCheck[],
+): InquiryCheck[] {
+  return inquiryCheckGroupSchema.options.map((group) => {
+    const scope = feasibilityScope(booking, submitted, agreed, group);
+
+    const saved = savedChecks.find((entry) => entry.group === group);
+
+    if (!saved)
+      return {
+        group,
+        scope,
+        status: "unchecked",
+        checkedAt: null,
+        note: null,
+        stale: false,
+      };
+
+    if (saved.status === "unchecked") return { ...saved, scope, stale: false };
+
+    return {
+      ...saved,
+      stale: saved.stale || !isDeepStrictEqual(saved.scope, scope),
+    };
+  });
 }

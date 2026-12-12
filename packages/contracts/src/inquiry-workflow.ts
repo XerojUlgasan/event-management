@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bookingDraftFieldsSchema } from "./booking-draft.js";
 import { inquiryTerminalStateSchema } from "./booking-requests.js";
 
 export const INQUIRY_WORKFLOW_LIMITS = {
@@ -28,7 +29,7 @@ const date = z.iso.date().refine((value) => !value.startsWith("0000-"));
 
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 
-const timeZone = z.string().min(1).max(100);
+const timeZone = bookingDraftFieldsSchema.shape.timeZone.unwrap();
 
 const limits = INQUIRY_WORKFLOW_LIMITS;
 
@@ -93,12 +94,14 @@ export const inquiryCheckSchema = z.object({
 });
 
 export const inquiryConsultationSchema = z.object({
+  id: z.uuid(),
   kind: consultationType,
   date,
   time: clock,
   timeZone,
   location: z.string(),
   status: z.enum(["scheduled", "cancelled", "completed"]),
+  decisions: z.string().nullable(),
 });
 
 export const inquiryWorkflowHistorySchema = z.object({
@@ -117,12 +120,13 @@ export const inquiryWorkflowSchema = z.object({
   confirmedAt: z.iso.datetime().nullable(),
   timeZone,
   submittedScope: submittedScopeSchema,
-  agreedScope: inquiryAgreedScopeSchema.nullable(),
+  agreedDetails: inquiryAgreedScopeSchema,
+  resolvedDetails: submittedScopeSchema,
   checks: z.array(inquiryCheckSchema),
   followUp: z
     .object({ action: z.string(), dueOn: date.nullable(), timeZone })
     .nullable(),
-  consultation: inquiryConsultationSchema.nullable(),
+  consultations: z.array(inquiryConsultationSchema),
   history: z.array(inquiryWorkflowHistorySchema),
   historyNextCursor: z.number().int().positive().nullable(),
 });
@@ -133,6 +137,15 @@ const followUp = {
   action: text(limits.nextAction),
   dueOn: date,
 };
+
+const appointment = {
+  type: consultationType,
+  date,
+  time: clock,
+  location: text(limits.location),
+};
+
+const consultationId = z.uuid().toLowerCase();
 
 const isMeetingLink = (value: string) => {
   if (!URL.canParse(value)) return false;
@@ -158,13 +171,10 @@ const inquiryWorkflowActionSchema = z
     }),
     z.strictObject({
       kind: z.literal("record_agreement"),
-      scope: z
-        .strictObject(agreementFields)
-        .partial()
-        .refine(
-          (scope) => Object.keys(scope).length > 0,
-          "Enter an agreed detail",
-        ),
+      scope: inquiryAgreedScopeSchema.refine(
+        (scope) => Object.keys(scope).length > 0,
+        "Enter an agreed detail",
+      ),
     }),
     z.strictObject({ kind: z.literal("set_follow_up"), ...followUp }),
     z.strictObject({ kind: z.literal("complete_follow_up") }),
@@ -176,14 +186,20 @@ const inquiryWorkflowActionSchema = z
     }),
     z.strictObject({
       kind: z.literal("schedule_consultation"),
-      type: consultationType,
-      date,
-      time: clock,
-      location: text(limits.location),
+      ...appointment,
     }),
-    z.strictObject({ kind: z.literal("cancel_consultation") }),
+    z.strictObject({
+      kind: z.literal("reschedule_consultation"),
+      consultationId,
+      ...appointment,
+    }),
+    z.strictObject({
+      kind: z.literal("cancel_consultation"),
+      consultationId,
+    }),
     z.strictObject({
       kind: z.literal("record_consultation_outcome"),
+      consultationId,
       decisions: text(limits.decisions),
       nextAction: followUp.action,
       dueOn: date.nullable(),
@@ -197,7 +213,11 @@ const inquiryWorkflowActionSchema = z
         message: "Enter a staff note for Other",
       });
 
-    if (action.kind !== "schedule_consultation") return;
+    if (
+      action.kind !== "schedule_consultation" &&
+      action.kind !== "reschedule_consultation"
+    )
+      return;
 
     if (action.type === "call" && !isMeetingLink(action.location))
       ctx.addIssue({

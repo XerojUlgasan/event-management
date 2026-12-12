@@ -143,7 +143,7 @@ async function submitInquiry(
     phoneNumber: "+63 917 123 4567",
     timeZone: "Asia/Manila",
     requestedDays: [{ date: "2099-12-05" }],
-    guestCount: 80,
+    guestCount: 22,
     venueMode: "outside",
     venueDetails: "Hilltop Pavilion",
   })) as { inquiryId: string; conversationId: string };
@@ -188,7 +188,7 @@ test("workflow actions retain private scope and history, serialize retries and d
     await call(path, 200, member, undefined, edge),
   );
   assert.equal(start.timeZone, "America/Los_Angeles");
-  assert.equal(start.submittedScope.guestCount, 80);
+  assert.equal(start.submittedScope.guestCount, 22);
   assert.equal(start.submittedScope.venue, "Hilltop Pavilion");
   assert.equal(start.revision, 0);
   assert.ok(start.checks.every((check) => check.status === "unchecked"));
@@ -202,7 +202,10 @@ test("workflow actions retain private scope and history, serialize retries and d
     actionPayload(0, { kind: "complete_follow_up" }),
   );
   await call(customerThread, 404, otherCustomer);
-  assert.equal(await getInquiryAgreedScope(db, inquiryId), null);
+  assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {});
+  assert.deepEqual(start.agreedDetails, {});
+  assert.deepEqual(start.consultations, []);
+  assert.equal(start.resolvedDetails.guestCount, 22);
 
   let revision = start.revision;
   await db
@@ -268,10 +271,45 @@ test("workflow actions retain private scope and history, serialize retries and d
       .where("id", "=", inquiryId)
       .executeTakeFirstOrThrow()
   ).updated_at;
+  const explicit = await save({
+    kind: "record_agreement",
+    scope: { guestCount: 22, timeZone: "Asia/Manila" },
+  });
+  assert.deepEqual(explicit.agreedDetails, {
+    guestCount: 22,
+    timeZone: "Asia/Manila",
+  });
+  assert.ok(explicit.checks.every((check) => !check.stale));
+  const guestUpdate = await save({
+    kind: "record_agreement",
+    scope: { guestCount: 30 },
+  });
+  assert.deepEqual(
+    guestUpdate.checks.map(({ stale }) => stale),
+    [false, true, true],
+  );
+  assert.equal(guestUpdate.submittedScope.guestCount, 22);
+  assert.equal(guestUpdate.resolvedDetails.guestCount, 30);
+  assert.equal(
+    guestUpdate.checks[1]?.scope.find(({ label }) => label === "Guests")?.value,
+    "22",
+  );
+  const checkedServices = await save({
+    kind: "record_check",
+    group: "services_and_budget",
+    status: "works",
+    note: "Rechecked for 30 guests",
+  });
+  assert.deepEqual(
+    checkedServices.checks.map(({ stale }) => stale),
+    [false, true, false],
+  );
   const changed = await save({
     kind: "record_agreement",
-    scope: { eventDate: "2099-12-06" },
+    scope: { eventDate: null },
   });
+  assert.equal(changed.resolvedDetails.eventDate, null);
+  assert.equal(changed.submittedScope.eventDate, "2099-12-05");
   assert.deepEqual(
     changed.checks.map(({ stale }) => stale),
     [true, true, false],
@@ -292,19 +330,29 @@ test("workflow actions retain private scope and history, serialize retries and d
       .where("token_hash", "=", hashSessionToken(memberToken))
       .executeTakeFirstOrThrow()
   ).user_id;
-  const guestUpdate = await save({
-    kind: "record_agreement",
-    scope: { guestCount: 100 },
-  });
-  assert.deepEqual(
-    guestUpdate.checks.map(({ stale }) => stale),
-    [true, true, true],
-  );
-  assert.equal(guestUpdate.submittedScope.guestCount, 80);
   assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {
-    eventDate: "2099-12-06",
-    guestCount: 100,
+    eventDate: null,
+    guestCount: 30,
+    timeZone: "Asia/Manila",
   });
+  const checkRows = await pool.query(
+    "select check_type, status, checked_by, is_stale, scope_snapshot from inquiry_feasibility_checks where booking_request_id = $1 order by check_type",
+    [inquiryId],
+  );
+  assert.equal(checkRows.rowCount, 3);
+  assert.ok(checkRows.rows.every((row) => row.checked_by === memberId));
+  assert.deepEqual(
+    checkRows.rows.map((row) => [row.check_type, row.is_stale]),
+    [
+      ["date_and_crew", true],
+      ["services_and_budget", false],
+      ["venue_and_setup", true],
+    ],
+  );
+  assert.deepEqual(checkRows.rows[0].scope_snapshot, changed.checks[0]?.scope);
+  const reloaded = inquiryWorkflowSchema.parse(await call(path, 200, member));
+  assert.deepEqual(reloaded.checks, changed.checks);
+  assert.deepEqual(reloaded.agreedDetails, changed.agreedDetails);
   assert.ok(
     (
       await db
@@ -318,12 +366,12 @@ test("workflow actions retain private scope and history, serialize retries and d
     kind: "record_check",
     group: "date_and_crew",
     status: "works",
-    note: "Sunday crew available",
+    note: "Waiting on new date",
   });
   assert.equal(rechecked.checks[0]?.stale, false);
   assert.equal(
     rechecked.checks[0]?.scope.find(({ label }) => label === "Date")?.value,
-    "2099-12-06",
+    "Not provided",
   );
 
   const reminder = await save({
@@ -379,31 +427,129 @@ test("workflow actions retain private scope and history, serialize retries and d
   ]);
   assert.deepEqual(first, replay);
   revision++;
-  assert.equal(first.consultation.timeZone, "America/Los_Angeles");
+  assert.equal(first.consultations.length, 1);
+  const firstCall = first.consultations[0];
+  assert.equal(firstCall.timeZone, "America/Los_Angeles");
   await call(path, 409, member, {
     ...request,
     action: { ...schedule, time: "11:00" },
   });
-  const moved = await save({
+  const both = await save({
     ...schedule,
     type: "visit",
     time: "11:00",
     location: "52 Hilltop Avenue, Quezon City",
   });
-  assert.equal(moved.consultation?.time, "11:00");
+  assert.equal(both.consultations.length, 2);
+
+  const visit = both.consultations.find((entry) => entry.kind === "visit")!;
+
+  assert.ok(visit);
+  assert.notEqual(visit.id, firstCall.id);
+  const move = {
+    ...schedule,
+    kind: "reschedule_consultation" as const,
+    consultationId: firstCall.id,
+    time: "15:00",
+  };
+  await call(path, 409, member, actionPayload(revision - 1, move));
+  await call(
+    path,
+    409,
+    member,
+    actionPayload(revision, { ...move, consultationId: randomUUID() }),
+  );
+  await call(path, 400, member, {
+    requestId: randomUUID(),
+    expectedRevision: revision,
+    action: { kind: "cancel_consultation" },
+  });
+  const otherInquiry = await submitInquiry(business, await account());
+  await call(
+    workflowPath(otherInquiry.inquiryId),
+    409,
+    member,
+    actionPayload(0, move),
+  );
+  const moved = await save(move);
+  assert.deepEqual(
+    moved.consultations.find((entry) => entry.id === visit.id),
+    visit,
+  );
   assert.equal(
-    (await save({ kind: "cancel_consultation" })).consultation?.status,
+    moved.consultations.find((entry) => entry.id === firstCall.id)?.time,
+    "15:00",
+  );
+  const cancel = {
+    kind: "cancel_consultation" as const,
+    consultationId: firstCall.id,
+  };
+  const cancelled = await save(cancel);
+  assert.equal(
+    cancelled.consultations.find((entry) => entry.id === firstCall.id)?.status,
     "cancelled",
   );
-  await save(schedule);
+  assert.deepEqual(
+    cancelled.consultations.find((entry) => entry.id === visit.id),
+    visit,
+  );
+  await call(path, 409, member, actionPayload(revision, move));
+  await save({
+    kind: "set_follow_up",
+    action: "Earlier staff action",
+    dueOn: "2099-12-03",
+  });
   const outcome = await save({
     kind: "record_consultation_outcome",
+    consultationId: visit.id,
     decisions: "Private decision",
     nextAction: "Confirm access",
     dueOn: "2099-12-04",
   });
-  assert.equal(outcome.consultation?.status, "completed");
   assert.equal(outcome.followUp?.action, "Confirm access");
+  assert.equal(outcome.history[0]?.note, "Private decision");
+  assert.ok(
+    outcome.history[0]?.scope.some((entry) => entry.value === visit.location),
+  );
+  const afterOutcome = inquiryWorkflowSchema.parse(
+    await call(path, 200, member, undefined, edge),
+  );
+  assert.deepEqual(afterOutcome.consultations, outcome.consultations);
+  assert.deepEqual(afterOutcome.followUp, outcome.followUp);
+  assert.deepEqual(
+    afterOutcome.consultations.find((entry) => entry.id === visit.id),
+    { ...visit, status: "completed", decisions: "Private decision" },
+  );
+  assert.equal(
+    afterOutcome.consultations.find((entry) => entry.id === firstCall.id)
+      ?.decisions,
+    null,
+  );
+  await call(
+    path,
+    409,
+    member,
+    actionPayload(revision, { ...cancel, consultationId: visit.id }),
+  );
+  const appointments = await pool.query(
+    "select id, created_by, status, scheduled_at, decisions from inquiry_consultations where booking_request_id = $1 order by scheduled_at",
+    [inquiryId],
+  );
+  assert.equal(appointments.rowCount, 2);
+  assert.ok(appointments.rows.every((row) => row.created_by === memberId));
+  assert.equal(appointments.rows[0].id, visit.id);
+  assert.equal(appointments.rows[0].decisions, "Private decision");
+  assert.equal(
+    appointments.rows[1].scheduled_at.toISOString(),
+    "2099-12-02T23:00:00.000Z",
+  );
+  const {
+    rows: [workflow],
+  } = await pool.query(
+    "select details from inquiry_workflows where booking_request_id = $1",
+    [inquiryId],
+  );
+  assert.deepEqual(workflow.details, {});
   await call(
     path,
     400,
@@ -496,13 +642,30 @@ test("workflow actions retain private scope and history, serialize retries and d
     [
       "agreed_details_updated",
       "agreed_details_updated",
+      "agreed_details_updated",
+      "consultation_scheduled",
       "consultation_scheduled",
       "consultation_rescheduled",
       "consultation_cancelled",
-      "consultation_scheduled",
       "inquiry_closed",
     ],
   );
+
+  const rescheduleMessage = milestones.find(
+    (row) => row.inquiry_milestone === "consultation_rescheduled",
+  )!.body;
+
+  assert.match(rescheduleMessage, /Previously.*10:00/);
+  assert.match(rescheduleMessage, /15:00/);
+
+  const cancellationMessage = milestones.find(
+    (row) => row.inquiry_milestone === "consultation_cancelled",
+  )!.body;
+
+  assert.match(cancellationMessage, /Video call/);
+  assert.match(cancellationMessage, /2099-12-02/);
+  assert.match(cancellationMessage, /15:00/);
+  assert.doesNotMatch(cancellationMessage, /Hilltop Avenue/);
   const read = await call(customerThread, 200, customer);
   const organizerRead = await call(organizerThread, 200, member);
 
@@ -557,6 +720,25 @@ test("public actions without an authorized thread leave the private workflow unc
   assert.equal(state.revision, 0);
   assert.deepEqual(state.history, []);
 
+  for (const action of [
+    { kind: "record_agreement", scope: { guestCount: 30, eventDate: null } },
+    {
+      kind: "schedule_consultation",
+      type: "visit",
+      date: "2099-12-04",
+      time: "10:00",
+      location: "Garden Terrace",
+    },
+  ] as const) {
+    await call(
+      path,
+      409,
+      admin,
+      actionPayload(0, action, state.bookingRevision),
+    );
+    assert.deepEqual(await call(path, 200, admin), state);
+  }
+
   await db
     .updateTable("booking_requests")
     .set({ submission_key: null })
@@ -598,6 +780,90 @@ function customerPatch(
     body: JSON.stringify(input),
   });
 }
+
+test("later customer time entry flags only previously checked date inputs, under the booking revision", async () => {
+  const business = await organizer("Time entry");
+  const admin = await account(business, "admin");
+  const customer = await account();
+  const { inquiryId } = await submitInquiry(business, customer);
+  const path = workflowPath(inquiryId);
+  let state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+
+  for (const { group } of state.checks) {
+    state = inquiryWorkflowSchema.parse(
+      await call(
+        path,
+        200,
+        admin,
+        actionPayload(
+          state.revision,
+          { kind: "record_check", group, status: "works", note: null },
+          state.bookingRevision,
+        ),
+      ),
+    );
+  }
+
+  const saved = await customerPatch(
+    `${inquiryId}/requested-days/2099-12-05/times`,
+    customer,
+    {
+      startsAt: "2099-12-05T10:00:00Z",
+      endsAt: "2099-12-05T18:00:00Z",
+      expectedUpdatedAt: state.bookingRevision,
+    },
+  );
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const { rows } = await pool.query(
+    "select check_type, is_stale from inquiry_feasibility_checks where booking_request_id = $1 order by check_type",
+    [inquiryId],
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.check_type, row.is_stale]),
+    [
+      ["date_and_crew", true],
+      ["services_and_budget", false],
+      ["venue_and_setup", true],
+    ],
+  );
+  const current = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  assert.notEqual(current.bookingRevision, state.bookingRevision);
+  assert.equal(current.resolvedDetails.startTime, "18:00");
+  assert.deepEqual(current.checks[0]?.scope, state.checks[0]?.scope);
+  assert.deepEqual(
+    current.checks.map((check) => check.stale),
+    [true, true, false],
+  );
+  const recheck = {
+    kind: "record_check",
+    group: "date_and_crew",
+    status: "works",
+    note: null,
+  } as const;
+  await call(
+    path,
+    409,
+    admin,
+    actionPayload(state.revision, recheck, state.bookingRevision),
+  );
+  const reviewed = inquiryWorkflowSchema.parse(
+    await call(
+      path,
+      200,
+      admin,
+      actionPayload(current.revision, recheck, current.bookingRevision),
+    ),
+  );
+  assert.deepEqual(
+    reviewed.checks.map((check) => check.stale),
+    [false, true, false],
+  );
+  assert.equal(
+    reviewed.checks[0]?.scope.find((detail) => detail.label === "Start time")
+      ?.value,
+    "18:00",
+  );
+});
 
 test("declined and cancelled inquiries reject new staff workflow, proposal and waiting actions", async () => {
   const business = await organizer("History");
@@ -669,8 +935,8 @@ test("declined and cancelled inquiries reject new staff workflow, proposal and w
     );
     assert.equal(persisted.terminalState, status);
     assert.deepEqual(persisted.history, []);
-    assert.equal(persisted.agreedScope, null);
-    assert.equal(persisted.consultation, null);
+    assert.deepEqual(persisted.agreedDetails, {});
+    assert.deepEqual(persisted.consultations, []);
     assert.equal(persisted.followUp, null);
   }
 });
@@ -873,4 +1139,14 @@ test("customer cancellation waiting on a confirmation sees the workflow committe
   assert.equal(bookingRequest.updatedAt, start.bookingRevision);
   assert.equal(bookingRequest.requestedDays[0].startsAt, null);
   assert.equal((await call(path, 200, owner)).terminalState, "confirmed");
+  await call(
+    path,
+    409,
+    owner,
+    actionPayload(
+      start.revision,
+      { kind: "record_agreement", scope: { guestCount: 30 } },
+      start.bookingRevision,
+    ),
+  );
 });
