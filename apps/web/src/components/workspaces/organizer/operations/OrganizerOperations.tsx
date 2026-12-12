@@ -334,7 +334,10 @@ function InquiryDetails({
               key={inquiryId}
               inquiry={bookingRequest}
               organizer={{ id: organizerId, slug: organizerSlug }}
-              onChange={refreshConfirmation}
+              onChange={() => {
+                setWorkflowVersion((version) => version + 1);
+                refreshConfirmation();
+              }}
               readOnly={!!(attention?.closed || attention?.confirmed)}
             />
           )}

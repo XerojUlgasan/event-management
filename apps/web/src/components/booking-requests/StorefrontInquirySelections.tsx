@@ -350,7 +350,10 @@ export function InquirySelectionSummary({
                       label={
                         <>
                           Requested hours
-                          <span className="sr-only"> for {name}</span>{" "}
+                          <span className="sr-only">
+                            {" "}
+                            for {name.trim() || "custom service"}
+                          </span>{" "}
                           (optional)
                         </>
                       }
@@ -378,7 +381,10 @@ export function InquirySelectionSummary({
                       label={
                         <>
                           Service notes
-                          <span className="sr-only"> for {name}</span>{" "}
+                          <span className="sr-only">
+                            {" "}
+                            for {name.trim() || "custom service"}
+                          </span>{" "}
                           (optional)
                         </>
                       }

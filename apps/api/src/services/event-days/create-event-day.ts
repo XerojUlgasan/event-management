@@ -24,6 +24,7 @@ export async function createEventDayService(
       return fail("This booking uses requested days for scheduling", 409);
 
     const schedule = validateSchedule(input, booking.time_zone);
+
     const existing = (await listEventDaysData(trx, bookingId)).find(
       (day) =>
         day.status === "scheduled" &&

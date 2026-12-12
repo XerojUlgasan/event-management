@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { serviceCatalogQuerySchema } from "../catalog/public-filters.js";
 import { publicSchema } from "./schemas.js";
@@ -26,8 +27,15 @@ export const listPublicServicesRoute = createRoute({
 
 export const listPublicServicesRouteHandler: AppRouteHandler<
   typeof listPublicServicesRoute
-> = async (c) =>
-  c.json(
-    await listPublicServicesPageService(c.get("db"), c.req.valid("query")),
+> = async (c) => {
+  const query = c.req.valid("query");
+
+  return c.json(
+    await listPublicServicesPageService(
+      c.get("db"),
+      query,
+      query.forBookingRequest ? initialOrganizerId : undefined,
+    ),
     200,
   );
+};

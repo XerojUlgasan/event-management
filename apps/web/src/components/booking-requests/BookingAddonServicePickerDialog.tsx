@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { Button, Dialog } from "@event-management/ui";
 import type { CatalogServicePreview } from "@event-management/contracts/catalog";
 import { CatalogPicker } from "../catalog/CatalogPicker";
-import type { CatalogPageQuery } from "../../lib/data/catalog/page-query";
 import {
   getServices,
   type PublicService,
@@ -11,10 +10,11 @@ import {
 
 async function loadServices(search: string, cursor?: string) {
   const page = await getServices({
+    forBookingRequest: true,
     limit: 20,
     search,
     ...(cursor ? { cursor } : {}),
-  } as CatalogPageQuery);
+  });
 
   return {
     items: page.services as PublicService[],

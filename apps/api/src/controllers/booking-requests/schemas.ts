@@ -125,6 +125,13 @@ export const createSchema = z
       serviceIds.add(addon.serviceId);
     });
 
+    if (value.dateFlexible && value.requestedDays.length)
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose specific dates or a flexible date",
+        path: ["requestedDays"],
+      });
+
     const dates = new Set<string>();
     value.requestedDays.forEach((day, index) => {
       if (dates.has(day.date))

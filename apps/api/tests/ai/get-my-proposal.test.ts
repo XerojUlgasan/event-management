@@ -73,17 +73,20 @@ async function user() {
   ).id;
 }
 
-async function booking(customerId: string, packageId: string | null) {
+async function booking(
+  customerId: string,
+  selected: { id: string; name: string } | null,
+) {
   return (
     await db
       .insertInto("booking_requests")
       .values({
         reference: `TEST-${randomUUID()}`,
         customer_id: customerId,
-        package_id: packageId,
+        package_id: selected?.id ?? null,
         event_type: "Wedding",
         time_zone: "Asia/Manila",
-        inquiry_details: inquiryFixture(),
+        inquiry_details: inquiryFixture({ package: selected }),
       })
       .returning("id")
       .executeTakeFirstOrThrow()
@@ -130,9 +133,9 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       price: 1000,
       max_guests: 100,
     })
-    .returning("id")
+    .returning(["id", "name"])
     .executeTakeFirstOrThrow();
-  const bookingId = await booking(customerId, catalog.id);
+  const bookingId = await booking(customerId, catalog);
   const conversationId = await conversation(customerId, bookingId);
   const original = await getMyPackageService({
     db,
@@ -146,7 +149,7 @@ test("proposal is scoped to the authenticated conversation and reads current pri
   assert.equal(original.proposal.packageType, "catalog");
   assert.equal(original.proposal.name, "Original catalog");
   const otherConversation = await conversation(customerId);
-  const otherBooking = await booking(otherId, catalog.id);
+  const otherBooking = await booking(otherId, catalog);
   const foreignConversation = await conversation(otherId, otherBooking);
   const media = await db
     .insertInto("media_assets")
@@ -258,7 +261,7 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       conversationId: foreignConversation,
     }),
   );
-  const mismatchedBooking = await booking(otherId, catalog.id);
+  const mismatchedBooking = await booking(otherId, catalog);
   const mismatchedConversation = await conversation(
     customerId,
     mismatchedBooking,

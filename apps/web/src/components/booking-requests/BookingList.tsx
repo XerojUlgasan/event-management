@@ -18,6 +18,7 @@ import {
   FormField,
   Input,
   NativeDialog,
+  notificationErrorMessage,
   Pagination,
   Textarea,
   useNotifications,
@@ -1006,7 +1007,7 @@ function RequestedDay({
       notify("Requested-day times saved.");
     } catch (cause) {
       setStale(cause instanceof ApiError && cause.status === 409);
-      setError(notifyError(cause, "Unable to save times."));
+      setError(notificationErrorMessage(cause, "Unable to save times."));
     } finally {
       setBusy(false);
     }

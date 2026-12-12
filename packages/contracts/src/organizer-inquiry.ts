@@ -67,6 +67,13 @@ export const organizerInquirySchema = z
   .superRefine((input, ctx) => {
     const days = input.requestedDays ?? [];
 
+    if (input.dateFlexible && days.length)
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose specific dates or a flexible date",
+        path: ["requestedDays"],
+      });
+
     if (new Set(days.map(({ date }) => date)).size !== days.length)
       ctx.addIssue({
         code: "custom",

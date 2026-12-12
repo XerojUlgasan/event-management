@@ -67,11 +67,16 @@ test("date intent survives unrelated turns and clears on completion or flexibili
   const flexible = applyBookingDraftPatch(continued, {
     dateFlexible: true,
     datePreference: "Weekend in July",
-    requestedDates: null,
   });
   assert.equal(flexible.dateIntent, undefined);
   assert.equal(flexible.requestedDates, undefined);
   assert.equal(flexible.datePreference, "Weekend in July");
+  const specific = applyBookingDraftPatch(flexible, {
+    requestedDates: ["2099-07-11"],
+  });
+  assert.equal(specific.dateFlexible, false);
+  assert.equal(specific.datePreference, undefined);
+  assert.deepEqual(specific.requestedDates, ["2099-07-11"]);
 });
 
 test("reviews derive duration solely from selected event days", () => {

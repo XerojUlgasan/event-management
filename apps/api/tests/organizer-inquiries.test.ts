@@ -362,6 +362,39 @@ test("the chat booking picker lists packages accepted by the legacy booking rout
   );
 });
 
+test("manual service picker searches only priced services from its organizer and scopes cursors", async (t) => {
+  const { rows } = await pool.query(
+    `insert into services (organizer_id,name,slug,description,hourly_rate_pesos) values
+      ($1,'Other Florals','other-florals','Fresh flowers',300),
+      ($2,'Unpriced Florals','unpriced-florals','Fresh flowers',null) returning id`,
+    [betaId, alphaId],
+  );
+  t.after(async () => {
+    await pool.query("delete from services where id=any($1)", [
+      rows.map((row) => row.id),
+    ]);
+  });
+  const publicPage = await request("/services?search=Fresh+flowers&limit=1");
+  const { nextCursor } = await publicPage.json();
+  assert.ok(nextCursor);
+  const path = "/services?forBookingRequest=1&search=Fresh+flowers";
+  const page = await request(path);
+  assert.equal(page.status, 200);
+  assert.deepEqual(
+    (await page.json()).services.map(({ id }: { id: string }) => id),
+    [alphaServiceId],
+  );
+  assert.equal(
+    (await request(path + "&cursor=" + encodeURIComponent(nextCursor))).status,
+    400,
+  );
+  assert.deepEqual(
+    (await (await request("/services?forBookingRequest=1&search=Other")).json())
+      .services,
+    [],
+  );
+});
+
 test("unpublished organizers stay out of public discovery and inquiries, including legacy routes", async () => {
   const privateId = randomUUID();
   await pool.query(

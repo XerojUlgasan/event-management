@@ -199,6 +199,13 @@ export function applyBookingDraftPatch(
     ),
   );
 
+  if (patch.dateFlexible === true) delete next.requestedDates;
+  else if (patch.requestedDates?.length && fields.dateFlexible) {
+    next.dateFlexible = false;
+
+    if (patch.datePreference === undefined) delete next.datePreference;
+  }
+
   if (next.requestedDates) next.requestedDates.sort();
 
   // Only an unfinished date selection needs an intent. The dates themselves
