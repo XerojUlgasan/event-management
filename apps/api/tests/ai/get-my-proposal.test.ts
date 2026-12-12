@@ -1,3 +1,4 @@
+import { addBookingServices, inquiryFixture } from "./booking-fixtures.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -72,20 +73,20 @@ async function user() {
   ).id;
 }
 
-async function booking(customerId: string, packageId: string | null) {
+async function booking(
+  customerId: string,
+  selected: { id: string; name: string } | null,
+) {
   return (
     await db
       .insertInto("booking_requests")
       .values({
         reference: `TEST-${randomUUID()}`,
         customer_id: customerId,
-        package_id: packageId,
+        package_id: selected?.id ?? null,
         event_type: "Wedding",
-        preferred_date: "2099-01-01",
         time_zone: "Asia/Manila",
-        contact_name: "Fixture",
-        phone_number: "fixture",
-        out_of_range: false,
+        inquiry_details: inquiryFixture({ package: selected }),
       })
       .returning("id")
       .executeTakeFirstOrThrow()
@@ -132,9 +133,9 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       price: 1000,
       max_guests: 100,
     })
-    .returning("id")
+    .returning(["id", "name"])
     .executeTakeFirstOrThrow();
-  const bookingId = await booking(customerId, catalog.id);
+  const bookingId = await booking(customerId, catalog);
   const conversationId = await conversation(customerId, bookingId);
   const original = await getMyPackageService({
     db,
@@ -148,7 +149,7 @@ test("proposal is scoped to the authenticated conversation and reads current pri
   assert.equal(original.proposal.packageType, "catalog");
   assert.equal(original.proposal.name, "Original catalog");
   const otherConversation = await conversation(customerId);
-  const otherBooking = await booking(otherId, catalog.id);
+  const otherBooking = await booking(otherId, catalog);
   const foreignConversation = await conversation(otherId, otherBooking);
   const media = await db
     .insertInto("media_assets")
@@ -260,7 +261,7 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       conversationId: foreignConversation,
     }),
   );
-  const mismatchedBooking = await booking(otherId, catalog.id);
+  const mismatchedBooking = await booking(otherId, catalog);
   const mismatchedConversation = await conversation(
     customerId,
     mismatchedBooking,
@@ -334,13 +335,7 @@ test("booking details return current service offers and unpriced requests for th
   const conversationId = await conversation(customerId, bookingId);
   const requestedServices = [
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Lighting",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: 4,
         fixedPricePesos: 2000,
@@ -349,13 +344,7 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Photographer",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: 4,
         fixedPricePesos: null,
@@ -364,13 +353,7 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Sound",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: null,
         fixedPricePesos: 1200,
@@ -379,13 +362,7 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      id: randomUUID(),
-      serviceId: randomUUID(),
       name: "Large offer",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
       offer: {
         totalHours: 1,
         fixedPricePesos: 2147483647,
@@ -394,21 +371,10 @@ test("booking details return current service offers and unpriced requests for th
       },
     },
     {
-      serviceId: null,
       name: "Host",
-      hours: null,
-      notes: null,
-      included: false,
-      updatedAt: null,
     },
   ];
-  await db
-    .updateTable("booking_requests")
-    .set({
-      requested_services: sql`${JSON.stringify(requestedServices)}::jsonb`,
-    })
-    .where("id", "=", bookingId)
-    .execute();
+  await addBookingServices(db, bookingId, requestedServices);
   const { getBookingDetailsService } =
     await import("../../src/services/ai/get-my-booking-facts.js");
   const result = await getBookingDetailsService({
@@ -455,8 +421,8 @@ test("booking details return current service offers and unpriced requests for th
   assert.equal(result.bookingRequest.selectedCatalogPackage, null);
   assert.equal(result.bookingRequest.eventType, "Wedding");
   assert.equal(result.bookingRequest.timeZone, "Asia/Manila");
-  assert.equal(result.bookingRequest.requestedDays, null);
-  assert.equal(result.bookingRequest.preferredDate, "2099-01-01");
+  assert.deepEqual(result.bookingRequest.requestedDays, []);
+  assert.equal(result.bookingRequest.dateFlexible, false);
   assert.doesNotMatch(
     JSON.stringify(result),
     /contactName|phoneNumber|customerId|bookingRequestId/,

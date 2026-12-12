@@ -6,6 +6,7 @@ import {
   bookingDate,
   bookingRequestLabel,
   BookingStatusBadge,
+  OperationalSchedule,
 } from "./BookingRequestDisplay";
 import { localInput } from "../../lib/utils/event-days/event-day-time";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
@@ -13,8 +14,8 @@ import { formatEnPh } from "../../lib/utils/formatting/dates";
 function requestedTime(item: BookingRequest, date: string | null) {
   const day = item.requestedDays?.find((day) => day.date === date);
 
-  const startsAt = day ? day.startsAt : item.startsAt;
-  const endsAt = day ? day.endsAt : item.endsAt;
+  const startsAt = day?.startsAt;
+  const endsAt = day?.endsAt;
 
   if (!startsAt || !endsAt) return "Time to be arranged";
 
@@ -96,7 +97,7 @@ export function CustomerEventTimeline({
                         )}
                       </div>
                     }
-                    eyebrow={item.packageName || undefined}
+                    eyebrow={item.inquiryDetails.package?.name}
                     metadata={
                       <div>
                         <span className="event-timeline-schedule">
@@ -114,14 +115,33 @@ export function CustomerEventTimeline({
                                   ? ` · ${dayCount} requested days`
                                   : ""}
                               </>
-                            ) : item.inquiryDetails?.dateFlexible ? (
+                            ) : item.inquiryDetails.dateFlexible ? (
                               "Flexible date"
                             ) : (
                               "Date not provided"
                             )}
-                            <span className="event-timeline-zone">
-                              {requestedTime(item, date)} · {item.timeZone}
-                            </span>
+                            {date && (
+                              <span className="event-timeline-zone">
+                                {requestedTime(item, date)} · {item.timeZone}
+                              </span>
+                            )}
+                            {item.agreedDetails.eventDate !== undefined && (
+                              <span className="event-timeline-zone">
+                                Agreed date ·{" "}
+                                {bookingDate(item.agreedDetails.eventDate)}
+                              </span>
+                            )}
+                            {item.requestedDays?.map(
+                              (day) =>
+                                day.operationalSchedule && (
+                                  <span
+                                    className="event-timeline-zone"
+                                    key={day.date}
+                                  >
+                                    <OperationalSchedule day={day} />
+                                  </span>
+                                ),
+                            )}
                           </span>
                         </span>
                         {item.status === "needs_details" &&

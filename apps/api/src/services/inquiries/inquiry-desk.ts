@@ -1,4 +1,3 @@
-import { getInquiryAgreedScope } from "../../data/booking-requests/get-inquiry-agreed-scope.js";
 import {
   inquiryCountsSchema,
   inquiryFilterSchema,
@@ -123,14 +122,10 @@ export async function getInquiryDeskDetail(
 
   if (!row) return null;
 
-  const [bookings, agreedScope] = await Promise.all([
-    bookingRequestDtos(db, [row]),
-    getInquiryAgreedScope(db, id),
-  ]);
+  const [bookingRequest] = await bookingRequestDtos(db, [row]);
 
   return {
-    bookingRequest: bookings[0]!,
-    agreedScope,
+    bookingRequest: bookingRequest!,
     conversationId: row.conversation_id,
     attention: attentionDto(row),
   };

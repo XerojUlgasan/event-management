@@ -1,18 +1,14 @@
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import {
-  requestedDaysSchema,
-  type SaveRequestedDayTimesInput,
-} from "../../controllers/booking-requests/schemas.js";
+import { type SaveRequestedDayTimesInput } from "../../controllers/booking-requests/schemas.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
-import { updateRequestedDaysData } from "../../data/booking-requests/update-requested-days.js";
+import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
+import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
+import { updateRequestedDayTimesData } from "../../data/booking-requests/update-requested-days.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import { error } from "./booking-request-rules.js";
-import {
-  requestedDayTimesError,
-  withSavedTimes,
-} from "./requested-day-times.js";
+import { requestedDayTimesError } from "./requested-day-times.js";
 
 export async function saveRequestedDayTimesService(
   db: Kysely<DB>,
@@ -33,12 +29,9 @@ export async function saveRequestedDayTimesService(
     if (row.revision !== input.expectedUpdatedAt)
       return error("Booking request changed. Refresh and try again", 409);
 
-    if (row.requested_days === null)
-      return error("Legacy requests do not have editable requested days", 409);
+    const days = (await listRequestedDaySchedulesData(trx, [id])).get(id);
 
-    const days = requestedDaysSchema.parse(row.requested_days);
-
-    const day = days.find((day) => day.date === date);
+    const day = days?.find((day) => day.date === date);
 
     if (!day) return error("Requested day not found", 404);
 
@@ -54,15 +47,8 @@ export async function saveRequestedDayTimesService(
 
     if (invalid) return error(invalid, 400);
 
-    const updated = await updateRequestedDaysData(
-      trx,
-      id,
-      days.map((current) =>
-        current.date === date
-          ? withSavedTimes(current, input.startsAt, input.endsAt)
-          : current,
-      ),
-    );
+    const updated = await updateRequestedDayTimesData(trx, id, day.id, input);
+    await refreshInquiryCheckStaleness(trx, id);
 
     return (await bookingRequestDtos(trx, [updated]))[0]!;
   });

@@ -168,7 +168,18 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
   assert.match(document.body.textContent, /Loading calendar/);
   assert.equal(requests[0].slug, "example-organizer");
   assert.equal(requests[0].month, "2026-12-01");
-  await reply(requests[0], [past, overnight, later]);
+  await reply(requests[0], [
+    past,
+    overnight,
+    later,
+    ...["requested", "moved", "cancelled"].map((status) => ({
+      ...overnight,
+      id: status,
+      eventType: "Off calendar",
+      status,
+    })),
+  ]);
+  assert.doesNotMatch(document.body.textContent, /Off calendar/);
 
   const agenda = document.querySelector(
     ".organizer-schedule-layout > section:last-child",

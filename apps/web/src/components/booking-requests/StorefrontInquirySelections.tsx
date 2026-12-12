@@ -11,6 +11,8 @@ import { catalogCollections } from "@event-management/contracts/organizer-catalo
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
+  MAX_EVENT_TYPE_LENGTH,
+  MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
@@ -109,6 +111,31 @@ export function StorefrontInquirySelections({
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 </InputGroup>
+                {collection === "services" && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    icon="plus"
+                    disabled={
+                      selections.services.length >= MAX_BOOKING_ADDON_SERVICES
+                    }
+                    onClick={() => {
+                      const id = crypto.randomUUID();
+                      onChange({
+                        ...selections,
+                        services: [
+                          ...selections.services,
+                          { id, name: "", custom: true },
+                        ],
+                      });
+                      window.requestAnimationFrame(() =>
+                        document.getElementById(`customName-${id}`)?.focus(),
+                      );
+                    }}
+                  >
+                    Add custom service
+                  </Button>
+                )}
                 {results.length > 0 ? (
                   <OfferingList
                     items={results}
@@ -237,6 +264,23 @@ export function InquirySelectionSummary({
   const { package: pkg, venue, services } = selections;
   const headerId = useId();
 
+  function updateService(
+    id: string,
+    changes: Partial<
+      Pick<
+        InquirySelections["services"][number],
+        "name" | "notes" | "requestedHours"
+      >
+    >,
+  ) {
+    onChange?.({
+      ...selections,
+      services: services.map((service) =>
+        service.id === id ? { ...service, ...changes } : service,
+      ),
+    });
+  }
+
   return (
     <section className="salikha-inquiry-selections" aria-labelledby={headerId}>
       <h3 id={headerId}>Your selections</h3>
@@ -274,55 +318,103 @@ export function InquirySelectionSummary({
               )}
             </li>
           )}
-          {services.map(({ id, name, requestedHours }) => (
+          {services.map(({ id, name, custom, requestedHours, notes }) => (
             <li key={id}>
               <span className="salikha-inquiry-kind">Service</span>
               <div>
-                <strong>{name}</strong>
-                {onChange ? (
+                {custom && onChange ? (
                   <FormField
-                    label={
-                      <>
-                        Requested hours
-                        <span className="sr-only"> for {name}</span> (optional)
-                      </>
-                    }
-                    error={errors?.[`requestedHours-${id}`]}
+                    label="Custom service name"
+                    htmlFor={`customName-${id}`}
+                    error={errors?.[`customName-${id}`]}
                   >
                     {(props) => (
                       <Input
                         {...props}
-                        name={`requestedHours-${id}`}
-                        autoComplete="off"
-                        type="number"
-                        min={1}
-                        max={MAX_BOOKING_ADDON_HOURS}
-                        step={1}
-                        value={requestedHours ?? ""}
-                        onChange={(event) => {
-                          const hours = event.target.value;
-
-                          onChange({
-                            ...selections,
-                            services: services.map((service) =>
-                              service.id === id
-                                ? { ...service, requestedHours: hours }
-                                : service,
-                            ),
-                          });
-                        }}
+                        required
+                        name={`customName-${id}`}
+                        value={name}
+                        maxLength={MAX_EVENT_TYPE_LENGTH}
+                        onChange={(event) =>
+                          updateService(id, { name: event.target.value })
+                        }
                       />
                     )}
                   </FormField>
                 ) : (
-                  requestedHours && (
-                    <span className="salikha-note">{requestedHours} hr</span>
-                  )
+                  <strong>{name}</strong>
+                )}
+                {onChange ? (
+                  <>
+                    <FormField
+                      label={
+                        <>
+                          Requested hours
+                          <span className="sr-only">
+                            {" "}
+                            for {name.trim() || "custom service"}
+                          </span>{" "}
+                          (optional)
+                        </>
+                      }
+                      error={errors?.[`requestedHours-${id}`]}
+                    >
+                      {(props) => (
+                        <Input
+                          {...props}
+                          name={`requestedHours-${id}`}
+                          autoComplete="off"
+                          type="number"
+                          min={custom ? 0 : 1}
+                          max={MAX_BOOKING_ADDON_HOURS}
+                          step={custom ? "any" : 1}
+                          value={requestedHours ?? ""}
+                          onChange={(event) =>
+                            updateService(id, {
+                              requestedHours: event.target.value,
+                            })
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField
+                      label={
+                        <>
+                          Service notes
+                          <span className="sr-only">
+                            {" "}
+                            for {name.trim() || "custom service"}
+                          </span>{" "}
+                          (optional)
+                        </>
+                      }
+                      error={errors?.[`serviceNotes-${id}`]}
+                    >
+                      {(props) => (
+                        <Input
+                          {...props}
+                          name={`serviceNotes-${id}`}
+                          value={notes ?? ""}
+                          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                          onChange={(event) =>
+                            updateService(id, { notes: event.target.value })
+                          }
+                        />
+                      )}
+                    </FormField>
+                  </>
+                ) : (
+                  <>
+                    {requestedHours && (
+                      <span className="salikha-note">{requestedHours} hr</span>
+                    )}
+                    {notes && <span className="salikha-note">{notes}</span>}
+                  </>
                 )}
               </div>
               {onChange && (
                 <Remove
-                  name={name}
+                  name={name.trim() || "custom service"}
                   onClick={() =>
                     onChange({
                       ...selections,

@@ -434,7 +434,8 @@ test("event cards use human-readable accessible labels", () => {
     packageName: "Celebration",
     status: "under_review",
     timeZone: "Asia/Manila",
-    preferredDate: "2026-11-15",
+    inquiryDetails: { package: { name: "Celebration" }, dateFlexible: false },
+    agreedDetails: {},
     requestedDays: [{ date: "2026-11-15", startsAt: null, endsAt: null }],
   };
 
@@ -520,7 +521,8 @@ test("customer event cards show public milestones with an ordinary status fallba
     packageName: "Celebration",
     status: "under_review",
     timeZone: "Asia/Manila",
-    preferredDate: "2026-11-15",
+    inquiryDetails: { package: { name: "Celebration" }, dateFlexible: false },
+    agreedDetails: {},
     requestedDays: [{ date: "2026-11-15", startsAt: null, endsAt: null }],
   };
 

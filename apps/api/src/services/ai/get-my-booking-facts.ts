@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectBookingContext } from "./assistant-context.js";
 import type { Kysely } from "kysely";
 import {
   centavosToPesos,
@@ -41,37 +42,15 @@ type BookingRequest = NonNullable<
 export type BookingDetailsResult =
   | {
       status: "found";
-      bookingRequest: {
-        reference: BookingRequest["reference"];
-        status: BookingRequest["status"];
-        eventType: BookingRequest["eventType"];
-        guestCount: BookingRequest["guestCount"];
-        timeZone: BookingRequest["timeZone"];
-        requestedDays:
-          | {
-              date: string;
-              startsAt: string | null;
-              endsAt: string | null;
-              operationalSchedule: Omit<
-                NonNullable<
-                  NonNullable<
-                    BookingRequest["requestedDays"]
-                  >[number]["operationalSchedule"]
-                >,
-                "id"
-              > | null;
-            }[]
-          | null;
-        preferredDate: BookingRequest["preferredDate"];
-        startsAt: BookingRequest["startsAt"];
-        endsAt: BookingRequest["endsAt"];
-        durationMode: BookingRequest["durationMode"];
+      bookingRequest: ReturnType<typeof projectBookingContext> & {
         requestedDayCount: BookingRequest["requestedDayCount"];
-        estimatedDuration: BookingRequest["estimatedDuration"];
-        estimatedDurationDays: BookingRequest["estimatedDurationDays"];
-        preferredVenueLocation: BookingRequest["preferredVenueLocation"];
-        specialRequests: BookingRequest["specialRequests"];
-        budget: BookingRequest["budget"];
+        durationHours: BookingRequest["durationHours"];
+        budget: string | null;
+        originalRequest: Pick<
+          BookingRequest["inquiryDetails"],
+          "guestCount" | "venuePreference" | "budget"
+        >;
+        agreedDetails: BookingRequest["agreedDetails"];
         selectedCatalogPackage: {
           name: string | null;
           maxGuests: number | null;
@@ -253,41 +232,19 @@ export async function getBookingDetailsService({
       return {
         status: "found",
         bookingRequest: {
-          reference: details.reference,
-          status: details.status,
-          eventType: details.eventType,
-          guestCount: details.guestCount,
-          timeZone: details.timeZone,
-          requestedDays:
-            details.requestedDays?.map(
-              ({ date, startsAt, endsAt, operationalSchedule }) => ({
-                date,
-                startsAt,
-                endsAt,
-                operationalSchedule: operationalSchedule
-                  ? {
-                      day: operationalSchedule.day,
-                      startsAt: operationalSchedule.startsAt,
-                      endsAt: operationalSchedule.endsAt,
-                      timeZone: operationalSchedule.timeZone,
-                      status: operationalSchedule.status,
-                    }
-                  : null,
-              }),
-            ) ?? null,
-          preferredDate: details.preferredDate,
-          startsAt: details.startsAt,
-          endsAt: details.endsAt,
-          durationMode: details.durationMode,
+          ...projectBookingContext(details),
           requestedDayCount: details.requestedDayCount,
-          estimatedDuration: details.estimatedDuration,
-          estimatedDurationDays: details.estimatedDurationDays,
-          preferredVenueLocation: details.preferredVenueLocation,
-          specialRequests: details.specialRequests,
-          budget: details.budget,
+          durationHours: details.durationHours,
+          budget: details.resolvedDetails.budget ?? null,
+          originalRequest: {
+            guestCount: details.inquiryDetails.guestCount,
+            venuePreference: details.inquiryDetails.venuePreference,
+            budget: details.inquiryDetails.budget,
+          },
+          agreedDetails: details.agreedDetails,
           selectedCatalogPackage: details.packageId
             ? {
-                name: details.packageName,
+                name: details.inquiryDetails.package?.name ?? null,
                 maxGuests: details.packageMaxGuests,
                 pricePesos: details.packagePrice
                   ? centavosToPesos(details.packagePrice.amountMinor)

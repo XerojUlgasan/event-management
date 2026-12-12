@@ -1,6 +1,10 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
+import {
+  catalogTextMatch,
+  keysetPredicate,
+  utcTimestampSql,
+} from "../../utils/sql-page.js";
 import type {
   CatalogListOptions,
   CatalogPosition,
@@ -12,6 +16,7 @@ export function listPublicServicesPageData(
   db: Database,
   options: CatalogListOptions,
   position?: CatalogPosition,
+  bookingOrganizerId?: string,
 ) {
   let query = db
     .selectFrom("services")
@@ -28,6 +33,13 @@ export function listPublicServicesPageData(
     .select(utcTimestampSql("published_at").as("page_sort"));
 
   query = query.where("archived_at", "is", null);
+
+  if (bookingOrganizerId)
+    query = query
+      .where("organizer_id", "=", bookingOrganizerId)
+      .where("hourly_rate_pesos", "is not", null);
+
+  if (options.search) query = query.where(catalogTextMatch(options.search));
 
   if (options.pricingType === "fixed")
     query = query.where("fixed_price_pesos", "is not", null);

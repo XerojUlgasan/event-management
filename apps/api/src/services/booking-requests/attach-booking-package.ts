@@ -1,3 +1,4 @@
+import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -33,7 +34,11 @@ export async function attachBookingPackageService(
     )
       return error("Booking request changed or already has a package", 409);
 
-    const pkg = await findAvailablePackageData(trx, input.packageId);
+    const pkg = await findAvailablePackageData(
+      trx,
+      input.packageId,
+      booking.organizer_id,
+    );
 
     if (
       !pkg ||
@@ -42,12 +47,8 @@ export async function attachBookingPackageService(
     )
       return error("Package is unavailable or changed", 409);
 
-    await attachBookingPackageData(
-      trx,
-      id,
-      pkg.id,
-      booking.guest_count != null && booking.guest_count > pkg.max_guests,
-    );
+    await attachBookingPackageData(trx, id, pkg.id);
+    await refreshInquiryCheckStaleness(trx, id);
     await createAuditEventData(trx, {
       organizer_id: booking.organizer_id,
       actor_id: actor,

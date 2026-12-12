@@ -539,16 +539,11 @@
   font-size: 13px;
   line-height: 1.45;
 }
-.booking-date-row {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 8px;
+.booking-fields .salikha-inquiry-check {
+  display: flex;
 }
-.booking-date-row input[type="date"] {
+.booking-fields .salikha-inquiry-date input[type="date"] {
   cursor: pointer;
-}
-.booking-date-row > button {
-  justify-self: start;
 }
 .booking-step-lead {
   margin-bottom: 16px;
@@ -840,14 +835,18 @@
   background: color-mix(in srgb, var(--overlay-black) 60%, var(--transparent));
 }
 .booking-details-body {
+  position: relative;
   padding: 28px;
   overflow-wrap: anywhere;
 }
-.booking-details-close {
-  float: right;
+.booking-details-body .booking-details-close {
+  position: absolute;
+  inset-block-start: 20px;
+  inset-inline-end: 20px;
 }
 .booking-details-body h2 {
-  margin: 0 40px 12px 0;
+  margin: 0 52px 12px 0;
+  line-height: 1.2;
   font-size: 27px;
 }
 .booking-details-body h3 {

@@ -993,7 +993,6 @@ test("old booking conversations remain available", async () => {
           {
             packageId,
             eventType: "Wedding",
-            durationMode: "one_day",
             requestedDays: [{ date: "2099-01-02" }],
             timeZone: "Asia/Manila",
             guestCount: 80,
@@ -1048,11 +1047,20 @@ test("old booking conversations remain available", async () => {
       .execute();
 
     if (pastEnd) {
+      const start = new Date(old.getTime() - 3600000);
       await db
-        .updateTable("booking_requests")
-        .set({ starts_at: new Date(old.getTime() - 3600000), ends_at: old })
-        .where("id", "=", booking.id)
-        .execute();
+        .updateTable("event_days")
+        .set({
+          day: new Intl.DateTimeFormat("en-CA", {
+            timeZone: booking.timeZone,
+          }).format(start),
+          starts_at: start,
+          ends_at: old,
+        })
+        .where("booking_request_id", "=", booking.id)
+        .where("status", "=", "requested")
+        .returning("id")
+        .executeTakeFirstOrThrow();
     }
 
     for (const [path, cookie] of [

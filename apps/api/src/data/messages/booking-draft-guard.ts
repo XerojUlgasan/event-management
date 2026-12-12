@@ -3,8 +3,7 @@ import {
   assistantDraftDetailsSchema,
   bookingDraftFieldsSchema,
 } from "@event-management/contracts/booking-draft";
-import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
-import { requestedDaysSchema } from "../../controllers/booking-requests/schemas.js";
+import { readBookingIntakeData } from "../booking-requests/booking-intake.js";
 import type { DB } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
@@ -86,17 +85,9 @@ export async function readBookingDraftData(
     .select([
       "booking_requests.id",
       "event_type",
-      "duration_mode",
-      "requested_days",
       "time_zone",
-      "guest_count",
-      "contact_name",
-      "phone_number",
-      "preferred_venue_location",
-      "special_requests",
       "package_id",
-      "budget",
-      "requested_services",
+      "submission_key",
       "venue_id",
       "inquiry_details",
       "c.organizer_id",
@@ -107,49 +98,55 @@ export async function readBookingDraftData(
     .select(utcTimestampSql("booking_requests.updated_at").as("revision"))
     .where("c.id", "=", conversationId)
     .where(
-      sql<boolean>`(not ${organizerAssistantPredicate("c.ai_handoff")} or c.customer_id is not distinct from booking_requests.customer_id)`,
+      sql<boolean>`c.customer_id is not distinct from booking_requests.customer_id`,
     )
     .where("submitted_at", "is", null)
     .executeTakeFirst();
 
   if (!row) return null;
 
-  const notes = row.special_requests ?? undefined;
-  const legacyNotes = notes && notes.length > MAX_SPECIAL_REQUESTS_LENGTH;
-  const details = row.is_organizer_assistant
-    ? assistantDraftDetailsSchema.parse(row.inquiry_details)
-    : undefined;
+  const details = assistantDraftDetailsSchema.parse(row.inquiry_details);
+  const { days, services } = await readBookingIntakeData(db, row);
 
   const fields = bookingDraftFieldsSchema.parse({
     eventType: row.event_type ?? undefined,
-    durationMode: row.duration_mode ?? undefined,
-    requestedDates: row.requested_days
-      ? requestedDaysSchema.parse(row.requested_days).map((day) => day.date)
-      : undefined,
+    dateIntent: details.dateIntent,
+    requestedDates: days.length ? days.map(({ date }) => date) : undefined,
     timeZone: row.time_zone ?? undefined,
-    guestCount: row.guest_count ?? undefined,
-    contactName: row.contact_name ?? undefined,
-    phoneNumber: row.phone_number ?? undefined,
-    preferredVenueLocation: row.preferred_venue_location ?? undefined,
-    specialRequests: legacyNotes ? undefined : notes,
+    guestCount: details.guestCount,
+    contactName: details.contact?.name,
+    phoneNumber: details.contact?.phoneNumber,
+    preferredVenueLocation: details.venuePreference,
+    specialRequests: details.notes,
     packageId: row.package_id ?? undefined,
-    budget: row.budget ?? undefined,
-    requestedServices: row.requested_services ?? undefined,
-    dateFlexible: details?.dateFlexible,
-    datePreference: details?.datePreference,
-    venueMode: details?.venueMode,
-    venueId: details ? (row.venue_id ?? undefined) : undefined,
+    budget: details.budget,
+    requestedServices: services.length
+      ? services.map((service) => ({
+          ...(service.service_id
+            ? { serviceId: service.service_id }
+            : { customName: service.service_name }),
+          hours:
+            service.requested_hours === null
+              ? undefined
+              : Number(service.requested_hours),
+          notes: service.notes ?? undefined,
+        }))
+      : undefined,
+    dateFlexible: details.dateFlexible,
+    datePreference: details.datePreference,
+    venueMode: details.venueMode,
+    venueId: row.venue_id ?? undefined,
   });
 
-  // Migration merges the old draft's two note fields without dropping text.
-  if (legacyNotes) fields.specialRequests = notes;
+  if (row.is_organizer_assistant && !row.submission_key)
+    throw new Error("Organizer draft lacks a submission key");
 
   return {
     id: row.id,
     revision: row.revision,
     fields,
-    organizer: details
-      ? { id: row.organizer_id, submissionKey: details.submissionKey }
+    organizer: row.is_organizer_assistant
+      ? { id: row.organizer_id, submissionKey: row.submission_key! }
       : undefined,
   };
 }

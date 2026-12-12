@@ -229,7 +229,7 @@ export function bookingRequestReceipt(
 
 type ReviewedDetails = Pick<
   Awaited<ReturnType<typeof resolveBookingDraft>>,
-  "selectedPackage" | "requestedServices" | "outOfRange"
+  "selectedPackage" | "requestedServices" | "exceedsGuestCapacity"
 > &
   Partial<
     Pick<
@@ -248,7 +248,7 @@ export function bookingReviewBody(
     selectedPackage,
     selectedVenue,
     requestedServices,
-    outOfRange,
+    exceedsGuestCapacity,
     organizer,
   } = resolved;
   const quote = quoteBookingChatText;
@@ -304,21 +304,17 @@ export function bookingReviewBody(
     ...(organizer ? [`**${quote(organizer.name)}**`] : []),
     "",
     line(copy.event, fields.eventType!),
-    ...(organizer && !fields.requestedDates?.length
-      ? []
-      : [
+    ...(fields.requestedDates?.length
+      ? [
           line(
             copy.duration,
-            (
-              organizer
-                ? fields.requestedDates?.length === 1
-                : fields.durationMode === "one_day"
-            )
+            fields.requestedDates.length === 1
               ? copy.oneDay
               : copy.multipleDays,
           ),
-        ]),
-    line(copy.dates, dates.join(", ")),
+        ]
+      : []),
+    ...(dates.length ? [line(copy.dates, dates.join(", "))] : []),
     line(copy.timeZone, fields.timeZone!),
     line(copy.contact, fields.contactName!),
     line(copy.phone, fields.phoneNumber!),
@@ -353,7 +349,7 @@ export function bookingReviewBody(
           }),
         ]
       : []),
-    ...(outOfRange && selectedPackage
+    ...(exceedsGuestCapacity && selectedPackage
       ? [
           "",
           quote(

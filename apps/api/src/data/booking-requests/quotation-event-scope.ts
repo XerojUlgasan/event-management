@@ -1,31 +1,34 @@
-import { getInquiryAgreedScope } from "./get-inquiry-agreed-scope.js";
+import { listRequestedDaySchedulesData } from "./list-requested-day-schedules.js";
+import { listEventServicesData } from "./list-event-services.js";
+import {
+  resolvedWorkflowScope,
+  submittedWorkflowScope,
+} from "../../services/booking-requests/inquiry-workflow-scope.js";
 import { createHash } from "node:crypto";
 import {
   calendarDateInTimeZone,
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
-import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
+import {
+  inquiryAgreedScopeSchema,
+  type InquiryAgreedScope,
+} from "@event-management/contracts/inquiry-workflow";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import type { Selectable, Transaction } from "kysely";
 import type { BookingRequests, DB, Packages } from "../../db/types.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
-import { z } from "zod";
 
-type BookingSchedule = Pick<
-  Selectable<BookingRequests>,
-  "requested_days" | "preferred_date" | "starts_at" | "ends_at" | "time_zone"
->;
-
-const savedDaysSchema = z.array(
-  z.object({
-    date: z.string(),
-    startsAt: z.string().nullish(),
-    endsAt: z.string().nullish(),
-  }),
-);
+type BookingSchedule = {
+  timeZone: string;
+  requestedDays: {
+    date: string;
+    startsAt: string | null;
+    endsAt: string | null;
+  }[];
+};
 
 // Keep the clock when a single-day event moves, without attaching the old
 // date's instant to the new date.
@@ -61,22 +64,31 @@ export function quotationSchedule(
   booking: BookingSchedule,
   agreed: InquiryAgreedScope | null,
 ) {
-  const saved = savedDaysSchema.parse(booking.requested_days ?? []);
+  const saved = booking.requestedDays;
   const single = saved.length === 1 ? saved[0] : undefined;
-  const timeZone = agreed?.timeZone ?? booking.time_zone;
+  const timeZone =
+    agreed?.timeZone === undefined ? booking.timeZone : agreed.timeZone;
+
+  // A zone override changes the zone, not the customer's wall-clock fields.
+  // An unchanged zone keeps the exact instant and its original day boundary.
+  const clock = (instant: string | null) =>
+    timeZone === booking.timeZone
+      ? instant
+      : rescheduledClock(instant, booking.timeZone);
+
   const eventTimes = {
-    startTime: single?.startsAt ?? booking.starts_at?.toISOString() ?? null,
-    endTime: single?.endsAt ?? booking.ends_at?.toISOString() ?? null,
+    startTime: clock(single?.startsAt ?? null),
+    endTime: clock(single?.endsAt ?? null),
   };
 
   const days = saved.map((day) => ({
     date: day.date,
-    startTime: day.startsAt ?? eventTimes.startTime,
-    endTime: day.endsAt ?? eventTimes.endTime,
+    startTime: clock(day.startsAt),
+    endTime: clock(day.endsAt),
+    ...(timeZone !== booking.timeZone && {
+      endDate: movedEndDate(day.date, day.endsAt, day.date, booking.timeZone),
+    }),
   }));
-
-  if (!days.length && booking.preferred_date)
-    days.push({ date: booking.preferred_date, ...eventTimes });
 
   let selectedDays: NonNullable<EventScope["dayTimes"]> = days;
 
@@ -89,14 +101,17 @@ export function quotationSchedule(
       ? [
           matchingDay ?? {
             date,
-            startTime: rescheduledClock(eventTimes.startTime, timeZone),
-            endTime: rescheduledClock(eventTimes.endTime, timeZone),
-            ...(days.length === 1 && {
+            startTime: rescheduledClock(
+              single?.startsAt ?? null,
+              booking.timeZone,
+            ),
+            endTime: rescheduledClock(single?.endsAt ?? null, booking.timeZone),
+            ...(single && {
               endDate: movedEndDate(
-                days[0]!.date,
-                eventTimes.endTime,
+                single.date,
+                single.endsAt,
                 date,
-                timeZone,
+                booking.timeZone,
               ),
             }),
           },
@@ -143,9 +158,25 @@ export async function quotationEventScope(
   pkg: Selectable<Packages>,
   terms: string | null,
 ): Promise<EventScope> {
-  const details = booking.inquiry_details
-    ? inquiryDetailsSchema.parse(booking.inquiry_details)
-    : null;
+  if (!booking.time_zone || !booking.event_type)
+    throw new Error("Expected a submitted booking");
+
+  const inquiryDetails = inquiryDetailsSchema.parse(booking.inquiry_details);
+  const agreed = inquiryAgreedScopeSchema.parse(booking.agreed_details);
+  const requestedDays =
+    (await listRequestedDaySchedulesData(db, [booking.id])).get(booking.id) ??
+    [];
+  const requestedServices =
+    (await listEventServicesData(db, [booking.id])).get(booking.id) ?? [];
+  const schedule = { requestedDays, timeZone: booking.time_zone };
+  const source = {
+    ...schedule,
+    requestedServices,
+    inquiryDetails,
+    packageName: pkg.name,
+  };
+  const submitted = submittedWorkflowScope(source);
+  const resolved = resolvedWorkflowScope(source, agreed, submitted);
   const ids = [...canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))];
   const included = ids.length
     ? await db
@@ -156,35 +187,22 @@ export async function quotationEventScope(
         .orderBy("name")
         .execute()
     : [];
-  const agreed = await getInquiryAgreedScope(db, booking.id);
 
-  const snapshot: EventScope = {
-    eventType: booking.event_type ?? "Event",
-    ...quotationSchedule(booking, agreed),
-    guestCount: booking.guest_count,
-    venue:
-      details?.venue?.name ??
-      details?.venueDetails ??
-      booking.preferred_venue_location,
+  return {
+    eventType: booking.event_type,
+    ...quotationSchedule(schedule, agreed),
+    guestCount: resolved.guestCount ?? null,
+    venue: resolved.venue ?? null,
     packageName: pkg.name,
+    agreedPackageName: agreed.packageName,
+    agreedServices: agreed.services,
+    budget: resolved.budget ?? null,
+    requestedServices: submitted.services ?? null,
     services: included.map((s) => s.name),
-    setupWindow: null,
-    commitments: null,
+    setupWindow: resolved.setupWindow ?? null,
+    commitments: resolved.commitments ?? null,
     terms,
   };
-
-  if (agreed) {
-    for (const key of ["venue", "setupWindow", "commitments"] as const)
-      if (agreed[key] !== undefined) snapshot[key] = agreed[key];
-
-    if (agreed.guestCount !== undefined)
-      snapshot.guestCount = agreed.guestCount;
-
-    snapshot.agreedServices = agreed.services ?? null;
-    snapshot.agreedPackageName = agreed.packageName ?? null;
-  }
-
-  return snapshot;
 }
 
 export function quotationScopeRevision(scope: EventScope) {

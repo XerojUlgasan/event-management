@@ -37,7 +37,7 @@ const isOpenRequest = ({ status }: BookingRequest) =>
 
 const bookingContext = (booking: BookingRequest) => ({
   eventType: booking.eventType,
-  requestedDate: booking.preferredDate,
+  requestedDate: booking.requestedDays?.[0]?.date ?? null,
   hasMultipleDates: (booking.requestedDays?.length ?? 0) > 1,
 });
 

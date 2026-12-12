@@ -21,8 +21,11 @@ import {
   type QuotationDraft,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import { InquirySelections } from "../booking-requests/InquirySelections";
-import { bookingDate } from "../booking-requests/BookingRequestDisplay";
+import {
+  ScopeFields,
+  CapacityNotice,
+  bookingDate,
+} from "../booking-requests/BookingRequestDisplay";
 import {
   getOrganizerInquiry,
   organizerInquiryRequest,
@@ -189,6 +192,17 @@ function QuotationAdjustmentFields({
       </fieldset>
     </div>
   );
+}
+
+function requestedDates(inquiry: BookingRequest) {
+  if (Object.hasOwn(inquiry.agreedDetails, "eventDate")) return;
+
+  if (inquiry.inquiryDetails.dateFlexible)
+    return ["Flexible date", inquiry.inquiryDetails.datePreference]
+      .filter(Boolean)
+      .join(" · ");
+
+  return inquiry.requestedDays?.map(({ date }) => bookingDate(date)).join(", ");
 }
 
 type Operation = "prepare" | "send" | "package" | "draft";
@@ -583,34 +597,17 @@ export function QuotationComposer({
         <section className="quotation-inquiry-brief" aria-label="Event brief">
           <h3>Event brief</h3>
           <dl>
-            {inquiry.guestCount !== null && (
-              <div>
-                <dt>Guest count</dt>
-                <dd>{inquiry.guestCount}</dd>
-              </div>
-            )}
-            {!!inquiry.requestedDays?.length && (
-              <div>
-                <dt>Requested dates</dt>
-                <dd>
-                  {inquiry.requestedDays
-                    .map(({ date }) => bookingDate(date))
-                    .join(", ")}
-                </dd>
-              </div>
-            )}
-            {!inquiry.inquiryDetails?.venueDetails &&
-              inquiry.preferredVenueLocation && (
-                <div>
-                  <dt>Preferred location</dt>
-                  <dd>{inquiry.preferredVenueLocation}</dd>
-                </div>
-              )}
+            <ScopeFields
+              scope={inquiry.resolvedDetails}
+              requestedDates={requestedDates(inquiry)}
+              servicesLabel={
+                Object.hasOwn(inquiry.agreedDetails, "services")
+                  ? "Agreed services"
+                  : "Requested services"
+              }
+            />
           </dl>
-          <InquirySelections details={inquiry.inquiryDetails} />
-          {inquiry.inquiryDetails?.dateFlexible && (
-            <p>Date subject to confirmation.</p>
-          )}
+          <CapacityNotice booking={inquiry} />
         </section>
       )}
       {preparation ? (

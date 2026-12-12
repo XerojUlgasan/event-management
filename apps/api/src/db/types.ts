@@ -21,6 +21,8 @@ export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
+export type Numeric = ColumnType<string, number | string, number | string>;
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AiAgentSettings {
@@ -82,29 +84,15 @@ export interface BackgroundJobs {
 }
 
 export interface BookingRequests {
-  budget: string | null;
-  contact_name: string | null;
+  agreed_details: Generated<Json>;
   created_at: Generated<Timestamp>;
   customer_id: string | null;
-  duration_mode: string | null;
-  ends_at: Timestamp | null;
-  estimated_duration: Generated<string>;
-  estimated_duration_days: number | null;
   event_type: string | null;
-  guest_count: number | null;
   id: Generated<string>;
-  inquiry_details: Json | null;
+  inquiry_details: Generated<Json>;
   organizer_id: Generated<string>;
-  out_of_range: boolean;
   package_id: string | null;
-  phone_number: string | null;
-  preferred_date: string | null;
-  preferred_venue_location: string | null;
   reference: string;
-  requested_days: Json | null;
-  requested_services: Json | null;
-  special_requests: string | null;
-  starts_at: Timestamp | null;
   status: Generated<string>;
   submission_key: string | null;
   submitted_at: Generated<Timestamp | null>;
@@ -159,15 +147,31 @@ export interface Conversations {
   updated_at: Generated<Timestamp>;
 }
 
-export interface EventsDay {
+export interface EventDays {
   booking_request_id: string;
   created_at: Generated<Timestamp>;
   day: Timestamp;
-  ends_at: Timestamp;
+  ends_at: Timestamp | null;
   id: Generated<string>;
   replacement_event_day_id: string | null;
-  starts_at: Timestamp;
+  requested_event_day_id: string | null;
+  starts_at: Timestamp | null;
   status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface EventServices {
+  added_by: string;
+  booking_request_id: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  notes: string | null;
+  offer: Json | null;
+  organizer_id: string;
+  pricing: Json | null;
+  requested_hours: Numeric | null;
+  service_id: string | null;
+  service_name: string;
   updated_at: Generated<Timestamp>;
 }
 
@@ -187,6 +191,21 @@ export interface GuestMessageRequests {
   request_id: string;
 }
 
+export interface InquiryConsultations {
+  booking_request_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  decisions: string | null;
+  id: Generated<string>;
+  location: string;
+  organizer_id: string;
+  scheduled_at: Timestamp;
+  status: Generated<string>;
+  time_zone: string;
+  type: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface InquiryEventBriefs {
   booking_request_id: string;
   confirmed_at: Generated<Timestamp>;
@@ -196,6 +215,19 @@ export interface InquiryEventBriefs {
   quotation_id: string;
   rule_snapshot: Json;
   tasks: Generated<Json>;
+}
+
+export interface InquiryFeasibilityChecks {
+  booking_request_id: string;
+  check_type: string;
+  checked_at: Timestamp | null;
+  checked_by: string | null;
+  id: Generated<string>;
+  is_stale: Generated<boolean>;
+  note: string | null;
+  organizer_id: string;
+  scope_snapshot: Generated<Json>;
+  status: Generated<string>;
 }
 
 export interface InquiryWorkflows {
@@ -465,10 +497,13 @@ export interface DB {
   business_information: BusinessInformation;
   catalog_knowledge: CatalogKnowledge;
   conversations: Conversations;
-  events_day: EventsDay;
+  event_days: EventDays;
+  event_services: EventServices;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
+  inquiry_consultations: InquiryConsultations;
   inquiry_event_briefs: InquiryEventBriefs;
+  inquiry_feasibility_checks: InquiryFeasibilityChecks;
   inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;

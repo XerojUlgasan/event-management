@@ -19,6 +19,7 @@ let server,
   Quotations,
   BookingPackage,
   BookingList,
+  BookingRequestDialog,
   CalendarPage,
   BookingRequestPage,
   BookingOfferAddons;
@@ -253,6 +254,8 @@ before(async () => {
     "navigator",
     "HTMLElement",
     "HTMLDialogElement",
+    "sessionStorage",
+    "requestAnimationFrame",
     "Element",
     "Node",
     "MutationObserver",
@@ -307,6 +310,9 @@ before(async () => {
   ));
   ({ BookingList } = await server.ssrLoadModule(
     "/src/components/booking-requests/BookingList.tsx",
+  ));
+  ({ BookingRequestDialog } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingRequestDialog.tsx",
   ));
   ({ BookingRequestPage } = await server.ssrLoadModule(
     "/src/components/workspaces/admin/booking-requests/BookingRequestPage.tsx",
@@ -441,6 +447,24 @@ test("calendar drawer uses the example event name", async () => {
   assert.doesNotMatch(document.body.textContent, /CLM-2048/);
 });
 
+const submittedBooking = {
+  inquiryDetails: {
+    contact: { name: "Ada Santos", phoneNumber: "5551234567" },
+    package: { name: "Original Garden" },
+    guestCount: 22,
+    venueMode: "outside",
+    venuePreference: "West hall",
+    dateFlexible: false,
+    notes: "Step-free entrance",
+  },
+  agreedDetails: { guestCount: 30, eventDate: null },
+  resolvedDetails: { guestCount: 30, eventDate: null },
+  durationHours: null,
+  requestedDayCount: null,
+  requestedDays: null,
+  requestedServices: [],
+};
+
 test("admin booking heading identifies the event", async () => {
   scenario = {
     intercept: (path) =>
@@ -452,11 +476,7 @@ test("admin booking heading identifies the event", async () => {
                 reference: "BR-private-uuid",
                 eventType: "Wedding",
                 packageName: "Garden package",
-                contactName: "Ada Santos",
-                phoneNumber: "123",
-                requestedDays: [],
-                requestedServices: [],
-                preferredDate: null,
+                ...submittedBooking,
                 status: "under_review",
                 timeZone: "Asia/Manila",
                 createdAt: time,
@@ -488,7 +508,8 @@ for (const [status, salesMilestone, badge, editable] of [
       id: "booking-1",
       reference: "customer-event",
       eventType: "Wedding",
-      preferredDate: "2099-12-05",
+      ...submittedBooking,
+      requestedDayCount: 1,
       requestedDays: [{ date: "2099-12-05" }],
       requestedServices: [],
       timeZone: "Asia/Manila",
@@ -512,6 +533,16 @@ for (const [status, salesMilestone, badge, editable] of [
     await render(BookingList, { requestedId: booking.id });
     const dialog = document.querySelector("dialog[open]");
     assert.equal(dialog.querySelector(".badge").textContent, badge);
+    assert.match(
+      dialog.textContent,
+      /Original request.*Guest count22.*Original Garden.*West hall/,
+    );
+    assert.match(
+      dialog.textContent,
+      /Agreed details.*DateNot provided.*Guest count30/,
+    );
+    assert.match(dialog.textContent, /1 day · Hours unknown/);
+    assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);
     assert.equal(!!button("Save times"), editable);
     assert.ok(button("Quotation"));
@@ -527,8 +558,7 @@ test("admin cancellation requires a customer-visible reason and reveals the save
     id: "booking-1",
     status: "accepted",
     timeZone: "Asia/Manila",
-    requestedDays: [],
-    requestedServices: [],
+    ...submittedBooking,
     updatedAt: time,
   };
   const reason = "Customer requested cancellation.";
@@ -1283,5 +1313,350 @@ test("canceling a pending preparation ignores its late response", async () => {
   await flush();
   assert.ok(button("Prepare quotation"));
   assert.doesNotMatch(document.body.textContent, /Late preparation failure/);
+  assert.equal(writes().length, 0);
+});
+
+for (const mode of ["unknown", "flexible", "multiple"]) {
+  test(`manual booking submits ${mode} dates without a duration prompt`, async () => {
+    scenario = {
+      intercept(path) {
+        if (path === "/v1/me")
+          return Promise.resolve(
+            json({ role: "customer", displayName: "Ana Reyes" }),
+          );
+
+        if (path === "/v1/booking-requests")
+          return Promise.resolve(json({ bookingRequest: { id: "saved" } }));
+      },
+    };
+    await render(BookingRequestDialog, {
+      item: null,
+      conversationId: "manual",
+      onClose() {},
+    });
+    await change("Event type", "Wedding");
+    assert.doesNotMatch(document.body.textContent, /Event duration/);
+
+    if (mode === "flexible") {
+      await act(async () =>
+        document.querySelector('[name="dateFlexible"]').click(),
+      );
+      await change("Preferred dates or months", "Late May");
+    }
+
+    if (mode === "multiple") {
+      await change("Event date", "2099-05-23");
+      await click("Add another date");
+      await change("Event date 2", "2099-05-23");
+      await click("Continue");
+      assert.match(document.body.textContent, /different date for each day/);
+      await change("Event date 2", "2099-05-21");
+    }
+
+    await click("Continue");
+    await change("Mobile number", "9171234567");
+    await click("Continue");
+    await click("Review request");
+    assert.match(
+      document.body.textContent,
+      mode === "unknown"
+        ? /Date not provided/
+        : mode === "flexible"
+          ? /Flexible date · Late May/
+          : /2099-05-21, 2099-05-23/,
+    );
+    await click("Submit request");
+    const body = JSON.parse(writes()[0].body);
+    assert.deepEqual(
+      body.requestedDays,
+      mode === "multiple"
+        ? [{ date: "2099-05-21" }, { date: "2099-05-23" }]
+        : [],
+    );
+    assert.equal(body.dateFlexible, mode === "flexible");
+    assert.equal(
+      body.datePreference,
+      mode === "flexible" ? "Late May" : undefined,
+    );
+    assert.ok(!("durationMode" in body));
+    assert.equal(body.conversationId, "manual");
+    assert.match(
+      document.body.textContent,
+      /Your booking request has been submitted/,
+    );
+  });
+}
+
+test("included services and custom requests keep their own notes without a duplicate offer", async () => {
+  const booking = {
+    id: "booking-1",
+    status: "under_review",
+    updatedAt: time,
+    requestedServices: [
+      {
+        id: "included-request",
+        serviceId: "lighting",
+        name: "Lighting",
+        hours: 3,
+        notes: "Warm tones",
+        included: true,
+      },
+      {
+        id: "custom-request",
+        serviceId: null,
+        name: "Shuttle",
+        hours: null,
+        notes: "Step-free access",
+        included: false,
+      },
+    ],
+  };
+  await render(BookingOfferAddons, { booking, onChanged() {} });
+  const rows = container.querySelectorAll(".booking-addon-row");
+  assert.match(
+    rows[0].textContent,
+    /Lighting.*Included in package.*Warm tones/,
+  );
+  assert.match(rows[1].textContent, /Shuttle.*For review.*Step-free access/);
+  assert.equal(button("Add Lighting"), undefined);
+  assert.equal(button("Add Shuttle"), undefined);
+  assert.equal(writes().length, 0);
+});
+
+test("an organizer prices a new service from its own active catalog only", async () => {
+  const organizer = { id: "organizer-1", slug: "test-organizer" };
+  const booking = {
+    id: "booking-1",
+    status: "under_review",
+    updatedAt: time,
+    requestedServices: [],
+  };
+  const lighting = {
+    id: "lighting",
+    name: "Lighting",
+    collection: "services",
+    description: "Event lights",
+    publishedAt: time,
+    archivedAt: null,
+    pricePesos: null,
+    includedHours: null,
+    hourlyRatePesos: 50,
+  };
+  scenario = {
+    intercept(path, method, options) {
+      if (path === "/v1/admin/organizer-catalog") {
+        assert.equal(options.headers["X-Organizer-Slug"], organizer.slug);
+
+        return Promise.resolve(
+          json({
+            items: [
+              lighting,
+              {
+                ...lighting,
+                id: "hidden",
+                name: "Unpublished",
+                publishedAt: null,
+              },
+              { ...lighting, id: "included", name: "Included" },
+              {
+                ...lighting,
+                id: "archived",
+                name: "Archived",
+                archivedAt: time,
+              },
+            ],
+          }),
+        );
+      }
+
+      if (path.endsWith("/addons") && method === "POST") {
+        assert.equal(options.headers["X-Organizer-Id"], organizer.id);
+
+        return Promise.resolve(json({ bookingRequest: booking }));
+      }
+    },
+  };
+  await render(BookingOfferAddons, {
+    booking,
+    organizer,
+    includedServices: new Set(["included"]),
+    onChanged() {},
+  });
+  await click("Add service");
+  await flush();
+  const dialog = document.querySelector("dialog[open]");
+  assert.doesNotMatch(dialog.textContent, /Unpublished|Included|Archived/);
+  const option = dialog.querySelector(".pe-reference-option");
+  assert.match(option.textContent, /Lighting/);
+  await act(async () => option.click());
+  await change("Total hours", "4");
+  await click("Save add-on");
+  assert.equal(
+    writes()[0].path,
+    "/v1/organizer-operations/inquiries/booking-1/addons",
+  );
+  assert.equal(JSON.parse(writes()[0].body).serviceId, "lighting");
+});
+
+test("requested days accept times before scheduling and keep their original date after a move", async () => {
+  const requested = {
+    eventDayId: "original",
+    date: "2099-05-21",
+    startsAt: "2099-05-21T14:00:00Z",
+    endsAt: "2099-05-21T17:00:00Z",
+    operationalSchedule: null,
+  };
+  const moved = {
+    id: "replacement",
+    day: "2099-06-12",
+    status: "scheduled",
+    startsAt: "2099-06-12T14:00:00Z",
+    endsAt: "2099-06-12T17:00:00Z",
+    timeZone: "Asia/Manila",
+  };
+  const booking = {
+    ...submittedBooking,
+    id: "booking-1",
+    reference: "test",
+    eventType: "Wedding",
+    status: "accepted",
+    timeZone: "Asia/Manila",
+    requestedDayCount: 1,
+    requestedDays: [requested],
+    durationHours: 3,
+    submittedAt: time,
+    createdAt: time,
+    updatedAt: time,
+  };
+  scenario = {
+    intercept(path) {
+      if (path === "/v1/booking-requests/mine")
+        return Promise.resolve(
+          json({ bookingRequests: [booking], nextCursor: null }),
+        );
+
+      if (path.endsWith("/booking-requests/booking-1"))
+        return Promise.resolve(json({ bookingRequest: booking }));
+    },
+  };
+  await render(BookingList, { requestedId: booking.id });
+  assert.ok(button("Save times"));
+  assert.match(document.querySelector("dialog").textContent, /Not scheduled/);
+  await act(async () => root.unmount());
+  container.remove();
+  root = null;
+  requested.operationalSchedule = moved;
+  await render(BookingList, { requestedId: booking.id });
+  const dialog = document.querySelector("dialog");
+  assert.match(dialog.textContent, /1 day · 3 hours/);
+  assert.match(
+    dialog.textContent,
+    /May 21, 2099.*Moved · Scheduled.*Jun 12, 2099/,
+  );
+  assert.equal(button("Save times"), undefined);
+  assert.equal(writes().length, 0);
+});
+
+test("admin can schedule complete requested days only after acceptance and with the current revision", async () => {
+  const requested = {
+    eventDayId: "requested-day",
+    date: "2099-05-21",
+    startsAt: "2099-05-21T03:00:00Z",
+    endsAt: "2099-05-21T05:00:00Z",
+    operationalSchedule: null,
+  };
+  const booking = {
+    ...submittedBooking,
+    id: "booking-1",
+    eventType: "Workshop",
+    status: "under_review",
+    timeZone: "Asia/Manila",
+    requestedDays: [requested],
+    requestedDayCount: 1,
+    durationHours: 2,
+    updatedAt: time,
+  };
+  scenario = {
+    intercept(path) {
+      if (path.endsWith("/booking-requests/booking-1"))
+        return Promise.resolve(json({ bookingRequest: booking }));
+
+      if (path.endsWith("/schedule-requested-days")) {
+        const scheduled = {
+          id: requested.eventDayId,
+          day: requested.date,
+          startsAt: requested.startsAt,
+          endsAt: requested.endsAt,
+          timeZone: booking.timeZone,
+          status: "scheduled",
+        };
+        requested.operationalSchedule = scheduled;
+        booking.updatedAt = laterRevision;
+
+        return Promise.resolve(json({ eventDays: [scheduled] }));
+      }
+
+      if (path === "/v1/admin/event-days")
+        return Promise.resolve(
+          json({
+            eventDays: requested.operationalSchedule
+              ? [
+                  {
+                    ...requested.operationalSchedule,
+                    timezone: booking.timeZone,
+                  },
+                ]
+              : [],
+          }),
+        );
+    },
+  };
+  await render(BookingRequestPage, { bookingRequestId: "booking-1" });
+  assert.equal(button("Schedule ready requested days"), undefined);
+  assert.equal(writes().length, 0);
+  await act(async () => root.unmount());
+  container.remove();
+  root = null;
+  booking.status = "accepted";
+  await render(BookingRequestPage, { bookingRequestId: "booking-1" });
+  assert.match(container.textContent, /Ready to schedule/);
+  await click("Schedule ready requested days");
+  assert.deepEqual(JSON.parse(writes()[0].body), {
+    bookingRequestId: "booking-1",
+    expectedUpdatedAt: time,
+  });
+  assert.equal(button("Schedule ready requested days"), undefined);
+  assert.ok(button("Move day"));
+  assert.ok(button("Cancel day"));
+});
+
+test("quotation preparation shows the resolved brief and honors cleared dates", async () => {
+  scenario = {
+    intercept(path) {
+      if (path.endsWith("/inquiries/booking-1"))
+        return Promise.resolve(
+          json({
+            bookingRequest: {
+              ...submittedBooking,
+              resolvedDetails: {
+                ...submittedBooking.resolvedDetails,
+                services: "Step-free shuttle",
+              },
+              requestedDays: [{ date: "2099-03-21" }],
+              status: "under_review",
+              updatedAt: time,
+            },
+          }),
+        );
+    },
+  };
+  await renderAdmin({ organizerId: "organizer-1" });
+  await click("Prepare quotation");
+  const brief = container.querySelector(".quotation-inquiry-brief").textContent;
+  assert.match(brief, /Guest count30/);
+  assert.match(brief, /DateNot provided/);
+  assert.match(brief, /Requested servicesStep-free shuttle/);
+  assert.doesNotMatch(brief, /Included services|Agreed services/);
+  assert.doesNotMatch(brief, /2099|Guest count22/);
   assert.equal(writes().length, 0);
 });

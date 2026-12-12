@@ -14,7 +14,8 @@ const KEY = "clemora-booking-draft";
 export type BookingDraftFields = {
   eventType: string;
   customEventType: string;
-  durationMode: "one_day" | "multi_day";
+  dateFlexible: boolean;
+  datePreference: string;
   dates: string[];
   contactName: string;
   phoneNumber: string;

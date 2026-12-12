@@ -15,6 +15,11 @@ export function getAllowedWebOrigins() {
 export const AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES = 80 * 1024;
 export const SMALL_JSON_BODY_LIMIT_BYTES = 16 * 1024;
 export const BOOKING_CREATE_JSON_BODY_LIMIT_BYTES = 64 * 1024;
+
+// Storefront inquiries allow 100 services with 4,000 characters of notes
+// each. Escaped JSON may need six bytes per UTF-16 code unit.
+export const ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
+
 export const CATALOG_JSON_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
 export const XENDIT_WEBHOOK_BODY_LIMIT_BYTES = 1024 * 1024;
 

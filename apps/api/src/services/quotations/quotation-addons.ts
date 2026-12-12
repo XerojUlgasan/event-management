@@ -1,4 +1,4 @@
-import { reviewedServiceSchema } from "@event-management/contracts/booking-draft";
+import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
@@ -12,16 +12,15 @@ import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 
 export async function quotationAddons(
   trx: Transaction<DB>,
-  booking: Pick<Selectable<BookingRequests>, "requested_services">,
+  booking: Pick<Selectable<BookingRequests>, "id">,
   pkg: Pick<Selectable<Packages>, "id" | "canvas">,
   lock: boolean,
 ) {
-  const addons = reviewedServiceSchema
-    .array()
-    .parse(booking.requested_services ?? [])
-    .flatMap(({ offer, id, serviceId, name }) =>
-      offer && id && serviceId ? [{ offer, id, serviceId, name }] : [],
-    );
+  const addons = (
+    (await listEventServicesData(trx, [booking.id])).get(booking.id) ?? []
+  ).flatMap(({ offer, id, serviceId, name }) =>
+    offer && id && serviceId ? [{ offer, id, serviceId, name }] : [],
+  );
 
   if (!addons.length) return [];
 

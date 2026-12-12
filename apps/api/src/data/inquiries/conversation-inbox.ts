@@ -45,7 +45,7 @@ export function conversationInboxRows(db: Kysely<DB>, scope: InquiryScope) {
       "i.follow_up_due",
       "i.history",
       sql<boolean>`coalesce(i.all_open, true)`.as("all_open"),
-      sql<string>`coalesce(nullif(trim(i.inquiry_details #>> '{contact,name}'), ''), nullif(trim(i.contact_name), ''), chat.display_name, chat.email, 'Guest')`.as(
+      sql<string>`coalesce(nullif(trim(i.inquiry_details #>> '{contact,name}'), ''), chat.display_name, chat.email, 'Guest')`.as(
         "customer_name",
       ),
       sql<Date>`greatest(chat.updated_at, i.submitted_at)`.as("activity_at"),
