@@ -251,6 +251,202 @@
   font-size: 15px;
 }
 
+.booking-details-dialog {
+  width: min(720px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-dialog);
+  color: var(--text-primary);
+  background: var(--surface-base);
+  overflow-x: hidden;
+}
+.booking-details-dialog::backdrop {
+  background: color-mix(in srgb, var(--overlay-black) 60%, var(--transparent));
+}
+.booking-details-body {
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.booking-details-header {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding-inline-end: 52px;
+}
+.booking-details-header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.booking-details-organizer,
+.booking-details-zone,
+.requested-day-operational,
+.booking-details-record {
+  color: var(--text-muted);
+}
+.booking-details-organizer {
+  margin: 0;
+}
+.booking-details-close {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+.booking-details-dialog .booking-request-tabs {
+  margin-block: 14px 0;
+}
+.booking-details-panel {
+  padding-block-start: 16px;
+  min-width: 0;
+}
+.booking-details-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 192px);
+  grid-template-areas: "schedule next" "more next";
+  gap: 16px 20px;
+}
+.booking-details-next {
+  grid-area: next;
+  align-self: start;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+}
+.booking-details-next p,
+.booking-details-zone,
+.booking-details-legacy-date p {
+  margin: 0;
+}
+.booking-details-schedule {
+  grid-area: schedule;
+}
+.booking-details-schedule h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.booking-details-zone,
+.requested-day-operational,
+.booking-details-record {
+  font-size: 13px;
+}
+.requested-day {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.requested-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.requested-day h4 {
+  margin: 0;
+  font-weight: 600;
+}
+.requested-day p {
+  margin: 4px 0 0;
+}
+.booking-details-note {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+.booking-details-more {
+  grid-area: more;
+}
+.booking-details-more > details {
+  border-top: 1px solid var(--border-subtle);
+}
+.booking-details-more > .booking-history {
+  margin: 0;
+}
+.booking-details-more summary {
+  padding-block: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.booking-details-more dl {
+  margin: 0 0 12px;
+}
+.booking-details-more dt {
+  color: var(--text-muted);
+}
+.booking-details-more dd {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+.booking-details-panel > :is(.booking-cancel, .booking-cancel-confirm) {
+  margin-block-start: 16px;
+}
+.booking-details-dialog :focus-visible {
+  outline: 3px solid var(--status-warning-muted);
+  outline-offset: 2px;
+}
+
+/* Requested-day editor */
+.requested-day-form fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+.requested-day-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 10px;
+}
+.requested-day-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.requested-day-next input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+}
+.requested-day-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .booking-details-dialog {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+  .booking-details-body {
+    padding: 16px;
+  }
+  .booking-details-header h2 {
+    font-size: 1.25rem;
+  }
+  .booking-details-overview {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "next" "schedule" "more";
+  }
+  .requested-day-heading .button {
+    min-height: 44px;
+  }
+}
+
 .booking-current-package {
   display: grid;
   gap: 0.75rem;
