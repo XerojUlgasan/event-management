@@ -4,6 +4,12 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Pool } from "pg";
+import { testBookingPlanningSchema } from "./rls/booking-planning.js";
+
+test(
+  "booking planning preserves ownership, request history and private access",
+  testBookingPlanningSchema,
+);
 
 test("RLS migration preserves server access and closes direct client table access", async (t) => {
   const host = process.env.DB_HOST ?? "localhost";
