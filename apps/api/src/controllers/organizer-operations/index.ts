@@ -19,9 +19,12 @@ import { findConversationData } from "../../data/messages/find-conversation.js";
 import { InquiryMessageError } from "../../data/messages/create-message.js";
 import { getConversationThreadService } from "../../services/messages/get-conversation-thread.js";
 import { listAdminConversationsService } from "../../services/messages/list-admin-conversations.js";
+import { updateConversationAiService } from "../../services/messages/update-conversation-ai.js";
 import { sendAdminMessageService } from "../../services/messages/send-admin-message.js";
 import { body, errors, json } from "../booking-requests/http.js";
 import {
+  conversationAiSchema,
+  updateConversationAiSchema,
   adminMessageResultSchema,
   conversationsSchema,
   threadSchema,
@@ -216,6 +219,46 @@ routes.openapi(
     const { message, aiEnabled, aiVersion, aiHandoff } = result;
 
     return c.json({ message, aiEnabled, aiVersion, aiHandoff }, 201);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "patch",
+    path: "/organizer-operations/conversations/{id}/ai",
+    tags: ["Organizer operations"],
+    request: { params: id, body: body(updateConversationAiSchema) },
+    responses: {
+      ...errors,
+      200: success(conversationAiSchema, "AI preference saved"),
+    },
+  }),
+  async (c) => {
+    const { aiEnabled, expectedAiVersion } = c.req.valid("json");
+    const organizer = c.get("organizer");
+    const result = await updateConversationAiService(
+      c.get("db"),
+      c.req.valid("param").id,
+      aiEnabled,
+      expectedAiVersion,
+      {
+        organizerId: organizer.id,
+        userId: c.get("session").user.id,
+        storefrontOnly: !!organizer.inquiryOnly,
+      },
+    );
+
+    if (result.kind === "error")
+      return jsonError(c, result.error, result.status);
+
+    return c.json(
+      {
+        aiEnabled: result.aiEnabled,
+        aiVersion: result.aiVersion,
+        aiHandoff: result.aiHandoff,
+      },
+      200,
+    );
   },
 );
 

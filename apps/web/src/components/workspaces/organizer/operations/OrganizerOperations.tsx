@@ -6,6 +6,8 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
   type MouseEvent,
   type ReactNode,
   type SubmitEvent,
@@ -24,7 +26,6 @@ import {
   Dialog,
   Drawer,
   Icon,
-  Input,
   Markdown,
   MonthCalendar,
   Panel,
@@ -40,9 +41,10 @@ import {
   MessageHeader,
   MessageHistory,
   MessagesLayout,
+  useComposerTransition,
 } from "../../../messages/MessagesLayout";
 import {
-  clearInquiryWait,
+  updateOrganizerConversationAi,
   getOrganizerInquiry,
   getOrganizerConversationInbox,
   getOrganizerQuotation,
@@ -65,6 +67,7 @@ import type {
 } from "../../../../lib/data/messages/conversations";
 import {
   addSentMessages,
+  mergeAiStateByVersion,
   mergePolledThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
@@ -77,6 +80,7 @@ import "../../../../styles/workspaces/organizer/quotations.css";
 import {
   organizerBookingHref,
   organizerConversationHref,
+  organizerMessagesHref,
   organizerMessagesLocation,
   organizerPreparationHref,
   organizerWorkspaceHref,
@@ -242,7 +246,6 @@ const inquiryFilters = [
   { value: "all_open", label: "All open" },
   { value: "new", label: "New" },
   { value: "needs_reply", label: "Needs reply" },
-  { value: "waiting", label: "Waiting on customer" },
   { value: "follow_up_due", label: "Follow-up due" },
   { value: "history", label: "History" },
 ] as const;
@@ -377,6 +380,14 @@ function InquiryDetails({
   );
 }
 
+type ReplyDraft = {
+  body: string;
+  attached?: InquiryCatalogItem;
+  attempt?: { id: string; reply?: InquiryReply };
+};
+
+type ReplyDrafts = Record<string, ReplyDraft | undefined>;
+
 function OrganizerMessages({
   organizerId,
   organizerSlug,
@@ -396,6 +407,7 @@ function OrganizerMessages({
 
   const [filter, setFilter] = useState<InquiryFilter>("all_open");
   const [readMessages, setReadMessages] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<ReplyDrafts>({});
   const [openedThread, setOpenedThread] = useState<ChatConversation>();
   const [refresh, setRefresh] = useState(0);
   const inboxPane = useRef<HTMLElement>(null);
@@ -514,11 +526,10 @@ function OrganizerMessages({
         inboxRef={inboxPane}
         threadRef={threadPane}
         inboxTabIndex={-1}
-        inboxHeader={(close) => (
+        inboxHeader={
           <header className="organizer-inbox-header">
             <div className="organizer-inbox-heading">
               <h2>Conversations</h2>
-              {close}
             </div>
             <Select
               aria-label="Filter conversations"
@@ -542,7 +553,7 @@ function OrganizerMessages({
               ))}
             </Select>
           </header>
-        )}
+        }
         inbox={
           <div className="organizer-messages-list">
             <OperationResult operation={operation}>
@@ -551,6 +562,7 @@ function OrganizerMessages({
                   {items.length ? (
                     <ConversationRows
                       rows={items}
+                      drafts={drafts}
                       readMessages={readMessages}
                       activeInquiryId={activeInquiryId}
                       activeConversationId={activeConversationId}
@@ -596,29 +608,32 @@ function OrganizerMessages({
           </div>
         }
       >
-        {(openInbox) => (
-          <>
-            {selection === null ? (
-              <div className="organizer-messages-placeholder">
-                <Icon name="message" size={26} />
-                <h2>Select a conversation</h2>
-              </div>
-            ) : (
-              <>
-                <OrganizerThread
-                  key={activeKey}
-                  selection={selection}
-                  openInbox={openInbox}
-                  organizerId={organizerId}
-                  organizerSlug={organizerSlug}
-                  canQuote={canQuote}
-                  onRead={noteRead}
-                  onReply={refreshInbox}
-                  refresh={refresh}
-                />
-              </>
-            )}
-          </>
+        {selection === null ? (
+          <div className="organizer-messages-placeholder">
+            <Icon name="message" size={26} />
+            <h2>Select a conversation</h2>
+          </div>
+        ) : (
+          <OrganizerThread
+            key={activeKey}
+            selection={selection}
+            drafts={drafts}
+            setDrafts={setDrafts}
+            openInbox={() => {
+              window.history.pushState(
+                null,
+                "",
+                organizerMessagesHref(workspaceHref),
+              );
+              setSelection(null);
+            }}
+            organizerId={organizerId}
+            organizerSlug={organizerSlug}
+            canQuote={canQuote}
+            onRead={noteRead}
+            onReply={refreshInbox}
+            refresh={refresh}
+          />
         )}
       </MessagesLayout>
     </div>
@@ -626,6 +641,8 @@ function OrganizerMessages({
 }
 
 type OrganizerThreadProps = {
+  drafts: ReplyDrafts;
+  setDrafts: Dispatch<SetStateAction<ReplyDrafts>>;
   openInbox: () => void;
   organizerId: string;
   organizerSlug: string;
@@ -739,6 +756,8 @@ function OrganizerThread({
 }
 
 function OrganizerThreadContent({
+  drafts,
+  setDrafts,
   openInbox,
   organizerId,
   organizerSlug,
@@ -796,22 +815,28 @@ function OrganizerThreadContent({
     openBooking && inquiry ? "booking" : undefined,
   );
   const [quotationId, setQuotationId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const [waitForReply, setWaitForReply] = useState(false);
-  const [replyOptionsOpen, setReplyOptionsOpen] = useState(false);
-  const replyOptionsId = useId();
+  const {
+    body: draft,
+    attached,
+    attempt: priorAttempt,
+  } = drafts[id] ?? { body: "" };
+  const [switching, setSwitching] = useState(false);
+  const firstReply =
+    !nextCursor &&
+    messages.length === 1 &&
+    messages[0]?.senderRole === "customer";
+
   const [catalog, setCatalog] = useState(false);
-  const [attached, setAttached] = useState<InquiryCatalogItem>();
+
   const [sending, setSending] = useState(false);
-  const [clearingWait, setClearingWait] = useState(false);
-  const [waitError, setWaitError] = useState("");
   const [error, setError] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
-  const submission = useRef<{ id: string; reply?: InquiryReply }>(undefined);
+
   const pending = useRef(false);
   const localOnlyIds = useRef(new Set<string>());
   const composer = useRef<HTMLTextAreaElement>(null);
+  const startPosition = useComposerTransition(firstReply, composer);
   const historyPane = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -905,12 +930,16 @@ function OrganizerThreadContent({
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if ((!draft.trim() && !(canWorkInquiry && attached)) || pending.current)
+    if (
+      (!draft.trim() && !(canWorkInquiry && attached)) ||
+      pending.current ||
+      switching
+    )
       return;
 
     const form = event.currentTarget;
 
-    const attempt = submission.current ?? {
+    const attempt = priorAttempt ?? {
       id: crypto.randomUUID(),
       reply:
         inquiryId || conversation.bookingRequestId
@@ -918,7 +947,7 @@ function OrganizerThreadContent({
               answeredCustomerMessageId:
                 observedInquiryCustomerMessageId(conversation, messages) ??
                 null,
-              waitForReply: canWorkInquiry && waitForReply,
+              waitForReply: false,
               catalogItem:
                 canWorkInquiry && attached
                   ? { id: attached.id, kind: attached.kind }
@@ -927,13 +956,16 @@ function OrganizerThreadContent({
           : undefined,
     };
 
-    submission.current = attempt;
+    setDrafts((previous) => ({
+      ...previous,
+      [id]: { body: draft, attached, attempt },
+    }));
     pending.current = true;
     setError("");
     setSending(true);
 
     try {
-      const { message } = await replyToOrganizerThread(
+      const { message, ...mode } = await replyToOrganizerThread(
         organizerId,
         id,
         draft.trim(),
@@ -942,11 +974,29 @@ function OrganizerThreadContent({
       );
       localOnlyIds.current.add(message.id);
       followLatest.current = true;
-      setThread((previous) => addSentMessages(previous, [message]));
-      setDraft("");
-      setAttached(undefined);
-      setWaitForReply(false);
-      submission.current = undefined;
+
+      if (firstReply) startPosition.current = form.getBoundingClientRect().top;
+
+      setThread((previous) => {
+        const next = addSentMessages(previous, [message]);
+
+        return {
+          ...next,
+          conversation: mergeAiStateByVersion(previous.conversation, {
+            ...next.conversation,
+            ...mode,
+            aiReplyPending: false,
+          }),
+        };
+      });
+      setDrafts((previous) => {
+        if (previous[id]?.attempt?.id !== attempt.id) return previous;
+
+        const next = { ...previous };
+        delete next[id];
+
+        return next;
+      });
       onReply();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -965,32 +1015,44 @@ function OrganizerThreadContent({
     }
   }
 
-  function draftChanged() {
+  function draftChanged(body: string, item?: InquiryCatalogItem) {
     setError("");
-    submission.current = undefined;
+    setDrafts((previous) => ({ ...previous, [id]: { body, attached: item } }));
   }
 
-  async function clearWait() {
-    const waitingMessageId = attention?.waitingMessageId;
+  async function changeMode(aiEnabled: boolean) {
+    if (switching || pending.current || aiEnabled === conversation.aiEnabled)
+      return;
 
-    if (!inquiryId || !waitingMessageId || clearingWait) return;
-
-    setClearingWait(true);
-    setWaitError("");
+    setSwitching(true);
+    setError("");
 
     try {
-      await clearInquiryWait(organizerId, inquiryId, waitingMessageId);
+      const mode = await updateOrganizerConversationAi(
+        organizerId,
+        id,
+        aiEnabled,
+        conversation.aiVersion,
+      );
+      setThread((previous) => ({
+        ...previous,
+        conversation: mergeAiStateByVersion(previous.conversation, {
+          ...previous.conversation,
+          ...mode,
+          aiReplyPending: false,
+        }),
+      }));
     } catch (cause) {
-      setWaitError(errorMessage(cause));
+      setError(errorMessage(cause));
     } finally {
-      setClearingWait(false);
+      setSwitching(false);
       onReply();
     }
   }
 
   return (
     <div className="organizer-thread-details-layout">
-      <div className="organizer-messages-thread">
+      <div className="organizer-messages-thread" data-first-reply={firstReply}>
         <MessageHeader
           back={<MessageBack onClick={openInbox} />}
           initials={initialsFromName(customerName)}
@@ -1017,28 +1079,52 @@ function OrganizerThreadContent({
             </div>
           )}
         </MessageHeader>
-        {inquiry && (
-          <div className="organizer-inquiry-context">
-            <div className="organizer-inquiry-facts">
-              <InquiryStatus
-                inquiry={inquiry.bookingRequest}
-                attention={attention}
-              />
-              <InquiryScopeFacts inquiry={inquiry.bookingRequest} compact />
-            </div>
-            {canWorkInquiry && (
-              <Button
-                variant="plain"
-                size="small"
-                aria-haspopup="dialog"
-                onClick={() => setDetails("planning")}
-              >
-                Check date and crew
-              </Button>
-            )}
+        <div className="organizer-inquiry-context">
+          <div className="reply-mode" role="group" aria-label="Who replies">
+            <Button
+              variant="plain"
+              icon="spark"
+              aria-pressed={conversation.aiEnabled}
+              disabled={switching || sending}
+              onClick={() => void changeMode(true)}
+            >
+              AI
+            </Button>
+            <Button
+              variant="plain"
+              icon="users"
+              aria-pressed={!conversation.aiEnabled}
+              disabled={switching || sending}
+              onClick={() => void changeMode(false)}
+            >
+              Organizer
+            </Button>
+          </div>
+          {inquiry && (
+            <InquiryScopeFacts inquiry={inquiry.bookingRequest} compact />
+          )}
+          {canWorkInquiry && (
+            <Button
+              variant="plain"
+              size="small"
+              aria-haspopup="dialog"
+              onClick={() => setDetails("planning")}
+            >
+              Check date and crew
+            </Button>
+          )}
+        </div>
+        {conversation.aiHandoff?.pending && (
+          <div className="reply-notice" role="status">
+            <strong>Needs organizer</strong> {conversation.aiHandoff.summary}
           </div>
         )}
-
+        {conversation.aiEnabled && (
+          <div className="reply-notice" role="status">
+            <strong>AI replies on</strong> AI will answer the next message. Send
+            a reply to take over.
+          </div>
+        )}
         <MessageHistory
           ref={historyPane}
           onScroll={(event) => {
@@ -1136,21 +1222,6 @@ function OrganizerThreadContent({
           </div>
         </MessageHistory>
 
-        {attention?.waitingMessageId && canWorkInquiry && (
-          <div className="inquiry-toolbar inquiry-wait">
-            <Button
-              variant="secondary"
-              size="small"
-              pending={clearingWait}
-              disabled={sending}
-              onClick={() => void clearWait()}
-            >
-              Clear wait
-            </Button>
-            {waitError && <span role="alert">{waitError}</span>}
-          </div>
-        )}
-
         <MessageComposer
           className="organizer-message-compose"
           onSubmit={(event) => void send(event)}
@@ -1166,9 +1237,18 @@ function OrganizerThreadContent({
             rows={1}
             maxLength={MAX_MESSAGE_BODY_LENGTH}
             readOnly={sending}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             onChange={(event) => {
-              setDraft(event.target.value);
-              draftChanged();
+              draftChanged(event.target.value, attached);
             }}
           />
           {error && (
@@ -1187,8 +1267,7 @@ function OrganizerThreadContent({
                 size="small"
                 disabled={sending}
                 onClick={() => {
-                  setAttached(undefined);
-                  draftChanged();
+                  draftChanged(draft);
                 }}
               >
                 Remove attachment
@@ -1197,55 +1276,27 @@ function OrganizerThreadContent({
           )}
           <div className="inquiry-toolbar inquiry-reply-actions">
             {canWorkInquiry && (
-              <>
-                <Button
-                  className="inquiry-reply-options-toggle"
-                  variant="secondary"
-                  size="small"
-                  aria-expanded={replyOptionsOpen}
-                  aria-controls={replyOptionsId}
-                  onClick={() => setReplyOptionsOpen((value) => !value)}
-                >
-                  Reply options{waitForReply ? " (1)" : ""}
-                </Button>
-                <div
-                  id={replyOptionsId}
-                  className="inquiry-reply-options"
-                  data-expanded={replyOptionsOpen}
-                >
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    disabled={sending}
-                    onClick={() => setCatalog(true)}
-                  >
-                    Share from catalog
-                  </Button>
-                  <label className="inquiry-wait-label">
-                    <Input
-                      variant="plain"
-                      name="waitForReply"
-                      type="checkbox"
-                      checked={waitForReply}
-                      disabled={sending || clearingWait}
-                      onChange={(event) => {
-                        setWaitForReply(event.target.checked);
-                        draftChanged();
-                      }}
-                    />
-                    Wait for customer reply
-                  </label>
-                </div>
-              </>
+              <Button
+                variant="secondary"
+                size="small"
+                icon="box"
+                disabled={sending}
+                onClick={() => setCatalog(true)}
+                aria-label="Share from catalog"
+              >
+                <span className="catalog-label">Share from catalog</span>
+                <span className="catalog-short">Catalog</span>
+              </Button>
             )}
             <Button
               type="submit"
+              aria-label="Send reply"
               disabled={
-                (!draft.trim() && !(canWorkInquiry && attached)) || clearingWait
+                switching || (!draft.trim() && !(canWorkInquiry && attached))
               }
               pending={sending}
             >
-              {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
+              {sending ? "Sending…" : error ? "Retry reply" : "Send"}
             </Button>
           </div>
         </MessageComposer>
@@ -1255,9 +1306,8 @@ function OrganizerThreadContent({
             inquiryId={inquiryId}
             onClose={() => setCatalog(false)}
             onSelect={(item) => {
-              setAttached(item);
+              draftChanged(draft, item);
               setCatalog(false);
-              draftChanged();
             }}
           />
         )}

@@ -3,7 +3,11 @@ import type {
   Quotation,
   QuotationItem,
 } from "@event-management/contracts/quotations";
-import type { ChatThread, ChatMessage } from "../messages/conversations";
+import type {
+  ChatThread,
+  ChatMessage,
+  ChatConversation,
+} from "../messages/conversations";
 import type {
   InquiryAttention,
   InquiryCatalogItem,
@@ -109,13 +113,6 @@ export const getOrganizerInquiry = (organizerId: string, id: string) =>
     attention: InquiryAttention;
   }>({ "X-Organizer-Id": organizerId }, `/inquiries/${encodeURIComponent(id)}`);
 
-export const clearInquiryWait = (
-  organizerId: string,
-  id: string,
-  waitingMessageId: string,
-) =>
-  organizerInquiryRequest(organizerId, id, "/clear-wait", { waitingMessageId });
-
 export const getInquiryCatalog = (
   organizerId: string,
   id: string,
@@ -158,6 +155,25 @@ export const getOrganizerThread = (
     `/conversations/${encodeURIComponent(id)}${cursorQuery(cursor)}`,
   );
 
+type ReplyMode = Pick<
+  ChatConversation,
+  "aiEnabled" | "aiVersion" | "aiHandoff"
+>;
+
+export const updateOrganizerConversationAi = (
+  organizerId: string,
+  id: string,
+  aiEnabled: boolean,
+  expectedAiVersion: number,
+) =>
+  request<ReplyMode>(
+    `/organizer-operations/conversations/${encodeURIComponent(id)}/ai`,
+    { aiEnabled, expectedAiVersion },
+    undefined,
+    "PATCH",
+    { "X-Organizer-Id": organizerId },
+  );
+
 export const replyToOrganizerThread = (
   organizerId: string,
   id: string,
@@ -165,7 +181,7 @@ export const replyToOrganizerThread = (
   requestId: string,
   inquiryReply?: InquiryReply,
 ) =>
-  operation<{ message: ChatMessage }>(
+  operation<{ message: ChatMessage } & ReplyMode>(
     { "X-Organizer-Id": organizerId },
     `/conversations/${encodeURIComponent(id)}/messages`,
     { body, requestId, ...inquiryReply },

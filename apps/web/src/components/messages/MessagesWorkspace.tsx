@@ -49,6 +49,7 @@ import {
   MessageHeader,
   MessageHistory,
   MessagesLayout,
+  useComposerTransition,
   messagesNarrowQuery,
 } from "./MessagesLayout";
 import { MessageAttachments, MessageImages } from "./MessageImages";
@@ -250,7 +251,10 @@ export function MessagesWorkspace({
   const thread = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const welcomeHeading = useRef<HTMLHeadingElement>(null);
-  const welcomeComposerPosition = useRef<number | null>(null);
+  const welcomeComposerPosition = useComposerTransition(
+    newConversation,
+    composer,
+  );
   const inbox = useRef<HTMLElement>(null);
   const inboxBoundary = useRef<HTMLDivElement>(null);
   const historyBoundary = useRef<HTMLDivElement>(null);
@@ -455,31 +459,6 @@ export function MessagesWorkspace({
     focus?.focus({ preventScroll: true });
   }, [newChatRequested]);
 
-  useLayoutEffect(() => {
-    if (newConversation || welcomeComposerPosition.current === null) return;
-
-    const form = composer.current?.form;
-    const from = welcomeComposerPosition.current;
-    welcomeComposerPosition.current = null;
-
-    if (
-      !form ||
-      typeof form.animate !== "function" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-
-    form.animate(
-      [
-        {
-          transform: `translateY(${from - form.getBoundingClientRect().top}px)`,
-        },
-        { transform: "translateY(0)" },
-      ],
-      { duration: 180, easing: "ease-out" },
-    );
-  }, [newConversation]);
-
   async function send(suggestion?: { messageId: string; body: string }) {
     const body = suggestion?.body ?? draft.trim();
     const sentFiles = suggestion ? [] : files;
@@ -627,6 +606,9 @@ export function MessagesWorkspace({
           </Button>
         </div>
       )}
+      {modernWorkspace && conversations.length > 0 && (
+        <h2 className="recent-chats">Recent chats</h2>
+      )}
       {conversations.map((conversation) => {
         const name = isTeam
           ? conversation.eventType ||
@@ -759,7 +741,9 @@ export function MessagesWorkspace({
                 : conversationFeed.hasMore
                   ? "Scroll for more conversations"
                   : conversations.length
-                    ? "All conversations loaded"
+                    ? modernWorkspace
+                      ? ""
+                      : "All conversations loaded"
                     : ""}
             </p>
           )}
@@ -860,7 +844,7 @@ export function MessagesWorkspace({
               {active.bookingRequestId && (
                 <Button
                   variant="secondary"
-                  size="icon"
+                  size={modernWorkspace ? "small" : "icon"}
                   icon="info"
                   aria-label="Event details"
                   title="Event details"
@@ -873,7 +857,9 @@ export function MessagesWorkspace({
                         : { conversationId: active.id, view: "details" },
                     )
                   }
-                />
+                >
+                  {modernWorkspace && "Event details"}
+                </Button>
               )}
               {active.bookingRequestId &&
                 !organizerWorkspace &&
@@ -885,7 +871,9 @@ export function MessagesWorkspace({
                 ).map(([view, icon, label]) => (
                   <Button
                     variant="secondary"
-                    size="icon"
+                    size={
+                      modernWorkspace && view === "quotation" ? "small" : "icon"
+                    }
                     key={view}
                     icon={icon}
                     aria-label={label}
@@ -893,7 +881,11 @@ export function MessagesWorkspace({
                     onClick={() =>
                       setContext({ conversationId: active.id, view })
                     }
-                  />
+                  >
+                    {modernWorkspace &&
+                      view === "quotation" &&
+                      "View quotation"}
+                  </Button>
                 ))}
             </div>
           )}
@@ -1163,96 +1155,92 @@ export function MessagesWorkspace({
     <MessagesLayout
       className="customer-messages"
       modern={modernWorkspace}
-      desktopView={newChatRequested ? "draft" : activeId ? "thread" : "inbox"}
       threadOpen={conversationOpen}
       inboxRef={inbox}
       inbox={conversationList}
       details={details}
     >
-      {() => (
-        <>
-          {renderConversation()}
-          <div
-            className={
-              newConversation ? "messages-welcome" : "messages-composer-area"
-            }
-          >
-            {newConversation && (
-              <div>
-                <h2 ref={welcomeHeading} tabIndex={-1}>
-                  What are you planning?
-                </h2>
-                <p>Ask about packages, dates, or your event.</p>
-              </div>
-            )}
-            {sendError && (
-              <p className="messages-send-error" role="alert">
-                {sendError}
-              </p>
-            )}
-
-            <MessageComposer
-              onSubmit={(event) => {
-                event.preventDefault();
-                void send();
-              }}
-            >
-              <span id={composerShortcutId} className="sr-only">
-                Enter to send. Shift plus Enter for a new line.
-              </span>
-              <MessageAttachments
-                files={files}
-                textOnly={!!organizerWorkspace || active?.textOnly === true}
-                onChange={(next) =>
-                  draftKey !== null &&
-                  setFileDrafts((previous) => ({
-                    ...previous,
-                    [draftKey]: next,
-                  }))
-                }
-                disabled={composerDisabled || (newConversation && newChatBusy)}
-              >
-                <Textarea
-                  variant="plain"
-                  ref={composer}
-                  rows={1}
-                  aria-label="Write a message"
-                  aria-describedby={composerShortcutId}
-                  placeholder={newConversation ? "Ask a question…" : "Message…"}
-                  value={draft}
-                  disabled={composerDisabled}
-                  readOnly={newConversation && newChatBusy}
-                  maxLength={MAX_MESSAGE_BODY_LENGTH}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                />
-                <Button
-                  type="submit"
-                  className="message-send"
-                  icon="arrow"
-                  pending={newConversation ? newChatBusy : !isTeam && sending}
-                  aria-label="Send message"
-                  title="Send message"
-                  disabled={
-                    composerDisabled || (!draft.trim() && !files.length)
-                  }
-                >
-                  <span>Send</span>
-                </Button>
-              </MessageAttachments>
-            </MessageComposer>
+      {newConversation && <MessageBack onClick={onBack} />}
+      {renderConversation()}
+      <div
+        className={
+          newConversation ? "messages-welcome" : "messages-composer-area"
+        }
+      >
+        {newConversation && (
+          <div>
+            <h2 ref={welcomeHeading} tabIndex={-1}>
+              What are you planning?
+            </h2>
+            <p>Ask about packages, dates, or planning your event.</p>
           </div>
-        </>
-      )}
+        )}
+        {sendError && (
+          <p className="messages-send-error" role="alert">
+            {sendError}
+          </p>
+        )}
+
+        <MessageComposer
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          <span id={composerShortcutId} className="sr-only">
+            Enter to send. Shift plus Enter for a new line.
+          </span>
+          <MessageAttachments
+            files={files}
+            textOnly={!!organizerWorkspace || active?.textOnly === true}
+            onChange={(next) =>
+              draftKey !== null &&
+              setFileDrafts((previous) => ({
+                ...previous,
+                [draftKey]: next,
+              }))
+            }
+            disabled={composerDisabled || (newConversation && newChatBusy)}
+          >
+            <Textarea
+              variant="plain"
+              ref={composer}
+              rows={1}
+              aria-label="Write a message"
+              aria-describedby={composerShortcutId}
+              placeholder={
+                newConversation ? "Ask about your event…" : "Message…"
+              }
+              value={draft}
+              disabled={composerDisabled}
+              readOnly={newConversation && newChatBusy}
+              maxLength={MAX_MESSAGE_BODY_LENGTH}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <Button
+              type="submit"
+              className="message-send"
+              icon="arrow"
+              pending={newConversation ? newChatBusy : !isTeam && sending}
+              aria-label="Send message"
+              title="Send message"
+              disabled={composerDisabled || (!draft.trim() && !files.length)}
+            >
+              <span>Send</span>
+            </Button>
+          </MessageAttachments>
+        </MessageComposer>
+      </div>
     </MessagesLayout>
   );
 }

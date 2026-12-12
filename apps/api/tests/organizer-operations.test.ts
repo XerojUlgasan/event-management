@@ -111,9 +111,10 @@ async function call(
   body?: unknown,
   slug?: string,
   runtime = app,
+  method = body === undefined ? "GET" : "POST",
 ) {
   const result = await runtime.request(`/v1${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: {
       ...(viewer ? { Cookie: viewer.cookie } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -306,16 +307,38 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     200,
     secondAdmin,
   );
+  const aiPath = `${organizerPath}/conversations/${conversationId}/ai`;
+  const enable = {
+    aiEnabled: true,
+    expectedAiVersion: organizerThread.conversation.aiVersion,
+  };
+  assert.equal(organizerThread.conversation.aiEnabled, false);
+  await call(aiPath, 404, firstAdmin, enable, undefined, app, "PATCH");
+  await call(aiPath, 403, customer, enable, undefined, app, "PATCH");
+  const enabled = await call(
+    aiPath,
+    200,
+    secondAdmin,
+    enable,
+    undefined,
+    edge,
+    "PATCH",
+  );
+  assert.equal(enabled.aiEnabled, true);
+  assert.equal(enabled.aiVersion, enable.expectedAiVersion + 1);
+  await call(aiPath, 409, secondAdmin, enable, undefined, app, "PATCH");
   assert.deepEqual(
     organizerThread.messages.map(({ body }: { body: string }) => body),
     [initialMessage],
   );
-  await call(
+  const takeover = await call(
     `${organizerPath}/conversations/${conversationId}/messages`,
     201,
     secondAdmin,
     reply,
   );
+  assert.equal(takeover.aiEnabled, false);
+  assert.equal(takeover.aiVersion, enabled.aiVersion + 1);
   await call(
     `${organizerPath}/conversations/${conversationId}/messages`,
     201,
@@ -659,14 +682,24 @@ test("one inbox pages through linked events, standalone chats and events without
       status: "requested",
     })
     .execute();
-  await db
+  const privateChat = await db
     .insertInto("conversations")
     .values({
       organizer_id: organizer.id,
       customer_id: customer.id,
       ai_handoff: { visibility: "customer_only" },
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await call(
+    `/organizer-operations/conversations/${privateChat.id}/ai`,
+    404,
+    admin,
+    { aiEnabled: false, expectedAiVersion: 0 },
+    undefined,
+    app,
+    "PATCH",
+  );
   const path = "/organizer-operations/conversation-inbox";
   const inbox = await call(path, 200, admin);
   assert.equal(inbox.counts.all_open, 3);

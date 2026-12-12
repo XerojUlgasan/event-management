@@ -103,6 +103,8 @@ export async function listConversationInbox(
 
           return {
             conversationId: row.conversation_id,
+            aiEnabled: !!row.ai_enabled,
+            needsOrganizer: row.needs_organizer,
             inquiryId: row.inquiry_id,
             customerName: row.customer_name,
             eventType: row.event_type,

@@ -1,18 +1,23 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { updateConversationAiData } from "../../data/messages/update-conversation-ai.js";
+import {
+  updateConversationAiData,
+  type OrganizerAiScope,
+} from "../../data/messages/update-conversation-ai.js";
 
 export async function updateConversationAiService(
   db: Kysely<DB>,
   id: string,
   aiEnabled: boolean,
   expectedAiVersion: number,
+  scope?: OrganizerAiScope,
 ) {
   const result = await updateConversationAiData(
     db,
     id,
     aiEnabled,
     expectedAiVersion,
+    scope,
   );
 
   if (result.kind === "ok") return result;
