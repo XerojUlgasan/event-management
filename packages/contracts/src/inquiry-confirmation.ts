@@ -32,6 +32,8 @@ export const eventScopeSchema = z.object({
   packageName: z.string(),
   agreedPackageName: z.string().nullable().optional(),
   agreedServices: z.string().nullable().optional(),
+  requestedServices: z.string().nullable().optional(),
+  budget: z.string().nullable().optional(),
   services: z.array(z.string()),
   setupWindow: z.string().nullable(),
   commitments: z.string().nullable(),

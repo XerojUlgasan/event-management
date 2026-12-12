@@ -7,7 +7,7 @@ export function lockScheduledEventDaysData(
   bookingId: string,
 ) {
   return db
-    .selectFrom("events_day")
+    .selectFrom("event_days")
     .select("id")
     .where("booking_request_id", "=", bookingId)
     .where("status", "=", "scheduled")

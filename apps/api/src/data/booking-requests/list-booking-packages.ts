@@ -9,7 +9,7 @@ export function listBookingPackagesData(
 
   return db
     .selectFrom("packages")
-    .select(["id", "name", "price", "max_guests"])
+    .select(["id", "name", "price", "max_guests", "canvas"])
     .where("id", "in", packageIds)
     .execute();
 }

@@ -6,9 +6,12 @@ import {
   bookingStatusSchema,
   salesMilestoneSchema,
 } from "@event-management/contracts/booking-requests";
+import {
+  inquiryAgreedScopeSchema,
+  inquiryWorkflowSchema,
+} from "@event-management/contracts/inquiry-workflow";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import {
-  BOOKING_ESTIMATED_DURATIONS,
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
   MAX_EVENT_TYPE_LENGTH,
@@ -24,8 +27,6 @@ import { priceSchema } from "../packages/schemas.js";
 const text = (max: number) => z.string().trim().min(1).max(max);
 
 export const statusSchema = bookingStatusSchema;
-
-export const estimatedDurationSchema = z.enum(BOOKING_ESTIMATED_DURATIONS);
 
 export const requestedDateSchema = z.iso
   .date()
@@ -43,8 +44,6 @@ export const requestedDaySchema = z
     (value) => (value.startsAt === null) === (value.endsAt === null),
     "Start and end are required together",
   );
-
-export const requestedDaysSchema = z.array(requestedDaySchema).min(1);
 
 export const requestedDayResponseSchema = requestedDaySchema.safeExtend({
   operationalSchedule: z
@@ -79,10 +78,11 @@ export const createSchema = z
       .max(MAX_BOOKING_ADDON_SERVICES)
       .optional(),
     eventType: text(MAX_EVENT_TYPE_LENGTH),
-    durationMode: durationModeSchema,
+    dateFlexible: z.boolean().optional(),
+    datePreference: text(MAX_PREFERRED_VENUE_LOCATION_LENGTH).optional(),
     requestedDays: z
       .array(z.object({ date: requestedDateSchema }).strict())
-      .min(1),
+      .max(366),
     timeZone: text(MAX_TIME_ZONE_LENGTH).refine((value) => {
       try {
         new Intl.DateTimeFormat("en", { timeZone: value });
@@ -125,17 +125,6 @@ export const createSchema = z
       serviceIds.add(addon.serviceId);
     });
 
-    if (
-      (value.durationMode === "one_day" && value.requestedDays.length !== 1) ||
-      (value.durationMode === "multi_day" && value.requestedDays.length < 2)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Choose one date for 1 day or at least two for Multi-day",
-        path: ["requestedDays"],
-      });
-    }
-
     const dates = new Set<string>();
     value.requestedDays.forEach((day, index) => {
       if (dates.has(day.date))
@@ -161,8 +150,6 @@ export const requestedDayParams = z.object({
   id: z.string().uuid(),
   date: requestedDateSchema,
 });
-
-export type RequestedDay = z.infer<typeof requestedDaySchema>;
 
 export type SaveRequestedDayTimesInput = z.infer<
   typeof saveRequestedDayTimesSchema
@@ -208,25 +195,17 @@ export const bookingSchema = z.object({
   packageMaxGuests: z.number().int().positive().nullable(),
   packageName: z.string().nullable(),
   eventType: z.string(),
-  preferredDate: z.string().nullable(),
-  inquiryDetails: inquiryDetailsSchema.nullable(),
-  estimatedDuration: estimatedDurationSchema,
-  startsAt: z.string().nullable(),
-  endsAt: z.string().nullable(),
+  inquiryDetails: inquiryDetailsSchema,
+  agreedDetails: inquiryAgreedScopeSchema,
+  resolvedDetails: inquiryWorkflowSchema.shape.submittedScope,
   timeZone: z.string(),
-  guestCount: z.number().nullable(),
-  estimatedDurationDays: z.number().int().min(8).nullable(),
+  durationHours: z.number().nonnegative().nullable(),
   requestedDays: z.array(requestedDayResponseSchema).min(1).nullable(),
   durationMode: durationModeSchema.nullable(),
   requestedDayCount: z.number().int().positive().nullable(),
-  contactName: z.string(),
-  phoneNumber: z.string(),
-  preferredVenueLocation: z.string().nullable(),
-  specialRequests: z.string().nullable(),
   requestedServices: z.array(reviewedServiceSchema),
-  budget: z.string().nullable(),
   status: statusSchema,
-  outOfRange: z.boolean(),
+  exceedsGuestCapacity: z.boolean(),
   submittedAt: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),

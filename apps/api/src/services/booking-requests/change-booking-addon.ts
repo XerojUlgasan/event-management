@@ -1,8 +1,8 @@
+import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
+import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
-import {
-  reviewedServiceSchema,
-  type ReviewedBookingService,
-} from "@event-management/contracts/booking-draft";
+import { type ReviewedBookingService } from "@event-management/contracts/booking-draft";
+import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { MAX_BOOKING_ADDON_SERVICES } from "@event-management/contracts/limits/booking-requests";
 import { randomUUID } from "node:crypto";
@@ -46,9 +46,8 @@ export async function changeBookingAddonService(
     if (booking.revision !== expectedBookingUpdatedAt)
       return error("Booking request changed. Refresh and try again", 409);
 
-    const rows = reviewedServiceSchema
-      .array()
-      .parse(booking.requested_services ?? []);
+    const rows =
+      (await listEventServicesData(trx, [bookingId])).get(bookingId) ?? [];
 
     const index = rows.findIndex((row) =>
       change.kind === "add"
@@ -115,6 +114,11 @@ export async function changeBookingAddonService(
 
       if (!service) return error("This service is unavailable", 409);
 
+      const pricing = servicePricingSchema.safeParse({
+        hourlyRatePesos: service.hourly_rate_pesos,
+        fixedPricePesos: service.fixed_price_pesos,
+        includedHours: service.included_hours,
+      });
       after = {
         ...(before ?? {
           serviceId,
@@ -124,26 +128,62 @@ export async function changeBookingAddonService(
           included: false,
           updatedAt: service.updated_at.toISOString(),
           origin: "admin",
+          ...(pricing.success && { catalogPricing: pricing.data }),
         }),
         id: before?.id ?? randomUUID(),
         offer: change.offer,
       };
     }
 
-    if (index < 0 && after) rows.push(after);
-    else if (after) rows[index] = after;
-    else rows.splice(index, 1);
+    if (before) {
+      // Only organizer additions disappear on withdrawal. Customer selections
+      // retain the original name, notes, hours, pricing and line identity.
+      if (after) {
+        await trx
+          .updateTable("event_services")
+          .set({
+            offer: after.offer ? JSON.stringify(after.offer) : null,
+            updated_at: new Date(),
+          })
+          .where("booking_request_id", "=", booking.id)
+          .where("id", "=", before.id!)
+          .returning("id")
+          .executeTakeFirstOrThrow();
+      } else {
+        await trx
+          .deleteFrom("event_services")
+          .where("booking_request_id", "=", booking.id)
+          .where("id", "=", before.id!)
+          .where("added_by", "=", "organizer")
+          .returning("id")
+          .executeTakeFirstOrThrow();
+      }
+    } else if (after) {
+      await trx
+        .insertInto("event_services")
+        .values({
+          id: after.id!,
+          organizer_id: booking.organizer_id,
+          booking_request_id: booking.id,
+          service_id: after.serviceId,
+          service_name: after.name,
+          added_by: "organizer",
+          pricing: after.catalogPricing
+            ? JSON.stringify(after.catalogPricing)
+            : null,
+          offer: JSON.stringify(after.offer),
+        })
+        .execute();
+    }
 
     const updated = await trx
       .updateTable("booking_requests")
-      .set({
-        requested_services: rows.length ? JSON.stringify(rows) : null,
-        updated_at: nextBookingRevision,
-      })
+      .set({ updated_at: nextBookingRevision })
       .where("id", "=", booking.id)
       .returningAll()
       .returning(bookingRevision.as("revision"))
       .executeTakeFirstOrThrow();
+    await refreshInquiryCheckStaleness(trx, booking.id);
 
     await createAuditEventData(trx, {
       organizer_id: booking.organizer_id,

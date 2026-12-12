@@ -3,11 +3,8 @@ import test from "node:test";
 import { quotationSchedule } from "../src/data/booking-requests/quotation-event-scope.js";
 
 const booking = {
-  time_zone: "Asia/Manila",
-  preferred_date: null,
-  starts_at: null,
-  ends_at: null,
-  requested_days: [
+  timeZone: "Asia/Manila",
+  requestedDays: [
     {
       date: "2099-07-08",
       startsAt: "2099-07-08T02:00:00.000Z",
@@ -16,7 +13,7 @@ const booking = {
   ],
 };
 
-const day = booking.requested_days[0]!;
+const day = booking.requestedDays[0]!;
 
 test("single-day quote reads the saved times and applies only explicit agreement fields", () => {
   const single = quotationSchedule(booking, null);
@@ -44,7 +41,7 @@ test("single-day quote reads the saved times and applies only explicit agreement
 test("moving an overnight booking preserves its next-day end even when the clock looks later", () => {
   const overnight = {
     ...booking,
-    requested_days: [{ ...day, endsAt: "2099-07-09T04:00:00.000Z" }],
+    requestedDays: [{ ...day, endsAt: "2099-07-09T04:00:00.000Z" }],
   };
   assert.deepEqual(
     quotationSchedule(overnight, { eventDate: "2099-07-12" }).dayTimes,
@@ -67,7 +64,7 @@ test("moving an overnight booking preserves its next-day end even when the clock
 test("multi-day overrides retain each untouched time and allow an explicitly unknown date", () => {
   const multi = {
     ...booking,
-    requested_days: [day, { date: "2099-07-09", startsAt: null, endsAt: null }],
+    requestedDays: [day, { date: "2099-07-09", startsAt: null, endsAt: null }],
   };
   assert.deepEqual(quotationSchedule(multi, { endTime: "18:00" }).dayTimes, [
     { date: day.date, startTime: day.startsAt, endTime: "18:00" },
@@ -78,19 +75,10 @@ test("multi-day overrides retain each untouched time and allow an explicitly unk
   assert.deepEqual(cleared.dayTimes, []);
 });
 
-test("requests without per-day records retain their legacy dates and times", () => {
-  const legacy = quotationSchedule(
-    {
-      ...booking,
-      requested_days: null,
-      preferred_date: day.date,
-      starts_at: new Date(day.startsAt),
-      ends_at: new Date(day.endsAt),
-    },
-    null,
-  );
-  assert.deepEqual(legacy.dayTimes, [
-    { date: day.date, startTime: day.startsAt, endTime: day.endsAt },
-  ]);
-  assert.equal(legacy.startTime, day.startsAt);
+test("unknown dates and explicitly cleared zones stay unknown", () => {
+  const empty = quotationSchedule({ ...booking, requestedDays: [] }, {});
+  assert.deepEqual(empty.dates, []);
+  assert.deepEqual(empty.dayTimes, []);
+  assert.equal(empty.startTime, null);
+  assert.equal(quotationSchedule(booking, { timeZone: null }).timeZone, null);
 });
