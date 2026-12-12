@@ -1,5 +1,15 @@
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
 
+export function inquiryVenueLabel(details: BookingRequest["inquiryDetails"]) {
+  if (details?.venue) return details.venue.name;
+
+  if (details?.venueMode === "outside") return "Outside venue";
+
+  if (details?.venueMode === "need_venue") return "Needs a venue";
+
+  return null;
+}
+
 export function InquirySelections({
   details,
 }: {
@@ -7,13 +17,7 @@ export function InquirySelections({
 }) {
   if (!details) return null;
 
-  const venue =
-    details.venue?.name ??
-    (details.venueMode === "outside"
-      ? "Outside venue"
-      : details.venueMode === "need_venue"
-        ? "Needs a venue"
-        : null);
+  const venue = inquiryVenueLabel(details);
 
   if (
     !details.dateFlexible &&
