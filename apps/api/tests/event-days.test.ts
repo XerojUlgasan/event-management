@@ -378,7 +378,7 @@ test("moving a requested-day schedule preserves history and cancellation follows
   );
 });
 
-test("removed venue, staff, and checklist operations are absent from Node and Edge API contracts", async () => {
+test("Node and Edge expose catalog venues but no retired scheduling, staff or checklist routes", async () => {
   const { app: edgeApp } = await import("../src/edge/server.js");
 
   for (const runtime of [app, edgeApp]) {
@@ -386,13 +386,14 @@ test("removed venue, staff, and checklist operations are absent from Node and Ed
 
     for (const path of Object.keys(document.paths))
       assert.equal(
-        /\/venues(?:\/|$)|\/staff(?:\/|$)|\/checklist(?:\/|$)|apply-response-deadlines/.test(
+        /\/(?:event-days|staff)\/[^/]+\/venues|\/staff(?:\/|$)|\/checklist(?:\/|$)|apply-response-deadlines/.test(
           path,
         ),
         false,
         path,
       );
 
+    assert.ok(document.paths["/v1/admin/venues"].get);
     assert.ok(document.paths[`/v1${schedulePath}`]);
 
     for (const method of ["GET", "POST", "PATCH"]) {
@@ -413,12 +414,7 @@ test("removed venue, staff, and checklist operations are absent from Node and Ed
     }
   }
 
-  for (const path of [
-    "/venues",
-    "/admin/venues",
-    "/staff/event-days",
-    "/staff/assignments",
-  ])
+  for (const path of ["/venues", "/staff/event-days", "/staff/assignments"])
     assert.equal((await call(path)).status, 404);
 });
 
