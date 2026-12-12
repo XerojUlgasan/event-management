@@ -20,6 +20,8 @@ let window,
   Terms,
   PackageEditor,
   CatalogEditor,
+  CustomerCatalogPage,
+  PublicCatalog,
   Provider;
 let root, container, requests, failReset;
 let uploadThumbnail;
@@ -83,6 +85,7 @@ const packageItem = {
   imageUrl: null,
   updatedAt: "2026-01-01",
   packageType: "custom",
+  eventType: "Wedding",
 };
 
 const json = (body, status = 200) =>
@@ -124,12 +127,27 @@ before(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.fetch = async (url) => {
     requests.push(String(url));
+    const { pathname } = new URL(url);
 
-    if (String(url).endsWith("/admin/catalog-media") && uploadThumbnail)
+    if (pathname.endsWith("/admin/catalog-media") && uploadThumbnail)
       return uploadThumbnail();
 
-    if (String(url).includes(`/admin/services/${service.id}`))
+    if (pathname.endsWith(`/admin/services/${service.id}`))
       return failReset ? json({ error: "unavailable" }, 500) : json(service);
+
+    if (pathname.endsWith(`/packages/${packageItem.id}`))
+      return json(packageItem);
+
+    if (pathname.endsWith("/packages"))
+      return json({ packages: [packageItem], nextCursor: null });
+
+    const publicService = { ...service, imageUrl: "/photos/photo.jpg" };
+
+    if (pathname.endsWith(`/services/${service.id}`))
+      return json(publicService);
+
+    if (pathname.endsWith("/services") && !pathname.endsWith("/admin/services"))
+      return json({ services: [publicService], nextCursor: null });
 
     return json({ services: [service, second], nextCursor: null });
   };
@@ -165,6 +183,12 @@ before(async () => {
   ));
   ({ CatalogEditor } = await server.ssrLoadModule(
     "/src/components/catalog/CatalogEditor.tsx",
+  ));
+  ({ CustomerCatalogPage } = await server.ssrLoadModule(
+    "/src/components/workspaces/customer/catalog/CustomerCatalogPage.tsx",
+  ));
+  ({ PublicCatalog } = await server.ssrLoadModule(
+    "/src/components/catalog/PublicCatalog.tsx",
   ));
   ({ NotificationProvider: Provider } = await server.ssrLoadModule(
     "/@fs" +
@@ -256,6 +280,95 @@ async function change(label, value) {
     node.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
 }
+
+for (const [kind, item, details, dismiss] of [
+  [
+    "package",
+    packageItem,
+    ["₱10,000 total", "Up to 100 guests", "Wedding"],
+    "cancel",
+  ],
+  [
+    "service",
+    service,
+    ["₱5,000 for 4 hours", "₱900 / additional hour"],
+    "close",
+  ],
+]) {
+  test(`customer ${kind} card opens the existing preview and regains focus`, async () => {
+    await render(CustomerCatalogPage, { search: `?catalog=${kind}s` });
+
+    const card = container.querySelector(".customer-catalog-offers article");
+    const trigger = button(`Open ${item.name}`);
+    assert.ok(card);
+    assert.deepEqual(
+      [...card.querySelectorAll("button, a, summary")],
+      [trigger],
+    );
+    assert.equal(trigger.type, "button");
+    assert.equal(trigger.getAttribute("aria-haspopup"), "dialog");
+    assert.equal(card.querySelector("h3").textContent, item.name);
+    assert.ok(
+      card.querySelector('.ui-listing-card-chevron[aria-hidden="true"]'),
+    );
+    assert.equal(card.querySelector(".ui-listing-card-actions"), null);
+
+    for (const detail of details) assert.ok(card.textContent.includes(detail));
+
+    const thumbnail = card.querySelector(".ui-catalog-thumbnail");
+    const image = thumbnail.querySelector("img");
+
+    if (kind === "service") {
+      assert.match(image.getAttribute("src"), /\/photos\/photo\.jpg$/);
+      image.dispatchEvent(new window.Event("error"));
+      assert.equal(image.hidden, true);
+    } else {
+      assert.equal(image, null);
+    }
+
+    assert.ok(thumbnail.querySelector(".ui-catalog-thumbnail-brand"));
+
+    const filter = button("Show filters");
+    filter.focus();
+    assert.equal(document.activeElement, filter);
+    await click(`Open ${item.name}`);
+
+    const preview = document.querySelector(
+      `dialog[aria-label="${kind === "package" ? "Package" : "Service"} preview"]`,
+    );
+    assert.ok(preview?.open);
+    assert.ok(preview.textContent.includes(item.name));
+    assert.ok(requests.some((url) => url.endsWith(`/${kind}s/${item.id}`)));
+
+    if (dismiss === "cancel") {
+      await act(async () =>
+        preview.dispatchEvent(new window.Event("cancel", { cancelable: true })),
+      );
+    } else {
+      await click(`Close ${kind} preview`);
+    }
+
+    assert.equal(preview.isConnected, false);
+    assert.equal(document.activeElement, trigger);
+  });
+}
+
+test("shared overview keeps its separate preview action and forwards its button", async () => {
+  let opened;
+  await render(PublicCatalog, {
+    kind: "services",
+    mode: "overview",
+    onOpenDetail: (...args) => {
+      opened = args;
+    },
+  });
+
+  const trigger = container.querySelector(".ui-listing-card-actions button");
+  assert.match(trigger.textContent, /View service/);
+  assert.equal(container.querySelector(".customer-catalog-offers"), null);
+  await act(async () => trigger.click());
+  assert.deepEqual(opened, [{ entity: "service", id: service.id }, trigger]);
+});
 
 test("legacy included settings stay unspecified until saved; reset failure can retry and Escape restores focus", async () => {
   let saved;

@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Badge, Button, ListingCard } from "@event-management/ui";
+import { useState } from "react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  ListingCard,
+  type ListingCardProps,
+} from "@event-management/ui";
 
 const meta = {
   title: "Molecules/ListingCard",
@@ -25,7 +32,9 @@ const meta = {
 
 export default meta;
 
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<{
+  [Key in keyof ListingCardProps]?: ListingCardProps[Key];
+}>;
 
 export const LinkedListing: Story = {
   args: {
@@ -38,6 +47,28 @@ export const PreviewButton: Story = {
   args: {
     description: "An outdoor event venue with a covered reception area.",
     actions: <Button variant="secondary">View venue</Button>,
+  },
+};
+
+export const WholeCardPreview: Story = {
+  render: () => {
+    const [open, setOpen] = useState(false);
+
+    return (
+      <>
+        <ListingCard
+          title="Garden Hall"
+          eyebrow="Event venue"
+          metadata="Up to 120 guests"
+          preview={{ label: "Open Garden Hall", onClick: () => setOpen(true) }}
+        />
+        {open && (
+          <Dialog title="Garden Hall" onClose={() => setOpen(false)}>
+            An outdoor event venue with a covered reception area.
+          </Dialog>
+        )}
+      </>
+    );
   },
 };
 

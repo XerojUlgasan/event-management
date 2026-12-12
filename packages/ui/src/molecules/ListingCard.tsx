@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { CatalogThumbnail } from "../atoms/CatalogThumbnail";
 import { Icon, type IconName } from "../atoms/Icon";
 
@@ -16,15 +16,28 @@ export type ListingCardProps = {
   description?: ReactNode;
   metadata?: ReactNode;
   badge?: ReactNode;
-  actions?: ReactNode;
-  link?: {
-    href: string;
-    label?: string;
-    target?: string;
-    rel?: string;
-    cue?: ReactNode;
-  };
-};
+} & (
+  | {
+      preview?: undefined;
+      actions?: ReactNode;
+      link?: {
+        href: string;
+        label?: string;
+        target?: string;
+        rel?: string;
+        cue?: ReactNode;
+      };
+    }
+  | {
+      /** The preview button covers the card. Other slots accept passive content. */
+      preview: {
+        label: string;
+        onClick: MouseEventHandler<HTMLButtonElement>;
+      };
+      actions?: never;
+      link?: never;
+    }
+);
 
 export function ListingCard({
   variant,
@@ -41,6 +54,7 @@ export function ListingCard({
   badge,
   actions,
   link,
+  preview,
 }: ListingCardProps) {
   const thumbnail = icon ? (
     <span className="ui-listing-card-icon">
@@ -62,7 +76,19 @@ export function ListingCard({
       <div className="ui-listing-card-body">
         {eyebrow && <div className="ui-listing-card-eyebrow">{eyebrow}</div>}
         <Heading id={titleId} className="ui-listing-card-title">
-          {title}
+          {preview ? (
+            <button
+              type="button"
+              className="ui-listing-card-preview"
+              aria-label={preview.label}
+              aria-haspopup="dialog"
+              onClick={preview.onClick}
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
         </Heading>
         {description && (
           <div className="ui-listing-card-description">{description}</div>
@@ -99,7 +125,12 @@ export function ListingCard({
           </span>
         </a>
       ) : (
-        <div className="ui-listing-card-main">{content}</div>
+        <div className="ui-listing-card-main">
+          {content}
+          {preview && (
+            <span className="ui-listing-card-chevron" aria-hidden="true" />
+          )}
+        </div>
       )}
       {actions && <div className="ui-listing-card-actions">{actions}</div>}
     </article>
