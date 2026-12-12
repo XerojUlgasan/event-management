@@ -109,6 +109,7 @@ function submission(
           ? dateValue(deadline, "deadline", timeZone, editor.item?.dueAt)
           : null,
         isRequired: form.has("required"),
+        isCustomerVisible: form.has("isCustomerVisible"),
       };
 
       if (editor.kind === "task") {
@@ -154,6 +155,7 @@ function submission(
         scheduledAt,
         description: textValue(form, "description") || null,
         eventDayId: day.id,
+        isCustomerVisible: form.has("isCustomerVisible"),
       };
 
       return item
@@ -360,6 +362,15 @@ export function PreparationDialog({
       >
         <fieldset className="preparation-fields" disabled={saving}>
           {fields}
+          <label className="preparation-required">
+            <Input
+              type="checkbox"
+              variant="plain"
+              name="isCustomerVisible"
+              defaultChecked={editor.item?.isCustomerVisible ?? false}
+            />
+            Show to customer
+          </label>
         </fieldset>
         {error && (
           <div className="preparation-feedback">

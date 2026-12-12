@@ -82,7 +82,7 @@
 
 .preparation-list {
   --preparation-columns: minmax(0, 2fr) minmax(0, 1.25fr) minmax(0, 1.25fr)
-    minmax(0, 0.8fr);
+    minmax(0, 0.8fr) minmax(7rem, 1fr);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-panel);
   background: var(--surface-base);
@@ -162,6 +162,54 @@
   display: grid;
   justify-items: start;
   min-width: 0;
+}
+
+.preparation-sharing-hint {
+  margin: 0 0 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.preparation-visibility {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.preparation-visibility-label {
+  display: none;
+}
+
+.preparation-visibility-switch.ui-button-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.preparation-visibility-track {
+  display: flex;
+  align-items: center;
+  width: 2.5rem;
+  height: 1.375rem;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.preparation-visibility-track > span {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: var(--surface-base);
+}
+
+.preparation-visibility-switch[aria-checked="true"]
+  .preparation-visibility-track {
+  justify-content: flex-end;
+  background: var(--accent);
 }
 
 .preparation-row-title.ui-button-plain {
@@ -250,6 +298,12 @@
 }
 
 @container (max-width: 42rem) {
+  .preparation-visibility-label {
+    display: inline;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
   .preparation-row {
     grid-template-columns: minmax(0, 1fr);
     padding: 0.75rem;

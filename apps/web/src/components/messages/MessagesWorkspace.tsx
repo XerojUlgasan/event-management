@@ -1145,7 +1145,7 @@ export function MessagesWorkspace({
       )}
       {context?.conversationId === activeId && active?.bookingRequestId && (
         <ConversationContext
-          key={`${active.id}:${context.view}`}
+          key={`${active.id}:${active.bookingRequestId}:${context.view}`}
           bookingId={active.bookingRequestId}
           conversationId={active.id}
           admin={!isTeam}

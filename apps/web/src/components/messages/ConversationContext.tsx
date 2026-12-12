@@ -1,6 +1,6 @@
 import { BookingIntake } from "../booking-requests/BookingIntake";
 import { InquirySelections } from "../booking-requests/InquirySelections";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Button,
   ActionLink,
@@ -33,6 +33,8 @@ import { QuotationSummaryRead } from "../quotations/Quotations";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { adminBookingRequestPath } from "../app/routes";
 import { ConversationDetailsPanel } from "./ConversationDetailsPanel";
+import { ConversationEventPreparation } from "./ConversationEventPreparation";
+import { useConversationPreparation } from "./use-conversation-preparation";
 
 export type ConversationContextView = "details" | "package" | "quotation";
 
@@ -89,11 +91,13 @@ function EventDetails({
   admin,
   conversationId,
   scopedOrganizer,
+  preparation,
 }: {
   booking: BookingRequest;
   admin: boolean;
   conversationId: string;
   scopedOrganizer: boolean;
+  preparation: ReactNode;
 }) {
   return (
     <div className="conversation-details">
@@ -109,6 +113,7 @@ function EventDetails({
         booking={booking}
         className="conversation-details-fields"
       />
+      {preparation}
       <h4>Original request</h4>
       <dl className="conversation-details-fields">
         <InquirySelections details={booking.inquiryDetails} />
@@ -202,6 +207,10 @@ export function ConversationContext({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const showPreparation = view === "details" && !admin && !organizerId;
+  const preparation = useConversationPreparation(
+    showPreparation ? conversationId : null,
+  );
   useEffect(() => {
     let active = true;
     setPending(true);
@@ -297,6 +306,11 @@ export function ConversationContext({
             admin={admin}
             conversationId={conversationId}
             scopedOrganizer={!!organizerId}
+            preparation={
+              showPreparation && (
+                <ConversationEventPreparation {...preparation} />
+              )
+            }
           />
         </>
       )}
