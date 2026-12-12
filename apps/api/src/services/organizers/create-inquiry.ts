@@ -5,7 +5,11 @@ import {
   publishedPackages,
   publishedServices,
 } from "../../data/organizers/organizers.js";
-import { createBookingRequestInTransaction } from "../booking-requests/create-booking-request.js";
+import {
+  createBookingRequestInTransaction,
+  lockBookingConversation,
+} from "../booking-requests/create-booking-request.js";
+import { error } from "../booking-requests/booking-request-rules.js";
 import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
 import { activeVenues } from "../../data/venues/venue-queries.js";
 
@@ -41,6 +45,19 @@ export async function createOrganizerInquiryInTransaction(
   customerId: string,
   input: InquiryInput,
 ) {
+  // Legacy forms and the assistant lock the thread before validating listings.
+  const lockedThread = input.conversationId
+    ? await lockBookingConversation(
+        trx,
+        input.conversationId,
+        customerId,
+        organizerId,
+      )
+    : undefined;
+
+  if (input.conversationId && !lockedThread)
+    return error("Conversation is unavailable", 409);
+
   await lockOrganizerInquirySubmission(
     trx,
     organizerId,
@@ -62,7 +79,25 @@ export async function createOrganizerInquiryInTransaction(
     .where("b.customer_id", "=", customerId)
     .executeTakeFirst();
 
-  if (prior) return prior;
+  if (prior) {
+    if (lockedThread && prior.conversationId !== lockedThread.id)
+      return error("This submission belongs to another conversation", 409);
+
+    return prior;
+  }
+
+  if (lockedThread?.booking_request_id) {
+    const draft = await trx
+      .selectFrom("booking_requests")
+      .select("id")
+      .where("id", "=", lockedThread.booking_request_id)
+      .where("customer_id", "=", customerId)
+      .where("organizer_id", "=", organizerId)
+      .where("submitted_at", "is", null)
+      .executeTakeFirst();
+
+    if (!draft) return error("This conversation already has an inquiry", 409);
+  }
 
   const organizer = await trx
     .selectFrom("organizers")
@@ -173,17 +208,23 @@ export async function createOrganizerInquiryInTransaction(
       })),
       inquiryDetails,
     },
-    { organizerId: organizer.id, submissionKey: input.submissionKey },
+    {
+      organizerId: organizer.id,
+      submissionKey: input.submissionKey,
+      conversation: lockedThread,
+    },
   );
 
   if ("message" in row) return row;
 
-  const conversation = await trx
-    .selectFrom("conversations")
-    .select("id")
-    .where("organizer_id", "=", organizer.id)
-    .where("booking_request_id", "=", row.id)
-    .executeTakeFirstOrThrow();
+  const conversation =
+    lockedThread ??
+    (await trx
+      .selectFrom("conversations")
+      .select("id")
+      .where("organizer_id", "=", organizer.id)
+      .where("booking_request_id", "=", row.id)
+      .executeTakeFirstOrThrow());
 
   const names = [
     pkg?.name,
@@ -205,8 +246,14 @@ export async function createOrganizerInquiryInTransaction(
         .filter(Boolean)
         .join("\n\n"),
     })
-    .returning("id")
+    .returning(["id", "created_at"])
     .executeTakeFirstOrThrow();
+
+  await trx
+    .updateTable("conversations")
+    .set({ updated_at: opening.created_at })
+    .where("id", "=", conversation.id)
+    .execute();
   await publishConversationMessageData(trx, conversation.id, opening.id);
 
   return {
