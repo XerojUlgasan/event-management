@@ -8,7 +8,7 @@ export async function endEventDayData(
   status: "cancelled" | "moved",
   replacementId: string | null,
 ) {
-  await sql`update events_day set status=${status},replacement_event_day_id=${replacementId}::uuid,updated_at=now() where id=${id}::uuid`.execute(
+  await sql`update event_days set status=${status},replacement_event_day_id=${replacementId}::uuid,updated_at=now() where id=${id}::uuid`.execute(
     db,
   );
 }

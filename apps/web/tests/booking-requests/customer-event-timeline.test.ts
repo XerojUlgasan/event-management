@@ -47,24 +47,28 @@ function makeRequest(overrides: Partial<BookingRequest> = {}): BookingRequest {
       },
     ],
     timeZone: "Asia/Manila",
-    contactName: "",
-    phoneNumber: "",
-    preferredDate: "2026-11-15",
-    estimatedDuration: null,
-    estimatedDurationDays: null,
+    inquiryDetails: {
+      contact: { name: "Sample Customer", phoneNumber: "5551234567" },
+      dateFlexible: false,
+      datePreference: null,
+      guestCount: null,
+      budget: null,
+      notes: null,
+      venue: null,
+      venueMode: null,
+      venuePreference: null,
+      package: { id: "fixture-package-id", name: "Sample package" },
+    },
+    agreedDetails: {},
+    resolvedDetails: { eventDate: "2026-11-15" },
+    durationHours: null,
     requestedDayCount: 1,
-    guestCount: null,
-    startsAt: null,
-    endsAt: null,
-    preferredVenueLocation: null,
-    specialRequests: null,
     requestedServices: [],
-    budget: null,
     packageName: "Sample package",
     packagePrice: { kind: "fixed", currency: "PHP", amountMinor: 0 },
     packageMaxGuests: 1,
     status: "under_review",
-    outOfRange: false,
+    exceedsGuestCapacity: false,
     submittedAt: "2026-11-10T00:00:00.000Z",
     createdAt: "2026-11-10T00:00:00.000Z",
     updatedAt: "2026-11-10T00:00:00.000Z",
@@ -92,7 +96,6 @@ function eventIds(
 test("uses the request timezone to decide whether a requested date is today", () => {
   const item = makeRequest({
     requestedDays: [requestedDay("2026-11-14")],
-    preferredDate: "2026-11-14",
   });
 
   assert.deepEqual(
@@ -108,7 +111,6 @@ test("uses the request timezone to decide whether a requested date is today", ()
 test("a nonconsecutive requested-date gap does not make the request a today event", () => {
   const item = makeRequest({
     requestedDays: [requestedDay("2026-11-13"), requestedDay("2026-11-15")],
-    preferredDate: "2026-11-13",
   });
 
   assert.deepEqual(customerEventPosition(item, now), {
@@ -125,7 +127,6 @@ test("multi-date requests use their nearest future requested date", () => {
       requestedDay("2026-11-15"),
       requestedDay("2026-11-16"),
     ],
-    preferredDate: "2026-11-15",
   });
 
   assert.deepEqual(customerEventPosition(item, now), {
@@ -142,23 +143,26 @@ test("declined and cancelled requests stay in the closed group regardless of dat
   }
 });
 
-test("legacy requests use preferredDate, while requests without either date are undated", () => {
-  const legacy = makeRequest({
-    requestedDays: null,
-    preferredDate: "2026-11-16",
-  });
-  const undated = makeRequest({ requestedDays: null, preferredDate: null });
+test("flexible and unknown dates remain undated, even when the preference mentions a date", () => {
+  for (const dateFlexible of [true, false]) {
+    const item = makeRequest({
+      requestedDays: null,
+      requestedDayCount: null,
+      durationMode: null,
+      resolvedDetails: {},
+      inquiryDetails: {
+        ...makeRequest().inquiryDetails,
+        dateFlexible,
+        datePreference: dateFlexible ? "Around 2026-11-16" : null,
+      },
+    });
 
-  assert.deepEqual(customerEventPosition(legacy, now), {
-    group: "upcoming",
-    date: "2026-11-16",
-    dayCount: 1,
-  });
-  assert.deepEqual(customerEventPosition(undated, now), {
-    group: "undated",
-    date: null,
-    dayCount: 0,
-  });
+    assert.deepEqual(customerEventPosition(item, now), {
+      group: "undated",
+      date: null,
+      dayCount: 0,
+    });
+  }
 });
 
 test("upcoming dates sort ascending and past dates sort descending", () => {
@@ -221,7 +225,6 @@ test("a moved operational schedule does not change requested-date grouping", () 
         },
       },
     ],
-    preferredDate: "2026-11-13",
   });
 
   assert.deepEqual(customerEventPosition(item, now), {

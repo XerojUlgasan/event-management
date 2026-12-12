@@ -75,8 +75,17 @@ test("planning checks and secondary actions", async (t) => {
       closedAt: null,
       confirmedAt: null,
       timeZone: "Asia/Manila",
-      submittedScope: { guestCount: 80 },
-      agreedScope: null,
+      submittedScope: {
+        guestCount: 22,
+        eventDate: "2099-03-01",
+        timeZone: "Asia/Manila",
+      },
+      agreedDetails: {},
+      resolvedDetails: {
+        guestCount: 22,
+        eventDate: "2099-03-01",
+        timeZone: "Asia/Manila",
+      },
       checks: [
         {
           group: "date_and_crew",
@@ -114,8 +123,12 @@ test("planning checks and secondary actions", async (t) => {
           scope: [],
         },
       ],
-      followUp: null,
-      consultation: null,
+      followUp: {
+        action: "Call venue",
+        dueOn: "2099-02-01",
+        timeZone: "Asia/Manila",
+      },
+      consultations: [],
       history: [],
       historyNextCursor: null,
     };
@@ -176,11 +189,12 @@ test("planning checks and secondary actions", async (t) => {
       await act(async () => element.click());
     };
 
-    const submit = () =>
+    const submit = (target) =>
       act(async () => {
-        const form = container.querySelector(
-          '.planning-review textarea[name="note"]',
-        )?.form;
+        const form =
+          target ??
+          container.querySelector('.planning-review textarea[name="note"]')
+            ?.form;
         assert.ok(form, "Missing check form");
         form.dispatchEvent(
           new Event("submit", { bubbles: true, cancelable: true }),
@@ -320,7 +334,7 @@ test("planning checks and secondary actions", async (t) => {
         for (const label of [
           "Save agreed details",
           "Save follow-up",
-          "Post consultation",
+          "Add consultation",
           "Close inquiry",
         ])
           assert.match(more.textContent, new RegExp(label, "i"));
@@ -334,6 +348,171 @@ test("planning checks and secondary actions", async (t) => {
         container.querySelector('input[name="status"][value="unchecked"]'),
       );
     });
+
+    await t.test(
+      "agreements and consultations keep their independent actions",
+      async () => {
+        await render({ key: "coordination" });
+        const agreement = container.querySelector(".inquiry-agreement-form");
+        assert.match(agreement.textContent, /Original request · 22/);
+
+        const input = (element, name) =>
+          element.querySelector(`[name="${name}"]`);
+
+        input(agreement, "guestCount").value = "22";
+        input(agreement, "timeZone").value = "Asia/Manila";
+        state.agreedDetails = { guestCount: 22, timeZone: "Asia/Manila" };
+        await submit(agreement);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "record_agreement",
+          scope: { guestCount: 22, timeZone: "Asia/Manila" },
+        });
+        assert.equal(input(agreement, "guestCount").value, "22");
+
+        input(agreement, "guestCount").value = "30";
+        input(agreement, "clear-eventDate").checked = true;
+        state.agreedDetails = {
+          ...state.agreedDetails,
+          guestCount: 30,
+          eventDate: null,
+        };
+        state.resolvedDetails = { ...state.agreedDetails };
+        Object.assign(state.checks[0], {
+          status: "works",
+          stale: true,
+          checkedAt: "2026-12-07T08:00:00.000Z",
+        });
+        await submit(agreement);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "record_agreement",
+          scope: { guestCount: 30, eventDate: null },
+        });
+        assert.match(agreement.textContent, /Cleared/);
+        assert.equal(input(agreement, "eventDate").value, "");
+        assert.equal(input(agreement, "guestCount").value, "30");
+        await clickText("button", "Date and crew");
+        assert.match(container.textContent, /Previous check/);
+        assert.match(container.textContent, /2099-03-01 \(9:00 AM–6:30 PM\)/);
+        await clickText("button", "Back to planning");
+        assert.match(agreement.textContent, /Original request · 22/);
+
+        const consultations = container.querySelector(".inquiry-consultations");
+
+        const button = (element, label) =>
+          Array.from(element.querySelectorAll("button")).find(
+            (item) => item.textContent === label,
+          );
+
+        const click = (element, label) =>
+          act(async () => button(element, label).click());
+
+        const row = (type) =>
+          Array.from(consultations.querySelectorAll("details")).find(
+            (element) => element.getAttribute("aria-label")?.startsWith(type),
+          );
+
+        const add = consultations.querySelector("form");
+        assert.match(consultations.textContent, /Add consultation/);
+        const call = {
+          id: crypto.randomUUID(),
+          kind: "call",
+          date: "2099-02-25",
+          time: "10:00",
+          timeZone: "Asia/Manila",
+          location: "https://meet.example.test/team",
+          status: "scheduled",
+          decisions: null,
+        };
+        const visit = {
+          ...call,
+          id: crypto.randomUUID(),
+          kind: "visit",
+          time: "11:00",
+          location: "Garden reception hall",
+        };
+
+        for (const appointment of [call, visit]) {
+          input(add, "type").value = appointment.kind;
+          input(add, "date").value = appointment.date;
+          input(add, "time").value = appointment.time;
+          input(add, "location").value = appointment.location;
+          state.consultations.push(appointment);
+          await submit(add);
+          assert.deepEqual(requests.at(-1).action, {
+            kind: "schedule_consultation",
+            type: appointment.kind,
+            date: appointment.date,
+            time: appointment.time,
+            location: appointment.location,
+          });
+          assert.equal(input(add, "location").value, "");
+        }
+
+        assert.match(row("Video call").textContent, /10:00 AM/);
+        assert.match(row("Site visit").textContent, /11:00 AM/);
+        await click(row("Video call"), "Reschedule");
+        const move = row("Video call").querySelector("form");
+        assert.equal(input(move, "location").value, call.location);
+        input(move, "time").value = "14:00";
+        call.time = "14:00";
+        state.consultations.reverse();
+        await submit(move);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "reschedule_consultation",
+          consultationId: call.id,
+          type: "call",
+          date: call.date,
+          time: "14:00",
+          location: call.location,
+        });
+        assert.match(row("Video call").textContent, /2:00 PM/);
+        call.status = "cancelled";
+        await click(row("Video call"), "Cancel consultation");
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "cancel_consultation",
+          consultationId: call.id,
+        });
+        assert.match(row("Video call").textContent, /cancelled/);
+        assert.equal(row("Video call").querySelectorAll("button").length, 0);
+
+        await click(row("Site visit"), "Record outcome");
+        const outcome = row("Site visit").querySelector("form");
+        assert.match(
+          outcome.textContent,
+          /This replaces the current next action, Call venue/,
+        );
+        input(outcome, "decisions").value = "Private access notes";
+        input(outcome, "nextAction").value = "Send quote";
+        Object.assign(visit, {
+          status: "completed",
+          decisions: "Private access notes",
+        });
+        state.followUp = {
+          action: "Send quote",
+          dueOn: null,
+          timeZone: "Asia/Manila",
+        };
+        await submit(outcome);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "record_consultation_outcome",
+          consultationId: visit.id,
+          decisions: visit.decisions,
+          nextAction: "Send quote",
+          dueOn: null,
+        });
+        assert.match(row("Site visit").textContent, /Private access notes/);
+        assert.doesNotMatch(
+          row("Video call").textContent,
+          /Private access notes/,
+        );
+        assert.equal(input(container, "action").value, "Send quote");
+        assert.equal(input(container, "dueOn").value, "");
+        assert.doesNotMatch(
+          container.querySelector(".planning-upcoming").textContent,
+          /Video call|Site visit/,
+        );
+      },
+    );
 
     await t.test("terminal inquiries remain read-only", async () => {
       for (const terminalState of [
@@ -368,6 +547,12 @@ test("planning checks and secondary actions", async (t) => {
         assert.equal(container.querySelectorAll("form").length, 0);
         assert.match(container.textContent, /Consultation/);
         assert.match(container.textContent, /Agreed details/);
+        assert.match(container.textContent, /Private access notes/);
+        assert.match(container.textContent, /Cleared/);
+        assert.doesNotMatch(
+          container.textContent,
+          /Add consultation|Cancel consultation|Reschedule|Record outcome/,
+        );
       }
     });
   } finally {

@@ -1,4 +1,3 @@
-import { inquiryAgreedScopeSchema } from "@event-management/contracts/inquiry-workflow";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   inquiryAttentionSchema,
@@ -114,7 +113,6 @@ export function registerInquiryDeskRoutes(routes: OpenAPIHono<HonoEnv>) {
             z.object({
               bookingRequest: bookingSchema,
               catalogPreview: inquiryCatalogPreviewSchema,
-              agreedScope: inquiryAgreedScopeSchema.nullable(),
               conversationId: z.uuid().nullable(),
               attention: inquiryAttentionSchema,
             }),

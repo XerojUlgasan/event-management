@@ -1,17 +1,14 @@
 import type { Kysely, Selectable, Transaction } from "kysely";
-import type { DB, EventsDay } from "../../db/types.js";
+import type { DB, EventDays } from "../../db/types.js";
 
 export type Database = Kysely<DB> | Transaction<DB>;
 
 export type DayRow = Pick<
-  Selectable<EventsDay>,
-  | "id"
-  | "booking_request_id"
-  | "starts_at"
-  | "ends_at"
-  | "status"
-  | "replacement_event_day_id"
+  Selectable<EventDays>,
+  "id" | "booking_request_id" | "status" | "replacement_event_day_id"
 > & {
+  starts_at: Date;
+  ends_at: Date;
   event_type: string;
   time_zone: string;
   booking_reference: string;

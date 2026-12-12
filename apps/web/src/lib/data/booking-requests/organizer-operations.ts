@@ -1,4 +1,3 @@
-import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
 import { request } from "../../http/request";
 import type {
   Quotation,
@@ -43,6 +42,7 @@ export type OrganizerQuotationDetail = OrganizerQuotation &
 export type OrganizerEventDay = {
   id: string;
   inquiryId: string;
+  canPrepare: boolean;
   eventType: string | null;
   contactName: string | null;
   day: string;
@@ -105,7 +105,6 @@ export const getOrganizerInquiry = (organizerId: string, id: string) =>
   operation<{
     bookingRequest: BookingRequest;
     catalogPreview: InquiryCatalogPreview;
-    agreedScope: InquiryAgreedScope | null;
     conversationId: string | null;
     attention: InquiryAttention;
   }>({ "X-Organizer-Id": organizerId }, `/inquiries/${encodeURIComponent(id)}`);

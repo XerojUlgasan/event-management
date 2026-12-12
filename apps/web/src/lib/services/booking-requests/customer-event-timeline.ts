@@ -50,10 +50,7 @@ type CustomerEventGroup = (typeof customerEventGroups)[number]["key"];
 export function customerEventPosition(item: BookingRequest, now = new Date()) {
   const today = calendarDateInTimeZone(now, item.timeZone);
 
-  const dates = (
-    item.requestedDays?.map((day) => day.date) ??
-    (item.preferredDate ? [item.preferredDate] : [])
-  ).toSorted();
+  const dates = (item.requestedDays ?? []).map((day) => day.date).sort();
 
   const nextDate = dates.find((date) => date >= today);
 

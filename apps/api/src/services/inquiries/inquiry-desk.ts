@@ -1,4 +1,3 @@
-import { getInquiryAgreedScope } from "../../data/booking-requests/get-inquiry-agreed-scope.js";
 import {
   inquiryCountsSchema,
   inquiryFilterSchema,
@@ -126,31 +125,21 @@ export async function getInquiryDeskDetail(
 
   if (!row) return null;
 
-  const [bookings, agreedScope] = await Promise.all([
-    bookingRequestDtos(db, [row]),
-    getInquiryAgreedScope(db, id),
-  ]);
+  const [bookingRequest] = await bookingRequestDtos(db, [row]);
+  const booking = bookingRequest!;
 
-  const bookingRequest = bookings[0]!;
-  const details = bookingRequest.inquiryDetails;
-
-  const services = details?.services.length
-    ? details.services
-    : bookingRequest.requestedServices.filter(
-        (item) => item.origin !== "admin",
-      );
+  const services = booking.requestedServices.filter((item) => !item.origin);
 
   const catalogPreview = await getInquiryCatalogPreview(
     db,
     scope.organizerId,
-    details?.package?.id ?? bookingRequest.packageId,
+    booking.inquiryDetails.package?.id ?? booking.packageId,
     services.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
   );
 
   return {
-    bookingRequest,
+    bookingRequest: booking,
     catalogPreview,
-    agreedScope,
     conversationId: row.conversation_id,
     attention: attentionDto(row),
   };

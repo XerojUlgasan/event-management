@@ -774,7 +774,7 @@ test("a guest turn waiting on claim cannot read a customer's new draft", async (
       [id, customer.id],
     );
     const draft = await client.query(
-      "INSERT INTO booking_requests (customer_id, event_type, submitted_at, reference, out_of_range) VALUES ($1, $2, NULL, $3, false) RETURNING id",
+      "INSERT INTO booking_requests (customer_id, event_type, submitted_at, reference) VALUES ($1, $2, NULL, $3) RETURNING id",
       [customer.id, marker, `BR-${randomUUID()}`],
     );
     await client.query(
@@ -1571,7 +1571,6 @@ test("claimed guest conversation retains its history when a catalog request bind
       conversationId: id,
       packageId,
       eventType: "Wedding",
-      durationMode: "one_day",
       requestedDays: [{ date: "2099-07-01" }],
       timeZone: "Asia/Manila",
       contactName: "Customer",
@@ -1580,6 +1579,9 @@ test("claimed guest conversation retains its history when a catalog request bind
     201,
   );
   assert.equal(created.bookingRequest.packageId, packageId);
+  assert.equal(created.bookingRequest.inquiryDetails.contact.name, "Customer");
+  assert.equal(created.bookingRequest.requestedDayCount, 1);
+  assert.equal(created.bookingRequest.requestedDays[0].date, "2099-07-01");
   const row = await db
     .selectFrom("conversations")
     .selectAll()

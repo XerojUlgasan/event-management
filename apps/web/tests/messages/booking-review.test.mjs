@@ -216,3 +216,44 @@ test("saved replies in any language remain retryable with their original payload
     {},
   );
 });
+
+test("customer requests keep their original hours, price and notes when an offer changes or is withdrawn", () => {
+  const requested = {
+    id: "photography",
+    name: "Photography",
+    hours: 3,
+    notes: "Include rehearsal",
+    included: false,
+    catalogPricing: {
+      fixedPricePesos: null,
+      includedHours: null,
+      hourlyRatePesos: 900,
+    },
+  };
+  const offer = {
+    fixedPricePesos: null,
+    includedHours: null,
+    hourlyRatePesos: 1200,
+    totalHours: 5,
+  };
+
+  const render = (service) =>
+    renderToStaticMarkup(
+      createElement(BookingIntake, {
+        requestedServices: [service],
+        budget: null,
+      }),
+    );
+
+  const offered = render({ ...requested, offer });
+  assert.match(offered, /Requested · 3 hours/);
+  assert.match(offered, /Original rate · ₱900/);
+  assert.match(offered, /Offered · 5 hours/);
+  assert.match(offered, /Include rehearsal/);
+  assert.match(render(requested), /Requested · 3 hours · For review/);
+  assert.doesNotMatch(render(requested), /Offered/);
+  assert.doesNotMatch(
+    render({ ...requested, origin: "admin", offer }),
+    /Requested ·|Original rate/,
+  );
+});

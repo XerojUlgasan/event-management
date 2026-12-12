@@ -360,6 +360,10 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
   const scope = {
     ...historicalScope,
     dates: ["2099-07-08", "2099-07-09"],
+    budget: "PHP 75,000",
+    requestedServices: "Photographer, Interpreter",
+    agreedServices: "Photographer",
+    services: ["Styling"],
     dayTimes: [
       { date: "2099-07-08", startTime: "10:15", endTime: "12:00" },
       {
@@ -397,6 +401,8 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
       createElement(ConfirmationPanel, {
         organizerId: organizerSlug,
         inquiryId,
+        accepted: false,
+        preparationHref: `${workspaceHref}/preparation/${inquiryId}`,
         onChange() {},
       }),
     ),
@@ -406,6 +412,10 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
     ...document.querySelectorAll(".quotation-event-scope > div"),
   ].map((row) => row.textContent);
 
+  assert.ok(rows.includes("BudgetPHP 75,000"));
+  assert.ok(rows.includes("Requested servicesPhotographer, Interpreter"));
+  assert.ok(rows.includes("Agreed servicesPhotographer"));
+  assert.ok(rows.includes("Included servicesStyling"));
   assert.ok(rows.some((row) => /Jul 8, 2099.*10:15 AM – 12:00 PM/.test(row)));
   assert.ok(
     rows.some((row) => /Jul 9, 2099.*8:00 PM.*1:00 AM.*Jul 10, 2099/.test(row)),
@@ -416,4 +426,36 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
     ),
   );
   assert.ok(!rows.some((row) => row.includes("5:00 PM")));
+  assert.equal(
+    document.querySelector("a")?.getAttribute("href"),
+    `${workspaceHref}/preparation/${inquiryId}`,
+  );
+  assert.match(document.querySelector("a").textContent, /Open preparation/);
+});
+
+test("an accepted booking can open preparation without a brief, an unconfirmed inquiry cannot", async () => {
+  const { default: ConfirmationPanel } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
+  );
+  globalThis.fetch = async () => Response.json({ brief: null, rule: null });
+  const preparationHref = `${workspaceHref}/preparation/${inquiryId}`;
+
+  for (const accepted of [true, false]) {
+    await act(async () =>
+      root.render(
+        createElement(ConfirmationPanel, {
+          key: String(accepted),
+          organizerId: organizerSlug,
+          inquiryId,
+          accepted,
+          preparationHref,
+          onChange() {},
+        }),
+      ),
+    );
+    assert.equal(
+      document.querySelector("a")?.getAttribute("href"),
+      accepted ? preparationHref : undefined,
+    );
+  }
 });

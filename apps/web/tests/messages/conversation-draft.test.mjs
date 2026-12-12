@@ -217,6 +217,8 @@ async function renderCustomer(
     id: "booking",
     eventType: "Wedding",
     reference: "BR-TEST",
+    inquiryDetails: { package: null, dateFlexible: false },
+    agreedDetails: {},
     status: "under_review",
     timeZone: "Asia/Manila",
   };

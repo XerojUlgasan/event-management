@@ -4,7 +4,7 @@ import { getEventDayData } from "./get-event-day.js";
 
 export async function lockEventDayData(db: Transaction<DB>, id: string) {
   await db
-    .selectFrom("events_day")
+    .selectFrom("event_days")
     .select("id")
     .where("id", "=", id)
     .forUpdate()

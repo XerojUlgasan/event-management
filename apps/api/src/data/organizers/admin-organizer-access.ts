@@ -48,7 +48,7 @@ export function findManagedEventDay(
   userId: string,
 ) {
   return db
-    .selectFrom("events_day as day")
+    .selectFrom("event_days as day")
     .innerJoin(
       "booking_requests as booking",
       "booking.id",

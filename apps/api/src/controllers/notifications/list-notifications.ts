@@ -131,7 +131,7 @@ export const listNotificationsRouteHandler: AppRouteHandler<
             ...notification,
             booking: {
               eventType: quotation.event_type,
-              preferredDate: quotation.preferred_date,
+              preferredDate: quotation.request_date,
             },
           };
         }
@@ -145,7 +145,7 @@ export const listNotificationsRouteHandler: AppRouteHandler<
               ...notification,
               booking: {
                 eventType: booking.event_type,
-                preferredDate: booking.preferred_date,
+                preferredDate: booking.request_date,
               },
             }
           : notification;

@@ -168,7 +168,18 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
   assert.match(document.body.textContent, /Loading calendar/);
   assert.equal(requests[0].slug, "example-organizer");
   assert.equal(requests[0].month, "2026-12-01");
-  await reply(requests[0], [past, overnight, later]);
+  await reply(requests[0], [
+    past,
+    overnight,
+    later,
+    ...["requested", "moved", "cancelled"].map((status) => ({
+      ...overnight,
+      id: status,
+      eventType: "Off calendar",
+      status,
+    })),
+  ]);
+  assert.doesNotMatch(document.body.textContent, /Off calendar/);
 
   const agenda = document.querySelector(
     ".organizer-schedule-layout > section:last-child",
@@ -261,4 +272,53 @@ test("next marker advances at the scheduled start and clears when no future rows
     t.mock.timers.tick(Date.parse(later.startsAt) - Date.now()),
   );
   assert.equal(document.querySelector("[data-next]"), null);
+});
+
+test("Schedule opens the selected day's timeline and preserves the inquiry link", async () => {
+  const inquiryId = "inquiry-1";
+  root = createRoot(document.body);
+  const { ScheduleAgenda } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/ScheduleAgenda.tsx",
+  );
+
+  const eventDays = [1, 2, 3].map((n) => ({
+    id: `day-${n}`,
+    inquiryId,
+    day: `2026-10-0${n}`,
+    startsAt: `2026-10-0${n}T02:00:00Z`,
+    endsAt: `2026-10-0${n}T05:00:00Z`,
+    timeZone: "Asia/Manila",
+    eventType: "Wedding",
+    canPrepare: n !== 3,
+  }));
+
+  await act(async () =>
+    root.render(
+      createElement(ScheduleAgenda, {
+        workspaceHref,
+        eventDays,
+        selectedDate: "",
+      }),
+    ),
+  );
+  const cards = [...document.querySelectorAll("article")];
+  assert.equal(cards.length, 3);
+  assert.deepEqual(
+    cards.map((card) =>
+      card
+        .querySelector('a[aria-label^="Open timeline"]')
+        ?.getAttribute("href"),
+    ),
+    [
+      `${workspaceHref}/preparation/${inquiryId}?tab=timeline&day=day-1`,
+      `${workspaceHref}/preparation/${inquiryId}?tab=timeline&day=day-2`,
+      undefined,
+    ],
+  );
+  assert.equal(
+    document.querySelectorAll(
+      `a[href="${workspaceHref}/messages?inquiry=${inquiryId}"]`,
+    ).length,
+    3,
+  );
 });

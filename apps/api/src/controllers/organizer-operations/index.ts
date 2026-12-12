@@ -31,11 +31,10 @@ import {
   listOrganizerQuotationsService,
   listOrganizerScheduleService,
 } from "../../services/booking-requests/list-organizer-operations.js";
-import {
-  registerInquiryQuotationRoutes,
-  requireQuotationOrganizerAdmin,
-} from "./inquiry-quotations.js";
+import { registerInquiryQuotationRoutes } from "./inquiry-quotations.js";
+import { requireOrganizerManagement } from "./access.js";
 import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
+import { registerEventPreparationRoutes } from "./event-preparation.js";
 import { organizerReplyBodySchema } from "../messages/inquiry-reply.js";
 import { registerInquiryWorkflowRoutes } from "./inquiry-workflow.js";
 import { quotationSchema } from "../quotations/schemas.js";
@@ -236,7 +235,7 @@ routes.openapi(
   createRoute({
     method: "get",
     path: "/organizer-operations/quotations",
-    middleware: [requireQuotationOrganizerAdmin],
+    middleware: [requireOrganizerManagement],
     tags: ["Organizer operations"],
     request: { query: paginationQuerySchema },
     responses: {
@@ -265,7 +264,7 @@ routes.openapi(
   createRoute({
     method: "get",
     path: "/organizer-operations/quotations/{id}",
-    middleware: [requireQuotationOrganizerAdmin],
+    middleware: [requireOrganizerManagement],
     tags: ["Organizer operations"],
     request: { params: id },
     responses: {
@@ -331,6 +330,7 @@ routes.openapi(
               eventType: z.string().nullable(),
               contactName: z.string().nullable(),
               status: z.string(),
+              canPrepare: z.boolean(),
             }),
           ),
         }),
@@ -469,5 +469,6 @@ registerInquiryQuotationRoutes(routes);
 registerInquiryWorkflowRoutes(routes);
 
 registerInquiryConfirmationRoutes(routes);
+registerEventPreparationRoutes(routes);
 
 export default routes;

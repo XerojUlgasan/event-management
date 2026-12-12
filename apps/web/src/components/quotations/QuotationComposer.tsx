@@ -1,3 +1,4 @@
+import { InquirySelections } from "../booking-requests/InquirySelections";
 import { BookingOfferAddons } from "../booking-requests/BookingOfferAddons";
 import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
 import { QuotationEventScope } from "./QuotationEventScope";
@@ -23,8 +24,11 @@ import {
   type QuotationDraft,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import { InquirySelections } from "../booking-requests/InquirySelections";
-import { bookingDate } from "../booking-requests/BookingRequestDisplay";
+import {
+  ScopeFields,
+  CapacityNotice,
+  bookingDate,
+} from "../booking-requests/BookingRequestDisplay";
 import {
   getOrganizerInquiry,
   organizerInquiryRequest,
@@ -191,6 +195,17 @@ function QuotationAdjustmentFields({
       </fieldset>
     </div>
   );
+}
+
+function requestedDates(inquiry: BookingRequest) {
+  if (Object.hasOwn(inquiry.agreedDetails, "eventDate")) return;
+
+  if (inquiry.inquiryDetails.dateFlexible)
+    return ["Flexible date", inquiry.inquiryDetails.datePreference]
+      .filter(Boolean)
+      .join(" · ");
+
+  return inquiry.requestedDays?.map(({ date }) => bookingDate(date)).join(", ");
 }
 
 type Operation = "prepare" | "send" | "package" | "draft";
@@ -552,14 +567,14 @@ export function QuotationComposer({
     </section>
   );
 
-  const brief = inquiry && (
+  const originalRequest = inquiry && (
     <section className="quotation-inquiry-brief" aria-label="Event brief">
       <h3>Event brief</h3>
       <dl>
-        {inquiry.guestCount !== null && (
+        {inquiry.inquiryDetails.guestCount !== null && (
           <div>
             <dt>Guest count</dt>
-            <dd>{inquiry.guestCount}</dd>
+            <dd>{inquiry.inquiryDetails.guestCount}</dd>
           </div>
         )}
         {!!inquiry.requestedDays?.length && (
@@ -572,16 +587,16 @@ export function QuotationComposer({
             </dd>
           </div>
         )}
-        {!inquiry.inquiryDetails?.venueDetails &&
-          inquiry.preferredVenueLocation && (
+        {!inquiry.inquiryDetails.venue &&
+          inquiry.inquiryDetails.venuePreference && (
             <div>
               <dt>Preferred location</dt>
-              <dd>{inquiry.preferredVenueLocation}</dd>
+              <dd>{inquiry.inquiryDetails.venuePreference}</dd>
             </div>
           )}
       </dl>
       <InquirySelections details={inquiry.inquiryDetails} />
-      {inquiry.inquiryDetails?.dateFlexible && (
+      {inquiry.inquiryDetails.dateFlexible && (
         <p>Date subject to confirmation.</p>
       )}
     </section>
@@ -618,7 +633,7 @@ export function QuotationComposer({
           </Button>
         </div>
       )}
-      {inquiryQuote && inquiryQuote.booking.requestedServices.length > 0 && (
+      {inquiryQuote && (
         <div className="inquiry-quote-services">
           <BookingOfferAddons
             booking={inquiry ?? inquiryQuote.booking}
@@ -642,18 +657,34 @@ export function QuotationComposer({
           </p>
         </div>
       )}
-      {inquiryQuote && brief ? (
+      {inquiryQuote && originalRequest ? (
         <details className="inquiry-quote-details">
           <summary>
             <Icon name="clipboard" size={18} />
             Original request
             <Icon name="chevron" size={16} />
           </summary>
-          {brief}
+          {originalRequest}
         </details>
       ) : (
-        brief
+        inquiry && (
+          <section className="quotation-inquiry-brief" aria-label="Event brief">
+            <h3>Event brief</h3>
+            <dl>
+              <ScopeFields
+                scope={inquiry.resolvedDetails}
+                requestedDates={requestedDates(inquiry)}
+                servicesLabel={
+                  Object.hasOwn(inquiry.agreedDetails, "services")
+                    ? "Agreed services"
+                    : "Requested services"
+                }
+              />
+            </dl>
+          </section>
+        )
       )}
+      {inquiry && <CapacityNotice booking={inquiry} />}
       {preparation ? (
         <fieldset className="quotation-stack" disabled={!!operation}>
           {preparation.scope && (

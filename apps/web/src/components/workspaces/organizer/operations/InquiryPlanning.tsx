@@ -71,7 +71,7 @@ export function formatWorkflowValue(
 }
 
 function summaries(state: InquiryWorkflow) {
-  const scope = { ...state.submittedScope, ...state.agreedScope };
+  const scope = state.resolvedDetails;
 
   const dateCheck = state.checks.find(
     (check) => check.group === "date_and_crew",
@@ -120,20 +120,23 @@ function ComingUp({
   state: InquiryWorkflow;
   contactName?: string;
 }) {
-  const { followUp, consultation } = state;
+  const { followUp, consultations } = state;
   const client = contactName?.trim() ? ` with ${firstName(contactName)}` : "";
   const items = [];
 
   if (followUp)
     items.push({
+      id: "follow-up",
       date: followUp.dueOn,
       title: "Follow up",
       detail: followUp.action,
     });
 
-  if (consultation?.status === "scheduled") {
-    const { date, kind, time, timeZone } = consultation;
+  for (const { id, status, date, kind, time, timeZone } of consultations) {
+    if (status !== "scheduled") continue;
+
     items.push({
+      id,
       date,
       title: kind === "call" ? "Video call" : "Site visit",
       detail: `${formatClockTime(time)} · ${timeZone === "Asia/Manila" ? "Manila time" : timeZone}`,
@@ -152,8 +155,8 @@ function ComingUp({
     <section className="planning-upcoming">
       <h2>Coming up</h2>
       <ul>
-        {items.map(({ date, title, detail }) => (
-          <li key={title}>
+        {items.map(({ id, date, title, detail }) => (
+          <li key={id}>
             {date ? (
               <time dateTime={date} aria-label={displayDate(date)}>
                 <span>

@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { ActionLink, Badge, ListingCard } from "@event-management/ui";
 import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
-import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
+import {
+  organizerBookingHref,
+  organizerPreparationHref,
+} from "../../../../lib/navigation/salikha-routes";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import "../../../../styles/workspaces/organizer/schedule.css";
 
@@ -108,6 +111,19 @@ export function ScheduleAgenda({
                   <ListingCard
                     title={eventType}
                     titleAs="h4"
+                    link={
+                      day.canPrepare
+                        ? {
+                            href: organizerPreparationHref(
+                              workspaceHref,
+                              day.inquiryId,
+                              day.id,
+                            ),
+                            label: `Open timeline for ${eventType} on ${bookingDate(date)}`,
+                            cue: "Open timeline",
+                          }
+                        : undefined
+                    }
                     icon="calendar"
                     description={
                       day.contactName?.trim() || "Contact not recorded"

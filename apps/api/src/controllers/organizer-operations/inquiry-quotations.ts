@@ -38,19 +38,9 @@ import {
   sendQuotationRouteHandler,
 } from "../quotations/send-quotation.js";
 
+import { requireOrganizerManagement } from "./access.js";
+
 const path = "/organizer-operations/inquiries/{id}" as const;
-
-// Membership middleware has already resolved the selected workspace.
-export const requireQuotationOrganizerAdmin = createMiddleware<HonoEnv>(
-  async (c, next) => {
-    c.header("Cache-Control", "private, no-store");
-
-    if (c.get("organizer").inquiryOnly)
-      return jsonError(c, "Organizer admin access required", 403);
-
-    await next();
-  },
-);
 
 const authorizeInquiryQuote = createMiddleware<HonoEnv>(async (c, next) => {
   const organizer = c.get("organizer");
@@ -70,7 +60,7 @@ const authorizeInquiryQuote = createMiddleware<HonoEnv>(async (c, next) => {
   await next();
 });
 
-const middleware = [requireQuotationOrganizerAdmin, authorizeInquiryQuote];
+const middleware = [requireOrganizerManagement, authorizeInquiryQuote];
 
 const createProposal = createRoute({
   method: "post",

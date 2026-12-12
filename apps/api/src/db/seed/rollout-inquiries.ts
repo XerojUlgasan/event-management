@@ -2,6 +2,7 @@ import {
   notificationContentSchema,
   type NotificationContent,
 } from "@event-management/contracts/notifications";
+import { quotationEventScope } from "../../data/booking-requests/quotation-event-scope.js";
 import { basePrice } from "../../services/quotations/quotation-context.js";
 import {
   addUtcDays,
@@ -57,24 +58,23 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     reference,
     package_id: pkg.id,
     event_type: catalog.eventType,
-    preferred_date: day.day,
-    duration_mode: "one_day",
-    requested_days: JSON.stringify([
-      {
-        date: day.day,
-        startsAt: day.startsAt.toISOString(),
-        endsAt: day.endsAt.toISOString(),
-      },
-    ]),
     time_zone: "Asia/Manila",
-    guest_count: Math.min(pkg.max_guests, 22 + index * 3),
-    budget: String(pkg.price),
-    contact_name: customer.display_name ?? "Demo customer",
-    phone_number: `091700000${String(index + 1).padStart(2, "0")}`,
-    preferred_venue_location: catalog.venue,
-    special_requests: inquiryNotes[index],
+    inquiry_details: JSON.stringify({
+      contact: {
+        name: customer.display_name ?? "Demo customer",
+        phoneNumber: `091700000${String(index + 1).padStart(2, "0")}`,
+      },
+      guestCount: Math.min(pkg.max_guests, 22 + index * 3),
+      budget: String(pkg.price),
+      venuePreference: catalog.venue,
+      venueMode: "outside",
+      venue: null,
+      package: { id: pkg.id, name: pkg.name },
+      notes: inquiryNotes[index],
+      dateFlexible: false,
+      datePreference: null,
+    }),
     status,
-    out_of_range: false,
     submitted_at: submittedAt,
     created_at: submittedAt,
     updated_at: status === "under_review" ? submittedAt : reviewedAt,
@@ -82,6 +82,17 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   // The inquiry and its children are created atomically. Preserve later user edits.
   if (!newInquiry) return;
+
+  await insertIfNew(db, "event_days", {
+    id: idFor("requested-day"),
+    booking_request_id: id,
+    day: day.day,
+    starts_at: day.startsAt,
+    ends_at: day.endsAt,
+    status: "requested",
+    created_at: submittedAt,
+    updated_at: submittedAt,
+  });
 
   const bookingPayload = { bookingRequestId: id, bookingReference: reference };
   async function notify(
@@ -180,7 +191,20 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   if (amount === null)
     throw new Error(`Invalid price for seeded package ${pkg.id}`);
 
+  const booking = await db
+    .selectFrom("booking_requests")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  const selectedPackage = await db
+    .selectFrom("packages")
+    .selectAll()
+    .where("id", "=", pkg.id)
+    .executeTakeFirstOrThrow();
   await insertIfNew(db, "quotations", {
+    event_scope: JSON.stringify(
+      await quotationEventScope(db, booking, selectedPackage, null),
+    ),
     id: quotationId,
     booking_request_id: id,
     version: 1,
@@ -223,7 +247,8 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     metadata: JSON.stringify({ bookingRequestId: id, version: 1 }),
     created_at: sentAt,
   });
-  await insertIfNew(db, "events_day", {
+  await insertIfNew(db, "event_days", {
+    requested_event_day_id: idFor("requested-day"),
     id: idFor("event-day"),
     booking_request_id: id,
     day: day.day,

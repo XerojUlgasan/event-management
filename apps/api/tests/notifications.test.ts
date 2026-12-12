@@ -151,7 +151,6 @@ async function notifications(viewer: Account, cursor?: string, runtime = app) {
 
 const bookingInput = {
   eventType: "Wedding",
-  durationMode: "one_day",
   requestedDays: [{ date: "2099-06-01" }],
   timeZone: "Asia/Manila",
   contactName: "Private Contact",

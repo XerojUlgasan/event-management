@@ -8,17 +8,13 @@ import type {
   PackagePrice,
   ServicePricing,
 } from "@event-management/contracts/catalog";
-import type { BookingEstimatedDuration } from "@event-management/contracts/limits/booking-requests";
+import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
 import { request } from "../../http/request";
 import { organizerInquiryRequest } from "./organizer-operations";
 
 export type { BookingStatus } from "@event-management/contracts/booking-requests";
 
-export type BookingService = ReviewedBookingService & {
-  id?: string;
-  origin?: "admin";
-  offer?: ServicePricing & { totalHours: number | null };
-};
+export type BookingService = ReviewedBookingService;
 
 export type BookingRequestInput = {
   requestedAddons?: {
@@ -30,7 +26,8 @@ export type BookingRequestInput = {
   packageUpdatedAt?: string;
   conversationId?: string;
   eventType: string;
-  durationMode: "one_day" | "multi_day";
+  dateFlexible?: boolean;
+  datePreference?: string;
   requestedDays: { date: string }[];
   timeZone: string;
   contactName: string;
@@ -38,18 +35,12 @@ export type BookingRequestInput = {
   specialRequests?: string;
 };
 
-export type BookingRequest = Omit<
-  BookingRequestInput,
-  | "packageId"
-  | "conversationId"
-  | "packageUpdatedAt"
-  | "specialRequests"
-  | "preferredDate"
-  | "estimatedDuration"
-  | "estimatedDurationDays"
-  | "durationMode"
-  | "requestedDays"
-> & {
+export type BookingRequest = {
+  eventType: string;
+  timeZone: string;
+  inquiryDetails: InquiryDetails;
+  agreedDetails: InquiryAgreedScope;
+  resolvedDetails: InquiryAgreedScope;
   requestedDays:
     | {
         date: string;
@@ -68,17 +59,8 @@ export type BookingRequest = Omit<
     | null;
   durationMode: "one_day" | "multi_day" | null;
   requestedDayCount: number | null;
-  preferredDate: string | null;
-  inquiryDetails?: InquiryDetails | null;
-  estimatedDuration: BookingEstimatedDuration | null;
-  estimatedDurationDays: number | null;
-  guestCount: number | null;
-  startsAt: string | null;
-  endsAt: string | null;
-  preferredVenueLocation: string | null;
-  specialRequests: string | null;
+  durationHours: number | null;
   requestedServices: BookingService[];
-  budget: string | null;
   id: string;
   reference: string;
   organizerId?: string;
@@ -90,7 +72,7 @@ export type BookingRequest = Omit<
   packagePrice: PackagePrice | null;
   packageMaxGuests: number | null;
   status: BookingStatus;
-  outOfRange: boolean;
+  exceedsGuestCapacity: boolean;
   submittedAt: string;
   createdAt: string;
   updatedAt: string;

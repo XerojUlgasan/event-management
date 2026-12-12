@@ -3,22 +3,19 @@ import type { BookingService } from "../../lib/data/booking-requests/requests";
 import {
   bookingHoursLabel,
   bookingOfferAmountLabel,
+  servicePricingLabels,
 } from "../../lib/utils/formatting/money";
 
 export function BookingIntake({
-  requestedServices = [],
+  requestedServices,
   budget,
 }: {
   requestedServices: BookingService[];
   budget: string | null;
 }) {
-  const services = requestedServices.filter((service) => {
-    if (service.offer) return true;
-
-    if (service.included || service.origin === "admin") return false;
-
-    return true;
-  });
+  const services = requestedServices.filter(
+    (service) => service.offer || service.origin !== "admin",
+  );
 
   if (!services.length && !budget) return null;
 
@@ -29,7 +26,10 @@ export function BookingIntake({
           <h4>Services</h4>
           <ul>
             {services.map((service, index) => {
-              const hours = service.offer?.totalHours ?? service.hours;
+              const original =
+                service.catalogPricing && service.origin !== "admin"
+                  ? servicePricingLabels(service.catalogPricing)
+                  : null;
               const amount = service.offer
                 ? bookingOfferAmountLabel(service.offer)
                 : null;
@@ -38,10 +38,29 @@ export function BookingIntake({
                 <li key={service.id ?? `${service.name}-${index}`}>
                   <div>
                     <strong>{service.name}</strong>
-                    <span>
-                      {bookingHoursLabel(hours)}
-                      {service.offer ? "" : " · For review"}
-                    </span>
+                    {service.origin !== "admin" && (
+                      <span>
+                        Requested · {bookingHoursLabel(service.hours)}
+                        {service.included
+                          ? " · Included in package"
+                          : !service.offer
+                            ? " · For review"
+                            : ""}
+                      </span>
+                    )}
+                    {original && (
+                      <span>
+                        Original rate ·{" "}
+                        {[original.price, original.excess]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
+                    {service.offer && (
+                      <span>
+                        Offered · {bookingHoursLabel(service.offer.totalHours)}
+                      </span>
+                    )}
                     {service.notes && <small>{service.notes}</small>}
                   </div>
                   {amount && <b>{amount}</b>}

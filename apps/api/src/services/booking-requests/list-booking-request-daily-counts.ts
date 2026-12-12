@@ -12,7 +12,7 @@ export async function listBookingRequestDailyCountsService(
   return (
     await listBookingRequestDailyCountsData(db, adminUserId, month, status)
   ).map((row) => ({
-    preferredDate: row.preferred_date,
+    preferredDate: row.day,
     count: Number(row.count),
   }));
 }

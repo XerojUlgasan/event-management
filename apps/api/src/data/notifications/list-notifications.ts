@@ -49,6 +49,13 @@ export function listNotificationsData(
     .executeTakeFirstOrThrow();
 }
 
+const firstRequestedDay = sql<
+  string | null
+>`(select min(day)::text from event_days
+  where booking_request_id = booking_requests.id and status = 'requested')`.as(
+  "request_date",
+);
+
 export function listNotificationBookingsData(
   db: Kysely<DB>,
   ids: string[],
@@ -59,8 +66,8 @@ export function listNotificationBookingsData(
   let query = db
     .selectFrom("booking_requests")
     .where("submitted_at", "is not", null)
-    .select(["id", "event_type", "preferred_date"])
-    .$narrowType<{ event_type: string; preferred_date: string }>()
+    .select(["id", "event_type", firstRequestedDay])
+    .$narrowType<{ event_type: string }>()
     .where("id", "in", ids);
 
   query = query.where((eb) =>
@@ -112,8 +119,10 @@ export function listNotificationQuotationsData(
       "quotations.version",
       "conversations.id as conversation_id",
       "booking_requests.event_type",
-      "booking_requests.preferred_date",
+      sql<string | null>`quotations.event_scope #>> '{dates,0}'`.as(
+        "request_date",
+      ),
     ])
-    .$narrowType<{ event_type: string; preferred_date: string }>()
+    .$narrowType<{ event_type: string }>()
     .execute();
 }

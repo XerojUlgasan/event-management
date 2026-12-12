@@ -13,14 +13,19 @@ export async function hasCatalogListingReferenceData(
     db.selectFrom("services").select("id").where(ref).executeTakeFirst(),
     listing.kind === "service"
       ? db
-          .selectFrom("booking_requests")
-          .select("id")
-          .where("submitted_at", "is not", null)
-          .where(
-            sql<boolean>`requested_services @> jsonb_build_array(jsonb_build_object('serviceId', ${listing.id.toLowerCase()}::text))`,
+          .selectFrom("event_services")
+          .innerJoin(
+            "booking_requests as b",
+            "b.id",
+            "event_services.booking_request_id",
           )
-          .where(
-            sql<boolean>`exists (select 1 from jsonb_array_elements(requested_services) as item where item->>'serviceId' = ${listing.id.toLowerCase()} and jsonb_typeof(item->'offer') = 'object')`,
+          .select("event_services.id")
+          .where("service_id", "=", listing.id)
+          .where((eb) =>
+            eb.or([
+              eb("offer", "is not", null),
+              eb("b.submitted_at", "is", null),
+            ]),
           )
           .executeTakeFirst()
       : Promise.resolve(undefined),

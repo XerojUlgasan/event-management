@@ -1,5 +1,5 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Button,
   Dialog,
@@ -11,7 +11,11 @@ import type { ServicePricing } from "@event-management/contracts/catalog";
 import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { CatalogReferencePickerDialog } from "../catalog/CatalogReferencePickerDialog";
-import { getOrganizerServicePricing } from "../../lib/data/catalog/organizer-catalog";
+import {
+  getOrganizerServicePricing,
+  listAdminOrganizerCatalog,
+  organizerServicePricing,
+} from "../../lib/data/catalog/organizer-catalog";
 import { getAdminService } from "../../lib/data/catalog/services";
 import { ServicePricingFields } from "../catalog/ServiceDetailsFields";
 import {
@@ -65,7 +69,41 @@ export function BookingOfferAddons({
   const offered = booking.requestedServices.filter((service) => service.offer);
 
   const requested = booking.requestedServices.filter(
-    (service) => !service.offer && !service.included && service.serviceId,
+    (service) => !service.offer && service.origin !== "admin",
+  );
+
+  const loadOrganizerServices = useCallback(
+    async (search: string) => {
+      if (!organizer) throw new Error("Choose an organizer first.");
+
+      const { items } = await listAdminOrganizerCatalog(organizer.slug);
+      const query = search.toLowerCase();
+
+      const selected = new Set(
+        booking.requestedServices.map((service) => service.serviceId),
+      );
+
+      return {
+        items: items
+          .filter(
+            (item) =>
+              item.collection === "services" &&
+              item.publishedAt &&
+              !item.archivedAt &&
+              !selected.has(item.id) &&
+              !includedServices?.has(item.id) &&
+              [item.name, item.description].some((value) =>
+                value.toLowerCase().includes(query),
+              ),
+          )
+          .map((item) => ({
+            ...item,
+            pricing: organizerServicePricing(item),
+          })),
+        nextCursor: null,
+      };
+    },
+    [organizer?.slug, booking.requestedServices, includedServices],
   );
 
   async function save() {
@@ -177,7 +215,13 @@ export function BookingOfferAddons({
               <li key={service.id ?? index} className="booking-addon-row">
                 <div className="booking-addon-copy">
                   <strong>{service.name}</strong>
-                  <span>{bookingHoursLabel(service.offer.totalHours)}</span>
+                  {service.origin !== "admin" && (
+                    <span>Requested · {bookingHoursLabel(service.hours)}</span>
+                  )}
+                  <span>
+                    Offered · {bookingHoursLabel(service.offer.totalHours)}
+                  </span>
+                  {service.notes && <span>{service.notes}</span>}
                 </div>
                 {amount && (
                   <span className="booking-addon-amount">{amount}</span>
@@ -229,13 +273,17 @@ export function BookingOfferAddons({
               <div className="booking-addon-copy">
                 <strong>{service.name}</strong>
                 <span>
-                  {bookingHoursLabel(service.hours)} ·{" "}
-                  {service.serviceId && includedServices?.has(service.serviceId)
+                  Requested · {bookingHoursLabel(service.hours)} ·{" "}
+                  {service.included ||
+                  (service.serviceId &&
+                    includedServices?.has(service.serviceId))
                     ? "Included in package"
                     : "For review"}
                 </span>
+                {service.notes && <span>{service.notes}</span>}
               </div>
               {editable &&
+                !service.included &&
                 service.serviceId &&
                 !includedServices?.has(service.serviceId) && (
                   <Button
@@ -280,7 +328,7 @@ export function BookingOfferAddons({
       ) : (
         <p className="booking-addon-empty">No services yet.</p>
       )}
-      {editable && !organizer && (
+      {editable && (
         <Button
           variant="secondary"
           size="small"
@@ -291,9 +339,10 @@ export function BookingOfferAddons({
         </Button>
       )}
       {error && !editor && !removing && <p role="alert">{error}</p>}
-      {pickerRevision && (
+      {pickerRevision && editable && (
         <CatalogReferencePickerDialog
           kind="service"
+          loadServicePage={organizer ? loadOrganizerServices : undefined}
           caption=""
           hideCaption
           onCaptionChange={() => {}}
@@ -314,7 +363,7 @@ export function BookingOfferAddons({
           }}
         />
       )}
-      {editor && (
+      {editor && editable && (
         <Dialog
           title={editor.name}
           intro="Set the price and hours. Leave hours blank if they are still open."
@@ -370,7 +419,7 @@ export function BookingOfferAddons({
           {error && <p role="alert">{error}</p>}
         </Dialog>
       )}
-      {removing && (
+      {removing && editable && (
         <Dialog
           title={`Remove ${removing.service.name}?`}
           intro="This removes the offer from this booking."

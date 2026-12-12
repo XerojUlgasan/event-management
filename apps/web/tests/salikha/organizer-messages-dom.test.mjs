@@ -15,9 +15,11 @@ const workspaceHref = `/app/organizers/${organizerId}`;
 
 const inboxPath = `${workspaceHref}/messages`;
 
-let agreedScope = null;
+let agreedDetails = {};
+
+let requestedDates = [];
+
 let catalogPreview;
-let requestedDate = null;
 
 let requestFields = {};
 
@@ -38,10 +40,37 @@ const booking = {
   id: inquiryId,
   status: "under_review",
   eventType: "Wedding",
-  contactName: "Synthetic Customer",
-  inquiryDetails: null,
+  inquiryDetails: {
+    contact: { name: "Synthetic Customer", phoneNumber: "5551234567" },
+    guestCount: 22,
+    dateFlexible: false,
+    datePreference: null,
+    package: { id: "original", name: "Original package" },
+    venue: null,
+    venueMode: "outside",
+    venuePreference: "Old hall",
+    budget: "Flexible",
+    notes: "Step-free access",
+  },
+  timeZone: "Asia/Manila",
+  packageMaxGuests: 25,
   reference: "INQ-EXAMPLE",
-  requestedServices: [],
+  requestedServices: [
+    {
+      id: "custom-service",
+      serviceId: null,
+      name: "Interpreter",
+      hours: 2,
+      notes: "Include rehearsal",
+      included: false,
+    },
+    {
+      id: "organizer-service",
+      origin: "admin",
+      name: "Organizer extra",
+      offer: { totalHours: 3 },
+    },
+  ],
 };
 
 const conversationId = "linked";
@@ -239,10 +268,36 @@ before(async () => {
       return Response.json({
         bookingRequest: {
           ...booking,
-          preferredDate: requestedDate,
+          requestedDays: requestedDates.length
+            ? requestedDates.map((date) => ({
+                date,
+                startsAt: null,
+                endsAt: null,
+                operationalSchedule: null,
+              }))
+            : null,
           ...requestFields,
+          inquiryDetails: {
+            ...booking.inquiryDetails,
+            ...requestFields.inquiryDetails,
+          },
+          agreedDetails,
+          resolvedDetails: {
+            eventDate: requestedDates.length === 1 ? requestedDates[0] : null,
+            guestCount: 22,
+            venue: "Old hall",
+            packageName:
+              requestFields.inquiryDetails?.package?.name ??
+              booking.inquiryDetails.package.name,
+            budget:
+              requestFields.inquiryDetails?.budget ??
+              booking.inquiryDetails.budget,
+            ...requestFields.resolvedDetails,
+            ...agreedDetails,
+          },
+          exceedsGuestCapacity:
+            agreedDetails.guestCount > booking.packageMaxGuests,
         },
-        agreedScope,
         catalogPreview,
         conversationId,
         attention,
@@ -257,6 +312,9 @@ before(async () => {
 
     if (path === `/inquiries/${inquiryId}/catalog`)
       return Response.json({ items: [venue], nextCursor: null });
+
+    if (path === `/inquiries/${inquiryId}/confirmation`)
+      return Response.json({ brief: null, rule: null });
 
     if (path === "/conversations" && !failInbox) {
       return Response.json({
@@ -326,9 +384,9 @@ after(async () => {
 });
 
 function reset() {
-  agreedScope = null;
+  agreedDetails = {};
+  requestedDates = [];
   catalogPreview = undefined;
-  requestedDate = null;
   requestFields = {};
   requests = [];
   unread = 2;
@@ -341,7 +399,7 @@ function reset() {
   replyCatalog = undefined;
 }
 
-async function mount(id, section = "messages") {
+async function mount(id, section = "messages", canQuote = false, panel = "") {
   if (root) await act(async () => root.unmount());
 
   container?.remove();
@@ -350,7 +408,7 @@ async function mount(id, section = "messages") {
     "",
     section === "inquiries"
       ? id
-        ? bookingPath
+        ? bookingPath + panel
         : `${inboxPath}?view=inquiries`
       : id === undefined
         ? inboxPath
@@ -389,6 +447,7 @@ async function mount(id, section = "messages") {
           organizerId,
           organizerSlug: "synthetic",
           workspaceHref,
+          canQuote,
           conversationId: section === "messages" ? id : undefined,
           inquiryId: section === "inquiries" ? id : undefined,
         }),
@@ -539,14 +598,14 @@ test("missing conversations cannot expose a composer and an empty or failed list
 
 test("the compact organizer brief shows agreed details and preserves the submitted record", async () => {
   reset();
-  agreedScope = {
-    guestCount: 100,
+  agreedDetails = {
+    guestCount: 30,
     venue: "Garden Hall",
     eventDate: "2099-03-01",
   };
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
-  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests100/);
+  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests30/);
   await click("button", "Event details");
   const tabList = container.querySelector("dialog [role=tablist]");
   assert.deepEqual(
@@ -561,13 +620,60 @@ test("the compact organizer brief shows agreed details and preserves the submitt
   assert.match(brief.textContent, /Agreed venueGarden Hall/);
   const original = brief.querySelector("details");
   assert.match(original.textContent, /Original request.*Date not provided/);
+  assert.match(original.textContent, /Guest count22/);
+  assert.match(original.textContent, /Original package/);
+  assert.match(original.textContent, /Interpreter2 hoursInclude rehearsal/);
+  assert.doesNotMatch(original.textContent, /Organizer extra/);
+  assert.match(brief.textContent, /Agreed details.*Guest count30/);
+  assert.match(brief.textContent, /exceeds the selected package/);
   assert.equal(original.open, false);
+});
+
+test("Messages links an accepted, unscheduled booking to its workspace preparation page for managers", async (t) => {
+  reset();
+  const status = booking.status;
+  t.after(() => {
+    booking.status = status;
+  });
+  booking.status = "accepted";
+
+  for (const manager of [true, false]) {
+    await mount(inquiryId, "inquiries", manager);
+    await click("button", "Event details");
+    await click('[role="tab"]', "Booking");
+    const link = container.querySelector("dialog .inquiry-confirmation a");
+    assert.equal(
+      link?.getAttribute("href"),
+      manager ? `${workspaceHref}/preparation/${inquiryId}` : undefined,
+    );
+  }
+});
+
+test("Back to booking opens the Booking panel directly and consumes the link", async () => {
+  reset();
+  await mount(inquiryId, "inquiries", true, "&panel=booking");
+  assert.equal(
+    container.querySelector('dialog [role="tab"][aria-selected="true"]')
+      ?.textContent,
+    "Booking",
+  );
+  assert.equal(browser.location.search, `?inquiry=${inquiryId}`);
+});
+
+test("separate requested days appear in the summary even without a single resolved date", async () => {
+  reset();
+  requestedDates = ["2099-03-01", "2099-03-07"];
+  await mount(inquiryId, "inquiries");
+  const facts = container.querySelector(".organizer-inquiry-context");
+  assert.match(facts.textContent, /Requested date.*2099 \+ 1 more/);
+  await click("button", "Event details");
+  assert.match(document.querySelector("dialog").textContent, /Mar 7, 2099/);
 });
 
 test("an explicitly cleared date stays cleared in the thread and original dates stay in the brief", async () => {
   reset();
-  requestedDate = "2099-03-01";
-  agreedScope = { eventDate: null };
+  requestedDates = ["2099-03-01"];
+  agreedDetails = { eventDate: null };
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
   assert.match(facts.textContent, /Agreed dateNot provided/);
@@ -586,17 +692,24 @@ test("an explicitly cleared date stays cleared in the thread and original dates 
 test("Overview shows local times and current terms while preserving the original request", async () => {
   reset();
   catalogPreview = { packagePhotoUrl: "/v1/catalog-media/old", services: [] };
-  requestedDate = "2027-06-12";
+  requestedDates = ["2027-06-12"];
   requestFields = {
     timeZone: "Asia/Manila",
-    startsAt: "2027-06-12T08:00:00Z",
-    endsAt: "2027-06-12T13:00:00Z",
-    packageName: "Original package",
-    budget: "PHP 120000",
-    specialRequests: "Keep the centerpieces low.",
+    requestedDays: [
+      {
+        date: "2027-06-12",
+        startsAt: "2027-06-12T08:00:00Z",
+        endsAt: "2027-06-12T13:00:00Z",
+        operationalSchedule: null,
+      },
+    ],
+    inquiryDetails: {
+      budget: "PHP 120000",
+      notes: "Keep the centerpieces low.",
+    },
     requestedServices: [{ name: "Photo booth", hours: 2 }],
   };
-  agreedScope = {
+  agreedDetails = {
     packageName: "Garden package",
     budget: null,
     endTime: "22:00",
@@ -605,13 +718,13 @@ test("Overview shows local times and current terms while preserving the original
   await click("button", "Event details");
 
   const overview = container.querySelector(".inquiry-overview");
-  const original = overview.querySelector("details");
+  const original = overview.querySelector(".inquiry-brief-details");
   assert.equal(overview.querySelector(".inquiry-overview-package img"), null);
   assert.equal(original.open, false);
   assert.match(original.textContent, /Original package/);
   assert.match(original.textContent, /₱120,000/);
   const summary = overview.cloneNode(true);
-  summary.querySelector("details").remove();
+  summary.querySelector(".inquiry-brief-details").remove();
   assert.match(summary.textContent, /Saturday, June 12, 2027/);
   assert.match(summary.textContent, /4:00 PM – 10:00 PM/);
   assert.match(summary.textContent, /Garden package.*Photo booth/);
@@ -619,7 +732,11 @@ test("Overview shows local times and current terms while preserving the original
     summary.textContent,
     /Note from Synthetic.*Keep the centerpieces low/,
   );
-  assert.doesNotMatch(summary.textContent, /Original package|Budget|120,000/);
+  assert.doesNotMatch(summary.textContent, /Original package|120,000/);
+  assert.doesNotMatch(
+    summary.querySelector(".inquiry-overview-facts").textContent,
+    /Budget/,
+  );
   assert.doesNotMatch(overview.textContent, /Check date and crew/);
 });
 
@@ -628,12 +745,12 @@ test("Overview matches catalog photos by ID and separates included and requested
   requestFields = {
     inquiryDetails: {
       package: { id: "pkg", name: "Garden celebration" },
-      services: [
-        { serviceId: "flowers", name: "Florals" },
-        { serviceId: "music", name: "String quartet" },
-        { serviceId: "retired", name: "Custom styling" },
-      ],
     },
+    requestedServices: [
+      { serviceId: "flowers", name: "Florals" },
+      { serviceId: "music", name: "String quartet" },
+      { serviceId: "retired", name: "Custom styling" },
+    ],
   };
   catalogPreview = {
     packagePhotoUrl: "/v1/catalog-media/garden",
@@ -685,7 +802,7 @@ test("Agreed service text replaces photos and inclusions from the submitted requ
       },
     ],
   };
-  agreedScope = { services: "Acoustic guitar" };
+  agreedDetails = { services: "Acoustic guitar" };
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");
   const summary = container.querySelector(".inquiry-overview-services");
@@ -702,8 +819,13 @@ test("Overview shows a flexible date and omits unavailable actions and empty opt
       dateFlexible: true,
       datePreference: "Any Saturday in June",
       venueMode: "need_venue",
-      services: [],
+      venuePreference: null,
+      budget: null,
+      package: null,
+      notes: null,
     },
+    resolvedDetails: { venue: null, budget: null, packageName: null },
+    requestedServices: [],
   };
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");

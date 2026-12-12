@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import { createPage } from "@event-management/contracts/pagination";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { eventPreparationEligible } from "../../data/booking-requests/event-preparation.js";
 import {
   encodePageCursor,
   parsePageCursor,
@@ -19,9 +20,7 @@ const quotationCursor = z.object({
 
 const contactName = sql<
   string | null
->`coalesce(b.inquiry_details #>> '{contact,name}', b.contact_name)`.as(
-  "contactName",
-);
+>`b.inquiry_details #>> '{contact,name}'`.as("contactName");
 
 function organizerQuotations(db: Kysely<DB>, organizerId: string) {
   return db
@@ -142,7 +141,7 @@ export async function listOrganizerScheduleService(
   month: string,
 ) {
   const rows = await db
-    .selectFrom("events_day as e")
+    .selectFrom("event_days as e")
     .innerJoin("booking_requests as b", "b.id", "e.booking_request_id")
     .where("b.organizer_id", "=", organizerId)
     .where("b.submitted_at", "is not", null)
@@ -159,7 +158,9 @@ export async function listOrganizerScheduleService(
       "b.event_type as eventType",
       contactName,
       "e.status",
+      eventPreparationEligible.as("canPrepare"),
     ])
+    .$narrowType<{ startsAt: Date; endsAt: Date }>()
     .orderBy("e.day", "asc")
     .orderBy("e.starts_at", "asc")
     .execute();

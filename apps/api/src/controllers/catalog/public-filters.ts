@@ -34,24 +34,29 @@ const rangeMessage = {
   path: ["minPricePesos"],
 };
 
+const bookingPicker = {
+  forBookingRequest: z.literal("1").optional(),
+  search: z
+    .string()
+    .trim()
+    .max(MAX_CATALOG_SEARCH_LENGTH)
+    .refine((value) => !value.includes("\0"), "Invalid search text")
+    .optional(),
+};
+
 export const packageCatalogQuerySchema = paginationQuerySchema
   .extend({
     minPricePesos: price,
     maxPricePesos: price,
     guests,
     eventType,
-    forBookingRequest: z.literal("1").optional(),
-    search: z
-      .string()
-      .trim()
-      .max(MAX_CATALOG_SEARCH_LENGTH)
-      .refine((value) => !value.includes("\0"), "Invalid search text")
-      .optional(),
+    ...bookingPicker,
   })
   .refine(priceRange, rangeMessage);
 
 export const serviceCatalogQuerySchema = paginationQuerySchema
   .extend({
+    ...bookingPicker,
     pricingType: z.enum(["fixed", "hourly"]).optional(),
     minPricePesos: price,
     maxPricePesos: price,

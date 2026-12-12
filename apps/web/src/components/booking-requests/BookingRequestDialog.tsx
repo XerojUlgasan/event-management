@@ -30,9 +30,10 @@ import {
 import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  dateError,
-  earliestSelectableEventDate,
+  requestedDateFields,
+  requestedDateErrors,
 } from "../../lib/utils/booking-requests/booking-dates";
+import { InquiryDateFields } from "./InquiryDateFields";
 import { ApiError } from "../../lib/http/request";
 import { priceLabel } from "../../lib/utils/formatting/money";
 import { AuthProvider } from "../../lib/auth/AuthProvider";
@@ -90,7 +91,6 @@ function validate(
   const checkContact = scope === "contact" || scope === "all";
 
   if (checkEvent) {
-    const earliest = earliestSelectableEventDate();
     const eventType =
       fields.eventType === OTHER
         ? fields.customEventType.trim()
@@ -102,19 +102,7 @@ function validate(
       errors[fields.eventType === OTHER ? "customEventType" : "eventType"] =
         `Use ${MAX_EVENT_TYPE_LENGTH} characters or fewer.`;
 
-    if (
-      fields.dates.length < (fields.durationMode === "multi_day" ? 2 : 1) ||
-      (fields.durationMode === "one_day" && fields.dates.length !== 1)
-    )
-      errors.dates =
-        fields.durationMode === "multi_day"
-          ? "Choose at least two dates for a multi-day event."
-          : "Choose one date for a one-day event.";
-    else if (
-      fields.dates.some((date, index) =>
-        dateError(date, index, fields.dates, earliest),
-      )
-    )
+    if (Object.keys(requestedDateErrors(fields)).length)
       errors.dates = "Check the dates below.";
 
     if (fields.specialRequests.trim().length > MAX_SPECIAL_REQUESTS_LENGTH)
@@ -176,7 +164,9 @@ export function BookingRequestDialog({
             ? ""
             : oldType
         : "",
-      durationMode: old?.durationMode === "multi_day" ? "multi_day" : "one_day",
+      dateFlexible: old?.dateFlexible === true,
+      datePreference:
+        typeof old?.datePreference === "string" ? old.datePreference : "",
       dates:
         Array.isArray(old?.dates) &&
         old.dates.every((date) => typeof date === "string") &&
@@ -208,7 +198,6 @@ export function BookingRequestDialog({
 
   const [step, setStep] = useState<BookingFormStep>(() => (saved ? 4 : 1));
 
-  const [confirmOneDay, setConfirmOneDay] = useState(false);
   const [touched, setTouched] = useState<
     Partial<Record<keyof Fields, boolean>>
   >({});
@@ -395,8 +384,7 @@ export function BookingRequestDialog({
           ? fields.customEventType
           : fields.eventType
         ).trim(),
-        durationMode: fields.durationMode,
-        requestedDays: [...fields.dates].sort().map((date) => ({ date })),
+        ...requestedDateFields(fields),
         timeZone,
         contactName: fields.contactName.trim(),
         phoneNumber: formatPhilippineMobileStorage(fields.phoneNumber),
@@ -490,6 +478,16 @@ export function BookingRequestDialog({
 
   const continueFromStep = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
+    const incompleteDate = event?.currentTarget.querySelector<HTMLInputElement>(
+      'input[type="date"]:invalid',
+    );
+
+    if (incompleteDate?.validity.badInput) {
+      incompleteDate.reportValidity();
+
+      return;
+    }
+
     const scope = step === 3 ? "all" : stepScope(step);
     const found = validate(fields, auth === "customer", scope);
 
@@ -548,14 +546,6 @@ export function BookingRequestDialog({
     setError("");
   };
 
-  const earliestEventDate = earliestSelectableEventDate();
-
-  const dateErrors = touched.dates
-    ? fields.dates.map((date, index) =>
-        dateError(date, index, fields.dates, earliestEventDate),
-      )
-    : [];
-
   const field = (
     key: keyof Fields,
     label: string,
@@ -575,7 +565,7 @@ export function BookingRequestDialog({
     </FormField>
   );
 
-  const props = (key: Exclude<keyof Fields, "dates" | "durationMode">) => ({
+  const props = (key: Exclude<keyof Fields, "dates" | "dateFlexible">) => ({
     value: fields[key],
     onChange: (
       e: React.ChangeEvent<
@@ -617,8 +607,8 @@ export function BookingRequestDialog({
             ? "Your booking request has been submitted"
             : step === 4
               ? "Review your request"
-              : BOOKING_STEPS.find((entry) => entry.id === step)?.label ??
-                "Let’s plan your event"}
+              : (BOOKING_STEPS.find((entry) => entry.id === step)?.label ??
+                "Let’s plan your event")}
         </h2>
         <p className="booking-intro">
           {item
@@ -646,19 +636,14 @@ export function BookingRequestDialog({
                 </dd>
               </div>
               <div>
-                <dt>Event duration</dt>
-                <dd>
-                  {fields.durationMode === "one_day"
-                    ? "1 day"
-                    : `Multi-day (${fields.dates.length} date rows)`}
-                </dd>
-              </div>
-              <div>
                 <dt>Requested dates</dt>
                 <dd>
-                  {fields.dates
-                    .map((date) => date || "Date not selected")
-                    .join(", ")}
+                  {fields.dateFlexible
+                    ? ["Flexible date", fields.datePreference.trim()]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : fields.dates.filter(Boolean).sort().join(", ") ||
+                      "Date not provided"}
                 </dd>
               </div>
               <div>
@@ -741,7 +726,9 @@ export function BookingRequestDialog({
               </ol>
             </nav>
             {step < 3 &&
-              Object.keys(errors).some((key) => touched[key as keyof Fields]) && (
+              Object.keys(errors).some(
+                (key) => touched[key as keyof Fields],
+              ) && (
                 <div
                   className="booking-field-error"
                   ref={summary}
@@ -754,193 +741,35 @@ export function BookingRequestDialog({
             {step === 1 && (
               <div className="booking-fields">
                 {field("eventType", "Event type", (fieldProps) => (
-                <Select {...fieldProps} {...props("eventType")}>
-                  <option value="">Select event type</option>
-                  {COMMON_EVENT_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                  <option value={OTHER}>Not on the list</option>
-                </Select>
-              ))}
-              <FormField label="Event duration" htmlFor={`${prefix}-duration`}>
-                {(fieldProps) => (
-                  <Select
-                    {...fieldProps}
-                    value={fields.durationMode}
-                    onChange={(event) => {
-                      const mode =
-                        event.target.value === "multi_day"
-                          ? "multi_day"
-                          : "one_day";
-
-                      if (mode === "one_day" && fields.dates.length > 1) {
-                        setConfirmOneDay(true);
-
-                        return;
-                      }
-
-                      setConfirmOneDay(false);
-                      setFields((current) => ({
-                        ...current,
-                        durationMode: mode,
-                        dates:
-                          mode === "one_day"
-                            ? current.dates.slice(0, 1)
-                            : current.dates,
-                      }));
-                    }}
-                  >
-                    <option value="one_day">1 day</option>
-                    <option value="multi_day">Multi-day</option>
+                  <Select {...fieldProps} {...props("eventType")}>
+                    <option value="">Select event type</option>
+                    {COMMON_EVENT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                    <option value={OTHER}>Not on the list</option>
                   </Select>
-                )}
-              </FormField>
-              {fields.eventType === OTHER &&
-                field("customEventType", "Your event type", (fieldProps) => (
-                  <Input
-                    {...fieldProps}
-                    {...props("customEventType")}
-                    maxLength={MAX_EVENT_TYPE_LENGTH}
+                ))}
+                {fields.eventType === OTHER &&
+                  field("customEventType", "Your event type", (fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      {...props("customEventType")}
+                      maxLength={MAX_EVENT_TYPE_LENGTH}
+                    />
+                  ))}
+                <div className="booking-wide">
+                  <InquiryDateFields
+                    fields={fields}
+                    errors={touched.dates ? requestedDateErrors(fields) : {}}
+                    onChange={setFields}
                   />
-                ))}
-              {confirmOneDay && (
-                <div
-                  className="booking-wide"
-                  role="group"
-                  aria-label="Confirm removing extra dates"
-                >
-                  <p>Keep first date and remove extra dates?</p>
-                  <div className="booking-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setConfirmOneDay(false);
-                        requestAnimationFrame(() =>
-                          document
-                            .getElementById(`${prefix}-duration`)
-                            ?.focus(),
-                        );
-                      }}
-                    >
-                      Keep Multi-day
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        setFields((current) => ({
-                          ...current,
-                          durationMode: "one_day",
-                          dates: current.dates.slice(0, 1),
-                        }));
-                        setConfirmOneDay(false);
-                        requestAnimationFrame(() =>
-                          document.getElementById(`${prefix}-date-0`)?.focus(),
-                        );
-                      }}
-                    >
-                      Use 1 day and remove extra dates
-                    </Button>
-                  </div>
-                </div>
-              )}
-              <div className="booking-wide">
-                <strong>Requested dates</strong>
-                <p className="booking-date-helper" id={`${prefix}-date-hint`}>
-                  Request your event at least 1 calendar day in advance
-                  (Philippine time).
-                </p>
-                {fields.dates.map((date, index) => (
-                  <div className="booking-date-row" key={index}>
-                    <FormField
-                      label={`Day ${index + 1}`}
-                      htmlFor={`${prefix}-date-${index}`}
-                      error={dateErrors[index]}
-                    >
-                      {(fieldProps) => (
-                        <Input
-                          {...fieldProps}
-                          type="date"
-                          min={earliestEventDate}
-                          value={date}
-                          aria-describedby={[
-                            `${prefix}-date-hint`,
-                            fieldProps["aria-describedby"],
-                          ]
-                            .filter(Boolean)
-                            .join(" ")}
-                          onClick={(event) => {
-                            if (!event.isTrusted) return;
-
-                            try {
-                              event.currentTarget.showPicker?.();
-                            } catch {
-                              // Keep the native input usable if the browser blocks showPicker.
-                            }
-                          }}
-                          onChange={(event) =>
-                            setFields((current) => ({
-                              ...current,
-                              dates: current.dates.map((value, i) =>
-                                i === index ? event.target.value : value,
-                              ),
-                            }))
-                          }
-                        />
-                      )}
-                    </FormField>
-                    {fields.dates.length > 1 && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                          setFields((current) => ({
-                            ...current,
-                            dates: current.dates.filter((_, i) => i !== index),
-                          }));
-                          requestAnimationFrame(() =>
-                            document
-                              .getElementById(
-                                `${prefix}-date-${Math.max(0, index - 1)}`,
-                              )
-                              ?.focus(),
-                          );
-                        }}
-                      >
-                        Remove day {index + 1}
-                      </Button>
-                    )}
-                  </div>
-                ))}
-                {fields.durationMode === "multi_day" && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setFields((current) => ({
-                        ...current,
-                        dates: [...current.dates, ""],
-                      }));
-                      requestAnimationFrame(() =>
-                        document
-                          .getElementById(
-                            `${prefix}-date-${fields.dates.length}`,
-                          )
-                          ?.focus(),
-                      );
-                    }}
-                  >
-                    Add day
-                  </Button>
-                )}
-                {touched.dates && errors.dates && !dateErrors.some(Boolean) && (
-                  <p className="booking-field-error" role="alert">
-                    {errors.dates}
+                  <p className="booking-date-helper">
+                    Request your event at least 1 calendar day in advance
+                    (Philippine time).
                   </p>
-                )}
-              </div>
+                </div>
                 <details
                   className="booking-note booking-wide"
                   open={noteOpen}
@@ -960,8 +789,9 @@ export function BookingRequestDialog({
                   )}
                 </details>
                 <p className="booking-wide booking-step-note">
-                  Enter times for each requested day after submitting. Your
-                  device time zone ({timeZone}) is saved with this request.
+                  {!!requestedDateFields(fields).requestedDays.length &&
+                    "Enter times for each requested day after submitting. "}
+                  Your device time zone ({timeZone}) is saved with this request.
                 </p>
               </div>
             )}
@@ -970,18 +800,14 @@ export function BookingRequestDialog({
                 <p className="booking-wide booking-step-lead">
                   We will use this contact for updates about your request.
                 </p>
-                {field(
-                  "contactName",
-                  "Contact person",
-                  (fieldProps) => (
-                    <Input
-                      {...fieldProps}
-                      {...props("contactName")}
-                      autoComplete="name"
-                      maxLength={MAX_CONTACT_NAME_LENGTH}
-                    />
-                  ),
-                )}
+                {field("contactName", "Contact person", (fieldProps) => (
+                  <Input
+                    {...fieldProps}
+                    {...props("contactName")}
+                    autoComplete="name"
+                    maxLength={MAX_CONTACT_NAME_LENGTH}
+                  />
+                ))}
                 {field("phoneNumber", "Mobile number", (fieldProps) => (
                   <InputGroup
                     leading={
