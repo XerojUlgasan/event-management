@@ -82,3 +82,18 @@ test("unknown dates and explicitly cleared zones stay unknown", () => {
   assert.equal(empty.startTime, null);
   assert.equal(quotationSchedule(booking, { timeZone: null }).timeZone, null);
 });
+
+test("changing or clearing the zone keeps agreed wall times consistent with planning", () => {
+  for (const timeZone of [null, "America/New_York"]) {
+    const schedule = quotationSchedule(booking, { timeZone });
+    assert.equal(schedule.timeZone, timeZone);
+    assert.equal(schedule.startTime, "10:00");
+    assert.equal(schedule.dayTimes[0]!.endTime, "17:00");
+    const moved = quotationSchedule(booking, {
+      eventDate: "2099-07-11",
+      timeZone,
+    });
+    assert.equal(moved.startTime, "10:00");
+    assert.equal(moved.endTime, "17:00");
+  }
+});

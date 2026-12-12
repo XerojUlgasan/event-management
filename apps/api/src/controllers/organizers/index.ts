@@ -2,7 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import {
-  BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
+  ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
   SMALL_JSON_BODY_LIMIT_BYTES,
   BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES,
 } from "../../constants/http.js";
@@ -71,7 +71,7 @@ routes.use(
   "/organizers/:organizerId/inquiries",
   requireSession,
   bodyLimit({
-    maxSize: BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
+    maxSize: ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
   }),
 );
 routes.use("/organizer-workspaces", requireSession);

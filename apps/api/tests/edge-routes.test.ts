@@ -8,6 +8,7 @@ import {
   messageBodyLimit,
   MESSAGE_UPLOAD_BODY_LIMIT_BYTES,
   bookingBodyLimit,
+  ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
   BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
   CATALOG_JSON_BODY_LIMIT_BYTES,
   QUOTATION_JSON_BODY_LIMIT_BYTES,
@@ -27,6 +28,16 @@ test("manual booking submissions have room for service selections and UTF-8 note
     bookingBodyLimit("/v1/booking-requests/id/requested-day-times"),
     SMALL_JSON_BODY_LIMIT_BYTES,
   );
+});
+
+test("storefront service notes fit within the authenticated inquiry body limit", () => {
+  const services = Array.from({ length: 100 }, (_, index) => ({
+    customName: "Service " + index,
+    notes: "A" + "\u0001".repeat(3999),
+  }));
+  const size = Buffer.byteLength(JSON.stringify({ services }));
+  assert.ok(size > BOOKING_CREATE_JSON_BODY_LIMIT_BYTES);
+  assert.ok(size < ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES);
 });
 
 test("route families follow the longest owned prefix", () => {

@@ -68,15 +68,24 @@ export function quotationSchedule(
   const single = saved.length === 1 ? saved[0] : undefined;
   const timeZone =
     agreed?.timeZone === undefined ? booking.timeZone : agreed.timeZone;
+  // A zone override changes the zone, not the customer's wall-clock fields.
+  // An unchanged zone keeps the exact instant and its original day boundary.
+  const clock = (instant: string | null) =>
+    timeZone === booking.timeZone
+      ? instant
+      : rescheduledClock(instant, booking.timeZone);
   const eventTimes = {
-    startTime: single?.startsAt ?? null,
-    endTime: single?.endsAt ?? null,
+    startTime: clock(single?.startsAt ?? null),
+    endTime: clock(single?.endsAt ?? null),
   };
 
   const days = saved.map((day) => ({
     date: day.date,
-    startTime: day.startsAt ?? eventTimes.startTime,
-    endTime: day.endsAt ?? eventTimes.endTime,
+    startTime: clock(day.startsAt),
+    endTime: clock(day.endsAt),
+    ...(timeZone !== booking.timeZone && {
+      endDate: movedEndDate(day.date, day.endsAt, day.date, booking.timeZone),
+    }),
   }));
 
   let selectedDays: NonNullable<EventScope["dayTimes"]> = days;
@@ -90,14 +99,17 @@ export function quotationSchedule(
       ? [
           matchingDay ?? {
             date,
-            startTime: rescheduledClock(eventTimes.startTime, timeZone),
-            endTime: rescheduledClock(eventTimes.endTime, timeZone),
-            ...(days.length === 1 && {
+            startTime: rescheduledClock(
+              single?.startsAt ?? null,
+              booking.timeZone,
+            ),
+            endTime: rescheduledClock(single?.endsAt ?? null, booking.timeZone),
+            ...(single && {
               endDate: movedEndDate(
-                days[0]!.date,
-                eventTimes.endTime,
+                single.date,
+                single.endsAt,
                 date,
-                timeZone,
+                booking.timeZone,
               ),
             }),
           },
