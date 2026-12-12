@@ -18,6 +18,7 @@ const listing = {
   slug: "garden",
   collection: "packages",
   name: "Garden Reception",
+  description: "Outdoor reception with a covered backup plan.",
 };
 
 const replacement = {
@@ -108,7 +109,7 @@ before(async () => {
     "/src/lib/auth/AuthProvider.tsx",
   ));
   ({ StorefrontInquiry } = await server.ssrLoadModule(
-    "/src/components/public/site/StorefrontInquiry.tsx",
+    "/src/components/booking-requests/StorefrontInquiry.tsx",
   ));
   service = await server.ssrLoadModule(
     "/src/lib/services/salikha/storefront-intent.ts",
@@ -133,7 +134,7 @@ before(async () => {
         ? Response.json(
             {
               inquiryId: "saved-inquiry",
-              conversationId: "saved-thread",
+              conversationId: posts.at(-1).conversationId ?? "saved-thread",
               reference: "BR-SAVED",
             },
             { status: 201 },
@@ -178,6 +179,7 @@ async function mount(
   resume = false,
   selectedListing = listing,
   unavailableIntent,
+  props,
 ) {
   await unmount();
   container = document.createElement("div");
@@ -197,6 +199,7 @@ async function mount(
             listing: selectedListing,
             items,
             resume,
+            ...props,
           }),
         ),
       ),
@@ -448,12 +451,20 @@ test("custom events keep optional details and submit all preferred dates in orde
   await enter('[name="phoneNumber"]', "09171234567");
 
   await enter('[name="budget"]', "₱50,000 to ₱70,000");
+  const venuePlans = container.querySelector('[name="venueMode"]');
+  await act(async () => {
+    venuePlans.value = "outside";
+    venuePlans.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await enter('[name="venueDetails"]', "Community hall");
   await click("Review inquiry");
   assert.match(container.textContent, /custom request/);
   await click("Send inquiry");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].packageId, undefined);
   assert.equal(posts[0].budget, "₱50,000 to ₱70,000");
+  assert.equal(posts[0].venueMode, "outside");
+  assert.equal(posts[0].venueDetails, "Community hall");
   assert.deepEqual(posts[0].requestedDays, [
     { date: "2099-08-18" },
     { date: "2099-08-20" },
@@ -565,4 +576,139 @@ test("service entry preselects the service on the shared selection step", async 
     container.querySelector(".salikha-inquiry-selections").textContent,
     /Garden Reception/,
   );
+});
+
+test("invalid selections and details show field errors before the next step", async () => {
+  await mount(false, serviceItem);
+  await click("Book a service");
+  const hours = '[name="requestedHours-service-a"]';
+
+  function expectFieldError(selector, message) {
+    const input = container.querySelector(selector);
+    assert.equal(input.getAttribute("aria-invalid"), "true");
+    const errorId = input.getAttribute("aria-describedby");
+    assert.match(document.getElementById(errorId).textContent, message);
+
+    return input;
+  }
+
+  await enter(hours, "1.5");
+  await click("Continue to event details");
+  assert.equal(
+    document.activeElement,
+    expectFieldError(hours, /Enter a whole number/),
+  );
+  await enter(hours, "2");
+  assert.equal(
+    container.querySelector(hours).hasAttribute("aria-invalid"),
+    false,
+  );
+  await click("Continue to event details");
+
+  await enter('[name="phoneNumber"]', "123");
+  await enter('[name="guestCount"]', "0");
+  await enter('[name="eventDate-1"]', "2099-08-18");
+  await click("Add another date");
+  await enter('[name="eventDate-2"]', "2099-08-18");
+  await click("Review inquiry");
+  assert.equal(
+    document.activeElement,
+    expectFieldError('[name="eventType"]', /Enter an event type/),
+  );
+  expectFieldError('[name="contactName"]', /Enter a contact name/);
+  expectFieldError('[name="phoneNumber"]', /7 to 15 digits/);
+  expectFieldError('[name="guestCount"]', /Enter a whole number/);
+  expectFieldError('[name="eventDate-2"]', /Choose a different date/);
+  assert.equal(posts.length, 0);
+
+  await enter('[name="eventType"]', "Garden wedding");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "+63 917 123 4567");
+  await enter('[name="guestCount"]', "");
+  await enter('[name="eventDate-2"]', "2099-08-19");
+  assert.equal(container.querySelectorAll('[aria-invalid="true"]').length, 0);
+  await click("Review inquiry");
+  assert.match(container.textContent, /Review your inquiry/);
+  assert.match(container.textContent, /2 hr/);
+});
+
+test("send rechecks dates when resuming a review that was never sent", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  await mount();
+  await fillAndReview();
+  const { draft } = service.readStorefrontInquiryDraft(context);
+  service.saveStorefrontInquiryDraft(context, {
+    ...draft,
+    fields: { ...draft.fields, dates: ["2000-01-01"] },
+  });
+  await mount(true);
+  await click("Send inquiry");
+
+  assert.equal(posts.length, 0);
+  assert.match(container.textContent, /Tell us about your event/);
+  assert.match(container.textContent, /Choose .* or later/);
+  assert.equal(document.activeElement.name, "eventDate-1");
+  assert.equal(
+    container.querySelector('[name="eventType"]').value,
+    "Garden wedding",
+  );
+});
+
+test("Messages keeps reviewed fields and retries scoped to the originating thread", async () => {
+  profile = { id: "customer-a", role: "customer" };
+  const refreshed = [];
+
+  const openConversation = (id) =>
+    mount(false, null, undefined, {
+      autoOpen: true,
+      conversation: {
+        id,
+        onClose() {},
+        onSubmitted(conversationId) {
+          refreshed.push(conversationId);
+        },
+      },
+    });
+
+  await openConversation("thread-one");
+  assert.match(
+    container.querySelector(".pe-reference-option")?.textContent ?? "",
+    /Outdoor reception with a covered backup plan/,
+  );
+  await click("Services");
+  await click("Styling");
+  await enter('[name="requestedHours-service-a"]', "2");
+  await click("Venues");
+  await click("Hilltop Pavilion");
+  await click("Continue to event details");
+  await enter('[name="eventType"]', "Event in the first thread");
+  await enter('[type="date"]', "2099-08-18");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await click("Review inquiry");
+
+  await openConversation("thread-two");
+  assert.doesNotMatch(
+    container.querySelector(".salikha-inquiry-selections").textContent,
+    /Styling|Hilltop Pavilion/,
+  );
+  await click("Continue to event details");
+  assert.equal(container.querySelector('[name="eventType"]').value, "");
+  assert.equal(posts.length, 0);
+
+  await openConversation("thread-one");
+  assert.match(container.textContent, /Event in the first thread/);
+  sendStatus = 500;
+  await click("Send inquiry");
+  sendStatus = 201;
+  await click("Send inquiry");
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[0], posts[1]);
+  assert.equal(posts[0].conversationId, "thread-one");
+  assert.equal(posts[0].venueId, venue.id);
+  assert.deepEqual(posts[0].services, [
+    { serviceId: serviceItem.id, requestedHours: 2 },
+  ]);
+  assert.deepEqual(refreshed, ["thread-one"]);
+  assert.match(container.textContent, /BR-SAVED/);
 });

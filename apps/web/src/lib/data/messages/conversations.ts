@@ -17,6 +17,8 @@ export type ChatMessage = Omit<
 
 export type ChatConversation = {
   id: string;
+  organizerId?: string;
+  organizerSlug?: string;
   organizerName?: string | null;
   isOrganizerAssistant?: boolean;
   textOnly?: boolean;

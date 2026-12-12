@@ -10,7 +10,8 @@ export type PublicOrganizer = OrganizerCatalog["organizer"];
 export type StorefrontListing = Pick<
   OrganizerCatalogItem,
   "id" | "slug" | "collection" | "name"
->;
+> &
+  Partial<Pick<OrganizerCatalogItem, "description" | "imageUrl">>;
 
 export type StorefrontInquiryReceipt = {
   inquiryId: string;
@@ -18,9 +19,15 @@ export type StorefrontInquiryReceipt = {
   reference: string;
 };
 
+export function getStorefrontCatalog(organizerSlug: string) {
+  return request<OrganizerCatalog>(
+    `/organizers/${encodeURIComponent(organizerSlug)}/catalog`,
+  );
+}
+
 export function sendStorefrontInquiry(
   organizerId: string,
-  inquiry: OrganizerInquiryInput,
+  inquiry: OrganizerInquiryInput & { conversationId?: string },
 ) {
   return request<StorefrontInquiryReceipt>(
     `/organizers/${encodeURIComponent(organizerId)}/inquiries`,
