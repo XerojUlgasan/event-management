@@ -147,13 +147,14 @@ export async function runAssistantTurnService({
   if (history.at(-1)?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
-  const organizerCatalog = conversation.is_organizer_assistant
-    ? await db
-        .selectFrom("organizers")
-        .select(["id", "name", "slug"])
-        .where("id", "=", conversation.organizer_id)
-        .executeTakeFirstOrThrow()
-    : undefined;
+  const organizerCatalog =
+    conversation.is_organizer_assistant || conversation.is_storefront_inquiry
+      ? await db
+          .selectFrom("organizers")
+          .select(["id", "name", "slug"])
+          .where("id", "=", conversation.organizer_id)
+          .executeTakeFirstOrThrow()
+      : undefined;
   const settings = organizerCatalog
     ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
     : (await getAgentSettingsService(db)).settings;
@@ -679,7 +680,7 @@ export async function runAssistantTurnService({
     turnId,
     organizerCatalog,
     organizerId: conversation.organizer_id,
-    ...(!organizerCatalog && { handoffScope: turnScope }),
+    ...(!conversation.is_organizer_assistant && { handoffScope: turnScope }),
     ...(memory && (!conversation.booking_request_id || draft)
       ? {
           draftScope,

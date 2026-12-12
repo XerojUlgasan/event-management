@@ -381,7 +381,8 @@ test("mobile Back restores the customer inbox and stops reading the hidden threa
 test("opening a booking after New chat replies to its conversation without creating another", async (t) => {
   const lookup = Promise.withResolvers();
   const { posts } = await renderCustomer(t, { bookingLookup: lookup.promise });
-  await clickButton("Show conversations");
+  assert.ok(container.querySelector(".messages-welcome"));
+  assert.ok(container.querySelector('[aria-label="Attach images"]'));
   await clickButton("New chat");
   assert.ok(container.querySelector(".messages-welcome"));
 

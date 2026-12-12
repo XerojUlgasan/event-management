@@ -239,27 +239,6 @@ export function CustomerDashboard({
   }, [search, notifyError]);
 
   useEffect(() => {
-    if (tab !== "Messages") return;
-
-    if (pendingBookingReference) return;
-
-    if (
-      !requestedConversation &&
-      !startingChat &&
-      !selectedConversationId &&
-      messageConversations[0]
-    )
-      setSelectedConversationId(messageConversations[0].id);
-  }, [
-    tab,
-    pendingBookingReference,
-    requestedConversation,
-    startingChat,
-    selectedConversationId,
-    messageConversations,
-  ]);
-
-  useEffect(() => {
     if (tab !== "Messages" || !pendingBookingReference) return;
 
     let active = true;
@@ -297,21 +276,11 @@ export function CustomerDashboard({
     };
   }, [tab, pendingBookingReference, notifyError, referenceAttempt]);
 
-  const singleConversation =
-    messageConversations.length === 1 &&
-    messageConversations[0]?.id === selectedConversationId &&
-    !inbox.nextCursor;
   const newConversation =
     !requestedConversation &&
     !pendingBookingReference &&
-    (startingChat ||
-      (!selectedConversationId &&
-        !messagesLoading &&
-        !messagesError &&
-        messageConversations.length === 0));
-  const conversationOpen =
-    newConversation ||
-    (mobilePane ? mobilePane === "thread" : singleConversation);
+    !selectedConversationId;
+  const conversationOpen = mobilePane !== "inbox";
   const threadVisible =
     useThreadVisible(conversationOpen, 768) &&
     !pendingBookingReference &&

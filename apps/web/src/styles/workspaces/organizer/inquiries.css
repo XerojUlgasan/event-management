@@ -411,24 +411,6 @@
   gap: 0.875rem;
 }
 
-.inquiry-wait {
-  margin: 0;
-  padding: 0.625rem 1rem;
-  border-block-start: 1px solid var(--border-subtle);
-}
-
-.inquiry-wait-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-block-size: 2.75rem;
-  font-size: 0.875rem;
-}
-
-.inquiry-wait-label input {
-  accent-color: var(--accent);
-}
-
 .inquiry-reply-actions > button[type="submit"] {
   margin-inline-start: auto;
 }

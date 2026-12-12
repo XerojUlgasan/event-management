@@ -75,6 +75,8 @@ export const organizerConversationInboxSchema = z.object({
       eventType: z.string().nullable(),
       updatedAt: z.iso.datetime(),
       lastMessageId: z.uuid().nullable(),
+      aiEnabled: z.boolean(),
+      needsOrganizer: z.boolean(),
       preview: z.string().nullable(),
       unreadCount: z.number().int().nonnegative(),
       attention: inquiryAttentionSchema.nullable(),

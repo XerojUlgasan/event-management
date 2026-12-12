@@ -64,9 +64,6 @@ export function InquiryStatus({
 
   if (attention?.needsReply) return <Badge tone="warning">Needs reply</Badge>;
 
-  if (attention?.waitingMessageId)
-    return <Badge tone="info">Waiting on customer</Badge>;
-
   if (attention?.followUpDue)
     return <Badge tone="warning">Follow-up due</Badge>;
 
@@ -108,6 +105,7 @@ export function ConversationRows({
   activeConversationId,
   activeInquiryId,
   readMessages,
+  drafts,
   onOpen,
 }: {
   rows: OrganizerConversationInbox["items"];
@@ -115,6 +113,7 @@ export function ConversationRows({
   activeConversationId?: string;
   activeInquiryId?: string;
   readMessages: Record<string, string>;
+  drafts: Record<string, { body: string; attached?: unknown } | undefined>;
   onOpen: (
     event: MouseEvent<HTMLAnchorElement>,
     selection: { kind: "conversation" | "inquiry"; id: string },
@@ -138,6 +137,7 @@ export function ConversationRows({
         const selected =
           activeConversationId === conversationId ||
           activeInquiryId === inquiryId;
+        const draft = conversationId ? drafts[conversationId] : undefined;
         const unread =
           conversationId && readMessages[conversationId] === row.lastMessageId
             ? 0
@@ -182,11 +182,19 @@ export function ConversationRows({
                     {row.eventType ||
                       (inquiryId ? "Event inquiry" : "General conversation")}
                   </span>
-                  <InquiryStatus attention={attention} />
+                  {row.needsOrganizer ? (
+                    <Badge tone="warning">Needs organizer</Badge>
+                  ) : row.aiEnabled ? (
+                    <Badge tone="accent">AI replies on</Badge>
+                  ) : (
+                    <InquiryStatus attention={attention} />
+                  )}
                 </div>
                 <div className="organizer-message-preview-bottom">
                   <span className="inquiry-row-snippet">
-                    {row.preview || "No messages yet"}
+                    {draft?.body || draft?.attached
+                      ? `Draft · ${draft.body || "Catalog item"}`
+                      : row.preview || "No messages yet"}
                   </span>
                   {unread > 0 && (
                     <Badge variant="counter" tone="accent">

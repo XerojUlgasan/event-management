@@ -23,7 +23,14 @@ export function conversationInboxRows(db: Kysely<DB>, scope: InquiryScope) {
     .where("c.organizer_id", "=", scope.organizerId)
     .where((eb) => eb.not(organizerAssistantPredicate("c.ai_handoff")))
     .$if(scope.storefrontOnly, (q) => q.where(storefrontConversation("c")))
-    .select(["c.id", "c.updated_at", "customer.display_name", "customer.email"])
+    .select([
+      "c.id",
+      "c.updated_at",
+      "c.ai_enabled",
+      "c.ai_handoff",
+      "customer.display_name",
+      "customer.email",
+    ])
     .as("chat");
 
   // The two sources include standalone chats and submitted events without a chat.
@@ -33,6 +40,10 @@ export function conversationInboxRows(db: Kysely<DB>, scope: InquiryScope) {
     .select([
       "i.id as inquiry_id",
       "chat.id as conversation_id",
+      "chat.ai_enabled",
+      sql<boolean>`coalesce(chat.ai_handoff @> '{"pending":true}'::jsonb, false)`.as(
+        "needs_organizer",
+      ),
       "i.event_type",
       "i.last_customer_message_id",
       "i.waiting_message_id",

@@ -90,6 +90,8 @@ const latest = message("latest", "Latest message", "2026-12-01T02:00:00Z");
 
 const linked = {
   id: conversationId,
+  aiEnabled: false,
+  aiVersion: 0,
   customerId: "customer-id",
   customerName: "Synthetic Customer",
   eventType: "Wedding",
@@ -349,8 +351,21 @@ before(async () => {
         nextCursor: null,
       });
 
+    if (path === "/conversations/general/ai") {
+      assert.equal(options.method, "PATCH");
+
+      return Response.json({
+        aiEnabled: body.aiEnabled,
+        aiVersion: body.expectedAiVersion + 1,
+        aiHandoff: null,
+      });
+    }
+
     if (path === "/conversations/general/messages")
-      return Response.json({ message: reply }, { status: 201 });
+      return Response.json(
+        { message: reply, aiEnabled: false, aiVersion: 2, aiHandoff: null },
+        { status: 201 },
+      );
 
     if (path === "/conversations/linked/messages") {
       if (failReply) {
@@ -557,7 +572,7 @@ test("deep link retains chronological history and retries a reply with the same 
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
   failReply = true;
-  await click("button", "Send reply");
+  await click("button", "Send");
   assert.equal(textarea.value, reply.body);
   assert.match(container.textContent, /Reply interrupted/);
   failReply = false;
@@ -605,7 +620,7 @@ test("the compact organizer brief shows agreed details and preserves the submitt
   };
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
-  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests30/);
+  assert.match(facts.textContent, /Agreed date.*2099.*Agreed guests30/);
   await click("button", "Event details");
   const tabList = container.querySelector("dialog [role=tablist]");
   assert.deepEqual(
@@ -901,12 +916,27 @@ test("the same inquiry stays selected and keeps its draft across status filters"
   assert.equal(container.querySelector("textarea"), composer);
   assert.equal(composer.value, text);
   assert.equal(browser.location.search, "?conversation=linked");
+  await click("button", "Chats");
+  assert.match(find("a", "Wedding").textContent, /Draft/);
+  await click("a", "Wedding");
+  assert.equal(container.querySelector("textarea").value, text);
 });
 
-test("ordinary conversations still reply without inquiry actions or metadata", async () => {
+test("AI mode applies to the next message and a manual response takes over", async () => {
   reset();
   await mount("general");
-  assert.equal(container.querySelector(".organizer-inquiry-context"), null);
+
+  const mode = () =>
+    container.querySelector(".reply-mode [aria-pressed=true]").textContent;
+
+  assert.equal(mode(), "Organizer");
+  await click(".reply-mode button", "AI");
+  assert.equal(mode(), "AI");
+  assert.match(container.textContent, /AI will answer the next message/);
+  assert.deepEqual(requests.find((item) => item.path.endsWith("/ai")).body, {
+    aiEnabled: true,
+    expectedAiVersion: 0,
+  });
   const composer = container.querySelector("textarea");
   await act(async () => {
     Object.getOwnPropertyDescriptor(
@@ -915,7 +945,31 @@ test("ordinary conversations still reply without inquiry actions or metadata", a
     ).set.call(composer, reply.body);
     composer.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await click("button", "Send reply");
+  await click("button", "Send");
+  assert.equal(mode(), "Organizer");
+  assert.equal(
+    container.querySelector(".organizer-messages-thread").dataset.firstReply,
+    "false",
+  );
+});
+
+test("ordinary conversations still reply without inquiry actions or metadata", async () => {
+  reset();
+  await mount("general");
+  assert.ok(container.querySelector(".reply-mode"));
+  assert.doesNotMatch(
+    container.textContent,
+    /Check date and crew|Share from catalog/,
+  );
+  const composer = container.querySelector("textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    ).set.call(composer, reply.body);
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("button", "Send");
 
   const posts = requests.filter(({ body }) => body);
 
@@ -930,14 +984,11 @@ test("ordinary conversations still reply without inquiry actions or metadata", a
 test("form requires catalog preview and retries the same scoped reply after refreshing", async () => {
   reset();
   await mount(inquiryId, "inquiries");
-  const toggle = find("button", "Reply options");
-  const options = document.getElementById(toggle.getAttribute("aria-controls"));
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  await act(async () => toggle.click());
-  assert.equal(options.dataset.expanded, "true");
-  const checkbox = container.querySelector('input[type="checkbox"]');
-  assert.equal(checkbox.checked, false);
-
+  assert.doesNotMatch(
+    container.textContent,
+    /Reply options|Wait for customer reply|Waiting on customer/,
+  );
+  assert.equal(container.querySelector('input[name="waitForReply"]'), null);
   await click("button", "Share from catalog");
   assert.match(
     container.querySelector("dialog").textContent,
@@ -961,16 +1012,13 @@ test("form requires catalog preview and retries the same scoped reply after refr
   await click("button", "Preview Garden Hall");
   await click("button", "Attach to reply");
 
-  await act(async () => checkbox.click());
-
   failReply = true;
-  await click("button", "Send reply");
+  await click("button", "Send");
   assert.match(container.textContent, /Reply interrupted/);
   assert.match(
     container.querySelector(".inquiry-attachment").textContent,
     /Garden Hall/,
   );
-  assert.equal(checkbox.checked, true);
 
   customerMessage = message(
     "new-customer-message",
@@ -996,16 +1044,15 @@ test("form requires catalog preview and retries the same scoped reply after refr
     requestId: posts[0].body.requestId,
     body: "",
     catalogItem: { id: venue.id, kind: venue.kind },
-    waitForReply: true,
+    waitForReply: false,
     answeredCustomerMessageId: latest.id,
   });
-  assert.equal(checkbox.checked, false);
+
   assert.match(
     container.querySelector('[role="log"]').textContent,
     /Garden Hall/,
   );
 
-  await click("button", "Clear wait");
   assert.equal(waitingMessageId, null);
   assert.equal(container.querySelector(".inquiry-wait"), null);
 

@@ -7,11 +7,24 @@ import type { Kysely } from "kysely";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
 
+import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
+import {
+  isOrganizerMember,
+  storefrontConversation,
+} from "../organizers/storefront-conversation.js";
+
+export type OrganizerAiScope = {
+  organizerId: string;
+  userId: string;
+  storefrontOnly: boolean;
+};
+
 export function updateConversationAiData(
   db: Kysely<DB>,
   id: string,
   aiEnabled: boolean,
   expectedAiVersion: number,
+  scope?: OrganizerAiScope,
 ) {
   return db.transaction().execute(async (trx) => {
     const conversation = await trx
@@ -19,6 +32,24 @@ export function updateConversationAiData(
       .selectAll()
       .where("id", "=", id)
       .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+      .$if(!!scope, (query) =>
+        query
+          .where("organizer_id", "=", scope!.organizerId)
+          .where((eb) =>
+            scope!.storefrontOnly
+              ? eb.and([
+                  storefrontConversation("conversations"),
+                  isOrganizerMember(
+                    eb.ref("conversations.organizer_id"),
+                    scope!.userId,
+                  ),
+                ])
+              : canAdminAccessOrganizer(
+                  eb.ref("conversations.organizer_id"),
+                  scope!.userId,
+                ),
+          ),
+      )
       .forUpdate()
       .executeTakeFirst();
 

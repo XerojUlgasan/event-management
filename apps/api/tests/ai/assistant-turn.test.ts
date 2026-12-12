@@ -6724,4 +6724,27 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
     [],
   );
   assert.ok(receipt.assistantMessage?.body.includes(records[0].reference));
+
+  const shared = await db
+    .updateTable("conversations")
+    .set({ ai_enabled: true })
+    .where("booking_request_id", "=", records[0].id)
+    .where("id", "!=", id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  useReply("I can help with your submitted inquiry.");
+  const answer = await send(shared.id, "Can someone help with this inquiry?");
+  assert.equal(answer.assistantError, null);
+  assert.ok(answer.assistantMessage);
+  const turn = model.doGenerateCalls.at(-1)!;
+  assert.match(
+    turn.prompt.find((message) => message.role === "system")?.content ?? "",
+    /Luna Assisted Events/,
+  );
+
+  const tools = turn.tools?.map(({ name }) => name) ?? [];
+
+  assert.ok(tools.includes("requestHumanHandoff"));
+  assert.ok(!tools.includes("searchSupportingDocuments"));
+  assert.ok(!tools.includes("updateBookingDraft"));
 });

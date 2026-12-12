@@ -137,6 +137,7 @@ export function createCustomerServiceAgent({
   const instructions = `${buildCustomerServicePrompt(settings, {
     catalogAttachments: true,
     organizer: options.organizerCatalog,
+    sharedInquiry: !!options.organizerCatalog && !!options.handoffScope,
   })}\n\n${options.organizerCatalog ? suggestedReplyInstructions.replaceAll("AMAC ", "") : suggestedReplyInstructions}`;
 
   const toolContext = {
