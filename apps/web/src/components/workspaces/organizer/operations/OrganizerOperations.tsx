@@ -319,13 +319,18 @@ function InquiryDetails({
           aria-labelledby={`${tabId}-${value}`}
         >
           {value === "overview" && (
-            <InquiryRecord inquiry={bookingRequest} agreedScope={agreedScope} />
+            <InquiryRecord
+              inquiry={bookingRequest}
+              catalogPreview={inquiry.catalogPreview}
+              agreedScope={agreedScope}
+            />
           )}
           {value === "planning" && visited.has(value) && (
             <InquiryWorkflowPanel
               key={`workflow-${workflowVersion}-${inquiryTerminalState(bookingRequest)}`}
               organizerId={organizerId}
               inquiryId={inquiryId}
+              contactName={bookingRequest.contactName}
               openDateCheck={focusDate}
               onChange={refreshConfirmation}
             />
@@ -971,7 +976,6 @@ function OrganizerThreadContent({
               <InquiryScopeFacts
                 inquiry={inquiry.bookingRequest}
                 agreedScope={inquiry.agreedScope}
-                compact
               />
             </div>
             {canWorkInquiry && (

@@ -16,7 +16,10 @@ const workspaceHref = `/app/organizers/${organizerId}`;
 const inboxPath = `${workspaceHref}/messages`;
 
 let agreedScope = null;
+let catalogPreview;
 let requestedDate = null;
+
+let requestFields = {};
 
 const inquiryId = "synthetic-inquiry";
 
@@ -234,8 +237,13 @@ before(async () => {
 
     if (path === `/inquiries/${inquiryId}`)
       return Response.json({
-        bookingRequest: { ...booking, preferredDate: requestedDate },
+        bookingRequest: {
+          ...booking,
+          preferredDate: requestedDate,
+          ...requestFields,
+        },
         agreedScope,
+        catalogPreview,
         conversationId,
         attention,
       });
@@ -319,7 +327,9 @@ after(async () => {
 
 function reset() {
   agreedScope = null;
+  catalogPreview = undefined;
   requestedDate = null;
+  requestFields = {};
   requests = [];
   unread = 2;
   hasReply = false;
@@ -564,8 +574,151 @@ test("an explicitly cleared date stays cleared in the thread and original dates 
   assert.doesNotMatch(facts.textContent, /2099/);
   await click("button", "Event details");
   assert.match(
+    container.querySelector(".inquiry-overview-date").textContent,
+    /Date not provided/,
+  );
+  assert.match(
     container.querySelector("dialog details").textContent,
     /Mar(?:ch)? 1, 2099/,
+  );
+});
+
+test("Overview shows local times and current terms while preserving the original request", async () => {
+  reset();
+  catalogPreview = { packagePhotoUrl: "/v1/catalog-media/old", services: [] };
+  requestedDate = "2027-06-12";
+  requestFields = {
+    timeZone: "Asia/Manila",
+    startsAt: "2027-06-12T08:00:00Z",
+    endsAt: "2027-06-12T13:00:00Z",
+    packageName: "Original package",
+    budget: "PHP 120000",
+    specialRequests: "Keep the centerpieces low.",
+    requestedServices: [{ name: "Photo booth", hours: 2 }],
+  };
+  agreedScope = {
+    packageName: "Garden package",
+    budget: null,
+    endTime: "22:00",
+  };
+  await mount(inquiryId, "inquiries");
+  await click("button", "Event details");
+
+  const overview = container.querySelector(".inquiry-overview");
+  const original = overview.querySelector("details");
+  assert.equal(overview.querySelector(".inquiry-overview-package img"), null);
+  assert.equal(original.open, false);
+  assert.match(original.textContent, /Original package/);
+  assert.match(original.textContent, /₱120,000/);
+  const summary = overview.cloneNode(true);
+  summary.querySelector("details").remove();
+  assert.match(summary.textContent, /Saturday, June 12, 2027/);
+  assert.match(summary.textContent, /4:00 PM – 10:00 PM/);
+  assert.match(summary.textContent, /Garden package.*Photo booth/);
+  assert.match(
+    summary.textContent,
+    /Note from Synthetic.*Keep the centerpieces low/,
+  );
+  assert.doesNotMatch(summary.textContent, /Original package|Budget|120,000/);
+  assert.doesNotMatch(overview.textContent, /Check date and crew/);
+});
+
+test("Overview matches catalog photos by ID and separates included and requested services", async () => {
+  reset();
+  requestFields = {
+    inquiryDetails: {
+      package: { id: "pkg", name: "Garden celebration" },
+      services: [
+        { serviceId: "flowers", name: "Florals" },
+        { serviceId: "music", name: "String quartet" },
+        { serviceId: "retired", name: "Custom styling" },
+      ],
+    },
+  };
+  catalogPreview = {
+    packagePhotoUrl: "/v1/catalog-media/garden",
+    services: [
+      {
+        id: "music",
+        name: "Music",
+        photoUrl: "/v1/catalog-media/strings",
+        included: false,
+      },
+      {
+        id: "flowers",
+        name: "Florals",
+        photoUrl: "/v1/catalog-media/roses",
+        included: true,
+      },
+    ],
+  };
+  await mount(inquiryId, "inquiries");
+  await click("button", "Event details");
+  const summary = container.querySelector(".inquiry-overview-services");
+  assert.match(
+    summary.textContent,
+    /Garden celebration.*Included services.*Florals.*Requested services.*String quartet.*Custom styling/,
+  );
+  assert.equal(summary.querySelectorAll("li").length, 3);
+  assert.deepEqual(
+    Array.from(summary.querySelectorAll("img"), (img) =>
+      img.src.split("/").at(-1),
+    ),
+    ["garden", "roses", "strings"],
+  );
+});
+
+test("Agreed service text replaces photos and inclusions from the submitted request", async () => {
+  reset();
+  requestFields = {
+    packageName: "Garden",
+    requestedServices: [{ serviceId: "music", name: "Strings" }],
+  };
+  catalogPreview = {
+    packagePhotoUrl: "/v1/catalog-media/garden",
+    services: [
+      {
+        id: "music",
+        name: "Strings",
+        photoUrl: "/v1/catalog-media/strings",
+        included: true,
+      },
+    ],
+  };
+  agreedScope = { services: "Acoustic guitar" };
+  await mount(inquiryId, "inquiries");
+  await click("button", "Event details");
+  const summary = container.querySelector(".inquiry-overview-services");
+  assert.match(summary.textContent, /Agreed services.*Acoustic guitar/);
+  assert.doesNotMatch(summary.textContent, /Strings/);
+  assert.equal(summary.querySelectorAll("img").length, 1);
+});
+
+test("Overview shows a flexible date and omits unavailable actions and empty optional rows", async () => {
+  reset();
+  requestFields = {
+    status: "declined",
+    inquiryDetails: {
+      dateFlexible: true,
+      datePreference: "Any Saturday in June",
+      venueMode: "need_venue",
+      services: [],
+    },
+  };
+  await mount(inquiryId, "inquiries");
+  await click("button", "Event details");
+  const overview = container.querySelector(".inquiry-overview");
+  assert.match(overview.textContent, /Flexible date.*Any Saturday in June/);
+  assert.match(overview.textContent, /Needs a venue/);
+  assert.doesNotMatch(
+    overview.querySelector(".inquiry-overview-facts").textContent,
+    /Budget/,
+  );
+  assert.equal(
+    overview.querySelector(
+      ".inquiry-overview-services, .inquiry-overview-note, button",
+    ),
+    null,
   );
 });
 

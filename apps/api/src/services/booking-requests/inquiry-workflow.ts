@@ -186,7 +186,7 @@ function inquiryHistory(db: Kysely<DB>, target: InquiryTarget) {
 async function loadHistory(
   db: Kysely<DB>,
   target: InquiryTarget,
-  state: InquiryWorkflow,
+  { state, scopeFor }: Awaited<ReturnType<typeof loadWorkflow>>,
   before?: number,
 ) {
   const limit =
@@ -210,6 +210,11 @@ async function loadHistory(
 
   return {
     ...state,
+    checks: state.checks.map((check) =>
+      check.stale
+        ? { ...check, currentScope: scopeFor(check.group, state.agreedScope) }
+        : check,
+    ),
     history: page.map((row) =>
       inquiryWorkflowHistorySchema.parse({
         id: row.id,
@@ -233,9 +238,9 @@ export async function getInquiryWorkflow(
 
   if (!booking) return notFound;
 
-  const { state } = await loadWorkflow(db, booking);
+  const loaded = await loadWorkflow(db, booking);
 
-  return loadHistory(db, target, state, before);
+  return loadHistory(db, target, loaded, before);
 }
 
 function consultationScope(
@@ -514,7 +519,7 @@ export async function saveInquiryWorkflow(
 
       return prior.actor_id === actorId &&
         isDeepStrictEqual(priorRequest, input)
-        ? loadHistory(trx, target, state)
+        ? loadHistory(trx, target, loaded)
         : conflict("Workflow request ID already used");
     }
 
@@ -540,7 +545,7 @@ export async function saveInquiryWorkflow(
 
     const update = applyAction(loaded, input.action, now.toISOString());
 
-    if (!update) return loadHistory(trx, target, state);
+    if (!update) return loadHistory(trx, target, loaded);
 
     if ("error" in update) return update;
 
@@ -597,6 +602,6 @@ export async function saveInquiryWorkflow(
       created_at: now,
     });
 
-    return loadHistory(trx, target, state);
+    return loadHistory(trx, target, loaded);
   });
 }

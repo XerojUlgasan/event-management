@@ -43,6 +43,17 @@ export const inquiryCatalogItemSchema = z.object({
 
 export type InquiryCatalogItem = z.infer<typeof inquiryCatalogItemSchema>;
 
+export const inquiryCatalogPreviewSchema = z.object({
+  packagePhotoUrl: z.string().nullable(),
+  services: z.array(
+    inquiryCatalogItemSchema
+      .pick({ id: true, name: true, photoUrl: true })
+      .extend({ included: z.boolean() }),
+  ),
+});
+
+export type InquiryCatalogPreview = z.infer<typeof inquiryCatalogPreviewSchema>;
+
 export const inquiryCatalogSelectionSchema = inquiryCatalogItemSchema
   .pick({ id: true, kind: true })
   .strict();

@@ -118,7 +118,11 @@ export const inquiryWorkflowSchema = z.object({
   timeZone,
   submittedScope: submittedScopeSchema,
   agreedScope: inquiryAgreedScopeSchema.nullable(),
-  checks: z.array(inquiryCheckSchema),
+  // Keep the original decision snapshot intact. A stale check also needs
+  // the full schedule that the next decision will apply to.
+  checks: z.array(
+    inquiryCheckSchema.extend({ currentScope: detailsSchema.optional() }),
+  ),
   followUp: z
     .object({ action: z.string(), dueOn: date.nullable(), timeZone })
     .nullable(),

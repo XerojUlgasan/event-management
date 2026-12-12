@@ -280,6 +280,12 @@ test("workflow actions retain private scope and history, serialize retries and d
     changed.checks[0]?.scope.find(({ label }) => label === "Date")?.value,
     "2099-12-05",
   );
+  assert.equal(
+    changed.checks[0]?.currentScope?.find(({ label }) => label === "Date")
+      ?.value,
+    "2099-12-06",
+  );
+  assert.equal(changed.checks[2]?.currentScope, undefined);
   assert.ok(
     changed.history.some(({ note }) => note === "Saturday crew booked"),
   );
@@ -321,6 +327,7 @@ test("workflow actions retain private scope and history, serialize retries and d
     note: "Sunday crew available",
   });
   assert.equal(rechecked.checks[0]?.stale, false);
+  assert.equal(rechecked.checks[0]?.currentScope, undefined);
   assert.equal(
     rechecked.checks[0]?.scope.find(({ label }) => label === "Date")?.value,
     "2099-12-06",

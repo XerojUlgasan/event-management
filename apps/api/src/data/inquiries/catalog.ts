@@ -1,6 +1,11 @@
-import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import type {
+  InquiryCatalogItem,
+  InquiryCatalogPreview,
+} from "@event-management/contracts/inquiry-desk";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type CatalogKind = InquiryCatalogItem["kind"];
@@ -81,6 +86,43 @@ function catalogItem(
     organizerName: row.organizerName,
     photoUrl: row.thumbnailId ? `/v1/catalog-media/${row.thumbnailId}` : null,
     summary: row.description.trim() || null,
+  };
+}
+
+export async function getInquiryCatalogPreview(
+  db: Kysely<DB>,
+  organizerId: string,
+  packageId: string | null,
+  serviceIds: string[],
+): Promise<InquiryCatalogPreview> {
+  const pkg = packageId
+    ? await selectCatalog(db, organizerId, "package")
+        .select(sql<unknown>`listing.canvas`.as("canvas"))
+        .where("listing.id", "=", packageId)
+        .executeTakeFirst()
+    : null;
+  const sections = storedSectionsSchema.safeParse(pkg?.canvas);
+  const included = canvasServiceIds(sections.success ? sections.data : []);
+  const ids = [...new Set([...included, ...serviceIds])];
+  const rows = ids.length
+    ? await selectCatalog(db, organizerId, "service")
+        .where("listing.id", "in", ids)
+        .execute()
+    : [];
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  return {
+    packagePhotoUrl: pkg ? catalogItem(pkg, "package").photoUrl : null,
+    services: ids.flatMap((id) => {
+      const row = byId.get(id);
+
+      if (!row) return [];
+
+      const { name, photoUrl } = catalogItem(row, "service");
+
+      return [{ id, name, photoUrl, included: included.has(id) }];
+    }),
   };
 }
 

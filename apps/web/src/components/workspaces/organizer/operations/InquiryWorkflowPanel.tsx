@@ -1,9 +1,14 @@
-import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from "react";
 import {
   Button,
   Icon,
   Input,
-  Panel,
   Select,
   Textarea,
   useNotifications,
@@ -11,6 +16,8 @@ import {
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
   type InquiryWorkflow,
+  type InquiryCheckGroup,
+  type InquiryCheck,
   type InquiryWorkflowAction,
   type InquiryAgreedScope,
 } from "@event-management/contracts/inquiry-workflow";
@@ -22,17 +29,15 @@ import {
   formatClockTime,
   formatEnPhDateTime,
 } from "../../../../lib/utils/formatting/dates";
-import { formatBudget } from "../../../../lib/utils/formatting/money";
+import {
+  EventChecks,
+  CheckReview,
+  formatWorkflowValue,
+} from "./InquiryPlanning";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
 
-const labels = {
-  date_and_crew: "Date and crew",
-  venue_and_setup: "Venue and setup",
-  services_and_budget: "Services and budget",
-} as const;
-
 type WorkflowSection =
-  | keyof typeof labels
+  | InquiryCheckGroup
   | "agreement"
   | "follow-up"
   | "consultation"
@@ -52,31 +57,6 @@ const scopeFields = [
   ["budget", "Budget", "text"],
 ] as const;
 
-function formatWorkflowValue(
-  label: string,
-  value: string | number | null | undefined,
-) {
-  const text = String(value ?? "Not provided");
-
-  switch (label) {
-    case "Budget":
-      return formatBudget(text);
-    case "Start time":
-    case "End time":
-      return formatClockTime(text);
-    case "Time":
-      return text.replace(/^\d{2}:\d{2}(?=\s|$)/, formatClockTime);
-    case "Date":
-      return text.replace(
-        /\((\d{2}:\d{2})–(\d{2}:\d{2})\)/g,
-        (_, start, end) =>
-          `(${formatClockTime(start)}–${formatClockTime(end)})`,
-      );
-    default:
-      return text;
-  }
-}
-
 const value = (data: FormData, name: string) =>
   String(data.get(name) ?? "").trim();
 
@@ -86,6 +66,7 @@ export default function InquiryWorkflowPanel(props: {
   organizerId: string;
   inquiryId: string;
   openDateCheck?: boolean;
+  contactName?: string;
   onChange: () => void;
 }) {
   return (
@@ -100,14 +81,28 @@ function WorkflowContent({
   organizerId,
   inquiryId,
   openDateCheck,
+  contactName,
   onChange,
 }: {
   organizerId: string;
   inquiryId: string;
   openDateCheck?: boolean;
+  contactName?: string;
   onChange: () => void;
 }) {
-  const sectionId = useId();
+  const [activeGroup, setActiveGroup] = useState<InquiryCheckGroup | null>(
+    openDateCheck ? "date_and_crew" : null,
+  );
+  const planning = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const panel = planning.current;
+
+    if (!panel) return;
+
+    if (panel.parentElement) panel.parentElement.scrollTop = 0;
+
+    panel.focus({ preventScroll: true });
+  }, [activeGroup]);
   const [state, setState] = useState<InquiryWorkflow>();
   const [error, setError] = useState("");
   const [errorSection, setErrorSection] = useState<WorkflowSection>();
@@ -202,6 +197,9 @@ function WorkflowContent({
 
       retry.current = null;
       setState(next);
+
+      if (action.kind === "record_check") setActiveGroup(null);
+
       notify("Workflow saved.", "success");
       onChange();
     } catch (cause) {
@@ -284,6 +282,8 @@ function WorkflowContent({
       </section>
     );
 
+  const active = state.checks.find((check) => check.group === activeGroup);
+
   const readOnly = !!state.terminalState;
   const pending = busy || historyBusy;
 
@@ -307,7 +307,9 @@ function WorkflowContent({
 
   return (
     <section
-      className="inquiry-record-section inquiry-workflow"
+      className="inquiry-workflow"
+      ref={planning}
+      tabIndex={-1}
       aria-label="Event planning"
     >
       {feedback()}
@@ -319,96 +321,44 @@ function WorkflowContent({
             : "Planning is read-only."}
         </p>
       )}
-      <Panel
-        as="section"
-        className="inquiry-drawer-section inquiry-workflow-group"
-        aria-labelledby={`${sectionId}-checks`}
+      {active ? (
+        <CheckReview
+          check={active}
+          state={state}
+          pending={pending}
+          onBack={() => {
+            setActiveGroup(null);
+
+            if (errorSection === active.group) setError("");
+          }}
+          onSubmit={(event) =>
+            submit(event, active.group, (data) => ({
+              kind: "record_check",
+              group: active.group,
+              status: value(data, "status") as InquiryCheck["status"],
+              note: optional(data, "note"),
+            }))
+          }
+        >
+          {feedback(active.group)}
+        </CheckReview>
+      ) : (
+        <EventChecks
+          state={state}
+          contactName={contactName}
+          pending={pending}
+          onReview={setActiveGroup}
+        />
+      )}
+      <details
+        hidden={!!active}
+        className="planning-more inquiry-workflow-group"
       >
-        <h3 id={`${sectionId}-checks`}>Availability checks</h3>
-        {state.checks.map((check) => (
-          <details
-            key={check.group}
-            open={
-              openDateCheck && check.group === "date_and_crew"
-                ? true
-                : undefined
-            }
-          >
-            <summary>
-              <span>{labels[check.group]}</span>
-              <small>
-                {check.status === "unchecked"
-                  ? "Unchecked"
-                  : check.status === "works"
-                    ? "Works"
-                    : "Issue"}
-                {check.stale ? " · Review needed" : ""}
-              </small>
-              <Icon name="chevron" size={16} />
-            </summary>
-            <div className="inquiry-workflow-body">
-              <div className="inquiry-check-context">
-                {check.checkedAt && (
-                  <p className="inquiry-secondary">
-                    Checked {checkedDate(check.checkedAt)}
-                  </p>
-                )}
-                {check.stale && <p>Previous check details</p>}
-                <dl className="inquiry-fields">
-                  {check.scope.map((item, i) => (
-                    <div key={i}>
-                      <dt>{item.label}</dt>
-                      <dd>{formatWorkflowValue(item.label, item.value)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-              {readOnly ? (
-                check.note && <p>{check.note}</p>
-              ) : (
-                <form
-                  onSubmit={(e) =>
-                    submit(e, check.group, (d) => ({
-                      kind: "record_check",
-                      group: check.group,
-                      status: value(d, "status") as
-                        "unchecked" | "works" | "issue",
-                      note: optional(d, "note"),
-                    }))
-                  }
-                >
-                  <label>
-                    Status{" "}
-                    <Select name="status" defaultValue={check.status}>
-                      <option value="unchecked">Unchecked</option>
-                      <option value="works">Works</option>
-                      <option value="issue">Issue</option>
-                    </Select>
-                  </label>
-                  <label>
-                    Private note{" "}
-                    <Textarea
-                      name="note"
-                      maxLength={limits.staffNote}
-                      defaultValue={check.note ?? ""}
-                    />
-                  </label>
-                  <Button type="submit" pending={pending}>
-                    Save check
-                  </Button>
-                </form>
-              )}
-              {feedback(check.group)}
-            </div>
-          </details>
-        ))}
-      </Panel>
-      <Panel
-        as="section"
-        className="inquiry-drawer-section inquiry-workflow-group"
-        aria-labelledby={`${sectionId}-coordination`}
-      >
-        <h3 id={`${sectionId}-coordination`}>Coordination</h3>
+        <summary>
+          <Icon name="more" size={20} />
+          More options
+          <Icon name="chevron" size={16} />
+        </summary>
         <details>
           <summary>
             Agreed details
@@ -754,13 +704,6 @@ function WorkflowContent({
             {feedback("consultation")}
           </div>
         </details>
-      </Panel>
-      <Panel
-        as="section"
-        className="inquiry-drawer-section inquiry-workflow-group"
-        aria-labelledby={`${sectionId}-records`}
-      >
-        <h3 id={`${sectionId}-records`}>Record management</h3>
         {!readOnly && (
           <details>
             <summary>
@@ -851,7 +794,7 @@ function WorkflowContent({
             {feedback("history")}
           </div>
         </details>
-      </Panel>
+      </details>
     </section>
   );
 }
