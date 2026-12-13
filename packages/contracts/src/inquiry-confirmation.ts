@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { eventDayScopeSchema } from "./inquiry-workflow.js";
 
 export const confirmationRuleSchema = z.object({
   authority: z.enum(["owner", "owner_or_admin"]),
@@ -12,30 +13,13 @@ export const saveConfirmationRuleSchema = z.strictObject({
 
 export const eventScopeSchema = z.object({
   eventType: z.string(),
-  dates: z.array(z.string()),
-  // Versions issued before per-day schedules only have dates and event-wide times.
-  dayTimes: z
-    .array(
-      z.object({
-        date: z.string(),
-        startTime: z.string().nullable(),
-        endTime: z.string().nullable(),
-        endDate: z.iso.date().optional(),
-      }),
-    )
-    .optional(),
-  startTime: z.string().nullable(),
-  endTime: z.string().nullable(),
-  timeZone: z.string().nullable(),
+  days: z.array(eventDayScopeSchema),
+  timeZone: z.string(),
   guestCount: z.number().int().nullable(),
-  venue: z.string().nullable(),
   packageName: z.string(),
   agreedPackageName: z.string().nullable().optional(),
-  agreedServices: z.string().nullable().optional(),
-  requestedServices: z.string().nullable().optional(),
   budget: z.string().nullable().optional(),
   services: z.array(z.string()),
-  setupWindow: z.string().nullable(),
   commitments: z.string().nullable(),
   terms: z.string().nullable(),
 });
@@ -75,6 +59,7 @@ export const confirmationStateSchema = z.object({
   ruleRevision: z.uuid().nullable(),
   canManageRule: z.boolean(),
   canConfirm: z.boolean(),
+  blockers: z.array(z.string()),
   currentQuote: issuedQuoteSchema.nullable(),
   brief: z
     .object({
