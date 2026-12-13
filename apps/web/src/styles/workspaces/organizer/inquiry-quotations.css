@@ -325,6 +325,8 @@
 }
 
 .quote-day .quote-day-toggle {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: 3.875rem;
   justify-content: flex-start;
@@ -337,7 +339,6 @@
 
 .quote-day-toggle > svg {
   flex: none;
-  transform: rotate(-90deg);
 }
 
 .quote-day .quote-day-toggle[aria-expanded="true"] {
@@ -346,7 +347,23 @@
 }
 
 .quote-day-toggle[aria-expanded="true"] > svg {
-  transform: none;
+  transform: rotate(90deg);
+}
+
+.quote-controls .ui-button-plain,
+.quote-section-heading .ui-button-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding-inline: 0.375rem;
+  font: 650 0.8125rem/1.35 var(--font-sans);
+}
+
+.quote-controls .button-secondary {
+  min-height: 2.3125rem;
+  font-size: 0.8125rem;
+  border-color: var(--border-strong);
 }
 
 .quote-day-toggle small,

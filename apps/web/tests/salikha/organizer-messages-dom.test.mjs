@@ -702,7 +702,7 @@ test("Event details shows customer preferences once and keeps source request inf
   const tabList = dialog.querySelector("[role=tablist]");
   assert.deepEqual(
     [...tabList.querySelectorAll("button")].map((button) => button.textContent),
-    ["Overview", "Planning", "Booking"],
+    ["Overview", "Planning"],
   );
   const overviewTab = tabList.querySelector("[aria-selected=true]");
   assert.equal(overviewTab.textContent, "Overview");
@@ -717,9 +717,21 @@ test("Event details shows customer preferences once and keeps source request inf
   );
   assert.match(
     overview.textContent,
-    /Customer preferences.*Planned dates.*Mar 1, 2099.*VenueOutside venueOld hall/,
+    /Customer preferences.*Dates.*Mar 1, 2099.*VenueOutside venueOld hall/,
   );
   assert.match(overview.textContent, /Agreed details.*Guests30/);
+
+  for (const action of [
+    "Edit agreed details",
+    "Set follow-up",
+    "Add consultation",
+  ]) {
+    const button = find("button", action);
+    assert.ok(button.classList.contains("button-secondary"));
+    assert.equal(button.getAttribute("aria-haspopup"), "dialog");
+    assert.ok(button.querySelector("svg"));
+  }
+
   assert.match(overview.textContent, /exceeds the selected package/);
   assert.doesNotMatch(overview.textContent, /Garden Hall|Organizer extra/);
   const original = overview.querySelector(".event-overview-record");
@@ -776,17 +788,34 @@ test("Messages links an accepted, unscheduled booking to its workspace preparati
   for (const manager of [true, false]) {
     await mount(inquiryId, "inquiries", manager);
     await click("button", "Event details");
+
+    if (!manager) {
+      assert.doesNotMatch(
+        container.querySelector('dialog [role="tablist"]').textContent,
+        /Booking|Quotes/,
+      );
+      assert.equal(container.querySelector(".inquiry-confirmation"), null);
+      continue;
+    }
+
     await click('[role="tab"]', "Booking");
     const link = container.querySelector("dialog .inquiry-confirmation a");
     assert.equal(
       link?.getAttribute("href"),
-      manager ? `${workspaceHref}/preparation/${inquiryId}` : undefined,
+      `${workspaceHref}/preparation/${inquiryId}`,
     );
   }
 });
 
 test("A direct booking or planning link opens its panel", async () => {
   reset();
+  await mount(inquiryId, "inquiries", false, "&panel=booking");
+  assert.equal(
+    container.querySelector('dialog [role="tab"][aria-selected="true"]')
+      ?.textContent,
+    "Overview",
+  );
+  assert.equal(container.querySelector(".inquiry-confirmation"), null);
   await mount(inquiryId, "inquiries", true, "&panel=booking");
   assert.equal(
     container.querySelector('dialog [role="tab"][aria-selected="true"]')

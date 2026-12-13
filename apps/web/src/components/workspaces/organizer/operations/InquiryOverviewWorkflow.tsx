@@ -188,7 +188,8 @@ export function InquiryOverviewWorkflow({
         </dl>
         {!readOnly && (
           <Button
-            variant="link"
+            variant="secondary"
+            icon="edit"
             className="event-overview-action"
             aria-haspopup="dialog"
             disabled={pending}
@@ -221,7 +222,8 @@ export function InquiryOverviewWorkflow({
         )}
         {!readOnly && (
           <Button
-            variant="link"
+            variant="secondary"
+            icon={followUp ? "edit" : "calendar"}
             className="event-overview-action"
             aria-haspopup="dialog"
             disabled={pending}

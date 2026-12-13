@@ -379,6 +379,45 @@ function ClockField({
   );
 }
 
+function CatalogExamples({
+  organizerId,
+  inquiryId,
+  kind,
+}: {
+  organizerId: string;
+  inquiryId: string;
+  kind: "venue" | "service";
+}) {
+  const [photos, setPhotos] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getInquiryCatalog(organizerId, inquiryId, kind, "").then(
+      ({ items }) => {
+        if (active)
+          setPhotos(
+            items
+              .flatMap(({ photoUrl }) => (photoUrl ? [photoUrl] : []))
+              .slice(0, 2),
+          );
+      },
+      () => undefined,
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [organizerId, inquiryId, kind]);
+
+  return (
+    <span className="inquiry-inline-examples" aria-hidden="true">
+      {photos.map((photo, index) => (
+        <CatalogThumbnail key={index} src={catalogMediaSrc(photo)} />
+      ))}
+    </span>
+  );
+}
+
 function SelectionPhoto({
   organizerId,
   inquiryId,
@@ -645,7 +684,7 @@ export function InquiryInlinePlanning({
     return (
       <div className="inquiry-inline-catalog">
         <section>
-          <header>
+          <header hidden={editable && !venueName}>
             <h3>Venue</h3>
             {editable && venueName && (
               <Button
@@ -711,7 +750,12 @@ export function InquiryInlinePlanning({
               aria-haspopup="dialog"
               onClick={() => choose("venue")}
             >
-              Choose a venue
+              Add venue
+              <CatalogExamples
+                organizerId={organizerId}
+                inquiryId={inquiryId}
+                kind="venue"
+              />
             </Button>
           ) : (
             <p>No venue selected.</p>
@@ -719,7 +763,7 @@ export function InquiryInlinePlanning({
         </section>
 
         <section>
-          <header>
+          <header hidden={editable && !services.length}>
             <h3>Services</h3>
             {editable && services.length > 0 && (
               <Button
@@ -781,7 +825,12 @@ export function InquiryInlinePlanning({
               aria-haspopup="dialog"
               onClick={() => choose("service")}
             >
-              Choose services
+              Add services
+              <CatalogExamples
+                organizerId={organizerId}
+                inquiryId={inquiryId}
+                kind="service"
+              />
             </Button>
           ) : (
             <p>No services selected.</p>

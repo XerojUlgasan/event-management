@@ -274,8 +274,12 @@ function InquiryDetails({
   const panels = [
     { value: "overview", label: "Overview" },
     { value: "planning", label: "Planning" },
-    ...(canQuote ? [{ value: "quotes", label: "Quotes" }] : []),
-    { value: "booking", label: "Booking" },
+    ...(canQuote
+      ? [
+          { value: "quotes", label: "Quotes" },
+          { value: "booking", label: "Booking" },
+        ]
+      : []),
   ];
   const [tab, setTab] = useState<string>(initialTab);
   const [visited, setVisited] = useState(new Set([tab]));
@@ -284,9 +288,14 @@ function InquiryDetails({
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
   const [planningRevision, setPlanningRevision] = useState(0);
+  const [confirmed, setConfirmed] = useState(false);
   const { bookingRequest, attention } = inquiry;
   const inquiryId = bookingRequest.id;
-  const activeTab = !canQuote && tab === "quotes" ? "overview" : tab;
+
+  const activeTab = panels.some(({ value }) => value === tab)
+    ? tab
+    : "overview";
+
   const canOpenPreparation =
     canQuote &&
     bookingRequest.status !== "cancelled" &&
@@ -399,11 +408,11 @@ function InquiryDetails({
                     setWorkflowVersion((version) => version + 1);
                     refreshConfirmation();
                   }}
-                  readOnly={!!(attention?.closed || attention?.confirmed)}
-                  {...{
-                    onOpenPlanning: openPlanning,
-                    onOpenBooking: () => openLinkedTab("booking"),
-                  }}
+                  readOnly={
+                    confirmed || !!(attention?.closed || attention?.confirmed)
+                  }
+                  onOpenPlanning={openPlanning}
+                  onOpenBooking={() => openLinkedTab("booking")}
                 />
               )}
               {value === "booking" && visited.has(value) && (
@@ -421,17 +430,18 @@ function InquiryDetails({
                         )
                       : undefined
                   }
-                  onChange={() => {
+                  onChange={(bookingConfirmed) => {
+                    if (bookingConfirmed) setConfirmed(true);
+
                     setWorkflowVersion((version) => version + 1);
-                    setPlanningRevision((version) => version + 1);
+
+                    if (!bookingConfirmed)
+                      setPlanningRevision((version) => version + 1);
+
                     onChange();
                   }}
-                  {...{
-                    refreshVersion: confirmationVersion,
-                    onOpenQuotes: canQuote
-                      ? () => openLinkedTab("quotes")
-                      : undefined,
-                  }}
+                  refreshVersion={confirmationVersion}
+                  onOpenQuotes={() => openLinkedTab("quotes")}
                 />
               )}
             </div>

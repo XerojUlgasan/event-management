@@ -278,7 +278,7 @@ function OverviewServices({
 
   return (
     <section className="inquiry-overview-group">
-      <h3>{title}</h3>
+      {title && <h3>{title}</h3>}
       <ul>{rows.slice(0, 4)}</ul>
       {rows.length > 4 && (
         <details>
@@ -360,7 +360,7 @@ export function InquiryRecord({
       <h2>Customer preferences</h2>
       <dl className="event-overview-facts">
         {dates?.length ? (
-          <InquiryField label="Planned dates">{dates.join(", ")}</InquiryField>
+          <InquiryField label="Dates">{dates.join(", ")}</InquiryField>
         ) : (
           !inquiryDetails.datePreference && (
             <InquiryField label="Date preference">
@@ -396,7 +396,10 @@ export function InquiryRecord({
           {included.length + requested.length > 0 ? (
             <div className="inquiry-overview-services">
               <OverviewServices title="Included services" items={included} />
-              <OverviewServices title="Requested services" items={requested} />
+              <OverviewServices
+                title={included.length ? "Requested services" : ""}
+                items={requested}
+              />
             </div>
           ) : (
             "None requested"

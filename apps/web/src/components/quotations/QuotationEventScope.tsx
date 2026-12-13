@@ -16,6 +16,7 @@ export function QuotationItemDay({
   if (!scope || !eventDayId) return null;
 
   const index = scope.days.findIndex((day) => day.id === eventDayId);
+
   if (index === -1) return null;
 
   return (

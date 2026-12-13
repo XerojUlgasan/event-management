@@ -20,7 +20,7 @@ type Scope = {
   preparationHref?: string;
   onOpenPlanning?: (dayId?: string) => void;
   onOpenQuotes?: () => void;
-  onChange: () => void;
+  onChange: (confirmed: boolean) => void;
 };
 
 type Quote = NonNullable<ConfirmationState["currentQuote"]>;
@@ -194,7 +194,7 @@ function Confirmation({
       const result = await action();
       focusConfirmation.current = operation === "confirm";
       setData(result);
-      onChange();
+      onChange(!!result.brief);
     } catch (cause) {
       setConflict(
         cause instanceof ApiError && [403, 404, 409].includes(cause.status),

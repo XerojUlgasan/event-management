@@ -704,7 +704,8 @@ export function InquiryConsultations({
         <Button
           ref={add}
           className="event-overview-action"
-          variant="link"
+          variant="secondary"
+          icon="plus"
           disabled={pending}
           aria-haspopup="dialog"
           onClick={() => setEditor({ kind: "add" })}

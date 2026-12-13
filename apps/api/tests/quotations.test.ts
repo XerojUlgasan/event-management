@@ -1993,9 +1993,11 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
   assert.equal(quotations.length, 1);
   assert.equal(messages[0].quotation_id, quotation.id);
   assert.equal(services.length, 2);
+
   const offer = services.find(
     (row: { event_day_id: string | null }) => row.event_day_id === null,
   );
+
   assert.ok(offer);
   assert.equal(offer.id, quotation.items[0].id);
   assert.equal(offer.added_by, "organizer");

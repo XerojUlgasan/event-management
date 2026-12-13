@@ -239,7 +239,10 @@ function WorkflowContent({
 
       if (dayWrite && dayCommand) setDayCommand(undefined);
 
-      if (action.kind !== "save_day" || !action.dayId || dayCommand)
+      if (
+        action.kind !== "record_check" &&
+        (action.kind !== "save_day" || !action.dayId || dayCommand)
+      )
         notify("Workflow saved.", "success");
 
       onChange();
