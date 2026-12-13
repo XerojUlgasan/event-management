@@ -27,15 +27,19 @@ const kinds = [
 export function InquiryCatalogDialog({
   organizerId,
   inquiryId,
+  pickKind,
   onSelect,
   onClose,
 }: {
   organizerId: string;
   inquiryId: string;
+  pickKind?: "venue" | "service";
   onSelect: (item: InquiryCatalogItem) => void;
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState<InquiryCatalogItem["kind"]>();
+  const [kind, setKind] = useState<InquiryCatalogItem["kind"] | undefined>(
+    pickKind,
+  );
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [preview, setPreview] = useState<InquiryCatalogItem>();
@@ -88,6 +92,7 @@ export function InquiryCatalogDialog({
 
   function submitSearch(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    event.stopPropagation();
     page.reset();
     setSearch(draft.trim());
     setAttempt((value) => value + 1);
@@ -96,19 +101,24 @@ export function InquiryCatalogDialog({
   const response = result?.key === key ? result : undefined;
 
   return (
-    <Dialog title="Share from catalog" onClose={onClose}>
+    <Dialog
+      title={pickKind ? `Choose a catalog ${pickKind}` : "Share from catalog"}
+      onClose={onClose}
+    >
       <div className="inquiry-catalog">
-        <Tabs
-          aria-label="Catalog item type"
-          items={[...kinds]}
-          active={kind ?? ""}
-          onChange={(value) => {
-            setKind(kinds.find((option) => option.value === value)?.value);
-            setDraft("");
-            setSearch("");
-            setPreview(undefined);
-          }}
-        />
+        {!pickKind && (
+          <Tabs
+            aria-label="Catalog item type"
+            items={[...kinds]}
+            active={kind ?? ""}
+            onChange={(value) => {
+              setKind(kinds.find((option) => option.value === value)?.value);
+              setDraft("");
+              setSearch("");
+              setPreview(undefined);
+            }}
+          />
+        )}
         {preview ? (
           <section
             className="inquiry-catalog"
@@ -120,7 +130,7 @@ export function InquiryCatalogDialog({
                 Back to results
               </Button>
               <Button ref={attachButton} onClick={() => onSelect(preview)}>
-                Attach to reply
+                {pickKind ? `Use this ${pickKind}` : "Attach to reply"}
               </Button>
             </div>
           </section>

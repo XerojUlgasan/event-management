@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   Button,
+  FormField,
   Icon,
   Input,
   Select,
@@ -16,27 +17,32 @@ import {
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
   type InquiryWorkflow,
-  type InquiryCheckGroup,
   type InquiryCheck,
   type InquiryWorkflowAction,
   type InquiryAgreedScope,
 } from "@event-management/contracts/inquiry-workflow";
-import { MAX_TIME_ZONE_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import { MAX_BOOKING_REASON_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import { InquiryDayEditor } from "./InquiryDayEditor";
 import { InquiryConsultations } from "./InquiryConsultations";
 import {
   getInquiryWorkflow,
   updateInquiryWorkflow,
 } from "../../../../lib/data/booking-requests/inquiry-workflow";
+import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { formatEnPhDateTime } from "../../../../lib/utils/formatting/dates";
 import {
   EventChecks,
   CheckReview,
   formatWorkflowValue,
+  planningCheck,
+  type CheckTarget,
+  type DayCommand,
 } from "./InquiryPlanning";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
 
 type WorkflowSection =
-  | InquiryCheckGroup
+  | "check"
+  | "days"
   | "agreement"
   | "follow-up"
   | `consultation:${string}`
@@ -44,16 +50,9 @@ type WorkflowSection =
   | "history";
 
 const scopeFields = [
-  ["eventDate", "Event date", "date"],
-  ["startTime", "Start time", "time"],
-  ["endTime", "End time", "time"],
-  ["timeZone", "Time zone", "text"],
-  ["venue", "Venue", "text"],
   ["guestCount", "Guest count", "number"],
-  ["setupWindow", "Setup window", "text"],
   ["commitments", "Commitments", "text"],
   ["packageName", "Package", "text"],
-  ["services", "Services", "text"],
   ["budget", "Budget", "text"],
 ] as const;
 
@@ -65,7 +64,6 @@ const optional = (data: FormData, name: string) => value(data, name) || null;
 export default function InquiryWorkflowPanel(props: {
   organizerId: string;
   inquiryId: string;
-  openDateCheck?: boolean;
   contactName?: string;
   onChange: () => void;
 }) {
@@ -80,19 +78,16 @@ export default function InquiryWorkflowPanel(props: {
 function WorkflowContent({
   organizerId,
   inquiryId,
-  openDateCheck,
   contactName,
   onChange,
 }: {
   organizerId: string;
   inquiryId: string;
-  openDateCheck?: boolean;
   contactName?: string;
   onChange: () => void;
 }) {
-  const [activeGroup, setActiveGroup] = useState<InquiryCheckGroup | null>(
-    openDateCheck ? "date_and_crew" : null,
-  );
+  const [activeCheck, setActiveCheck] = useState<CheckTarget>();
+  const [dayCommand, setDayCommand] = useState<DayCommand>();
   const planning = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const panel = planning.current;
@@ -102,7 +97,7 @@ function WorkflowContent({
     if (panel.parentElement) panel.parentElement.scrollTop = 0;
 
     panel.focus({ preventScroll: true });
-  }, [activeGroup]);
+  }, [activeCheck, dayCommand]);
   const [state, setState] = useState<InquiryWorkflow>();
   const [error, setError] = useState("");
   const [errorSection, setErrorSection] = useState<WorkflowSection>();
@@ -148,7 +143,11 @@ function WorkflowContent({
     try {
       const next = await getInquiryWorkflow(organizerId, inquiryId);
 
-      if (generation.current === ticket) setState(next);
+      if (generation.current === ticket) {
+        setState(next);
+        setDayCommand(undefined);
+        setActiveCheck(undefined);
+      }
     } catch (cause) {
       if (generation.current === ticket)
         setError(notifyError(cause, "Unable to load inquiry workflow."));
@@ -161,7 +160,22 @@ function WorkflowContent({
   }
 
   async function save(section: WorkflowSection, action: InquiryWorkflowAction) {
-    if (!state || locked.current || historyBusy || state.terminalState) return;
+    if (!state || locked.current || historyBusy) return;
+
+    const dayWrite = section === "days";
+    const confirmedAction =
+      action.kind === "move_day" ||
+      action.kind === "postpone_day" ||
+      action.kind === "cancel_day" ||
+      action.kind === "cancel_booking";
+
+    if (
+      ((dayWrite || section === "check") && !state.canManageDays) ||
+      (confirmedAction
+        ? state.terminalState !== "confirmed"
+        : state.terminalState)
+    )
+      return;
 
     setErrorSection(section);
 
@@ -178,7 +192,16 @@ function WorkflowContent({
     setBusy(true);
     setError("");
     const ticket = generation.current;
-    const key = JSON.stringify([state.revision, state.bookingRevision, action]);
+    const budgetRevision =
+      action.kind === "record_check" && action.group === "budget"
+        ? state.budgetRevision
+        : undefined;
+    const key = JSON.stringify([
+      state.revision,
+      state.bookingRevision,
+      budgetRevision,
+      action,
+    ]);
 
     if (retry.current?.key !== key)
       retry.current = { key, id: crypto.randomUUID() };
@@ -191,6 +214,7 @@ function WorkflowContent({
         state.revision,
         state.bookingRevision,
         action,
+        budgetRevision,
       );
 
       if (ticket !== generation.current) return;
@@ -198,7 +222,9 @@ function WorkflowContent({
       retry.current = null;
       setState(next);
 
-      if (action.kind === "record_check") setActiveGroup(null);
+      if (action.kind === "record_check") setActiveCheck(undefined);
+
+      if (dayWrite) setDayCommand(undefined);
 
       notify("Workflow saved.", "success");
       onChange();
@@ -284,9 +310,17 @@ function WorkflowContent({
       </section>
     );
 
-  const active = state.checks.find((check) => check.group === activeGroup);
-
+  const active = activeCheck && planningCheck(state, activeCheck);
   const readOnly = !!state.terminalState;
+  const canEditDays = state.canManageDays && !readOnly;
+  const canManageConfirmed =
+    state.canManageDays && state.terminalState === "confirmed";
+
+  const day =
+    dayCommand && "dayId" in dayCommand
+      ? state.days.find(({ id }) => id === dayCommand.dayId)
+      : undefined;
+
   const pending = busy || historyBusy;
 
   const checkedDate = (at: string) =>
@@ -307,6 +341,12 @@ function WorkflowContent({
       </div>
     ) : null;
 
+  function openDayCommand(command: DayCommand | undefined) {
+    setDayCommand(command);
+
+    if (errorSection === "days") setError("");
+  }
+
   return (
     <section
       className="inquiry-workflow"
@@ -315,7 +355,7 @@ function WorkflowContent({
       aria-label="Event planning"
     >
       {feedback()}
-      {readOnly && (
+      {readOnly && !canManageConfirmed && (
         <p className="inquiry-workflow-read-only">
           {state.terminalState === "cancelled" ||
           state.terminalState === "declined"
@@ -328,32 +368,171 @@ function WorkflowContent({
           check={active}
           state={state}
           pending={pending}
+          readOnly={!canEditDays}
           onBack={() => {
-            setActiveGroup(null);
+            setActiveCheck(undefined);
 
-            if (errorSection === active.group) setError("");
+            if (errorSection === "check") setError("");
           }}
           onSubmit={(event) =>
-            submit(event, active.group, (data) => ({
+            submit(event, "check", (data) => ({
               kind: "record_check",
+              dayId: active.dayId,
               group: active.group,
               status: value(data, "status") as InquiryCheck["status"],
               note: optional(data, "note"),
             }))
           }
         >
-          {feedback(active.group)}
+          {feedback("check")}
         </CheckReview>
+      ) : dayCommand &&
+        (day ||
+          dayCommand.kind === "add" ||
+          dayCommand.kind === "cancel-booking") ? (
+        <section className="planning-day-action">
+          {dayCommand.kind === "add" ||
+          dayCommand.kind === "edit" ||
+          dayCommand.kind === "move" ? (
+            <>
+              <h2>
+                {dayCommand.kind === "add"
+                  ? "Add event day"
+                  : dayCommand.kind === "move"
+                    ? "Move event day"
+                    : "Edit event day"}
+              </h2>
+              {day && (
+                <p className="inquiry-secondary">{bookingDate(day.date)}</p>
+              )}
+              <InquiryDayEditor
+                organizerId={organizerId}
+                inquiryId={inquiryId}
+                state={state}
+                day={day}
+                move={dayCommand.kind === "move"}
+                pending={pending}
+                feedback={feedback("days")}
+                onSave={(action) => void save("days", action)}
+                onCancel={() => openDayCommand(undefined)}
+              />
+            </>
+          ) : dayCommand.kind === "cancel-booking" ? (
+            <>
+              <h2>Cancel booking</h2>
+              <p>
+                This cancels all scheduled and postponed days. The customer will
+                see the reason.
+              </p>
+              <form
+                className="planning-day-editor"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const action = {
+                    kind: "cancel_booking",
+                    reason: value(new FormData(event.currentTarget), "reason"),
+                  } as const;
+
+                  if (action.reason) void save("days", action);
+                }}
+              >
+                <FormField label="Cancellation reason">
+                  {(props) => (
+                    <Textarea
+                      {...props}
+                      name="reason"
+                      required
+                      rows={3}
+                      maxLength={MAX_BOOKING_REASON_LENGTH}
+                      disabled={pending}
+                    />
+                  )}
+                </FormField>
+                {feedback("days")}
+                <div className="inquiry-workflow-actions">
+                  <Button type="submit" variant="danger" pending={pending}>
+                    Cancel whole booking
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={pending}
+                    onClick={() => openDayCommand(undefined)}
+                  >
+                    Back to planning
+                  </Button>
+                </div>
+              </form>
+            </>
+          ) : (
+            day &&
+            (() => {
+              const title = {
+                remove: "Remove day",
+                postpone: "Postpone day",
+                cancel: "Cancel day",
+              }[dayCommand.kind];
+              const kind = {
+                remove: "remove_day",
+                postpone: "postpone_day",
+                cancel: "cancel_day",
+              }[dayCommand.kind] as
+                "remove_day" | "postpone_day" | "cancel_day";
+
+              return (
+                <>
+                  <h2>{title}</h2>
+                  <p>{bookingDate(day.date)}</p>
+                  <p>
+                    {dayCommand.kind === "remove"
+                      ? "This removes the day and its checks from the plan."
+                      : dayCommand.kind === "postpone"
+                        ? "This takes the day off the active schedule until a replacement is set."
+                        : "This cancels only this day. The other days stay as scheduled."}
+                  </p>
+                  {feedback("days")}
+                  <div className="inquiry-workflow-actions">
+                    <Button
+                      variant={
+                        dayCommand.kind === "postpone" ? "primary" : "danger"
+                      }
+                      pending={pending}
+                      onClick={() => void save("days", { kind, dayId: day.id })}
+                    >
+                      {title}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={pending}
+                      onClick={() => openDayCommand(undefined)}
+                    >
+                      Back to planning
+                    </Button>
+                  </div>
+                </>
+              );
+            })()
+          )}
+        </section>
       ) : (
         <EventChecks
           state={state}
           contactName={contactName}
           pending={pending}
-          onReview={setActiveGroup}
+          canEditDays={canEditDays}
+          canManageConfirmed={canManageConfirmed}
+          onReview={setActiveCheck}
+          onDayCommand={openDayCommand}
+          onChangeDates={(datesAreAlternatives) =>
+            void save("days", {
+              kind: "set_date_options",
+              datesAreAlternatives,
+            })
+          }
+          feedback={feedback("days")}
         />
       )}
       <details
-        hidden={!!active}
+        hidden={!!active || !!dayCommand}
         className="planning-more inquiry-workflow-group"
       >
         <summary>
@@ -432,16 +611,7 @@ function WorkflowContent({
                               type === "number" ? limits.guestCount : undefined
                             }
                             maxLength={
-                              key === "timeZone"
-                                ? MAX_TIME_ZONE_LENGTH
-                                : type === "text"
-                                  ? limits[key]
-                                  : undefined
-                            }
-                            placeholder={
-                              key === "timeZone"
-                                ? "e.g. Asia/Manila"
-                                : undefined
+                              type === "text" ? limits[key] : undefined
                             }
                             defaultValue={agreed ?? ""}
                           />

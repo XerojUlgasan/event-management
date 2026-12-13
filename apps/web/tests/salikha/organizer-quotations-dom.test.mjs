@@ -509,7 +509,9 @@ test("confirmation displays server blockers", async () => {
       canManageRule: false,
       canConfirm: false,
       blockers: [
-        "July 9: venue check needs review",
+        "2027-07-09: venue check needs review",
+        "2027-07-09: enter both start and end times.",
+        "2027-07-10: Services has an unresolved issue.",
         "Issue a revised quotation",
       ],
       currentQuote: null,
@@ -525,7 +527,18 @@ test("confirmation displays server blockers", async () => {
       }),
     ),
   );
-  assert.match(document.body.textContent, /July 9: venue check needs review/);
+  const blockers = document.querySelector(".inquiry-confirmation-blockers");
+  const days = blockers.querySelectorAll(".confirmation-blocker-days > li");
+  assert.equal(days.length, 2);
+  assert.match(
+    days[0].textContent,
+    /Jul 9, 2027.*Venue check needs review.*Enter both start and end times/,
+  );
+  assert.match(
+    days[1].textContent,
+    /Jul 10, 2027.*Services has an unresolved issue/,
+  );
+  assert.match(blockers.textContent, /BookingIssue a revised quotation/);
   assert.match(document.body.textContent, /Issue a revised quotation/);
   assert.doesNotMatch(document.body.textContent, /Review booking confirmation/);
 });

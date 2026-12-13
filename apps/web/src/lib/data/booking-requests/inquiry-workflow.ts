@@ -22,10 +22,17 @@ export const updateInquiryWorkflow = (
   expectedRevision: number,
   expectedBookingRevision: string,
   action: InquiryWorkflowAction,
+  expectedBudgetRevision?: string,
 ) =>
   organizerInquiryRequest<InquiryWorkflow>(
     organizerId,
     inquiryId,
     "/workflow",
-    { requestId, expectedRevision, expectedBookingRevision, action },
+    {
+      requestId,
+      expectedRevision,
+      expectedBookingRevision,
+      expectedBudgetRevision,
+      action,
+    },
   );

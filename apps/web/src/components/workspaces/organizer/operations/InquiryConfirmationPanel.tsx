@@ -30,6 +30,7 @@ type Scope = {
   inquiryId: string;
   accepted: boolean;
   preparationHref?: string;
+  onOpenPlanning?: () => void;
   onChange: () => void;
 };
 
@@ -42,6 +43,7 @@ function Confirmation({
   inquiryId,
   accepted,
   preparationHref,
+  onOpenPlanning,
   onChange,
 }: Scope) {
   const [data, setData] = useState<ConfirmationState>();
@@ -142,6 +144,11 @@ function Confirmation({
       )}
       {!showConfirmationForm && !showRuleForm && feedback}
       {!data && !error && <p role="status">Loading confirmation…</p>}
+      {data?.brief && onOpenPlanning && (
+        <Button variant="secondary" onClick={onOpenPlanning}>
+          View current event days
+        </Button>
+      )}
       {data?.brief && quote ? (
         <>
           <dl className="quotation-event-scope">
@@ -207,9 +214,9 @@ function Confirmation({
                 The business owner must define the confirmation rule before a
                 booking can be confirmed.
               </p>
-            ) : !quote ? (
+            ) : !data.blockers?.length && !quote ? (
               <p>Send an itemized quotation to enable confirmation.</p>
-            ) : !quote.scope ? (
+            ) : !data.blockers?.length && quote && !quote.scope ? (
               <p>
                 Send a revised quotation to capture the event details for
                 handoff.
@@ -229,15 +236,11 @@ function Confirmation({
                 </div>
               </dl>
             )}
-            {data.blockers?.length > 0 && (
-              <div role="status">
-                <p>Resolve these items before confirming:</p>
-                <ul>
-                  {data.blockers.map((blocker, index) => (
-                    <li key={`${index}-${blocker}`}>{blocker}</li>
-                  ))}
-                </ul>
-              </div>
+            {!!data.blockers?.length && (
+              <ConfirmationBlockers
+                blockers={data.blockers}
+                onOpenPlanning={onOpenPlanning}
+              />
             )}
             {data.canConfirm && !confirming && (
               <Button onClick={() => setConfirming(true)}>
@@ -462,5 +465,69 @@ function Confirmation({
         )
       )}
     </Panel>
+  );
+}
+
+function ConfirmationBlockers({
+  blockers,
+  onOpenPlanning,
+}: {
+  blockers: string[];
+  onOpenPlanning?: () => void;
+}) {
+  const booking: string[] = [];
+  const days = new Map<string, string[]>();
+
+  for (const blocker of blockers) {
+    const day = /^(\d{4}-\d{2}-\d{2}):\s*(.+)$/.exec(blocker);
+
+    if (day) {
+      const [, date, message] = day;
+      const items = days.get(date) ?? [];
+      items.push(message[0].toUpperCase() + message.slice(1));
+      days.set(date, items);
+    } else {
+      booking.push(blocker);
+    }
+  }
+
+  return (
+    <section
+      className="inquiry-confirmation-blockers"
+      aria-label="Resolve before confirming"
+    >
+      <h3>Resolve before confirming</h3>
+      {days.size > 0 && (
+        <ul className="confirmation-blocker-days">
+          {[...days].map(([date, items]) => (
+            <li key={date}>
+              <strong>
+                <time dateTime={date}>{bookingDate(date)}</time>
+              </strong>
+              <ul>
+                {items.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+      {booking.length > 0 && (
+        <div>
+          <strong>Booking</strong>
+          <ul>
+            {booking.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {onOpenPlanning && (
+        <Button variant="secondary" size="small" onClick={onOpenPlanning}>
+          Open Planning
+        </Button>
+      )}
+    </section>
   );
 }

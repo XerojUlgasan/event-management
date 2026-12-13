@@ -1,9 +1,9 @@
 import type { ReactNode, SubmitEvent } from "react";
-import { Button, Icon, Input, Textarea } from "@event-management/ui";
+import { Badge, Button, Icon, Input, Textarea } from "@event-management/ui";
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
+  inquiryDayCheckGroups,
   type InquiryCheck,
-  type InquiryCheckGroup,
   type InquiryWorkflow,
 } from "@event-management/contracts/inquiry-workflow";
 import {
@@ -11,19 +11,25 @@ import {
   formatEnPh,
   formatEnPhDateTime,
 } from "../../../../lib/utils/formatting/dates";
-import { formatBudget } from "../../../../lib/utils/formatting/money";
+import {
+  bookingHoursLabel,
+  formatBudget,
+} from "../../../../lib/utils/formatting/money";
 import { firstName } from "../../../../lib/utils/formatting/name";
 
-const titles = {
+export const checkTitles = {
   date_and_crew: "Date and crew",
   venue_and_setup: "Venue and setup",
-  services_and_budget: "Services and budget",
+  services: "Services",
+  budget: "Budget",
 } as const;
 
 const questions = {
   date_and_crew: "Is the crew available?",
-  venue_and_setup: "Can the team set up on time?",
-  services_and_budget: "Can we provide these services within budget?",
+  venue_and_setup:
+    "Is the venue available and can the team complete the setup?",
+  services: "Can you deliver the assigned services for the agreed hours?",
+  budget: "Does the plan work within the booking budget?",
 };
 
 const results = {
@@ -54,12 +60,15 @@ export function formatWorkflowValue(
   switch (label) {
     case "Budget":
       return formatBudget(text);
+    case "Start":
+    case "End":
     case "Start time":
     case "End time":
       return formatClockTime(text);
     case "Time":
       return text.replace(/^\d{2}:\d{2}(?=\s|$)/, formatClockTime);
     case "Date":
+    case "End date":
       return displayDate(text).replace(
         /\((\d{2}:\d{2})–(\d{2}:\d{2})\)/g,
         (_, start, end) =>
@@ -68,49 +77,6 @@ export function formatWorkflowValue(
     default:
       return text;
   }
-}
-
-function summaries(state: InquiryWorkflow) {
-  const scope = state.resolvedDetails;
-
-  const dateCheck = state.checks.find(
-    (check) => check.group === "date_and_crew",
-  );
-
-  const dates = dateCheck?.stale ? dateCheck.currentScope : dateCheck?.scope;
-
-  const date =
-    dates?.find((item) => item.label === "Date")?.value ?? scope.eventDate;
-
-  const hours =
-    scope.startTime &&
-    [
-      formatClockTime(scope.startTime),
-      scope.endTime && formatClockTime(scope.endTime),
-    ]
-      .filter(Boolean)
-      .join("–");
-
-  return {
-    date_and_crew:
-      [
-        date && date !== "Not provided" && formatWorkflowValue("Date", date),
-        !date?.includes("(") && hours,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "Date not set",
-    venue_and_setup: scope.venue || "Venue not set",
-    services_and_budget:
-      [
-        scope.guestCount &&
-          `${scope.guestCount} ${scope.guestCount === 1 ? "guest" : "guests"}`,
-        scope.budget && formatBudget(scope.budget),
-      ]
-        .filter(Boolean)
-        .join(" · ") ||
-      scope.packageName ||
-      "Budget not set",
-  };
 }
 
 function ComingUp({
@@ -184,76 +150,436 @@ function ComingUp({
   );
 }
 
+type PlannedDay = InquiryWorkflow["days"][number];
+
+export type CheckTarget = Pick<InquiryCheck, "dayId" | "group">;
+
+export function planningCheck(
+  state: InquiryWorkflow,
+  { dayId, group }: CheckTarget,
+): InquiryCheck {
+  return (
+    state.checks.find(
+      (check) => check.group === group && check.dayId === dayId,
+    ) ?? {
+      group,
+      dayId,
+      status: "unchecked",
+      note: null,
+      checkedAt: null,
+      checkedBy: null,
+      stale: false,
+      scope: [],
+    }
+  );
+}
+
+const dayStatuses = {
+  requested: "Planned",
+  scheduled: "Scheduled",
+  postponed: "Postponed",
+  moved: "Moved",
+  cancelled: "Cancelled",
+} as const;
+
+function dayTime(day: PlannedDay, zone: string) {
+  const clock = (instant: string) =>
+    formatEnPh(new Date(instant), {
+      timeZone: zone,
+      timeStyle: "short",
+      hour12: true,
+    });
+
+  const start = day.startsAt ? clock(day.startsAt) : null;
+  const end = day.endsAt ? clock(day.endsAt) : null;
+  const endDate =
+    day.endDate && day.endDate !== day.date ? displayDate(day.endDate) : null;
+
+  if (start && end) return `${start} – ${end}${endDate ? ` · ${endDate}` : ""}`;
+
+  if (start) return `Starts ${start} · End time needed`;
+
+  if (end)
+    return `Ends ${end}${endDate ? ` · ${endDate}` : ""} · Start time needed`;
+
+  return "Time not set";
+}
+
+function CheckRow({
+  check,
+  pending,
+  onReview,
+  detail,
+}: {
+  check: InquiryCheck;
+  pending: boolean;
+  onReview: (target: CheckTarget) => void;
+  detail?: string;
+}) {
+  const { group, dayId, stale, status, note } = check;
+  const result = stale ? "stale" : status;
+
+  return (
+    <li>
+      <Button
+        variant="plain"
+        className="planning-row"
+        data-state={result}
+        disabled={pending}
+        onClick={() => onReview({ dayId, group })}
+      >
+        <span className="planning-symbol">
+          {result === "works" && <Icon name="check" size={14} />}
+          {(result === "issue" || result === "stale") && (
+            <Icon name="alert" size={19} />
+          )}
+        </span>
+        <span>
+          <strong>{checkTitles[group]}</strong>
+          {detail && <small>{detail}</small>}
+          {result === "issue" && note && <small>{note}</small>}
+        </span>
+        <span className="planning-result">{results[result]}</span>
+      </Button>
+    </li>
+  );
+}
+
+export type DayCommand =
+  | { kind: "add" }
+  | { kind: "edit" | "move" | "remove" | "postpone" | "cancel"; dayId: string }
+  | { kind: "cancel-booking" };
+
 export function EventChecks({
   state,
   contactName,
   pending,
+  canEditDays,
+  canManageConfirmed,
   onReview,
+  onDayCommand,
+  onChangeDates,
+  feedback,
 }: {
   state: InquiryWorkflow;
   contactName?: string;
   pending: boolean;
-  onReview: (group: InquiryCheckGroup) => void;
+  canEditDays: boolean;
+  canManageConfirmed: boolean;
+  onReview: (target: CheckTarget) => void;
+  onDayCommand: (command: DayCommand) => void;
+  onChangeDates: (alternatives: boolean) => void;
+  feedback: ReactNode;
 }) {
-  const remaining = state.checks.filter(
-    (check) => check.stale || check.status === "unchecked",
+  const scope = state.resolvedDetails;
+  const budget = scope.budget ? formatBudget(scope.budget) : "Budget not set";
+  const budgetCheck = planningCheck(state, { dayId: null, group: "budget" });
+
+  const includesHistory = state.days.some(
+    ({ status }) => status === "moved" || status === "cancelled",
   );
 
-  const next = remaining[0];
-  const facts = summaries(state);
+  function renderDay(day: PlannedDay) {
+    const date = displayDate(day.date);
+    const requested = day.status === "requested";
+    const canChange =
+      canManageConfirmed &&
+      (day.status === "scheduled" || day.status === "postponed");
+
+    const checks = inquiryDayCheckGroups.map((group) =>
+      planningCheck(state, { dayId: day.id, group }),
+    );
+
+    const showSavedChecks =
+      !requested && checks.some(({ checkedAt }) => checkedAt);
+
+    const ready = checks.filter(
+      ({ stale, status }) => status === "works" && !stale,
+    ).length;
+
+    const replacement = state.days.find(
+      ({ id }) => id === day.replacementEventDayId,
+    );
+
+    return (
+      <li key={day.id} className="planning-day">
+        <div className="planning-day-heading">
+          <h3>
+            <time dateTime={day.date}>{date}</time>
+          </h3>
+          {requested ? (
+            <Badge
+              tone={
+                ready === checks.length && day.startsAt && day.endsAt
+                  ? "success"
+                  : "neutral"
+              }
+            >
+              {ready} of {checks.length} checks ready
+            </Badge>
+          ) : (
+            <Badge tone={day.status === "scheduled" ? "success" : "neutral"}>
+              {dayStatuses[day.status]}
+            </Badge>
+          )}
+        </div>
+        <dl className="planning-day-facts">
+          <div>
+            <dt>Time</dt>
+            <dd>{dayTime(day, state.bookingTimeZone)}</dd>
+          </div>
+          <div>
+            <dt>Venue</dt>
+            <dd>{day.venueName || day.venueDetails || "Venue not set"}</dd>
+          </div>
+          {day.venueName && day.venueDetails && (
+            <div>
+              <dt>Location</dt>
+              <dd>{day.venueDetails}</dd>
+            </div>
+          )}
+          {day.setup && (
+            <div>
+              <dt>Setup</dt>
+              <dd>{day.setup}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Services</dt>
+            <dd>
+              {day.services.length
+                ? day.services
+                    .map(({ name, hours }) =>
+                      hours == null
+                        ? name
+                        : `${name} (${bookingHoursLabel(hours)})`,
+                    )
+                    .join(", ")
+                : "No services assigned"}
+            </dd>
+          </div>
+          {replacement && (
+            <div>
+              <dt>Moved to</dt>
+              <dd>{displayDate(replacement.date)}</dd>
+            </div>
+          )}
+        </dl>
+        {requested && (
+          <ul aria-label={`Checks for ${date}`}>
+            {checks.map((check) => (
+              <CheckRow
+                key={check.group}
+                check={check}
+                pending={pending}
+                onReview={onReview}
+              />
+            ))}
+          </ul>
+        )}
+        {showSavedChecks && (
+          <details>
+            <summary>Recorded day checks</summary>
+            <ul aria-label={`Recorded checks for ${date}`}>
+              {checks.map((check) => (
+                <CheckRow
+                  key={check.group}
+                  check={check}
+                  pending={pending}
+                  onReview={onReview}
+                />
+              ))}
+            </ul>
+          </details>
+        )}
+        {((requested && canEditDays) || canChange) && (
+          <div className="inquiry-workflow-actions">
+            {requested ? (
+              <>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => onDayCommand({ kind: "edit", dayId: day.id })}
+                >
+                  Edit day
+                </Button>
+                <Button
+                  size="small"
+                  variant="light"
+                  disabled={pending}
+                  onClick={() =>
+                    onDayCommand({ kind: "remove", dayId: day.id })
+                  }
+                >
+                  Remove day
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => onDayCommand({ kind: "move", dayId: day.id })}
+                >
+                  Move day
+                </Button>
+                {day.status === "scheduled" && (
+                  <Button
+                    size="small"
+                    variant="light"
+                    disabled={pending}
+                    onClick={() =>
+                      onDayCommand({ kind: "postpone", dayId: day.id })
+                    }
+                  >
+                    Postpone day
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  variant="light"
+                  disabled={pending}
+                  onClick={() =>
+                    onDayCommand({ kind: "cancel", dayId: day.id })
+                  }
+                >
+                  Cancel day
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  }
 
   return (
     <>
       <section className="planning-checks">
         <header>
-          <h2>Event checks</h2>
-          <span>
-            {state.checks.length - remaining.length} of {state.checks.length}{" "}
-            checked
-          </span>
+          <h2>Event days</h2>
+          {canEditDays && (
+            <Button
+              size="small"
+              disabled={pending}
+              onClick={() => onDayCommand({ kind: "add" })}
+            >
+              Add day
+            </Button>
+          )}
         </header>
-        <ul>
-          {state.checks.map(({ group, stale, status, note }) => {
-            const result = stale ? "stale" : status;
-
-            return (
-              <li key={group}>
+        {state.days.length === 0 && (
+          <p className="inquiry-secondary">No event days planned.</p>
+        )}
+        {!state.terminalState &&
+          (state.days.length > 1 || state.datesAreAlternatives) && (
+            <div className="planning-date-options">
+              <p>
+                {state.datesAreAlternatives
+                  ? "Date alternatives"
+                  : "All days are planned together"}
+              </p>
+              {state.datesAreAlternatives && (
+                <p>
+                  Remove dates you are no longer considering, or keep all
+                  remaining days before sending the quotation.
+                </p>
+              )}
+              {canEditDays && (
                 <Button
-                  variant="plain"
-                  className="planning-row"
-                  data-state={result}
+                  size="small"
+                  variant="secondary"
                   disabled={pending}
-                  onClick={() => onReview(group)}
+                  onClick={() => onChangeDates(!state.datesAreAlternatives)}
                 >
-                  <span className="planning-symbol">
-                    {result === "works" ? (
-                      <Icon name="check" size={14} />
-                    ) : result === "issue" || result === "stale" ? (
-                      <Icon name="alert" size={19} />
-                    ) : null}
-                  </span>
-                  <span>
-                    <strong>{titles[group]}</strong>
-                    <small>{facts[group]}</small>
-                    {result === "issue" && note && <small>{note}</small>}
-                  </span>
-                  <span className="planning-result">{results[result]}</span>
+                  {state.datesAreAlternatives
+                    ? state.days.length > 1
+                      ? "Keep all days together"
+                      : "Resolve date alternatives"
+                    : "Mark as date alternatives"}
                 </Button>
-              </li>
-            );
-          })}
+              )}
+            </div>
+          )}
+        {feedback}
+        <ul className="planning-days">
+          {state.days
+            .filter(
+              ({ status }) => status !== "moved" && status !== "cancelled",
+            )
+            .map(renderDay)}
         </ul>
-        {next && !state.terminalState && (
-          <Button
-            className="planning-next"
-            disabled={pending}
-            onClick={() => onReview(next.group)}
-          >
-            Review {titles[next.group].toLowerCase()}{" "}
-            <Icon name="arrow" size={18} />
-          </Button>
+        {includesHistory && (
+          <details className="planning-day-history">
+            <summary>Moved and cancelled days</summary>
+            <ul className="planning-days">
+              {state.days
+                .filter(
+                  ({ status }) => status === "moved" || status === "cancelled",
+                )
+                .map(renderDay)}
+            </ul>
+          </details>
         )}
       </section>
+      {(!state.terminalState || budgetCheck.checkedAt) && (
+        <section className="planning-checks">
+          <header>
+            <h2>Booking budget</h2>
+          </header>
+          <ul>
+            <CheckRow
+              check={budgetCheck}
+              pending={pending}
+              onReview={onReview}
+              detail={budget}
+            />
+          </ul>
+        </section>
+      )}
+      {(state.servicePreferences.length > 0 || scope.venue) &&
+        !state.terminalState && (
+          <section className="planning-checks">
+            <header>
+              <h2>Customer preferences</h2>
+            </header>
+            <dl className="planning-day-facts">
+              {scope.venue && (
+                <div>
+                  <dt>Venue</dt>
+                  <dd>{scope.venue}</dd>
+                </div>
+              )}
+              {state.servicePreferences.length > 0 && (
+                <div>
+                  <dt>Services</dt>
+                  <dd>
+                    {state.servicePreferences
+                      .map(({ name }) => name)
+                      .join(", ")}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </section>
+        )}
+      {canManageConfirmed && (
+        <section className="planning-checks">
+          <header>
+            <h2>Whole booking</h2>
+          </header>
+          <Button
+            size="small"
+            variant="secondary"
+            disabled={pending}
+            onClick={() => onDayCommand({ kind: "cancel-booking" })}
+          >
+            Cancel booking
+          </Button>
+        </section>
+      )}
       <ComingUp state={state} contactName={contactName} />
     </>
   );
@@ -297,6 +623,7 @@ export function CheckReview({
   check,
   state,
   pending,
+  readOnly,
   onBack,
   onSubmit,
   children,
@@ -304,11 +631,14 @@ export function CheckReview({
   check: InquiryWorkflow["checks"][number];
   state: InquiryWorkflow;
   pending: boolean;
+  readOnly: boolean;
   onBack: () => void;
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   children: ReactNode;
 }) {
-  const { group, scope, note, checkedAt, status, stale } = check;
+  const { group, dayId, scope, note, checkedAt, status, stale } = check;
+
+  const day = state.days.find(({ id }) => id === dayId);
 
   return (
     <section className="planning-review">
@@ -321,7 +651,8 @@ export function CheckReview({
         <Icon name="chevron" size={16} />
         Back to planning
       </Button>
-      <h2>{titles[group]}</h2>
+      <h2>{checkTitles[group]}</h2>
+      {day && <p className="inquiry-secondary">{displayDate(day.date)}</p>}
       {checkedAt && !stale && (
         <p className="inquiry-secondary">
           {status === "unchecked"
@@ -351,7 +682,7 @@ export function CheckReview({
       ) : (
         <Facts items={scope} />
       )}
-      {state.terminalState ? (
+      {readOnly ? (
         note && <p>{note}</p>
       ) : (
         <form onSubmit={onSubmit}>

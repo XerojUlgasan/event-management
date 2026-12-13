@@ -11,6 +11,9 @@ const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 
 const organizerId = "3e7746a7-79bd-4475-a160-db1a002c088a";
 const inquiryId = "ce6122b5-faa6-4dce-9c9a-0c0f0911199d";
+const dayId = "c3fa0d6a-3d28-453d-adcc-c9863b225489";
+const secondDayId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
+const addedDayId = "edc20133-eb68-40bf-8a98-a3d175a0416a";
 const bookingRevision = "2026-12-06T02:00:00.000001Z";
 
 test("planning checks and secondary actions", async (t) => {
@@ -68,26 +71,49 @@ test("planning checks and secondary actions", async (t) => {
     const { NotificationProvider } = await server.ssrLoadModule(
       `/@fs${uiPath}`,
     );
+    const plannedDay = {
+      id: dayId,
+      date: "2099-03-01",
+      status: "requested",
+      startsAt: "2099-03-01T01:00:00Z",
+      endsAt: "2099-03-01T10:30:00Z",
+      endDate: "2099-03-01",
+      replacementEventDayId: null,
+      venueId: null,
+      venueName: "Garden Hall",
+      venueDetails: null,
+      setup: "Indoor",
+      services: [],
+    };
     const state = {
       revision: 3,
       bookingRevision,
+      budgetRevision: "a".repeat(64),
       terminalState: null,
       closedAt: null,
       confirmedAt: null,
-      timeZone: "Asia/Manila",
-      submittedScope: {
-        guestCount: 22,
-        eventDate: "2099-03-01",
-        timeZone: "Asia/Manila",
-      },
+      timeZone: "America/New_York",
+      bookingTimeZone: "Asia/Manila",
+      canManageDays: true,
+      datesAreAlternatives: false,
+      days: [
+        plannedDay,
+        {
+          ...plannedDay,
+          id: secondDayId,
+          date: "2099-03-07",
+          startsAt: null,
+          endsAt: null,
+          endDate: null,
+        },
+      ],
+      servicePreferences: [],
+      submittedScope: { guestCount: 22 },
       agreedDetails: {},
-      resolvedDetails: {
-        guestCount: 22,
-        eventDate: "2099-03-01",
-        timeZone: "Asia/Manila",
-      },
+      resolvedDetails: { guestCount: 22, budget: "PHP 40,000" },
       checks: [
         {
+          dayId,
           group: "date_and_crew",
           status: "unchecked",
           checkedAt: null,
@@ -97,10 +123,10 @@ test("planning checks and secondary actions", async (t) => {
             { label: "Start time", value: "00:00" },
             { label: "End time", value: "18:30" },
             { label: "Date", value: "2099-03-01 (09:00–18:30)" },
-            { label: "Budget", value: "PHP 40,000" },
           ],
         },
         {
+          dayId,
           group: "venue_and_setup",
           status: "works",
           checkedAt: null,
@@ -115,7 +141,26 @@ test("planning checks and secondary actions", async (t) => {
           ],
         },
         {
-          group: "services_and_budget",
+          dayId,
+          group: "services",
+          status: "works",
+          checkedAt: null,
+          note: null,
+          stale: false,
+          scope: [],
+        },
+        {
+          dayId: null,
+          group: "budget",
+          status: "unchecked",
+          checkedAt: null,
+          note: null,
+          stale: false,
+          scope: [{ label: "Budget", value: "PHP 40,000" }],
+        },
+        {
+          dayId: secondDayId,
+          group: "venue_and_setup",
           status: "works",
           checkedAt: null,
           note: null,
@@ -151,10 +196,63 @@ test("planning checks and secondary actions", async (t) => {
       const action = requests.at(-1).action;
       state.revision++;
       state.checks = state.checks.map((check) =>
-        check.group === action.group
+        check.group === action.group && check.dayId === action.dayId
           ? { ...check, status: action.status, note: action.note, stale: false }
           : check,
       );
+
+      if (action.kind === "save_day") {
+        const day = {
+          ...action.day,
+          id: action.dayId ?? addedDayId,
+          status: "requested",
+          endDate: null,
+          replacementEventDayId: null,
+        };
+        state.days = action.dayId
+          ? state.days.map((row) => (row.id === day.id ? day : row))
+          : [...state.days, day];
+      }
+
+      if (action.kind === "set_date_options")
+        state.datesAreAlternatives = action.datesAreAlternatives;
+
+      if (action.kind === "remove_day")
+        state.days = state.days.filter(({ id }) => id !== action.dayId);
+
+      if (action.kind === "postpone_day")
+        state.days = state.days.map((day) =>
+          day.id === action.dayId ? { ...day, status: "postponed" } : day,
+        );
+
+      if (action.kind === "move_day") {
+        state.days = state.days.map((day) =>
+          day.id === action.dayId
+            ? { ...day, status: "moved", replacementEventDayId: addedDayId }
+            : day,
+        );
+        state.days.push({
+          ...action.day,
+          id: addedDayId,
+          status: "scheduled",
+          endDate: null,
+          replacementEventDayId: null,
+        });
+      }
+
+      if (action.kind === "cancel_day")
+        state.days = state.days.map((day) =>
+          day.id === action.dayId ? { ...day, status: "cancelled" } : day,
+        );
+
+      if (action.kind === "cancel_booking") {
+        state.terminalState = "cancelled";
+        state.days = state.days.map((day) =>
+          ["postponed", "scheduled"].includes(day.status)
+            ? { ...day, status: "cancelled" }
+            : day,
+        );
+      }
 
       return Response.json(state);
     };
@@ -204,15 +302,14 @@ test("planning checks and secondary actions", async (t) => {
     await render();
 
     await t.test(
-      "summary counts only current checks and offers stale checks next",
+      "summary displays checks by day with current readiness",
       async () => {
-        assert.match(container.textContent, /Event checks/);
-        assert.match(container.textContent, /1 of 3 checked/);
-        await clickText("button", "Review date and crew");
+        assert.match(container.textContent, /Event days/);
+        assert.match(container.textContent, /1 of 3 checks ready/);
+        await clickText("button", "Date and crew");
         assert.match(container.textContent, /Start time\s*12:00 AM/);
         assert.match(container.textContent, /End time\s*6:30 PM/);
         assert.match(container.textContent, /2099-03-01 \(9:00 AM–6:30 PM\)/);
-        assert.match(container.textContent, /Budget\s*₱40,000\.00/);
 
         for (const [value, label] of [
           ["works", "Yes"],
@@ -257,6 +354,7 @@ test("planning checks and secondary actions", async (t) => {
         assert.ok(requests[0].requestId);
         assert.deepEqual(requests[0].action, {
           kind: "record_check",
+          dayId,
           group: "date_and_crew",
           status: "unchecked",
           note: "Saturday crew booked",
@@ -264,7 +362,7 @@ test("planning checks and secondary actions", async (t) => {
         assert.equal(requests[0].expectedRevision, 3);
         assert.equal(requests[0].expectedBookingRevision, bookingRevision);
         assert.equal(changes, 1);
-        assert.match(container.textContent, /1 of 3 checked/);
+        assert.match(container.textContent, /1 of 3 checks ready/);
         assert.equal(
           container.querySelector('.planning-review textarea[name="note"]'),
           null,
@@ -290,8 +388,8 @@ test("planning checks and secondary actions", async (t) => {
           container.querySelector('input[name="status"][value="works"]'),
         );
         await clickText("button", "Back to planning");
-        assert.match(container.textContent, /Event checks/);
-        await clickText("button", "Services and budget");
+        assert.match(container.textContent, /Event days/);
+        await clickText("button", "Services");
         assert.ok(
           container.querySelector('input[name="status"][value="works"]'),
         );
@@ -299,18 +397,23 @@ test("planning checks and secondary actions", async (t) => {
       },
     );
 
-    await t.test("stale check is next and No saves an issue", async () => {
+    await t.test("No saves an issue only on the selected day", async () => {
       state.checks[0] = { ...state.checks[0], status: "works" };
       await render({ key: "stale" });
-      assert.match(container.textContent, /2 of 3 checked/);
-      await clickText("button", "Review venue and setup");
+      assert.match(container.textContent, /2 of 3 checks ready/);
+      await clickText("button", "Venue and setup");
       const no = container.querySelector('input[name="status"][value="issue"]');
       assert.ok(no);
       await act(async () => no.click());
       await submit();
       assert.equal(requests.at(-1).action.group, "venue_and_setup");
       assert.equal(requests.at(-1).action.status, "issue");
-      assert.match(container.textContent, /3 of 3 checked/);
+      assert.equal(requests.at(-1).action.dayId, dayId);
+      assert.equal(
+        state.checks.find((check) => check.dayId === secondDayId).status,
+        "works",
+      );
+      assert.match(container.textContent, /2 of 3 checks ready/);
     });
 
     await t.test(
@@ -341,13 +444,87 @@ test("planning checks and secondary actions", async (t) => {
       },
     );
 
-    await t.test("openDateCheck opens date editor", async () => {
-      await render({ key: "open-date", openDateCheck: true });
-      assert.match(container.textContent, /Back to planning/);
-      assert.ok(
-        container.querySelector('input[name="status"][value="unchecked"]'),
-      );
-    });
+    await t.test(
+      "budget check sends its own revision without a day",
+      async () => {
+        await clickText("button", "Budget");
+        assert.match(container.textContent, /Budget\s*₱40,000\.00/);
+        await act(async () =>
+          container.querySelector('input[value="works"]').click(),
+        );
+        await submit();
+        assert.equal(
+          requests.at(-1).expectedBudgetRevision,
+          state.budgetRevision,
+        );
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "record_check",
+          dayId: null,
+          group: "budget",
+          status: "works",
+          note: null,
+        });
+      },
+    );
+
+    await t.test(
+      "edits keep day ID, new day starts without times and alternatives can be resolved",
+      async () => {
+        await clickText("button", "Mark as date alternatives");
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "set_date_options",
+          datesAreAlternatives: true,
+        });
+        await clickText("button", "Edit day");
+        const editor = container.querySelector(".planning-day-editor");
+        assert.equal(editor.elements.start.value, "09:00");
+        assert.equal(editor.elements.end.value, "18:30");
+        editor.elements.start.value = "23:00";
+        editor.elements.end.value = "01:00";
+        await submit(editor);
+        assert.match(editor.textContent, /End time must be after start time/);
+        editor.elements.endDate.value = "2099-03-02";
+        await submit(editor);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "save_day",
+          dayId,
+          day: {
+            date: "2099-03-01",
+            startsAt: "2099-03-01T15:00:00.000Z",
+            endsAt: "2099-03-01T17:00:00.000Z",
+            venueId: null,
+            venueName: "Garden Hall",
+            venueDetails: null,
+            setup: "Indoor",
+            services: [],
+          },
+        });
+        await clickText("button", "Add day");
+        const add = container.querySelector(".planning-day-editor");
+        add.elements.date.value = "2099-03-08";
+        await submit(add);
+        assert.equal(requests.at(-1).action.dayId, null);
+        assert.equal(requests.at(-1).action.day.startsAt, null);
+        const newDay =
+          container.querySelector(".planning-days").lastElementChild;
+        assert.match(newDay.textContent, /Time not set/);
+        await act(async () =>
+          [...newDay.querySelectorAll("button")]
+            .find((button) => button.textContent === "Remove day")
+            .click(),
+        );
+        await clickText(".planning-day-action button", "Remove day");
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "remove_day",
+          dayId: addedDayId,
+        });
+        await clickText("button", "Keep all days together");
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "set_date_options",
+          datesAreAlternatives: false,
+        });
+      },
+    );
 
     await t.test(
       "agreements and consultations keep their independent actions",
@@ -360,21 +537,21 @@ test("planning checks and secondary actions", async (t) => {
           element.querySelector(`[name="${name}"]`);
 
         input(agreement, "guestCount").value = "22";
-        input(agreement, "timeZone").value = "Asia/Manila";
-        state.agreedDetails = { guestCount: 22, timeZone: "Asia/Manila" };
+        input(agreement, "budget").value = "PHP 40,000";
+        state.agreedDetails = { guestCount: 22, budget: "PHP 40,000" };
         await submit(agreement);
         assert.deepEqual(requests.at(-1).action, {
           kind: "record_agreement",
-          scope: { guestCount: 22, timeZone: "Asia/Manila" },
+          scope: { guestCount: 22, budget: "PHP 40,000" },
         });
         assert.equal(input(agreement, "guestCount").value, "22");
 
         input(agreement, "guestCount").value = "30";
-        input(agreement, "clear-eventDate").checked = true;
+        input(agreement, "clear-budget").checked = true;
         state.agreedDetails = {
           ...state.agreedDetails,
           guestCount: 30,
-          eventDate: null,
+          budget: null,
         };
         state.resolvedDetails = { ...state.agreedDetails };
         Object.assign(state.checks[0], {
@@ -385,10 +562,10 @@ test("planning checks and secondary actions", async (t) => {
         await submit(agreement);
         assert.deepEqual(requests.at(-1).action, {
           kind: "record_agreement",
-          scope: { guestCount: 30, eventDate: null },
+          scope: { guestCount: 30, budget: null },
         });
         assert.match(agreement.textContent, /Cleared/);
-        assert.equal(input(agreement, "eventDate").value, "");
+        assert.equal(input(agreement, "budget").value, "");
         assert.equal(input(agreement, "guestCount").value, "30");
         await clickText("button", "Date and crew");
         assert.match(container.textContent, /Previous check/);
@@ -514,13 +691,98 @@ test("planning checks and secondary actions", async (t) => {
       },
     );
 
+    await t.test(
+      "inquiry-only access can read the plan and cannot write day checks",
+      async () => {
+        state.canManageDays = false;
+        await render({ key: "inquiry-only" });
+        assert.doesNotMatch(
+          container.textContent,
+          /Add day|Edit day|Remove day/,
+        );
+        const count = requests.length;
+        await clickText("button", "Date and crew");
+        assert.doesNotMatch(container.textContent, /Save check/);
+        assert.equal(requests.length, count);
+        state.canManageDays = true;
+      },
+    );
+
+    await t.test(
+      "manage a confirmed day independently and record whole-booking cancellation separately",
+      async () => {
+        state.terminalState = "confirmed";
+        state.days = [
+          plannedDay,
+          { ...plannedDay, id: secondDayId, date: "2099-03-07" },
+        ].map((day) => ({ ...day, status: "scheduled" }));
+        await render({ key: "confirmed" });
+        assert.doesNotMatch(
+          container.textContent,
+          /Add day|Edit day|Remove day|Close inquiry/,
+        );
+        await clickText("button", "Postpone day");
+        await clickText(".planning-day-action button", "Postpone day");
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "postpone_day",
+          dayId,
+        });
+        assert.deepEqual(
+          state.days.map(({ status }) => status),
+          ["postponed", "scheduled"],
+        );
+
+        await clickText("button", "Move day");
+        const form = container.querySelector(".planning-day-editor");
+        form.elements.date.value = "2099-03-09";
+        const count = requests.length;
+        await submit(form);
+        assert.equal(requests.length, count);
+
+        for (const group of ["date_and_crew", "venue_and_setup", "services"])
+          form.elements[group].checked = true;
+
+        await submit(form);
+        assert.deepEqual(requests.at(-1).action.checks, {
+          date_and_crew: { status: "works", note: null },
+          venue_and_setup: { status: "works", note: null },
+          services: { status: "works", note: null },
+        });
+        assert.equal(requests.at(-1).action.dayId, dayId);
+        assert.deepEqual(
+          state.days.map(({ status }) => status),
+          ["moved", "scheduled", "scheduled"],
+        );
+        assert.match(container.textContent, /Moved toMarch 9, 2099/);
+
+        await clickText("button", "Cancel day");
+        await clickText(".planning-day-action button", "Cancel day");
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "cancel_day",
+          dayId: secondDayId,
+        });
+        assert.deepEqual(
+          state.days.map(({ status }) => status),
+          ["moved", "cancelled", "scheduled"],
+        );
+
+        await clickText("button", "Cancel booking");
+        const cancellation = container.querySelector(".planning-day-editor");
+        cancellation.elements.reason.value = "Customer requested cancellation";
+        await submit(cancellation);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "cancel_booking",
+          reason: "Customer requested cancellation",
+        });
+        assert.deepEqual(
+          state.days.map(({ status }) => status),
+          ["moved", "cancelled", "cancelled"],
+        );
+      },
+    );
+
     await t.test("terminal inquiries remain read-only", async () => {
-      for (const terminalState of [
-        "cancelled",
-        "declined",
-        "closed",
-        "confirmed",
-      ]) {
+      for (const terminalState of ["cancelled", "declined", "closed"]) {
         state.terminalState = terminalState;
         await act(async () =>
           root.render(

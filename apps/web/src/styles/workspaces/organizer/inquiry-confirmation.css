@@ -58,3 +58,33 @@
 .inquiry-confirmation :is(p, li, dd) {
   overflow-wrap: anywhere;
 }
+
+.inquiry-confirmation-blockers {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.inquiry-confirmation-blockers h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.inquiry-confirmation-blockers ul {
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1.125rem;
+}
+
+.inquiry-confirmation-blockers .confirmation-blocker-days {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.inquiry-confirmation-blockers button {
+  justify-self: start;
+}

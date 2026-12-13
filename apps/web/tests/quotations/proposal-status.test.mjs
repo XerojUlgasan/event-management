@@ -256,9 +256,6 @@ function fakeFetch(url, options = {}) {
       }),
     );
 
-  if (path === "/v1/admin/event-days")
-    return Promise.resolve(json({ eventDays: [] }));
-
   if (path.includes("/admin/booking-requests/"))
     return Promise.resolve(
       json({
@@ -489,8 +486,9 @@ const submittedBooking = {
     dateFlexible: false,
     notes: "Step-free entrance",
   },
-  agreedDetails: { guestCount: 30, eventDate: null },
-  resolvedDetails: { guestCount: 30, eventDate: null },
+  agreedDetails: { guestCount: 30 },
+  resolvedDetails: { guestCount: 30 },
+  eventDays: [],
   durationHours: null,
   requestedDayCount: null,
   requestedDays: null,
@@ -542,7 +540,14 @@ for (const [status, salesMilestone, badge, editable] of [
       eventType: "Wedding",
       ...submittedBooking,
       requestedDayCount: 1,
-      requestedDays: [{ date: "2099-12-05" }],
+      eventDays: [
+        {
+          ...quotedDay("2099-12-05"),
+          status:
+            salesMilestone === "booking_confirmed" ? "scheduled" : "requested",
+          replacementEventDayId: null,
+        },
+      ],
       requestedServices: [],
       timeZone: "Asia/Manila",
       createdAt: time,
@@ -571,9 +576,9 @@ for (const [status, salesMilestone, badge, editable] of [
     );
     assert.match(
       dialog.textContent,
-      /Agreed details.*DateNot provided.*Guest count30/,
+      /Agreed details.*Guest count30/,
     );
-    assert.match(dialog.textContent, /1 day · Hours unknown/);
+    assert.match(dialog.textContent, /December 5, 2099.*Time to be arranged/);
     assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);
     assert.equal(!!button("Edit times"), editable);
@@ -1687,21 +1692,20 @@ test("an organizer prices a new service from its own active catalog only", async
   assert.equal(JSON.parse(writes()[0].body).serviceId, "lighting");
 });
 
-test("requested days accept times before scheduling and keep their original date after a move", async () => {
+test("customers can edit requested times and see the previous day after a confirmed move", async () => {
   const requested = {
-    eventDayId: "original",
-    date: "2099-05-21",
+    ...quotedDay("2099-05-21"),
+    id: "original",
     startsAt: "2099-05-21T14:00:00Z",
     endsAt: "2099-05-21T17:00:00Z",
-    operationalSchedule: null,
   };
   const moved = {
+    ...quotedDay("2099-06-12"),
     id: "replacement",
-    day: "2099-06-12",
     status: "scheduled",
+    replacementEventDayId: null,
     startsAt: "2099-06-12T14:00:00Z",
     endsAt: "2099-06-12T17:00:00Z",
-    timeZone: "Asia/Manila",
   };
   const booking = {
     ...submittedBooking,
@@ -1712,6 +1716,9 @@ test("requested days accept times before scheduling and keep their original date
     timeZone: "Asia/Manila",
     requestedDayCount: 1,
     requestedDays: [requested],
+    eventDays: [
+      { ...requested, status: "requested", replacementEventDayId: null },
+    ],
     durationHours: 3,
     submittedAt: time,
     createdAt: time,
@@ -1731,94 +1738,22 @@ test("requested days accept times before scheduling and keep their original date
   await render(BookingList, { requestedId: booking.id });
   await click("Edit times");
   assert.ok(button("Save times"));
-  assert.match(document.querySelector("dialog").textContent, /Not scheduled/);
   await act(async () => root.unmount());
   container.remove();
   root = null;
-  requested.operationalSchedule = moved;
+  booking.requestedDays = null;
+  booking.salesMilestone = "booking_confirmed";
+  booking.eventDays = [
+    { ...requested, status: "moved", replacementEventDayId: moved.id },
+    moved,
+  ];
   await render(BookingList, { requestedId: booking.id });
   const dialog = document.querySelector("dialog");
-  assert.match(dialog.textContent, /1 day · 3 hours/);
-  assert.match(
-    dialog.textContent,
-    /May 21, 2099.*Moved · Scheduled.*Jun 12, 2099/,
-  );
+  assert.match(dialog.textContent, /June 12, 2099.*Scheduled/);
+  assert.match(dialog.textContent, /May 21, 2099.*Moved.*Replacement date · Jun 12, 2099/);
   assert.equal(button("Edit times"), undefined);
   assert.equal(button("Save times"), undefined);
   assert.equal(writes().length, 0);
-});
-
-test("admin can schedule complete requested days only after acceptance and with the current revision", async () => {
-  const requested = {
-    eventDayId: "requested-day",
-    date: "2099-05-21",
-    startsAt: "2099-05-21T03:00:00Z",
-    endsAt: "2099-05-21T05:00:00Z",
-    operationalSchedule: null,
-  };
-  const booking = {
-    ...submittedBooking,
-    id: "booking-1",
-    eventType: "Workshop",
-    status: "under_review",
-    timeZone: "Asia/Manila",
-    requestedDays: [requested],
-    requestedDayCount: 1,
-    durationHours: 2,
-    updatedAt: time,
-  };
-  scenario = {
-    intercept(path) {
-      if (path.endsWith("/booking-requests/booking-1"))
-        return Promise.resolve(json({ bookingRequest: booking }));
-
-      if (path.endsWith("/schedule-requested-days")) {
-        const scheduled = {
-          id: requested.eventDayId,
-          day: requested.date,
-          startsAt: requested.startsAt,
-          endsAt: requested.endsAt,
-          timeZone: booking.timeZone,
-          status: "scheduled",
-        };
-        requested.operationalSchedule = scheduled;
-        booking.updatedAt = laterRevision;
-
-        return Promise.resolve(json({ eventDays: [scheduled] }));
-      }
-
-      if (path === "/v1/admin/event-days")
-        return Promise.resolve(
-          json({
-            eventDays: requested.operationalSchedule
-              ? [
-                  {
-                    ...requested.operationalSchedule,
-                    timezone: booking.timeZone,
-                  },
-                ]
-              : [],
-          }),
-        );
-    },
-  };
-  await render(BookingRequestPage, { bookingRequestId: "booking-1" });
-  assert.equal(button("Schedule ready requested days"), undefined);
-  assert.equal(writes().length, 0);
-  await act(async () => root.unmount());
-  container.remove();
-  root = null;
-  booking.status = "accepted";
-  await render(BookingRequestPage, { bookingRequestId: "booking-1" });
-  assert.match(container.textContent, /Ready to schedule/);
-  await click("Schedule ready requested days");
-  assert.deepEqual(JSON.parse(writes()[0].body), {
-    bookingRequestId: "booking-1",
-    expectedUpdatedAt: time,
-  });
-  assert.equal(button("Schedule ready requested days"), undefined);
-  assert.ok(button("Move day"));
-  assert.ok(button("Cancel day"));
 });
 
 test("quotation preparation keeps the original intake separate from current day scope", async () => {
