@@ -34,10 +34,11 @@ export async function request<T>(
   idToken?: string,
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   headers?: Record<string, string>,
+  credentials: RequestCredentials = "include",
 ): Promise<T> {
   const response = await fetch(`${apiBase()}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
-    credentials: "include",
+    credentials,
     headers: {
       ...headers,
       ...(body !== undefined && !(body instanceof FormData)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
   EventPreparation,
   PreparationAction,
+  StaffLinkAction,
 } from "@event-management/contracts/event-preparation";
 import {
   ActionLink,
@@ -12,11 +13,16 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import {
+  changeStaffLink,
   getEventPreparation,
   saveEventPreparation,
 } from "../../../../lib/data/booking-requests/event-preparation";
 import { ApiError } from "../../../../lib/http/request";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
+import {
+  PreparationDateTime,
+  preparationTimeZone,
+} from "../../../booking-requests/PreparationList";
 import { PreparationDialog, type PreparationEditor } from "./PreparationDialog";
 import { Checklist, Requirements, Timeline } from "./PreparationLists";
 import "../../../../styles/workspaces/organizer/preparation.css";
@@ -246,6 +252,42 @@ function PreparationWorkspace({
     setEditor(next);
   }
 
+  async function share(dayId: string, action: StaffLinkAction) {
+    if (savingRef.current)
+      throw new Error("Wait for the current change to save.");
+
+    savingRef.current = true;
+    setSaving(true);
+
+    try {
+      const result = await changeStaffLink(
+        organizerId,
+        bookingId,
+        dayId,
+        action,
+      );
+
+      if (active.current)
+        setData(
+          (current) =>
+            current && {
+              ...current,
+              days: current.days.map((day) =>
+                day.id === dayId
+                  ? { ...day, hasStaffLink: result.url !== null }
+                  : day,
+              ),
+            },
+        );
+
+      return result;
+    } finally {
+      savingRef.current = false;
+
+      if (active.current) setSaving(false);
+    }
+  }
+
   const context = [
     data?.eventType?.trim(),
     data?.contactName?.trim(),
@@ -258,7 +300,28 @@ function PreparationWorkspace({
     <div className="event-preparation">
       <PageHeader
         title="Event Preparation"
-        description={context || undefined}
+        description={
+          selection.tab === "timeline" && selectedDay && data ? (
+            <>
+              {data.eventType?.trim() || "Event"} ·{" "}
+              <PreparationDateTime
+                value={selectedDay.startsAt}
+                zone={data.timeZone}
+                onDay={selectedDay.day}
+              />
+              {" – "}
+              <PreparationDateTime
+                value={selectedDay.endsAt}
+                zone={data.timeZone}
+                onDay={selectedDay.day}
+              />
+              {" · "}
+              {preparationTimeZone(data.timeZone)}
+            </>
+          ) : (
+            context || undefined
+          )
+        }
         actions={
           <ActionLink
             href={organizerBookingHref(workspaceHref, bookingId, "booking")}
@@ -343,6 +406,7 @@ function PreparationWorkspace({
                     }
                     onEdit={openEditor}
                     onSave={quickSave}
+                    onShare={share}
                   />
                 ))}
             </div>

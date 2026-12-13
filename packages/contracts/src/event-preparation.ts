@@ -41,6 +41,16 @@ const item = { id, updatedAt: instant };
 
 const existing = { id, expectedUpdatedAt: instant };
 
+const completion = { ...existing, completed: z.boolean() };
+
+export const staffTimelineCompletionSchema = z.strictObject(completion);
+
+export const staffLinkActionSchema = z.strictObject({
+  action: z.enum(["create", "copy", "replace", "delete"]),
+});
+
+export const staffLinkResultSchema = z.object({ url: z.url().nullable() });
+
 export const preparationActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("add_task"), ...task }),
   z.strictObject({ kind: z.literal("edit_task"), ...existing, ...task }),
@@ -51,9 +61,8 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("set_completion"),
-    ...existing,
+    ...completion,
     target: z.enum(["task", "requirement", "activity"]),
-    completed: z.boolean(),
   }),
   z.strictObject({ kind: z.literal("add_requirement"), ...requirement }),
   z.strictObject({
@@ -72,16 +81,41 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("reopen_activity"), ...existing }),
 ]);
 
-const timelineItem = z.object({ ...item, ...activity });
+const timelineItem = z.object({
+  ...item,
+  activity: title,
+  scheduledAt: instant,
+});
+
+const pending = { status: z.literal("pending"), finishedAt: z.null() };
+
+const completed = { status: z.literal("completed"), finishedAt: instant };
+
+const daySchedule = { day: z.iso.date(), startsAt: instant, endsAt: instant };
+
+export const staffTimelineActivitySchema = z.discriminatedUnion("status", [
+  timelineItem.extend(pending),
+  timelineItem.extend(completed),
+]);
+
+export const staffTimelineSchema = z.object({
+  eventType: z.string().nullable(),
+  timeZone: z.string(),
+  ...daySchedule,
+  activities: z.array(staffTimelineActivitySchema),
+});
+
+const privateTimelineItem = timelineItem.extend({
+  description,
+  eventDayId: id,
+});
 
 export const eventPreparationSchema = z.object({
   bookingId: id,
   eventType: z.string().nullable(),
   contactName: z.string().nullable(),
   timeZone: z.string(),
-  days: z.array(
-    z.object({ id, day: z.iso.date(), startsAt: instant, endsAt: instant }),
-  ),
+  days: z.array(z.object({ id, ...daySchedule, hasStaffLink: z.boolean() })),
   tasks: z.array(
     z.object({ ...item, ...task, completedAt: instant.nullable() }),
   ),
@@ -94,14 +128,8 @@ export const eventPreparationSchema = z.object({
   ),
   activities: z.array(
     z.discriminatedUnion("status", [
-      timelineItem.extend({
-        status: z.literal("pending"),
-        finishedAt: z.null(),
-      }),
-      timelineItem.extend({
-        status: z.literal("completed"),
-        finishedAt: instant,
-      }),
+      privateTimelineItem.extend(pending),
+      privateTimelineItem.extend(completed),
     ]),
   ),
 });
@@ -109,3 +137,13 @@ export const eventPreparationSchema = z.object({
 export type EventPreparation = z.infer<typeof eventPreparationSchema>;
 
 export type PreparationAction = z.infer<typeof preparationActionSchema>;
+
+export type StaffLinkAction = z.infer<typeof staffLinkActionSchema>["action"];
+
+export type StaffLinkResult = z.infer<typeof staffLinkResultSchema>;
+
+export type StaffTimeline = z.infer<typeof staffTimelineSchema>;
+
+export type StaffTimelineCompletion = z.infer<
+  typeof staffTimelineCompletionSchema
+>;

@@ -20,6 +20,7 @@ import eventDayRoutes from "./controllers/event-days/index.js";
 import bookingRequestRoutes from "./controllers/booking-requests/index.js";
 import authRoutes from "./controllers/auth/index.js";
 import guestChatRoutes from "./controllers/guest-chat/index.js";
+import staffTimelineRoutes from "./controllers/staff-timeline/index.js";
 import messageRoutes from "./controllers/messages/index.js";
 import notificationRoutes from "./controllers/notifications/index.js";
 import serviceRoutes from "./controllers/services/index.js";
@@ -174,6 +175,7 @@ app.use(
 );
 app.route("/v1", notificationRoutes);
 app.route("/v1", guestChatRoutes);
+app.route("/v1", staffTimelineRoutes);
 app.route("/v1", authRoutes);
 app.route("/v1", platformRoutes);
 app.use(
