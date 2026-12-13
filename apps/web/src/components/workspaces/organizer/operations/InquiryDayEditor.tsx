@@ -30,6 +30,8 @@ type Service = EventDayPlan["services"][number];
 
 type PlannedDay = InquiryWorkflow["days"][number];
 
+type MoveCheck = (typeof inquiryDayCheckGroups)[number];
+
 const fieldText = (form: FormData, field: string) =>
   String(form.get(field) ?? "").trim() || null;
 
@@ -97,7 +99,15 @@ export function InquiryDayEditor({
   const [pickKind, setPickKind] = useState<"venue" | "service">();
   const [error, setError] = useState("");
   const [preference, setPreference] = useState("");
+  const [verified, setVerified] = useState<Partial<Record<MoveCheck, boolean>>>(
+    {},
+  );
   const canAddService = services.length < MAX_BOOKING_ADDON_SERVICES;
+
+  function clearVerified(group?: MoveCheck) {
+    if (move)
+      setVerified((current) => (group ? { ...current, [group]: false } : {}));
+  }
 
   function addService(service: Service) {
     if (
@@ -107,6 +117,7 @@ export function InquiryDayEditor({
     )
       return;
 
+    clearVerified("services");
     setServices((current) => [
       ...current,
       {
@@ -117,6 +128,7 @@ export function InquiryDayEditor({
   }
 
   function updateService(key: string, fields: Partial<Service>) {
+    clearVerified("services");
     setServices((current) =>
       current.map((row) =>
         row.key === key ? { ...row, value: { ...row.value, ...fields } } : row,
@@ -125,8 +137,10 @@ export function InquiryDayEditor({
   }
 
   function pickItem(item: InquiryCatalogItem) {
-    if (item.kind === "venue")
+    if (item.kind === "venue" && item.id !== venue.id) {
+      clearVerified("venue_and_setup");
       setVenue({ id: item.id, name: item.name, details: "" });
+    }
 
     if (item.kind === "service")
       addService({
@@ -240,7 +254,11 @@ export function InquiryDayEditor({
 
   return (
     <form className="planning-day-editor" onSubmit={submit}>
-      <fieldset disabled={pending} className="planning-editor-section">
+      <fieldset
+        disabled={pending}
+        className="planning-editor-section"
+        onInput={() => clearVerified()}
+      >
         <legend>Date and time</legend>
         <p className="inquiry-secondary">All times use {zone}.</p>
         <div className="planning-editor-grid">
@@ -296,7 +314,11 @@ export function InquiryDayEditor({
           </FormField>
         </div>
       </fieldset>
-      <fieldset disabled={pending} className="planning-editor-section">
+      <fieldset
+        disabled={pending}
+        className="planning-editor-section"
+        onInput={() => clearVerified("venue_and_setup")}
+      >
         <legend>Venue and setup</legend>
         <div className="inquiry-workflow-actions">
           <Button
@@ -310,7 +332,10 @@ export function InquiryDayEditor({
             <Button
               variant="light"
               size="small"
-              onClick={() => setVenue({ id: null, name: "", details: "" })}
+              onClick={() => {
+                clearVerified("venue_and_setup");
+                setVenue({ id: null, name: "", details: "" });
+              }}
             >
               Use a custom venue
             </Button>
@@ -420,11 +445,12 @@ export function InquiryDayEditor({
               variant="light"
               size="small"
               aria-label={`Remove ${service.name || `service ${index + 1}`}`}
-              onClick={() =>
+              onClick={() => {
+                clearVerified("services");
                 setServices((current) =>
                   current.filter((row) => row.key !== key),
-                )
-              }
+                );
+              }}
             >
               Remove service
             </Button>
@@ -505,7 +531,20 @@ export function InquiryDayEditor({
           {inquiryDayCheckGroups.map((group) => (
             <div key={group} className="planning-move-check">
               <label>
-                <Input variant="plain" type="checkbox" name={group} required />
+                <Input
+                  variant="plain"
+                  type="checkbox"
+                  name={group}
+                  required
+                  checked={verified[group] ?? false}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setVerified((current) => ({
+                      ...current,
+                      [group]: checked,
+                    }));
+                  }}
+                />
                 {checkTitles[group]} verified
               </label>
               <FormField

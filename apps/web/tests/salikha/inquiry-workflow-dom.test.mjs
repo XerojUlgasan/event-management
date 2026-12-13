@@ -740,8 +740,22 @@ test("planning checks and secondary actions", async (t) => {
         await submit(form);
         assert.equal(requests.length, count);
 
-        for (const group of ["date_and_crew", "venue_and_setup", "services"])
-          form.elements[group].checked = true;
+        const groups = ["date_and_crew", "venue_and_setup", "services"];
+
+        for (const group of groups)
+          await act(async () => form.elements[group].click());
+
+        await act(async () => {
+          form.elements.date.value = "2099-03-10";
+          form.elements.date.dispatchEvent(
+            new Event("input", { bubbles: true }),
+          );
+        });
+
+        for (const group of groups) {
+          assert.equal(form.elements[group].checked, false);
+          await act(async () => form.elements[group].click());
+        }
 
         await submit(form);
         assert.deepEqual(requests.at(-1).action.checks, {
@@ -754,7 +768,7 @@ test("planning checks and secondary actions", async (t) => {
           state.days.map(({ status }) => status),
           ["moved", "scheduled", "scheduled"],
         );
-        assert.match(container.textContent, /Moved toMarch 9, 2099/);
+        assert.match(container.textContent, /Moved toMarch 10, 2099/);
 
         await clickText("button", "Cancel day");
         await clickText(".planning-day-action button", "Cancel day");

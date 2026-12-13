@@ -574,10 +574,7 @@ for (const [status, salesMilestone, badge, editable] of [
       dialog.textContent,
       /Original request.*Guest count22.*Original Garden.*West hall/,
     );
-    assert.match(
-      dialog.textContent,
-      /Agreed details.*Guest count30/,
-    );
+    assert.match(dialog.textContent, /Agreed details.*Guest count30/);
     assert.match(dialog.textContent, /December 5, 2099.*Time to be arranged/);
     assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);
@@ -1750,7 +1747,10 @@ test("customers can edit requested times and see the previous day after a confir
   await render(BookingList, { requestedId: booking.id });
   const dialog = document.querySelector("dialog");
   assert.match(dialog.textContent, /June 12, 2099.*Scheduled/);
-  assert.match(dialog.textContent, /May 21, 2099.*Moved.*Replacement date · Jun 12, 2099/);
+  assert.match(
+    dialog.textContent,
+    /May 21, 2099.*Moved.*Replacement date · Jun 12, 2099/,
+  );
   assert.equal(button("Edit times"), undefined);
   assert.equal(button("Save times"), undefined);
   assert.equal(writes().length, 0);
