@@ -148,6 +148,7 @@ export async function loadPreparationData(db: Kysely<DB>, bookingId: string) {
   const tasks = await selectPreparationTasks(db, bookingId)
     .select([
       "id",
+      "is_customer_visible as isCustomerVisible",
       "task",
       "notes",
       "due_at as dueAt",
@@ -162,6 +163,7 @@ export async function loadPreparationData(db: Kysely<DB>, bookingId: string) {
   const requirements = await selectPreparationRequirements(db, bookingId)
     .select([
       "id",
+      "is_customer_visible as isCustomerVisible",
       "requirement",
       "description",
       "notes",
@@ -178,6 +180,7 @@ export async function loadPreparationData(db: Kysely<DB>, bookingId: string) {
     .where("day.status", "=", "scheduled")
     .select([
       ...timelineActivityColumns,
+      "item.is_customer_visible as isCustomerVisible",
       "item.event_day_id as eventDayId",
       "item.description",
     ])

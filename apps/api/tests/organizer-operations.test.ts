@@ -1557,6 +1557,137 @@ test("confirmed organizers can manage private booking lists and per-day preparat
   );
 
   await t.test(
+    "shares only explicitly visible preparation and preserves state",
+    async () => {
+      const initial = await read();
+      assert.ok(initial.tasks.every((item) => !item.isCustomerVisible));
+      assert.ok(initial.requirements.every((item) => !item.isCustomerVisible));
+      assert.ok(initial.activities.every((item) => !item.isCustomerVisible));
+      const taskBefore = initial.tasks[0];
+      const taskShared = (
+        await read({
+          kind: "set_visibility",
+          target: "task",
+          ...revision(taskBefore),
+          isCustomerVisible: true,
+        })
+      ).tasks[0];
+      assert.equal(taskShared.isCustomerVisible, true);
+      assert.equal(taskShared.completedAt, taskBefore.completedAt);
+      await reject(409, {
+        kind: "set_visibility",
+        target: "task",
+        ...revision(taskBefore),
+        isCustomerVisible: false,
+      });
+      const reqBefore = initial.requirements[0];
+      const reqShared = (
+        await read({
+          kind: "set_visibility",
+          target: "requirement",
+          ...revision(reqBefore),
+          isCustomerVisible: true,
+        })
+      ).requirements[0];
+      assert.equal(reqShared.receivedAt, reqBefore.receivedAt);
+      const activityBefore = initial.activities[0];
+      const activityShared = (
+        await read({
+          kind: "set_visibility",
+          target: "activity",
+          ...revision(activityBefore),
+          isCustomerVisible: true,
+        })
+      ).activities[0];
+      assert.equal(activityShared.finishedAt, activityBefore.finishedAt);
+      const conversation = await db
+        .insertInto("conversations")
+        .values({
+          organizer_id: organizer.id,
+          customer_id: customer.id,
+          booking_request_id: booking.id,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const path = `/v1/messages/conversations/${conversation.id}/preparation`;
+      const response = await app.request(path, {
+        headers: { Cookie: customer.cookie },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+      const data = await response.json();
+      assert.deepEqual(data, {
+        timeZone: "Asia/Manila",
+        tasks: [
+          {
+            task: taskShared.task,
+            isRequired: taskShared.isRequired,
+            dueAt: taskShared.dueAt,
+            completed: taskShared.completedAt !== null,
+          },
+        ],
+        requirements: [
+          {
+            requirement: reqShared.requirement,
+            description: reqShared.description,
+            isRequired: reqShared.isRequired,
+            dueAt: reqShared.dueAt,
+            received: reqShared.receivedAt !== null,
+          },
+        ],
+        activities: [
+          {
+            eventDay: "2000-03-02",
+            scheduledAt: activityShared.scheduledAt,
+            activity: activityShared.activity,
+            description: activityShared.description,
+          },
+        ],
+      });
+      assert.equal(
+        (await app.request(path, { headers: { Cookie: otherAdmin.cookie } }))
+          .status,
+        404,
+      );
+      await read({
+        kind: "set_visibility",
+        target: "task",
+        ...revision(taskShared),
+        isCustomerVisible: false,
+      });
+      const hidden = await app.request(path, {
+        headers: { Cookie: customer.cookie },
+      });
+      assert.deepEqual((await hidden.json()).tasks, []);
+
+      const created = (
+        await read({
+          ...requirement,
+          requirement: "Shared on creation",
+          isCustomerVisible: true,
+        })
+      ).requirements.find((item) => item.requirement === "Shared on creation");
+
+      assert.ok(created?.isCustomerVisible);
+
+      const edited = (
+        await read({
+          kind: "edit_requirement",
+          ...revision(created),
+          requirement: created.requirement,
+          description: "Edited description",
+          notes: created.notes,
+          dueAt: created.dueAt,
+          isRequired: created.isRequired,
+        })
+      ).requirements.find((item) => item.id === created.id);
+
+      assert.ok(edited?.isCustomerVisible);
+      assert.equal(edited.description, "Edited description");
+    },
+  );
+
+  await t.test(
     "shares exactly one day and revokes staff links without changing progress",
     async () => {
       const secret = randomBytes(32).toString("hex");
@@ -1597,6 +1728,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
             event_day_id: day.id,
             activity: "Sound check",
             description: "Private activity notes",
+            is_customer_visible: true,
             scheduled_at: "2000-03-07T00:30:00Z",
           },
           {

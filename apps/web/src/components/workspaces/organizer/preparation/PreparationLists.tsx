@@ -102,6 +102,8 @@ type ChecklistRow = {
   updatedAt: string;
   title: string;
   detail?: string;
+  description?: string | null;
+  isCustomerVisible: boolean;
   checked: boolean;
   late?: boolean;
   cells: [ReactNode, ReactNode];
@@ -141,11 +143,26 @@ function ChecklistTable({
       }
     >
       <PreparationListHeading
-        columns={target === "activity" ? columns : [...columns, "Status"]}
+        columns={
+          target === "activity"
+            ? [...columns, "Customer view"]
+            : [...columns, "Status", "Customer view"]
+        }
       />
       <List role="list" aria-label={label}>
         {rows.map(
-          ({ id, updatedAt, title, detail, checked, late, cells, editor }) => (
+          ({
+            id,
+            updatedAt,
+            title,
+            detail,
+            description,
+            isCustomerVisible,
+            checked,
+            late,
+            cells,
+            editor,
+          }) => (
             <li className="preparation-row" key={id}>
               <div className="preparation-checklist-task">
                 <label className="preparation-check-target">
@@ -173,6 +190,7 @@ function ChecklistTable({
                     {title}
                   </RowTitle>
                   {detail && <small>{detail}</small>}
+                  {description && <small>{description}</small>}
                 </div>
               </div>
               <PreparationColumn label={columns[1]}>
@@ -190,6 +208,40 @@ function ChecklistTable({
                   </Badge>
                 </PreparationColumn>
               )}
+              <div className="preparation-visibility">
+                <span className="preparation-visibility-label">
+                  Show to customer
+                </span>
+                <Button
+                  variant="plain"
+                  className="preparation-visibility-switch"
+                  role="switch"
+                  aria-label={`Show ${title} to customer`}
+                  aria-checked={isCustomerVisible}
+                  aria-disabled={busy || undefined}
+                  onClick={() => {
+                    if (busy) return;
+
+                    void onSave({
+                      kind: "set_visibility",
+                      target,
+                      id,
+                      expectedUpdatedAt: updatedAt,
+                      isCustomerVisible: !isCustomerVisible,
+                    });
+                  }}
+                >
+                  <span aria-hidden="true">
+                    {isCustomerVisible ? "Shared" : "Private"}
+                  </span>
+                  <span
+                    className="preparation-visibility-track"
+                    aria-hidden="true"
+                  >
+                    <span />
+                  </span>
+                </Button>
+              </div>
             </li>
           ),
         )}
@@ -218,6 +270,7 @@ export function Checklist({
         busy={busy}
         onAdd={() => onEdit({ kind: "task" })}
       />
+      <p className="preparation-sharing-hint">Notes stay private.</p>
       <ChecklistTable
         target="task"
         columns={["Task", "Due date", "Required"]}
@@ -227,6 +280,7 @@ export function Checklist({
           id: task.id,
           updatedAt: task.updatedAt,
           title: task.task,
+          isCustomerVisible: task.isCustomerVisible,
           checked: task.completedAt !== null,
           late: overdue(task.dueAt, clock),
           cells: [
@@ -263,6 +317,9 @@ export function Requirements({
         busy={busy}
         onAdd={() => onEdit({ kind: "requirement" })}
       />
+      <p className="preparation-sharing-hint">
+        Sharing includes the description. Notes stay private.
+      </p>
       <ChecklistTable
         target="requirement"
         columns={["Requirement", "Deadline", "Received at"]}
@@ -275,6 +332,8 @@ export function Requirements({
           updatedAt: item.updatedAt,
           title: item.requirement,
           detail: item.isRequired ? "Required" : "Optional",
+          description: item.description,
+          isCustomerVisible: item.isCustomerVisible,
           checked: item.receivedAt !== null,
           late: overdue(item.dueAt, clock),
           cells: [
@@ -388,6 +447,9 @@ export function Timeline({
               Add activity
             </Button>
           </StaffLinkControls>
+          <p className="preparation-sharing-hint">
+            Customer sharing includes the description. Notes stay private.
+          </p>
           <ChecklistTable
             target="activity"
             columns={timelineColumns}
@@ -397,6 +459,8 @@ export function Timeline({
               id: item.id,
               updatedAt: item.updatedAt,
               title: item.activity,
+              description: item.description,
+              isCustomerVisible: item.isCustomerVisible,
               checked: item.status === "completed",
               cells: [
                 <PreparationDateTime

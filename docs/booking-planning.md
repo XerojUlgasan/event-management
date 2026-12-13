@@ -6,6 +6,7 @@ Review a request in **My events** or open **Event details** in Messages.
 
 - **Original request** shows what you submitted. If you requested 22 guests and later agreed to 30, the original count stays at 22.
 - **Agreed details** shows the changes the organizer recorded. A cleared date appears as **Not provided**. If the organizer leaves a field unchanged, the event summary uses the original value.
+- **Customer Requirements**, **Checklist**, and **Event Timeline** in Messages show items the organizer shared with you. Reopen **Event details** to see the latest saved changes.
 - **Requested days** are separate event days. Choose two dates only if you want both days. Leave dates blank if you don't know them yet, or select the flexible option to describe a preference. You can add missing times later. For an overnight event, select the next-day option.
 - **Operational schedule** shows whether a day was scheduled, moved, postponed or cancelled. A quote leaves the calendar unchanged. When the organizer confirms your booking, all agreed days appear on the schedule together.
 
@@ -35,6 +36,8 @@ Business owners and admins can open preparation once a booking is confirmed in M
 - **Event Timeline** shows one scheduled day at a time. Select **Add activity** to enter a planned time. Tick an activity to record the current time under **Time finished**. Clear its checkbox to reopen it and clear the finish time. The scheduled time stays in place.
 
 Both booking lists work before any day is scheduled. They show the earliest deadlines first and undated items last. Optional items can be overdue, but only unfinished required items count toward the remaining required work. Times use the booking's time zone.
+
+Items start private. Use **Show to customer** when adding or editing an item, or switch **Customer view** on its row to save visibility immediately. Shared requirements and activities include their descriptions. Notes stay private.
 
 ### Share an event day with staff
 

@@ -604,6 +604,7 @@ enum EventTimelineStatus {
 
 // SQL requires a finish time exactly when the activity is completed.
 model EventTimelineItem {
+  isCustomerVisible Boolean @default(false) @map("is_customer_visible")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   eventDayId String @map("event_day_id") @db.Uuid
   activity String
@@ -620,6 +621,7 @@ model EventTimelineItem {
 }
 
 model EventChecklistItem {
+  isCustomerVisible Boolean @default(false) @map("is_customer_visible")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingId String @map("booking_id") @db.Uuid
   task String
@@ -636,6 +638,7 @@ model EventChecklistItem {
 }
 
 model EventCustomerRequirement {
+  isCustomerVisible Boolean @default(false) @map("is_customer_visible")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingId String @map("booking_id") @db.Uuid
   requirement String

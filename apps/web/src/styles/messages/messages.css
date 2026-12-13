@@ -587,6 +587,54 @@
   line-height: 1.7;
   margin: 18px 0;
 }
+.conversation-preparation {
+  display: grid;
+  gap: 18px;
+  margin-block-start: 24px;
+  overflow-wrap: anywhere;
+}
+.conversation-preparation > section {
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border-default);
+}
+.conversation-preparation h4,
+.conversation-preparation h5 {
+  margin: 0;
+  font-size: 14px;
+}
+.conversation-preparation h5 {
+  margin-block-start: 12px;
+}
+.conversation-preparation p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.conversation-preparation-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.conversation-preparation-list > li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font-size: 14px;
+}
+.conversation-preparation-list > li > time {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.conversation-preparation-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .conversation-ai-notes {
   margin-block: 16px;
   padding: 12px 14px;

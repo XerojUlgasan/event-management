@@ -58,6 +58,7 @@ function fixture() {
         notes: "Call owner",
         dueAt: "2020-12-10T02:00:00.000Z",
         isRequired: true,
+        isCustomerVisible: false,
         completedAt: null,
       },
       {
@@ -67,6 +68,7 @@ function fixture() {
         notes: null,
         dueAt: "2020-12-09T02:00:00.000Z",
         isRequired: false,
+        isCustomerVisible: false,
         completedAt: null,
       },
       {
@@ -76,6 +78,7 @@ function fixture() {
         notes: null,
         dueAt: null,
         isRequired: true,
+        isCustomerVisible: false,
         completedAt: "2026-12-01T00:00:00.000Z",
       },
     ],
@@ -88,6 +91,7 @@ function fixture() {
         notes: "Keep private",
         dueAt: "2020-12-10T02:00:00.000Z",
         isRequired: true,
+        isCustomerVisible: false,
         receivedAt: null,
       },
     ],
@@ -98,6 +102,7 @@ function fixture() {
         eventDayId: day1,
         activity: "Staff arrival",
         description: "Brief crew",
+        isCustomerVisible: false,
         scheduledAt: "2026-12-20T01:00:00.000Z",
         status: "pending",
         finishedAt: null,
@@ -108,6 +113,7 @@ function fixture() {
         eventDayId: day2,
         activity: "Second day setup",
         description: null,
+        isCustomerVisible: false,
         scheduledAt: "2026-12-21T02:00:00.000Z",
         status: "pending",
         finishedAt: null,
@@ -204,7 +210,9 @@ after(async () => {
 function backend(state = fixture()) {
   const requests = [];
   let failGet = false,
-    failWrite = false;
+    failWrite = false,
+    staleWrite = false,
+    writeGate;
   globalThis.fetch = async (url, options) => {
     assert.equal(
       new URL(url).pathname,
@@ -226,10 +234,18 @@ function backend(state = fixture()) {
     } else {
       assert.equal(options.method, "POST");
 
+      if (writeGate) await writeGate;
+
       if (failWrite) {
         failWrite = false;
 
         return Response.json({ error: "Save failed" }, { status: 503 });
+      }
+
+      if (staleWrite) {
+        staleWrite = false;
+
+        return Response.json({ error: "Stale item" }, { status: 409 });
       }
 
       const item = [
@@ -237,6 +253,9 @@ function backend(state = fixture()) {
         ...state.requirements,
         ...state.activities,
       ].find((entry) => entry.id === action.id);
+
+      if (action.kind === "set_visibility")
+        item.isCustomerVisible = action.isCustomerVisible;
 
       if (action.kind === "set_completion" && action.target === "task")
         item.completedAt = action.completed ? "2026-12-12T04:00:00.000Z" : null;
@@ -298,6 +317,20 @@ function backend(state = fixture()) {
     },
     failNextWrite() {
       failWrite = true;
+    },
+    staleNextWrite() {
+      staleWrite = true;
+    },
+    holdWrites() {
+      let release;
+      writeGate = new Promise((resolve) => {
+        release = resolve;
+      });
+
+      return () => {
+        writeGate = undefined;
+        release();
+      };
     },
   };
 }
@@ -379,6 +412,138 @@ function lastAction(api) {
 function row(title) {
   return button(title).closest("li");
 }
+
+test("visibility switches save immediately for each item and preserve completion", async () => {
+  const api = backend();
+  await render();
+  const taskSwitch = button("Show Confirm venue to customer");
+  taskSwitch.focus();
+  assert.equal(taskSwitch.getAttribute("role"), "switch");
+  assert.equal(taskSwitch.getAttribute("aria-checked"), "false");
+  await click("Show Confirm venue to customer");
+  assert.equal(document.activeElement, taskSwitch);
+  assert.deepEqual(lastAction(api), {
+    kind: "set_visibility",
+    target: "task",
+    id: taskId,
+    expectedUpdatedAt: revision,
+    isCustomerVisible: true,
+  });
+  assert.equal(taskSwitch.getAttribute("aria-checked"), "true");
+  assert.equal(api.state.tasks[0].completedAt, null);
+  await click("Complete Confirm venue");
+  assert.equal(
+    button("Show Confirm venue to customer").getAttribute("aria-checked"),
+    "true",
+  );
+  await click("Show Confirm venue to customer");
+  assert.equal(api.state.tasks[0].isCustomerVisible, false);
+  assert.ok(api.state.tasks[0].completedAt);
+
+  await click("Customer Requirements");
+  assert.match(row("Guest list").textContent, /Final names/);
+  assert.doesNotMatch(row("Guest list").textContent, /Keep private/);
+  await click("Show Guest list to customer");
+  assert.equal(lastAction(api).target, "requirement");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+  await click("Event Timeline");
+  assert.match(row("Staff arrival").textContent, /Brief crew/);
+  await click("Show Staff arrival to customer");
+  assert.equal(lastAction(api).target, "activity");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+  await act(async () => root.unmount());
+  root = undefined;
+  await render();
+  await click("Customer Requirements");
+  assert.equal(
+    button("Show Guest list to customer").getAttribute("aria-checked"),
+    "true",
+  );
+});
+
+test("visibility save failures retain saved state and stale conflicts reload", async () => {
+  const api = backend();
+  await render();
+  api.failNextWrite();
+  await click("Show Confirm venue to customer");
+  assert.match(document.body.textContent, /Save failed/);
+  assert.equal(
+    button("Show Confirm venue to customer").getAttribute("aria-checked"),
+    "false",
+  );
+  api.staleNextWrite();
+  await click("Show Confirm venue to customer");
+  assert.match(document.body.textContent, /Stale item/);
+  assert.equal(
+    button("Show Confirm venue to customer").getAttribute("aria-checked"),
+    "false",
+  );
+  await click("Reload preparation");
+  assert.equal(
+    button("Show Confirm venue to customer").getAttribute("aria-checked"),
+    "false",
+  );
+  await click("Show Confirm venue to customer");
+  assert.equal(
+    button("Show Confirm venue to customer").getAttribute("aria-checked"),
+    "true",
+  );
+});
+
+test("visibility ignores repeated clicks while a save is pending", async () => {
+  const api = backend();
+  await render();
+  const release = api.holdWrites();
+  await click("Show Confirm venue to customer");
+  const toggle = button("Show Confirm venue to customer");
+  assert.equal(toggle.getAttribute("aria-disabled"), "true");
+  await click("Show Confirm venue to customer");
+  assert.equal(
+    api.requests.filter(({ method }) => method === "POST").length,
+    1,
+  );
+  await act(async () => release());
+  assert.equal(toggle.getAttribute("aria-checked"), "true");
+});
+
+test("add and edit dialogs save explicit visibility for all item types", async () => {
+  const api = backend();
+  await render();
+  await click("Add task");
+  assert.equal(field("Show to customer").checked, false);
+  await fill("Task", "Share task");
+  await fill("Show to customer");
+  await click("Save task");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+  await click("Share task");
+  assert.equal(field("Show to customer").checked, true);
+  await click("Save task");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+
+  await click("Customer Requirements");
+  await click("Add requirement");
+  assert.equal(field("Show to customer").checked, false);
+  await fill("Requirement", "Share requirement");
+  await fill("Show to customer");
+  await click("Save requirement");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+  await click("Share requirement");
+  assert.equal(field("Show to customer").checked, true);
+  await click("Save requirement");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+
+  await click("Event Timeline");
+  await click("Add activity");
+  assert.equal(field("Show to customer").checked, false);
+  await fill("Activity", "Share activity");
+  await fill("Show to customer");
+  await click("Save activity");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+  await click("Share activity");
+  assert.equal(field("Show to customer").checked, true);
+  await click("Save activity");
+  assert.equal(lastAction(api).isCustomerVisible, true);
+});
 
 test("the authorized page snapshot is immediately editable without a second read", async () => {
   const api = backend();
@@ -670,6 +835,7 @@ test("task and requirement editors send their fields in the event time zone", as
     notes: "Call owner",
     dueAt: "2026-12-11T02:15:00.000Z",
     isRequired: true,
+    isCustomerVisible: false,
   });
   await click("Customer Requirements");
   await click("Guest list");
@@ -686,6 +852,7 @@ test("task and requirement editors send their fields in the event time zone", as
     notes: "Keep private",
     dueAt: "2026-12-11T06:00:00.000Z",
     isRequired: true,
+    isCustomerVisible: false,
   });
   await click("Add requirement");
   await fill("Requirement", "Table plan");
@@ -711,6 +878,7 @@ test("activity editor schedules on the selected day and changes preserve descrip
     eventDayId: day2,
     activity: "Sound check",
     description: "Test microphones",
+    isCustomerVisible: false,
     scheduledAt: "2026-12-21T05:30:00.000Z",
   });
   await click("Second day setup");
@@ -724,6 +892,7 @@ test("activity editor schedules on the selected day and changes preserve descrip
     eventDayId: day2,
     activity: "Second day setup revised",
     description: null,
+    isCustomerVisible: false,
     scheduledAt: "2026-12-21T03:45:00.000Z",
   });
 });

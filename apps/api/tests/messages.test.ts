@@ -1500,3 +1500,17 @@ test("customer conversation and thread pages are bounded, scoped, and keep preci
     .where("id", "in", conversations)
     .execute();
 });
+
+test("unlinked customer conversation has no preparation and denies other customers", async () => {
+  const thread = await read(
+    await call("/messages/conversation", "GET", undefined, customerCookie),
+    200,
+  );
+  const path = `/messages/conversations/${thread.conversation.id}/preparation`;
+  const response = await call(path, "GET", undefined, customerCookie);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(await response.json(), null);
+  await read(await call(path, "GET", undefined, otherCustomerCookie), 404);
+  assert.equal((await call(path, "POST", {}, customerCookie)).status, 404);
+});

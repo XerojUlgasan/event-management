@@ -1,4 +1,8 @@
 import {
+  getCustomerPreparationRoute,
+  getCustomerPreparationRouteHandler,
+} from "./get-customer-preparation.js";
+import {
   retryCustomerMessageRoute,
   retryCustomerMessageRouteHandler,
   retryAdminMessageRoute,
@@ -110,6 +114,7 @@ routes.openapi(
   getCustomerConversationByIdRoute,
   getCustomerConversationByIdRouteHandler,
 );
+routes.openapi(getCustomerPreparationRoute, getCustomerPreparationRouteHandler);
 routes.openapi(sendCustomerMessageRoute, sendCustomerMessageRouteHandler);
 routes.openapi(listAdminConversationsRoute, listAdminConversationsRouteHandler);
 routes.openapi(getAdminConversationRoute, getAdminConversationRouteHandler);

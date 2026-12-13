@@ -1,4 +1,5 @@
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
+import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
 import { request } from "../../http/request";
 
 type PersistedChatMessage =
@@ -110,6 +111,11 @@ export const getMyLatestBookingDraft = async () => {
 export const getMyConversationById = (id: string, cursor?: string) =>
   request<ChatThread>(
     `/messages/conversations/${encodeURIComponent(id)}${cursorQuery(cursor)}`,
+  );
+
+export const getMyConversationPreparation = (id: string) =>
+  request<CustomerEventPreparation | null>(
+    `/messages/conversations/${encodeURIComponent(id)}/preparation`,
   );
 
 export const sendMyMessage = (

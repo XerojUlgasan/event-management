@@ -59,17 +59,22 @@ export function getEventPreparation(db: Kysely<DB>, target: PreparationTarget) {
 
 type CompletionAction = Extract<PreparationAction, { kind: "set_completion" }>;
 
+type VisibilityAction = Extract<PreparationAction, { kind: "set_visibility" }>;
+
 type TaskAction =
   | Extract<PreparationAction, { kind: "add_task" | "edit_task" }>
-  | CompletionAction;
+  | CompletionAction
+  | VisibilityAction;
 
 type RequirementAction =
   | Extract<PreparationAction, { kind: "add_requirement" | "edit_requirement" }>
-  | CompletionAction;
+  | CompletionAction
+  | VisibilityAction;
 
 type ActivityAction =
   | Extract<PreparationAction, { kind: "add_activity" | "edit_activity" }>
-  | CompletionAction;
+  | CompletionAction
+  | VisibilityAction;
 
 function completionAction(action: PreparationAction) {
   // Older clients send separate commands for each preparation list.
@@ -125,6 +130,7 @@ async function saveTask(
         booking_id: bookingId,
         task: action.task,
         notes: action.notes,
+        is_customer_visible: action.isCustomerVisible,
         ...deadline(action),
       })
       .execute();
@@ -150,7 +156,20 @@ async function saveTask(
 
   if (action.kind === "edit_task") {
     await update
-      .set({ task: action.task, notes: action.notes, ...deadline(action) })
+      .set({
+        task: action.task,
+        notes: action.notes,
+        is_customer_visible: action.isCustomerVisible,
+        ...deadline(action),
+      })
+      .execute();
+
+    return;
+  }
+
+  if (action.kind === "set_visibility") {
+    await update
+      .set({ is_customer_visible: action.isCustomerVisible })
       .execute();
 
     return;
@@ -203,6 +222,14 @@ async function saveRequirement(
     return;
   }
 
+  if (action.kind === "set_visibility") {
+    await update
+      .set({ is_customer_visible: action.isCustomerVisible })
+      .execute();
+
+    return;
+  }
+
   const completion = changeCompletion(
     action.completed,
     current.received_at !== null,
@@ -226,6 +253,7 @@ function requirementDetails(
     requirement: action.requirement,
     description: action.description,
     notes: action.notes,
+    is_customer_visible: action.isCustomerVisible,
     ...deadline(action),
   };
 }
@@ -251,6 +279,7 @@ function scheduledActivity(
   return {
     activity: action.activity,
     description: action.description,
+    is_customer_visible: action.isCustomerVisible,
     scheduled_at: scheduledAt,
   };
 }
@@ -333,6 +362,14 @@ async function saveActivity(
     return;
   }
 
+  if (action.kind === "set_visibility") {
+    await update
+      .set({ is_customer_visible: action.isCustomerVisible })
+      .execute();
+
+    return;
+  }
+
   return completeTimelineActivity(trx, day.id, current, action);
 }
 
@@ -398,6 +435,7 @@ export function saveEventPreparation(
         error = await saveActivity(trx, booking, action);
         break;
       case "set_completion":
+      case "set_visibility":
         switch (action.target) {
           case "task":
             error = await saveTask(trx, booking.bookingId, action);

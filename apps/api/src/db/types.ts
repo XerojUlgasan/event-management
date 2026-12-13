@@ -156,6 +156,7 @@ export interface EventChecklistItems {
   created_at: Generated<Timestamp>;
   due_at: Timestamp | null;
   id: Generated<string>;
+  is_customer_visible: Generated<boolean>;
   is_required: boolean;
   notes: string | null;
   task: string;
@@ -168,6 +169,7 @@ export interface EventCustomerRequirements {
   description: string | null;
   due_at: Timestamp | null;
   id: Generated<string>;
+  is_customer_visible: Generated<boolean>;
   is_required: boolean;
   notes: string | null;
   received_at: Timestamp | null;
@@ -217,6 +219,7 @@ export interface EventTimelineItems {
   event_day_id: string;
   finished_at: Timestamp | null;
   id: Generated<string>;
+  is_customer_visible: Generated<boolean>;
   scheduled_at: Timestamp;
   status: Generated<EventTimelineStatus>;
   updated_at: Generated<Timestamp>;
