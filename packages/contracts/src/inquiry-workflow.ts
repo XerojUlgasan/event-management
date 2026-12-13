@@ -104,8 +104,6 @@ export function inquiryPlanningScope(
       venueAssigned ||
       requestedServices ||
       servicesAssigned,
-    venuePending: hasVenuePreference && !venueAssigned,
-    servicesPending: requestedServices && !servicesAssigned,
   };
 }
 
@@ -118,10 +116,8 @@ export function applicableInquiryDayChecks(
   return inquiryDayCheckGroups.filter(
     (group) =>
       group === "date_and_crew" ||
-      (group === "venue_and_setup" &&
-        (hasDayVenue(day) || scope.venuePending)) ||
-      (group === "services" &&
-        (day.services.length > 0 || scope.servicesPending)),
+      (group === "venue_and_setup" && hasDayVenue(day)) ||
+      (group === "services" && day.services.length > 0),
   );
 }
 

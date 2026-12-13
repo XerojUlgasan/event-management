@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { InquiryCheck } from "@event-management/contracts/inquiry-workflow";
 import type { PlanningDay } from "../src/data/booking-requests/list-booking-event-days.js";
-import { workflowChecks } from "../src/services/booking-requests/inquiry-workflow-scope.js";
+import {
+  visibleWorkflowChecks,
+  workflowChecks,
+} from "../src/services/booking-requests/inquiry-workflow-scope.js";
 
 const first: PlanningDay = {
   id: "first",
@@ -94,5 +97,60 @@ test("the booking has one budget check and unchecked new days remain independent
     checks
       .filter(({ dayId }) => dayId === "third")
       .every(({ status }) => status === "unchecked"),
+  );
+});
+
+test("original preferences never add a check to a day without an assignment", () => {
+  const noAssignments = {
+    venueId: null,
+    venueName: null,
+    venueDetails: null,
+    setup: null,
+    services: [],
+  };
+  const venueOnly = { ...first, services: [] };
+  const servicesOnly = {
+    ...second,
+    ...noAssignments,
+    services: second.services,
+  };
+  const preferred = {
+    ...context,
+    hasPackage: true,
+    hasVenuePreference: true,
+    servicePreferences: first.services,
+  };
+
+  const checks = (days: PlanningDay[]) => {
+    const scope = { ...preferred, days };
+
+    return visibleWorkflowChecks(scope, workflowChecks(scope, reviewed)).map(
+      ({ dayId, group }) => [dayId, group],
+    );
+  };
+
+  assert.deepEqual(checks([venueOnly, servicesOnly]), [
+    ["first", "date_and_crew"],
+    ["first", "venue_and_setup"],
+    ["second", "date_and_crew"],
+    ["second", "services"],
+    [null, "budget"],
+  ]);
+  assert.deepEqual(checks([{ ...first, ...noAssignments }, servicesOnly]), [
+    ["first", "date_and_crew"],
+    ["second", "date_and_crew"],
+    ["second", "services"],
+    [null, "budget"],
+  ]);
+  assert.deepEqual(
+    checks([
+      { ...first, ...noAssignments },
+      { ...second, ...noAssignments },
+    ]),
+    [
+      ["first", "date_and_crew"],
+      ["second", "date_and_crew"],
+      [null, "budget"],
+    ],
   );
 });

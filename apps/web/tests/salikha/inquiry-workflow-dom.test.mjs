@@ -661,22 +661,32 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
 
     await t.test(
-      "a day enables crew when only the venue check is locked",
+      "a saved package-only day needs only the crew check",
       async () => {
         await reset({
-          checks: [
-            check(dayId, "date_and_crew"),
-            check(dayId, "venue_and_setup", {
-              blockedReason: "Choose a venue.",
-            }),
-          ],
+          hasPackage: true,
+          hasVenuePreference: true,
+          submittedScope: {
+            ...initialState.submittedScope,
+            venue: "Garden Hall",
+          },
+          days: [{ ...plannedDay, venueName: null, setup: null, services: [] }],
+          checks: [check(dayId, "date_and_crew"), check(null, "budget")],
         });
         assert.equal(checkbox("date_and_crew").disabled, false);
-        assert.equal(checkbox("venue_and_setup").disabled, true);
-        assert.equal(editor().querySelector('input[name="services"]'), null);
-        assert.match(editor().textContent, /0 of 2 checked/);
+        assert.doesNotMatch(
+          editor().textContent,
+          /Choose a venue|Venue available|Services can be delivered/,
+        );
+        assert.match(editor().textContent, /0 of 1 checked/);
         await act(async () => checkbox("date_and_crew").click());
         assert.equal(requests.at(-1).action.group, "date_and_crew");
+        assert.match(editor().textContent, /1 of 1 checked/);
+        assert.match(planning().textContent, /1 of 1 days ready/);
+        assert.match(
+          find('[aria-label="Event days"]', planning()).textContent,
+          /Ready/,
+        );
       },
     );
 

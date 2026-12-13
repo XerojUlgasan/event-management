@@ -1851,6 +1851,208 @@ test("a venue-only quote can confirm and move with exactly its two checks", asyn
   );
 });
 
+test("removing an outside venue leaves a package-only day ready to quote, confirm and move", async () => {
+  const business = await organizer("Package planning");
+  const admin = await account(business, "admin");
+  const outsider = await account(
+    await organizer("Unrelated business"),
+    "admin",
+  );
+  const customer = await account();
+  const { inquiryId } = await submitInquiry(business, customer);
+  const path = workflowPath(inquiryId);
+  const inquiry = `${operations}/inquiries/${inquiryId}`;
+  const { bookingRequest } = await call(inquiry, 200, admin);
+  await call(`${inquiry}/custom-package`, 200, admin, {
+    name: "Wedding package",
+    maxGuests: 100,
+    price: { kind: "fixed", currency: "PHP", amountMinor: 19800000 },
+    expectedBookingUpdatedAt: bookingRequest.updatedAt,
+  });
+
+  let state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  const dayId = state.days[0]!.id;
+  const original = state.submittedScope;
+  assert.equal(original.venue, "Hilltop Pavilion");
+
+  async function save(action: InquiryWorkflowAction, status = 200) {
+    const result = await call(
+      path,
+      status,
+      admin,
+      actionPayload(state.revision, action, state.bookingRevision),
+    );
+
+    if (status === 200) state = inquiryWorkflowSchema.parse(result);
+  }
+
+  const assigned = { ...plannedDay, services: [] };
+  await save({ kind: "save_day", dayId, day: assigned });
+  await save({
+    kind: "record_check",
+    dayId,
+    group: "venue_and_setup",
+    status: "works",
+    note: "Private venue review",
+  });
+  await save({
+    kind: "record_check",
+    dayId,
+    group: "date_and_crew",
+    status: "works",
+    note: null,
+  });
+  const removed = { ...assigned, venueName: null };
+  const beforeRemoval = state;
+  await save({ kind: "save_day", dayId, day: removed });
+  const removalState = state;
+  assert.deepEqual(await call(path, 200, admin), removalState);
+  assert.deepEqual(state.submittedScope, original);
+  assert.deepEqual(
+    state.checks.map(({ group, status, stale }) => [group, status, stale]),
+    [
+      ["date_and_crew", "works", false],
+      ["budget", "unchecked", false],
+    ],
+  );
+  await call(
+    path,
+    409,
+    admin,
+    actionPayload(
+      beforeRemoval.revision,
+      { kind: "save_day", dayId, day: assigned },
+      beforeRemoval.bookingRevision,
+    ),
+  );
+  await call(
+    path,
+    404,
+    outsider,
+    actionPayload(
+      state.revision,
+      { kind: "save_day", dayId, day: assigned },
+      state.bookingRevision,
+    ),
+  );
+
+  for (const group of ["venue_and_setup", "services"] as const)
+    for (const status of ["works", "issue", "unchecked"] as const)
+      await save(
+        { kind: "record_check", dayId, group, status, note: null },
+        409,
+      );
+
+  assert.deepEqual(await call(path, 200, admin), removalState);
+  assert.equal(
+    (await call(`${inquiry}/quotations`, 200, admin)).quotations.length,
+    0,
+  );
+
+  await save({ kind: "save_day", dayId, day: assigned });
+  assert.equal(
+    state.checks.find(({ group }) => group === "venue_and_setup")?.stale,
+    true,
+  );
+  assert.ok(state.history.some(({ note }) => note === "Private venue review"));
+  await save({ kind: "save_day", dayId, day: removed });
+
+  const { preparation } = await call(
+    `${inquiry}/quotations/prepare`,
+    200,
+    admin,
+  );
+  assert.deepEqual(preparation.dayBlockers, {});
+  assert.deepEqual(preparation.blockers, []);
+  const offer = {
+    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
+    expectedDraftRevision: null,
+    packageId: preparation.packageId,
+    currentOffer: null,
+    revisionReason: null,
+    items: [],
+  };
+  const { draft } = await call(
+    `${inquiry}/quotations/draft`,
+    200,
+    admin,
+    offer,
+  );
+  const reloaded = await call(`${inquiry}/quotations/prepare`, 200, admin);
+  assert.equal(reloaded.preparation.draft.revision, draft.revision);
+  const { quotation } = await call(`${inquiry}/quotations/send`, 200, admin, {
+    ...offer,
+    requestId: randomUUID(),
+    expectedDraftRevision: draft.revision,
+  });
+  assert.equal(quotation.totalAmountMinor, 19800000);
+  assert.equal(quotation.scope.days[0].venueName, null);
+  assert.deepEqual(quotation.scope.days[0].services, []);
+  const customerQuotes = await call(
+    `/booking-requests/${inquiryId}/quotations`,
+    200,
+    customer,
+  );
+  assert.deepEqual(customerQuotes.quotations[0].scope, quotation.scope);
+  assert.equal(customerQuotes.quotations[0].totalAmountMinor, 19800000);
+  state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  assert.equal(state.days[0]!.status, "requested");
+
+  const confirmationPath = `${inquiry}/confirmation`;
+  const issued = await call(confirmationPath, 200, admin);
+  assert.equal(issued.currentQuote.id, quotation.id);
+  assert.deepEqual(issued.blockers, []);
+  assert.equal(issued.budget.reviewed, false);
+  assert.equal(issued.canConfirm, false);
+  const confirmation = {
+    quotationId: quotation.id,
+    budgetRevision: issued.budget.revision,
+  };
+  await call(confirmationPath, 409, admin, confirmation);
+  await call(`${confirmationPath}/budget`, 200, admin, {
+    ...confirmation,
+    reviewed: true,
+  });
+  const confirmed = await call(confirmationPath, 200, admin, confirmation);
+  assert.equal(confirmed.brief.days[0].status, "scheduled");
+  state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+
+  const check = { status: "works", note: null } as const;
+  const move = {
+    kind: "move_day",
+    dayId,
+    day: {
+      ...removed,
+      date: "2099-12-08",
+      startsAt: "2099-12-08T10:00:00Z",
+      endsAt: "2099-12-08T13:00:00Z",
+    },
+    checks: { date_and_crew: check },
+  } as const;
+  await save(
+    { ...move, checks: { ...move.checks, venue_and_setup: check } },
+    409,
+  );
+  await save(move);
+  const fresh = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+
+  const replacement = fresh.days.find(({ status }) => status === "scheduled")!;
+
+  assert.equal(replacement.date, move.day.date);
+  assert.equal(
+    fresh.days.find(({ id }) => id === dayId)?.replacementEventDayId,
+    replacement.id,
+  );
+  assert.deepEqual(
+    fresh.checks
+      .filter((entry) => entry.dayId === replacement.id)
+      .map(({ group, status, stale }) => [group, status, stale]),
+    [["date_and_crew", "works", false]],
+  );
+});
+
 test("planning edits invalidate only affected checks and reject stale or foreign writes", async () => {
   const business = await organizer("Planning checks");
   const admin = await account(business, "admin");
