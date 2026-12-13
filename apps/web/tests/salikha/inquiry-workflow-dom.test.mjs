@@ -65,6 +65,9 @@ test("planning checks and secondary actions", async (t) => {
     const { default: Panel } = await server.ssrLoadModule(
       "/src/components/workspaces/organizer/operations/InquiryWorkflowPanel.tsx",
     );
+    const { saveInquiryWorkflowSchema } = await server.ssrLoadModule(
+      "@event-management/contracts/inquiry-workflow",
+    );
     const uiPath = fileURLToPath(
       new URL("../../../../packages/ui/src/index.ts", import.meta.url),
     );
@@ -453,14 +456,12 @@ test("planning checks and secondary actions", async (t) => {
           container.querySelector('input[value="works"]').click(),
         );
         await submit();
-        assert.equal(
-          requests.at(-1).expectedBudgetRevision,
-          state.budgetRevision,
-        );
-        assert.deepEqual(requests.at(-1).action, {
+        const request = saveInquiryWorkflowSchema.parse(requests.at(-1));
+        assert.deepEqual(request.action, {
           kind: "record_check",
           dayId: null,
           group: "budget",
+          expectedBudgetRevision: state.budgetRevision,
           status: "works",
           note: null,
         });

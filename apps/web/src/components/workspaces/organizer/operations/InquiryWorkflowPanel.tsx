@@ -192,16 +192,7 @@ function WorkflowContent({
     setBusy(true);
     setError("");
     const ticket = generation.current;
-    const budgetRevision =
-      action.kind === "record_check" && action.group === "budget"
-        ? state.budgetRevision
-        : undefined;
-    const key = JSON.stringify([
-      state.revision,
-      state.bookingRevision,
-      budgetRevision,
-      action,
-    ]);
+    const key = JSON.stringify([state.revision, state.bookingRevision, action]);
 
     if (retry.current?.key !== key)
       retry.current = { key, id: crypto.randomUUID() };
@@ -214,7 +205,6 @@ function WorkflowContent({
         state.revision,
         state.bookingRevision,
         action,
-        budgetRevision,
       );
 
       if (ticket !== generation.current) return;
@@ -379,6 +369,9 @@ function WorkflowContent({
               kind: "record_check",
               dayId: active.dayId,
               group: active.group,
+              ...(active.group === "budget" && {
+                expectedBudgetRevision: state.budgetRevision,
+              }),
               status: value(data, "status") as InquiryCheck["status"],
               note: optional(data, "note"),
             }))
