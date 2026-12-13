@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, afterEach, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { HonoEnv } from "../../src/types/hono.js";
 import routes from "../../src/controllers/ai/index.js";
@@ -12,7 +13,7 @@ import { searchCatalogKnowledgeService } from "../../src/services/ai/retrieval/s
 import { indexPendingCatalogKnowledgeService } from "../../src/services/ai/workflows/index-pending-catalog-knowledge.js";
 import { hashSessionToken } from "../../src/utils/session.js";
 import { Kysely, PostgresDialect, sql } from "kysely";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import type { DB } from "../../src/db/types.js";
 import { listCatalogKnowledgeData } from "../../src/data/ai/list-catalog-knowledge.js";
 import { listCatalogKnowledgeOwnersData } from "../../src/data/ai/list-catalog-knowledge-owners.js";
@@ -86,6 +87,8 @@ let adminPool: Pool | undefined;
 let testPool: Pool | undefined;
 let storageServer: Server | undefined;
 let storageRequests = 0;
+
+const pendingDisconnects = new Map<PoolClient, Promise<void>>();
 
 let gatewayCalls: GatewayCall[] = [];
 
@@ -442,6 +445,16 @@ before(async () => {
     database,
     options: testOrganizerOptions,
   });
+  testPool.on("connect", (client) => {
+    const disconnected = new Promise<void>((resolve) => {
+      client.once("end", () => {
+        pendingDisconnects.delete(client);
+        resolve();
+      });
+    });
+
+    pendingDisconnects.set(client, disconnected);
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: testPool }) });
   const migrationRoot = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -488,26 +501,46 @@ before(async () => {
   );
 });
 
-after(async () => {
-  if (db) await drainCatalogJobs(db).catch(() => {});
+async function closeTestDatabase(database: Kysely<DB>) {
+  const timeout = new AbortController();
 
-  await db?.destroy();
-  await new Promise<void>((resolve) => {
-    if (storageServer?.listening) storageServer.close(() => resolve());
-    else resolve();
-  });
-
-  if (adminPool) {
-    await adminPool.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
-    await adminPool.end();
+  try {
+    // Pool shutdown can resolve while idle clients are still disconnecting.
+    await Promise.race([
+      database.destroy().then(() => Promise.all(pendingDisconnects.values())),
+      delay(5_000, undefined, { signal: timeout.signal }).then(() => {
+        throw new Error(
+          "Timed out waiting for catalog embedding test database connections to close",
+        );
+      }),
+    ]);
+  } finally {
+    timeout.abort();
   }
+}
 
-  globalThis.fetch = originalFetch;
+after(async () => {
+  try {
+    if (db) {
+      await drainCatalogJobs(db).catch(() => {});
+      await closeTestDatabase(db);
+    }
 
-  for (const name of environmentNames) {
-    const value = originalEnvironment.get(name);
+    await adminPool?.query(`DROP DATABASE IF EXISTS "${database}"`);
+  } finally {
+    globalThis.fetch = originalFetch;
 
-    setTestConfig({ [name]: value });
+    for (const name of environmentNames) {
+      setTestConfig({ [name]: originalEnvironment.get(name) });
+    }
+
+    await Promise.all([
+      adminPool?.end(),
+      new Promise<void>((resolve) => {
+        if (storageServer?.listening) storageServer.close(() => resolve());
+        else resolve();
+      }),
+    ]);
   }
 });
 
