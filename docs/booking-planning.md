@@ -8,7 +8,7 @@ Review a request in **My events** or open **Event details** in Messages.
 - **Agreed details** shows the changes the organizer recorded. A cleared date appears as **Not provided**. If the organizer leaves a field unchanged, the event summary uses the original value.
 - **Customer Requirements**, **Checklist**, and **Event Timeline** in Messages show items the organizer shared with you. Reopen **Event details** to see the latest saved changes.
 - **Requested days** are separate event days. Choose two dates only if you want both days. Leave dates blank if you don't know them yet, or select the flexible option to describe a preference. You can add missing times later. For an overnight event, select the next-day option.
-- **Operational schedule** shows whether a day was scheduled, moved or cancelled. Only scheduled days reserve time. A quotation or booking confirmation alone leaves the calendar unchanged.
+- **Operational schedule** shows whether a day was scheduled, moved, postponed or cancelled. A quote leaves the calendar unchanged. When the organizer confirms your booking, all agreed days appear on the schedule together.
 
 Hours appear once every requested day has a start and end time. A three-hour evening and a two-hour afternoon four days later total five hours.
 
@@ -18,13 +18,14 @@ When booking through the assistant, finish any missing details and check the rev
 
 Open the customer's conversation in **Messages** and select **Event details**.
 
-1. **Overview** shows the current plan and the original request. A guest count above the package maximum raises an advisory. A count equal to the maximum fits.
-2. In **Planning**, record the details you agreed on. Check **Date and crew**, **Venue and setup**, and **Services and budget** separately. **Review needed** means a detail changed since the last check. Compare the previously checked values with the current plan before rechecking.
-3. Choose **Add consultation** for each new call or visit. Use the controls on the individual appointment to move it, cancel it or record an outcome. There is one current follow-up per inquiry. Review the warning before replacing it.
-4. In **Quotes**, where available, compare requested services with the offer. Withdrawing an offer leaves the customer's selection, hours and notes intact. Each issued version keeps its own event details, charges and terms.
-5. In **Booking**, review the exact quotation version and amount. The business owner sets who can confirm and what evidence is required. Confirmation carries the open follow-up and any added delivery tasks into the event handoff.
+1. In **Overview**, compare the customer's preferences with the agreed details. Use **Edit agreed details** to record changes without overwriting the request. A guest count above the package maximum raises an advisory. Choose **Set follow-up** for the next action or **Add consultation** for a call or site visit. Each inquiry has one current follow-up.
+2. In **Planning**, select a day. Choose quick start and end times, type exact times or set the end by duration. Check the next-day indicator for an overnight event. Set both times to check crew availability. Each day needs a venue or service check only when that day includes the arrangement. A package applies across all event days. Its included catalog services start on every day and you can edit or remove them independently. Removing the last venue or service from a day removes its check. Adding it back requires a fresh check. The customer's original preferences remain in **Overview**.
+3. In **Quotes**, expand a day to see its arrangements or add a fee or discount for that date. Use **Whole booking** for an adjustment that applies once. A package-only day can be quoted with times and crew alone. A quote without a package needs at least one priced fee or eligible service charge. The package price and each service offer apply once, even across multiple days. Send one quote for the agreed days. If the plan or pricing changes, send a revision. Earlier versions keep their original details and charges.
+4. In **Booking**, open any unfinished day to fix it. Compare the agreed budget with the latest issued quote and select **Budget reviewed**. An active owner or authorized organizer admin can confirm all agreed days together once the checks, quote and budget review are current. No owner setup or proof is required. Confirmation schedules the days and carries the open follow-up into the event handoff. To move a scheduled day, verify the checks for the replacement day's times and arrangements.
 
-Customers receive agreed changes, appointment updates, closure updates and confirmation in Messages. Check notes, consultation decisions, staff history, confirmation evidence and delivery tasks stay private.
+Without a package, venue or service, Planning and Quotes show **No planning and quotations**. Overview and history remain available.
+
+Customers receive agreed changes, appointment updates, closure updates and confirmation in Messages. Check notes, consultation decisions, staff history, evidence from earlier confirmations and delivery tasks stay private.
 
 ## Event preparation
 
@@ -37,3 +38,11 @@ Business owners and admins can open preparation once a booking is confirmed in M
 Both booking lists work before any day is scheduled. They show the earliest deadlines first and undated items last. Optional items can be overdue, but only unfinished required items count toward the remaining required work. Times use the booking's time zone.
 
 Items start private. Use **Show to customer** when adding or editing an item, or switch **Customer view** on its row to save visibility immediately. Shared requirements and activities include their descriptions. Notes stay private.
+
+### Share an event day with staff
+
+On the selected day’s **Event Timeline**, choose **Create & copy staff link**. Use **Copy staff link** to share the same link again. If the browser cannot copy it, select the displayed link and copy it manually.
+
+Anyone with the active link can open that day’s timeline without signing in and complete or reopen its activities. Staff and organizers see the same saved finish times. Use the **Manage staff link** menu to replace or delete the link. Either action immediately ends access through the previous link and preserves progress. Moving or cancelling a day ends its link’s access. A replacement day needs its own link.
+
+The API requires a dedicated server-side `STAFF_TIMELINE_SIGNING_SECRET` of at least 32 bytes for staff sharing. Generate it with `openssl rand -hex 32` and configure it for the serving Node or Supabase Edge environment. For the Supabase deployment workflow, set it in GitHub’s **Edge Functions** environment. The first origin in `WEB_ORIGIN` is used for share URLs. Apply the database migration before deploying the API. Keep the same signing secret across API instances and releases. Rotating it invalidates previously copied URLs, and organizers can copy again to get working links.

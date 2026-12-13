@@ -22,10 +22,8 @@ import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
 import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
 import {
   AgreedDetails,
-  OperationalSchedule,
+  BookingEventDays,
   requestedSummary,
-  bookingDate,
-  bookingDateTime,
   BookingStatusBadge,
 } from "../booking-requests/BookingRequestDisplay";
 import { PackagePreview } from "../catalog/PackagePreview";
@@ -137,29 +135,13 @@ function EventDetails({
         requestedServices={booking.requestedServices}
         budget={booking.inquiryDetails.budget}
       />
-      <h4>Requested dates</h4>
-      <p className="conversation-details-note">
-        Times use {booking.timeZone}.
-        {booking.salesMilestone !== "booking_confirmed" &&
-          " Requested dates alone are not reserved."}
-      </p>
-      {booking.requestedDays?.length ? (
-        <ul className="conversation-requested-days">
-          {booking.requestedDays.map((day) => (
-            <li key={day.date}>
-              <Icon name="calendar" size={17} />
-              <div>
-                <strong>{bookingDate(day.date)}</strong>
-                <span>
-                  {day.startsAt && day.endsAt
-                    ? `${bookingDateTime(day.startsAt, booking.timeZone)} – ${bookingDateTime(day.endsAt, booking.timeZone)}`
-                    : "Times to be discussed"}
-                </span>
-                <OperationalSchedule day={day} />
-              </div>
-            </li>
-          ))}
-        </ul>
+      <h4>Event days</h4>
+      <p className="conversation-details-note">Times use {booking.timeZone}.</p>
+      {booking.eventDays.length ? (
+        <BookingEventDays
+          days={booking.eventDays}
+          timeZone={booking.timeZone}
+        />
       ) : (
         <p>{requestedSummary(booking)}</p>
       )}

@@ -3,12 +3,12 @@ import type { Context } from "hono";
 import {
   confirmationStateSchema,
   confirmInquirySchema,
-  saveConfirmationRuleSchema,
+  saveInquiryBudgetReviewSchema,
 } from "@event-management/contracts/inquiry-confirmation";
 import {
   confirmInquiry,
   getInquiryConfirmation,
-  saveInquiryConfirmationRule,
+  saveInquiryBudgetReview,
 } from "../../services/organizers/inquiry-confirmation.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
@@ -23,7 +23,7 @@ const responses = {
   ...errors,
   200: {
     content: json(confirmationStateSchema),
-    description: "Private confirmation rule and event handoff",
+    description: "Private booking review and confirmed event handoff",
   },
 };
 
@@ -63,13 +63,13 @@ export function registerInquiryConfirmationRoutes(
   routes.openapi(
     createRoute({
       method: "post",
-      path: path + "/rule",
+      path: path + "/budget",
       tags,
       responses,
-      request: { params: idParams, body: body(saveConfirmationRuleSchema) },
+      request: { params: idParams, body: body(saveInquiryBudgetReviewSchema) },
     }),
     async (c) => {
-      const result = await saveInquiryConfirmationRule(
+      const result = await saveInquiryBudgetReview(
         c.get("db"),
         viewer(c, c.req.valid("param").id),
         c.req.valid("json"),

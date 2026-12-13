@@ -104,7 +104,7 @@ export function BookingOverview({ item }: { item: BookingRequest }) {
         <div>
           <dt>
             <Icon name="location" size={18} />
-            Venue
+            Requested venue
           </dt>
           <dd>{venue}</dd>
         </div>

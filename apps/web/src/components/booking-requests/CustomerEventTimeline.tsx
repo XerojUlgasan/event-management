@@ -1,39 +1,17 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { Button, Icon, ListingCard } from "@event-management/ui";
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
-import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
+import {
+  currentCustomerEventDays,
+  groupCustomerEvents,
+} from "../../lib/services/booking-requests/customer-event-timeline";
 import {
   bookingDate,
+  bookingEventDayStatusLabels,
+  bookingEventDayTime,
   bookingRequestLabel,
   BookingStatusBadge,
-  OperationalSchedule,
 } from "./BookingRequestDisplay";
-import { localInput } from "../../lib/utils/event-days/event-day-time";
-import { formatEnPh } from "../../lib/utils/formatting/dates";
-
-function requestedTime(item: BookingRequest, date: string | null) {
-  const day = item.requestedDays?.find((day) => day.date === date);
-
-  const startsAt = day?.startsAt;
-  const endsAt = day?.endsAt;
-
-  if (!startsAt || !endsAt) return "Time to be arranged";
-
-  const overnight =
-    localInput(startsAt, item.timeZone).slice(0, 10) !==
-    localInput(endsAt, item.timeZone).slice(0, 10);
-  const start = formatEnPh(new Date(startsAt), {
-    timeStyle: "short",
-    timeZone: item.timeZone,
-  });
-  const end = formatEnPh(new Date(endsAt), {
-    ...(overnight ? { dateStyle: "medium" } : {}),
-    timeStyle: "short",
-    timeZone: item.timeZone,
-  });
-
-  return `${start} – ${end}`;
-}
 
 export function CustomerEventTimeline({
   items,
@@ -74,117 +52,118 @@ export function CustomerEventTimeline({
               <p>{group.description}</p>
             </div>
             <ul className="event-timeline-list">
-              {group.events.map(({ item, date, dayCount }) => (
-                <li key={item.id}>
-                  <ListingCard
-                    title={item.eventType?.trim() || "Event inquiry"}
-                    titleId={`event-title-${item.id}`}
-                    media={
-                      <div className="event-timeline-date" aria-hidden="true">
-                        {date ? (
-                          <>
-                            <span>
-                              {new Intl.DateTimeFormat("en-PH", {
-                                month: "short",
-                                timeZone: "UTC",
-                              }).format(new Date(`${date}T00:00:00Z`))}
-                            </span>
-                            <strong>{Number(date.slice(8, 10))}</strong>
-                            <span>{date.slice(0, 4)}</span>
-                          </>
-                        ) : (
-                          <Icon name="calendar" size={25} />
-                        )}
-                      </div>
-                    }
-                    eyebrow={item.inquiryDetails.package?.name}
-                    metadata={
-                      <div>
-                        <span className="event-timeline-schedule">
-                          <Icon name="calendar" size={15} />
-                          <span>
-                            {date ? (
-                              <>
-                                {dayCount > 1 &&
-                                (group.key === "upcoming" ||
-                                  group.key === "today")
-                                  ? "Next requested"
-                                  : "Requested"}{" "}
-                                {bookingDate(date)}
-                                {dayCount > 1
-                                  ? ` · ${dayCount} requested days`
-                                  : ""}
-                              </>
-                            ) : item.inquiryDetails.dateFlexible ? (
-                              "Flexible date"
-                            ) : (
-                              "Date not provided"
-                            )}
-                            {date && (
-                              <span className="event-timeline-zone">
-                                {requestedTime(item, date)} · {item.timeZone}
+              {group.events.map(({ item, date, dayCount }) => {
+                const day = currentCustomerEventDays(item).find(
+                  (day) => day.date === date,
+                );
+
+                const status = day && bookingEventDayStatusLabels[day.status];
+                const changedDays = item.eventDays.length - dayCount;
+
+                return (
+                  <li key={item.id}>
+                    <ListingCard
+                      title={item.eventType?.trim() || "Event inquiry"}
+                      titleId={`event-title-${item.id}`}
+                      media={
+                        <div className="event-timeline-date" aria-hidden="true">
+                          {date ? (
+                            <>
+                              <span>
+                                {new Intl.DateTimeFormat("en-PH", {
+                                  month: "short",
+                                  timeZone: "UTC",
+                                }).format(new Date(`${date}T00:00:00Z`))}
                               </span>
-                            )}
-                            {item.agreedDetails.eventDate !== undefined && (
-                              <span className="event-timeline-zone">
-                                Agreed date ·{" "}
-                                {bookingDate(item.agreedDetails.eventDate)}
-                              </span>
-                            )}
-                            {item.requestedDays?.map(
-                              (day) =>
-                                day.operationalSchedule && (
-                                  <span
-                                    className="event-timeline-zone"
-                                    key={day.date}
-                                  >
-                                    <OperationalSchedule day={day} />
-                                  </span>
-                                ),
-                            )}
-                          </span>
-                        </span>
-                        {item.status === "needs_details" &&
-                          !inquiryTerminalState(item) && (
-                            <span className="event-timeline-attention">
-                              The team needs more details. Open chat to follow
-                              up.
-                            </span>
+                              <strong>{Number(date.slice(8, 10))}</strong>
+                              <span>{date.slice(0, 4)}</span>
+                            </>
+                          ) : (
+                            <Icon name="calendar" size={25} />
                           )}
-                      </div>
-                    }
-                    badge={
-                      <BookingStatusBadge
-                        status={item.status}
-                        milestone={item.salesMilestone}
-                      />
-                    }
-                    actions={
-                      <div className="event-timeline-actions">
-                        {onOpenChat && (
+                        </div>
+                      }
+                      eyebrow={item.inquiryDetails.package?.name}
+                      metadata={
+                        <div>
+                          <span className="event-timeline-schedule">
+                            <Icon name="calendar" size={15} />
+                            <span>
+                              {day ? (
+                                <>
+                                  {dayCount > 1 &&
+                                  (group.key === "upcoming" ||
+                                    group.key === "today")
+                                    ? `Next ${status?.toLowerCase()}`
+                                    : status}{" "}
+                                  {bookingDate(day.date)}
+                                  {dayCount > 1
+                                    ? ` · ${dayCount} ${status?.toLowerCase()} days`
+                                    : ""}
+                                  <span className="event-timeline-zone">
+                                    {bookingEventDayTime(day, item.timeZone)} ·{" "}
+                                    {item.timeZone}
+                                  </span>
+                                </>
+                              ) : changedDays > 0 ? (
+                                "No days currently scheduled"
+                              ) : item.inquiryDetails.dateFlexible ? (
+                                "Flexible date"
+                              ) : (
+                                "Date not provided"
+                              )}
+                              {changedDays > 0 && (
+                                <span className="event-timeline-zone">
+                                  {changedDays}{" "}
+                                  {changedDays === 1
+                                    ? "day changed"
+                                    : "days changed"}
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                          {item.status === "needs_details" &&
+                            !inquiryTerminalState(item) && (
+                              <span className="event-timeline-attention">
+                                The team needs more details. Open chat to follow
+                                up.
+                              </span>
+                            )}
+                        </div>
+                      }
+                      badge={
+                        <BookingStatusBadge
+                          status={item.status}
+                          milestone={item.salesMilestone}
+                        />
+                      }
+                      actions={
+                        <div className="event-timeline-actions">
+                          {onOpenChat && (
+                            <Button
+                              variant="light"
+                              icon="message"
+                              onClick={() => onOpenChat(item.reference)}
+                              aria-label={`Open chat for ${bookingRequestLabel(item.eventType, date)}`}
+                            >
+                              Open chat
+                            </Button>
+                          )}
                           <Button
-                            variant="light"
-                            icon="message"
-                            onClick={() => onOpenChat(item.reference)}
-                            aria-label={`Open chat for ${bookingRequestLabel(item.eventType, date)}`}
+                            variant="secondary"
+                            onClick={(event) =>
+                              onDetails(item, event.currentTarget)
+                            }
+                            aria-label={`View details for ${bookingRequestLabel(item.eventType, date)}`}
                           >
-                            Open chat
+                            View details <Icon name="arrow" size={15} />
                           </Button>
-                        )}
-                        <Button
-                          variant="secondary"
-                          onClick={(event) =>
-                            onDetails(item, event.currentTarget)
-                          }
-                          aria-label={`View details for ${bookingRequestLabel(item.eventType, date)}`}
-                        >
-                          View details <Icon name="arrow" size={15} />
-                        </Button>
-                      </div>
-                    }
-                  />
-                </li>
-              ))}
+                        </div>
+                      }
+                    />
+                  </li>
+                );
+              })}
             </ul>
           </section>
         );

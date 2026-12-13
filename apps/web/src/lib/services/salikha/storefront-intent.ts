@@ -72,14 +72,40 @@ export type InquirySelections = {
 export type InquiryDraft = {
   fields: InquiryFields;
   selections: InquirySelections;
+  primary?: { collection: InquiryCollection; id: string } | null;
   attempt?: { submissionKey: string; customerId: string };
-  editing?: "selections" | "details";
+  editing?: "selections" | "details" | "extras";
   rejection?: string;
 };
+
+export const inquiryCollections = ["packages", "venues", "services"] as const;
+
+export type InquiryCollection = (typeof inquiryCollections)[number];
+
+export function isInquiryCollection(
+  collection: string,
+): collection is InquiryCollection {
+  return inquiryCollections.some((value) => value === collection);
+}
+
+export function inquiryChoices(
+  selections: InquirySelections,
+  collection: InquiryCollection,
+) {
+  const single =
+    collection === "packages" ? selections.package : selections.venue;
+
+  return collection === "services"
+    ? selections.services
+    : single
+      ? [single]
+      : [];
+}
 
 export function selectInquiryListing(
   selections: InquirySelections,
   { collection, id, name }: StorefrontListing,
+  replaceServiceId?: string,
 ): InquirySelections {
   const item = { id, name };
 
@@ -87,14 +113,19 @@ export function selectInquiryListing(
 
   if (collection === "venues") return { ...selections, venue: item };
 
-  if (
-    collection !== "services" ||
-    selections.services.some((service) => service.id === id) ||
-    selections.services.length >= MAX_BOOKING_ADDON_SERVICES
-  )
-    return selections;
+  if (collection !== "services") return selections;
 
-  return { ...selections, services: [...selections.services, item] };
+  const services =
+    replaceServiceId && replaceServiceId !== id
+      ? selections.services.filter((service) => service.id !== replaceServiceId)
+      : selections.services;
+
+  if (services.some((service) => service.id === id))
+    return { ...selections, services };
+
+  if (services.length >= MAX_BOOKING_ADDON_SERVICES) return selections;
+
+  return { ...selections, services: [...services, item] };
 }
 
 export const maxInquiryGuests = 2147483647;
@@ -382,6 +413,22 @@ function readStoredDraft(key: string | null): {
     key !== storageKey(context)
   )
     return null;
+
+  if (
+    draft.primary &&
+    (!isInquiryCollection(draft.primary.collection) ||
+      !inquiryChoices(selections, draft.primary.collection).some(
+        ({ id }) => id === draft.primary.id,
+      ))
+  )
+    delete draft.primary;
+
+  if (
+    draft.editing !== "selections" &&
+    draft.editing !== "details" &&
+    draft.editing !== "extras"
+  )
+    delete draft.editing;
 
   return saved;
 }

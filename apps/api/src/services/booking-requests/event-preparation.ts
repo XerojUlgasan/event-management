@@ -3,6 +3,7 @@ import {
   eventPreparationSchema,
   type EventPreparation,
   type PreparationAction,
+  type StaffTimelineCompletion,
 } from "@event-management/contracts/event-preparation";
 import { sql, type Kysely, type Transaction } from "kysely";
 import {
@@ -369,6 +370,18 @@ async function saveActivity(
     return;
   }
 
+  return completeTimelineActivity(trx, day.id, current, action);
+}
+
+export async function completeTimelineActivity(
+  trx: Transaction<DB>,
+  eventDayId: string,
+  current: { status: "pending" | "completed"; updated_at: Date },
+  action: StaffTimelineCompletion,
+) {
+  if (current.updated_at.toISOString() !== action.expectedUpdatedAt)
+    return stale;
+
   const completion = changeCompletion(
     action.completed,
     current.status === "completed",
@@ -379,8 +392,12 @@ async function saveActivity(
 
   if ("message" in completion) return completion;
 
-  await update
+  await trx
+    .updateTable("event_timeline_items")
+    .where("id", "=", action.id)
+    .where("event_day_id", "=", eventDayId)
     .set({
+      updated_at: nextUpdatedAt,
       status: action.completed ? "completed" : "pending",
       finished_at: completion.timestamp,
     })

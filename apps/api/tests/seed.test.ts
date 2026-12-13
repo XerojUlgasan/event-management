@@ -607,25 +607,26 @@ test("standard seed provisions and preserves the three-organizer rollout", async
             AND b.inquiry_details->>'notes' IS NOT NULL
             AND b.agreed_details = '{}'::jsonb
             AND (SELECT count(*) FROM event_days r
-              WHERE r.booking_request_id = b.id AND r.status = 'requested') = 1) AS complete_requests,
+              WHERE r.booking_request_id = b.id AND r.status IN ('requested', 'scheduled')) = 1) AS complete_requests,
         (SELECT count(*)::int FROM event_days) AS event_days,
         (SELECT count(*)::int FROM event_days e
           JOIN booking_requests b ON b.id = e.booking_request_id
-          JOIN event_days r ON r.id = e.requested_event_day_id AND r.booking_request_id = b.id
-          WHERE b.status = 'accepted' AND e.status = 'scheduled' AND r.status = 'requested'
-            AND e.day = r.day AND e.starts_at = r.starts_at AND e.ends_at = r.ends_at) AS scheduled_days
+          JOIN inquiry_event_briefs brief ON brief.booking_request_id = b.id
+          JOIN quotations q ON q.id = brief.quotation_id
+          WHERE b.status = 'accepted' AND e.status = 'scheduled'
+            AND e.id::text = q.event_scope #>> '{days,0,id}') AS scheduled_days
     `)
       ).rows,
       [
         {
           inquiries: 11,
           linked_threads: 11,
-          valid_messages: 20,
+          valid_messages: 23,
           history: 17,
           quotes: 3,
           notifications: 20,
           complete_requests: 11,
-          event_days: 14,
+          event_days: 11,
           scheduled_days: 3,
         },
       ],

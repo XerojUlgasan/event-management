@@ -1,10 +1,11 @@
 import { submittedInquiry } from "./helpers/submitted-inquiry.js";
 import {
   eventPreparationSchema,
+  staffTimelineSchema,
   type PreparationAction,
 } from "@event-management/contracts/event-preparation";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Pool } from "pg";
@@ -342,7 +343,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.deepEqual(desk.bookingRequest.agreedDetails, {});
   assert.equal(desk.bookingRequest.requestedDayCount, 1);
   assert.equal(desk.bookingRequest.requestedDays[0].date, requestedDate);
-  assert.equal(desk.bookingRequest.requestedDays[0].operationalSchedule, null);
+  assert.equal(desk.bookingRequest.eventDays[0].status, "requested");
   assert.equal(desk.bookingRequest.durationHours, null);
   const customerThread = await call(
     `/messages/conversations/${conversationId}`,
@@ -429,15 +430,13 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     .where("id", "=", inquiryId)
     .execute();
   const eventDay = await db
-    .insertInto("event_days")
-    .values({
-      booking_request_id: inquiryId,
+    .updateTable("event_days")
+    .set({
       status: "scheduled",
-      requested_event_day_id: requested[0].id,
-      day: requestedDate,
       starts_at: new Date(`${requestedDate}T03:00:00.000Z`),
       ends_at: new Date(`${requestedDate}T04:00:00.000Z`),
     })
+    .where("id", "=", requested[0].id)
     .returning("id")
     .executeTakeFirstOrThrow();
   const quotePath = `${organizerPath}/quotations`;
@@ -877,11 +876,14 @@ test("storefront retries keep service notes and original dates while quotes free
 
   const first = await issue();
   assert.equal(first.scope.guestCount, 22);
-  assert.deepEqual(first.scope.dates, ["2099-07-05"]);
+  assert.deepEqual(
+    first.scope.days.map((day: { date: string }) => day.date),
+    ["2099-07-05"],
+  );
   assert.equal(first.totalAmountMinor, 1_500_000);
 
   const workflow = await call(`${desk}/workflow`, 200, admin);
-  const scope = { guestCount: 30, eventDate: null, venue: input.venueDetails };
+  const scope = { guestCount: 30 };
   const agreement = {
     requestId: randomUUID(),
     expectedRevision: workflow.revision,
@@ -928,7 +930,7 @@ test("storefront retries keep service notes and original dates while quotes free
   assert.deepEqual(current.requestedServices, original.requestedServices);
   assert.deepEqual(current.agreedDetails, scope);
   assert.equal(current.resolvedDetails.guestCount, 30);
-  assert.equal(current.resolvedDetails.eventDate, null);
+  assert.equal(current.eventDays[0].date, "2099-07-05");
   assert.equal(current.resolvedDetails.budget, input.budget);
   assert.equal(current.exceedsGuestCapacity, true);
   assert.deepEqual(
@@ -938,7 +940,10 @@ test("storefront retries keep service notes and original dates while quotes free
   const revised = await issue();
   assert.equal(revised.previousQuotationId, first.id);
   assert.equal(revised.scope.guestCount, 30);
-  assert.deepEqual(revised.scope.dates, []);
+  assert.deepEqual(
+    revised.scope.days.map((day: { date: string }) => day.date),
+    ["2099-07-05"],
+  );
   const stored = (
     await pool.query(
       `SELECT b.inquiry_details, b.agreed_details, q.event_scope,
@@ -1682,6 +1687,327 @@ test("confirmed organizers can manage private booking lists and per-day preparat
     },
   );
 
+  await t.test(
+    "shares exactly one day and revokes staff links without changing progress",
+    async () => {
+      const secret = randomBytes(32).toString("hex");
+      setTestConfig({ STAFF_TIMELINE_SIGNING_SECRET: secret });
+
+      const [day, sibling, unrelated] = await db
+        .insertInto("event_days")
+        .values(
+          [
+            {
+              booking_request_id: booking.id,
+              starts_at: "2000-03-07T00:00:00Z",
+              ends_at: "2000-03-07T03:00:00Z",
+            },
+            {
+              booking_request_id: booking.id,
+              starts_at: "2000-03-07T04:00:00Z",
+              ends_at: "2000-03-07T06:00:00Z",
+            },
+            {
+              booking_request_id: foreign.id,
+              starts_at: "2000-03-07T00:00:00Z",
+              ends_at: "2000-03-07T03:00:00Z",
+            },
+          ].map((fields) => ({
+            ...fields,
+            day: "2000-03-07",
+            status: "scheduled",
+          })),
+        )
+        .returning("id")
+        .execute();
+
+      const [activity, unrelatedActivity] = await db
+        .insertInto("event_timeline_items")
+        .values([
+          {
+            event_day_id: day.id,
+            activity: "Sound check",
+            description: "Private activity notes",
+            is_customer_visible: true,
+            scheduled_at: "2000-03-07T00:30:00Z",
+          },
+          {
+            event_day_id: unrelated.id,
+            activity: "Other booking activity",
+            scheduled_at: "2000-03-07T00:30:00Z",
+          },
+        ])
+        .returningAll()
+        .execute();
+
+      async function manage(
+        action: string,
+        {
+          actor = admin,
+          eventDayId = day.id,
+          scope = organizer.id,
+          runtime = app,
+        } = {},
+      ) {
+        return runtime.request(
+          `/v1/organizer-operations/inquiries/${booking.id}/preparation/days/${eventDayId}/staff-link`,
+          {
+            method: "POST",
+            headers: {
+              Cookie: actor.cookie,
+              "X-Organizer-Id": scope,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ action }),
+          },
+        );
+      }
+
+      async function publicRequest(
+        token?: string,
+        action?: unknown,
+        runtime = app,
+      ) {
+        return runtime.request("/v1/staff-timeline", {
+          method: action === undefined ? "GET" : "POST",
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(action === undefined
+              ? {}
+              : { "Content-Type": "application/json" }),
+          },
+          body: action === undefined ? undefined : JSON.stringify(action),
+        });
+      }
+
+      async function link(response: Response) {
+        assert.equal(response.status, 200);
+        assert.equal(
+          response.headers.get("Cache-Control"),
+          "private, no-store",
+        );
+        const { url } = await response.json();
+        const parsed = new URL(url);
+        assert.equal(parsed.pathname, "/staff-timeline");
+        assert.equal(parsed.search, "");
+
+        return parsed.hash.slice(1);
+      }
+
+      assert.equal((await manage("create", { actor: customer })).status, 403);
+      assert.equal((await manage("create", { actor: otherAdmin })).status, 403);
+      assert.equal(
+        (await manage("create", { actor: otherAdmin, scope: other.id })).status,
+        404,
+      );
+      assert.equal(
+        (await manage("create", { actor: { ...admin, cookie: "" } })).status,
+        401,
+      );
+      assert.equal(
+        (await manage("create", { eventDayId: unrelated.id })).status,
+        404,
+      );
+      assert.equal((await publicRequest()).status, 404);
+
+      const [token, duplicate] = await Promise.all([
+        manage("create", { actor: owner }).then(link),
+        manage("create", { runtime: edge }).then(link),
+      ]);
+      assert.ok(token === duplicate);
+      assert.ok(token === (await manage("copy").then(link)));
+      assert.equal(
+        (await read()).days.find((item) => item.id === day.id)?.hasStaffLink,
+        true,
+      );
+      assert.equal(
+        (await read()).days.find((item) => item.id === sibling.id)
+          ?.hasStaffLink,
+        false,
+      );
+
+      const response = await publicRequest(token, undefined, edge);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      const payload = await response.json();
+      assert.deepEqual(Object.keys(payload).sort(), [
+        "activities",
+        "day",
+        "endsAt",
+        "eventType",
+        "startsAt",
+        "timeZone",
+      ]);
+      const shared = staffTimelineSchema.parse(payload);
+      assert.equal(shared.day, "2000-03-07");
+      assert.equal(shared.eventType, "Wedding");
+      assert.deepEqual(
+        shared.activities.map(({ id }) => id),
+        [activity.id],
+      );
+      assert.deepEqual(Object.keys(payload.activities[0]).sort(), [
+        "activity",
+        "finishedAt",
+        "id",
+        "scheduledAt",
+        "status",
+        "updatedAt",
+      ]);
+
+      const emptyToken = await manage("create", {
+        eventDayId: sibling.id,
+      }).then(link);
+      const empty = staffTimelineSchema.parse(
+        await (await publicRequest(emptyToken)).json(),
+      );
+      assert.deepEqual(empty.activities, []);
+      const change = { ...revision(shared.activities[0]), completed: true };
+      assert.equal((await publicRequest(emptyToken, change)).status, 404);
+      assert.equal(
+        (await publicRequest(token, { ...change, id: unrelatedActivity.id }))
+          .status,
+        404,
+      );
+
+      for (const fields of [
+        { finishedAt: shared.startsAt },
+        { scheduledAt: shared.startsAt },
+        { activity: "Edited" },
+        { kind: "set_completion", target: "task" },
+        { position: 0 },
+      ])
+        assert.equal(
+          (await publicRequest(token, { ...change, ...fields })).status,
+          400,
+        );
+
+      const writes = await Promise.all([
+        publicRequest(token, change),
+        publicRequest(token, change, edge),
+      ]);
+      assert.deepEqual(writes.map(({ status }) => status).sort(), [200, 409]);
+
+      const saved = await writes.find((result) => result.ok)!.json();
+
+      assert.ok(saved.finishedAt);
+      assert.equal(saved.scheduledAt, shared.activities[0].scheduledAt);
+      assert.equal(
+        (await read()).activities.find((item) => item.id === activity.id)
+          ?.finishedAt,
+        saved.finishedAt,
+      );
+
+      async function waitForBookingWriters(expected: number) {
+        const deadline = Date.now() + 5_000;
+
+        do {
+          const {
+            rows: [row],
+          } = await pool.query(
+            `select count(*)::int as waiting
+             from pg_stat_activity
+             where datname = current_database()
+               and wait_event_type = 'Lock'
+               and query like '%for update of "b"%'`,
+          );
+
+          if (row.waiting === expected) return;
+
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        } while (Date.now() < deadline);
+
+        assert.fail(
+          `Expected ${expected} requests waiting on the booking lock`,
+        );
+      }
+
+      const blocker = await pool.connect();
+      let rotation: Promise<Response> | undefined;
+      let inFlight: Promise<Response> | undefined;
+
+      try {
+        await blocker.query("begin");
+        await blocker.query(
+          "select id from booking_requests where id = $1 for update",
+          [booking.id],
+        );
+        rotation = manage("replace", { actor: owner });
+        await waitForBookingWriters(1);
+        inFlight = publicRequest(token, {
+          ...revision(saved),
+          completed: false,
+        });
+        await waitForBookingWriters(2);
+      } finally {
+        await blocker.query("rollback");
+        blocker.release();
+      }
+
+      const replacement = await rotation!.then(link);
+
+      assert.equal((await inFlight!).status, 404);
+      assert.ok(replacement !== token);
+      const unavailable = await publicRequest(token);
+      assert.equal(unavailable.status, 404);
+      assert.deepEqual(await unavailable.json(), {
+        error: "Staff link unavailable",
+      });
+      assert.equal(
+        (await publicRequest(token, { ...revision(saved), completed: false }))
+          .status,
+        404,
+      );
+      assert.equal(
+        (await (await publicRequest(replacement)).json()).activities[0]
+          .finishedAt,
+        saved.finishedAt,
+      );
+
+      const reopened = await publicRequest(replacement, {
+        ...revision(saved),
+        completed: false,
+      });
+      assert.equal(reopened.status, 200);
+      assert.equal((await reopened.json()).finishedAt, null);
+      assert.equal((await publicRequest(replacement, change)).status, 409);
+      assert.equal((await manage("delete")).status, 200);
+      const fresh = await manage("create").then(link);
+      assert.ok(fresh !== token && fresh !== replacement);
+
+      for (const old of [token, replacement, `${fresh.slice(0, -1)}!`])
+        assert.equal((await publicRequest(old)).status, 404);
+
+      setTestConfig({ STAFF_TIMELINE_SIGNING_SECRET: undefined });
+
+      try {
+        assert.equal((await publicRequest(fresh)).status, 404);
+        assert.equal((await manage("copy")).status, 503);
+      } finally {
+        setTestConfig({ STAFF_TIMELINE_SIGNING_SECRET: secret });
+      }
+
+      await db
+        .updateTable("event_days")
+        .set({ status: "cancelled" })
+        .where("id", "=", day.id)
+        .execute();
+      assert.equal((await publicRequest(fresh)).status, 404);
+      assert.equal((await manage("create")).status, 404);
+      assert.equal((await publicRequest(emptyToken)).status, 200);
+
+      await db
+        .updateTable("booking_requests")
+        .set({ status: "cancelled" })
+        .where("id", "=", booking.id)
+        .execute();
+      assert.equal((await publicRequest(emptyToken)).status, 404);
+      assert.equal(
+        (await manage("copy", { eventDayId: sibling.id })).status,
+        404,
+      );
+    },
+  );
+
   const openapi = await app.request("/openapi.json");
   assert.equal(openapi.status, 200, await openapi.clone().text());
   const { paths } = await openapi.json();
@@ -1689,4 +2015,10 @@ test("confirmed organizers can manage private booking lists and per-day preparat
   assert.ok(path.get.responses["200"]);
   assert.ok(path.post.responses["200"]);
   assert.ok(path.post.requestBody.content["application/json"].schema.oneOf);
+  assert.ok(paths["/v1/staff-timeline"].get.responses["200"]);
+  assert.equal(
+    paths["/v1/staff-timeline"].post.requestBody.content["application/json"]
+      .schema.additionalProperties,
+    false,
+  );
 });

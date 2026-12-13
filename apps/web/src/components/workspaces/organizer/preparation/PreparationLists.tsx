@@ -2,14 +2,18 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type {
   EventPreparation,
   PreparationAction,
+  StaffLinkAction,
+  StaffLinkResult,
 } from "@event-management/contracts/event-preparation";
 import { Badge, Button, Input, Tabs } from "@event-management/ui";
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import {
-  formatEnPh,
-  formatEnPhDate,
-  formatEnPhDateTime,
-} from "../../../../lib/utils/formatting/dates";
+  PreparationColumn,
+  PreparationDateTime,
+  PreparationListHeading,
+  timelineColumns,
+} from "../../../booking-requests/PreparationList";
+import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
+import { StaffLinkControls } from "./StaffLinkControls";
 import type { PreparationEditor } from "./PreparationDialog";
 
 export type PreparationDay = EventPreparation["days"][number];
@@ -36,47 +40,6 @@ function deadlineOrder(
 
 function overdue(dueAt: string | null, clock: number) {
   return dueAt !== null && Date.parse(dueAt) < clock;
-}
-
-function DateTime({
-  value,
-  zone,
-  onDay,
-}: {
-  value: string | null;
-  zone: string;
-  onDay?: string;
-}) {
-  if (!value) return <span className="preparation-empty-value">—</span>;
-
-  const date = new Date(value);
-
-  return (
-    <time dateTime={value}>
-      {onDay && calendarDateInTimeZone(date, zone) === onDay
-        ? formatEnPh(date, { timeStyle: "short", timeZone: zone })
-        : formatEnPhDateTime(date, zone)}
-    </time>
-  );
-}
-
-function Column({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="preparation-cell">
-      <span className="preparation-cell-label">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function ListHeading({ columns }: { columns: string[] }) {
-  return (
-    <div className="preparation-row preparation-columns" aria-hidden="true">
-      {columns.map((column) => (
-        <span key={column}>{column}</span>
-      ))}
-    </div>
-  );
 }
 
 function ListToolbar({
@@ -160,7 +123,7 @@ function ChecklistTable({
   onSave,
 }: Pick<ListProps, "busy" | "onEdit" | "onSave"> & {
   target: Extract<PreparationAction, { kind: "set_completion" }>["target"];
-  columns: [string, string, string];
+  columns: readonly [string, string, string];
   label: string;
   rows: ChecklistRow[];
   emptyMessage: string;
@@ -172,8 +135,20 @@ function ChecklistTable({
   const List = target === "activity" ? "ol" : "ul";
 
   return (
-    <div className="preparation-list">
-      <ListHeading columns={[...columns, "Status", "Customer view"]} />
+    <div
+      className={
+        target === "activity"
+          ? "preparation-list preparation-timeline"
+          : "preparation-list"
+      }
+    >
+      <PreparationListHeading
+        columns={
+          target === "activity"
+            ? [...columns, "Customer view"]
+            : [...columns, "Status", "Customer view"]
+        }
+      />
       <List role="list" aria-label={label}>
         {rows.map(
           ({
@@ -218,13 +193,21 @@ function ChecklistTable({
                   {description && <small>{description}</small>}
                 </div>
               </div>
-              <Column label={columns[1]}>{cells[0]}</Column>
-              <Column label={columns[2]}>{cells[1]}</Column>
-              <Column label="Status">
-                <Badge tone={checked ? "success" : late ? "danger" : "neutral"}>
-                  {checked ? completedLabel : late ? "Overdue" : "Pending"}
-                </Badge>
-              </Column>
+              <PreparationColumn label={columns[1]}>
+                {cells[0]}
+              </PreparationColumn>
+              <PreparationColumn label={columns[2]}>
+                {cells[1]}
+              </PreparationColumn>
+              {target !== "activity" && (
+                <PreparationColumn label="Status">
+                  <Badge
+                    tone={checked ? "success" : late ? "danger" : "neutral"}
+                  >
+                    {checked ? completedLabel : late ? "Overdue" : "Pending"}
+                  </Badge>
+                </PreparationColumn>
+              )}
               <div className="preparation-visibility">
                 <span className="preparation-visibility-label">
                   Show to customer
@@ -301,7 +284,7 @@ export function Checklist({
           checked: task.completedAt !== null,
           late: overdue(task.dueAt, clock),
           cells: [
-            <DateTime value={task.dueAt} zone={data.timeZone} />,
+            <PreparationDateTime value={task.dueAt} zone={data.timeZone} />,
             task.isRequired ? "Yes" : "No",
           ],
           editor: { kind: "task", item: task },
@@ -354,8 +337,11 @@ export function Requirements({
           checked: item.receivedAt !== null,
           late: overdue(item.dueAt, clock),
           cells: [
-            <DateTime value={item.dueAt} zone={data.timeZone} />,
-            <DateTime value={item.receivedAt} zone={data.timeZone} />,
+            <PreparationDateTime value={item.dueAt} zone={data.timeZone} />,
+            <PreparationDateTime
+              value={item.receivedAt}
+              zone={data.timeZone}
+            />,
           ],
           editor: { kind: "requirement", item },
         }))}
@@ -373,12 +359,14 @@ export function Timeline({
   day,
   busy,
   onDayChange,
+  onShare,
   onEdit,
   onSave,
 }: ListProps & {
   days: PreparationDay[];
   day?: PreparationDay;
   onDayChange: (id: string) => void;
+  onShare: (dayId: string, action: StaffLinkAction) => Promise<StaffLinkResult>;
 }) {
   const dayPicker = useRef<HTMLDivElement>(null);
 
@@ -388,15 +376,15 @@ export function Timeline({
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [day?.id]);
 
-  if (!day)
+  if (!days.length)
     return (
       <p className="preparation-empty">
-        Schedule an event day to start its timeline.
+        No scheduled event days are available for this timeline.
       </p>
     );
 
   const activities = data.activities
-    .filter((item) => item.eventDayId === day.id)
+    .filter((item) => item.eventDayId === day?.id)
     .toSorted((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
 
   const completed = activities.filter(
@@ -419,13 +407,13 @@ export function Timeline({
                 ) && (
                   <>
                     {" · "}
-                    <DateTime
+                    <PreparationDateTime
                       value={item.startsAt}
                       zone={data.timeZone}
                       onDay={item.day}
                     />
                     {" – "}
-                    <DateTime
+                    <PreparationDateTime
                       value={item.endsAt}
                       zone={data.timeZone}
                       onDay={item.day}
@@ -435,51 +423,70 @@ export function Timeline({
               </>
             ),
           }))}
-          active={day.id}
+          active={day?.id ?? ""}
           variant="segmented"
           aria-label="Scheduled event days"
           onChange={onDayChange}
         />
       </div>
-      <ListToolbar
-        summary={`${completed} of ${activities.length} completed`}
-        action="Add activity"
-        busy={busy}
-        onAdd={() => onEdit({ kind: "activity", day })}
-      />
-      <p className="preparation-sharing-hint">
-        Sharing includes the description. Notes stay private.
-      </p>
-      <ChecklistTable
-        target="activity"
-        columns={["Activity", "Scheduled time", "Time finished"]}
-        label="Timeline activities"
-        emptyMessage="No activities on this day yet."
-        rows={activities.map((item) => ({
-          id: item.id,
-          updatedAt: item.updatedAt,
-          title: item.activity,
-          description: item.description,
-          isCustomerVisible: item.isCustomerVisible,
-          checked: item.status === "completed",
-          cells: [
-            <DateTime
-              value={item.scheduledAt}
-              zone={data.timeZone}
-              onDay={day.day}
-            />,
-            <DateTime
-              value={item.finishedAt}
-              zone={data.timeZone}
-              onDay={day.day}
-            />,
-          ],
-          editor: { kind: "activity", day, item },
-        }))}
-        busy={busy}
-        onEdit={onEdit}
-        onSave={onSave}
-      />
+      {day ? (
+        <>
+          <StaffLinkControls
+            key={day.id}
+            day={day}
+            summary={`${completed} of ${activities.length} completed`}
+            busy={busy}
+            onShare={onShare}
+          >
+            <Button
+              icon="plus"
+              size="small"
+              aria-disabled={busy || undefined}
+              onClick={() => onEdit({ kind: "activity", day })}
+            >
+              Add activity
+            </Button>
+          </StaffLinkControls>
+          <p className="preparation-sharing-hint">
+            Customer sharing includes the description. Notes stay private.
+          </p>
+          <ChecklistTable
+            target="activity"
+            columns={timelineColumns}
+            label="Timeline activities"
+            emptyMessage="No activities on this day yet."
+            rows={activities.map((item) => ({
+              id: item.id,
+              updatedAt: item.updatedAt,
+              title: item.activity,
+              description: item.description,
+              isCustomerVisible: item.isCustomerVisible,
+              checked: item.status === "completed",
+              cells: [
+                <PreparationDateTime
+                  value={item.scheduledAt}
+                  zone={data.timeZone}
+                  onDay={day.day}
+                />,
+                <PreparationDateTime
+                  value={item.finishedAt}
+                  zone={data.timeZone}
+                  onDay={day.day}
+                />,
+              ],
+              editor: { kind: "activity", day, item },
+            }))}
+            busy={busy}
+            onEdit={onEdit}
+            onSave={onSave}
+          />
+        </>
+      ) : (
+        <p className="preparation-empty" role="status">
+          The linked day is no longer scheduled. Choose a scheduled day to view
+          its timeline.
+        </p>
+      )}
     </>
   );
 }

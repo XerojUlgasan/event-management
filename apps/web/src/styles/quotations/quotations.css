@@ -207,3 +207,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.quotation-event-day span {
+  display: block;
+}
+
+.quotation-blockers {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+  color: var(--status-warning-text);
+}

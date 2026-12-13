@@ -45,15 +45,24 @@ const legacy = {
 
 const historicalScope = {
   eventType: "Wedding",
-  dates: ["2099-07-08"],
-  startTime: "10:15",
-  endTime: "17:00",
+  days: [
+    {
+      id: "day-1",
+      date: "2099-07-08",
+      startsAt: "2099-07-08T10:15:00+08:00",
+      endsAt: "2099-07-08T17:00:00+08:00",
+      endDate: "2099-07-08",
+      venueId: null,
+      venueName: null,
+      venueDetails: null,
+      setup: null,
+      services: [],
+    },
+  ],
   timeZone: "Asia/Manila",
   guestCount: 75,
-  venue: null,
   packageName: "Classic package",
   services: [],
-  setupWindow: null,
   commitments: null,
   terms: null,
 };
@@ -189,6 +198,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
                 id: "saved-line",
                 direction: "deduct",
                 description: "Early planning discount",
+                eventDayId: historicalScope.days[0].id,
                 amountMinor: 12550,
               },
             ],
@@ -228,7 +238,10 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   await act(async () => resolveDelayed());
   const drawer = document.querySelector("dialog");
   assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
-  assert.match(drawer.textContent, /Early planning discount.*−₱125.50/);
+  assert.match(
+    drawer.querySelector(".organizer-quote-items").textContent,
+    /Early planning discount.*Day 1 · Jul 8, 2099.*−₱125.50/,
+  );
   assert.match(drawer.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
   assert.equal(
     drawer.querySelector("a").getAttribute("href"),
@@ -288,6 +301,29 @@ test("an organizer can open the exact sent version from a chat message", async (
     lastMessage: message,
     unreadCount: 0,
   };
+  const service = { serviceId: "photography", name: "Photography" };
+  const scope = {
+    ...historicalScope,
+    days: [
+      {
+        ...historicalScope.days[0],
+        venueName: "Garden Hall",
+        setup: "Indoor",
+        services: [{ ...service, hours: 4 }],
+      },
+      {
+        ...historicalScope.days[0],
+        id: "day-2",
+        date: "2099-07-09",
+        startsAt: null,
+        endsAt: null,
+        endDate: null,
+        venueName: "Bay Pavilion",
+        setup: "Banquet",
+        services: [{ ...service, hours: 3 }],
+      },
+    ],
+  };
 
   globalThis.fetch = async (url, options) => {
     assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
@@ -314,8 +350,18 @@ test("an organizer can open the exact sent version from a chat message", async (
         return Response.json({
           quotations: [
             detail(replaced, {
+              scope,
               totalAmountMinor: replaced.amountMinor,
               supersededAt: sentAt,
+              items: [
+                {
+                  id: "commercial-photography",
+                  direction: "add",
+                  description: "Photography offer",
+                  serviceId: service.serviceId,
+                  amountMinor: 75000,
+                },
+              ],
             }),
           ],
           nextCursor: null,
@@ -347,112 +393,494 @@ test("an organizer can open the exact sent version from a chat message", async (
 
   assert.match(dialog.textContent, /Version 2/);
   assert.match(dialog.textContent, /₱874.50/);
+  const days = [...dialog.querySelectorAll(".quotation-event-day")];
+  assert.equal(days.length, 2);
+  assert.match(
+    days[0].textContent,
+    /Garden Hall.*Setup: Indoor.*Photography \(4 h\)/,
+  );
+  assert.match(
+    days[1].textContent,
+    /Bay Pavilion.*Setup: Banquet.*Photography \(3 h\)/,
+  );
+  assert.equal(dialog.querySelectorAll(".quotation-summary-line").length, 2);
+  assert.equal(dialog.textContent.match(/\+₱750\.00/g)?.length, 1);
   assert.equal(
     dialog.querySelector("a").getAttribute("href"),
     `${workspaceHref}/messages?inquiry=${inquiryId}`,
   );
 });
 
-test("confirmed handoff renders each pinned date and its private recorded evidence", async () => {
-  const { default: ConfirmationPanel } = await server.ssrLoadModule(
-    "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
-  );
-  const scope = {
+const confirmationPath = `/v1/organizer-operations/inquiries/${inquiryId}/confirmation`;
+
+const preparationHref = `${workspaceHref}/preparation/${inquiryId}`;
+
+const bookingQuote = {
+  id: sent.id,
+  version: sent.version,
+  currency: "PHP",
+  baseMinor: 100000,
+  totalMinor: sent.amountMinor,
+  items: [],
+  scope: {
     ...historicalScope,
-    dates: ["2099-07-08", "2099-07-09"],
-    budget: "PHP 75,000",
-    requestedServices: "Photographer, Interpreter",
-    agreedServices: "Photographer",
-    services: ["Styling"],
-    dayTimes: [
-      { date: "2099-07-08", startTime: "10:15", endTime: "12:00" },
+    days: [
       {
+        ...historicalScope.days[0],
+        // UTC timestamps must display in the pinned event time zone.
+        startsAt: "2099-07-08T02:15:00Z",
+        endsAt: "2099-07-08T04:00:00Z",
+      },
+      {
+        ...historicalScope.days[0],
+        id: "day-2",
         date: "2099-07-09",
-        startTime: "20:00",
-        endTime: "01:00",
+        startsAt: "2099-07-09T12:00:00Z",
+        endsAt: "2099-07-09T17:00:00Z",
         endDate: "2099-07-10",
       },
     ],
+  },
+};
+
+function bookingState(fields = {}) {
+  return {
+    canConfirm: false,
+    readOnly: false,
+    dayCount: 2,
+    blockers: [],
+    currentQuote: bookingQuote,
+    budget: { agreed: "1,300.25 PHP", reviewed: false, revision: "budget-1" },
+    brief: null,
+    ...fields,
   };
-  globalThis.fetch = async (url, options) => {
-    assert.equal(
-      new URL(url).pathname,
-      `/v1/organizer-operations/inquiries/${inquiryId}/confirmation`,
-    );
-    assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+}
 
-    return Response.json({
-      brief: {
-        confirmedAt: sentAt,
-        evidence: "Signed agreement TEST-17",
-        quotation: {
-          version: 2,
-          baseMinor: 100000,
-          totalMinor: 100000,
-          items: [],
-          scope,
-        },
-        tasks: [],
-      },
-    });
+function bookedHandoff(fields = {}) {
+  return {
+    confirmedAt: sentAt,
+    timeZone: bookingQuote.scope.timeZone,
+    days: bookingQuote.scope.days.map((day) => ({
+      ...day,
+      status: "scheduled",
+    })),
+    quotation: bookingQuote,
+    tasks: [],
+    ...fields,
   };
-  await act(async () =>
-    root.render(
-      createElement(ConfirmationPanel, {
-        organizerId: organizerSlug,
-        inquiryId,
-        accepted: false,
-        preparationHref: `${workspaceHref}/preparation/${inquiryId}`,
-        onChange() {},
-      }),
-    ),
-  );
+}
 
-  const rows = [
-    ...document.querySelectorAll(".quotation-event-scope > div"),
-  ].map((row) => row.textContent);
-
-  assert.ok(rows.includes("BudgetPHP 75,000"));
-  assert.ok(rows.includes("Requested servicesPhotographer, Interpreter"));
-  assert.ok(rows.includes("Agreed servicesPhotographer"));
-  assert.ok(rows.includes("Included servicesStyling"));
-  assert.ok(rows.some((row) => /Jul 8, 2099.*10:15 AM – 12:00 PM/.test(row)));
-  assert.ok(
-    rows.some((row) => /Jul 9, 2099.*8:00 PM.*1:00 AM.*Jul 10, 2099/.test(row)),
-  );
-  assert.ok(
-    rows.includes(
-      "Recorded confirmation evidence (private)Signed agreement TEST-17",
-    ),
-  );
-  assert.ok(!rows.some((row) => row.includes("5:00 PM")));
-  assert.equal(
-    document.querySelector("a")?.getAttribute("href"),
-    `${workspaceHref}/preparation/${inquiryId}`,
-  );
-  assert.match(document.querySelector("a").textContent, /Open preparation/);
-});
-
-test("an accepted booking can open preparation without a brief, an unconfirmed inquiry cannot", async () => {
+async function renderBooking(key, props = {}) {
   const { default: ConfirmationPanel } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
   );
-  globalThis.fetch = async () => Response.json({ brief: null, rule: null });
-  const preparationHref = `${workspaceHref}/preparation/${inquiryId}`;
+
+  await act(async () =>
+    root.render(
+      createElement(ConfirmationPanel, {
+        key,
+        organizerId: organizerSlug,
+        inquiryId,
+        accepted: false,
+        onChange() {},
+        ...props,
+      }),
+    ),
+  );
+}
+
+function budgetReview() {
+  return document.querySelector('input[name="budget-check"]');
+}
+
+function confirmButton() {
+  return [...document.querySelectorAll("button")].find((button) =>
+    button.textContent.startsWith("Confirm"),
+  );
+}
+
+test("confirmed booking shows pinned event days, local times and handoff links", async () => {
+  let openedPlanning = false;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(new URL(url).pathname, confirmationPath);
+    assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+
+    return Response.json(
+      bookingState({
+        dayCount: 3,
+        readOnly: true,
+        currentQuote: null,
+        brief: bookedHandoff({
+          tasks: [{ action: "Confirm venue access", dueOn: "2099-07-06" }],
+        }),
+      }),
+    );
+  };
+  await renderBooking("confirmed", {
+    preparationHref,
+    onOpenPlanning() {
+      openedPlanning = true;
+    },
+  });
+
+  const days = [
+    ...document.querySelectorAll('ul[aria-label="Event days"] > li'),
+  ];
+
+  assert.equal(document.querySelector("h2").textContent, "Booking confirmed");
+  assert.match(document.body.textContent, /All 2 event days are scheduled/);
+  assert.deepEqual(
+    days.map((day) => day.querySelector("time").dateTime),
+    ["2099-07-08", "2099-07-09"],
+  );
+  assert.match(
+    days[0].textContent,
+    /July 8, 2099.*10:15 AM – 12:00 PM PHT.*Scheduled/,
+  );
+  assert.match(
+    days[1].textContent,
+    /July 9, 2099.*8:00 PM – 1:00 AM next day PHT.*Scheduled/,
+  );
+  assert.match(document.body.textContent, /Quote v3₱1,500\.00/);
+  assert.match(
+    document.body.textContent,
+    /Handoff tasksConfirm venue accessDue July 6, 2099/,
+  );
+  assert.equal(budgetReview(), null);
+  assert.equal(confirmButton(), undefined);
+  assert.equal(
+    document.querySelector("a")?.getAttribute("href"),
+    preparationHref,
+  );
+  await click("View scheduled days");
+  assert.equal(openedPlanning, true);
+
+  const handoff = bookedHandoff();
+  handoff.days[0].status = "moved";
+  handoff.days[1].status = "cancelled";
+  globalThis.fetch = async () =>
+    Response.json(bookingState({ readOnly: true, brief: handoff }));
+  await renderBooking("changed-days");
+  assert.doesNotMatch(document.body.textContent, /event days are scheduled/);
+  assert.deepEqual(
+    [...document.querySelectorAll(".confirmation-scheduled-days .badge")].map(
+      ({ textContent }) => textContent,
+    ),
+    ["Moved", "Cancelled"],
+  );
+});
+
+test("booking review routes grouped blockers to the affected day, Planning or Quotes", async () => {
+  const targets = [];
+  globalThis.fetch = async () =>
+    Response.json(
+      bookingState({
+        currentQuote: null,
+        blockers: [
+          {
+            kind: "day",
+            dayId: "day-2",
+            date: "2027-07-10",
+            message: "Resolve the services issue.",
+          },
+          {
+            kind: "day",
+            dayId: "day-1",
+            date: "2027-07-09",
+            message: "Venue check needs review.",
+          },
+          {
+            kind: "day",
+            dayId: "day-1",
+            date: "2027-07-09",
+            message: "Enter both start and end times.",
+          },
+          { kind: "planning", message: "Resolve alternative dates." },
+          { kind: "quote", message: "Send a revised quote." },
+        ],
+      }),
+    );
+  await renderBooking("blocked", {
+    onOpenPlanning: (dayId) => targets.push(["planning", dayId]),
+    onOpenQuotes: () => targets.push(["quotes"]),
+  });
+
+  const rows = [
+    ...document.querySelectorAll(".inquiry-confirmation-blockers > li"),
+  ];
+
+  assert.equal(rows.length, 4);
+  assert.match(
+    rows[0].textContent,
+    /July 9, 2027.*Venue check needs review.*Enter both start and end times/,
+  );
+  assert.match(
+    rows[1].textContent,
+    /July 10, 2027.*Resolve the services issue/,
+  );
+  assert.match(rows[2].textContent, /PlanningResolve alternative dates/);
+  assert.match(rows[3].textContent, /QuoteSend a revised quote/);
+  assert.doesNotMatch(document.body.textContent, /Quote v3|Review prices/);
+  assert.equal(budgetReview().disabled, true);
+  assert.equal(confirmButton().disabled, true);
+  assert.equal(
+    document.getElementById(confirmButton().getAttribute("aria-describedby"))
+      .textContent,
+    "Finish the booking review first.",
+  );
+
+  await click("Review Jul 9");
+  await click("Review Jul 10");
+  await click("Open Planning");
+  await click("Open Quotes");
+  assert.deepEqual(targets, [
+    ["planning", "day-1"],
+    ["planning", "day-2"],
+    ["planning", undefined],
+    ["quotes"],
+  ]);
+});
+
+test("budget review persists before confirming every day against the saved revision", async () => {
+  const requests = [];
+  let finishBudgetSave;
+  let loads = 0;
+  let changeCount = 0;
+  let openedQuotes = false;
+  let state = bookingState();
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url).pathname;
+
+    assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+    assert.equal(options.credentials, "include");
+
+    if (options.method === "GET") {
+      assert.equal(path, confirmationPath);
+      loads += 1;
+
+      return Response.json(state);
+    }
+
+    requests.push([options.method, path, JSON.parse(options.body)]);
+
+    if (path === `${confirmationPath}/budget`) {
+      await new Promise((resolve) => {
+        finishBudgetSave = resolve;
+      });
+
+      return Response.json(state);
+    }
+
+    assert.equal(path, confirmationPath);
+
+    return Response.json(
+      bookingState({
+        canConfirm: false,
+        readOnly: true,
+        budget: state.budget,
+        brief: bookedHandoff(),
+      }),
+    );
+  };
+
+  const props = {
+    onChange() {
+      changeCount += 1;
+    },
+    onOpenQuotes() {
+      openedQuotes = true;
+    },
+  };
+
+  await renderBooking("review", props);
+
+  const headings = [...document.querySelectorAll(".confirmation-grid h2")];
+
+  assert.deepEqual(
+    headings.map((heading) => heading.textContent),
+    ["Booking review", "Budget"],
+  );
+  assert.match(document.body.textContent, /All 2 days checked/);
+  assert.match(document.body.textContent, /Agreed₱1,300\.25Quote v3₱1,500\.00/);
+  assert.match(
+    document.body.textContent,
+    /exceeds the agreed budget by ₱199\.75/,
+  );
+  assert.equal(budgetReview().checked, false);
+  assert.equal(confirmButton().disabled, true);
+  assert.equal(
+    document.getElementById(confirmButton().getAttribute("aria-describedby"))
+      .textContent,
+    "Review the budget first.",
+  );
+  await click("Review prices");
+  assert.equal(openedQuotes, true);
+
+  await act(async () => budgetReview().click());
+  assert.equal(budgetReview().disabled, true);
+  assert.equal(confirmButton().disabled, true);
+  assert.match(
+    document.querySelector('[role="status"]').textContent,
+    /Saving budget review/,
+  );
+
+  // A shell refresh arriving during the POST waits for the write result.
+  await renderBooking("review", { ...props, refreshVersion: 1 });
+  assert.equal(loads, 1);
+  assert.equal(budgetReview().checked, false);
+  assert.equal(confirmButton().disabled, true);
+
+  state = bookingState({
+    canConfirm: true,
+    budget: { ...state.budget, reviewed: true, revision: "budget-2" },
+  });
+  await act(async () => finishBudgetSave());
+  assert.equal(loads, 2);
+  assert.equal(budgetReview().checked, true);
+  assert.equal(confirmButton().disabled, false);
+  assert.equal(changeCount, 1);
+
+  await click("Confirm 2 days");
+  assert.deepEqual(requests, [
+    [
+      "POST",
+      `${confirmationPath}/budget`,
+      {
+        quotationId: bookingQuote.id,
+        budgetRevision: "budget-1",
+        reviewed: true,
+      },
+    ],
+    [
+      "POST",
+      confirmationPath,
+      {
+        quotationId: bookingQuote.id,
+        budgetRevision: "budget-2",
+      },
+    ],
+  ]);
+  assert.equal(changeCount, 2);
+  assert.equal(document.activeElement.textContent, "Booking confirmed");
+});
+
+test("budget comparison accepts exact PHP amounts and preserves other budget text", async () => {
+  for (const [agreed, display, currency, warns] of [
+    ["₱1,300.25", "₱1,300.25", "PHP", true],
+    ["1300.25", "₱1,300.25", "PHP", true],
+    ["800–1,200", "800–1,200", "PHP", false],
+    ["USD 1,300", "USD 1,300", "PHP", false],
+    ["PHP 1,30.25", "PHP 1,30.25", "PHP", false],
+    ["PHP 1,300.25", "₱1,300.25", "USD", false],
+    [null, "Not provided", "PHP", false],
+  ]) {
+    globalThis.fetch = async () =>
+      Response.json(
+        bookingState({
+          currentQuote: { ...bookingQuote, currency },
+          budget: { agreed, reviewed: false, revision: "budget-1" },
+        }),
+      );
+    await renderBooking(`budget:${agreed}:${currency}`);
+    assert.equal(
+      document.querySelector(".confirmation-facts dd").textContent,
+      display,
+    );
+    assert.equal(
+      !!document.querySelector(".confirmation-budget-warning"),
+      warns,
+    );
+  }
+});
+
+test("loading and a failed budget write recover with refreshed server state", async () => {
+  let resolveLoad;
+  let loads = 0;
+  let posts = 0;
+  globalThis.fetch = async (url, options) => {
+    if (options.method === "POST") {
+      posts += 1;
+      assert.equal(new URL(url).pathname, `${confirmationPath}/budget`);
+
+      return Response.json(
+        { error: "Budget changed. Refresh and review again." },
+        { status: 409 },
+      );
+    }
+
+    assert.equal(new URL(url).pathname, confirmationPath);
+    loads += 1;
+
+    if (loads === 1)
+      return new Promise((resolve) => {
+        resolveLoad = resolve;
+      });
+
+    if (loads === 2) return Response.json(bookingState());
+
+    return Response.json(
+      bookingState({
+        budget: {
+          agreed: "PHP 1,700",
+          reviewed: false,
+          revision: "budget-new",
+        },
+      }),
+    );
+  };
+  await renderBooking("recovery");
+
+  assert.match(
+    document.querySelector('[role="status"]').textContent,
+    /Loading confirmation/,
+  );
+  await act(async () =>
+    resolveLoad(
+      Response.json({ error: "Unable to load booking." }, { status: 503 }),
+    ),
+  );
+  assert.match(
+    document.querySelector('[role="alert"]').textContent,
+    /Unable to load booking/,
+  );
+  await click("Try again");
+  assert.equal(document.querySelector('[role="alert"]'), null);
+
+  await act(async () => budgetReview().click());
+  assert.match(
+    document.querySelector('[role="alert"]').textContent,
+    /Budget changed/,
+  );
+  assert.equal(budgetReview().checked, false);
+  assert.equal(budgetReview().disabled, true);
+  assert.equal(confirmButton().disabled, true);
+
+  await click("Refresh");
+  assert.equal(document.querySelector('[role="alert"]'), null);
+  assert.match(document.body.textContent, /Agreed₱1,700\.00/);
+  assert.equal(budgetReview().disabled, false);
+  assert.equal(posts, 1);
+});
+
+test("read-only bookings hide mutations and preserve preparation access for accepted bookings", async () => {
+  globalThis.fetch = async () =>
+    Response.json(
+      bookingState({
+        readOnly: true,
+        // Even a retained quotation and stale capability cannot enable writes.
+        canConfirm: true,
+        budget: { agreed: "PHP 1,300", reviewed: true, revision: "budget-1" },
+      }),
+    );
 
   for (const accepted of [true, false]) {
-    await act(async () =>
-      root.render(
-        createElement(ConfirmationPanel, {
-          key: String(accepted),
-          organizerId: organizerSlug,
-          inquiryId,
-          accepted,
-          preparationHref,
-          onChange() {},
-        }),
-      ),
+    await renderBooking(`terminal:${accepted}`, { accepted, preparationHref });
+    assert.equal(
+      document.querySelector("h2").textContent,
+      accepted ? "Booking confirmed" : "Inquiry closed",
     );
+    assert.equal(budgetReview(), null);
+    assert.equal(confirmButton(), undefined);
     assert.equal(
       document.querySelector("a")?.getAttribute("href"),
       accepted ? preparationHref : undefined,

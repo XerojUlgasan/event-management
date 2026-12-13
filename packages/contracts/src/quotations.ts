@@ -14,11 +14,13 @@ export type ManualQuotationItem = {
   description: string;
   amountMinor: number;
   serviceId: string | null;
+  /** Missing or null applies to the whole booking. */
+  eventDayId?: string | null;
   addon?: never;
 };
 
 export type QuotationAddonSource = {
-  packageId: string;
+  packageId: string | null;
   addonId: string;
   fixedPriceMinor: number | null;
   includedHours: number | null;
@@ -39,6 +41,7 @@ export type QuotationAddonItem = {
   description: string;
   amountMinor: number | null;
   serviceId: string;
+  eventDayId?: never;
   addon: QuotationAddonTerms & {
     source: QuotationAddonSource;
     /** Total booked hours. Older delivered items only stored billed hours. */
@@ -56,12 +59,20 @@ type QuotationOfferRevision = { id: string; updatedAt: string };
 type QuotationSource = {
   expectedScopeRevision?: string;
   expectedBookingUpdatedAt: string;
-  packageId: string;
-  expectedPackageUpdatedAt: string;
+  packageId: string | null;
+  expectedPackageUpdatedAt: string | null;
   currentOffer: QuotationOfferRevision | null;
 };
 
+export function hasPricedQuotationItem(items: readonly QuotationItem[]) {
+  return items.some(
+    (item) => item.direction === "add" && (item.amountMinor ?? 0) > 0,
+  );
+}
+
 export type QuotationPreparation = QuotationSource & {
+  dayBlockers?: Record<string, string>;
+  blockers?: string[];
   draft?: QuotationDraft | null;
   scope?: EventScope;
   bookingRequestId: string;

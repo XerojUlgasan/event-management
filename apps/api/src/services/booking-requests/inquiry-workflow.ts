@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import {
+  applicableInquiryDayChecks,
+  noInquiryPlanning,
   inquiryWorkflowHistorySchema,
   saveInquiryWorkflowSchema,
   type InquiryWorkflow,
@@ -8,6 +10,19 @@ import {
   type SaveInquiryWorkflow,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
+import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
+import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
+import { hasBookingVenuePreference } from "../../data/booking-requests/booking-planning-scope.js";
+import {
+  packageDayServices,
+  packageServiceIds,
+} from "../../data/booking-requests/package-day-services.js";
+import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
+import {
+  applyInquiryDayAction,
+  isInquiryDayAction,
+} from "./inquiry-day-actions.js";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import {
   bookingRevision,
@@ -23,18 +38,24 @@ import {
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
+import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
+import { inquiryQuotationBlocker } from "../organizers/inquiry-confirmation.js";
+import { requestedDayReadinessError } from "./requested-day-times.js";
 import {
+  budgetRevision,
   feasibilityScope,
   inquiryCheckLabels,
   inquiryScopeLabels,
   scopeDetail,
   submittedWorkflowScope,
   resolvedWorkflowScope,
+  inquiryCheckAvailability,
+  visibleWorkflowChecks,
   workflowChecks,
 } from "./inquiry-workflow-scope.js";
 import {
@@ -76,50 +97,107 @@ type BookingRow = NonNullable<
   Awaited<ReturnType<typeof findBookingRequestData>>
 >;
 
-async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
+async function loadWorkflow(
+  db: Kysely<DB>,
+  booking: BookingRow,
+  storefrontOnly = false,
+) {
   const target = { organizerId: booking.organizer_id, bookingId: booking.id };
-  const [row, profile, [brief], savedChecks, consultations] = await Promise.all(
-    [
-      selectInquiryWorkflow(db, booking.id)
-        .select([
-          "workflow.revision",
-          "workflow.closed_at",
-          "workflow.follow_up_action",
-          "workflow.follow_up_time_zone",
-          "brief.confirmed_at",
-          sql<
-            string | null
-          >`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as("due_on"),
-        ])
-        .executeTakeFirst(),
-      db
-        .selectFrom("business_information")
-        .select("information")
-        .where("organizer_id", "=", booking.organizer_id)
-        .where("id", "=", 1)
-        .executeTakeFirst(),
-      bookingRequestDtos(db, [booking]),
-      listInquiryChecks(db, target),
-      listInquiryConsultations(db, target),
-    ],
-  );
+  const [
+    row,
+    profile,
+    [brief],
+    savedChecks,
+    consultations,
+    daysByBooking,
+    pkg,
+    budgetQuote,
+  ] = await Promise.all([
+    selectInquiryWorkflow(db, booking.id)
+      .select([
+        "workflow.revision",
+        "workflow.closed_at",
+        "workflow.follow_up_action",
+        "workflow.follow_up_time_zone",
+        "brief.confirmed_at",
+        sql<unknown>`workflow.details -> 'quotationDraft'`.as(
+          "quotation_draft",
+        ),
+        sql<string | null>`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as(
+          "due_on",
+        ),
+      ])
+      .executeTakeFirst(),
+    db
+      .selectFrom("business_information")
+      .select("information")
+      .where("organizer_id", "=", booking.organizer_id)
+      .where("id", "=", 1)
+      .executeTakeFirst(),
+    bookingRequestDtos(db, [booking]),
+    listInquiryChecks(db, target),
+    listInquiryConsultations(db, target),
+    listBookingEventDaysData(db, [booking.id]),
+    resolveBookingPackageData(db, booking),
+    latestDeliveredQuoteData(db, booking.id),
+  ]);
   const zone = businessInformationSchema.shape.hours.safeParse(
     (profile?.information as { hours?: unknown } | undefined)?.hours,
   );
   const submittedScope = submittedWorkflowScope(brief!);
-  const { agreedDetails, resolvedDetails } = brief!;
+  const { agreedDetails } = brief!;
+  const resolvedDetails = resolvedWorkflowScope(
+    { ...brief!, packageName: pkg?.name ?? null },
+    agreedDetails,
+    { ...submittedScope, packageName: pkg?.name ?? null },
+  );
+
+  const days = daysByBooking.get(booking.id) ?? [];
+  const context = {
+    days,
+    resolvedDetails,
+    servicePreferences: brief!.requestedServices,
+    hasPackage: Boolean(pkg),
+    hasVenuePreference: hasBookingVenuePreference(booking),
+  };
+  const budgetContext = {
+    budgetPackage: pkg,
+    budgetQuote,
+  };
+  const checkContext = {
+    ...context,
+    ...budgetContext,
+    timeZone: brief!.timeZone,
+  };
+  const currentChecks = workflowChecks(checkContext, savedChecks);
+
+  const confirmedBudget = row?.confirmed_at
+    ? savedChecks.find((check) => check.group === "budget")
+    : undefined;
 
   const state: InquiryWorkflow = {
+    ...context,
+    planningAvailable: inquiryCheckAvailability(checkContext).available,
+    packageServices: storefrontOnly
+      ? []
+      : await packageDayServices(db, booking.organizer_id, [
+          ...packageServiceIds(pkg?.canvas),
+        ]),
+    canManageDays: !storefrontOnly,
+    datesAreAlternatives: booking.dates_are_alternatives,
     revision: row?.revision ?? 0,
     bookingRevision: booking.revision,
+    budgetRevision: budgetRevision(checkContext),
     terminalState: workflowTerminalState(booking.status, row),
     closedAt: row?.closed_at?.toISOString() ?? null,
     confirmedAt: row?.confirmed_at?.toISOString() ?? null,
+    bookingTimeZone: brief!.timeZone,
     timeZone: (zone.success && zone.data.timeZone) || "Asia/Manila",
     submittedScope,
     agreedDetails,
-    resolvedDetails,
-    checks: workflowChecks(brief!, submittedScope, agreedDetails, savedChecks),
+    checks: currentChecks.map((check) =>
+      check.group === "budget" && confirmedBudget ? confirmedBudget : check,
+    ),
     followUp:
       row?.follow_up_action && row.follow_up_time_zone
         ? {
@@ -133,7 +211,11 @@ async function loadWorkflow(db: Kysely<DB>, booking: BookingRow) {
     historyNextCursor: null,
   };
 
-  return { state, brief: brief! };
+  return {
+    state,
+    budgetContext,
+    quotationDraft: row?.quotation_draft,
+  };
 }
 
 // Call after updating requested days or service offers under the booking lock.
@@ -152,14 +234,8 @@ export async function refreshInquiryCheckStaleness(
   if (!checks.some((check) => !check.stale && check.status !== "unchecked"))
     return;
 
-  const [brief] = await bookingRequestDtos(trx, [booking]);
-  const current = workflowChecks(
-    brief!,
-    submittedWorkflowScope(brief!),
-    brief!.agreedDetails,
-    checks,
-  );
-  await markStaleInquiryChecks(trx, target, current);
+  const { state } = await loadWorkflow(trx, booking);
+  await markStaleInquiryChecks(trx, target, state.checks);
 }
 
 const historyAction = "inquiry.workflow_changed";
@@ -179,9 +255,44 @@ function inquiryHistory(db: Kysely<DB>, target: InquiryTarget) {
 async function loadHistory(
   db: Kysely<DB>,
   target: InquiryTarget,
-  { state, brief }: Awaited<ReturnType<typeof loadWorkflow>>,
+  { state }: Awaited<ReturnType<typeof loadWorkflow>>,
   before?: number,
 ) {
+  if (!state.canManageDays) {
+    return {
+      ...state,
+      days: state.days.map((day) => ({
+        ...day,
+        services: day.services.map(({ serviceId, name, hours, included }) => ({
+          serviceId,
+          name,
+          hours,
+          included,
+          notes: null,
+          updatedAt: null,
+        })),
+      })),
+      servicePreferences: state.servicePreferences.map(
+        ({ serviceId, name, hours, included }) => ({
+          serviceId,
+          name,
+          hours,
+          included,
+          notes: null,
+          updatedAt: null,
+        }),
+      ),
+      checks: [],
+      followUp: null,
+      consultations: state.consultations.map((entry) => ({
+        ...entry,
+        decisions: null,
+      })),
+      history: [],
+      historyNextCursor: null,
+    };
+  }
+
   const limit =
     before === undefined
       ? state.revision
@@ -203,18 +314,9 @@ async function loadHistory(
 
   return {
     ...state,
-    checks: state.checks.map((check) =>
-      check.stale
-        ? {
-            ...check,
-            currentScope: feasibilityScope(
-              brief,
-              state.submittedScope,
-              state.agreedDetails,
-              check.group,
-            ),
-          }
-        : check,
+    checks: visibleWorkflowChecks(
+      { ...state, timeZone: state.bookingTimeZone },
+      state.checks,
     ),
     history: page.map((row) =>
       inquiryWorkflowHistorySchema.parse({
@@ -243,40 +345,89 @@ export async function getInquiryWorkflow(
 
       if (!booking) return notFound;
 
-      const loaded = await loadWorkflow(trx, booking);
+      const loaded = await loadWorkflow(trx, booking, target.storefrontOnly);
 
       return loadHistory(trx, target, loaded, before);
     });
 }
 
 function applyAction(
-  { state, brief }: Awaited<ReturnType<typeof loadWorkflow>>,
-  action: InquiryWorkflowAction,
+  { state, budgetContext }: Awaited<ReturnType<typeof loadWorkflow>>,
+  action: Exclude<
+    InquiryWorkflowAction,
+    Parameters<typeof applyInquiryDayAction>[4]
+  >,
   at: string,
-): PrivateUpdate | ReturnType<typeof conflict> | null {
+  actorId: string,
+):
+  | PrivateUpdate
+  | ReturnType<typeof conflict>
+  | { error: string; status: 404 }
+  | null {
   switch (action.kind) {
     case "record_check": {
+      if (
+        action.group === "budget" &&
+        action.expectedBudgetRevision !== state.budgetRevision
+      )
+        return conflict(
+          "The budget review inputs changed. Reload the workflow before saving.",
+        );
+
+      const day = state.days.find(({ id }) => id === action.dayId);
+
+      if (action.dayId && !day)
+        return { error: "Event day not found", status: 404 } as const;
+
+      if (day && day.status !== "requested")
+        return conflict("Only requested days can be checked");
+
+      if (day && action.group !== "budget") {
+        const available = inquiryCheckAvailability({
+          ...state,
+          timeZone: state.bookingTimeZone,
+        });
+
+        if (!applicableInquiryDayChecks(available, day).includes(action.group))
+          return conflict("This check does not apply to the event day.");
+
+        const error = requestedDayReadinessError(
+          day,
+          state.bookingTimeZone,
+          action.group,
+        );
+
+        if (error) return conflict(error);
+      }
+
       const scope = feasibilityScope(
-        brief,
-        state.submittedScope,
-        state.agreedDetails,
+        { ...state, timeZone: state.bookingTimeZone, ...budgetContext },
         action.group,
+        action.dayId,
       );
       state.checks = state.checks.map((check) =>
-        check.group === action.group
+        check.group === action.group && check.dayId === action.dayId
           ? {
+              dayId: action.dayId,
               group: action.group,
               status: action.status,
               note: action.note,
               scope,
               stale: false,
+              checkedBy: action.status === "unchecked" ? null : actorId,
               checkedAt: action.status === "unchecked" ? null : at,
             }
           : check,
       );
 
       return {
-        summary: `${inquiryCheckLabels[action.group]} · ${checkStatus[action.status]}`,
+        summary: [
+          day?.date,
+          inquiryCheckLabels[action.group],
+          checkStatus[action.status],
+        ]
+          .filter(Boolean)
+          .join(" · "),
         note: action.note,
         scope,
       };
@@ -296,17 +447,14 @@ function applyAction(
       );
 
       state.agreedDetails = proposed;
-      state.resolvedDetails = resolvedWorkflowScope(
-        brief,
-        proposed,
-        state.submittedScope,
-      );
-      state.checks = workflowChecks(
-        brief,
-        state.submittedScope,
-        proposed,
-        state.checks,
-      );
+      state.resolvedDetails = { ...state.resolvedDetails, ...proposed };
+      const checkContext = {
+        ...state,
+        timeZone: state.bookingTimeZone,
+        ...budgetContext,
+      };
+      state.checks = workflowChecks(checkContext, state.checks);
+      state.budgetRevision = budgetRevision(checkContext);
 
       return {
         summary: "Agreed details updated",
@@ -410,7 +558,7 @@ export async function saveInquiryWorkflow(
 
     if (!booking) return notFound;
 
-    const loaded = await loadWorkflow(trx, booking);
+    const loaded = await loadWorkflow(trx, booking, target.storefrontOnly);
     const { state } = loaded;
     const prior = await inquiryHistory(trx, target)
       .select(["actor_id", sql<unknown>`metadata -> 'request'`.as("request")])
@@ -430,7 +578,41 @@ export async function saveInquiryWorkflow(
         : conflict("Workflow request ID already used");
     }
 
-    if (state.terminalState) return conflict("This inquiry is no longer open");
+    const action = input.action;
+    const dayAction = isInquiryDayAction(action);
+    const postConfirmation =
+      action.kind === "postpone_day" ||
+      action.kind === "cancel_day" ||
+      action.kind === "move_day" ||
+      action.kind === "cancel_booking";
+
+    if (dayAction || action.kind === "record_check") {
+      const membership = await trx
+        .selectFrom("organizer_memberships")
+        .select("role")
+        .where("organizer_id", "=", target.organizerId)
+        .where("user_id", "=", actorId)
+        .where(activeOrganizerManager("organizer_memberships"))
+        .forShare()
+        .executeTakeFirst();
+
+      if (target.storefrontOnly || !membership)
+        return {
+          error: "Organizer management access required",
+          status: 403,
+        } as const;
+    }
+
+    if (
+      postConfirmation
+        ? state.terminalState !== "confirmed"
+        : !!state.terminalState
+    )
+      return conflict(
+        postConfirmation
+          ? "Only a confirmed booking can be changed"
+          : "This inquiry is no longer open",
+      );
 
     if (state.revision !== input.expectedRevision)
       return conflict(
@@ -438,19 +620,58 @@ export async function saveInquiryWorkflow(
       );
 
     if (
-      (input.action.kind === "record_check" ||
-        input.action.kind === "record_agreement") &&
+      (dayAction ||
+        action.kind === "record_check" ||
+        action.kind === "record_agreement") &&
       input.expectedBookingRevision !== booking.revision
     )
       return conflict(
         "The event brief changed. Reload the workflow before saving.",
       );
 
+    if (
+      (dayAction || action.kind === "record_check") &&
+      !state.planningAvailable &&
+      !postConfirmation
+    )
+      return conflict(noInquiryPlanning);
+
+    if (action.kind === "record_check" && action.group === "budget") {
+      const { budgetPackage, budgetQuote } = loaded.budgetContext;
+      const pkg = budgetPackage
+        ? await lockAnyPackageData(trx, budgetPackage.id)
+        : undefined;
+      const blocker = await inquiryQuotationBlocker(
+        trx,
+        booking,
+        budgetQuote,
+        pkg,
+        loaded.quotationDraft,
+        true,
+      );
+
+      if (blocker)
+        return conflict(
+          "Issue a current quotation before recording a budget review.",
+        );
+    }
+
     const { now } = await sql<{ now: Date }>`select clock_timestamp() as now`
       .execute(trx)
       .then((result) => result.rows[0]!);
 
-    const update = applyAction(loaded, input.action, now.toISOString());
+    const update:
+      PrivateUpdate | { error: string; status: 400 | 404 | 409 } | null =
+      dayAction
+        ? await applyInquiryDayAction(
+            trx,
+            booking,
+            state,
+            actorId,
+            action,
+            now.toISOString(),
+          )
+        : applyAction(loaded, action, now.toISOString(), actorId);
 
     if (!update) return loadHistory(trx, target, loaded);
 
@@ -467,7 +688,12 @@ export async function saveInquiryWorkflow(
         .forUpdate()
         .executeTakeFirst();
 
-      if (!thread) return conflict("This inquiry has no customer thread");
+      if (!thread) {
+        if (dayAction)
+          throw new Error("Event day change requires a customer thread");
+
+        return conflict("This inquiry has no customer thread");
+      }
 
       await postInquiryMilestone(trx, {
         ...target,
@@ -477,8 +703,9 @@ export async function saveInquiryWorkflow(
     }
 
     if (
-      input.action.kind === "record_agreement" ||
-      input.action.kind === "close"
+      dayAction ||
+      action.kind === "record_agreement" ||
+      action.kind === "close"
     ) {
       const revised = await trx
         .updateTable("booking_requests")
@@ -499,14 +726,17 @@ export async function saveInquiryWorkflow(
     await persistWorkflow(trx, target, state);
 
     if (input.action.kind === "record_check") {
-      const { group } = input.action;
+      const { group, dayId } = input.action;
 
-      const check = state.checks.find((item) => item.group === group)!;
+      const check = state.checks.find(
+        (item) => item.group === group && item.dayId === dayId,
+      )!;
 
       await recordInquiryCheck(trx, target, check, actorId);
     }
 
-    await markStaleInquiryChecks(trx, target, state.checks);
+    if (dayAction) await refreshInquiryCheckStaleness(trx, booking.id);
+    else await markStaleInquiryChecks(trx, target, state.checks);
 
     if (update.consultationChange) {
       await writeInquiryConsultation(
@@ -537,6 +767,14 @@ export async function saveInquiryWorkflow(
       created_at: now,
     });
 
-    return loadHistory(trx, target, loaded);
+    if (!dayAction) return loadHistory(trx, target, loaded);
+
+    const updated = await scopedInquiry(trx, target).executeTakeFirstOrThrow();
+
+    return loadHistory(
+      trx,
+      target,
+      await loadWorkflow(trx, updated, target.storefrontOnly),
+    );
   });
 }

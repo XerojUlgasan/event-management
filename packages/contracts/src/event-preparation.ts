@@ -37,11 +37,23 @@ const activity = {
   eventDayId: id,
 };
 
-const item = { id, updatedAt: instant, isCustomerVisible: z.boolean() };
+const item = { id, updatedAt: instant };
+
+const organizerItem = { ...item, isCustomerVisible: z.boolean() };
 
 const existing = { id, expectedUpdatedAt: instant };
 
 const visibility = { isCustomerVisible: z.boolean().optional() };
+
+const completion = { ...existing, completed: z.boolean() };
+
+export const staffTimelineCompletionSchema = z.strictObject(completion);
+
+export const staffLinkActionSchema = z.strictObject({
+  action: z.enum(["create", "copy", "replace", "delete"]),
+});
+
+export const staffLinkResultSchema = z.object({ url: z.url().nullable() });
 
 export const preparationActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("add_task"), ...task, ...visibility }),
@@ -58,9 +70,8 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("set_completion"),
-    ...existing,
+    ...completion,
     target: z.enum(["task", "requirement", "activity"]),
-    completed: z.boolean(),
   }),
   z.strictObject({
     kind: z.literal("set_visibility"),
@@ -95,36 +106,56 @@ export const preparationActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("reopen_activity"), ...existing }),
 ]);
 
-const timelineItem = z.object({ ...item, ...activity });
+const timelineItem = z.object({
+  ...item,
+  activity: title,
+  scheduledAt: instant,
+});
+
+const pending = { status: z.literal("pending"), finishedAt: z.null() };
+
+const completed = { status: z.literal("completed"), finishedAt: instant };
+
+const daySchedule = { day: z.iso.date(), startsAt: instant, endsAt: instant };
+
+export const staffTimelineActivitySchema = z.discriminatedUnion("status", [
+  timelineItem.extend(pending),
+  timelineItem.extend(completed),
+]);
+
+export const staffTimelineSchema = z.object({
+  eventType: z.string().nullable(),
+  timeZone: z.string(),
+  ...daySchedule,
+  activities: z.array(staffTimelineActivitySchema),
+});
+
+const privateTimelineItem = timelineItem.extend({
+  description,
+  eventDayId: id,
+  isCustomerVisible: organizerItem.isCustomerVisible,
+});
 
 export const eventPreparationSchema = z.object({
   bookingId: id,
   eventType: z.string().nullable(),
   contactName: z.string().nullable(),
   timeZone: z.string(),
-  days: z.array(
-    z.object({ id, day: z.iso.date(), startsAt: instant, endsAt: instant }),
-  ),
+  days: z.array(z.object({ id, ...daySchedule, hasStaffLink: z.boolean() })),
   tasks: z.array(
-    z.object({ ...item, ...task, completedAt: instant.nullable() }),
+    z.object({ ...organizerItem, ...task, completedAt: instant.nullable() }),
   ),
   requirements: z.array(
     z.object({
-      ...item,
+      ...organizerItem,
       ...requirement,
       receivedAt: instant.nullable(),
     }),
   ),
   activities: z.array(
     z.discriminatedUnion("status", [
-      timelineItem.extend({
-        status: z.literal("pending"),
-        finishedAt: z.null(),
-      }),
-      timelineItem.extend({
-        status: z.literal("completed"),
-        finishedAt: instant,
-      }),
+      privateTimelineItem.extend(pending),
+      privateTimelineItem.extend(completed),
     ]),
   ),
 });
@@ -158,4 +189,14 @@ export const customerEventPreparationSchema = z.object({
 
 export type CustomerEventPreparation = z.infer<
   typeof customerEventPreparationSchema
+>;
+
+export type StaffLinkAction = z.infer<typeof staffLinkActionSchema>["action"];
+
+export type StaffLinkResult = z.infer<typeof staffLinkResultSchema>;
+
+export type StaffTimeline = z.infer<typeof staffTimelineSchema>;
+
+export type StaffTimelineCompletion = z.infer<
+  typeof staffTimelineCompletionSchema
 >;

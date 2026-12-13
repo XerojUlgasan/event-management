@@ -1,37 +1,51 @@
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import { formatClockTime, formatEnPh } from "../../lib/utils/formatting/dates";
+import { formatEnPh } from "../../lib/utils/formatting/dates";
 
-function eventTime(value: string | null, zone: string | null) {
+export function quoteDayLabel(day: EventScope["days"][number], index: number) {
+  return `Day ${index + 1} · ${bookingDate(day.date)}`;
+}
+
+export function QuotationItemDay({
+  scope,
+  eventDayId,
+}: {
+  scope?: EventScope | null;
+  eventDayId?: string | null;
+}) {
+  if (!scope || !eventDayId) return null;
+
+  const index = scope.days.findIndex((day) => day.id === eventDayId);
+
+  if (index === -1) return null;
+
+  return (
+    <span className="quotation-item-note">
+      {quoteDayLabel(scope.days[index], index)}
+    </span>
+  );
+}
+
+function eventTime(value: string | null, zone: string) {
   if (!value) return null;
-
-  if (!value.includes("T")) return formatClockTime(value);
 
   return formatEnPh(new Date(value), {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-    timeZone: zone ?? "UTC",
+    timeZone: zone,
   });
 }
 
-function timeRange(
-  startTime: string | null,
-  endTime: string | null,
-  zone: string | null,
-  date?: string,
-  savedEndDate?: string,
+export function quotationDayTime(
+  { startsAt, endsAt, date, endDate }: EventScope["days"][number],
+  zone: string,
 ) {
-  const start = eventTime(startTime, zone);
-  let end = eventTime(endTime, zone);
+  const start = eventTime(startsAt, zone);
+  let end = eventTime(endsAt, zone);
 
-  if (date && endTime && (savedEndDate || endTime.includes("T"))) {
-    const endDate =
-      savedEndDate ?? calendarDateInTimeZone(new Date(endTime), zone ?? "UTC");
-
-    if (endDate !== date) end = `${end} (${bookingDate(endDate)})`;
-  }
+  if (end && endDate && endDate !== date)
+    end = `${end} (${bookingDate(endDate)})`;
 
   const time =
     start && end
@@ -42,34 +56,12 @@ function timeRange(
           ? `Ends ${end}`
           : null;
 
-  return time ? [time, zone].filter(Boolean).join(" · ") : null;
+  return time ? `${time} · ${zone}` : "Time not provided";
 }
 
 export function QuotationEventScope({ scope }: { scope: EventScope }) {
-  const schedule = scope.dayTimes?.length
-    ? scope.dayTimes.map((day) => [
-        bookingDate(day.date),
-        timeRange(
-          day.startTime,
-          day.endTime,
-          scope.timeZone,
-          day.date,
-          day.endDate,
-        ) ?? "Time not provided",
-      ])
-    : [
-        [
-          "Date",
-          scope.dates.map(bookingDate).join(", ") || "Date not provided",
-        ],
-        ["Time", timeRange(scope.startTime, scope.endTime, scope.timeZone)],
-      ];
-
   const rows = [
-    ["Event", scope.eventType],
-    ...schedule,
     ["Guests", scope.guestCount?.toLocaleString()],
-    ["Venue", scope.venue],
     ["Package", scope.packageName],
     [
       "Agreed package",
@@ -78,16 +70,52 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
         : null,
     ],
     ["Budget", scope.budget],
-    ["Requested services", scope.requestedServices],
-    ["Agreed services", scope.agreedServices],
     ["Included services", scope.services.join(", ")],
-    ["Setup window", scope.setupWindow],
+    ["Requested venue", scope.requestedVenue],
+    [
+      "Requested services",
+      scope.requestedServices?.map(({ name }) => name).join(", "),
+    ],
     ["Commitments", scope.commitments],
     ["Quote terms", scope.terms],
   ];
 
   return (
     <dl className="quotation-event-scope">
+      <div>
+        <dt>Event</dt>
+        <dd>{scope.eventType}</dd>
+      </div>
+      {scope.days.length === 0 && (
+        <div>
+          <dt>Event dates</dt>
+          <dd>Open</dd>
+        </div>
+      )}
+      {scope.days.map((day) => (
+        <div key={day.id}>
+          <dt>{bookingDate(day.date)}</dt>
+          <dd className="quotation-event-day">
+            <span>{quotationDayTime(day, scope.timeZone)}</span>
+            {(day.venueName || day.venueDetails) && (
+              <span>
+                {[day.venueName, day.venueDetails].filter(Boolean).join(" · ")}
+              </span>
+            )}
+            {day.setup && <span>Setup: {day.setup}</span>}
+            {day.services.length > 0 && (
+              <span>
+                Services:{" "}
+                {day.services
+                  .map(({ name, hours }) =>
+                    hours === null ? name : `${name} (${hours} h)`,
+                  )
+                  .join(", ")}
+              </span>
+            )}
+          </dd>
+        </div>
+      ))}
       {rows
         .filter(([, value]) => value)
         .map(([label, value]) => (

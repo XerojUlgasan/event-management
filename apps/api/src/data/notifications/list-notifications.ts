@@ -119,7 +119,7 @@ export function listNotificationQuotationsData(
       "quotations.version",
       "conversations.id as conversation_id",
       "booking_requests.event_type",
-      sql<string | null>`quotations.event_scope #>> '{dates,0}'`.as(
+      sql<string | null>`quotations.event_scope #>> '{days,0,date}'`.as(
         "request_date",
       ),
     ])

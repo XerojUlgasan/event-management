@@ -260,3 +260,272 @@
     font-size: 13px;
   }
 }
+
+.inquiry-quotes {
+  container-type: inline-size;
+}
+
+.quote-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3cqi, 1.75rem);
+}
+
+.quote-days,
+.quote-bill,
+.quote-ledger {
+  display: grid;
+  min-width: 0;
+  gap: 0.625rem;
+}
+
+.quote-bill {
+  gap: 0.875rem;
+  border-inline-start: 1px solid var(--border-subtle);
+  padding-inline-start: clamp(1rem, 3cqi, 1.75rem);
+}
+
+.quote-section-heading,
+.quote-controls,
+.quote-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.quote-section-heading,
+.quote-controls {
+  flex-wrap: wrap;
+}
+
+.quote-section-heading h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.quote-day {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+}
+
+.quote-day:has([aria-expanded="true"]) {
+  border-color: var(--border-default);
+}
+
+.quote-day h3,
+.quote-arrangement p,
+.quote-balance p,
+.quote-removed h3,
+.quote-removed p {
+  margin: 0;
+}
+
+.quote-day .quote-day-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 3.875rem;
+  justify-content: flex-start;
+  border-radius: var(--radius-panel);
+  gap: 0.625rem;
+  padding: 0.75rem;
+  text-align: start;
+  font-size: 0.9rem;
+}
+
+.quote-day-toggle > svg {
+  flex: none;
+}
+
+.quote-day .quote-day-toggle[aria-expanded="true"] {
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  background: var(--surface-subtle);
+}
+
+.quote-day-toggle[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+
+.quote-controls .ui-button-plain,
+.quote-section-heading .ui-button-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding-inline: 0.375rem;
+  font: 650 0.8125rem/1.35 var(--font-sans);
+}
+
+.quote-controls .button-secondary {
+  min-height: 2.3125rem;
+  font-size: 0.8125rem;
+  border-color: var(--border-strong);
+}
+
+.quote-day-toggle small,
+.quote-line small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.quote-day-toggle :is(.quote-day-amount, .quote-day-status) {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-day-details {
+  padding: 0.75rem;
+}
+
+.quote-arrangement {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.quote-arrangement p,
+.quote-removed p {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.quote-arrangement .ui-catalog-thumbnail,
+.quote-arrangement-placeholder {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3.625rem;
+  height: 3.25rem;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background-color: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.quote-arrangement img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.quote-day-details .quote-controls {
+  margin-top: 0.75rem;
+}
+
+.quote-line {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.quote-line > strong:last-child {
+  flex: none;
+  text-align: end;
+}
+
+.quote-adjustment,
+.quote-day-totals,
+.quote-balance {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: 0.5rem;
+}
+
+.quote-adjustment > span {
+  flex: 1;
+}
+
+.quote-day-details .quote-adjustment {
+  margin-top: 0.625rem;
+}
+
+.quote-bill > .button {
+  justify-self: start;
+}
+
+.quote-balance p {
+  margin-top: 0.25rem;
+  text-align: end;
+}
+
+.quote-total,
+.quote-projection {
+  flex-wrap: wrap;
+}
+
+.quote-total output {
+  font-weight: 700;
+  font-size: 1.5rem;
+}
+
+.quote-bill-actions,
+.quote-removed {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.quote-options > summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding-block: 0.375rem;
+}
+
+.quote-options[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+.quote-projection {
+  padding: 0.75rem;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+
+.quote-projection output {
+  font-weight: 650;
+}
+
+.quote-adjustment-dialog .quotation-stack,
+.quote-versions-dialog .quotation-stack {
+  margin-block-start: 1rem;
+}
+
+.quote-adjustment-dialog .quote-controls {
+  justify-content: flex-end;
+}
+
+.quote-adjustment-dialog .quote-controls > .button-plain {
+  margin-inline-end: auto;
+  color: var(--status-danger-text);
+}
+
+@container (max-width: 42.5rem) {
+  .quote-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quote-bill {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border-subtle);
+    padding: 1rem 0 0;
+  }
+}
+
+@container (max-width: 23rem) {
+  .quote-day .quote-day-toggle {
+    padding-inline: 0.5rem;
+    gap: 0.375rem;
+    flex-wrap: wrap;
+  }
+
+  .quote-day-details {
+    padding: 0.625rem;
+  }
+}

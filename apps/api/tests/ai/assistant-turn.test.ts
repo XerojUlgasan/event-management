@@ -2377,7 +2377,7 @@ test("status follow-up gets only the latest change and audits it without the rea
       eventType: string;
       guestCount: number;
       timeZone: string;
-      requestedDays: unknown[];
+      eventDays: unknown[];
       selectedCatalogPackage: unknown;
       requestedServices: unknown[];
     };
@@ -2388,20 +2388,15 @@ test("status follow-up gets only the latest change and audits it without the rea
   assert.equal(firstOutput.bookingRequest.eventType, "Wedding");
   assert.equal(firstOutput.bookingRequest.guestCount, 75);
   assert.equal(firstOutput.bookingRequest.timeZone, "Asia/Tokyo");
-  assert.deepEqual(firstOutput.bookingRequest.requestedDays, [
-    {
-      date: "2099-01-01",
+  assert.deepEqual(
+    firstOutput.bookingRequest.eventDays,
+    ["2099-01-01", "2099-01-03"].map((date) => ({
+      date,
       startsAt: null,
       endsAt: null,
-      operationalSchedule: null,
-    },
-    {
-      date: "2099-01-03",
-      startsAt: null,
-      endsAt: null,
-      operationalSchedule: null,
-    },
-  ]);
+      status: "requested",
+    })),
+  );
   assert.deepEqual(firstOutput.bookingRequest.selectedCatalogPackage, {
     name: "Private package marker",
     maxGuests: 100,
@@ -2426,10 +2421,15 @@ test("status follow-up gets only the latest change and audits it without the rea
     .set({
       agreed_details: JSON.stringify({
         guestCount: 92,
-        venue: "Updated garden",
       }),
     })
     .where("id", "=", bookingId)
+    .execute();
+  await db
+    .updateTable("event_days")
+    .set({ venue_name: "Updated garden" })
+    .where("booking_request_id", "=", bookingId)
+    .where(sql<boolean>`day = date '2099-01-01'`)
     .execute();
   await addLightingAndHost(bookingId);
   useToolCalls([{ toolName, input: {} }]);
@@ -2452,6 +2452,7 @@ test("status follow-up gets only the latest change and audits it without the rea
       status: string;
       guestCount: number;
       preferredVenueLocation: string;
+      eventDays: { venueName?: string }[];
       originalRequest: unknown;
       agreedDetails: unknown;
       requestedServices: unknown[];
@@ -2468,10 +2469,10 @@ test("status follow-up gets only the latest change and audits it without the rea
   });
   assert.deepEqual(updatedOutput.bookingRequest.agreedDetails, {
     guestCount: 92,
-    venue: "Updated garden",
   });
+  assert.equal(updatedOutput.bookingRequest.preferredVenueLocation, "Garden");
   assert.equal(
-    updatedOutput.bookingRequest.preferredVenueLocation,
+    updatedOutput.bookingRequest.eventDays[0]?.venueName,
     "Updated garden",
   );
   assert.deepEqual(updatedOutput.bookingRequest.requestedServices, [
@@ -2813,30 +2814,18 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
-  const scheduleId = randomUUID();
-  const requested = await db
+  const scheduled = await db
     .updateTable("event_days")
     .set({
-      starts_at: new Date("2099-01-01T00:00:00Z"),
-      ends_at: new Date("2099-01-01T03:00:00Z"),
+      starts_at: new Date("2099-01-01T01:00:00Z"),
+      ends_at: new Date("2099-01-01T04:00:00Z"),
+      status: "scheduled",
     })
     .where("booking_request_id", "=", bookingId)
     .where(sql<boolean>`day = date '2099-01-01'`)
     .returning("id")
     .executeTakeFirstOrThrow();
-
-  await db
-    .insertInto("event_days")
-    .values({
-      id: scheduleId,
-      booking_request_id: bookingId,
-      requested_event_day_id: requested.id,
-      status: "scheduled",
-      day: "2099-01-01",
-      starts_at: new Date("2099-01-01T01:00:00Z"),
-      ends_at: new Date("2099-01-01T04:00:00Z"),
-    })
-    .execute();
+  const scheduleId = scheduled.id;
   const before = Date.now();
   await send(id, "Booking question");
   const after = Date.now();
@@ -2853,24 +2842,18 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       dateFlexible: false,
       datePreference: null,
       timeZone: "Asia/Tokyo",
-      requestedDays: [
+      eventDays: [
         {
           date: "2099-01-01",
-          startsAt: "2099-01-01T00:00:00.000Z",
-          endsAt: "2099-01-01T03:00:00.000Z",
-          operationalSchedule: {
-            day: "2099-01-01",
-            startsAt: "2099-01-01T01:00:00.000Z",
-            endsAt: "2099-01-01T04:00:00.000Z",
-            timeZone: "Asia/Tokyo",
-            status: "scheduled",
-          },
+          startsAt: "2099-01-01T01:00:00.000Z",
+          endsAt: "2099-01-01T04:00:00.000Z",
+          status: "scheduled",
         },
         {
           date: "2099-01-03",
           startsAt: null,
           endsAt: null,
-          operationalSchedule: null,
+          status: "requested",
         },
       ],
       preferredVenueLocation: "Garden",

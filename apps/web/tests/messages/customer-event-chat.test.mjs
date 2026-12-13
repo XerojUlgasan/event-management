@@ -264,6 +264,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
           agreedDetails: {},
           requestedServices: [],
           requestedDays: [],
+          eventDays: [],
         },
       });
     }

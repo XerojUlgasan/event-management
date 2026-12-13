@@ -3,72 +3,84 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type SubmitEvent,
+  type ReactNode,
 } from "react";
 import {
   Button,
-  Icon,
-  Input,
-  Select,
+  FormField,
   Textarea,
   useNotifications,
 } from "@event-management/ui";
 import {
-  INQUIRY_WORKFLOW_LIMITS as limits,
+  noInquiryPlanning,
   type InquiryWorkflow,
-  type InquiryCheckGroup,
-  type InquiryCheck,
   type InquiryWorkflowAction,
-  type InquiryAgreedScope,
 } from "@event-management/contracts/inquiry-workflow";
-import { MAX_TIME_ZONE_LENGTH } from "@event-management/contracts/limits/booking-requests";
-import { InquiryConsultations } from "./InquiryConsultations";
+import { MAX_BOOKING_REASON_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import { InquiryDayEditor } from "./InquiryDayEditor";
+import { InquiryInlinePlanning } from "./InquiryInlinePlanning";
+import { InquiryOverviewWorkflow } from "./InquiryOverviewWorkflow";
 import {
   getInquiryWorkflow,
   updateInquiryWorkflow,
 } from "../../../../lib/data/booking-requests/inquiry-workflow";
-import { formatEnPhDateTime } from "../../../../lib/utils/formatting/dates";
-import {
-  EventChecks,
-  CheckReview,
-  formatWorkflowValue,
-} from "./InquiryPlanning";
+import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
+import { ApiError } from "../../../../lib/http/request";
+import type { DayCommand } from "./InquiryPlanning";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
 
-type WorkflowSection =
-  | InquiryCheckGroup
+export type WorkflowSection =
+  | "check"
+  | "days"
   | "agreement"
   | "follow-up"
   | `consultation:${string}`
   | "close"
   | "history";
 
-const scopeFields = [
-  ["eventDate", "Event date", "date"],
-  ["startTime", "Start time", "time"],
-  ["endTime", "End time", "time"],
-  ["timeZone", "Time zone", "text"],
-  ["venue", "Venue", "text"],
-  ["guestCount", "Guest count", "number"],
-  ["setupWindow", "Setup window", "text"],
-  ["commitments", "Commitments", "text"],
-  ["packageName", "Package", "text"],
-  ["services", "Services", "text"],
-  ["budget", "Budget", "text"],
-] as const;
-
-const value = (data: FormData, name: string) =>
-  String(data.get(name) ?? "").trim();
-
-const optional = (data: FormData, name: string) => value(data, name) || null;
-
-export default function InquiryWorkflowPanel(props: {
+type WorkflowProps = {
   organizerId: string;
   inquiryId: string;
-  openDateCheck?: boolean;
-  contactName?: string;
+  eventType: string;
+  datePreference?: string | null;
+  dateFlexible?: boolean;
+  planningActive: boolean;
+  planningRequest?: { dayId?: string };
+  refreshVersion: number | string;
   onChange: () => void;
-}) {
+  children: (panels: {
+    overview: ReactNode;
+    planning: ReactNode;
+    planningAvailable?: boolean;
+    saving: boolean;
+  }) => ReactNode;
+};
+
+function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
+  if (
+    !state.canManageDays ||
+    (!state.planningAvailable && !state.terminalState)
+  )
+    return false;
+
+  if (command.kind === "add") return !state.terminalState;
+
+  if (command.kind === "cancel-booking")
+    return state.terminalState === "confirmed";
+
+  const status = state.days.find(({ id }) => id === command.dayId)?.status;
+
+  if (command.kind === "edit" || command.kind === "remove")
+    return !state.terminalState && status === "requested";
+
+  return (
+    state.terminalState === "confirmed" &&
+    (status === "scheduled" ||
+      (command.kind !== "postpone" && status === "postponed"))
+  );
+}
+
+export default function InquiryWorkflowPanel(props: WorkflowProps) {
   return (
     <WorkflowContent
       key={`${props.organizerId}:${props.inquiryId}`}
@@ -80,88 +92,121 @@ export default function InquiryWorkflowPanel(props: {
 function WorkflowContent({
   organizerId,
   inquiryId,
-  openDateCheck,
-  contactName,
+  eventType,
+  datePreference,
+  dateFlexible,
+  planningActive,
+  planningRequest,
+  refreshVersion,
   onChange,
-}: {
-  organizerId: string;
-  inquiryId: string;
-  openDateCheck?: boolean;
-  contactName?: string;
-  onChange: () => void;
-}) {
-  const [activeGroup, setActiveGroup] = useState<InquiryCheckGroup | null>(
-    openDateCheck ? "date_and_crew" : null,
-  );
+  children,
+}: WorkflowProps) {
+  const [dayCommand, setDayCommand] = useState<DayCommand>();
+  const [selectedDayId, setSelectedDayId] = useState<string>();
   const planning = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    if (!planningRequest) return;
+
+    setDayCommand(undefined);
+
+    if (planningRequest.dayId) setSelectedDayId(planningRequest.dayId);
+  }, [planningRequest]);
+
   useLayoutEffect(() => {
     const panel = planning.current;
 
-    if (!panel) return;
+    if (!planningActive || !panel || !dayCommand) return;
 
     if (panel.parentElement) panel.parentElement.scrollTop = 0;
 
     panel.focus({ preventScroll: true });
-  }, [activeGroup]);
+  }, [dayCommand, planningActive]);
   const [state, setState] = useState<InquiryWorkflow>();
   const [error, setError] = useState("");
   const [errorSection, setErrorSection] = useState<WorkflowSection>();
   const [busy, setBusy] = useState(false);
+  const [planningSaving, setPlanningSaving] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const generation = useRef(0);
   const locked = useRef(false);
   const retry = useRef<{ key: string; id: string } | null>(null);
   const { notify, notifyError } = useNotifications();
 
+  const [reloadAttempt, setReloadAttempt] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string>();
+  const refreshKey = `${refreshVersion}:${reloadAttempt}`;
+  const refreshing = loadedKey !== refreshKey;
+
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
+
   useEffect(() => {
-    const ticket = ++generation.current;
-    setState(undefined);
-    setError("");
-    setErrorSection(undefined);
-    setBusy(false);
-    setHistoryBusy(false);
-    locked.current = false;
-    retry.current = null;
-    getInquiryWorkflow(organizerId, inquiryId)
-      .then((next) => {
-        if (generation.current === ticket) setState(next);
-      })
-      .catch((cause) => {
-        if (generation.current === ticket)
-          setError(notifyError(cause, "Unable to load inquiry workflow."));
-      });
+    if (busy || historyBusy || !refreshing) return;
+
+    let current = true;
+    getInquiryWorkflow(organizerId, inquiryId).then(
+      (next) => {
+        if (!current) return;
+
+        setState(next);
+        setDayCommand((command) =>
+          command && canOpenDayCommand(next, command) ? command : undefined,
+        );
+        setLoadedKey(refreshKey);
+      },
+      (cause) => {
+        if (!current) return;
+
+        if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
+          setState(undefined);
+
+        setErrorSection(undefined);
+        setError(notifyError(cause, "Unable to load inquiry workflow."));
+        setLoadedKey(refreshKey);
+      },
+    );
 
     return () => {
-      generation.current++;
+      current = false;
     };
-  }, [organizerId, inquiryId]);
+  }, [
+    organizerId,
+    inquiryId,
+    busy,
+    historyBusy,
+    refreshKey,
+    refreshing,
+    notifyError,
+  ]);
 
-  async function reload() {
-    if (locked.current || historyBusy) return;
-
-    const ticket = generation.current;
-    locked.current = true;
-    setBusy(true);
+  function reload() {
     setError("");
     setErrorSection(undefined);
-
-    try {
-      const next = await getInquiryWorkflow(organizerId, inquiryId);
-
-      if (generation.current === ticket) setState(next);
-    } catch (cause) {
-      if (generation.current === ticket)
-        setError(notifyError(cause, "Unable to load inquiry workflow."));
-    } finally {
-      if (generation.current === ticket) {
-        locked.current = false;
-        setBusy(false);
-      }
-    }
+    setReloadAttempt((attempt) => attempt + 1);
   }
 
   async function save(section: WorkflowSection, action: InquiryWorkflowAction) {
-    if (!state || locked.current || historyBusy || state.terminalState) return;
+    if (!state || locked.current || historyBusy || refreshing) return;
+
+    const dayWrite = section === "days";
+    const confirmedAction =
+      action.kind === "move_day" ||
+      action.kind === "postpone_day" ||
+      action.kind === "cancel_day" ||
+      action.kind === "cancel_booking";
+
+    if (
+      ((dayWrite || section === "check") && !state.canManageDays) ||
+      (confirmedAction
+        ? state.terminalState !== "confirmed"
+        : state.terminalState)
+    )
+      return;
 
     setErrorSection(section);
 
@@ -171,7 +216,7 @@ function WorkflowContent({
     ) {
       setError("Enter an agreed detail to save.");
 
-      return;
+      return false;
     }
 
     locked.current = true;
@@ -198,9 +243,14 @@ function WorkflowContent({
       retry.current = null;
       setState(next);
 
-      if (action.kind === "record_check") setActiveGroup(null);
+      if (dayWrite && dayCommand) setDayCommand(undefined);
 
-      notify("Workflow saved.", "success");
+      if (
+        action.kind !== "record_check" &&
+        (action.kind !== "save_day" || !action.dayId || dayCommand)
+      )
+        notify("Workflow saved.", "success");
+
       onChange();
 
       return true;
@@ -209,6 +259,8 @@ function WorkflowContent({
         setError(
           notifyError(cause, "Unable to save. Your entries are still here."),
         );
+
+      return false;
     } finally {
       if (ticket === generation.current) {
         locked.current = false;
@@ -216,18 +268,11 @@ function WorkflowContent({
       }
     }
   }
-  function submit(
-    event: SubmitEvent<HTMLFormElement>,
-    section: WorkflowSection,
-    makeAction: (data: FormData) => InquiryWorkflowAction,
-  ) {
-    event.preventDefault();
-    void save(section, makeAction(new FormData(event.currentTarget)));
-  }
   async function moreHistory() {
     if (
       !state ||
       state.historyNextCursor === null ||
+      refreshing ||
       historyBusy ||
       locked.current
     )
@@ -263,34 +308,31 @@ function WorkflowContent({
     }
   }
 
-  if (!state)
-    return (
-      <section className="inquiry-record-section">
-        <h2>Event planning</h2>
-        {error ? (
-          <>
-            <p role="alert">{error}</p>
-            <Button
-              variant="secondary"
-              pending={busy}
-              onClick={() => void reload()}
-            >
-              Reload workflow
-            </Button>
-          </>
-        ) : (
-          <p role="status">Loading workflow…</p>
-        )}
-      </section>
+  if (!state) {
+    const status = error ? (
+      <div className="inquiry-workflow-error">
+        <p role="alert">{error}</p>
+        <Button variant="secondary" onClick={reload}>
+          Reload workflow
+        </Button>
+      </div>
+    ) : (
+      <p role="status">Loading workflow…</p>
     );
 
-  const active = state.checks.find((check) => check.group === activeGroup);
+    return children({ overview: status, planning: status, saving: false });
+  }
 
   const readOnly = !!state.terminalState;
-  const pending = busy || historyBusy;
+  const canManageConfirmed =
+    state.canManageDays && state.terminalState === "confirmed";
 
-  const checkedDate = (at: string) =>
-    formatEnPhDateTime(new Date(at), state.timeZone);
+  const day =
+    dayCommand && "dayId" in dayCommand
+      ? state.days.find(({ id }) => id === dayCommand.dayId)
+      : undefined;
+
+  const pending = busy || historyBusy || refreshing;
 
   const feedback = (section?: WorkflowSection) =>
     error && errorSection === section ? (
@@ -300,14 +342,22 @@ function WorkflowContent({
           variant="secondary"
           size="small"
           pending={pending}
-          onClick={() => void reload()}
+          onClick={reload}
         >
           Reload workflow
         </Button>
       </div>
     ) : null;
 
-  return (
+  const openDayCommand = (command: DayCommand | undefined) => {
+    if (command && !canOpenDayCommand(state, command)) return;
+
+    setDayCommand(command);
+
+    if (errorSection === "days") setError("");
+  };
+
+  const planningContent = (
     <section
       className="inquiry-workflow"
       ref={planning}
@@ -315,7 +365,7 @@ function WorkflowContent({
       aria-label="Event planning"
     >
       {feedback()}
-      {readOnly && (
+      {readOnly && !canManageConfirmed && (
         <p className="inquiry-workflow-read-only">
           {state.terminalState === "cancelled" ||
           state.terminalState === "declined"
@@ -323,338 +373,192 @@ function WorkflowContent({
             : "Planning is read-only."}
         </p>
       )}
-      {active ? (
-        <CheckReview
-          check={active}
+      <div hidden={!!dayCommand}>
+        <InquiryInlinePlanning
           state={state}
+          organizerId={organizerId}
+          inquiryId={inquiryId}
+          selectedDayId={selectedDayId}
+          onSelectDay={setSelectedDayId}
+          datePreference={datePreference}
+          dateFlexible={dateFlexible}
           pending={pending}
-          onBack={() => {
-            setActiveGroup(null);
-
-            if (errorSection === active.group) setError("");
-          }}
-          onSubmit={(event) =>
-            submit(event, active.group, (data) => ({
-              kind: "record_check",
-              group: active.group,
-              status: value(data, "status") as InquiryCheck["status"],
-              note: optional(data, "note"),
-            }))
+          feedback={feedback("days")}
+          onDayCommand={openDayCommand}
+          onSavingChange={setPlanningSaving}
+          onSave={(action) =>
+            save(action.kind === "record_check" ? "check" : "days", action)
           }
-        >
-          {feedback(active.group)}
-        </CheckReview>
-      ) : (
-        <EventChecks
-          state={state}
-          contactName={contactName}
-          pending={pending}
-          onReview={setActiveGroup}
+          onChangeDates={(datesAreAlternatives) =>
+            void save("days", {
+              kind: "set_date_options",
+              datesAreAlternatives,
+            })
+          }
         />
-      )}
-      <details
-        hidden={!!active}
-        className="planning-more inquiry-workflow-group"
-      >
-        <summary>
-          <Icon name="more" size={20} />
-          More options
-          <Icon name="chevron" size={16} />
-        </summary>
-        <details>
-          <summary>
-            Agreed details
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="inquiry-workflow-body">
-            {readOnly ? (
-              <dl className="inquiry-fields">
-                {scopeFields.map(([key, label]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {state.agreedDetails[key] === null
-                        ? "Cleared"
-                        : formatWorkflowValue(
-                            label,
-                            state.resolvedDetails[key],
-                          )}
-                      {state.agreedDetails[key] === undefined &&
-                        state.submittedScope[key] != null &&
-                        " (original request)"}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
+        {feedback("check")}
+      </div>
+      {dayCommand &&
+        (day ||
+          dayCommand.kind === "add" ||
+          dayCommand.kind === "cancel-booking") && (
+          <section className="planning-day-action">
+            {dayCommand.kind === "add" ||
+            dayCommand.kind === "edit" ||
+            dayCommand.kind === "move" ? (
               <>
-                <p className="inquiry-secondary">
-                  Blank fields keep their current value. Select Clear to remove
-                  a detail. The customer sees these changes in Messages.
+                <h2>
+                  {dayCommand.kind === "add"
+                    ? "Add event day"
+                    : dayCommand.kind === "move"
+                      ? "Move event day"
+                      : "Edit event day"}
+                </h2>
+                {day && (
+                  <p className="inquiry-secondary">{bookingDate(day.date)}</p>
+                )}
+                <InquiryDayEditor
+                  organizerId={organizerId}
+                  inquiryId={inquiryId}
+                  state={state}
+                  day={day}
+                  move={dayCommand.kind === "move"}
+                  pending={pending}
+                  feedback={feedback("days")}
+                  onSave={(action) => void save("days", action)}
+                  onCancel={() => openDayCommand(undefined)}
+                />
+              </>
+            ) : dayCommand.kind === "cancel-booking" ? (
+              <>
+                <h2>Cancel booking</h2>
+                <p>
+                  This cancels all scheduled and postponed days. The customer
+                  will see the reason.
                 </p>
                 <form
-                  className="inquiry-agreement-form"
-                  onSubmit={(e) =>
-                    submit(e, "agreement", (d) => {
-                      const scope: InquiryAgreedScope = {};
+                  className="planning-day-editor"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const action = {
+                      kind: "cancel_booking",
+                      reason: String(
+                        new FormData(event.currentTarget).get("reason") ?? "",
+                      ).trim(),
+                    } as const;
 
-                      for (const [key] of scopeFields) {
-                        const raw = value(d, key);
-
-                        if (d.has(`clear-${key}`))
-                          Object.assign(scope, { [key]: null });
-                        else if (raw) {
-                          const updated =
-                            key === "guestCount" ? Number(raw) : raw;
-
-                          if (updated !== state.agreedDetails[key])
-                            Object.assign(scope, { [key]: updated });
-                        }
-                      }
-
-                      return { kind: "record_agreement", scope };
-                    })
-                  }
+                    if (action.reason) void save("days", action);
+                  }}
                 >
-                  {scopeFields.map(([key, label, type]) => {
-                    const submitted = state.submittedScope[key];
-                    const agreed = state.agreedDetails[key];
-
-                    return (
-                      <div key={`${key}:${agreed}`}>
-                        <label>
-                          {label}{" "}
-                          <Input
-                            name={key}
-                            type={type}
-                            min={type === "number" ? 1 : undefined}
-                            max={
-                              type === "number" ? limits.guestCount : undefined
-                            }
-                            maxLength={
-                              key === "timeZone"
-                                ? MAX_TIME_ZONE_LENGTH
-                                : type === "text"
-                                  ? limits[key]
-                                  : undefined
-                            }
-                            placeholder={
-                              key === "timeZone"
-                                ? "e.g. Asia/Manila"
-                                : undefined
-                            }
-                            defaultValue={agreed ?? ""}
-                          />
-                        </label>
-                        {submitted != null && (
-                          <small>
-                            Original request ·{" "}
-                            {formatWorkflowValue(label, submitted)}
-                          </small>
-                        )}
-                        {agreed === null ? (
-                          <small>Cleared</small>
-                        ) : (
-                          <label className="inquiry-workflow-clear">
-                            <Input
-                              variant="plain"
-                              type="checkbox"
-                              name={`clear-${key}`}
-                              aria-label={`Clear ${label.toLowerCase()}`}
-                            />
-                            Clear
-                          </label>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <Button type="submit" pending={pending}>
-                    Save agreed details
-                  </Button>
-                </form>
-              </>
-            )}
-            {feedback("agreement")}
-          </div>
-        </details>
-        <details>
-          <summary>
-            Follow-up
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="inquiry-workflow-body">
-            {readOnly ? (
-              state.followUp ? (
-                <dl className="inquiry-fields">
-                  <div>
-                    <dt>Next action</dt>
-                    <dd>{state.followUp.action}</dd>
-                  </div>
-                  <div>
-                    <dt>Due date</dt>
-                    <dd>
-                      {state.followUp.dueOn
-                        ? `${state.followUp.dueOn} (${state.followUp.timeZone})`
-                        : "Not set"}
-                    </dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="inquiry-secondary">No follow-up scheduled.</p>
-              )
-            ) : (
-              <form
-                key={JSON.stringify(state.followUp)}
-                onSubmit={(e) =>
-                  submit(e, "follow-up", (d) => ({
-                    kind: "set_follow_up",
-                    action: value(d, "action"),
-                    dueOn: value(d, "dueOn"),
-                  }))
-                }
-              >
-                <label>
-                  Next action{" "}
-                  <Input
-                    id="inquiry-next-action"
-                    name="action"
-                    required
-                    maxLength={limits.nextAction}
-                    defaultValue={state.followUp?.action ?? ""}
-                  />
-                </label>
-                <label>
-                  Due date ({state.timeZone}){" "}
-                  <Input
-                    name="dueOn"
-                    type="date"
-                    required
-                    defaultValue={state.followUp?.dueOn ?? ""}
-                  />
-                </label>
-                <div className="inquiry-workflow-actions">
-                  <Button type="submit" pending={pending}>
-                    Save follow-up
-                  </Button>
-                  {state.followUp && (
+                  <FormField label="Cancellation reason">
+                    {(props) => (
+                      <Textarea
+                        {...props}
+                        name="reason"
+                        required
+                        rows={3}
+                        maxLength={MAX_BOOKING_REASON_LENGTH}
+                        disabled={pending}
+                      />
+                    )}
+                  </FormField>
+                  {feedback("days")}
+                  <div className="inquiry-workflow-actions">
+                    <Button type="submit" variant="danger" pending={pending}>
+                      Cancel whole booking
+                    </Button>
                     <Button
                       variant="secondary"
                       disabled={pending}
-                      onClick={() =>
-                        void save("follow-up", { kind: "complete_follow_up" })
-                      }
+                      onClick={() => openDayCommand(undefined)}
                     >
-                      Complete follow-up
+                      Back to planning
                     </Button>
-                  )}
-                </div>
-              </form>
-            )}
-            {feedback("follow-up")}
-          </div>
-        </details>
-        <InquiryConsultations
-          state={state}
-          pending={pending}
-          save={(action) =>
-            save(
-              `consultation:${"consultationId" in action ? action.consultationId : "new"}`,
-              action,
-            )
-          }
-          feedback={(id) => feedback(`consultation:${id ?? "new"}`)}
-        />
-        {!readOnly && (
-          <details>
-            <summary>
-              Close inquiry
-              <Icon name="chevron" size={16} />
-            </summary>
-            <div className="inquiry-workflow-body">
-              <form
-                onSubmit={(e) =>
-                  submit(e, "close", (d) => ({
-                    kind: "close",
-                    reason: value(d, "reason") as
-                      | "date_unavailable"
-                      | "client_declined"
-                      | "no_response"
-                      | "other",
-                    note: optional(d, "note"),
-                    publicExplanation: optional(d, "publicExplanation"),
-                  }))
-                }
-              >
-                <label>
-                  Reason{" "}
-                  <Select id="inquiry-close-reason" name="reason">
-                    <option value="date_unavailable">Date unavailable</option>
-                    <option value="client_declined">Client declined</option>
-                    <option value="no_response">No response</option>
-                    <option value="other">Other</option>
-                  </Select>
-                </label>
-                <label>
-                  Private note (required for Other){" "}
-                  <Textarea name="note" maxLength={limits.staffNote} />
-                </label>
-                <label>
-                  Customer explanation (optional){" "}
-                  <Textarea
-                    name="publicExplanation"
-                    maxLength={limits.publicExplanation}
-                  />
-                </label>
-                <Button type="submit" variant="danger" pending={pending}>
-                  Close inquiry
-                </Button>
-              </form>
-              {feedback("close")}
-            </div>
-          </details>
-        )}
-        <details>
-          <summary>
-            Private history
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="inquiry-workflow-body">
-            {state.history.length === 0 ? (
-              <p className="inquiry-secondary">No history yet.</p>
+                  </div>
+                </form>
+              </>
             ) : (
-              <ol className="inquiry-workflow-history" role="list">
-                {state.history.map((item) => (
-                  <li key={item.id}>
-                    <strong>{item.summary}</strong>
-                    <time className="inquiry-secondary" dateTime={item.at}>
-                      {checkedDate(item.at)}
-                    </time>
-                    {item.note && <p>{item.note}</p>}
-                    {item.scope.length > 0 && (
-                      <dl className="inquiry-fields">
-                        {item.scope.map((entry, i) => (
-                          <div key={i}>
-                            <dt>{entry.label}</dt>
-                            <dd>
-                              {formatWorkflowValue(entry.label, entry.value)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    )}
-                  </li>
-                ))}
-              </ol>
+              day &&
+              (() => {
+                const title = {
+                  remove: "Remove day",
+                  postpone: "Postpone day",
+                  cancel: "Cancel day",
+                }[dayCommand.kind];
+                const kind = {
+                  remove: "remove_day",
+                  postpone: "postpone_day",
+                  cancel: "cancel_day",
+                }[dayCommand.kind] as
+                  "remove_day" | "postpone_day" | "cancel_day";
+
+                return (
+                  <>
+                    <h2>{title}</h2>
+                    <p>{bookingDate(day.date)}</p>
+                    <p>
+                      {dayCommand.kind === "remove"
+                        ? "This removes the day and its checks from the plan."
+                        : dayCommand.kind === "postpone"
+                          ? "This takes the day off the active schedule until a replacement is set."
+                          : "This cancels only this day. The other days stay as scheduled."}
+                    </p>
+                    {feedback("days")}
+                    <div className="inquiry-workflow-actions">
+                      <Button
+                        variant={
+                          dayCommand.kind === "postpone" ? "primary" : "danger"
+                        }
+                        pending={pending}
+                        onClick={() =>
+                          void save("days", { kind, dayId: day.id })
+                        }
+                      >
+                        {title}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={pending}
+                        onClick={() => openDayCommand(undefined)}
+                      >
+                        Back to planning
+                      </Button>
+                    </div>
+                  </>
+                );
+              })()
             )}
-            {state.historyNextCursor !== null && (
-              <Button disabled={pending} onClick={() => void moreHistory()}>
-                Load older history
-              </Button>
-            )}
-            {feedback("history")}
-          </div>
-        </details>
-      </details>
+          </section>
+        )}
     </section>
   );
+
+  return children({
+    overview: (
+      <>
+        {feedback()}
+        <InquiryOverviewWorkflow
+          state={state}
+          eventType={eventType}
+          pending={pending}
+          feedback={feedback}
+          save={save}
+          moreHistory={moreHistory}
+        />
+      </>
+    ),
+    planning:
+      !state.planningAvailable && state.terminalState !== "confirmed" ? (
+        <section className="inquiry-workflow" aria-label="Event planning">
+          <h2>{noInquiryPlanning}</h2>
+          <p>
+            Select a package, venue or service to start planning and quoting.
+          </p>
+        </section>
+      ) : (
+        planningContent
+      ),
+    planningAvailable: state.planningAvailable,
+    saving: busy || planningSaving,
+  });
 }

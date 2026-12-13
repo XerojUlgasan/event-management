@@ -40,12 +40,14 @@ function fixture() {
         day: "2026-12-20",
         startsAt: "2026-12-20T01:00:00.000Z",
         endsAt: "2026-12-20T09:00:00.000Z",
+        hasStaffLink: false,
       },
       {
         id: day2,
         day: "2026-12-21",
         startsAt: "2026-12-21T01:00:00.000Z",
         endsAt: "2026-12-21T09:00:00.000Z",
+        hasStaffLink: false,
       },
     ],
     tasks: [
@@ -127,6 +129,7 @@ let browser,
   createElement,
   createRoot,
   Page,
+  StaffPage,
   NotificationProvider,
   root,
   originalFetch;
@@ -179,6 +182,9 @@ before(async () => {
   });
   ({ EventPreparationPage: Page } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/preparation/EventPreparationPage.tsx",
+  ));
+  ({ StaffTimelinePage: StaffPage } = await server.ssrLoadModule(
+    "/src/components/public/site/StaffTimelinePage.tsx",
   ));
   const uiPath = fileURLToPath(
     new URL("../../../../packages/ui/src/index.ts", import.meta.url),
@@ -615,23 +621,48 @@ test("tabs and days survive reload while booking lists stay shared", async () =>
   );
 });
 
-test("invalid or missing days fall back and empty timeline explains scheduling", async () => {
-  backend();
-  window.history.replaceState(null, "", `${path}?tab=timeline&day=invalid`);
+test("an inactive day link requires a scheduled day choice and keeps booking-level lists", async () => {
+  const state = fixture();
+  state.days = state.days.filter(({ id }) => id !== day2);
+  backend(state);
+  window.history.replaceState(
+    null,
+    "",
+    `${path}?tab=timeline&day=${day2}&keep=yes#details`,
+  );
   await render();
+  assert.match(
+    document.body.textContent,
+    /The linked day is no longer scheduled/,
+  );
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Staff arrival|Second day setup|Add activity|Create & copy staff link/,
+  );
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
+  const choice = document.querySelector(".preparation-day-picker button");
+  await act(async () => choice.click());
   assert.match(document.body.textContent, /Staff arrival/);
+  button("Create & copy staff link");
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day1);
+  assert.equal(new URL(window.location.href).searchParams.get("keep"), "yes");
+  assert.equal(window.location.hash, "#details");
   await act(async () => root.unmount());
   root = undefined;
   document.body.replaceChildren();
-  const state = fixture();
   state.days = [];
-  state.activities = [];
   backend(state);
+  window.history.replaceState(null, "", `${path}?tab=timeline&day=${day2}`);
   await render({ initialDayId: day2 });
   assert.match(
     document.body.textContent,
-    /Schedule an event day to start its timeline\./,
+    /No scheduled event days are available for this timeline\./,
   );
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Staff arrival|Second day setup/,
+  );
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
   await click("Checklist");
   assert.match(document.body.textContent, /Confirm venue/);
   await click("Customer Requirements");
@@ -783,7 +814,8 @@ test("completed activities show a read-only finish time and can reopen", async (
     expectedUpdatedAt: revision,
     completed: false,
   });
-  assert.match(row("Staff arrival").textContent, /Pending/);
+  assert.equal(button("Complete Staff arrival").checked, false);
+  assert.match(row("Staff arrival").textContent, /Time finished—/);
   assert.equal(row("Staff arrival").querySelectorAll("time").length, 1);
 });
 
@@ -939,4 +971,131 @@ test("timeline sorts unsorted event days and activities and opens the requested 
     ["Earlier check", "Second day setup"],
   );
   assert.doesNotMatch(document.body.textContent, /Staff arrival/);
+});
+
+test("a late share response updates its own day without copying after a day switch", async () => {
+  const state = fixture();
+  let finishShare;
+  let copied = 0;
+  const originalClipboard = Object.getOwnPropertyDescriptor(
+    navigator,
+    "clipboard",
+  );
+  Object.defineProperty(navigator, "clipboard", {
+    value: {
+      writeText: () => {
+        copied++;
+      },
+    },
+    configurable: true,
+  });
+  globalThis.fetch = async (url, options) => {
+    assert.ok(new URL(url).pathname.endsWith(`/days/${day1}/staff-link`));
+    assert.deepEqual(JSON.parse(options.body), { action: "create" });
+
+    return new Promise((resolve) => {
+      finishShare = resolve;
+    });
+  };
+
+  try {
+    window.history.replaceState(null, "", `${path}?tab=timeline&day=${day1}`);
+    await render({
+      initialPreparation: {
+        data: state,
+        tab: "timeline",
+        loadedAt: Date.now(),
+      },
+    });
+    await click("Create & copy staff link");
+    const [, second] = document.querySelectorAll(
+      ".preparation-day-picker button",
+    );
+    await act(async () => second.click());
+    await act(async () =>
+      finishShare(
+        Response.json({ url: "http://localhost/staff-timeline#test" }),
+      ),
+    );
+    assert.equal(copied, 0);
+    button("Create & copy staff link");
+    assert.doesNotMatch(document.body.textContent, /Staff link copied/);
+
+    const [first] = document.querySelectorAll(".preparation-day-picker button");
+    await act(async () => first.click());
+    button("Copy staff link");
+  } finally {
+    if (originalClipboard)
+      Object.defineProperty(navigator, "clipboard", originalClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+test("staff keep confirmed state on failure, can refresh a conflict, and lose the timeline on revocation", async () => {
+  const token = "test-staff-token";
+  const { day, startsAt, endsAt } = fixture().days[0];
+  const { id, activity, status, scheduledAt, finishedAt, updatedAt } =
+    fixture().activities[0];
+  const pending = { id, activity, status, scheduledAt, finishedAt, updatedAt };
+  const complete = {
+    ...pending,
+    status: "completed",
+    finishedAt: "2026-12-20T01:05:00.000Z",
+  };
+  let getStatus = 503;
+  let saveStatus = 503;
+  let item = pending;
+
+  globalThis.fetch = async (url, options) => {
+    assert.equal(new URL(url).pathname, "/v1/staff-timeline");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+
+    if (options.method === "GET")
+      return Response.json(
+        {
+          eventType: "Wedding",
+          timeZone: "Asia/Manila",
+          day,
+          startsAt,
+          endsAt,
+          activities: [item],
+        },
+        { status: getStatus },
+      );
+
+    assert.deepEqual(JSON.parse(options.body), {
+      id,
+      completed: true,
+      expectedUpdatedAt: updatedAt,
+    });
+
+    return Response.json({}, { status: saveStatus });
+  };
+
+  window.history.replaceState(null, "", `/staff-timeline#${token}`);
+  root = createRoot(document.body);
+  await act(async () => root.render(createElement(StaffPage)));
+  assert.match(document.body.textContent, /Unable to load the timeline/);
+  getStatus = 200;
+  await click("Retry");
+  assert.equal(button(activity).checked, false);
+
+  await click(activity);
+  assert.equal(button(activity).checked, false);
+  assert.match(document.body.textContent, /Unable to save the change/);
+
+  saveStatus = 409;
+  await click(activity);
+  assert.match(document.body.textContent, /This activity changed/);
+  item = complete;
+  await click("Reload timeline");
+  assert.equal(button(activity).checked, true);
+  assert.match(document.body.textContent, /1 of 1 completed/);
+
+  getStatus = 404;
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  assert.match(document.body.textContent, /Link unavailable/);
+  assert.doesNotMatch(document.body.textContent, /Wedding|Staff arrival/);
+  assert.equal(document.querySelector("input[type=checkbox]"), null);
 });

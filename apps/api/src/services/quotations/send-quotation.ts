@@ -1,14 +1,19 @@
+import { noInquiryPlanning } from "@event-management/contracts/inquiry-workflow";
+import { hasBookingPlanningScope } from "../../data/booking-requests/booking-planning-scope.js";
 import {
+  alternativeDatesBlocker,
   quotationEventScope,
   quotationScopeRevision,
 } from "../../data/booking-requests/quotation-event-scope.js";
 import { createHash } from "node:crypto";
 import {
   MAX_QUOTATION_ITEMS,
+  hasPricedQuotationItem,
   type QuotationItem,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
 import { sql, type Kysely } from "kysely";
+import { quotationInputItemsSchema } from "../../controllers/quotations/schemas.js";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
@@ -34,6 +39,7 @@ import {
   closed,
   dto,
   failure,
+  quotationDayLinkError,
 } from "./quotation-context.js";
 
 class MissingBookingConversation extends Error {}
@@ -43,6 +49,7 @@ export async function sendQuotationService(
   bookingId: string,
   actor: string,
   input: SendQuotationInput,
+  organizerDesk = false,
 ) {
   const requestDigest = createHash("sha256")
     .update(JSON.stringify(input))
@@ -96,10 +103,12 @@ export async function sendQuotationService(
       if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
         return failure("This request is closed", 409);
 
+      if (booking.dates_are_alternatives)
+        return failure(alternativeDatesBlocker, 409);
+
       if (
-        input.expectedDraftRevision !== undefined &&
-        input.expectedDraftRevision !==
-          (workflow?.quotation_draft_revision ?? null)
+        (input.expectedDraftRevision ?? null) !==
+        (workflow?.quotation_draft_revision ?? null)
       )
         return failure(
           "The private quotation draft changed. Refresh before sending",
@@ -114,11 +123,15 @@ export async function sendQuotationService(
         ? await lockAnyPackageData(trx, resolved.id)
         : undefined;
 
+      if (!(await hasBookingPlanningScope(trx, booking, pkg)))
+        return failure(noInquiryPlanning, 409);
+
       if (
-        !pkg ||
-        pkg.archived_at ||
-        pkg.id !== input.packageId.toLowerCase() ||
-        pkg.updated_at.toISOString() !== input.expectedPackageUpdatedAt
+        (resolved && !pkg) ||
+        pkg?.archived_at ||
+        (pkg?.id ?? null) !== (input.packageId?.toLowerCase() ?? null) ||
+        (pkg?.updated_at.toISOString() ?? null) !==
+          input.expectedPackageUpdatedAt
       )
         return failure("Proposal package changed. Refresh and try again", 409);
 
@@ -140,7 +153,7 @@ export async function sendQuotationService(
       if (!offer && input.revisionReason !== null)
         return failure("A revision reason requires a current offer", 400);
 
-      const base = basePrice(pkg.price);
+      const base = pkg ? basePrice(pkg.price) : 0;
 
       if (base === null)
         return failure("Package price is outside the supported range", 400);
@@ -159,9 +172,17 @@ export async function sendQuotationService(
           400,
         );
 
+      const manualItems = quotationInputItemsSchema.safeParse(input.items);
+
+      if (!manualItems.success)
+        return failure("Invalid manual quotation items", 400);
+
       const items: QuotationItem[] = [
         ...addons,
-        ...input.items.map((item) => ({ ...item, id: item.id.toLowerCase() })),
+        ...manualItems.data.map((item) => ({
+          ...item,
+          id: item.id.toLowerCase(),
+        })),
       ];
 
       if (
@@ -170,6 +191,12 @@ export async function sendQuotationService(
       )
         return failure(
           "Quotation items exceed the limit or contain duplicate IDs",
+          400,
+        );
+
+      if (!pkg && !hasPricedQuotationItem(items))
+        return failure(
+          "Add at least one priced fee or service to send this quotation",
           400,
         );
 
@@ -186,13 +213,17 @@ export async function sendQuotationService(
       );
 
       if (
-        input.expectedScopeRevision &&
+        (organizerDesk || input.expectedScopeRevision !== undefined) &&
         input.expectedScopeRevision !== quotationScopeRevision(scope)
       )
         return failure(
           "The event scope changed. Refresh the quotation and review it again",
           409,
         );
+
+      const invalidDay = quotationDayLinkError(manualItems.data, scope.days);
+
+      if (invalidDay) return invalidDay;
 
       const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
       const now = new Date();
@@ -213,7 +244,7 @@ export async function sendQuotationService(
         status: "sent",
         sent_at: now,
         created_by: actor,
-        offered_package_id: pkg.id,
+        offered_package_id: pkg?.id ?? null,
         items: JSON.stringify(items),
         adjustments_reviewed: true,
         previous_quotation_id: offer?.id ?? null,

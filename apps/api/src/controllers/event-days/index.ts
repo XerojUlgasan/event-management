@@ -1,8 +1,4 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import {
-  scheduleRequestedDaysRoute,
-  scheduleRequestedDaysRouteHandler,
-} from "./schedule-requested-days.js";
 import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import {
@@ -40,7 +36,6 @@ routes.use("/admin/event-days", requireSession, requireSystemAdmin);
 routes.use("/admin/event-days/*", requireSession, requireSystemAdmin);
 routes.openapi(listAdminEventDaysRoute, listAdminEventDaysRouteHandler);
 routes.openapi(createEventDayRoute, createEventDayRouteHandler);
-routes.openapi(scheduleRequestedDaysRoute, scheduleRequestedDaysRouteHandler);
 routes.openapi(cancelEventDayRoute, cancelEventDayRouteHandler);
 routes.openapi(moveEventDayRoute, moveEventDayRouteHandler);
 

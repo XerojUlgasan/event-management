@@ -90,6 +90,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     starts_at: day.startsAt,
     ends_at: day.endsAt,
     status: "requested",
+    venue_name: catalog.venue,
     created_at: submittedAt,
     updated_at: submittedAt,
   });
@@ -247,15 +248,34 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     metadata: JSON.stringify({ bookingRequestId: id, version: 1 }),
     created_at: sentAt,
   });
-  await insertIfNew(db, "event_days", {
-    requested_event_day_id: idFor("requested-day"),
-    id: idFor("event-day"),
-    booking_request_id: id,
-    day: day.day,
-    starts_at: day.startsAt,
-    ends_at: day.endsAt,
-    status: "scheduled",
+  await db
+    .insertInto("inquiry_event_briefs")
+    .values({
+      booking_request_id: id,
+      organizer_id: organizerId,
+      quotation_id: quotationId,
+      confirmed_by: adminId,
+      confirmed_at: sentAt,
+      evidence: "Customer agreed to the quotation in Messages.",
+      rule_snapshot: JSON.stringify({
+        authority: "owner_or_admin",
+        evidencePrompt: "Record the customer's agreement.",
+        revision: idFor("confirmation-rule"),
+      }),
+    })
+    .execute();
+  await insertIfNew(db, "messages", {
+    id: idFor("booking-confirmed-message"),
+    conversation_id: conversationId,
+    sender_id: adminId,
+    sender_role: "admin",
+    body: "Booking confirmed for quotation version 1.",
+    inquiry_milestone: "booking_confirmed",
     created_at: sentAt,
-    updated_at: sentAt,
   });
+  await db
+    .updateTable("event_days")
+    .set({ status: "scheduled", updated_at: sentAt })
+    .where("id", "=", idFor("requested-day"))
+    .execute();
 }

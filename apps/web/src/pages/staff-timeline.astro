@@ -1,0 +1,23 @@
+---
+import { StaffTimelinePage } from "../components/public/site/StaffTimelinePage";
+import "../styles/app.css";
+import "../styles/workspaces/organizer/preparation.css";
+import "../styles/public/staff-timeline.css";
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("Referrer-Policy", "no-referrer");
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Event Timeline · SALIKHA</title>
+  </head>
+  <body>
+    <StaffTimelinePage client:load />
+  </body>
+</html>

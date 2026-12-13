@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { testDatabaseUrl } from "../helpers/set-test-config.js";
 
 const migration = "20261212082000_simplify_booking_planning";
-const preparationMigration = "20261212115000_event_preparation";
+const eventDaysMigration = "20261213100000_event_day_management";
 
 const root = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -41,7 +41,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
 
     const migrations = (await readdir(root, { withFileTypes: true }))
       .filter(
-        (entry) => entry.isDirectory() && entry.name <= preparationMigration,
+        (entry) => entry.isDirectory() && entry.name <= eventDaysMigration,
       )
       .map(({ name }) => name)
       .sort();
@@ -130,7 +130,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
       assert.rejects(db.query(sql, args), { code });
 
     await t.test(
-      "15 booking columns, partial drafts and explicit agreements",
+      "booking columns, partial drafts and shared agreements",
       async () => {
         const columns = await db.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='booking_requests' ORDER BY column_name",
@@ -141,6 +141,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
             "agreed_details",
             "created_at",
             "customer_id",
+            "dates_are_alternatives",
             "event_type",
             "id",
             "inquiry_details",
@@ -177,7 +178,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
           contact: { name: "Alex", phoneNumber: "09000000000" },
           guestCount: 22,
         };
-        const agreement = { guestCount: 30, eventDate: null };
+        const agreement = { guestCount: 30 };
         const key = randomUUID();
         const submitted = await db.query(
           `UPDATE booking_requests SET submitted_at=now(), submission_key=$2, inquiry_details=$3,
@@ -211,28 +212,25 @@ export async function testBookingPlanningSchema(t: TestContext) {
       },
     );
 
+    const request = randomUUID();
+    const secondDay = randomUUID();
+    const otherDay = randomUUID();
     await t.test(
-      "requests stay separate from a single schedule and its replacements",
+      "days confirm in place, can postpone, and keep replacement and venue ownership",
       async () => {
-        const request = randomUUID(),
-          first = randomUUID(),
-          replacement = randomUUID();
+        const replacement = randomUUID();
         const addRequest =
-          "INSERT INTO event_days(id,booking_request_id,day) VALUES ($1,$2,'2099-01-01')";
-        await db.query(addRequest, [request, booking]);
-        await reject("23505", addRequest, [randomUUID(), booking]);
-        await reject(
-          "23514",
-          "UPDATE event_days SET starts_at=now() WHERE id=$1",
-          [request],
-        );
-        await reject(
-          "23514",
-          "UPDATE event_days SET starts_at=now(),ends_at=now() WHERE id=$1",
-          [request],
-        );
+          "INSERT INTO event_days(id,booking_request_id,day) VALUES ($1,$2,$3)";
+        await db.query(addRequest, [request, booking, "2099-01-01"]);
+        await reject("23505", addRequest, [
+          randomUUID(),
+          booking,
+          "2099-01-01",
+        ]);
+        await db.query(addRequest, [secondDay, booking, "2099-01-03"]);
+        await db.query(addRequest, [otherDay, draft, "2099-01-03"]);
         await db.query(
-          "UPDATE event_days SET starts_at='2099-01-01 23:00+08', ends_at='2099-01-02 01:00+08' WHERE id=$1",
+          "UPDATE event_days SET starts_at='2099-01-01 23:00+08' WHERE id=$1",
           [request],
         );
         await reject(
@@ -240,49 +238,55 @@ export async function testBookingPlanningSchema(t: TestContext) {
           "UPDATE event_days SET status='scheduled' WHERE id=$1",
           [request],
         );
-
-        for (const status of ["scheduled", "cancelled", "moved"])
-          await reject(
-            "23514",
-            "INSERT INTO event_days(booking_request_id,day,status) VALUES ($1,'2099-01-03',$2)",
-            [booking, status],
-          );
-
-        const schedule = `INSERT INTO event_days(id,booking_request_id,day,status,starts_at,ends_at,requested_event_day_id)
-        VALUES ($1,$2,'2099-01-01','scheduled','2099-01-01 23:00+08','2099-01-02 01:00+08',$3)`;
-        await reject("23503", schedule, [randomUUID(), draft, request]);
-        await db.query(schedule, [first, booking, request]);
         await reject(
           "23514",
-          "UPDATE event_days SET status='invalid' WHERE id=$1",
-          [first],
+          "UPDATE event_days SET ends_at=starts_at WHERE id=$1",
+          [request],
         );
-        await reject("23505", schedule, [randomUUID(), booking, request]);
-        await reject("23514", schedule, [randomUUID(), booking, first]);
         await db.query(
-          `INSERT INTO event_days(id,booking_request_id,day,status,starts_at,ends_at)
-        VALUES ($1,$2,'2099-01-05','scheduled','2099-01-05 14:00+08','2099-01-05 16:00+08')`,
+          "UPDATE event_days SET ends_at='2099-01-02 01:00+08',status='scheduled' WHERE id=$1",
+          [request],
+        );
+        assert.deepEqual(
+          (
+            await db.query(
+              "SELECT id, status, ends_at-starts_at=interval '2 hours' AS overnight FROM event_days WHERE id=$1",
+              [request],
+            )
+          ).rows,
+          [{ id: request, status: "scheduled", overnight: true }],
+        );
+        await reject(
+          "23514",
+          "UPDATE event_days SET status='requested' WHERE id=$1",
+          [request],
+        );
+        await db.query("UPDATE event_days SET status='postponed' WHERE id=$1", [
+          request,
+        ]);
+        await db.query(
+          "INSERT INTO event_days(id,booking_request_id,day,status,starts_at,ends_at) VALUES ($1,$2,'2099-01-05','scheduled','2099-01-05 14:00+08','2099-01-05 16:00+08')",
           [replacement, booking],
         );
         const move =
           "UPDATE event_days SET status='moved',replacement_event_day_id=$2 WHERE id=$1";
-        await reject("23514", move, [first, request]);
-        await reject("23514", move, [first, first]);
-        await reject("23503", move, [first, randomUUID()]);
-        await db.query(move, [first, replacement]);
+        await reject("23514", move, [request, secondDay]);
+        await reject("23514", move, [request, request]);
+        await reject("23503", move, [request, otherDay]);
+        await db.query(move, [request, replacement]);
         await db.query("UPDATE event_days SET status='cancelled' WHERE id=$1", [
           replacement,
         ]);
-        await reject("23505", schedule, [randomUUID(), booking, request]);
-        assert.deepEqual(
-          (
-            await db.query(
-              `SELECT id, day::text,ends_at-starts_at=interval '2 hours' AS overnight
-        FROM event_days WHERE booking_request_id=$1 AND status='requested'`,
-              [booking],
-            )
-          ).rows,
-          [{ id: request, day: "2099-01-01", overnight: true }],
+
+        const venue = randomUUID();
+        await db.query(
+          "INSERT INTO venues(id,organizer_id,name,slug) VALUES ($1,$2,'Foreign venue','foreign-venue')",
+          [venue, other],
+        );
+        await reject(
+          "23503",
+          "UPDATE event_days SET venue_id=$2,venue_organizer_id=$3,venue_name='Foreign venue' WHERE id=$1",
+          [secondDay, venue, other],
         );
       },
     );
@@ -304,6 +308,22 @@ export async function testBookingPlanningSchema(t: TestContext) {
           fixedPricePesos: 1000,
           includedHours: 2,
         };
+        const assignment =
+          "INSERT INTO event_services(organizer_id,booking_request_id,event_day_id,service_id,service_name,added_by) VALUES ($1,$2,$3,$4,'Photo','organizer')";
+        await db.query(assignment, [organizer, booking, request, service]);
+        await db.query(assignment, [organizer, booking, secondDay, service]);
+        await reject("23505", assignment, [
+          organizer,
+          booking,
+          secondDay,
+          service,
+        ]);
+        await reject("23503", assignment, [
+          organizer,
+          booking,
+          otherDay,
+          service,
+        ]);
         const args = [organizer, booking, service, "Photo", pricing];
         const { id } = (await db.query(add, args)).rows[0];
         await reject("23505", add, args);
@@ -379,11 +399,41 @@ export async function testBookingPlanningSchema(t: TestContext) {
           [booking, { quotationDraft: {} }],
         );
         const check =
-          "INSERT INTO inquiry_feasibility_checks(organizer_id,booking_request_id,check_type) VALUES ($1,$2,$3)";
-        await reject("23503", check, [other, booking, "date_and_crew"]);
-        await reject("23514", check, [organizer, booking, "invalid"]);
-        await db.query(check, [organizer, booking, "date_and_crew"]);
-        await reject("23505", check, [organizer, booking, "date_and_crew"]);
+          "INSERT INTO inquiry_feasibility_checks(organizer_id,booking_request_id,event_day_id,check_type) VALUES ($1,$2,$3,$4)";
+        await reject("23503", check, [
+          other,
+          booking,
+          secondDay,
+          "date_and_crew",
+        ]);
+        await reject("23503", check, [
+          organizer,
+          booking,
+          otherDay,
+          "date_and_crew",
+        ]);
+        await reject("23514", check, [
+          organizer,
+          booking,
+          secondDay,
+          "invalid",
+        ]);
+        await reject("23514", check, [
+          organizer,
+          booking,
+          null,
+          "date_and_crew",
+        ]);
+        await reject("23514", check, [organizer, booking, secondDay, "budget"]);
+        await db.query(check, [organizer, booking, secondDay, "date_and_crew"]);
+        await reject("23505", check, [
+          organizer,
+          booking,
+          secondDay,
+          "date_and_crew",
+        ]);
+        await db.query(check, [organizer, booking, null, "budget"]);
+        await reject("23505", check, [organizer, booking, null, "budget"]);
         await reject(
           "23514",
           "UPDATE inquiry_feasibility_checks SET status='review_needed', checked_by=$1, checked_at=now()",

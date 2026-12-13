@@ -35,9 +35,6 @@ export async function saveRequestedDayTimesService(
 
     if (!day) return error("Requested day not found", 404);
 
-    if (day.eventDayId)
-      return error("This day already has an operational schedule", 409);
-
     const invalid = requestedDayTimesError(
       date,
       input.startsAt,
