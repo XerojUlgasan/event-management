@@ -29,19 +29,12 @@ export const BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 // A full item list is up to 100 descriptions of 4,000 characters, plus JSON.
 export const QUOTATION_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 
-// A confirmation accepts 2,000 evidence characters and 30 actions of 500
-// characters. JSON escaping can take six bytes per UTF-16 code unit.
-export const INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES = 128 * 1024;
-
 // A day can specify 100 services with separate name and note fields.
 export const INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES = 1024 * 1024;
 
 export function inquiryBodyLimit(path: string) {
   if (path.endsWith("/quotations/send") || path.endsWith("/quotations/draft"))
     return QUOTATION_JSON_BODY_LIMIT_BYTES;
-
-  if (path.endsWith("/confirmation"))
-    return INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES;
 
   if (path.endsWith("/workflow")) return INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES;
 

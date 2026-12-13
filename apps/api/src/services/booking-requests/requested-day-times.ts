@@ -2,6 +2,7 @@ import {
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
+import type { PlanningDay } from "../../data/booking-requests/list-booking-event-days.js";
 
 function localParts(instant: Date, timeZone: string) {
   const parts = zonedPartValues(zonedFormat(timeZone, "second"), instant);
@@ -69,6 +70,35 @@ export function requestedDayTimesError(
     (end && isAmbiguous(end, timeZone))
   )
     return "Choose an unambiguous local time outside the daylight-saving transition";
+
+  return null;
+}
+
+export function requestedDayReadinessError(
+  day: Pick<
+    PlanningDay,
+    "date" | "startsAt" | "endsAt" | "venueId" | "venueName"
+  > & {
+    services: readonly unknown[];
+  },
+  timeZone: string,
+) {
+  if (!day.startsAt) return "Enter the start time.";
+
+  if (!day.endsAt) return "Enter the end time.";
+
+  const invalidTimes = requestedDayTimesError(
+    day.date,
+    day.startsAt,
+    day.endsAt,
+    timeZone,
+  );
+
+  if (invalidTimes) return `${invalidTimes}.`;
+
+  if (!day.venueId && !day.venueName?.trim()) return "Choose a venue.";
+
+  if (!day.services.length) return "Choose a service.";
 
   return null;
 }

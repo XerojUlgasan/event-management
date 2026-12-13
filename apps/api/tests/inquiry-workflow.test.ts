@@ -723,7 +723,7 @@ test("customer time edits flag only previously checked date inputs, under the bo
     ),
   );
 
-  for (const { dayId, group } of state.checks) {
+  for (const { dayId, group } of state.checks.filter(({ dayId }) => dayId)) {
     state = inquiryWorkflowSchema.parse(
       await call(
         path,
@@ -737,9 +737,6 @@ test("customer time edits flag only previously checked date inputs, under the bo
             group,
             status: "works",
             note: null,
-            ...(group === "budget" && {
-              expectedBudgetRevision: state.budgetRevision,
-            }),
           },
           state.bookingRevision,
         ),
@@ -954,12 +951,18 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
     revisionReason: "New delivery terms",
     terms: "Delivery access confirmed.",
   };
-  const { draft } = await call(
-    `${inquiry}/quotations/draft`,
-    200,
-    owner,
-    draftInput,
-  );
+  const unchangedDraft = await call(`${inquiry}/quotations/draft`, 200, owner, {
+    ...draftInput,
+    revisionReason: "Review quoted terms",
+    terms: " ",
+  });
+  const unchangedReview = await call(`${inquiry}/confirmation`, 200, owner);
+  assert.deepEqual(unchangedReview.budget, reviewed.budget);
+  assert.equal(unchangedReview.canConfirm, true);
+  const { draft } = await call(`${inquiry}/quotations/draft`, 200, owner, {
+    ...draftInput,
+    expectedDraftRevision: unchangedDraft.draft.revision,
+  });
   const pending = await call(`${inquiry}/confirmation`, 200, owner);
   assert.equal(pending.currentQuote, null);
   assert.equal(pending.budget.reviewed, false);
@@ -1252,14 +1255,23 @@ test("day checks, quotation scope and confirmation remain independent across thr
   const ids = state.days.map((day) => day.id);
 
   assert.equal(new Set(ids).size, 3);
-  await save({
-    kind: "record_check",
-    dayId: null,
-    group: "budget",
-    expectedBudgetRevision: state.budgetRevision,
-    status: "works",
-    note: "Private budget review",
-  });
+  await call(
+    path,
+    409,
+    owner,
+    actionPayload(
+      state.revision,
+      {
+        kind: "record_check",
+        dayId: null,
+        group: "budget",
+        expectedBudgetRevision: state.budgetRevision,
+        status: "works",
+        note: "Private budget review",
+      },
+      state.bookingRevision,
+    ),
+  );
 
   for (const day of state.days) {
     for (const group of inquiryDayCheckGroups) {
@@ -1313,14 +1325,6 @@ test("day checks, quotation scope and confirmation remain independent across thr
       state.bookingRevision,
     ),
   );
-  await save({
-    kind: "record_check",
-    dayId: null,
-    group: "budget",
-    expectedBudgetRevision: state.budgetRevision,
-    status: "works",
-    note: "Private budget review",
-  });
   const { preparation } = await call(
     `${inquiry}/quotations/prepare`,
     200,
@@ -1365,8 +1369,17 @@ test("day checks, quotation scope and confirmation remain independent across thr
   assert.equal(
     firstIssued.budget.reviewed,
     false,
-    "A pre-quote review cannot apply to an issued quote",
+    "Issuing a quote leaves its budget review pending",
   );
+  state = inquiryWorkflowSchema.parse(await call(path, 200, owner));
+  await save({
+    kind: "record_check",
+    dayId: null,
+    group: "budget",
+    expectedBudgetRevision: state.budgetRevision,
+    status: "works",
+    note: "Private budget review",
+  });
   const confirmation = {
     quotationId: quotation.id,
     budgetRevision: firstIssued.budget.revision,
@@ -1614,6 +1627,16 @@ test("day checks, quotation scope and confirmation remain independent across thr
   await call(`${inquiry}/preparation`, 404, owner);
   const after = await call(confirmationPath, 200, owner);
   assert.deepEqual(after.brief.quotation.scope, savedScope);
+  assert.equal(
+    after.brief.days.find(({ id }: { id: string }) => id === second.id)?.status,
+    "moved",
+  );
+  assert.equal(
+    after.brief.days.find(({ id }: { id: string }) => id === third.id)?.status,
+    "cancelled",
+  );
+  assert.equal(after.budget.reviewed, true);
+  assert.equal(after.budget.revision, revisedConfirmation.budgetRevision);
 });
 
 test("planning edits invalidate only affected checks and reject stale or foreign writes", async () => {
@@ -1679,14 +1702,6 @@ test("planning edits invalidate only affected checks and reject stale or foreign
       });
   }
 
-  await save({
-    kind: "record_check",
-    dayId: null,
-    group: "budget",
-    expectedBudgetRevision: state.budgetRevision,
-    status: "works",
-    note: null,
-  });
   const before = state;
   await save({
     kind: "save_day",

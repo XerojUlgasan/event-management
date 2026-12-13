@@ -27,7 +27,15 @@ type Quote = NonNullable<ConfirmationState["currentQuote"]>;
 
 type Blocker = ConfirmationState["blockers"][number];
 
-type ScheduledDay = NonNullable<Quote["scope"]>["days"][number];
+type ScheduledDay = NonNullable<ConfirmationState["brief"]>["days"][number];
+
+const dayStatus = {
+  requested: "Requested",
+  scheduled: "Scheduled",
+  postponed: "Postponed",
+  moved: "Moved",
+  cancelled: "Cancelled",
+};
 
 const reviewDate = (date: string) =>
   formatEnPh(new Date(`${date}T00:00:00Z`), {
@@ -37,8 +45,8 @@ const reviewDate = (date: string) =>
 
 function budgetInCentavos(text: string) {
   // A bare amount follows the same PHP convention as the inquiry budget display.
-  const match =
-    /^(?:PHP\s*|₱\s*)?(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/i.exec(text);
+  const amountText = text.replace(/^(?:PHP|₱)\s*|\s+PHP$/i, "");
+  const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(amountText);
 
   if (!match) return null;
 
@@ -201,8 +209,13 @@ function Confirmation({
   }
 
   const quote = data?.currentQuote;
-  const confirmedQuote = data?.brief?.quotation;
-  const confirmedScope = confirmedQuote?.scope;
+  const brief = data?.brief;
+  const confirmedQuote = brief?.quotation;
+
+  const allScheduled = brief?.days.every(
+    ({ status }) => status === "scheduled",
+  );
+
   const openScheduledDays = confirmedQuote ? onOpenPlanning : undefined;
   const preparation =
     data && (confirmedQuote || accepted) ? preparationHref : undefined;
@@ -244,7 +257,7 @@ function Confirmation({
           {data ? "Refreshing confirmation…" : "Loading confirmation…"}
         </p>
       )}
-      {confirmedQuote && (
+      {brief && confirmedQuote && (
         <>
           <div className="confirmation-notice confirmation-success-heading">
             <Icon name="check" size={23} />
@@ -252,27 +265,28 @@ function Confirmation({
               <h2 ref={confirmedHeading} tabIndex={-1}>
                 Booking confirmed
               </h2>
-              {confirmedScope?.days.length ? (
+              {allScheduled && brief.days.length > 0 && (
                 <p>
-                  {confirmedScope.days.length === 1
+                  {brief.days.length === 1
                     ? "The event day is scheduled."
-                    : `All ${confirmedScope.days.length} event days are scheduled.`}
+                    : `All ${brief.days.length} event days are scheduled.`}
                 </p>
-              ) : null}
+              )}
             </div>
           </div>
-          {confirmedScope && (
-            <ul
-              className="confirmation-scheduled-days"
-              aria-label="Scheduled event days"
-            >
-              {confirmedScope.days.map((day) => (
+          {brief.days.length > 0 && (
+            <ul className="confirmation-scheduled-days" aria-label="Event days">
+              {brief.days.map((day) => (
                 <li key={day.id}>
                   <strong>
                     <time dateTime={day.date}>{reviewDate(day.date)}</time>
                   </strong>
-                  <small>{scheduledTime(day, confirmedScope.timeZone)}</small>
-                  <Badge tone="success">Scheduled</Badge>
+                  <small>{scheduledTime(day, brief.timeZone)}</small>
+                  <Badge
+                    tone={day.status === "scheduled" ? "success" : "neutral"}
+                  >
+                    {dayStatus[day.status]}
+                  </Badge>
                 </li>
               ))}
             </ul>
@@ -283,6 +297,23 @@ function Confirmation({
               <dd>{quoteTotal(confirmedQuote)}</dd>
             </div>
           </dl>
+          {brief.tasks.length > 0 && (
+            <section className="confirmation-handoff">
+              <h3>Handoff tasks</h3>
+              <ul>
+                {brief.tasks.map(({ action, dueOn }, index) => (
+                  <li key={`${action}-${index}`}>
+                    {action}
+                    {dueOn && (
+                      <small>
+                        Due <time dateTime={dueOn}>{reviewDate(dueOn)}</time>
+                      </small>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
       {data?.readOnly && !data.brief && (

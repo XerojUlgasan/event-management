@@ -254,12 +254,13 @@ export interface InquiryConsultations {
 
 export interface InquiryEventBriefs {
   booking_request_id: string;
+  budget_revision: string | null;
   confirmed_at: Generated<Timestamp>;
   confirmed_by: string;
-  evidence: string;
+  evidence: string | null;
   organizer_id: string;
   quotation_id: string;
-  rule_snapshot: Json;
+  rule_snapshot: Json | null;
   tasks: Generated<Json>;
 }
 

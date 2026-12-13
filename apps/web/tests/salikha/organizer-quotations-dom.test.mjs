@@ -446,8 +446,22 @@ function bookingState(fields = {}) {
     dayCount: 2,
     blockers: [],
     currentQuote: bookingQuote,
-    budget: { agreed: "PHP 1,300.25", reviewed: false, revision: "budget-1" },
+    budget: { agreed: "1,300.25 PHP", reviewed: false, revision: "budget-1" },
     brief: null,
+    ...fields,
+  };
+}
+
+function bookedHandoff(fields = {}) {
+  return {
+    confirmedAt: sentAt,
+    timeZone: bookingQuote.scope.timeZone,
+    days: bookingQuote.scope.days.map((day) => ({
+      ...day,
+      status: "scheduled",
+    })),
+    quotation: bookingQuote,
+    tasks: [],
     ...fields,
   };
 }
@@ -492,7 +506,9 @@ test("confirmed booking shows pinned event days, local times and handoff links",
         dayCount: 3,
         readOnly: true,
         currentQuote: null,
-        brief: { confirmedAt: sentAt, quotation: bookingQuote, tasks: [] },
+        brief: bookedHandoff({
+          tasks: [{ action: "Confirm venue access", dueOn: "2099-07-06" }],
+        }),
       }),
     );
   };
@@ -504,7 +520,7 @@ test("confirmed booking shows pinned event days, local times and handoff links",
   });
 
   const days = [
-    ...document.querySelectorAll('ul[aria-label="Scheduled event days"] > li'),
+    ...document.querySelectorAll('ul[aria-label="Event days"] > li'),
   ];
 
   assert.equal(document.querySelector("h2").textContent, "Booking confirmed");
@@ -522,6 +538,10 @@ test("confirmed booking shows pinned event days, local times and handoff links",
     /July 9, 2099.*8:00 PM – 1:00 AM next day PHT.*Scheduled/,
   );
   assert.match(document.body.textContent, /Quote v3₱1,500\.00/);
+  assert.match(
+    document.body.textContent,
+    /Handoff tasksConfirm venue accessDue July 6, 2099/,
+  );
   assert.equal(budgetReview(), null);
   assert.equal(confirmButton(), undefined);
   assert.equal(
@@ -530,6 +550,20 @@ test("confirmed booking shows pinned event days, local times and handoff links",
   );
   await click("View scheduled days");
   assert.equal(openedPlanning, true);
+
+  const handoff = bookedHandoff();
+  handoff.days[0].status = "moved";
+  handoff.days[1].status = "cancelled";
+  globalThis.fetch = async () =>
+    Response.json(bookingState({ readOnly: true, brief: handoff }));
+  await renderBooking("changed-days");
+  assert.doesNotMatch(document.body.textContent, /event days are scheduled/);
+  assert.deepEqual(
+    [...document.querySelectorAll(".confirmation-scheduled-days .badge")].map(
+      ({ textContent }) => textContent,
+    ),
+    ["Moved", "Cancelled"],
+  );
 });
 
 test("booking review routes grouped blockers to the affected day, Planning or Quotes", async () => {
@@ -640,7 +674,7 @@ test("budget review persists before confirming every day against the saved revis
         canConfirm: false,
         readOnly: true,
         budget: state.budget,
-        brief: { confirmedAt: sentAt, quotation: bookingQuote, tasks: [] },
+        brief: bookedHandoff(),
       }),
     );
   };

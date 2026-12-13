@@ -1,15 +1,8 @@
 import { z } from "zod";
-import { eventDayScopeSchema } from "./inquiry-workflow.js";
-
-export const confirmationRuleSchema = z.object({
-  authority: z.enum(["owner", "owner_or_admin"]),
-  evidencePrompt: z.string().trim().min(1).max(500),
-});
-
-export const saveConfirmationRuleSchema = z.strictObject({
-  expectedRevision: z.uuid().nullable(),
-  rule: confirmationRuleSchema.nullable(),
-});
+import {
+  bookingEventDaySchema,
+  eventDayScopeSchema,
+} from "./inquiry-workflow.js";
 
 export const eventScopeSchema = z.object({
   eventType: z.string(),
@@ -31,11 +24,15 @@ const taskSchema = z.strictObject({
   dueOn: z.iso.date().nullable(),
 });
 
+const budgetRevision = z.string().regex(/^[0-9a-f]{64}$/);
+
 export const confirmInquirySchema = z.strictObject({
-  quotationId: z.uuid(),
-  ruleRevision: z.uuid(),
-  evidence: z.string().trim().min(1).max(2000),
-  tasks: z.array(taskSchema).max(30),
+  quotationId: z.uuid().toLowerCase(),
+  budgetRevision,
+});
+
+export const saveInquiryBudgetReviewSchema = confirmInquirySchema.extend({
+  reviewed: z.boolean(),
 });
 
 const issuedQuoteSchema = z.object({
@@ -49,34 +46,57 @@ const issuedQuoteSchema = z.object({
       description: z.string(),
       amountMinor: z.number().int().nullable(),
       direction: z.enum(["add", "deduct"]),
+      eventDayId: z.uuid().nullable().optional(),
     }),
   ),
   scope: eventScopeSchema.nullable(),
 });
 
 export const confirmationStateSchema = z.object({
-  rule: confirmationRuleSchema.nullable(),
-  ruleRevision: z.uuid().nullable(),
-  canManageRule: z.boolean(),
   canConfirm: z.boolean(),
-  blockers: z.array(z.string()),
+  readOnly: z.boolean(),
+  dayCount: z.number().int().nonnegative(),
+  blockers: z.array(
+    z.union([
+      z.object({
+        kind: z.literal("day"),
+        dayId: z.uuid(),
+        date: z.iso.date(),
+        message: z.string(),
+      }),
+      z.object({ kind: z.enum(["planning", "quote"]), message: z.string() }),
+    ]),
+  ),
   currentQuote: issuedQuoteSchema.nullable(),
+  budget: z.object({
+    agreed: z.string().nullable(),
+    reviewed: z.boolean(),
+    revision: budgetRevision,
+  }),
   brief: z
     .object({
       confirmedAt: z.string(),
-      evidence: z.string(),
+      timeZone: z.string(),
+      days: bookingEventDaySchema
+        .pick({
+          id: true,
+          date: true,
+          startsAt: true,
+          endsAt: true,
+          endDate: true,
+          status: true,
+        })
+        .array(),
       quotation: issuedQuoteSchema,
       tasks: z.array(taskSchema),
     })
     .nullable(),
 });
 
-export type ConfirmationRule = z.infer<typeof confirmationRuleSchema>;
-
 export type ConfirmationState = z.infer<typeof confirmationStateSchema>;
 
 export type ConfirmInquiryInput = z.infer<typeof confirmInquirySchema>;
 
-export type SaveConfirmationRuleInput = z.infer<
-  typeof saveConfirmationRuleSchema
+export type SaveInquiryBudgetReviewInput = z.infer<
+  typeof saveInquiryBudgetReviewSchema
 >;

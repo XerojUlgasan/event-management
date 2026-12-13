@@ -1878,7 +1878,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   );
   await pool.query(
     `insert into organizer_memberships(organizer_id,user_id,role)
-      select $1,user_id,'customer' from sessions where token_hash=any($2::text[])`,
+      select $1,user_id,'customer' from sessions where token_hash=any($2::text[])
+      on conflict (organizer_id,user_id) do update set role=excluded.role,activated_at=null`,
     [
       organizer,
       [systemAdmin, platformAdmin].map((cookie) =>
@@ -2306,9 +2307,14 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   assert.deepEqual(readback.brief, results[0].brief);
   assert.deepEqual(Object.keys(readback.brief).sort(), [
     "confirmedAt",
+    "days",
     "quotation",
     "tasks",
+    "timeZone",
   ]);
+  assert.equal(readback.brief.timeZone, "Asia/Manila");
+  assert.equal(readback.brief.days[0].id, keptDay.id);
+  assert.equal(readback.brief.days[0].status, "scheduled");
   await call("/confirmation", 409, confirmation);
   await call("/confirmation", 409, staleQuote, memberSystemAdmin);
   await call("/confirmation", 409, staleBudget, memberSystemAdmin);
