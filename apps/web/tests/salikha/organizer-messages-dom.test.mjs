@@ -332,13 +332,29 @@ before(async () => {
 
     if (path === `/inquiries/${inquiryId}/confirmation`)
       return Response.json({
+        canConfirm: false,
+        readOnly: Boolean(attention.confirmed || attention.closed),
+        dayCount: 0,
+        blockers: [],
+        currentQuote: null,
+        budget: { agreed: null, reviewed: false, revision: "a".repeat(64) },
         brief: attention.confirmed
           ? {
-              quotation: { version: 1, totalMinor: 100000, items: [] },
+              confirmedAt: "2099-03-01T00:00:00Z",
+              timeZone: "Asia/Manila",
+              days: [],
+              quotation: {
+                id: "00000000-0000-4000-8000-000000000001",
+                version: 1,
+                currency: "PHP",
+                totalMinor: 100000,
+                baseMinor: 100000,
+                items: [],
+                scope: null,
+              },
               tasks: [],
             }
           : null,
-        rule: null,
       });
 
     if (path === "/conversations" && !failInbox) {
@@ -681,7 +697,7 @@ test("a cancelled booking takes precedence over its historical confirmation", as
   await click("button", "Event details");
   await click('[role="tab"]', "Booking");
   const handoff = container.querySelector("dialog .inquiry-confirmation");
-  assert.match(handoff.textContent, /Agreed quotation · Version 1/);
+  assert.match(handoff.textContent, /Quote v1/);
   assert.doesNotMatch(handoff.textContent, /Open preparation/);
 });
 

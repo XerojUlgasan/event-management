@@ -17,7 +17,10 @@ import { addStatusHistoryData } from "../../data/booking-requests/add-status-his
 import { recordInquiryCheck } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
-import { requestedDayTimesError } from "./requested-day-times.js";
+import {
+  requestedDayReadinessError,
+  requestedDayTimesError,
+} from "./requested-day-times.js";
 import { feasibilityScope, scopeDetail } from "./inquiry-workflow-scope.js";
 
 type Booking = Selectable<BookingRequests>;
@@ -218,6 +221,19 @@ async function savePlan(
   const plan = await prepareDayPlan(trx, booking, state, day, previous, moving);
 
   if ("error" in plan) return plan;
+
+  if (moving) {
+    const error = requestedDayReadinessError(
+      {
+        ...day,
+        venueName: plan.dayValues.venue_name,
+        services: plan.assignments,
+      },
+      state.bookingTimeZone,
+    );
+
+    if (error) return dayError(error, 409);
+  }
 
   const row =
     previous && !moving

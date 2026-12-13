@@ -12,7 +12,10 @@ import {
   type InquiryCheckGroup,
   type InquirySubmittedScope,
 } from "@event-management/contracts/inquiry-workflow";
-import type { PlanningDay } from "../../data/booking-requests/list-booking-event-days.js";
+import {
+  quotedEventDay,
+  type PlanningDay,
+} from "../../data/booking-requests/list-booking-event-days.js";
 
 type Booking = {
   requestedServices: ReviewedBookingService[];
@@ -106,6 +109,12 @@ type ScopeContext = {
   resolvedDetails: InquirySubmittedScope;
   servicePreferences: ReviewedBookingService[];
   budgetPackage?: { id: string; price: number };
+  budgetQuote?: {
+    id: string;
+    version: number;
+    currency: string;
+    total_amount_minor: number;
+  };
 };
 
 export function budgetRevision(context: ScopeContext) {
@@ -119,8 +128,14 @@ export function feasibilityScope(
   group: InquiryCheckGroup,
   dayId: string | null,
 ): WorkflowScopeDetail[] {
-  const { days, timeZone, resolvedDetails, servicePreferences, budgetPackage } =
-    context;
+  const {
+    days,
+    timeZone,
+    resolvedDetails,
+    servicePreferences,
+    budgetPackage,
+    budgetQuote,
+  } = context;
 
   if (group === "budget") {
     const assigned = new Set(
@@ -139,6 +154,31 @@ export function feasibilityScope(
         budgetPackage ? `₱${budgetPackage.price}` : null,
         budgetPackage?.id,
       ),
+      ...(budgetQuote
+        ? [
+            scopeDetail(
+              `Quote v${budgetQuote.version}`,
+              `${budgetQuote.currency} ${(budgetQuote.total_amount_minor / 100).toFixed(2)}`,
+              budgetQuote.id,
+            ),
+            scopeDetail(
+              "Event plan",
+              "Agreed scope",
+              createHash("sha256")
+                .update(
+                  JSON.stringify({
+                    days: days
+                      .filter((day) => day.status === "requested")
+                      .map(quotedEventDay),
+                    timeZone,
+                    guestCount: resolvedDetails.guestCount,
+                    commitments: resolvedDetails.commitments,
+                  }),
+                )
+                .digest("hex"),
+            ),
+          ]
+        : []),
       ...servicePreferences.flatMap(({ offer, serviceId, name }) => {
         if (!offer || !assigned.has(serviceId)) return [];
 

@@ -823,8 +823,9 @@ model InquiryEventBrief {
   quotationId String @map("quotation_id") @db.Uuid
   confirmedBy String @map("confirmed_by") @db.Uuid
   confirmedAt DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
-  ruleSnapshot Json @map("rule_snapshot") @db.JsonB
-  evidence String
+  ruleSnapshot Json? @map("rule_snapshot") @db.JsonB
+  evidence String?
+  budgetRevision String? @map("budget_revision")
   tasks Json @default("[]") @db.JsonB
 
   @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")

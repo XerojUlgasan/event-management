@@ -9,6 +9,7 @@ import {
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
+import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import {
@@ -30,11 +31,14 @@ import {
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
+import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
+import { inquiryQuotationBlocker } from "../organizers/inquiry-confirmation.js";
+import { requestedDayReadinessError } from "./requested-day-times.js";
 import {
   budgetRevision,
   feasibilityScope,
@@ -98,6 +102,7 @@ async function loadWorkflow(
     consultations,
     daysByBooking,
     pkg,
+    budgetQuote,
   ] = await Promise.all([
     selectInquiryWorkflow(db, booking.id)
       .select([
@@ -106,6 +111,9 @@ async function loadWorkflow(
         "workflow.follow_up_action",
         "workflow.follow_up_time_zone",
         "brief.confirmed_at",
+        sql<unknown>`workflow.details -> 'quotationDraft'`.as(
+          "quotation_draft",
+        ),
         sql<string | null>`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as(
           "due_on",
         ),
@@ -122,6 +130,7 @@ async function loadWorkflow(
     listInquiryConsultations(db, target),
     listBookingEventDaysData(db, [booking.id]),
     resolveBookingPackageData(db, booking),
+    latestDeliveredQuoteData(db, booking.id),
   ]);
   const zone = businessInformationSchema.shape.hours.safeParse(
     (profile?.information as { hours?: unknown } | undefined)?.hours,
@@ -140,10 +149,16 @@ async function loadWorkflow(
     resolvedDetails,
     servicePreferences: brief!.requestedServices,
   };
-  const currentChecks = workflowChecks(
-    { ...context, timeZone: brief!.timeZone, budgetPackage: pkg },
-    savedChecks,
-  );
+  const budgetContext = {
+    budgetPackage: pkg,
+    budgetQuote,
+  };
+  const checkContext = {
+    ...context,
+    ...budgetContext,
+    timeZone: brief!.timeZone,
+  };
+  const currentChecks = workflowChecks(checkContext, savedChecks);
 
   const confirmedBudget = row?.confirmed_at
     ? savedChecks.find((check) => check.group === "budget")
@@ -155,11 +170,7 @@ async function loadWorkflow(
     datesAreAlternatives: booking.dates_are_alternatives,
     revision: row?.revision ?? 0,
     bookingRevision: booking.revision,
-    budgetRevision: budgetRevision({
-      ...context,
-      timeZone: brief!.timeZone,
-      budgetPackage: pkg,
-    }),
+    budgetRevision: budgetRevision(checkContext),
     terminalState: workflowTerminalState(booking.status, row),
     closedAt: row?.closed_at?.toISOString() ?? null,
     confirmedAt: row?.confirmed_at?.toISOString() ?? null,
@@ -185,7 +196,8 @@ async function loadWorkflow(
 
   return {
     state,
-    budgetPackage: pkg,
+    budgetContext,
+    quotationDraft: row?.quotation_draft,
   };
 }
 
@@ -319,7 +331,7 @@ export async function getInquiryWorkflow(
 }
 
 function applyAction(
-  { state, budgetPackage }: Awaited<ReturnType<typeof loadWorkflow>>,
+  { state, budgetContext }: Awaited<ReturnType<typeof loadWorkflow>>,
   action: Exclude<
     InquiryWorkflowAction,
     Parameters<typeof applyInquiryDayAction>[4]
@@ -349,8 +361,14 @@ function applyAction(
       if (day && day.status !== "requested")
         return conflict("Only requested days can be checked");
 
+      if (day && action.status !== "unchecked") {
+        const error = requestedDayReadinessError(day, state.bookingTimeZone);
+
+        if (error) return conflict(error);
+      }
+
       const scope = feasibilityScope(
-        { ...state, timeZone: state.bookingTimeZone, budgetPackage },
+        { ...state, timeZone: state.bookingTimeZone, ...budgetContext },
         action.group,
         action.dayId,
       );
@@ -397,15 +415,13 @@ function applyAction(
 
       state.agreedDetails = proposed;
       state.resolvedDetails = { ...state.resolvedDetails, ...proposed };
-      state.checks = workflowChecks(
-        { ...state, timeZone: state.bookingTimeZone, budgetPackage },
-        state.checks,
-      );
-      state.budgetRevision = budgetRevision({
+      const checkContext = {
         ...state,
         timeZone: state.bookingTimeZone,
-        budgetPackage,
-      });
+        ...budgetContext,
+      };
+      state.checks = workflowChecks(checkContext, state.checks);
+      state.budgetRevision = budgetRevision(checkContext);
 
       return {
         summary: "Agreed details updated",
@@ -579,6 +595,30 @@ export async function saveInquiryWorkflow(
       return conflict(
         "The event brief changed. Reload the workflow before saving.",
       );
+
+    if (
+      action.kind === "record_check" &&
+      action.group === "budget" &&
+      action.status !== "unchecked"
+    ) {
+      const { budgetPackage, budgetQuote } = loaded.budgetContext;
+      const pkg = budgetPackage
+        ? await lockAnyPackageData(trx, budgetPackage.id)
+        : undefined;
+      const blocker = await inquiryQuotationBlocker(
+        trx,
+        booking,
+        budgetQuote,
+        pkg,
+        loaded.quotationDraft,
+        true,
+      );
+
+      if (blocker)
+        return conflict(
+          "Issue a current quotation before recording a budget review.",
+        );
+    }
 
     const { now } = await sql<{ now: Date }>`select clock_timestamp() as now`
       .execute(trx)
