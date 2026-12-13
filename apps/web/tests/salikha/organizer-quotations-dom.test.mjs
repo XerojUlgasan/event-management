@@ -534,12 +534,13 @@ test("confirmation displays server blockers", async () => {
     days[0].textContent,
     /Jul 9, 2027.*Venue check needs review.*Enter both start and end times/,
   );
-  assert.match(
-    days[1].textContent,
-    /Jul 10, 2027.*Resolve the services issue/,
-  );
+  assert.match(days[1].textContent, /Jul 10, 2027.*Resolve the services issue/);
   assert.match(blockers.textContent, /BookingIssue a revised quotation/);
   assert.match(document.body.textContent, /Issue a revised quotation/);
+  assert.match(
+    document.body.textContent,
+    /Only the business owner can confirm/,
+  );
   assert.doesNotMatch(document.body.textContent, /Review booking confirmation/);
 });
 

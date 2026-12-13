@@ -236,6 +236,9 @@ function Confirmation({
                 </div>
               </dl>
             )}
+            {data.rule?.authority === "owner" && !data.canManageRule && (
+              <p>Only the business owner can confirm this booking.</p>
+            )}
             {!!data.blockers?.length && (
               <ConfirmationBlockers
                 blockers={data.blockers}

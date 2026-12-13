@@ -331,7 +331,15 @@ before(async () => {
       });
 
     if (path === `/inquiries/${inquiryId}/confirmation`)
-      return Response.json({ brief: null, rule: null });
+      return Response.json({
+        brief: attention.confirmed
+          ? {
+              quotation: { version: 1, totalMinor: 100000, items: [] },
+              tasks: [],
+            }
+          : null,
+        rule: null,
+      });
 
     if (path === "/conversations" && !failInbox) {
       return Response.json({
@@ -666,10 +674,15 @@ test("the compact organizer brief shows agreed details and preserves the submitt
 test("a cancelled booking takes precedence over its historical confirmation", async () => {
   reset();
   requestFields = { status: "cancelled", salesMilestone: "booking_confirmed" };
-  await mount(inquiryId, "inquiries");
+  await mount(inquiryId, "inquiries", true);
   const context = container.querySelector(".organizer-inquiry-context");
   assert.match(context.textContent, /Cancelled/);
   assert.doesNotMatch(context.textContent, /Confirmed/);
+  await click("button", "Event details");
+  await click('[role="tab"]', "Booking");
+  const handoff = container.querySelector("dialog .inquiry-confirmation");
+  assert.match(handoff.textContent, /Agreed quotation · Version 1/);
+  assert.doesNotMatch(handoff.textContent, /Open preparation/);
 });
 
 test("Messages links an accepted, unscheduled booking to its workspace preparation page for managers", async (t) => {

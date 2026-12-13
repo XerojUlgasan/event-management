@@ -280,6 +280,10 @@ function InquiryDetails({
   const [planningRevision, setPlanningRevision] = useState(0);
   const { bookingRequest, attention } = inquiry;
   const inquiryId = bookingRequest.id;
+  const canOpenPreparation =
+    canQuote &&
+    bookingRequest.status !== "cancelled" &&
+    bookingRequest.status !== "declined";
 
   function openTab(value: string) {
     setTab(value);
@@ -367,7 +371,7 @@ function InquiryDetails({
               accepted={bookingRequest.status === "accepted"}
               onOpenPlanning={() => openTab("planning")}
               preparationHref={
-                canQuote
+                canOpenPreparation
                   ? organizerPreparationHref(
                       organizerWorkspaceHref(organizerId),
                       inquiryId,
