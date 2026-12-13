@@ -305,7 +305,7 @@ test("requests enforce roles, published package availability, current package de
   );
   assert.deepEqual(created.agreedDetails, {});
   assert.equal(created.resolvedDetails.guestCount, input.guestCount);
-  assert.equal(created.resolvedDetails.eventDate, input.requestedDays[0]!.date);
+  assert.equal(created.eventDays[0].date, input.requestedDays[0]!.date);
   assert.equal(created.durationHours, null);
 
   for (const retired of [
@@ -336,7 +336,7 @@ test("requests enforce roles, published package availability, current package de
       date: "2099-01-02",
       startsAt: null,
       endsAt: null,
-      operationalSchedule: null,
+      id: created.eventDays[0].id,
     },
   ]);
   assert.equal(created.durationMode, "one_day");
@@ -356,6 +356,7 @@ test("requests enforce roles, published package availability, current package de
     "agreed_details",
     "created_at",
     "customer_id",
+    "dates_are_alternatives",
     "event_type",
     "id",
     "inquiry_details",
@@ -1694,7 +1695,7 @@ test("owner saves independent per-day times with exact revisions; roles, state a
     date: "2099-12-05",
     startsAt: "2099-12-05T15:00:00.000Z",
     endsAt: "2099-12-05T18:00:00.000Z",
-    operationalSchedule: null,
+    id: saved.eventDays[0].id,
   });
   assert.equal(saved.requestedDays[1].startsAt, null);
   await read(
@@ -1919,7 +1920,7 @@ test("manual requests preserve unknown and flexible dates without reserving days
       preference.datePreference ?? null,
     );
     assert.equal(booking.inquiryDetails.venuePreference, "Ground floor");
-    assert.equal(booking.resolvedDetails.eventDate, null);
+    assert.deepEqual(booking.eventDays, []);
     assert.deepEqual(
       (
         await read(
@@ -2274,38 +2275,21 @@ test("general conversation can become one package-less request atomically", asyn
       200,
     )
   ).bookingRequest;
-  await read(
-    await call(
-      "/admin/event-days/schedule-requested-days",
-      "POST",
-      { bookingRequestId: plain.id, expectedUpdatedAt: accepted.updatedAt },
-      adminCookie,
-    ),
-    200,
+  const retired = await call(
+    "/admin/event-days/schedule-requested-days",
+    "POST",
+    { bookingRequestId: plain.id, expectedUpdatedAt: accepted.updatedAt },
+    adminCookie,
   );
+  assert.equal(retired.status, 404);
   const schedule = await read(
     await call(calendarPath, "GET", undefined, adminCookie),
     200,
   );
-  assert.equal(schedule.eventDays.length, 1);
-  assert.equal(schedule.eventDays[0].packageName, null);
-  const scheduledBooking = (
-    await read(
-      await call(
-        `/booking-requests/${plain.id}`,
-        "GET",
-        undefined,
-        customerCookie,
-      ),
-      200,
-    )
-  ).bookingRequest;
-  assert.equal(scheduledBooking.requestedDayCount, 1);
-  assert.equal(scheduledBooking.durationHours, 1);
-  assert.equal(
-    scheduledBooking.requestedDays[0].operationalSchedule.id,
-    schedule.eventDays[0].id,
-  );
+  assert.deepEqual(schedule.eventDays, []);
+  assert.equal(accepted.requestedDayCount, 1);
+  assert.equal(accepted.durationHours, 1);
+  assert.equal(accepted.eventDays[0].status, "requested");
   const pkg = await db
     .insertInto("packages")
     .values({

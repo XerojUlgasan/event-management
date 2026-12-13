@@ -49,7 +49,8 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
 
     if (
       code === "23503" ||
-      (code === "23505" && constraint === "event_services_custom_name_key")
+      (code === "23505" &&
+        constraint === "event_services_unassigned_custom_key")
     )
       return error(
         "Referenced services cannot be deleted; archive instead",

@@ -38,14 +38,8 @@ function makeRequest(overrides: Partial<BookingRequest> = {}): BookingRequest {
     packageId: "fixture-package-id",
     eventType: "Birthday",
     durationMode: "one_day",
-    requestedDays: [
-      {
-        date: "2026-11-15",
-        startsAt: null,
-        endsAt: null,
-        operationalSchedule: null,
-      },
-    ],
+    requestedDays: null,
+    eventDays: [requestedDay("2026-11-15")],
     timeZone: "Asia/Manila",
     inquiryDetails: {
       contact: { name: "Sample Customer", phoneNumber: "5551234567" },
@@ -60,7 +54,7 @@ function makeRequest(overrides: Partial<BookingRequest> = {}): BookingRequest {
       package: { id: "fixture-package-id", name: "Sample package" },
     },
     agreedDetails: {},
-    resolvedDetails: { eventDate: "2026-11-15" },
+    resolvedDetails: {},
     durationHours: null,
     requestedDayCount: 1,
     requestedServices: [],
@@ -76,14 +70,20 @@ function makeRequest(overrides: Partial<BookingRequest> = {}): BookingRequest {
   };
 }
 
-function requestedDay(
-  date: string,
-): NonNullable<BookingRequest["requestedDays"]>[number] {
+function requestedDay(date: string): BookingRequest["eventDays"][number] {
   return {
+    id: date,
     date,
     startsAt: null,
     endsAt: null,
-    operationalSchedule: null,
+    endDate: null,
+    status: "requested",
+    venueId: null,
+    venueName: null,
+    venueDetails: null,
+    setup: null,
+    services: [],
+    replacementEventDayId: null,
   };
 }
 
@@ -95,7 +95,7 @@ function eventIds(
 
 test("uses the request timezone to decide whether a requested date is today", () => {
   const item = makeRequest({
-    requestedDays: [requestedDay("2026-11-14")],
+    eventDays: [requestedDay("2026-11-14")],
   });
 
   assert.deepEqual(
@@ -110,7 +110,7 @@ test("uses the request timezone to decide whether a requested date is today", ()
 
 test("a nonconsecutive requested-date gap does not make the request a today event", () => {
   const item = makeRequest({
-    requestedDays: [requestedDay("2026-11-13"), requestedDay("2026-11-15")],
+    eventDays: [requestedDay("2026-11-13"), requestedDay("2026-11-15")],
   });
 
   assert.deepEqual(customerEventPosition(item, now), {
@@ -122,7 +122,7 @@ test("a nonconsecutive requested-date gap does not make the request a today even
 
 test("multi-date requests use their nearest future requested date", () => {
   const item = makeRequest({
-    requestedDays: [
+    eventDays: [
       requestedDay("2026-11-18"),
       requestedDay("2026-11-15"),
       requestedDay("2026-11-16"),
@@ -146,7 +146,7 @@ test("declined and cancelled requests stay in the closed group regardless of dat
 test("flexible and unknown dates remain undated, even when the preference mentions a date", () => {
   for (const dateFlexible of [true, false]) {
     const item = makeRequest({
-      requestedDays: null,
+      eventDays: [],
       requestedDayCount: null,
       durationMode: null,
       resolvedDetails: {},
@@ -170,27 +170,27 @@ test("upcoming dates sort ascending and past dates sort descending", () => {
     [
       makeRequest({
         id: "upcoming-later",
-        requestedDays: [requestedDay("2026-11-18")],
+        eventDays: [requestedDay("2026-11-18")],
       }),
       makeRequest({
         id: "past-earlier",
-        requestedDays: [requestedDay("2026-11-09")],
+        eventDays: [requestedDay("2026-11-09")],
       }),
       makeRequest({
         id: "upcoming-first",
-        requestedDays: [requestedDay("2026-11-15")],
+        eventDays: [requestedDay("2026-11-15")],
       }),
       makeRequest({
         id: "past-later",
-        requestedDays: [requestedDay("2026-11-13")],
+        eventDays: [requestedDay("2026-11-13")],
       }),
       makeRequest({
         id: "upcoming-middle",
-        requestedDays: [requestedDay("2026-11-16")],
+        eventDays: [requestedDay("2026-11-16")],
       }),
       makeRequest({
         id: "past-middle",
-        requestedDays: [requestedDay("2026-11-11")],
+        eventDays: [requestedDay("2026-11-11")],
       }),
     ],
     now,
@@ -208,30 +208,38 @@ test("upcoming dates sort ascending and past dates sort descending", () => {
   ]);
 });
 
-test("a moved operational schedule does not change requested-date grouping", () => {
+test("confirmed bookings use the scheduled replacement and skip inactive dates", () => {
+  const changedDays = [
+    {
+      ...requestedDay("2026-11-13"),
+      status: "moved",
+      replacementEventDayId: "2026-11-20",
+    },
+    { ...requestedDay("2026-11-14"), status: "postponed" },
+    { ...requestedDay("2026-11-15"), status: "cancelled" },
+  ] satisfies BookingRequest["eventDays"];
   const item = makeRequest({
     status: "accepted",
-    requestedDays: [
-      {
-        ...requestedDay("2026-11-13"),
-        eventDayId: "fixture-event-day",
-        operationalSchedule: {
-          id: "fixture-event-day",
-          day: "2026-11-20",
-          startsAt: "2026-11-20T09:00:00.000Z",
-          endsAt: "2026-11-20T17:00:00.000Z",
-          timeZone: "Asia/Manila",
-          status: "scheduled",
-        },
-      },
+    salesMilestone: "booking_confirmed",
+    eventDays: [
+      ...changedDays,
+      { ...requestedDay("2026-11-20"), status: "scheduled" },
     ],
   });
 
   assert.deepEqual(customerEventPosition(item, now), {
-    group: "past",
-    date: "2026-11-13",
+    group: "upcoming",
+    date: "2026-11-20",
     dayCount: 1,
   });
+  assert.deepEqual(
+    customerEventPosition({ ...item, eventDays: changedDays }, now),
+    {
+      group: "changed",
+      date: null,
+      dayCount: 0,
+    },
+  );
 });
 
 test("an older time-save response cannot replace a cancellation, including an equal revision", () => {
@@ -247,7 +255,7 @@ test("an older time-save response cannot replace a cancellation, including an eq
     const timeSave = makeRequest({
       status: "under_review",
       updatedAt,
-      requestedDays: [
+      eventDays: [
         {
           ...requestedDay("2026-11-15"),
           startsAt: "2026-11-15T09:00:00.000Z",
@@ -263,7 +271,7 @@ test("an older time-save response cannot replace a cancellation, including an eq
 test("an older ordinary edit cannot replace the current request", () => {
   const current = makeRequest({
     updatedAt: "2026-11-14T12:00:00.000Z",
-    requestedDays: [
+    eventDays: [
       {
         ...requestedDay("2026-11-15"),
         startsAt: "2026-11-15T10:00:00.000Z",
@@ -273,7 +281,7 @@ test("an older ordinary edit cannot replace the current request", () => {
   });
   const olderEdit = makeRequest({
     updatedAt: "2026-11-14T11:59:59.000Z",
-    requestedDays: [requestedDay("2026-11-16")],
+    eventDays: [requestedDay("2026-11-16")],
   });
 
   assert.strictEqual(latestCustomerEvent(current, olderEdit), current);
@@ -283,7 +291,7 @@ test("a newer valid time save replaces the current request", () => {
   const current = makeRequest({ updatedAt: "2026-11-14T12:00:00.000Z" });
   const saved = makeRequest({
     updatedAt: "2026-11-14T12:00:01.000Z",
-    requestedDays: [
+    eventDays: [
       {
         ...requestedDay("2026-11-15"),
         startsAt: "2026-11-15T09:00:00.000Z",
@@ -293,6 +301,22 @@ test("a newer valid time save replaces the current request", () => {
   });
 
   assert.strictEqual(latestCustomerEvent(current, saved), saved);
+});
+
+test("a current whole-booking cancellation replaces the confirmed snapshot", () => {
+  const confirmed = makeRequest({
+    status: "accepted",
+    salesMilestone: "booking_confirmed",
+    updatedAt: "2026-11-14T12:00:00.000Z",
+  });
+  const cancelled = makeRequest({
+    ...confirmed,
+    status: "cancelled",
+    updatedAt: "2026-11-14T12:00:01.000Z",
+  });
+
+  assert.strictEqual(latestCustomerEvent(confirmed, cancelled), cancelled);
+  assert.strictEqual(latestCustomerEvent(cancelled, confirmed), cancelled);
 });
 
 test("a delayed time save cannot reopen a confirmed booking or undo a closure", () => {

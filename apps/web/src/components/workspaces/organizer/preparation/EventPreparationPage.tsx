@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
   EventPreparation,
   PreparationAction,
@@ -175,7 +175,9 @@ function PreparationWorkspace({
       Date.parse(a.startsAt) - Date.parse(b.startsAt),
   );
 
-  const selectedDay = days.find(({ id }) => id === selection.dayId) ?? days[0];
+  const selectedDay = selection.dayId
+    ? days.find(({ id }) => id === selection.dayId)
+    : days[0];
 
   const items = tabs.map((tab) => ({
     ...tab,
@@ -183,7 +185,7 @@ function PreparationWorkspace({
     panelId: `${baseId}-${tab.value}-panel`,
   }));
 
-  function changeSelection(next: Selection) {
+  const changeSelection = useCallback((next: Selection) => {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next.tab);
 
@@ -192,7 +194,7 @@ function PreparationWorkspace({
 
     window.history.replaceState(window.history.state, "", url);
     setSelection(next);
-  }
+  }, []);
 
   function reload() {
     setEditor(null);
@@ -351,7 +353,7 @@ function PreparationWorkspace({
               const tab = tabs.find((item) => item.value === value);
 
               if (tab)
-                changeSelection({ tab: tab.value, dayId: selectedDay?.id });
+                changeSelection({ tab: tab.value, dayId: selection.dayId });
             }}
           />
           <span className="sr-only" role="status">

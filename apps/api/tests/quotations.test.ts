@@ -130,10 +130,12 @@ function call(
   method = "GET",
   body?: unknown,
   cookie = adminCookie,
+  headers?: Record<string, string>,
 ) {
   return app.request(`/v1${path}`, {
     method,
     headers: {
+      ...headers,
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       Cookie: cookie,
     },
@@ -997,6 +999,20 @@ async function quotationAddonsFixture() {
     201,
   );
 
+  await db
+    .insertInto("event_services")
+    .values(
+      [fixed, hourly].map((service) => ({
+        organizer_id: b.organizerId,
+        booking_request_id: b.id,
+        event_day_id: b.eventDays[0].id,
+        service_id: service.id,
+        service_name: service.name,
+        added_by: "organizer",
+      })),
+    )
+    .execute();
+
   return { b, catalog, fixed, hourly, included };
 }
 
@@ -1061,7 +1077,10 @@ test("a send commits one offer, exact conversation message and audit across conc
   assert.equal(quotation.status, "sent");
   assert.equal(quotation.previousQuotationId, null);
   assert.equal(quotation.createdBy, adminId);
-  assert.deepEqual(quotation.scope.dates, ["2099-01-01", "2099-01-03"]);
+  assert.deepEqual(
+    quotation.scope.days.map((day: { date: string }) => day.date),
+    ["2099-01-01", "2099-01-03"],
+  );
   assert.equal(quotation.scope.guestCount, 22);
 
   const after = await matrixSnapshot(b.id);
@@ -1209,6 +1228,171 @@ function manual(direction: "add" | "deduct", amountMinor: number) {
     serviceId: null,
   };
 }
+
+function organizerInquiry(bookingId: string) {
+  return async (path: string, status: number, body?: unknown) => {
+    const response = await call(
+      `/organizer-operations/inquiries/${bookingId}${path}`,
+      body === undefined ? "GET" : "POST",
+      body,
+      adminCookie,
+      { "X-Organizer-Slug": "test-organizer" },
+    );
+
+    return read(response, status);
+  };
+}
+
+function organizerQuoteInput(
+  prepared: QuotationPreparation,
+  items: SendQuotationInput["items"],
+) {
+  const { requestId: _requestId, ...input } = sendInput(prepared, items);
+
+  return {
+    ...input,
+    expectedScopeRevision: prepared.expectedScopeRevision,
+    expectedDraftRevision: prepared.draft?.revision ?? null,
+  };
+}
+
+async function removeRequestedDay(
+  inquiry: ReturnType<typeof organizerInquiry>,
+  dayId: string,
+) {
+  const workflow = await inquiry("/workflow", 200);
+  await inquiry("/workflow", 200, {
+    requestId: randomUUID(),
+    expectedRevision: workflow.revision,
+    expectedBookingRevision: workflow.bookingRevision,
+    action: { kind: "remove_day", dayId },
+  });
+}
+
+test("a day adjustment survives draft reopen and delivery and keeps its sent history", async () => {
+  const b = await booking();
+  const inquiry = organizerInquiry(b.id);
+  const { preparation } = await inquiry("/quotations/prepare", 200);
+  assert.equal(preparation.scope.days.length, 2);
+  const eventDayId = preparation.scope.days[0].id;
+  const items = [
+    { ...manual("add", 3000), eventDayId },
+    { ...manual("deduct", 500), eventDayId: null },
+    manual("add", 1000),
+  ];
+  const { draft } = await inquiry(
+    "/quotations/draft",
+    200,
+    organizerQuoteInput(preparation, items),
+  );
+  const { preparation: reopened } = await inquiry("/quotations/prepare", 200);
+  assert.deepEqual(reopened.draft, draft);
+  assert.deepEqual(reopened.draft.items, items);
+
+  const delivery = {
+    ...organizerQuoteInput(reopened, reopened.draft.items),
+    requestId: randomUUID(),
+  };
+  const { quotation } = await inquiry("/quotations/send", 200, delivery);
+  assert.deepEqual(quotation.items, items);
+  assert.equal(quotation.totalAmountMinor, quotation.baseAmountMinor + 3500);
+  const stored = await pool.query<{ items: typeof items }>(
+    "SELECT items FROM quotations WHERE id = $1",
+    [quotation.id],
+  );
+  assert.deepEqual(stored.rows[0]?.items, items);
+  await assert.rejects(
+    pool.query(
+      "UPDATE quotations SET items = jsonb_set(items, '{0,eventDayId}', to_jsonb($2::text)) WHERE id = $1",
+      [quotation.id, "invalid-uuid"],
+    ),
+    { code: "23514", constraint: "quotations_items_check" },
+  );
+
+  await assert.rejects(
+    pool.query(
+      "UPDATE quotations SET items = jsonb_set(items, '{0,eventDayId}', to_jsonb($2::text)) WHERE id = $1",
+      [quotation.id, "12345678-4321-0000-0000-123456789abc"],
+    ),
+    { code: "23514", constraint: "quotations_items_check" },
+  );
+  await assert.rejects(
+    pool.query(
+      "UPDATE quotations SET items = jsonb_set(items, '{0,serviceId}', to_jsonb($2::text)) WHERE id = $1",
+      [quotation.id, randomUUID()],
+    ),
+    { code: "23514", constraint: "quotations_items_check" },
+  );
+
+  await removeRequestedDay(inquiry, eventDayId);
+  assert.deepEqual(
+    (await inquiry("/quotations/send", 200, delivery)).quotation,
+    quotation,
+  );
+  const { preparation: current } = await inquiry("/quotations/prepare", 200);
+  assert.deepEqual(current.scope.days, preparation.scope.days.slice(1));
+  assert.equal(current.draft, null);
+
+  const { quotation: delivered } = await read(
+    await call(`/quotations/${quotation.id}`, "GET", undefined, customerCookie),
+    200,
+  );
+  assert.deepEqual(delivered.items, items);
+  assert.deepEqual(delivered.scope.days, preparation.scope.days);
+  assert.equal(delivered.totalAmountMinor, quotation.totalAmountMinor);
+});
+
+test("draft and send reject unknown, foreign and removed day IDs without writing", async (t) => {
+  const b = await booking();
+  const inquiry = organizerInquiry(b.id);
+  const { preparation } = await inquiry("/quotations/prepare", 200);
+  const { preparation: other } = await organizerInquiry((await booking()).id)(
+    "/quotations/prepare",
+    200,
+  );
+  const removedDayId = preparation.scope.days[0].id;
+  await removeRequestedDay(inquiry, removedDayId);
+  const { preparation: current } = await inquiry("/quotations/prepare", 200);
+  assert.deepEqual(current.scope.days, preparation.scope.days.slice(1));
+  const { draft } = await inquiry(
+    "/quotations/draft",
+    200,
+    organizerQuoteInput(current, [manual("add", 1000)]),
+  );
+  const before = await matrixSnapshot(b.id);
+
+  for (const [label, eventDayId] of [
+    ["unknown", randomUUID()],
+    ["foreign", other.scope.days[0].id],
+    ["removed", removedDayId],
+  ] as const) {
+    await t.test(label, async () => {
+      const items = [{ ...manual("add", 3000), eventDayId }];
+      const { preparation: forDraft } = await inquiry(
+        "/quotations/prepare",
+        200,
+      );
+      await inquiry(
+        "/quotations/draft",
+        400,
+        organizerQuoteInput(forDraft, items),
+      );
+
+      const { preparation: forSend } = await inquiry(
+        "/quotations/prepare",
+        200,
+      );
+      assert.deepEqual(forSend.draft, draft);
+      await inquiry("/quotations/send", 400, {
+        ...organizerQuoteInput(forSend, items),
+        requestId: randomUUID(),
+      });
+      const { preparation: after } = await inquiry("/quotations/prepare", 200);
+      assert.deepEqual(after, forDraft);
+      assert.deepEqual(await matrixSnapshot(b.id), before);
+    });
+  }
+});
 
 test("send rejects stale booking, package and offer revisions without partial writes", async () => {
   const b = await booking();
@@ -1400,7 +1584,7 @@ test("manual booking add-ons are automatically quoted using saved total hours an
   assert.deepEqual(await matrixSnapshot(b.id), before);
   assert.equal(prepared.packageId, catalog.id);
   assert.deepEqual(before.proposals, []);
-  assert.equal(before.services.length, 2);
+  assert.equal(before.services.length, 4);
   assert.equal(prepared.items.length, 2);
 
   for (const item of prepared.items) {
@@ -1447,6 +1631,11 @@ test("manual booking add-ons are automatically quoted using saved total hours an
   const fixedItem = serviceById(sent.items, fixed.id);
   assert.equal(fixedItem.addon?.hours, 5);
   assert.equal(fixedItem.addon?.totalHours, 13);
+  const { rows } = await pool.query<{ valid: boolean }>(
+    "SELECT clemora_quotation_items_valid($1::jsonb) AS valid",
+    [JSON.stringify([{ ...fixedItem, eventDayId: randomUUID() }])],
+  );
+  assert.equal(rows[0]?.valid, false);
   const visible: Quotation = (
     await read(
       await call(`/quotations/${sent.id}`, "GET", undefined, customerCookie),
@@ -1558,7 +1747,7 @@ test("booking add-on edits serialize and revise the offer without changing the o
   assert.equal(withdrawn.id, hourlyRow.id);
   assert.equal(withdrawn.offer, undefined);
   const afterEdit = await matrixSnapshot(b.id);
-  assert.equal(afterEdit.services.length, 2);
+  assert.equal(afterEdit.services.length, 4);
 
   for (const original of before.services) {
     const current = afterEdit.services.find(
@@ -1572,7 +1761,10 @@ test("booking add-on edits serialize and revise the offer without changing the o
         original.id === fixedRow.id ? { ...pricing, totalHours: 10 } : null,
       updated_at: current.updated_at,
     });
-    assert.notEqual(current.updated_at, original.updated_at);
+
+    if (original.event_day_id)
+      assert.equal(current.updated_at, original.updated_at);
+    else assert.notEqual(current.updated_at, original.updated_at);
   }
 
   for (const key of [
@@ -1635,6 +1827,13 @@ test("service reference protection and archive checks follow booking add-ons", a
     }),
     200,
   );
+  await read(await call(`/admin/services/${hourly.id}`, "DELETE"), 409);
+  await db
+    .deleteFrom("event_services")
+    .where("booking_request_id", "=", b.id)
+    .where("service_id", "=", hourly.id)
+    .where("event_day_id", "is not", null)
+    .execute();
   assert.equal(
     (await call(`/admin/services/${hourly.id}`, "DELETE")).status,
     204,
@@ -1763,6 +1962,18 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
     200,
   );
   assert.equal(bookingRequest.requestedServices[0].origin, "admin");
+  await db
+    .insertInto("event_services")
+    .values({
+      organizer_id: bookingRequest.organizerId,
+      booking_request_id: b.id,
+      event_day_id: bookingRequest.eventDays[0].id,
+      service_id: service.id,
+      service_name: "Edge booking offer service",
+      added_by: "organizer",
+    })
+    .execute();
+
   const { preparation } = await read(
     await edge.request(`${path}/prepare`, { headers: { Cookie: adminCookie } }),
     200,
@@ -1781,20 +1992,29 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
   const { messages, quotations, services } = await matrixSnapshot(b.id);
   assert.equal(quotations.length, 1);
   assert.equal(messages[0].quotation_id, quotation.id);
-  assert.equal(services.length, 1);
-  assert.equal(services[0].id, quotation.items[0].id);
-  assert.equal(services[0].added_by, "organizer");
-  assert.equal(services[0].requested_hours, null);
-  assert.deepEqual(services[0].offer, { ...hourlyPricing, totalHours: 2 });
+  assert.equal(services.length, 2);
+
+  const offer = services.find(
+    (row: { event_day_id: string | null }) => row.event_day_id === null,
+  );
+
+  assert.ok(offer);
+  assert.equal(offer.id, quotation.items[0].id);
+  assert.equal(offer.added_by, "organizer");
+  assert.equal(offer.requested_hours, null);
+  assert.deepEqual(offer.offer, { ...hourlyPricing, totalHours: 2 });
   const removed = await read(
-    await call(`${addOnsPath(b.id)}/${services[0].id}`, "DELETE", {
+    await call(`${addOnsPath(b.id)}/${offer.id}`, "DELETE", {
       expectedBookingUpdatedAt: bookingRequest.updatedAt,
     }),
     200,
   );
   assert.deepEqual(removed.bookingRequest.requestedServices, []);
   const after = await matrixSnapshot(b.id);
-  assert.deepEqual(after.services, []);
+  assert.deepEqual(
+    after.services,
+    services.filter((row: { event_day_id: string | null }) => row.event_day_id),
+  );
   assert.deepEqual(after.quotations, quotations);
 });
 

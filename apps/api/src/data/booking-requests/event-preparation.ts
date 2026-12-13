@@ -2,10 +2,10 @@ import { sql, type Kysely, type NotNull } from "kysely";
 import type { DB } from "../../db/types.js";
 
 export const eventPreparationEligible = sql<boolean>`(
-  b.status = 'accepted' or exists (
+  b.status NOT IN ('cancelled', 'declined') AND (b.status = 'accepted' or exists (
     select 1 from inquiry_event_briefs as brief
     where brief.booking_request_id = b.id and brief.organizer_id = b.organizer_id
-  )
+  ))
 )`;
 
 export type PreparationTarget = { organizerId: string; bookingId: string };

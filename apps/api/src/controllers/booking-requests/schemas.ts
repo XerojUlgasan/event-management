@@ -7,6 +7,7 @@ import {
   salesMilestoneSchema,
 } from "@event-management/contracts/booking-requests";
 import {
+  bookingEventDaySchema,
   inquiryAgreedScopeSchema,
   inquiryWorkflowSchema,
 } from "@event-management/contracts/inquiry-workflow";
@@ -37,7 +38,6 @@ export const requestedDaySchema = z
     date: requestedDateSchema,
     startsAt: z.iso.datetime({ offset: true }).nullable(),
     endsAt: z.iso.datetime({ offset: true }).nullable(),
-    eventDayId: z.string().uuid().optional(),
   })
   .strict()
   .refine(
@@ -45,17 +45,11 @@ export const requestedDaySchema = z
     "Start and end are required together",
   );
 
-export const requestedDayResponseSchema = requestedDaySchema.safeExtend({
-  operationalSchedule: z
-    .object({
-      id: z.string().uuid(),
-      day: z.string(),
-      startsAt: z.string(),
-      endsAt: z.string(),
-      timeZone: z.string(),
-      status: z.string(),
-    })
-    .nullable(),
+export const requestedDayResponseSchema = z.object({
+  id: z.uuid(),
+  date: requestedDateSchema,
+  startsAt: z.iso.datetime().nullable(),
+  endsAt: z.iso.datetime().nullable(),
 });
 
 export const durationModeSchema = z.enum(["one_day", "multi_day"]);
@@ -208,6 +202,7 @@ export const bookingSchema = z.object({
   timeZone: z.string(),
   durationHours: z.number().nonnegative().nullable(),
   requestedDays: z.array(requestedDayResponseSchema).min(1).nullable(),
+  eventDays: z.array(bookingEventDaySchema),
   durationMode: durationModeSchema.nullable(),
   requestedDayCount: z.number().int().positive().nullable(),
   requestedServices: z.array(reviewedServiceSchema),

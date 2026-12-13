@@ -421,7 +421,7 @@ test("booking details return current service offers and unpriced requests for th
   assert.equal(result.bookingRequest.selectedCatalogPackage, null);
   assert.equal(result.bookingRequest.eventType, "Wedding");
   assert.equal(result.bookingRequest.timeZone, "Asia/Manila");
-  assert.deepEqual(result.bookingRequest.requestedDays, []);
+  assert.deepEqual(result.bookingRequest.eventDays, []);
   assert.equal(result.bookingRequest.dateFlexible, false);
   assert.doesNotMatch(
     JSON.stringify(result),

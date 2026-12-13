@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { confirmInquirySchema } from "@event-management/contracts/inquiry-confirmation";
+import {
+  confirmInquirySchema,
+  saveInquiryBudgetReviewSchema,
+} from "@event-management/contracts/inquiry-confirmation";
 import { matchRouteFamily } from "../src/edge/match-route.js";
 import {
   inquiryBodyLimit,
@@ -174,34 +177,33 @@ test("message image reads and multipart send caps agree in Node and Edge paths",
   );
 });
 
-test("confirmation caps fit maximum UTF-8 and JSON-escaped tasks in both runtime path formats", () => {
-  const full = confirmInquirySchema.parse({
+test("confirmation and budget review use small JSON bodies in both runtime path formats", () => {
+  const confirmation = confirmInquirySchema.parse({
     quotationId: randomUUID(),
-    ruleRevision: randomUUID(),
-    evidence: "証".repeat(2000),
-    tasks: Array.from({ length: 30 }, () => ({
-      action: "準".repeat(500),
-      dueOn: "2099-07-10",
-    })),
+    budgetRevision: "a".repeat(64),
   });
-
-  const json = JSON.stringify(full);
-  const encoded = Buffer.byteLength(json);
-  const escaped = json
-    .replaceAll("準", String.raw`\u6e96`)
-    .replaceAll("証", String.raw`\u8a3c`);
-  assert.deepEqual(JSON.parse(escaped), full);
-  assert.ok(encoded > SMALL_JSON_BODY_LIMIT_BYTES);
+  const review = saveInquiryBudgetReviewSchema.parse({
+    ...confirmation,
+    reviewed: true,
+  });
+  assert.equal(
+    confirmInquirySchema.safeParse({ ...confirmation, evidence: "Legacy" })
+      .success,
+    false,
+  );
 
   for (const prefix of ["/v1", ""]) {
     const path = prefix + "/organizer-operations/inquiries/id";
-    assert.ok(
-      Buffer.byteLength(escaped) <= inquiryBodyLimit(path + "/confirmation"),
-    );
-    assert.equal(
-      inquiryBodyLimit(path + "/confirmation/rule"),
-      SMALL_JSON_BODY_LIMIT_BYTES,
-    );
+
+    for (const [suffix, body] of [
+      ["/confirmation", confirmation],
+      ["/confirmation/budget", review],
+    ] as const) {
+      const cap = inquiryBodyLimit(path + suffix);
+      assert.equal(cap, SMALL_JSON_BODY_LIMIT_BYTES);
+      assert.ok(Buffer.byteLength(JSON.stringify(body)) <= cap);
+    }
+
     assert.equal(
       inquiryBodyLimit(path + "/quotations/draft"),
       QUOTATION_JSON_BODY_LIMIT_BYTES,

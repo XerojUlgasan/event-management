@@ -1,0 +1,262 @@
+.modal-backdrop:has(> .organizer-event-details) {
+  padding: 1.625rem;
+  backdrop-filter: none;
+}
+
+.modal.organizer-event-details {
+  inline-size: min(100%, 57.5rem);
+  block-size: min(44.75rem, calc(100dvh - 3.25rem));
+  max-block-size: none;
+  text-align: start;
+  --event-drawer-gutter: 1.6875rem;
+}
+
+.organizer-event-details > .modal-title {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1875rem 0.625rem;
+  padding: 1.5rem 4.75rem 0 var(--event-drawer-gutter);
+  color: var(--text-primary);
+  font: 700 1.625rem/1.2 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+
+.organizer-event-details > .event-drawer-context {
+  padding-block: 0.375rem 0.875rem;
+}
+
+.organizer-event-details > .modal-close {
+  inset-block-start: 1.5rem;
+  inset-inline-end: var(--event-drawer-gutter);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.organizer-event-details > .event-drawer-panel[hidden] {
+  display: none;
+}
+
+.organizer-event-details .event-drawer-tabs > button[aria-selected="true"] {
+  border-block-end-color: var(--text-primary);
+}
+
+.organizer-event-details .event-drawer-tabs > button {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.organizer-event-details .event-drawer-panel h2 {
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}
+
+.event-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 1.375rem 2.125rem;
+}
+
+.event-overview-section,
+.event-overview-grid > .inquiry-consultations {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.event-overview-grid > .event-overview-section:nth-of-type(-n + 2) {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.event-overview-facts {
+  display: grid;
+  gap: 0.3125rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.event-overview-facts > div {
+  display: grid;
+  grid-template-columns: minmax(5.375rem, 0.2fr) minmax(0, 1fr);
+  gap: 0.625rem;
+}
+
+.event-overview-facts dt {
+  color: var(--text-secondary);
+}
+
+.event-overview-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.event-overview-section .inquiry-overview-services {
+  padding: 0;
+  border: 0;
+}
+
+.event-overview-section .inquiry-overview-package {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.event-overview-section .inquiry-overview-package .ui-catalog-thumbnail,
+.event-overview-section .inquiry-overview-services .ui-catalog-thumbnail {
+  width: 2.5rem;
+  height: 2.125rem;
+  border-radius: var(--radius-control);
+}
+
+.event-overview-section .inquiry-overview-group ul:first-child {
+  margin-block-start: 0;
+}
+
+.event-overview-footer,
+.event-overview-grid > .inquiry-workflow-error {
+  grid-column: 1 / -1;
+}
+
+.event-overview-footer {
+  padding-block-start: 0.625rem;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.event-overview-footer summary,
+.event-overview-record summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 0.5rem;
+  min-block-size: 2rem;
+  color: var(--text-primary);
+  font-weight: 650;
+  font-size: 0.8125rem;
+  touch-action: manipulation;
+}
+
+.event-overview-record[open] > dl {
+  margin-block-start: 0.375rem;
+}
+
+.event-overview-action.button {
+  justify-self: start;
+  width: fit-content;
+  min-height: 2.3125rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.8125rem;
+  border-color: var(--border-strong);
+  touch-action: manipulation;
+}
+
+.event-overview-close.button {
+  color: var(--status-danger-text);
+  padding-inline: 0.125rem;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.event-overview-date {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-weight: 650;
+}
+
+.modal.event-overview-editor {
+  inline-size: min(100%, 28rem);
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.event-overview-editor {
+  text-align: start;
+}
+
+.event-overview-editor > .modal-title {
+  font: 700 1.25rem/1.25 var(--font-sans);
+}
+
+.event-overview-editor form {
+  display: grid;
+  gap: 1rem;
+  margin-block-start: 1.25rem;
+}
+
+.event-overview-editor form > fieldset {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.event-overview-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  padding-block-start: 0.875rem;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 850px) {
+  .modal-backdrop:has(> .organizer-event-details) {
+    padding: 1rem;
+  }
+
+  .modal.organizer-event-details {
+    block-size: min(44.75rem, calc(100dvh - 2rem));
+  }
+}
+
+@media (max-width: 570px) {
+  .modal-backdrop:has(> .organizer-event-details) {
+    padding: 0.5rem;
+  }
+
+  .modal.organizer-event-details {
+    block-size: calc(100dvh - 1rem);
+    --event-drawer-gutter: 0.875rem;
+  }
+
+  .organizer-event-details > .modal-title {
+    padding-block-start: 0.9375rem;
+    font-size: 1.375rem;
+  }
+
+  .organizer-event-details > .modal-close {
+    inset-block-start: 0.625rem;
+  }
+
+  .organizer-event-details .event-drawer-tabs {
+    gap: 0.1875rem;
+    padding-inline: 0.625rem;
+  }
+
+  .organizer-event-details .event-drawer-tabs > button {
+    flex: 1;
+    font-size: 0.8125rem;
+  }
+
+  .organizer-event-details > .event-drawer-panel {
+    padding-block-start: 0.9375rem;
+  }
+
+  .event-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem;
+  }
+
+  .event-overview-grid > .event-overview-section:nth-of-type(2) {
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--border-subtle);
+  }
+}

@@ -123,3 +123,12 @@ export const inquiryDetailsSchema = z.strictObject({
 export type OrganizerInquiryInput = z.infer<typeof organizerInquirySchema>;
 
 export type InquiryDetails = z.infer<typeof inquiryDetailsSchema>;
+
+export function hasRequestedInquiryVenue(
+  details: Pick<InquiryDetails, "venue" | "venueMode" | "venuePreference">,
+) {
+  return Boolean(
+    details.venue ||
+    (details.venueMode !== "need_venue" && details.venuePreference?.trim()),
+  );
+}

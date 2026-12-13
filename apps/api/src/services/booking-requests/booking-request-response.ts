@@ -8,7 +8,10 @@ import { pesosToCentavos } from "@event-management/contracts/money";
 import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { DB, BookingRequests } from "../../db/types.js";
 import type { Status } from "../../controllers/booking-requests/schemas.js";
-import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
+import {
+  listBookingEventDaysData,
+  publicEventDay,
+} from "../../data/booking-requests/list-booking-event-days.js";
 import { listBookingPackagesData } from "../../data/booking-requests/list-booking-packages.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
@@ -39,7 +42,7 @@ export async function bookingRequestDtos(
 
   const ids = rows.map((row) => row.id);
 
-  const schedules = await listRequestedDaySchedulesData(db, ids);
+  const schedules = await listBookingEventDaysData(db, ids);
   const services = await listEventServicesData(db, ids);
 
   const milestones = await db
@@ -92,35 +95,35 @@ export async function bookingRequestDtos(
       included: !!service.serviceId && included.has(service.serviceId),
     }));
 
-    const requestedDays =
-      schedules
-        .get(r.id)
-        ?.map(
-          ({ date, startsAt, endsAt, eventDayId, operationalSchedule }) => ({
-            date,
-            startsAt,
-            endsAt,
-            ...(eventDayId && { eventDayId }),
-            operationalSchedule: operationalSchedule
-              ? { ...operationalSchedule, timeZone }
-              : null,
-          }),
-        ) ?? null;
+    const eventDays = (schedules.get(r.id) ?? []).map(publicEventDay);
 
-    const durationHours = requestedDays?.every(
-      (day) => day.startsAt && day.endsAt,
-    )
-      ? requestedDays.reduce(
-          (sum, day) =>
-            sum + Date.parse(day.endsAt!) - Date.parse(day.startsAt!),
-          0,
-        ) / 3_600_000
-      : null;
+    const pending = eventDays
+      .filter((day) => day.status === "requested")
+      .map(({ id, date, startsAt, endsAt }) => ({
+        id,
+        date,
+        startsAt,
+        endsAt,
+      }));
+
+    const requestedDays = pending.length ? pending : null;
+
+    const activeDays = eventDays.filter(
+      (day) => day.status === "requested" || day.status === "scheduled",
+    );
+
+    const durationHours =
+      activeDays.length && activeDays.every((day) => day.startsAt && day.endsAt)
+        ? activeDays.reduce(
+            (sum, day) =>
+              sum + Date.parse(day.endsAt!) - Date.parse(day.startsAt!),
+            0,
+          ) / 3_600_000
+        : null;
 
     const resolvedDetails = resolvedWorkflowScope(
       {
         timeZone,
-        requestedDays,
         requestedServices,
         packageName: pkg?.name ?? null,
         inquiryDetails,
@@ -150,11 +153,12 @@ export async function bookingRequestDtos(
       agreedDetails,
       resolvedDetails,
       requestedDays,
+      eventDays,
       requestedServices,
-      requestedDayCount: requestedDays?.length ?? null,
-      durationMode: !requestedDays
+      requestedDayCount: activeDays.length || null,
+      durationMode: !activeDays.length
         ? null
-        : requestedDays.length === 1
+        : activeDays.length === 1
           ? ("one_day" as const)
           : ("multi_day" as const),
       durationHours,

@@ -5,7 +5,7 @@ import type { DB } from "../../db/types.js";
 export async function endEventDayData(
   db: Transaction<DB>,
   id: string,
-  status: "cancelled" | "moved",
+  status: "cancelled" | "moved" | "postponed",
   replacementId: string | null,
 ) {
   await sql`update event_days set status=${status},replacement_event_day_id=${replacementId}::uuid,updated_at=now() where id=${id}::uuid`.execute(

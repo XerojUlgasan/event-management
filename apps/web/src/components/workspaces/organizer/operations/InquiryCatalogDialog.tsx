@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -7,15 +8,20 @@ import {
 } from "react";
 import {
   Button,
+  CatalogThumbnail,
   Dialog,
   FormField,
+  Icon,
   Input,
   Pagination,
   Tabs,
 } from "@event-management/ui";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
+import { MAX_BOOKING_ADDON_SERVICES } from "@event-management/contracts/limits/booking-requests";
+import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
+import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 
 const kinds = [
@@ -24,23 +30,73 @@ const kinds = [
   { value: "venue", label: "Venues" },
 ] as const;
 
+type DaySelection =
+  | {
+      kind: "venue";
+      selectedId: string | null;
+      select: (item: InquiryCatalogItem) => void;
+    }
+  | {
+      kind: "service";
+      selectedIds: string[];
+      customCount: number;
+      apply: (removedIds: string[], additions: InquiryCatalogItem[]) => void;
+    };
+
 export function InquiryCatalogDialog({
   organizerId,
   inquiryId,
+  pickKind,
   onSelect,
+  daySelection,
+  dayLabel,
   onClose,
 }: {
   organizerId: string;
   inquiryId: string;
-  onSelect: (item: InquiryCatalogItem) => void;
   onClose: () => void;
-}) {
-  const [kind, setKind] = useState<InquiryCatalogItem["kind"]>();
+} & (
+  | {
+      pickKind?: "venue" | "service";
+      onSelect: (item: InquiryCatalogItem) => void;
+      daySelection?: never;
+      dayLabel?: never;
+    }
+  | {
+      pickKind?: never;
+      onSelect?: never;
+      daySelection: DaySelection;
+      dayLabel: string;
+    }
+)) {
+  const fixedKind = daySelection?.kind ?? pickKind;
+  const [kind, setKind] = useState<InquiryCatalogItem["kind"] | undefined>(
+    fixedKind,
+  );
+  const serviceSelection =
+    daySelection?.kind === "service" ? daySelection : undefined;
+
+  const [originalServiceIds] = useState(
+    () => serviceSelection?.selectedIds ?? [],
+  );
+
+  const [selectedServices, setSelectedServices] = useState(
+    () =>
+      new Map<string, InquiryCatalogItem | null>(
+        originalServiceIds.map((id) => [id, null]),
+      ),
+  );
+
+  const selectedCount =
+    selectedServices.size + (serviceSelection?.customCount ?? 0);
+  const canSelectMore = selectedCount < MAX_BOOKING_ADDON_SERVICES;
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [preview, setPreview] = useState<InquiryCatalogItem>();
   const [attempt, setAttempt] = useState(0);
   const attachButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const previewId = useId();
   const previewOpener = useRef<string>(undefined);
 
   useLayoutEffect(() => {
@@ -54,7 +110,14 @@ export function InquiryCatalogDialog({
   const page = usePagination(
     JSON.stringify([organizerId, inquiryId, kind, search]),
   );
-  const key = JSON.stringify([kind, search, page.cursor, attempt]);
+  const key = JSON.stringify([
+    organizerId,
+    inquiryId,
+    kind,
+    search,
+    page.cursor,
+    attempt,
+  ]);
   const [result, setResult] = useState<{
     key: string;
     data?: Awaited<ReturnType<typeof getInquiryCatalog>>;
@@ -86,8 +149,17 @@ export function InquiryCatalogDialog({
     };
   }, [organizerId, inquiryId, kind, search, page.cursor, key]);
 
+  useEffect(() => {
+    if (!daySelection || draft.trim() === search) return;
+
+    const timer = setTimeout(() => setSearch(draft.trim()), 250);
+
+    return () => clearTimeout(timer);
+  }, [daySelection, draft, search]);
+
   function submitSearch(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    event.stopPropagation();
     page.reset();
     setSearch(draft.trim());
     setAttempt((value) => value + 1);
@@ -95,20 +167,75 @@ export function InquiryCatalogDialog({
 
   const response = result?.key === key ? result : undefined;
 
+  function chooseItem(item: InquiryCatalogItem) {
+    if (daySelection?.kind === "venue") {
+      daySelection.select(item);
+    } else if (serviceSelection) {
+      setSelectedServices((previous) => {
+        const next = new Map(previous);
+
+        if (next.has(item.id)) next.delete(item.id);
+        else if (
+          next.size + serviceSelection.customCount <
+          MAX_BOOKING_ADDON_SERVICES
+        )
+          next.set(item.id, item);
+
+        return next;
+      });
+    }
+  }
+
   return (
-    <Dialog title="Share from catalog" onClose={onClose}>
+    <Dialog
+      title={
+        daySelection
+          ? daySelection.kind === "venue"
+            ? "Choose a venue"
+            : "Choose services"
+          : pickKind
+            ? `Choose a catalog ${pickKind}`
+            : "Share from catalog"
+      }
+      intro={dayLabel}
+      className={daySelection ? "inquiry-planning-picker" : undefined}
+      initialFocus={daySelection ? searchInput : undefined}
+      onClose={onClose}
+      actions={
+        serviceSelection && (
+          <>
+            <span role="status">{selectedCount} selected</span>
+            <Button
+              onClick={() =>
+                serviceSelection.apply(
+                  originalServiceIds.filter((id) => !selectedServices.has(id)),
+                  [...selectedServices.values()].filter(
+                    (item): item is InquiryCatalogItem =>
+                      item !== null && !originalServiceIds.includes(item.id),
+                  ),
+                )
+              }
+            >
+              Apply services
+            </Button>
+          </>
+        )
+      }
+    >
       <div className="inquiry-catalog">
-        <Tabs
-          aria-label="Catalog item type"
-          items={[...kinds]}
-          active={kind ?? ""}
-          onChange={(value) => {
-            setKind(kinds.find((option) => option.value === value)?.value);
-            setDraft("");
-            setSearch("");
-            setPreview(undefined);
-          }}
-        />
+        {!fixedKind && (
+          <Tabs
+            aria-label="Catalog item type"
+            items={[...kinds]}
+            active={kind ?? ""}
+            onChange={(value) => {
+              setKind(kinds.find((option) => option.value === value)?.value);
+              setDraft("");
+              setSearch("");
+              setPreview(undefined);
+            }}
+          />
+        )}
         {preview ? (
           <section
             className="inquiry-catalog"
@@ -119,8 +246,8 @@ export function InquiryCatalogDialog({
               <Button variant="secondary" onClick={() => setPreview(undefined)}>
                 Back to results
               </Button>
-              <Button ref={attachButton} onClick={() => onSelect(preview)}>
-                Attach to reply
+              <Button ref={attachButton} onClick={() => onSelect?.(preview)}>
+                {pickKind ? `Use this ${pickKind}` : "Attach to reply"}
               </Button>
             </div>
           </section>
@@ -128,21 +255,33 @@ export function InquiryCatalogDialog({
           kind && (
             <>
               <form className="inquiry-catalog-search" onSubmit={submitSearch}>
-                <FormField label="Find a published listing">
+                <FormField
+                  label={
+                    daySelection
+                      ? daySelection.kind === "venue"
+                        ? "Search venues"
+                        : "Search services"
+                      : "Find a published listing"
+                  }
+                >
                   {(field) => (
                     <Input
                       {...field}
                       type="search"
                       name="catalog-search"
                       autoComplete="off"
+                      ref={searchInput}
+                      maxLength={MAX_CATALOG_SEARCH_LENGTH}
                       value={draft}
                       onChange={(event) => setDraft(event.target.value)}
                     />
                   )}
                 </FormField>
-                <Button variant="secondary" type="submit">
-                  Search
-                </Button>
+                {!daySelection && (
+                  <Button variant="secondary" type="submit">
+                    Search
+                  </Button>
+                )}
               </form>
               {!response && <p role="status">Loading catalog…</p>}
               {response?.error && (
@@ -159,21 +298,72 @@ export function InquiryCatalogDialog({
               {response?.data && (
                 <>
                   {response.data.items.length ? (
-                    <ul className="inquiry-catalog-results">
-                      {response.data.items.map((item) => (
-                        <li key={item.id}>
-                          <Button
-                            variant="secondary"
-                            id={`inquiry-preview-${item.id}`}
-                            onClick={(event) => {
-                              previewOpener.current = event.currentTarget.id;
-                              setPreview(item);
-                            }}
-                          >
-                            Preview {item.name}
-                          </Button>
-                        </li>
-                      ))}
+                    <ul
+                      className={
+                        daySelection
+                          ? "inquiry-planning-picker-results"
+                          : "inquiry-catalog-results"
+                      }
+                    >
+                      {response.data.items.map((item) => {
+                        const selected =
+                          daySelection?.kind === "venue"
+                            ? daySelection.selectedId === item.id
+                            : selectedServices.has(item.id);
+
+                        return (
+                          <li key={item.id}>
+                            {daySelection ? (
+                              <Button
+                                variant="plain"
+                                className="inquiry-planning-picker-result"
+                                aria-pressed={selected}
+                                disabled={
+                                  !!serviceSelection &&
+                                  !selected &&
+                                  !canSelectMore
+                                }
+                                onClick={() => chooseItem(item)}
+                              >
+                                <CatalogThumbnail
+                                  src={
+                                    item.photoUrl &&
+                                    catalogMediaSrc(item.photoUrl)
+                                  }
+                                />
+                                <span>
+                                  <strong>{item.name}</strong>
+                                  {item.summary && (
+                                    <small>{item.summary}</small>
+                                  )}
+                                </span>
+                                <Icon
+                                  name={
+                                    selected
+                                      ? "check"
+                                      : daySelection.kind === "venue"
+                                        ? "chevron"
+                                        : "plus"
+                                  }
+                                  size={17}
+                                />
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="secondary"
+                                id={`${previewId}-${item.id}`}
+                                onClick={(event) => {
+                                  previewOpener.current =
+                                    event.currentTarget.id;
+                                  setPreview(item);
+                                }}
+                              >
+                                Preview {item.name}
+                              </Button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : (
                     <p>No published listings match your search.</p>

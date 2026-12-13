@@ -19,12 +19,15 @@ const itemIdentity = {
 
 const quotationAmount = z.number().int().min(0).max(MAX_QUOTATION_AMOUNT_MINOR);
 
+const eventDayId = z.string().uuid();
+
 const manualItemSchema = z.strictObject({
   ...itemIdentity,
   direction: z.enum(["add", "deduct"]),
   kind: z.enum(["addition", "deduction", "substitution", "adjustment"]),
   amountMinor: quotationAmount.min(1),
   serviceId: z.string().uuid().nullable(),
+  eventDayId: eventDayId.nullable().optional(),
 });
 
 const addonTermsSchema = z.strictObject({
@@ -48,7 +51,7 @@ const addonItemSchema = z.strictObject({
   serviceId: z.string().uuid(),
   addon: addonTermsSchema.extend({
     source: z.strictObject({
-      packageId: z.string().uuid(),
+      packageId: z.string().uuid().nullable(),
       addonId: z.string().uuid(),
       fixedPriceMinor: z.number().int().positive().nullable(),
       includedHours: z
@@ -64,13 +67,28 @@ const addonItemSchema = z.strictObject({
 });
 
 export const itemSchema = z.union([
-  manualItemSchema.extend({
-    serviceId: manualItemSchema.shape.serviceId.default(null),
-  }),
+  manualItemSchema
+    .extend({ serviceId: manualItemSchema.shape.serviceId.default(null) })
+    .refine(
+      (item) => item.eventDayId === undefined || item.serviceId === null,
+      "Service-linked items cannot have an event day ID",
+    ),
   addonItemSchema,
 ]);
 
-const itemInputSchema = manualItemSchema.extend({ serviceId: z.null() });
+const itemInputSchema = manualItemSchema.extend({
+  serviceId: z.null(),
+  eventDayId: eventDayId.toLowerCase().nullable().optional(),
+});
+
+export const quotationInputItemsSchema = z
+  .array(itemInputSchema)
+  .max(MAX_QUOTATION_ITEMS)
+  .refine(
+    (items) =>
+      new Set(items.map((i) => i.id.toLowerCase())).size === items.length,
+    "Item IDs must be unique",
+  );
 
 const itemResponseSchema = z.union([
   manualItemSchema.extend({
@@ -86,8 +104,8 @@ const sourceFields = {
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   expectedBookingUpdatedAt: revision,
-  packageId: z.string().uuid(),
-  expectedPackageUpdatedAt: revision,
+  packageId: z.string().uuid().nullable(),
+  expectedPackageUpdatedAt: revision.nullable(),
   currentOffer: z
     .strictObject({ id: z.string().uuid(), updatedAt: revision })
     .nullable(),
@@ -104,14 +122,7 @@ export const sendBody = z.strictObject({
     .min(1)
     .max(MAX_QUOTATION_REASON_LENGTH)
     .nullable(),
-  items: z
-    .array(itemInputSchema)
-    .max(MAX_QUOTATION_ITEMS)
-    .refine(
-      (items) =>
-        new Set(items.map((i) => i.id.toLowerCase())).size === items.length,
-      "Item IDs must be unique",
-    ),
+  items: quotationInputItemsSchema,
 });
 
 export const privateDraftSchema = sendBody
@@ -121,11 +132,14 @@ export const privateDraftSchema = sendBody
     terms: z.string().nullable(),
   });
 
-export const saveDraftBody = sendBody
-  .omit({ requestId: true })
-  .extend({ expectedDraftRevision: z.uuid().nullable() });
+export const saveDraftBody = sendBody.omit({ requestId: true }).extend({
+  expectedDraftRevision: z.uuid().nullable(),
+  expectedScopeRevision: sourceFields.expectedScopeRevision.unwrap(),
+});
 
 export const preparationSchema = z.object({
+  dayBlockers: z.record(z.string().uuid(), z.string()).optional(),
+  blockers: z.array(z.string()).optional(),
   draft: privateDraftSchema.nullable().optional(),
   scope: eventScopeSchema.optional(),
   ...sourceFields,

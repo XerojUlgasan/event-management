@@ -29,10 +29,10 @@ export function inquiryTerminalState(booking: {
   status: string;
   salesMilestone?: SalesMilestone | null;
 }) {
-  if (booking.salesMilestone === "booking_confirmed") return "confirmed";
-
   if (booking.status === "declined" || booking.status === "cancelled")
     return booking.status;
+
+  if (booking.salesMilestone === "booking_confirmed") return "confirmed";
 
   if (booking.salesMilestone === "inquiry_closed") return "closed";
 

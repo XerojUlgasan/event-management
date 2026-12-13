@@ -456,23 +456,48 @@ test("tabs and days survive reload while booking lists stay shared", async () =>
   );
 });
 
-test("invalid or missing days fall back and empty timeline explains scheduling", async () => {
-  backend();
-  window.history.replaceState(null, "", `${path}?tab=timeline&day=invalid`);
+test("an inactive day link requires a scheduled day choice and keeps booking-level lists", async () => {
+  const state = fixture();
+  state.days = state.days.filter(({ id }) => id !== day2);
+  backend(state);
+  window.history.replaceState(
+    null,
+    "",
+    `${path}?tab=timeline&day=${day2}&keep=yes#details`,
+  );
   await render();
+  assert.match(
+    document.body.textContent,
+    /The linked day is no longer scheduled/,
+  );
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Staff arrival|Second day setup|Add activity|Create & copy staff link/,
+  );
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
+  const choice = document.querySelector(".preparation-day-picker button");
+  await act(async () => choice.click());
   assert.match(document.body.textContent, /Staff arrival/);
+  button("Create & copy staff link");
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day1);
+  assert.equal(new URL(window.location.href).searchParams.get("keep"), "yes");
+  assert.equal(window.location.hash, "#details");
   await act(async () => root.unmount());
   root = undefined;
   document.body.replaceChildren();
-  const state = fixture();
   state.days = [];
-  state.activities = [];
   backend(state);
+  window.history.replaceState(null, "", `${path}?tab=timeline&day=${day2}`);
   await render({ initialDayId: day2 });
   assert.match(
     document.body.textContent,
-    /Schedule an event day to start its timeline\./,
+    /No scheduled event days are available for this timeline\./,
   );
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Staff arrival|Second day setup/,
+  );
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
   await click("Checklist");
   assert.match(document.body.textContent, /Confirm venue/);
   await click("Customer Requirements");

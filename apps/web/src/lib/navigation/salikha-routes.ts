@@ -107,7 +107,7 @@ export function platformOrganizerHref(id: string) {
 export function organizerBookingHref(
   workspaceHref: string,
   id: string,
-  panel?: "booking",
+  panel?: "booking" | "planning",
 ) {
   const href = `${workspaceHref}/messages?inquiry=${encodeURIComponent(id)}`;
 

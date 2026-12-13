@@ -17,6 +17,19 @@ export async function createEventDayService(
 
     if (!booking) return fail("Booking request not found", 404);
 
+    if (
+      booking.submission_key ||
+      (await trx
+        .selectFrom("inquiry_event_briefs")
+        .select("booking_request_id")
+        .where("booking_request_id", "=", booking.id)
+        .executeTakeFirst())
+    )
+      return fail(
+        "Confirm the booking in the organizer workspace to schedule event days",
+        409,
+      );
+
     if (booking.status !== "accepted")
       return fail("Booking request must be accepted", 409);
 

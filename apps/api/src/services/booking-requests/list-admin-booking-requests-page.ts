@@ -38,20 +38,27 @@ export async function listAdminBookingRequestsPageService(
     input.preferredDate ?? null,
   ]);
   const position = parsePageCursor(input.cursor, positionSchema, scope);
-  const rows = await listAdminBookingRequestsPageData(db, {
-    ...input,
-    position,
-  });
 
-  const page = createPage(rows, input.limit, (row) =>
-    encodePageCursor(scope, {
-      submittedAt: row.cursor_submitted_at,
-      id: row.id,
-    }),
-  );
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .setAccessMode("read only")
+    .execute(async (trx) => {
+      const rows = await listAdminBookingRequestsPageData(trx, {
+        ...input,
+        position,
+      });
 
-  return {
-    bookingRequests: await bookingRequestDtos(db, page.items),
-    nextCursor: page.nextCursor,
-  };
+      const page = createPage(rows, input.limit, (row) =>
+        encodePageCursor(scope, {
+          submittedAt: row.cursor_submitted_at,
+          id: row.id,
+        }),
+      );
+
+      return {
+        bookingRequests: await bookingRequestDtos(trx, page.items),
+        nextCursor: page.nextCursor,
+      };
+    });
 }
