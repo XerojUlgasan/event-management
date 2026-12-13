@@ -12,9 +12,7 @@ import {
   type IconName,
 } from "@event-management/ui";
 import {
-  AgreedDetails,
   CapacityNotice,
-  BookingEventDays,
   BookingStatusBadge,
   bookingDate,
   bookingDateTime,
@@ -23,11 +21,7 @@ import {
 } from "../../../booking-requests/BookingRequestDisplay";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
-import { InquirySelections } from "../../../booking-requests/InquirySelections";
-import {
-  firstName,
-  initialsFromName,
-} from "../../../../lib/utils/formatting/name";
+import { initialsFromName } from "../../../../lib/utils/formatting/name";
 import {
   organizerBookingHref,
   organizerConversationHref,
@@ -266,35 +260,6 @@ export function InquiryScopeFacts({
   );
 }
 
-function OverviewSchedule({ inquiry }: { inquiry: BookingRequest }) {
-  if (inquiry.eventDays.length) {
-    return (
-      <section className="inquiry-record-section">
-        <h3>Event days</h3>
-        <BookingEventDays
-          days={inquiry.eventDays}
-          timeZone={inquiry.timeZone}
-        />
-      </section>
-    );
-  }
-
-  return (
-    <div className="inquiry-overview-date">
-      <div>
-        <h3>
-          {inquiry.inquiryDetails.dateFlexible
-            ? "Flexible date"
-            : "Date not provided"}
-        </h3>
-        {inquiry.inquiryDetails.datePreference && (
-          <p>{inquiry.inquiryDetails.datePreference}</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function OverviewServices({
   title,
   items,
@@ -334,17 +299,15 @@ export function InquiryRecord({
   inquiry: BookingRequest;
   catalogPreview?: InquiryCatalogPreview;
 }) {
-  const { inquiryDetails, agreedDetails, resolvedDetails: current } = inquiry;
+  const { inquiryDetails } = inquiry;
 
   const services = inquiry.requestedServices.filter(
     (service) => !service.origin,
   );
 
-  const packageName = inquiryDetails.package?.name ?? inquiry.packageName;
+  const packageName = inquiryDetails.package?.name;
 
-  // An edited package name does not establish a catalog identity.
-  const samePackage =
-    current.packageName && current.packageName === packageName;
+  const samePackage = inquiryDetails.package?.id === inquiry.packageId;
   const packagePhoto = samePackage && catalogPreview?.packagePhotoUrl;
 
   const catalog = new Map(
@@ -362,27 +325,16 @@ export function InquiryRecord({
       included.push(item);
     }
 
-    const sameBookingPackage =
-      !inquiryDetails.package ||
-      inquiryDetails.package.id === inquiry.packageId;
+    for (const item of services) {
+      if (!item.included || (item.serviceId && includedIds.has(item.serviceId)))
+        continue;
 
-    if (sameBookingPackage) {
-      for (const item of services) {
-        if (
-          !item.included ||
-          (item.serviceId && includedIds.has(item.serviceId))
-        )
-          continue;
+      if (item.serviceId) includedIds.add(item.serviceId);
 
-        if (item.serviceId) includedIds.add(item.serviceId);
-
-        included.push({
-          name: item.name,
-          photoUrl: item.serviceId
-            ? catalog.get(item.serviceId)?.photoUrl
-            : null,
-        });
-      }
+      included.push({
+        name: item.name,
+        photoUrl: item.serviceId ? catalog.get(item.serviceId)?.photoUrl : null,
+      });
     }
   }
 
@@ -393,143 +345,116 @@ export function InquiryRecord({
       photoUrl: serviceId ? catalog.get(serviceId)?.photoUrl : null,
     }));
 
-  const note = inquiryDetails.notes?.trim();
-  const name = inquiryDetails.contact.name?.trim();
+  const dates = inquiry.requestedDays?.map(({ date }) => bookingDate(date));
+
+  const venue =
+    inquiryDetails.venue?.name ??
+    (inquiryDetails.venueMode === "need_venue"
+      ? "Needs a venue"
+      : inquiryDetails.venueMode === "outside"
+        ? "Outside venue"
+        : null);
 
   return (
-    <div className="inquiry-record inquiry-overview">
-      <OverviewSchedule inquiry={inquiry} />
-      <dl className="inquiry-overview-facts">
-        <InquiryField icon="location" label="Venue preference">
-          {current.venue ||
-            (inquiryDetails.venueMode === "need_venue"
-              ? "Needs a venue"
-              : "Not provided")}
-        </InquiryField>
-        <InquiryField
-          icon="users"
-          label={
-            !Object.hasOwn(agreedDetails, "guestCount")
-              ? "Guests"
-              : "Agreed guests"
-          }
-        >
-          {current.guestCount == null
-            ? "Not provided"
-            : guestCountFormat.format(current.guestCount)}
-        </InquiryField>
-        {current.budget && (
-          <InquiryField
-            icon="bank"
-            label={
-              !Object.hasOwn(agreedDetails, "budget")
-                ? "Budget"
-                : "Agreed budget"
-            }
-          >
-            {formatBudget(current.budget)}
+    <section className="event-overview-section">
+      <h2>Customer preferences</h2>
+      <dl className="event-overview-facts">
+        {dates?.length ? (
+          <InquiryField label="Planned dates">{dates.join(", ")}</InquiryField>
+        ) : (
+          !inquiryDetails.datePreference && (
+            <InquiryField label="Date preference">
+              {inquiryDetails.dateFlexible
+                ? "Flexible date"
+                : "No date preference recorded"}
+            </InquiryField>
+          )
+        )}
+        {inquiryDetails.datePreference && (
+          <InquiryField label="Date preference">
+            {inquiryDetails.dateFlexible && <div>Flexible date</div>}
+            {inquiryDetails.datePreference}
           </InquiryField>
         )}
-      </dl>
-      {(current.packageName || requested.length > 0) && (
-        <section className="inquiry-overview-services">
-          {current.packageName && (
+        <InquiryField label="Venue">
+          {venue || inquiryDetails.venuePreference || "Not provided"}
+          {venue && inquiryDetails.venuePreference && (
+            <div>{inquiryDetails.venuePreference}</div>
+          )}
+        </InquiryField>
+        {packageName && (
+          <InquiryField label="Package">
             <div className="inquiry-overview-package">
               {packagePhoto && (
                 <CatalogThumbnail src={catalogMediaSrc(packagePhoto)} />
               )}
-              <div>
-                <h3>Package</h3>
-                <p>{current.packageName}</p>
-              </div>
+              {packageName}
             </div>
+          </InquiryField>
+        )}
+        <InquiryField label="Services">
+          {included.length + requested.length > 0 ? (
+            <div className="inquiry-overview-services">
+              <OverviewServices title="Included services" items={included} />
+              <OverviewServices title="Requested services" items={requested} />
+            </div>
+          ) : (
+            "None requested"
           )}
-          <OverviewServices title="Included services" items={included} />
-          <OverviewServices title="Requested services" items={requested} />
-        </section>
-      )}
-      {note && (
-        <section className="inquiry-overview-note">
-          <h3>{name ? `Note from ${firstName(name)}` : "Customer note"}</h3>
-          <p>{note}</p>
-        </section>
+        </InquiryField>
+      </dl>
+      {inquiryDetails.notes?.trim() && (
+        <p className="inquiry-notes">{inquiryDetails.notes.trim()}</p>
       )}
       <CapacityNotice booking={inquiry} />
-      <AgreedDetails booking={inquiry} className="inquiry-fields" />
-      <details className="inquiry-brief-details">
-        <summary>
-          <Icon name="clipboard" size={17} />
-          Original request
-          <Icon name="chevron" size={16} />
-        </summary>
-        <div className="inquiry-record">
-          <dl className="inquiry-fields">
-            {inquiry.organizerName && (
-              <InquiryField label="Organizer">
-                {inquiry.organizerName}
+      <details className="event-overview-record">
+        <summary>Request information</summary>
+        <dl className="event-overview-facts">
+          {inquiry.organizerName && (
+            <InquiryField label="Organizer">
+              {inquiry.organizerName}
+            </InquiryField>
+          )}
+          <InquiryField label="Reference">
+            {inquiry.reference?.trim() || "Not recorded"}
+          </InquiryField>
+          <InquiryField label="Submitted">
+            <time dateTime={inquiry.submittedAt || undefined}>
+              {submittedLabel(inquiry)}
+            </time>
+          </InquiryField>
+          {inquiryDetails.guestCount !== inquiry.resolvedDetails.guestCount &&
+            inquiryDetails.guestCount != null && (
+              <InquiryField label="Requested guests">
+                {guestCountFormat.format(inquiryDetails.guestCount)}
               </InquiryField>
             )}
-            <InquiryField label="Reference">
-              {inquiry.reference?.trim() || "Not recorded"}
-            </InquiryField>
-            <InquiryField label="Submitted (Manila time)">
-              <time dateTime={inquiry.submittedAt || undefined}>
-                {submittedLabel(inquiry)}
-              </time>
-            </InquiryField>
-          </dl>
-
-          <section className="inquiry-record-section">
-            <h3>Contact</h3>
-            <dl className="inquiry-fields">
-              <InquiryField label="Name">
-                {inquiryDetails.contact.name?.trim() || "Not provided"}
-              </InquiryField>
-              <InquiryField label="Phone number">
-                {inquiryDetails.contact.phoneNumber?.trim() || "Not provided"}
-              </InquiryField>
-            </dl>
-          </section>
-
-          <section className="inquiry-record-section">
-            <h3>Event preferences</h3>
-            <dl className="inquiry-fields">
-              <InquirySelections details={inquiryDetails} />
-              <InquiryField label="Budget">
+          {inquiryDetails.budget !== inquiry.resolvedDetails.budget &&
+            inquiryDetails.budget && (
+              <InquiryField label="Requested budget">
                 {formatBudget(inquiryDetails.budget)}
               </InquiryField>
-            </dl>
-          </section>
-
-          <section className="inquiry-record-section">
-            <h3>Requested services</h3>
-            {services.length ? (
-              <ul className="inquiry-services" role="list">
-                {services.map((service, index) => (
-                  <li key={service.id ?? service.serviceId ?? index}>
-                    <strong>{service.name}</strong>
-                    <span className="inquiry-secondary">
-                      {bookingHoursLabel(service.hours)}
-                    </span>
-                    {service.notes?.trim() && (
-                      <p className="inquiry-notes">{service.notes}</p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="inquiry-secondary">No services requested.</p>
             )}
-          </section>
-
-          <section className="inquiry-record-section">
-            <h3>Customer notes</h3>
-            <p className="inquiry-notes">
-              {inquiryDetails.notes?.trim() || "No notes provided."}
-            </p>
-          </section>
-        </div>
+          {inquiryDetails.contact.phoneNumber?.trim() && (
+            <InquiryField label="Phone">
+              {inquiryDetails.contact.phoneNumber.trim()}
+            </InquiryField>
+          )}
+          {services
+            .filter(({ notes, hours }) => notes?.trim() || hours != null)
+            .map((service, index) => (
+              <InquiryField
+                key={service.id ?? service.serviceId ?? index}
+                label={service.name}
+              >
+                {bookingHoursLabel(service.hours)}
+                {service.notes?.trim() && (
+                  <div className="inquiry-notes">{service.notes.trim()}</div>
+                )}
+              </InquiryField>
+            ))}
+        </dl>
       </details>
-    </div>
+    </section>
   );
 }
