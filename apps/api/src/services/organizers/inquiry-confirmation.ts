@@ -100,10 +100,7 @@ function summarizeQuote(row: Selectable<Quotations>) {
       description: item.description,
       amountMinor: item.amountMinor,
       direction: item.direction,
-      ...("eventDayId" in item &&
-        (typeof item.eventDayId === "string" || item.eventDayId === null) && {
-          eventDayId: item.eventDayId,
-        }),
+      eventDayId: item.eventDayId,
     })),
     scope: row.event_scope ? eventScopeSchema.parse(row.event_scope) : null,
   };
@@ -118,10 +115,7 @@ function manualPricing(items: ReturnType<typeof quotationItems>) {
       amountMinor: item.amountMinor,
       direction: item.direction,
       kind: item.kind,
-      eventDayId:
-        "eventDayId" in item && typeof item.eventDayId === "string"
-          ? item.eventDayId.toLowerCase()
-          : null,
+      eventDayId: item.eventDayId?.toLowerCase() ?? null,
     }));
 }
 

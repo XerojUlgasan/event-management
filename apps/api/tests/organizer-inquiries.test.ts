@@ -1545,6 +1545,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
         direction: "add",
         kind: "addition",
         description: "20 additional guests",
+        eventDayId: next.scope.days[0].id,
         amountMinor: 100000,
         serviceId: null,
       },
@@ -1632,6 +1633,17 @@ test("organizers can quote and revise package-free storefront inquiries within t
   assert.equal(betaReview.id, original.id);
   assert.deepEqual(betaReview.scope, original.scope);
   assert.equal(betaReview.amountMinor, 700000);
+  const updatedReview = await read(
+    app.request(quotationPath + "/" + update.id, {
+      headers: { cookie: betaAdmin, "X-Organizer-Slug": "beta" },
+    }),
+  );
+  assert.equal(
+    updatedReview.items.find(
+      (item: { id: string }) => item.id === revised.items[0].id,
+    )?.eventDayId,
+    next.scope.days[0].id,
+  );
 
   const { quotations: ownQuotes } = await read(
     app.request(quotationPath, {

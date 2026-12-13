@@ -198,6 +198,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
                 id: "saved-line",
                 direction: "deduct",
                 description: "Early planning discount",
+                eventDayId: historicalScope.days[0].id,
                 amountMinor: 12550,
               },
             ],
@@ -237,7 +238,10 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   await act(async () => resolveDelayed());
   const drawer = document.querySelector("dialog");
   assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
-  assert.match(drawer.textContent, /Early planning discount.*−₱125.50/);
+  assert.match(
+    drawer.querySelector(".organizer-quote-items").textContent,
+    /Early planning discount.*Day 1 · Jul 8, 2099.*−₱125.50/,
+  );
   assert.match(drawer.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
   assert.equal(
     drawer.querySelector("a").getAttribute("href"),

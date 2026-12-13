@@ -36,7 +36,7 @@ export type OrganizerQuotationDetail = OrganizerQuotation &
     previousVersion: Quotation["version"] | null;
     items: Pick<
       QuotationItem,
-      "id" | "description" | "direction" | "amountMinor"
+      "id" | "description" | "direction" | "amountMinor" | "eventDayId"
     >[];
   };
 

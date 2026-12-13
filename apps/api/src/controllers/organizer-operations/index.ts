@@ -283,6 +283,7 @@ routes.openapi(
               description: z.string(),
               direction: z.enum(["add", "deduct"]),
               amountMinor: z.number().int().nullable(),
+              eventDayId: z.uuid().nullable().optional(),
             }),
           ),
         }),

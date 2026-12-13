@@ -12,11 +12,7 @@ import {
   formatPesosFromMinor,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
-import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-
-export function quoteDayLabel(day: EventScope["days"][number], index: number) {
-  return `Day ${index + 1} · ${bookingDate(day.date)}`;
-}
+import { quoteDayLabel } from "./QuotationEventScope";
 
 export function QuotationAdjustmentDialog({
   line,

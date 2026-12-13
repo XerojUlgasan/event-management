@@ -1,5 +1,4 @@
-import { QuotationEventScope } from "./QuotationEventScope";
-import { quoteDayLabel } from "./QuotationAdjustmentDialog";
+import { QuotationEventScope, QuotationItemDay } from "./QuotationEventScope";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
@@ -130,49 +129,39 @@ export function QuotationSummaryRead({
           </div>
           <b>{formatPesosFromMinor(quotation.baseAmountMinor)}</b>
         </div>
-        {quotation.items.map((line) => {
-          const days = quotation.scope?.days ?? [];
-
-          const dayIndex =
-            line.addon || !line.eventDayId
-              ? -1
-              : days.findIndex(({ id }) => id === line.eventDayId);
-
-          return (
-            <div className="quotation-summary-line" key={line.id}>
-              <div>
-                <b>{line.description || "Untitled adjustment"}</b>
-                <span className="quotation-item-note">
-                  {line.addon
-                    ? addonDescription(line)
-                    : line.direction === "deduct"
-                      ? "Takes off the total"
-                      : "Adds to the total"}
-                </span>
-                {dayIndex >= 0 && (
-                  <span className="quotation-item-note">
-                    {quoteDayLabel(days[dayIndex], dayIndex)}
-                  </span>
-                )}
-              </div>
-              <b
-                className={
-                  line.direction === "deduct"
-                    ? "quotation-amount-deduct"
-                    : undefined
-                }
-              >
-                {line.amountMinor === null
-                  ? "Incomplete"
-                  : formatSignedPesosFromMinor(
-                      line.direction === "deduct"
-                        ? -line.amountMinor
-                        : line.amountMinor,
-                    )}
-              </b>
+        {quotation.items.map((line) => (
+          <div className="quotation-summary-line" key={line.id}>
+            <div>
+              <b>{line.description || "Untitled adjustment"}</b>
+              <span className="quotation-item-note">
+                {line.addon
+                  ? addonDescription(line)
+                  : line.direction === "deduct"
+                    ? "Takes off the total"
+                    : "Adds to the total"}
+              </span>
+              <QuotationItemDay
+                scope={quotation.scope}
+                eventDayId={line.eventDayId}
+              />
             </div>
-          );
-        })}
+            <b
+              className={
+                line.direction === "deduct"
+                  ? "quotation-amount-deduct"
+                  : undefined
+              }
+            >
+              {line.amountMinor === null
+                ? "Incomplete"
+                : formatSignedPesosFromMinor(
+                    line.direction === "deduct"
+                      ? -line.amountMinor
+                      : line.amountMinor,
+                  )}
+            </b>
+          </div>
+        ))}
       </div>
     </>
   );

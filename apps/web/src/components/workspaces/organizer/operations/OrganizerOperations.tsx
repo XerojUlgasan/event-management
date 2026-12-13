@@ -57,7 +57,10 @@ import { MessageImages } from "../../../messages/MessageImages";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
+import {
+  QuotationEventScope,
+  QuotationItemDay,
+} from "../../../quotations/QuotationEventScope";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -1398,7 +1401,13 @@ function QuotationDetail({
                   <ul className="organizer-quote-items" role="list">
                     {quote.items.map((item) => (
                       <li key={item.id}>
-                        <span>{item.description}</span>
+                        <span>
+                          {item.description}
+                          <QuotationItemDay
+                            scope={quote.scope}
+                            eventDayId={item.eventDayId}
+                          />
+                        </span>
                         <strong>
                           {item.amountMinor === null
                             ? "Unpriced"

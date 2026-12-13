@@ -125,11 +125,12 @@ export async function getOrganizerQuotationService(
     supersededAt: supersededAt?.toISOString() ?? null,
     scope: event_scope == null ? null : eventScopeSchema.parse(event_scope),
     items: quotationItems(items).map(
-      ({ id, description, direction, amountMinor }) => ({
+      ({ id, description, direction, amountMinor, eventDayId }) => ({
         id,
         description,
         direction,
         amountMinor,
+        eventDayId,
       }),
     ),
   };

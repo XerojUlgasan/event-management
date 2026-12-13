@@ -20,11 +20,8 @@ import {
   formatSignedPesosFromMinor,
 } from "../../lib/utils/formatting/money";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
-import {
-  QuotationAdjustmentDialog,
-  quoteDayLabel,
-} from "./QuotationAdjustmentDialog";
-import { quotationDayTime } from "./QuotationEventScope";
+import { QuotationAdjustmentDialog } from "./QuotationAdjustmentDialog";
+import { quotationDayTime, quoteDayLabel } from "./QuotationEventScope";
 
 export function InquiryQuoteLayout({
   scope,

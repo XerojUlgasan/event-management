@@ -2,6 +2,29 @@ import type { EventScope } from "@event-management/contracts/inquiry-confirmatio
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
 
+export function quoteDayLabel(day: EventScope["days"][number], index: number) {
+  return `Day ${index + 1} · ${bookingDate(day.date)}`;
+}
+
+export function QuotationItemDay({
+  scope,
+  eventDayId,
+}: {
+  scope?: EventScope | null;
+  eventDayId?: string | null;
+}) {
+  if (!scope || !eventDayId) return null;
+
+  const index = scope.days.findIndex((day) => day.id === eventDayId);
+  if (index === -1) return null;
+
+  return (
+    <span className="quotation-item-note">
+      {quoteDayLabel(scope.days[index], index)}
+    </span>
+  );
+}
+
 function eventTime(value: string | null, zone: string) {
   if (!value) return null;
 
