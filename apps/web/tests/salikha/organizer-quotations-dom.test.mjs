@@ -16,7 +16,7 @@ const sentAt = "2026-12-04T04:00:00.000Z";
 
 const sent = {
   id: "sent-version",
-      inquiryId,
+  inquiryId,
   eventType: "Wedding",
   contactName: "Customer Example",
   version: 3,
@@ -297,6 +297,29 @@ test("an organizer can open the exact sent version from a chat message", async (
     lastMessage: message,
     unreadCount: 0,
   };
+  const service = { serviceId: "photography", name: "Photography" };
+  const scope = {
+    ...historicalScope,
+    days: [
+      {
+        ...historicalScope.days[0],
+        venueName: "Garden Hall",
+        setup: "Indoor",
+        services: [{ ...service, hours: 4 }],
+      },
+      {
+        ...historicalScope.days[0],
+        id: "day-2",
+        date: "2099-07-09",
+        startsAt: null,
+        endsAt: null,
+        endDate: null,
+        venueName: "Bay Pavilion",
+        setup: "Banquet",
+        services: [{ ...service, hours: 3 }],
+      },
+    ],
+  };
 
   globalThis.fetch = async (url, options) => {
     assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
@@ -323,8 +346,18 @@ test("an organizer can open the exact sent version from a chat message", async (
         return Response.json({
           quotations: [
             detail(replaced, {
+              scope,
               totalAmountMinor: replaced.amountMinor,
               supersededAt: sentAt,
+              items: [
+                {
+                  id: "commercial-photography",
+                  direction: "add",
+                  description: "Photography offer",
+                  serviceId: service.serviceId,
+                  amountMinor: 75000,
+                },
+              ],
             }),
           ],
           nextCursor: null,
@@ -356,6 +389,18 @@ test("an organizer can open the exact sent version from a chat message", async (
 
   assert.match(dialog.textContent, /Version 2/);
   assert.match(dialog.textContent, /₱874.50/);
+  const days = [...dialog.querySelectorAll(".quotation-event-day")];
+  assert.equal(days.length, 2);
+  assert.match(
+    days[0].textContent,
+    /Garden Hall.*Setup: Indoor.*Photography \(4 h\)/,
+  );
+  assert.match(
+    days[1].textContent,
+    /Bay Pavilion.*Setup: Banquet.*Photography \(3 h\)/,
+  );
+  assert.equal(dialog.querySelectorAll(".quotation-summary-line").length, 2);
+  assert.equal(dialog.textContent.match(/\+₱750\.00/g)?.length, 1);
   assert.equal(
     dialog.querySelector("a").getAttribute("href"),
     `${workspaceHref}/messages?inquiry=${inquiryId}`,

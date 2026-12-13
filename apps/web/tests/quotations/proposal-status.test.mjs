@@ -16,6 +16,7 @@ let server,
   act,
   createRoot,
   NotificationProvider,
+  InquiryQuotations,
   Quotations,
   BookingPackage,
   BookingList,
@@ -31,6 +32,32 @@ const closedStatuses = ["declined", "cancelled"];
 
 const time = "2026-11-19T00:00:00.000Z";
 const laterRevision = "2026-11-19T01:00:00.000Z";
+
+const quotedDay = (date, fields = {}) => ({
+  id: date,
+  date,
+  startsAt: null,
+  endsAt: null,
+  endDate: null,
+  venueId: null,
+  venueName: null,
+  venueDetails: null,
+  setup: null,
+  services: [],
+  ...fields,
+});
+
+const quoteScope = (fields = {}) => ({
+  eventType: "Reception",
+  timeZone: "Asia/Manila",
+  days: [],
+  guestCount: 100,
+  packageName: "Reception",
+  services: [],
+  commitments: null,
+  terms: null,
+  ...fields,
+});
 
 const item = {
   id: "item-1",
@@ -86,6 +113,8 @@ function fakeFetch(url, options = {}) {
 
     if (path.endsWith("/quotations/send")) {
       const previous = scenario.quote;
+      const baseAmountMinor = scenario.baseAmountMinor ?? 100000;
+      const items = [...(scenario.addons ?? []), ...body.items];
 
       const delivered = {
         ...quotation(),
@@ -93,17 +122,14 @@ function fakeFetch(url, options = {}) {
         version: (previous?.version ?? 0) + 1,
         previousQuotationId: previous?.id ?? null,
         revisionReason: body.revisionReason,
-        baseAmountMinor: scenario.baseAmountMinor ?? 100000,
-        items: body.items.map((line) => {
-          if (!line.addon) return line;
-
-          const addon = scenario.addons.find((item) => item.id === line.id);
-
-          return {
-            ...addon,
-            addon: { ...addon.addon, hours: line.addon.hours },
-          };
-        }),
+        baseAmountMinor,
+        totalAmountMinor: items.reduce(
+          (total, line) =>
+            total + line.amountMinor * (line.direction === "deduct" ? -1 : 1),
+          baseAmountMinor,
+        ),
+        scope: scenario.scope,
+        items,
       };
 
       scenario.quote = delivered;
@@ -178,6 +204,9 @@ function fakeFetch(url, options = {}) {
             ? { id: currentOffer.id, updatedAt: currentOffer.updatedAt }
             : null,
           baseAmountMinor: scenario.baseAmountMinor ?? 100000,
+          scope: scenario.scope,
+          expectedScopeRevision: scenario.scopeRevision,
+          blockers: scenario.blockers,
           items: [
             ...(scenario.addons ?? []),
             ...(currentOffer?.items ?? []).filter((line) => !line.addon),
@@ -298,6 +327,9 @@ before(async () => {
   });
   ({ Quotations } = await server.ssrLoadModule(
     "/src/components/quotations/Quotations.tsx",
+  ));
+  ({ InquiryQuotations } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryQuotations.tsx",
   ));
   ({ BookingOfferAddons } = await server.ssrLoadModule(
     "/src/components/booking-requests/BookingOfferAddons.tsx",
@@ -918,18 +950,23 @@ test("inquiry shows the sent scope and separates outstanding requests from quote
     { serviceId: "service-2", name: "Flowers" },
     { serviceId: "service-3", name: "Sound system" },
     { serviceId: "service-4", name: "Staging", origin: "admin" },
+    { serviceId: "service-5", name: "Photography" },
   ]);
   scenario = {
     quote: {
       ...quotation(),
       items: [addonItem()],
       totalAmountMinor: 120000,
-      scope: {
-        dates: ["2027-06-12"],
-        guestCount: 100,
-        packageName: "Reception",
+      scope: quoteScope({
+        days: [
+          quotedDay("2027-06-12", {
+            services: [
+              { serviceId: "service-5", name: "Photography", hours: 4 },
+            ],
+          }),
+        ],
         services: ["Flowers"],
-      },
+      }),
     },
   };
   await renderAdmin({ inquiryQuote: context });
@@ -939,7 +976,10 @@ test("inquiry shows the sent scope and separates outstanding requests from quote
   assert.ok(summary.querySelector(".inquiry-quote-package img"));
   assert.equal(summary.querySelector("details").open, false);
   assert.match(summary.querySelector("details").textContent, /Extra lighting/);
-  assert.equal(summary.querySelector("ul").textContent, "Sound system");
+  assert.equal(
+    summary.querySelector(".inquiry-quote-extras ul").textContent,
+    "Sound system",
+  );
   assert.equal(button("Add Sound system"), undefined);
   assert.ok(button("Revise quote"));
   await click("Revise quote");
@@ -973,7 +1013,7 @@ test("saving a booking add-on refreshes the revision without changing the sent t
     quote: {
       ...quotation(),
       offeredPackageId: "another-package",
-      scope: { packageName: "Custom reception", dates: [], services: [] },
+      scope: quoteScope({ packageName: "Custom reception" }),
       items: [],
       totalAmountMinor: 100000,
     },
@@ -1010,6 +1050,11 @@ test("saving a booking add-on refreshes the revision without changing the sent t
   assert.match(
     container.querySelector(".quotation-math-grand").textContent,
     /1,200/,
+  );
+  assert.equal(container.querySelector(".booking-addon-amount"), null);
+  assert.match(
+    container.querySelector(".quotation-charge-list").textContent,
+    /Extra lighting.*\+₱200\.00/,
   );
   await click("Cancel");
   assert.match(
@@ -1776,18 +1821,15 @@ test("admin can schedule complete requested days only after acceptance and with 
   assert.ok(button("Cancel day"));
 });
 
-test("quotation preparation shows the resolved brief and honors cleared dates", async () => {
+test("quotation preparation keeps the original intake separate from current day scope", async () => {
   scenario = {
+    scope: quoteScope({ guestCount: 30, days: [quotedDay("2099-03-21")] }),
     intercept(path) {
       if (path.endsWith("/inquiries/booking-1"))
         return Promise.resolve(
           json({
             bookingRequest: {
               ...submittedBooking,
-              resolvedDetails: {
-                ...submittedBooking.resolvedDetails,
-                services: "Step-free shuttle",
-              },
               requestedDays: [{ date: "2099-03-21" }],
               status: "under_review",
               updatedAt: time,
@@ -1799,10 +1841,154 @@ test("quotation preparation shows the resolved brief and honors cleared dates", 
   await renderAdmin({ organizerId: "organizer-1" });
   await click("Prepare quotation");
   const brief = container.querySelector(".quotation-inquiry-brief").textContent;
-  assert.match(brief, /Guest count30/);
-  assert.match(brief, /DateNot provided/);
-  assert.match(brief, /Requested servicesStep-free shuttle/);
-  assert.doesNotMatch(brief, /Included services|Agreed services/);
-  assert.doesNotMatch(brief, /2099|Guest count22/);
+  const scope = container.querySelector(".quotation-event-scope").textContent;
+  assert.match(brief, /Guest count22/);
+  assert.doesNotMatch(brief, /2099|Guest count30/);
+  assert.match(scope, /Mar 21, 2099.*Time not provided.*Guests30/);
+  assert.equal(button("Send").disabled, false);
+  assert.equal(writes().length, 0);
+});
+
+test("organizer can save a draft while alternatives block send and refresh after Planning resolves them", async () => {
+  const blocker = "Resolve alternative dates in Planning before sending.";
+  const { booking, organizer } = inquiryQuote([]);
+  let draft;
+  let releasePreparation;
+  const props = { inquiry: booking, organizer, planningRevision: 0 };
+  const firstDay = quotedDay("2099-03-21");
+  const secondDay = quotedDay("2099-03-22");
+
+  scenario = {
+    package: { id: "package-1", packageType: "catalog", sections: [] },
+    scope: quoteScope({ days: [firstDay, secondDay] }),
+    scopeRevision: "pending-options",
+    blockers: [blocker],
+    intercept(path, method) {
+      if (path.endsWith("/inquiries/booking-1"))
+        return Promise.resolve(json({ bookingRequest: booking }));
+
+      if (path.endsWith("/quotations/draft") && method === "POST") {
+        const saved = JSON.parse(writes().at(-1).body);
+        draft = { revision: "draft-1", ...saved };
+
+        return Promise.resolve(json({ draft }));
+      }
+
+      if (path.endsWith("/quotations/prepare") && !scenario.blockers.length)
+        return new Promise((resolve) => {
+          releasePreparation = () =>
+            resolve(
+              json({
+                preparation: {
+                  scope: scenario.scope,
+                  expectedScopeRevision: scenario.scopeRevision,
+                  expectedBookingUpdatedAt: time,
+                  expectedPackageUpdatedAt: time,
+                  packageId: "package-1",
+                  currentOffer: null,
+                  baseAmountMinor: 100000,
+                  items: [],
+                  draft,
+                  blockers: [],
+                },
+              }),
+            );
+        });
+    },
+  };
+  await render(InquiryQuotations, props);
+  await click("Prepare quotation");
+  assert.match(container.textContent, /Resolve alternative dates in Planning/);
+  assert.equal(button("Send").disabled, true);
+  await change("Inclusions, exclusions or assumptions", "Delivery included");
+  await click("Save draft");
+  assert.equal(draft.terms, "Delivery included");
+
+  scenario.blockers = [];
+  scenario.scope = quoteScope({ days: [secondDay] });
+  scenario.scopeRevision = "agreed-day";
+  await render(InquiryQuotations, { ...props, planningRevision: 1 }, false);
+  assert.equal(button("Send").disabled, true);
+  assert.equal(writes().length, 1);
+  await act(async () => releasePreparation());
+
+  const scope = container.querySelector(".quotation-event-scope").textContent;
+  assert.match(scope, /Mar 22, 2099/);
+  assert.doesNotMatch(scope, /Mar 21, 2099/);
+  assert.doesNotMatch(
+    container.textContent,
+    /Resolve alternative dates in Planning/,
+  );
+  assert.equal(button("Send").disabled, false);
+  await click("Send");
+  const sent = JSON.parse(writes().at(-1).body);
+  assert.equal(sent.expectedScopeRevision, "agreed-day");
+  assert.equal(sent.expectedDraftRevision, "draft-1");
+  assert.equal(sent.terms, "Delivery included");
+});
+
+test("customer sees revised day assignments and opens the previous issued snapshot", async () => {
+  const line = addonItem({ totalHours: 7 });
+  const assignment = { serviceId: line.serviceId, name: line.description };
+  const first = quotedDay("2099-07-08", {
+    venueName: "Garden Hall",
+    setup: "Indoor",
+    services: [{ ...assignment, hours: 4 }],
+  });
+  const previous = quotedDay("2099-07-09", {
+    venueName: "Bay Pavilion",
+    setup: "Banquet",
+    services: [{ ...assignment, hours: 3 }],
+  });
+  const revised = { ...previous, venueName: "Ballroom", setup: "Ceremony" };
+
+  scenario = {
+    quote: {
+      ...quotation(),
+      version: 2,
+      items: [line],
+      totalAmountMinor: 120000,
+      scope: quoteScope({ days: [first, revised] }),
+    },
+    history: [
+      {
+        ...quotation("superseded"),
+        id: "issued-version-one",
+        sentAt: time,
+        supersededAt: laterRevision,
+        items: [line],
+        totalAmountMinor: 120000,
+        scope: quoteScope({ days: [first, previous] }),
+      },
+    ],
+  };
+  await render(Quotations, { admin: false, bookingId: "booking-1" });
+  const current = container.querySelector(".quotation-offer");
+  const rows = [...current.querySelectorAll(".quotation-event-day")];
+  assert.match(current.textContent, /Version 2/);
+  assert.match(
+    rows[0].textContent,
+    /Garden Hall.*Setup: Indoor.*Extra lighting \(4 h\)/,
+  );
+  assert.match(
+    rows[1].textContent,
+    /Ballroom.*Setup: Ceremony.*Extra lighting \(3 h\)/,
+  );
+  assert.equal(current.querySelectorAll(".quotation-summary-line").length, 2);
+  assert.match(
+    current.querySelector(".quotation-summary-lines").textContent,
+    /Extra lighting7 hours\+₱200\.00/,
+  );
+  assert.match(
+    current.querySelector(".quotation-hero-total").textContent,
+    /₱1,200\.00/,
+  );
+  assert.doesNotMatch(current.textContent, /Bay Pavilion/);
+  const history = container.querySelector(".quotation-history-item");
+  assert.match(history.textContent, /Version 1 · Superseded/);
+  await act(async () => history.click());
+  const saved = container.querySelector(".quotation-history .quotation-offer");
+  assert.match(saved.textContent, /Bay Pavilion.*Setup: Banquet/);
+  assert.doesNotMatch(saved.textContent, /Ballroom/);
   assert.equal(writes().length, 0);
 });

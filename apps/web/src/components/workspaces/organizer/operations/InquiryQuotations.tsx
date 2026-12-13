@@ -30,11 +30,13 @@ export function InquiryQuotations({
   organizer,
   onChange,
   readOnly = false,
+  planningRevision,
 }: {
   inquiry: BookingRequest;
   organizer: { id: string; slug: string };
   onChange?: () => void;
   readOnly?: boolean;
+  planningRevision?: number;
 }) {
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
@@ -85,7 +87,7 @@ export function InquiryQuotations({
     return () => {
       generation.bump();
     };
-  }, [inquiry.id, inquiry.updatedAt, organizer.id]);
+  }, [inquiry.id, inquiry.updatedAt, organizer.id, planningRevision]);
 
   async function saveProposal(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -236,6 +238,7 @@ export function InquiryQuotations({
             organizerId={organizer.id}
             bookingStatus={booking.status}
             bookingRevision={booking.updatedAt}
+            planningRevision={planningRevision}
             proposalAvailable={!!pkg && !pkg.archivedAt}
             readOnly={closed}
             onQuotationSent={onChange}

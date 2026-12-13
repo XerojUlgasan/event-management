@@ -44,6 +44,7 @@ export function BookingOfferAddons({
   booking,
   onChanged,
   disabled = false,
+  showAmounts = true,
   onBusyChange,
   organizer,
   includedServices,
@@ -51,6 +52,7 @@ export function BookingOfferAddons({
   booking: BookingRequest;
   onChanged: (booking: BookingRequest) => void | Promise<void>;
   disabled?: boolean;
+  showAmounts?: boolean;
   onBusyChange?: (busy: boolean) => void;
   organizer?: { id: string; slug: string };
   includedServices?: ReadonlySet<string>;
@@ -209,7 +211,9 @@ export function BookingOfferAddons({
           {offered.map((service, index) => {
             if (!service.offer) return null;
 
-            const amount = bookingOfferAmountLabel(service.offer);
+            const amount = showAmounts
+              ? bookingOfferAmountLabel(service.offer)
+              : null;
 
             return (
               <li key={service.id ?? index} className="booking-addon-row">

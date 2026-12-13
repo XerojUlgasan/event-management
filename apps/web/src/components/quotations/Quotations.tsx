@@ -22,6 +22,7 @@ import { useRequestGeneration } from "../../lib/pagination/use-request-generatio
 import {
   formatPesosFromMinor,
   formatSignedPesosFromMinor,
+  bookingHoursLabel,
 } from "../../lib/utils/formatting/money";
 import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
 import {
@@ -49,11 +50,7 @@ function addonDescription(line: AddonItem) {
   if (line.addon.requiresRemoval === "archived")
     return "Service archived · remove this add-on";
 
-  const hours = line.addon.totalHours ?? line.addon.hours;
-
-  if (hours == null) return "Hours open";
-
-  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return bookingHoursLabel(line.addon.totalHours ?? null);
 }
 
 const formatWhen = (value: string) => formatEnPhDateTime(new Date(value));
@@ -211,6 +208,7 @@ type QuotationsProps = {
   proposalAvailable?: boolean;
   organizerId?: string;
   bookingRevision?: string;
+  planningRevision?: number;
 };
 
 export function Quotations(props: QuotationsProps) {
@@ -236,6 +234,7 @@ function QuotationsView({
   proposalAvailable = true,
   organizerId,
   bookingRevision,
+  planningRevision,
 }: QuotationsProps) {
   const { notifyError } = useNotifications();
   const [loadedStatus, setLoadedStatus] = useState<{
@@ -527,6 +526,7 @@ function QuotationsView({
           bookingId={bookingId}
           organizerId={organizerId}
           bookingRevision={bookingRevision}
+          planningRevision={planningRevision}
           currentOffer={currentOffer ?? null}
           onCancel={closeComposer}
           onSent={showSent}

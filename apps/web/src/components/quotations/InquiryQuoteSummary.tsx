@@ -39,19 +39,22 @@ export function InquiryQuoteSummary({
       ? catalogPreview?.packagePhotoUrl
       : null;
 
-  const dates = scope?.days.map((day) => day.date) ?? [];
+  const days = scope?.days ?? [];
 
   const facts = [
-    dates.length > 1
-      ? `${dates.length} event dates`
-      : dates[0] && bookingDate(dates[0]),
+    days.length > 1
+      ? `${days.length} event dates`
+      : days[0] && bookingDate(days[0].date),
     scope?.guestCount != null &&
       `${scope.guestCount.toLocaleString("en-PH")} ${scope.guestCount === 1 ? "guest" : "guests"}`,
   ].filter(Boolean);
 
   // A booking add-on may have changed since this version was sent. Only the
   // issued line items and event scope describe what the customer received.
-  const quoted = new Set(items.map((item) => item.serviceId).filter(Boolean));
+  const quoted = new Set([
+    ...items.map((item) => item.serviceId),
+    ...days.flatMap((day) => day.services.map((service) => service.serviceId)),
+  ]);
 
   const included = new Set(scope?.services);
 
@@ -119,9 +122,7 @@ export function InquiryQuoteSummary({
         <section className="inquiry-quote-extras">
           <h2>Requested services</h2>
           <p>
-            {!scope ||
-            items.some((item) => !item.serviceId) ||
-            scope.days.some((day) => day.services.length > 0)
+            {!scope
               ? "Check the quote details for what’s included."
               : canAdd
                 ? "Not in the total. Add them when revising."

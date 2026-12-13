@@ -21,29 +21,23 @@ import {
   type QuotationAddonItem,
   type QuotationItem,
   type QuotationPreparation,
-  type QuotationDraft,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import {
-  ScopeFields,
-  CapacityNotice,
-  bookingDate,
-} from "../booking-requests/BookingRequestDisplay";
-import {
-  getOrganizerInquiry,
-  organizerInquiryRequest,
-} from "../../lib/data/booking-requests/organizer-operations";
+import { CapacityNotice } from "../booking-requests/BookingRequestDisplay";
+import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
 import {
   getAdminBookingRequest,
   type BookingRequest,
 } from "../../lib/data/booking-requests/requests";
 import {
   prepareQuotation,
+  saveQuotationDraft,
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
 import { ApiError } from "../../lib/http/request";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
+  bookingHoursLabel,
   centavosToPesos,
   formatPesosFromMinor,
   formatSignedPesosFromMinor,
@@ -197,17 +191,6 @@ function QuotationAdjustmentFields({
   );
 }
 
-function requestedDates(inquiry: BookingRequest) {
-  if (Object.hasOwn(inquiry.agreedDetails, "eventDate")) return;
-
-  if (inquiry.inquiryDetails.dateFlexible)
-    return ["Flexible date", inquiry.inquiryDetails.datePreference]
-      .filter(Boolean)
-      .join(" · ");
-
-  return inquiry.requestedDays?.map(({ date }) => bookingDate(date)).join(", ");
-}
-
 type Operation = "prepare" | "send" | "package" | "draft";
 
 export function QuotationComposer({
@@ -216,6 +199,7 @@ export function QuotationComposer({
   currentOffer,
   organizerId,
   bookingRevision,
+  planningRevision = 0,
   onCancel,
   onSent,
   onRefresh,
@@ -226,6 +210,7 @@ export function QuotationComposer({
   inquiryQuote?: InquiryQuoteContext;
   organizerId?: string;
   bookingRevision?: string;
+  planningRevision?: number;
   currentOffer: Quotation | null;
   onCancel: () => void;
   onSent: (quotation: Quotation) => void;
@@ -236,6 +221,8 @@ export function QuotationComposer({
   const { notify, notifyError } = useNotifications();
   const [inquiry, setInquiry] = useState<BookingRequest>();
   const [preparation, setPreparation] = useState<QuotationPreparation>();
+  const [preparedPlanningRevision, setPreparedPlanningRevision] =
+    useState(planningRevision);
   const [localManualItems, setLocalManualItems] =
     useState<ManualQuotationItem[]>();
   const [editing, setEditing] = useState<ManualQuotationItem | null>(null);
@@ -248,6 +235,7 @@ export function QuotationComposer({
   const [reviewMessage, setReviewMessage] = useState("");
   const generation = useRequestGeneration();
   const inFlight = useRef<Operation | null>(null);
+  const requestedPlanningRevision = useRef(planningRevision);
   const attempt = useRef<{ contents: string; requestId: string } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const editorOpener = useRef<HTMLButtonElement>(null);
@@ -272,15 +260,12 @@ export function QuotationComposer({
     onBusyChange(false);
   }
 
-  function applyPreparation(next: QuotationPreparation) {
-    setPreparation(next);
-  }
-
   async function loadPreparation(refresh = false) {
     const isCurrent = begin("prepare");
 
     if (!isCurrent) return;
 
+    requestedPlanningRevision.current = planningRevision;
     setError("");
 
     try {
@@ -297,7 +282,8 @@ export function QuotationComposer({
 
       if (!isCurrent()) return;
 
-      applyPreparation(next);
+      setPreparation(next);
+      setPreparedPlanningRevision(planningRevision);
 
       if (
         next.draft &&
@@ -326,11 +312,15 @@ export function QuotationComposer({
         onOfferChanged();
       }
 
-      if (refresh || offerChanged) {
+      if (
+        refresh ||
+        offerChanged ||
+        planningRevision !== preparedPlanningRevision
+      ) {
         setReviewMessage(
           offerChanged
             ? "The latest offer changed. Review the current offer and these charges before sending."
-            : "Review the refreshed package charges before sending.",
+            : "Review the refreshed arrangements and charges before sending.",
         );
       }
 
@@ -358,6 +348,11 @@ export function QuotationComposer({
       inFlight.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (planningRevision !== requestedPlanningRevision.current && !operation)
+      void loadPreparation();
+  }, [planningRevision, operation]);
 
   const editingId = editing?.id;
 
@@ -387,8 +382,11 @@ export function QuotationComposer({
     (line) => line.amountMinor === null || line.addon.requiresRemoval,
   );
 
+  const blockers = preparation?.blockers ?? [];
+
   const requiresReview =
     needsReview ||
+    Boolean(preparation && planningRevision !== preparedPlanningRevision) ||
     Boolean(
       bookingRevision &&
       preparation &&
@@ -397,6 +395,7 @@ export function QuotationComposer({
 
   const canSend =
     !!preparation &&
+    blockers.length === 0 &&
     !incomplete &&
     !requiresReview &&
     !operation &&
@@ -438,13 +437,10 @@ export function QuotationComposer({
     setError("");
 
     try {
-      const { draft } = await organizerInquiryRequest<{
-        draft: QuotationDraft;
-      }>(
-        organizerId,
+      const { draft } = await saveQuotationDraft(
         bookingId,
-        "/quotations/draft",
         workingDraft(preparation),
+        organizerId,
       );
 
       if (isCurrent()) {
@@ -571,34 +567,14 @@ export function QuotationComposer({
     <section className="quotation-inquiry-brief" aria-label="Event brief">
       <h3>Event brief</h3>
       <dl>
-        {inquiry.inquiryDetails.guestCount !== null && (
+        {inquiry.inquiryDetails.dateFlexible && (
           <div>
-            <dt>Guest count</dt>
-            <dd>{inquiry.inquiryDetails.guestCount}</dd>
+            <dt>Dates</dt>
+            <dd>Flexible</dd>
           </div>
         )}
-        {!!inquiry.requestedDays?.length && (
-          <div>
-            <dt>Requested dates</dt>
-            <dd>
-              {inquiry.requestedDays
-                .map(({ date }) => bookingDate(date))
-                .join(", ")}
-            </dd>
-          </div>
-        )}
-        {!inquiry.inquiryDetails.venue &&
-          inquiry.inquiryDetails.venuePreference && (
-            <div>
-              <dt>Preferred location</dt>
-              <dd>{inquiry.inquiryDetails.venuePreference}</dd>
-            </div>
-          )}
+        <InquirySelections details={inquiry.inquiryDetails} />
       </dl>
-      <InquirySelections details={inquiry.inquiryDetails} />
-      {inquiry.inquiryDetails.dateFlexible && (
-        <p>Date subject to confirmation.</p>
-      )}
     </section>
   );
 
@@ -640,6 +616,7 @@ export function QuotationComposer({
             organizer={inquiryQuote.organizer}
             includedServices={inquiryQuote.includedServices}
             disabled={!!operation || !!editing}
+            showAmounts={false}
             onBusyChange={(busy) => {
               if (busy) begin("package");
               else if (inFlight.current === "package") finish();
@@ -667,22 +644,7 @@ export function QuotationComposer({
           {originalRequest}
         </details>
       ) : (
-        inquiry && (
-          <section className="quotation-inquiry-brief" aria-label="Event brief">
-            <h3>Event brief</h3>
-            <dl>
-              <ScopeFields
-                scope={inquiry.resolvedDetails}
-                requestedDates={requestedDates(inquiry)}
-                servicesLabel={
-                  Object.hasOwn(inquiry.agreedDetails, "services")
-                    ? "Agreed services"
-                    : "Requested services"
-                }
-              />
-            </dl>
-          </section>
-        )
+        originalRequest
       )}
       {inquiry && <CapacityNotice booking={inquiry} />}
       {preparation ? (
@@ -744,9 +706,7 @@ export function QuotationComposer({
                 <div className="quotation-charge-label">
                   <strong>{line.description}</strong>
                   <span>
-                    {line.addon.totalHours == null
-                      ? "Hours open"
-                      : `${line.addon.totalHours} ${line.addon.totalHours === 1 ? "hour" : "hours"}`}
+                    {bookingHoursLabel(line.addon.totalHours ?? null)}
                   </span>
                   {line.addon.requiresRemoval && (
                     <span>
@@ -847,8 +807,18 @@ export function QuotationComposer({
           {addingManual && inlineEditor}
           {incomplete && (
             <p role="status">
-              Finish service hours on the booking before sending this offer.
+              Review the booking add-ons before sending this offer.
             </p>
+          )}
+          {blockers.length > 0 && (
+            <ul
+              className="quotation-blockers"
+              aria-label="Issues to resolve before sending"
+            >
+              {blockers.map((blocker) => (
+                <li key={blocker}>{blocker}</li>
+              ))}
+            </ul>
           )}
           {items.length > MAX_QUOTATION_ITEMS && (
             <p role="alert">

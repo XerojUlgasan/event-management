@@ -1,5 +1,6 @@
 import type {
   Quotation,
+  QuotationDraft,
   QuotationPreparation,
   SendQuotationInput,
 } from "@event-management/contracts/quotations";
@@ -55,6 +56,18 @@ export const prepareQuotation = (id: string, organizerId?: string) =>
     : request<{ preparation: QuotationPreparation }>(
         `/admin/booking-requests/${encodeURIComponent(id)}/quotations/prepare`,
       );
+
+export const saveQuotationDraft = (
+  id: string,
+  body: Omit<SendQuotationInput, "requestId">,
+  organizerId: string,
+) =>
+  organizerInquiryRequest<{ draft: QuotationDraft }>(
+    organizerId,
+    id,
+    "/quotations/draft",
+    body,
+  );
 
 export const sendQuotation = (
   id: string,
