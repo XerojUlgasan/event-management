@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
   EventPreparation,
   PreparationAction,
@@ -177,7 +177,7 @@ function PreparationWorkspace({
     panelId: `${baseId}-${tab.value}-panel`,
   }));
 
-  function changeSelection(next: Selection) {
+  const changeSelection = useCallback((next: Selection) => {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next.tab);
 
@@ -186,7 +186,12 @@ function PreparationWorkspace({
 
     window.history.replaceState(window.history.state, "", url);
     setSelection(next);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (data && selection.dayId && selection.dayId !== selectedDay?.id)
+      changeSelection({ tab: selection.tab, dayId: selectedDay?.id });
+  }, [data, selection, selectedDay, changeSelection]);
 
   function reload() {
     setEditor(null);

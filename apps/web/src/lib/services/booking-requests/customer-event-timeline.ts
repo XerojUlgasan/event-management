@@ -21,11 +21,16 @@ export function latestCustomerEvent(
 }
 
 export const customerEventGroups = [
-  { key: "today", label: "Today", description: "Requests with a date today." },
+  { key: "today", label: "Today", description: "Events with a date today." },
   {
     key: "upcoming",
     label: "Upcoming",
-    description: "Your next requested dates, soonest first.",
+    description: "Your next event dates, soonest first.",
+  },
+  {
+    key: "changed",
+    label: "Schedule changes",
+    description: "Confirmed bookings that have no scheduled days.",
   },
   {
     key: "undated",
@@ -35,7 +40,7 @@ export const customerEventGroups = [
   {
     key: "past",
     label: "Past dates",
-    description: "Previous requested dates, most recent first.",
+    description: "Previous event dates, most recent first.",
   },
   {
     key: "closed",
@@ -46,11 +51,18 @@ export const customerEventGroups = [
 
 type CustomerEventGroup = (typeof customerEventGroups)[number]["key"];
 
-// Requested dates stay separate from operational schedules, which can move.
+export function currentCustomerEventDays(item: BookingRequest) {
+  return item.eventDays.filter(
+    ({ status }) => status === "requested" || status === "scheduled",
+  );
+}
+
 export function customerEventPosition(item: BookingRequest, now = new Date()) {
   const today = calendarDateInTimeZone(now, item.timeZone);
 
-  const dates = (item.requestedDays ?? []).map((day) => day.date).sort();
+  const dates = currentCustomerEventDays(item)
+    .map((day) => day.date)
+    .sort();
 
   const nextDate = dates.find((date) => date >= today);
 
@@ -60,7 +72,9 @@ export function customerEventPosition(item: BookingRequest, now = new Date()) {
     terminal && terminal !== "confirmed"
       ? "closed"
       : !date
-        ? "undated"
+        ? terminal === "confirmed" && item.eventDays.length > 0
+          ? "changed"
+          : "undated"
         : date === today
           ? "today"
           : date > today
@@ -81,7 +95,11 @@ export function groupCustomerEvents(items: BookingRequest[], now = new Date()) {
     events: positioned
       .filter((event) => event.group === group.key)
       .sort((a, b) => {
-        if (group.key === "closed" || group.key === "undated")
+        if (
+          group.key === "closed" ||
+          group.key === "undated" ||
+          group.key === "changed"
+        )
           return b.item.createdAt.localeCompare(a.item.createdAt);
 
         const order = (a.date ?? "").localeCompare(b.date ?? "");

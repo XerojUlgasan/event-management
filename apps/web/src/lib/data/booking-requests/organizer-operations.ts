@@ -3,6 +3,7 @@ import type {
   Quotation,
   QuotationItem,
 } from "@event-management/contracts/quotations";
+import type { EventDayStatus } from "@event-management/contracts/inquiry-workflow";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
@@ -49,7 +50,7 @@ export type OrganizerEventDay = {
   startsAt: string;
   endsAt: string;
   timeZone: string | null;
-  status: string;
+  status: EventDayStatus;
 };
 
 function operation<T>(

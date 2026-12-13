@@ -2,12 +2,19 @@ import {
   inquiryTerminalState,
   type SalesMilestone,
 } from "@event-management/contracts/booking-requests";
-import { Badge } from "@event-management/ui";
+import type {
+  BookingEventDay,
+  EventDayStatus,
+} from "@event-management/contracts/inquiry-workflow";
+import { Badge, type BadgeTone } from "@event-management/ui";
+import type { ReactNode } from "react";
 import {
   formatClockTime,
+  formatEnPh,
   formatEnPhDate,
   formatEnPhDateTime,
 } from "../../lib/utils/formatting/dates";
+import { localInput } from "../../lib/utils/event-days/event-day-time";
 import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
 import type {
   BookingRequest,
@@ -88,31 +95,147 @@ export function requestedSummary(item: BookingRequest) {
   return `${bookingDate(days[0].date)}${days.length > 1 ? ` + ${days.length - 1} more` : ""}`;
 }
 
-export function OperationalSchedule({
-  day,
+export const bookingEventDayStatusLabels: Record<EventDayStatus, string> = {
+  requested: "Requested",
+  scheduled: "Scheduled",
+  postponed: "Postponed",
+  moved: "Moved",
+  cancelled: "Cancelled",
+};
+
+const eventDayTones: Record<EventDayStatus, BadgeTone> = {
+  requested: "neutral",
+  scheduled: "success",
+  postponed: "warning",
+  moved: "info",
+  cancelled: "danger",
+};
+
+export function bookingEventDayTime(day: BookingEventDay, timeZone: string) {
+  if (!day.startsAt || !day.endsAt) return "Time to be arranged";
+
+  const time = (value: string) => {
+    const local = localInput(value, timeZone);
+
+    return local.slice(0, 10) === day.date
+      ? formatClockTime(local.slice(11))
+      : bookingDateTime(value, timeZone);
+  };
+
+  return `${time(day.startsAt)} to ${time(day.endsAt)}`;
+}
+
+export function BookingEventDate({
+  date,
+  fallback = "To be confirmed",
+  children,
 }: {
-  day: NonNullable<BookingRequest["requestedDays"]>[number];
+  date: string | null;
+  fallback?: string;
+  children?: ReactNode;
 }) {
-  const schedule = day.operationalSchedule;
-
-  if (!schedule) return <span>Not scheduled</span>;
-
-  const moved = day.eventDayId && schedule.id !== day.eventDayId;
-  const status =
-    schedule.status === "cancelled"
-      ? "Cancelled"
-      : schedule.status === "scheduled"
-        ? "Scheduled"
-        : schedule.status;
+  const civil = date ? new Date(`${date}T00:00:00Z`) : null;
+  const valid = civil && !Number.isNaN(civil.getTime());
 
   return (
-    <span>
-      {moved ? `Moved · ${status}` : status} ·{" "}
-      {bookingDateTime(schedule.startsAt, schedule.timeZone)} –{" "}
-      {bookingDateTime(schedule.endsAt, schedule.timeZone)} ({schedule.timeZone}
-      )
-    </span>
+    <div className="booking-overview-date">
+      {valid && (
+        <time dateTime={date ?? undefined} aria-hidden="true">
+          <span>{formatEnPh(civil, { month: "short", timeZone: "UTC" })}</span>
+          <strong>{civil.getUTCDate()}</strong>
+        </time>
+      )}
+      <div>
+        <h4>
+          {valid
+            ? formatEnPh(civil, { dateStyle: "full", timeZone: "UTC" })
+            : fallback}
+        </h4>
+        {children}
+      </div>
+    </div>
   );
+}
+
+export function BookingEventDays({
+  days,
+  timeZone,
+  renderActions,
+  selectedDayId,
+}: {
+  days: BookingEventDay[];
+  timeZone: string;
+  renderActions?: (day: BookingEventDay) => ReactNode;
+  selectedDayId?: string;
+}) {
+  const byId = new Map(days.map((day) => [day.id, day]));
+
+  const visibleDays = selectedDayId
+    ? days.filter(({ id }) => id === selectedDayId)
+    : days;
+
+  return visibleDays.map((day) => {
+    const replacement = day.replacementEventDayId
+      ? byId.get(day.replacementEventDayId)
+      : undefined;
+
+    return (
+      <article className="requested-day" key={day.id}>
+        <div className="requested-day-heading">
+          <BookingEventDate date={day.date}>
+            <p>{bookingEventDayTime(day, timeZone)}</p>
+          </BookingEventDate>
+          <Badge tone={eventDayTones[day.status]}>
+            {bookingEventDayStatusLabels[day.status]}
+          </Badge>
+        </div>
+        {replacement && (
+          <p className="requested-day-operational">
+            Replacement date · {bookingDate(replacement.date)}
+          </p>
+        )}
+        {(day.venueName ||
+          day.venueDetails ||
+          day.setup ||
+          day.services.length > 0) && (
+          <dl className="booking-day-arrangements">
+            {(day.venueName || day.venueDetails) && (
+              <div>
+                <dt>Venue</dt>
+                <dd>
+                  {[day.venueName, day.venueDetails]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </dd>
+              </div>
+            )}
+            {day.setup && (
+              <div>
+                <dt>Setup</dt>
+                <dd>{day.setup}</dd>
+              </div>
+            )}
+            {day.services.length > 0 && (
+              <div>
+                <dt>Services</dt>
+                <dd>
+                  <ul>
+                    {day.services.map(({ serviceId, name, hours }) => (
+                      <li key={serviceId ?? name}>
+                        {name}
+                        {hours != null && ` · ${hours} h`}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
+        {renderActions?.(day)}
+      </article>
+    );
+  });
 }
 
 export function CurrentPackage({ booking }: { booking: BookingRequest }) {
@@ -143,18 +266,14 @@ export function CapacityNotice({ booking }: { booking: BookingRequest }) {
 }
 
 const agreementLabels = {
-  eventDate: "Date",
-  startTime: "Start",
-  endTime: "End",
   timeZone: "Time zone",
   guestCount: "Guest count",
   venue: "Venue",
-  setupWindow: "Setup window",
   commitments: "Commitments",
   packageName: "Package",
   services: "Services",
   budget: "Budget",
-} satisfies Record<keyof BookingRequest["agreedDetails"], string>;
+} satisfies Partial<Record<keyof BookingRequest["resolvedDetails"], string>>;
 
 export function ScopeFields({
   scope,
@@ -163,38 +282,33 @@ export function ScopeFields({
 }: {
   servicesLabel?: string;
   requestedDates?: string;
-  scope: BookingRequest["agreedDetails"];
+  scope: BookingRequest["resolvedDetails"];
 }) {
-  return (Object.keys(agreementLabels) as (keyof typeof agreementLabels)[]).map(
-    (key) => {
-      if (key === "eventDate" && requestedDates)
-        return (
-          <div key={key}>
-            <dt>Requested dates</dt>
-            <dd>{requestedDates}</dd>
-          </div>
-        );
-
-      const value = scope[key];
-
-      if (value === undefined) return null;
-
-      const label =
-        value === null
-          ? "Not provided"
-          : key === "eventDate"
-            ? bookingDate(String(value))
-            : key === "startTime" || key === "endTime"
-              ? formatClockTime(String(value))
-              : value;
-
-      return (
-        <div key={key}>
-          <dt>{key === "services" ? servicesLabel : agreementLabels[key]}</dt>
-          <dd>{label}</dd>
+  return (
+    <>
+      {requestedDates && (
+        <div>
+          <dt>Requested dates</dt>
+          <dd>{requestedDates}</dd>
         </div>
-      );
-    },
+      )}
+      {(Object.keys(agreementLabels) as (keyof typeof agreementLabels)[]).map(
+        (key) => {
+          const value = scope[key];
+
+          if (value === undefined) return null;
+
+          return (
+            <div key={key}>
+              <dt>
+                {key === "services" ? servicesLabel : agreementLabels[key]}
+              </dt>
+              <dd>{value ?? "Not provided"}</dd>
+            </div>
+          );
+        },
+      )}
+    </>
   );
 }
 

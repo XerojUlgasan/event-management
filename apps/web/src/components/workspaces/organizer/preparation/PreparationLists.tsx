@@ -336,7 +336,7 @@ export function Timeline({
   if (!day)
     return (
       <p className="preparation-empty">
-        Schedule an event day to start its timeline.
+        No scheduled event days are available for this timeline.
       </p>
     );
 

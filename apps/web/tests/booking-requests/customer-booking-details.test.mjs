@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-test("My events keeps the list and restores focus after card and linked details", async () => {
+test("My events shows public day arrangements and restores focus after viewing details", async () => {
   const browser = new Window({ url: "http://localhost/app/events" });
   const server = await createServer({
     root: fileURLToPath(new URL("../../", import.meta.url)),
@@ -79,16 +79,28 @@ test("My events keeps the list and restores focus after card and linked details"
       requestedDayCount: null,
       durationHours: null,
       requestedDays: null,
+      eventDays: [],
       requestedServices: [],
       timeZone: "Asia/Manila",
       submittedAt: "2026-12-11T00:00:00Z",
       updatedAt: "2026-12-11T00:00:00Z",
     };
     const requestedDay = {
+      id: "requested-day",
       date: "2027-01-16",
       startsAt: "2027-01-16T12:00:00Z",
       endsAt: "2027-01-16T17:00:00Z",
-      operationalSchedule: null,
+    };
+    const eventDay = {
+      ...requestedDay,
+      endDate: "2027-01-17",
+      status: "requested",
+      venueId: null,
+      venueName: null,
+      venueDetails: null,
+      setup: null,
+      services: [],
+      replacementEventDayId: null,
     };
     const item = {
       ...common,
@@ -101,9 +113,9 @@ test("My events keeps the list and restores focus after card and linked details"
         notes: "Leave space for a guest book.",
         package: { id: "garden", name: "Garden celebration" },
       },
-      agreedDetails: { guestCount: 135, venue: null },
-      resolvedDetails: { guestCount: 135, venue: null },
-      requestedDayCount: 2,
+      agreedDetails: { guestCount: 135 },
+      resolvedDetails: { guestCount: 135 },
+      requestedDayCount: 1,
       packageId: "current",
       packageName: "Current celebration",
       packagePrice: { amountMinor: 7000000 },
@@ -114,23 +126,8 @@ test("My events keeps the list and restores focus after card and linked details"
         { serviceId: "lights", name: "String lights", included: false },
         { serviceId: "archived", name: "Photo booth", included: false },
       ],
-      requestedDays: [
-        requestedDay,
-        {
-          date: "2027-01-18",
-          startsAt: null,
-          endsAt: null,
-          eventDayId: "scheduled",
-          operationalSchedule: {
-            id: "scheduled",
-            day: "2027-01-18",
-            startsAt: "2027-01-18T02:00:00Z",
-            endsAt: "2027-01-18T06:00:00Z",
-            timeZone: "Asia/Manila",
-            status: "scheduled",
-          },
-        },
-      ],
+      requestedDays: [requestedDay],
+      eventDays: [eventDay],
     };
 
     const earlier = {
@@ -153,6 +150,48 @@ test("My events keeps the list and restores focus after card and linked details"
 
     const previewRequests = [];
     const linked = { ...common, id: "linked", eventType: "Birthday" };
+
+    const confirmed = {
+      ...common,
+      id: "confirmed",
+      status: "accepted",
+      salesMilestone: "booking_confirmed",
+      confirmation: { evidence: "PRIVATE_CONFIRMATION" },
+      eventDays: [
+        ...["moved", "postponed", "cancelled", "scheduled"].map(
+          (status, index) => {
+            const date = `2027-01-${18 + index}`;
+
+            return {
+              ...eventDay,
+              date,
+              endDate: date,
+              id: status,
+              status,
+              startsAt: `${date}T02:00:00Z`,
+              endsAt: `${date}T06:00:00Z`,
+              replacementEventDayId: status === "moved" ? "scheduled" : null,
+            };
+          },
+        ),
+      ],
+    };
+
+    Object.assign(confirmed.eventDays[3], {
+      venueName: "Bay Pavilion",
+      venueDetails: "South entrance",
+      setup: "Banquet setup",
+      checks: [{ note: "PRIVATE_CHECK" }],
+      notes: "PRIVATE_DAY_NOTE",
+      services: [
+        {
+          serviceId: null,
+          name: "Photography",
+          hours: 4,
+          notes: "PRIVATE_SERVICE_NOTE",
+        },
+      ],
+    });
     const pages = [];
     const offer = Promise.withResolvers();
     globalThis.fetch = async (input) => {
@@ -183,6 +222,8 @@ test("My events keeps the list and restores focus after card and linked details"
         }
         case "/v1/booking-requests/linked":
           return Response.json({ bookingRequest: linked });
+        case "/v1/booking-requests/confirmed":
+          return Response.json({ bookingRequest: confirmed });
         case "/v1/booking-requests/inquiry/package":
           return Response.json({
             package: null,
@@ -190,6 +231,7 @@ test("My events keeps the list and restores focus after card and linked details"
           });
         case "/v1/booking-requests/earlier/quotations":
         case "/v1/booking-requests/linked/quotations":
+        case "/v1/booking-requests/confirmed/quotations":
         case "/v1/booking-requests/inquiry/quotations":
           if (url.pathname.includes("/inquiry/")) await offer.promise;
 
@@ -264,10 +306,7 @@ test("My events keeps the list and restores focus after card and linked details"
     assert.equal(popup.querySelector(".booking-details-next button"), null);
     await act(async () => offer.resolve());
     assert.match(dialog.textContent, /8:00 PM to Jan 17, 2027, 1:00 AM/);
-    assert.equal(
-      dialog.querySelectorAll(".booking-details-reservation").length,
-      1,
-    );
+    assert.match(dialog.textContent, /Planned schedule/);
     assert.equal(
       dialog.querySelector(".booking-details-next .button-primary").textContent,
       "View quotation",
@@ -278,7 +317,7 @@ test("My events keeps the list and restores focus after card and linked details"
     );
     const rows = popup.querySelectorAll(".booking-details-more summary");
     const tiles = popup.querySelectorAll(".booking-overview-date time");
-    assert.equal(tiles.length, 2);
+    assert.equal(tiles.length, 1);
     assert.equal(tiles[0].getAttribute("datetime"), "2027-01-16");
     assert.match(popup.textContent, /Saturday, January 16, 2027/);
     const facts = popup.querySelector(".booking-overview-facts");
@@ -288,7 +327,7 @@ test("My events keeps the list and restores focus after card and linked details"
     );
     assert.match(
       popup.querySelector(".booking-agreement").textContent,
-      /Guest count135VenueNot provided/,
+      /Guest count135/,
     );
     assert.match(popup.textContent, /Current package · Current celebration/);
     assert.match(
@@ -417,6 +456,32 @@ test("My events keeps the list and restores focus after card and linked details"
     assert.equal(window.history.length, historyLength);
     assert.deepEqual(pages, [null, "next"]);
     assert.ok(opener.isConnected && earlierButton.isConnected);
+    await act(async () =>
+      navigateWorkspace(customerBookingRequestPath(confirmed.id)),
+    );
+    const current = document.querySelector("dialog[open]");
+    assert.match(current.textContent, /Booking confirmed/);
+    const schedule = current.querySelector('[aria-label="Current schedule"]');
+    const days = [...schedule.querySelectorAll("article")];
+    assert.deepEqual(
+      days.map((day) => day.querySelector(".badge").textContent),
+      ["Scheduled", "Moved", "Postponed", "Cancelled"],
+    );
+    assert.match(days[0].textContent, /Bay Pavilion · South entrance/);
+    assert.match(days[0].textContent, /Banquet setup/);
+    assert.match(days[0].textContent, /Photography · 4 h/);
+    assert.match(days[1].textContent, /Replacement date · Jan 21, 2027/);
+    assert.match(days[2].textContent, /Tuesday, January 19, 2027/);
+    assert.match(days[3].textContent, /Wednesday, January 20, 2027/);
+    assert.doesNotMatch(current.textContent, /PRIVATE_/);
+    assert.doesNotMatch(
+      current.querySelector(".booking-details-more details").textContent,
+      /January (18|19|20|21)|Jan (18|19|20|21)/,
+    );
+    assert.equal(
+      current.querySelector('button[aria-label^="Edit times"]'),
+      null,
+    );
   } finally {
     await unmount?.();
     await server.close();

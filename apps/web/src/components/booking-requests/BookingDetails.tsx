@@ -1,5 +1,6 @@
 import "../../styles/booking-requests/event-drawer.css";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
+import type { BookingEventDay } from "@event-management/contracts/inquiry-workflow";
 import {
   Button,
   FormField,
@@ -19,12 +20,10 @@ import {
 } from "../../lib/data/booking-requests/requests";
 import { ApiError } from "../../lib/http/request";
 import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
-import { durationLabel } from "../../lib/utils/booking-requests/duration";
 import {
   localInput,
   zonedInstant,
 } from "../../lib/utils/event-days/event-day-time";
-import { formatClockTime, formatEnPh } from "../../lib/utils/formatting/dates";
 import { formatBudget } from "../../lib/utils/formatting/money";
 import { Quotations } from "../quotations/Quotations";
 import { BookingIntake } from "./BookingIntake";
@@ -32,8 +31,9 @@ import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
   AgreedDetails,
+  BookingEventDate,
+  BookingEventDays,
   CurrentPackage,
-  OperationalSchedule,
   requestedSummary,
   bookingDate,
   bookingDateTime,
@@ -52,8 +52,6 @@ const sections = [
   id: `booking-details-tab-${section.value}`,
   panelId: `booking-details-panel-${section.value}`,
 }));
-
-type BookingDay = NonNullable<BookingRequest["requestedDays"]>[number];
 
 export function BookingDetails({
   item,
@@ -114,13 +112,19 @@ export function BookingDetails({
 
   const section = sections.find(({ value }) => value === pageTab)!;
 
-  const days = item.requestedDays ?? [];
-
-  const hasOrganizerSchedule = days.some((day) => day.operationalSchedule);
-
-  const hasTimes = days.some(({ startsAt, endsAt, operationalSchedule }) =>
-    Boolean(startsAt || endsAt || operationalSchedule),
+  const currentDays = item.eventDays.filter(
+    ({ status }) => status === "requested" || status === "scheduled",
   );
+
+  const changedDays = item.eventDays.filter(
+    ({ status }) => status !== "requested" && status !== "scheduled",
+  );
+
+  const days = [...currentDays, ...changedDays];
+  const scheduleHeading =
+    terminal === "confirmed" || changedDays.length > 0
+      ? "Current schedule"
+      : "Planned schedule";
 
   const details = item.inquiryDetails;
   const { name: contactName, phoneNumber } = details.contact;
@@ -176,12 +180,14 @@ export function BookingDetails({
               <div className="booking-details-overview">
                 <section
                   className="booking-details-schedule"
-                  aria-label="Requested schedule"
+                  aria-label={scheduleHeading}
                 >
                   <div className="booking-details-heading">
                     <div>
-                      <h3>Requested schedule</h3>
-                      {hasTimes && (
+                      <h3>{scheduleHeading}</h3>
+                      {days.some(
+                        ({ startsAt, endsAt }) => startsAt || endsAt,
+                      ) && (
                         <p className="booking-details-zone">{item.timeZone}</p>
                       )}
                     </div>
@@ -217,32 +223,34 @@ export function BookingDetails({
                     </div>
                   </div>
                   {days.length > 0 ? (
-                    days.map((day) => (
-                      <RequestedDay
-                        key={day.date}
-                        item={item}
-                        day={day}
-                        editable={!terminal && !day.operationalSchedule}
-                        showOrganizerSchedule={hasOrganizerSchedule}
-                        onSaved={onSaved}
+                    <>
+                      {terminal === "confirmed" && !currentDays.length && (
+                        <p>No days are currently scheduled.</p>
+                      )}
+                      <BookingEventDays
+                        days={days}
+                        timeZone={item.timeZone}
+                        renderActions={(day) =>
+                          !terminal &&
+                          day.status === "requested" && (
+                            <EditRequestedDayTimes
+                              item={item}
+                              day={day}
+                              onSaved={onSaved}
+                            />
+                          )
+                        }
                       />
-                    ))
+                    </>
                   ) : (
-                    <RequestDate date={null} fallback={requestedSummary(item)}>
+                    <BookingEventDate
+                      date={null}
+                      fallback={requestedSummary(item)}
+                    >
                       {details.datePreference && (
                         <p>{details.datePreference}</p>
                       )}
-                    </RequestDate>
-                  )}
-                  {!terminal && days.length > 0 && (
-                    <p className="booking-details-reservation">
-                      Only scheduled days are reserved.
-                    </p>
-                  )}
-                  {!hasOrganizerSchedule && (
-                    <p className="requested-day-operational">
-                      Organizer schedule · Not scheduled
-                    </p>
+                    </BookingEventDate>
                   )}
                 </section>
                 <BookingOverview item={item} />
@@ -270,15 +278,6 @@ export function BookingDetails({
                     <h3>Intake answers</h3>
                     <div className="booking-details-intake">
                       <dl>
-                        <Detail label="Requested dates">
-                          {requestedSummary(item)}
-                        </Detail>
-                        <Detail label="Duration">
-                          {durationLabel(
-                            item.requestedDayCount,
-                            item.durationHours,
-                          )}
-                        </Detail>
                         <InquirySelections details={details} />
                         <Detail label="Special requests">
                           {details.notes || "None"}
@@ -336,57 +335,13 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function RequestDate({
-  date,
-  fallback = "To be confirmed",
-  children,
-}: {
-  date: string | null;
-  fallback?: string;
-  children?: ReactNode;
-}) {
-  const civil = date ? new Date(`${date}T00:00:00Z`) : null;
-  const valid = civil && !Number.isNaN(civil.getTime());
-
-  return (
-    <div className="booking-overview-date">
-      {valid && (
-        <time dateTime={date ?? undefined} aria-hidden="true">
-          <span>{formatEnPh(civil, { month: "short", timeZone: "UTC" })}</span>
-          <strong>{civil.getUTCDate()}</strong>
-        </time>
-      )}
-      <div>
-        <h4>
-          {valid
-            ? formatEnPh(civil, { dateStyle: "full", timeZone: "UTC" })
-            : fallback}
-        </h4>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function requestedTime(value: string, day: string, timeZone: string) {
-  const local = localInput(value, timeZone);
-
-  return local.slice(0, 10) === day
-    ? formatClockTime(local.slice(11))
-    : bookingDateTime(value, timeZone);
-}
-
-function RequestedDay({
+function EditRequestedDayTimes({
   item,
   day,
-  editable,
-  showOrganizerSchedule,
   onSaved,
 }: {
   item: BookingRequest;
-  day: BookingDay;
-  editable: boolean;
-  showOrganizerSchedule: boolean;
+  day: BookingEventDay;
   onSaved: (item: BookingRequest) => void;
 }) {
   const { notify, notifyError } = useNotifications();
@@ -468,40 +423,24 @@ function RequestedDay({
   }
 
   return (
-    <article className="requested-day">
-      <div className="requested-day-heading">
-        <RequestDate date={day.date}>
-          <p>
-            {day.startsAt && day.endsAt
-              ? `${requestedTime(day.startsAt, day.date, item.timeZone)} to ${requestedTime(day.endsAt, day.date, item.timeZone)}`
-              : "Requested times not provided"}
-          </p>
-        </RequestDate>
-        {editable && (
-          <Button
-            ref={editButton}
-            variant="secondary"
-            size="small"
-            aria-expanded={editing}
-            aria-label={`${editing ? "Cancel edit" : "Edit times"} for ${bookingDate(day.date)}`}
-            disabled={busy}
-            onClick={() => {
-              resetTimes(day);
-              setError("");
-              setStale(false);
-              setEditing(!editing);
-            }}
-          >
-            {editing ? "Cancel edit" : "Edit times"}
-          </Button>
-        )}
-      </div>
-      {showOrganizerSchedule && (
-        <p className="requested-day-operational">
-          Organizer schedule · <OperationalSchedule day={day} />
-        </p>
-      )}
-      {editable && editing && (
+    <div className="requested-day-editor">
+      <Button
+        ref={editButton}
+        variant="secondary"
+        size="small"
+        aria-expanded={editing}
+        aria-label={`${editing ? "Cancel edit" : "Edit times"} for ${bookingDate(day.date)}`}
+        disabled={busy}
+        onClick={() => {
+          resetTimes(day);
+          setError("");
+          setStale(false);
+          setEditing(!editing);
+        }}
+      >
+        {editing ? "Cancel edit" : "Edit times"}
+      </Button>
+      {editing && (
         <form className="requested-day-form" onSubmit={save}>
           <fieldset disabled={busy}>
             <div className="requested-day-times">
@@ -558,10 +497,10 @@ function RequestedDay({
                     try {
                       const result = await getMyBookingRequest(item.id);
 
-                      const refreshed =
-                        result.bookingRequest.requestedDays?.find(
-                          (entry) => entry.date === day.date,
-                        );
+                      const refreshed = result.bookingRequest.eventDays.find(
+                        (entry) =>
+                          entry.id === day.id && entry.status === "requested",
+                      );
 
                       if (refreshed) resetTimes(refreshed);
 
@@ -588,6 +527,6 @@ function RequestedDay({
           </fieldset>
         </form>
       )}
-    </article>
+    </div>
   );
 }
