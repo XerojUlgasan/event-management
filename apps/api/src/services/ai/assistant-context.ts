@@ -270,20 +270,28 @@ export function projectBookingContext(
     eventType: booking.eventType,
     guestCount: booking.resolvedDetails.guestCount ?? null,
     timeZone: booking.timeZone,
-    requestedDays: (booking.requestedDays ?? []).map(
-      ({ date, startsAt, endsAt, operationalSchedule }) => ({
+    salesMilestone: booking.salesMilestone,
+    eventDays: booking.eventDays.map(
+      ({
         date,
         startsAt,
         endsAt,
-        operationalSchedule: operationalSchedule
-          ? {
-              day: operationalSchedule.day,
-              startsAt: operationalSchedule.startsAt,
-              endsAt: operationalSchedule.endsAt,
-              timeZone: operationalSchedule.timeZone,
-              status: operationalSchedule.status,
-            }
-          : null,
+        endDate,
+        status,
+        venueName,
+        venueDetails,
+        setup,
+        services,
+      }) => ({
+        date,
+        startsAt,
+        endsAt,
+        endDate,
+        status,
+        venueName,
+        venueDetails,
+        setup,
+        services: services.map(({ name, hours }) => ({ name, hours })),
       }),
     ),
     dateFlexible: booking.inquiryDetails.dateFlexible,

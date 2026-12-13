@@ -7,6 +7,7 @@ import { inquiryTerminalStateSchema } from "./booking-requests.js";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
+  MAX_BOOKING_REASON_LENGTH,
 } from "./limits/booking-requests.js";
 
 export const INQUIRY_WORKFLOW_LIMITS = {
@@ -42,10 +43,10 @@ const limits = INQUIRY_WORKFLOW_LIMITS;
 
 export const inquiryAgreedScopeSchema = z
   .strictObject({
-  guestCount: z.number().int().positive().max(limits.guestCount).nullable(),
-  commitments: text(limits.commitments).nullable(),
-  packageName: text(limits.packageName).nullable(),
-  budget: text(limits.budget).nullable(),
+    guestCount: z.number().int().positive().max(limits.guestCount).nullable(),
+    commitments: text(limits.commitments).nullable(),
+    packageName: text(limits.packageName).nullable(),
+    budget: text(limits.budget).nullable(),
   })
   .partial();
 
@@ -134,7 +135,11 @@ export const eventDayPlanSchema = z.strictObject({
     .max(MAX_BOOKING_ADDON_SERVICES)
     .refine(
       (items) =>
-        new Set(items.map((item) => item.serviceId ?? `custom:${item.name.toLowerCase()}`)).size === items.length,
+        new Set(
+          items.map(
+            (item) => item.serviceId ?? `custom:${item.name.toLowerCase()}`,
+          ),
+        ).size === items.length,
       "Choose each service once per day",
     ),
 });
@@ -148,7 +153,11 @@ export const inquiryClosureReasonSchema = z.enum([
 
 const consultationType = z.enum(["call", "visit"]);
 
-const detailSchema = z.object({ label: z.string(), value: z.string() });
+const detailSchema = z.object({
+  label: z.string(),
+  value: z.string(),
+  key: z.string().optional(),
+});
 
 const detailsSchema = z.array(detailSchema);
 
@@ -190,6 +199,7 @@ export const inquiryWorkflowSchema = z.object({
   closedAt: z.iso.datetime().nullable(),
   confirmedAt: z.iso.datetime().nullable(),
   timeZone,
+  canManageDays: z.boolean(),
   datesAreAlternatives: z.boolean(),
   days: z.array(workingDaySchema),
   servicePreferences: z.array(reviewedServiceSchema),
@@ -249,10 +259,22 @@ const inquiryWorkflowActionSchema = z
       dayId: z.uuid().toLowerCase().nullable(),
       day: eventDayPlanSchema,
     }),
-    z.strictObject({ kind: z.literal("remove_day"), dayId: z.uuid().toLowerCase() }),
-    z.strictObject({ kind: z.literal("set_date_options"), datesAreAlternatives: z.boolean() }),
-    z.strictObject({ kind: z.literal("postpone_day"), dayId: z.uuid().toLowerCase() }),
-    z.strictObject({ kind: z.literal("cancel_day"), dayId: z.uuid().toLowerCase() }),
+    z.strictObject({
+      kind: z.literal("remove_day"),
+      dayId: z.uuid().toLowerCase(),
+    }),
+    z.strictObject({
+      kind: z.literal("set_date_options"),
+      datesAreAlternatives: z.boolean(),
+    }),
+    z.strictObject({
+      kind: z.literal("postpone_day"),
+      dayId: z.uuid().toLowerCase(),
+    }),
+    z.strictObject({
+      kind: z.literal("cancel_day"),
+      dayId: z.uuid().toLowerCase(),
+    }),
     z.strictObject({
       kind: z.literal("move_day"),
       dayId: z.uuid().toLowerCase(),
@@ -263,7 +285,10 @@ const inquiryWorkflowActionSchema = z
         services: note,
       }),
     }),
-    z.strictObject({ kind: z.literal("cancel_booking") }),
+    z.strictObject({
+      kind: z.literal("cancel_booking"),
+      reason: text(MAX_BOOKING_REASON_LENGTH),
+    }),
     z.strictObject({
       kind: z.literal("record_agreement"),
       scope: inquiryAgreedScopeSchema.refine(
@@ -301,7 +326,10 @@ const inquiryWorkflowActionSchema = z
     }),
   ])
   .superRefine((action, ctx) => {
-    if (action.kind === "record_check" && (action.group === "budget") !== (action.dayId === null))
+    if (
+      action.kind === "record_check" &&
+      (action.group === "budget") !== (action.dayId === null)
+    )
       ctx.addIssue({
         code: "custom",
         path: ["dayId"],

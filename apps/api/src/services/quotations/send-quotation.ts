@@ -1,4 +1,5 @@
 import {
+  alternativeDatesBlocker,
   quotationEventScope,
   quotationScopeRevision,
 } from "../../data/booking-requests/quotation-event-scope.js";
@@ -95,6 +96,9 @@ export async function sendQuotationService(
 
       if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
         return failure("This request is closed", 409);
+
+      if (booking.dates_are_alternatives)
+        return failure(alternativeDatesBlocker, 409);
 
       if (
         input.expectedDraftRevision !== undefined &&

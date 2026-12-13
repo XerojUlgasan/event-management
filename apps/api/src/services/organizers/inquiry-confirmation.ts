@@ -1,3 +1,25 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
+import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
+import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
+import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
+import { listInquiryChecks } from "../../data/booking-requests/inquiry-workflow-records.js";
+import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
+import {
+  quotationEventScope,
+  quotationScopeRevision,
+} from "../../data/booking-requests/quotation-event-scope.js";
+import { inquiryAgreedScopeSchema } from "@event-management/contracts/inquiry-workflow";
+import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
+import {
+  inquiryCheckLabels,
+  resolvedWorkflowScope,
+  workflowChecks,
+} from "../booking-requests/inquiry-workflow-scope.js";
+import { requestedDayTimesError } from "../booking-requests/requested-day-times.js";
+import { quotationAddons } from "../quotations/quotation-addons.js";
+import { basePrice } from "../quotations/quotation-context.js";
 import { quotationItems } from "../quotations/quotation-context.js";
 import {
   confirmationRuleSchema,
@@ -8,7 +30,7 @@ import {
 } from "@event-management/contracts/inquiry-confirmation";
 import { sql, type Kysely, type Transaction, type Selectable } from "kysely";
 import { z } from "zod";
-import type { DB, Quotations } from "../../db/types.js";
+import type { BookingRequests, DB, Quotations } from "../../db/types.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
@@ -24,7 +46,7 @@ type Viewer = {
 function eligibleBooking(db: Kysely<DB>, viewer: Viewer) {
   let query = db
     .selectFrom("booking_requests")
-    .select(["id", "status"])
+    .selectAll()
     .where("id", "=", viewer.bookingId)
     .where("organizer_id", "=", viewer.organizerId)
     .where("submitted_at", "is not", null);
@@ -76,6 +98,102 @@ function summarizeQuote(row: Selectable<Quotations>) {
   };
 }
 
+async function dayAndQuotationBlockers(
+  trx: Transaction<DB>,
+  booking: Selectable<BookingRequests>,
+  quote: Selectable<Quotations> | undefined,
+  lockPackage: boolean,
+) {
+  const target = { bookingId: booking.id, organizerId: booking.organizer_id };
+  const [daysByBooking, checks, preferences] = await Promise.all([
+    listBookingEventDaysData(trx, [booking.id]),
+    listInquiryChecks(trx, target),
+    listEventServicesData(trx, [booking.id]),
+  ]);
+
+  const days = (daysByBooking.get(booking.id) ?? []).filter(
+    (day) => day.status === "requested",
+  );
+  const timeZone = booking.time_zone!;
+  const blockers: string[] = [];
+
+  if (booking.dates_are_alternatives)
+    blockers.push("Resolve alternative dates in Planning.");
+  if (!days.length) blockers.push("Add an agreed event day in Planning.");
+
+  for (const day of days) {
+    if (!day.startsAt || !day.endsAt)
+      blockers.push(`${day.date}: enter both start and end times.`);
+    else {
+      const invalid = requestedDayTimesError(
+        day.date,
+        day.startsAt,
+        day.endsAt,
+        timeZone,
+      );
+      if (invalid) blockers.push(`${day.date}: ${invalid}.`);
+    }
+  }
+
+  const resolvedPackage = await resolveBookingPackageData(trx, booking);
+  const pkg =
+    lockPackage && resolvedPackage
+      ? await lockAnyPackageData(trx, resolvedPackage.id)
+      : resolvedPackage;
+  const servicePreferences = preferences.get(booking.id) ?? [];
+  const resolvedDetails = resolvedWorkflowScope(
+    {
+      requestedServices: servicePreferences,
+      inquiryDetails: inquiryDetailsSchema.parse(booking.inquiry_details),
+      packageName: pkg?.name ?? null,
+      timeZone,
+    },
+    inquiryAgreedScopeSchema.parse(booking.agreed_details),
+  );
+
+  for (const check of workflowChecks(
+    { days, timeZone, resolvedDetails, servicePreferences },
+    checks,
+  )) {
+    if (check.status === "works" && !check.stale) continue;
+    const day = days.find(({ id }) => id === check.dayId);
+    const state = check.stale
+      ? "needs a fresh check"
+      : check.status === "issue"
+        ? "has an unresolved issue"
+        : "needs review";
+    blockers.push(
+      `${day ? `${day.date}: ` : ""}${inquiryCheckLabels[check.group]} ${state}.`,
+    );
+  }
+
+  if (!quote?.event_scope) {
+    blockers.push("Issue a quotation for the current plan.");
+  } else {
+    const snapshot = eventScopeSchema.parse(quote.event_scope);
+    if (
+      !pkg ||
+      pkg.archived_at ||
+      pkg.id !== quote.offered_package_id ||
+      basePrice(pkg.price) !== quote.base_amount_minor ||
+      quotationScopeRevision(snapshot) !==
+        quotationScopeRevision(
+          await quotationEventScope(trx, booking, pkg, snapshot.terms),
+        ) ||
+      !isDeepStrictEqual(
+        quotationItems(quote.items).filter((item) => item.addon),
+        await quotationAddons(trx, booking, pkg, lockPackage),
+      )
+    ) {
+      blockers.push(
+        "The issued quotation is out of date. Issue a revision for the current plan.",
+      );
+    }
+  }
+
+  return { blockers, days };
+}
+
 async function state(trx: Transaction<DB>, viewer: Viewer) {
   const booking = await eligibleBooking(trx, viewer).executeTakeFirst();
 
@@ -111,16 +229,20 @@ async function state(trx: Transaction<DB>, viewer: Viewer) {
   const authorized =
     !!rule && (manager.role === "owner" || rule.authority === "owner_or_admin");
 
+  const open =
+    !event &&
+    !workflow?.closed_at &&
+    !["declined", "cancelled"].includes(booking.status);
+  const { blockers } = open
+    ? await dayAndQuotationBlockers(trx, booking, quote, false)
+    : { blockers: [] };
+
   return confirmationStateSchema.parse({
     rule,
     ruleRevision: policy?.revision ?? null,
     canManageRule: manager.role === "owner",
-    canConfirm:
-      authorized &&
-      !!quoteSummary?.scope &&
-      !event &&
-      !workflow?.closed_at &&
-      !["declined", "cancelled"].includes(booking.status),
+    canConfirm: authorized && open && blockers.length === 0,
+    blockers,
     currentQuote: quoteSummary,
     brief: event
       ? {
@@ -202,6 +324,10 @@ export function confirmInquiry(
   viewer: Viewer,
   input: ConfirmInquiryInput,
 ) {
+  const requestDigest = createHash("sha256")
+    .update(JSON.stringify(input))
+    .digest("hex");
+
   return db.transaction().execute(async (trx) => {
     const booking = await eligibleBooking(trx, viewer)
       .forUpdate()
@@ -216,7 +342,13 @@ export function confirmInquiry(
 
     const existing = await trx
       .selectFrom("inquiry_event_briefs")
-      .select(["quotation_id", "confirmed_by", "evidence"])
+      .select([
+        "quotation_id",
+        "confirmed_by",
+        sql<string | null>`rule_snapshot ->> 'requestDigest'`.as(
+          "request_digest",
+        ),
+      ])
       .where("organizer_id", "=", viewer.organizerId)
       .where("booking_request_id", "=", booking.id)
       .executeTakeFirst();
@@ -225,7 +357,7 @@ export function confirmInquiry(
       if (
         existing.quotation_id !== input.quotationId ||
         existing.confirmed_by !== viewer.actorId ||
-        existing.evidence !== input.evidence
+        existing.request_digest !== requestDigest
       )
         return serviceError(
           "This inquiry already has a confirmed event brief",
@@ -278,6 +410,15 @@ export function confirmInquiry(
         409,
       );
 
+    const { blockers, days } = await dayAndQuotationBlockers(
+      trx,
+      booking,
+      issued,
+      true,
+    );
+
+    if (blockers.length) return serviceError(blockers.join(" "), 409);
+
     const tasks = [...input.tasks];
 
     if (
@@ -302,9 +443,23 @@ export function confirmInquiry(
           authority: policy.authority,
           evidencePrompt: policy.evidencePrompt,
           revision: policy.revision,
+          requestDigest,
         }),
       })
       .execute();
+    await trx
+      .updateTable("event_days")
+      .set({ status: "scheduled", updated_at: sql<Date>`clock_timestamp()` })
+      .where("booking_request_id", "=", booking.id)
+      .where(
+        "id",
+        "in",
+        days.map(({ id }) => id),
+      )
+      .where("status", "=", "requested")
+      .execute();
+    await touchBookingRevisionData(trx, booking.id);
+
     await postInquiryMilestone(trx, {
       ...viewer,
       kind: "booking_confirmed",

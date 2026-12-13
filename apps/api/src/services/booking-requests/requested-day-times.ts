@@ -42,29 +42,32 @@ function isAmbiguous(instant: Date, timeZone: string) {
 
 export function requestedDayTimesError(
   date: string,
-  startsAt: string,
-  endsAt: string,
+  startsAt: string | null,
+  endsAt: string | null,
   timeZone: string,
 ) {
-  const start = new Date(startsAt),
-    end = new Date(endsAt);
+  const start = startsAt ? new Date(startsAt) : null;
+  const end = endsAt ? new Date(endsAt) : null;
 
-  if (!(end > start)) return "End must be after start";
+  if (start && end && !(end > start)) return "End must be after start";
 
-  const startLocal = localParts(start, timeZone),
-    endLocal = localParts(end, timeZone);
+  const startLocal = start ? localParts(start, timeZone) : null;
+  const endLocal = end ? localParts(end, timeZone) : null;
 
-  if (startLocal.date !== date)
+  if (startLocal && startLocal.date !== date)
     return "Start must match the requested date in the booking time zone";
 
   const next = new Date(`${date}T12:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   const nextDate = next.toISOString().slice(0, 10);
 
-  if (endLocal.date !== date && endLocal.date !== nextDate)
+  if (endLocal && endLocal.date !== date && endLocal.date !== nextDate)
     return "End must be on the requested date or the following day";
 
-  if (isAmbiguous(start, timeZone) || isAmbiguous(end, timeZone))
+  if (
+    (start && isAmbiguous(start, timeZone)) ||
+    (end && isAmbiguous(end, timeZone))
+  )
     return "Choose an unambiguous local time outside the daylight-saving transition";
 
   return null;

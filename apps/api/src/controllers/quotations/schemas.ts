@@ -126,6 +126,7 @@ export const saveDraftBody = sendBody
   .extend({ expectedDraftRevision: z.uuid().nullable() });
 
 export const preparationSchema = z.object({
+  blockers: z.array(z.string()).optional(),
   draft: privateDraftSchema.nullable().optional(),
   scope: eventScopeSchema.optional(),
   ...sourceFields,

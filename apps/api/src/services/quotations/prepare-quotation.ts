@@ -1,5 +1,6 @@
 import { privateDraftSchema } from "../../controllers/quotations/schemas.js";
 import {
+  alternativeDatesBlocker,
   quotationEventScope,
   quotationScopeRevision,
 } from "../../data/booking-requests/quotation-event-scope.js";
@@ -98,6 +99,9 @@ export async function prepareQuotationService(
       return {
         ...(scope
           ? {
+              blockers: booking.dates_are_alternatives
+                ? [alternativeDatesBlocker]
+                : [],
               scope,
               draft: workflow?.quotation_draft
                 ? privateDraftSchema.parse(workflow.quotation_draft)

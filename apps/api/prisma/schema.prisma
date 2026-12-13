@@ -357,6 +357,7 @@ model Venue {
   thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
   bookingRequests BookingRequest[]
+  eventDays EventDay[]
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@index([organizerId, thumbnailMediaId])
@@ -518,6 +519,7 @@ model BookingRequest {
   submittedAt DateTime? @default(now()) @map("submitted_at") @db.Timestamptz(6)
   inquiryDetails Json @default("{}") @map("inquiry_details") @db.JsonB
   agreedDetails Json @default("{}") @map("agreed_details") @db.JsonB
+  datesAreAlternatives Boolean @default(false) @map("dates_are_alternatives")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique
   submissionKey String? @map("submission_key") @db.Uuid
@@ -537,6 +539,7 @@ model BookingRequest {
   history BookingRequestStatusHistory[]
   conversation Conversation? @relation("BookingRequestConversation")
   eventDays EventDay[]
+  eventDaysWithVenue EventDay[] @relation("EventDayVenueBooking")
   checklistItems EventChecklistItem[]
   customerRequirements EventCustomerRequirement[]
   @@index([customerId, createdAt])
@@ -559,7 +562,7 @@ model BookingRequestStatusHistory {
   @@map("booking_request_status_history")
 }
 
-// SQL keeps requested dates unique and separate from operational days.
+// SQL keeps requested dates unique while the booking is being planned.
 model EventDay {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
@@ -567,21 +570,27 @@ model EventDay {
   startsAt DateTime? @map("starts_at") @db.Timestamptz(6)
   endsAt DateTime? @map("ends_at") @db.Timestamptz(6)
   status String @default("requested")
-  requestedEventDayId String? @map("requested_event_day_id") @db.Uuid
   replacementEventDayId String? @map("replacement_event_day_id") @db.Uuid
+  venueOrganizerId String? @map("venue_organizer_id") @db.Uuid
+  venueId String? @map("venue_id") @db.Uuid
+  venueName String? @map("venue_name")
+  venueDetails String? @map("venue_details")
+  setup String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   bookingRequest BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  requestedEventDay EventDay? @relation("EventDayRequest", fields: [requestedEventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "event_days_request_same_booking_fkey")
-  firstScheduledDay EventDay? @relation("EventDayRequest")
+  venueBooking BookingRequest? @relation("EventDayVenueBooking", fields: [venueOrganizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_venue_booking_fkey")
+  venue Venue? @relation(fields: [venueOrganizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_venue_fkey")
   replacementEventDay EventDay? @relation("EventDayReplacement", fields: [replacementEventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "event_days_replacement_same_booking_fkey")
   replacedEventDays EventDay[] @relation("EventDayReplacement")
   timelineItems EventTimelineItem[]
+  services EventService[]
+  feasibilityChecks InquiryFeasibilityCheck[]
 
   @@unique([id, bookingRequestId])
-  @@unique([requestedEventDayId, bookingRequestId])
   @@index([bookingRequestId, day])
   @@index([replacementEventDayId, bookingRequestId])
+  @@index([venueOrganizerId, venueId])
   @@map("event_days")
 }
 
@@ -648,6 +657,7 @@ model EventService {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
+  eventDayId String? @map("event_day_id") @db.Uuid
   serviceId String? @map("service_id") @db.Uuid
   serviceName String @map("service_name")
   requestedHours Decimal? @map("requested_hours") @db.Decimal
@@ -658,9 +668,11 @@ model EventService {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
+  eventDay EventDay? @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "event_services_day_booking_fkey")
   service Service? @relation(fields: [organizerId, serviceId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
 
-  @@unique([bookingRequestId, serviceId])
+  @@unique([eventDayId, serviceId])
+  @@index([bookingRequestId])
   @@index([serviceId])
   @@map("event_services")
 }
@@ -763,6 +775,7 @@ model InquiryFeasibilityCheck {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
+  eventDayId String? @map("event_day_id") @db.Uuid
   checkType String @map("check_type")
   status String @default("unchecked")
   note String?
@@ -771,9 +784,11 @@ model InquiryFeasibilityCheck {
   scopeSnapshot Json @default("[]") @map("scope_snapshot") @db.JsonB
   isStale Boolean @default(false) @map("is_stale")
   bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
+  eventDay EventDay? @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "inquiry_feasibility_checks_day_booking_fkey")
   checker User? @relation(fields: [checkedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@unique([bookingRequestId, checkType])
+  @@unique([eventDayId, checkType])
+  @@index([bookingRequestId])
   @@index([organizerId, status, checkType])
   @@map("inquiry_feasibility_checks")
 }

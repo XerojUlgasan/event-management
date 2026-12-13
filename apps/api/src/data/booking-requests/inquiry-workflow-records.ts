@@ -8,7 +8,7 @@ import {
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
-import type { Kysely, Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
 type Target = { organizerId: string; bookingId: string };
@@ -18,8 +18,10 @@ export async function listInquiryChecks(db: Kysely<DB>, target: Target) {
     .selectFrom("inquiry_feasibility_checks")
     .select([
       "check_type",
+      "event_day_id",
       "status",
       "note",
+      "checked_by",
       "checked_at",
       "scope_snapshot",
       "is_stale",
@@ -31,8 +33,10 @@ export async function listInquiryChecks(db: Kysely<DB>, target: Target) {
   return rows.map((row) =>
     inquiryCheckSchema.parse({
       group: row.check_type,
+      dayId: row.event_day_id,
       status: row.status,
       note: row.note,
+      checkedBy: row.checked_by,
       checkedAt: row.checked_at?.toISOString() ?? null,
       scope: row.scope_snapshot,
       stale: row.is_stale,
@@ -61,10 +65,16 @@ export async function recordInquiryCheck(
       booking_request_id: target.bookingId,
       organizer_id: target.organizerId,
       check_type: check.group,
+      event_day_id: check.dayId,
       ...values,
     })
     .onConflict((oc) =>
-      oc.columns(["booking_request_id", "check_type"]).doUpdateSet(values),
+      check.dayId
+        ? oc.columns(["event_day_id", "check_type"]).doUpdateSet(values)
+        : oc
+            .column("booking_request_id")
+            .where("event_day_id", "is", sql.lit(null))
+            .doUpdateSet(values),
     )
     .execute();
 }
@@ -74,18 +84,25 @@ export async function markStaleInquiryChecks(
   target: Target,
   checks: InquiryCheck[],
 ) {
-  const groups = checks
-    .filter((check) => check.stale)
-    .map((check) => check.group);
+  const stale = checks.filter((check) => check.stale);
 
-  if (!groups.length) return;
+  if (!stale.length) return;
 
   await trx
     .updateTable("inquiry_feasibility_checks")
     .set({ is_stale: true })
     .where("organizer_id", "=", target.organizerId)
     .where("booking_request_id", "=", target.bookingId)
-    .where("check_type", "in", groups)
+    .where((eb) =>
+      eb.or(
+        stale.map(({ dayId, group }) =>
+          eb.and([
+            eb("event_day_id", dayId ? "=" : "is", dayId),
+            eb("check_type", "=", group),
+          ]),
+        ),
+      ),
+    )
     .where("is_stale", "=", false)
     .execute();
 }

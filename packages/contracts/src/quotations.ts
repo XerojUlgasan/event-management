@@ -62,6 +62,7 @@ type QuotationSource = {
 };
 
 export type QuotationPreparation = QuotationSource & {
+  blockers?: string[];
   draft?: QuotationDraft | null;
   scope?: EventScope;
   bookingRequestId: string;

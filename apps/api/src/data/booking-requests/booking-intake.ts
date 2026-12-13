@@ -19,6 +19,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
     .where("booking_request_id", "=", booking.id)
     .where("organizer_id", "=", booking.organizer_id)
     .where("added_by", "=", "customer")
+    .where("event_day_id", "is", null)
     .orderBy("created_at")
     .orderBy("id")
     .execute();
