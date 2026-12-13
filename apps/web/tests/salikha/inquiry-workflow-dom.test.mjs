@@ -302,12 +302,19 @@ test("planning checks and secondary actions", async (t) => {
         );
       });
 
-    await render();
+    await render({
+      datePreference: "A weekend with afternoon light",
+      dateFlexible: true,
+    });
 
     await t.test(
       "summary displays checks by day with current readiness",
       async () => {
         assert.match(container.textContent, /Event days/);
+        assert.match(
+          container.textContent,
+          /Customer preferences.*A weekend with afternoon light/,
+        );
         assert.match(container.textContent, /1 of 3 checks ready/);
         await clickText("button", "Date and crew");
         assert.match(container.textContent, /Start time\s*12:00 AM/);

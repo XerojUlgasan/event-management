@@ -54,9 +54,12 @@ export function InquiryStatus({
   inquiry?: BookingRequest;
   attention?: InquiryAttention | null;
 }) {
-  if (attention?.confirmed) return <Badge tone="success">Confirmed</Badge>;
+  if (inquiry?.status === "cancelled" || inquiry?.status === "declined")
+    return <BookingStatusBadge status={inquiry.status} />;
 
   if (attention?.closed) return <Badge>Closed</Badge>;
+
+  if (attention?.confirmed) return <Badge tone="success">Confirmed</Badge>;
 
   if (attention?.isNew) return <Badge tone="accent">New</Badge>;
 

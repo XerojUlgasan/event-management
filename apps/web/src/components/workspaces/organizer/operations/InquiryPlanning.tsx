@@ -253,6 +253,8 @@ export type DayCommand =
 export function EventChecks({
   state,
   contactName,
+  datePreference,
+  dateFlexible,
   pending,
   canEditDays,
   canManageConfirmed,
@@ -263,6 +265,8 @@ export function EventChecks({
 }: {
   state: InquiryWorkflow;
   contactName?: string;
+  datePreference?: string | null;
+  dateFlexible?: boolean;
   pending: boolean;
   canEditDays: boolean;
   canManageConfirmed: boolean;
@@ -272,6 +276,8 @@ export function EventChecks({
   feedback: ReactNode;
 }) {
   const scope = state.resolvedDetails;
+  const preferredDate =
+    datePreference?.trim() || (dateFlexible ? "Flexible date" : null);
   const budget = scope.budget ? formatBudget(scope.budget) : "Budget not set";
   const budgetCheck = planningCheck(state, { dayId: null, group: "budget" });
 
@@ -539,13 +545,19 @@ export function EventChecks({
           </ul>
         </section>
       )}
-      {(state.servicePreferences.length > 0 || scope.venue) &&
+      {(preferredDate || state.servicePreferences.length > 0 || scope.venue) &&
         !state.terminalState && (
           <section className="planning-checks">
             <header>
               <h2>Customer preferences</h2>
             </header>
             <dl className="planning-day-facts">
+              {preferredDate && (
+                <div>
+                  <dt>Dates</dt>
+                  <dd>{preferredDate}</dd>
+                </div>
+              )}
               {scope.venue && (
                 <div>
                   <dt>Venue</dt>

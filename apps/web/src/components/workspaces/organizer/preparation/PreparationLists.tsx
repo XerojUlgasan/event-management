@@ -333,7 +333,7 @@ export function Timeline({
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [day?.id]);
 
-  if (!day)
+  if (!days.length)
     return (
       <p className="preparation-empty">
         No scheduled event days are available for this timeline.
@@ -341,7 +341,7 @@ export function Timeline({
     );
 
   const activities = data.activities
-    .filter((item) => item.eventDayId === day.id)
+    .filter((item) => item.eventDayId === day?.id)
     .toSorted((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
 
   const completed = activities.filter(
@@ -380,46 +380,55 @@ export function Timeline({
               </>
             ),
           }))}
-          active={day.id}
+          active={day?.id ?? ""}
           variant="segmented"
           aria-label="Scheduled event days"
           onChange={onDayChange}
         />
       </div>
-      <ListToolbar
-        summary={`${completed} of ${activities.length} completed`}
-        action="Add activity"
-        busy={busy}
-        onAdd={() => onEdit({ kind: "activity", day })}
-      />
-      <ChecklistTable
-        target="activity"
-        columns={["Activity", "Scheduled time", "Time finished"]}
-        label="Timeline activities"
-        emptyMessage="No activities on this day yet."
-        rows={activities.map((item) => ({
-          id: item.id,
-          updatedAt: item.updatedAt,
-          title: item.activity,
-          checked: item.status === "completed",
-          cells: [
-            <DateTime
-              value={item.scheduledAt}
-              zone={data.timeZone}
-              onDay={day.day}
-            />,
-            <DateTime
-              value={item.finishedAt}
-              zone={data.timeZone}
-              onDay={day.day}
-            />,
-          ],
-          editor: { kind: "activity", day, item },
-        }))}
-        busy={busy}
-        onEdit={onEdit}
-        onSave={onSave}
-      />
+      {day ? (
+        <>
+          <ListToolbar
+            summary={`${completed} of ${activities.length} completed`}
+            action="Add activity"
+            busy={busy}
+            onAdd={() => onEdit({ kind: "activity", day })}
+          />
+          <ChecklistTable
+            target="activity"
+            columns={["Activity", "Scheduled time", "Time finished"]}
+            label="Timeline activities"
+            emptyMessage="No activities on this day yet."
+            rows={activities.map((item) => ({
+              id: item.id,
+              updatedAt: item.updatedAt,
+              title: item.activity,
+              checked: item.status === "completed",
+              cells: [
+                <DateTime
+                  value={item.scheduledAt}
+                  zone={data.timeZone}
+                  onDay={day.day}
+                />,
+                <DateTime
+                  value={item.finishedAt}
+                  zone={data.timeZone}
+                  onDay={day.day}
+                />,
+              ],
+              editor: { kind: "activity", day, item },
+            }))}
+            busy={busy}
+            onEdit={onEdit}
+            onSave={onSave}
+          />
+        </>
+      ) : (
+        <p className="preparation-empty" role="status">
+          The linked day is no longer scheduled. Choose a scheduled day to view
+          its timeline.
+        </p>
+      )}
     </>
   );
 }

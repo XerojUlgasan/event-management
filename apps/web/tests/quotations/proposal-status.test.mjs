@@ -1756,6 +1756,90 @@ test("customers can edit requested times and see the previous day after a confir
   assert.equal(writes().length, 0);
 });
 
+test("refreshing one day cannot submit a second day's draft on the new revision", async () => {
+  const dates = ["2099-05-21", "2099-05-22"];
+
+  const days = dates.map((date) => ({
+    ...quotedDay(date),
+    id: date,
+    status: "requested",
+    startsAt: `${date}T03:00:00Z`,
+    endsAt: `${date}T05:00:00Z`,
+    replacementEventDayId: null,
+  }));
+
+  const booking = {
+    ...submittedBooking,
+    id: "booking-1",
+    eventType: "Workshop",
+    status: "under_review",
+    timeZone: "Asia/Manila",
+    requestedDayCount: days.length,
+    requestedDays: days,
+    eventDays: days,
+    submittedAt: time,
+    createdAt: time,
+    updatedAt: time,
+  };
+
+  scenario = {
+    intercept(path, method) {
+      if (path === "/v1/booking-requests/mine")
+        return Promise.resolve(
+          json({ bookingRequests: [booking], nextCursor: null }),
+        );
+
+      if (path.endsWith("/times") && method === "PATCH") {
+        booking.updatedAt = laterRevision;
+        booking.eventDays = [
+          { ...days[0], startsAt: `${dates[0]}T02:00:00Z` },
+          days[1],
+        ];
+
+        return Promise.resolve(json({ error: "Booking changed" }, 409));
+      }
+
+      if (path.endsWith("/booking-requests/booking-1"))
+        return Promise.resolve(json({ bookingRequest: booking }));
+    },
+  };
+
+  await render(BookingList, { requestedId: booking.id });
+
+  for (const day of document.querySelectorAll(".requested-day"))
+    await act(async () =>
+      day.querySelector(".requested-day-editor button").click(),
+    );
+
+  const [first, second] = document.querySelectorAll(".requested-day-form");
+
+  const submit = (form) =>
+    act(async () => {
+      form.dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+
+  const start = first.querySelector('input[type="time"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set.call(start, "12:00");
+    start.dispatchEvent(new window.Event("input", { bubbles: true }));
+    start.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await submit(second);
+  assert.match(second.textContent, /Booking changed/);
+  await act(async () => second.querySelector('button[type="button"]').click());
+  assert.match(first.textContent, /Refresh saved times before saving/);
+  assert.equal(start.value, "12:00");
+  assert.equal(first.querySelector('button[type="submit"]').disabled, true);
+  await submit(first);
+  assert.equal(writes().length, 1);
+  assert.equal(JSON.parse(writes()[0].body).expectedUpdatedAt, time);
+});
+
 test("quotation preparation keeps the original intake separate from current day scope", async () => {
   scenario = {
     scope: quoteScope({ guestCount: 30, days: [quotedDay("2099-03-21")] }),

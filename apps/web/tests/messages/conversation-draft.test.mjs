@@ -217,6 +217,7 @@ async function renderCustomer(
     id: "booking",
     eventType: "Wedding",
     reference: "BR-TEST",
+    eventDays: [],
     inquiryDetails: { package: null, dateFlexible: false },
     agreedDetails: {},
     status: "under_review",

@@ -65,6 +65,8 @@ export default function InquiryWorkflowPanel(props: {
   organizerId: string;
   inquiryId: string;
   contactName?: string;
+  datePreference?: string | null;
+  dateFlexible?: boolean;
   onChange: () => void;
 }) {
   return (
@@ -79,11 +81,15 @@ function WorkflowContent({
   organizerId,
   inquiryId,
   contactName,
+  datePreference,
+  dateFlexible,
   onChange,
 }: {
   organizerId: string;
   inquiryId: string;
   contactName?: string;
+  datePreference?: string | null;
+  dateFlexible?: boolean;
   onChange: () => void;
 }) {
   const [activeCheck, setActiveCheck] = useState<CheckTarget>();
@@ -510,6 +516,8 @@ function WorkflowContent({
         <EventChecks
           state={state}
           contactName={contactName}
+          datePreference={datePreference}
+          dateFlexible={dateFlexible}
           pending={pending}
           canEditDays={canEditDays}
           canManageConfirmed={canManageConfirmed}

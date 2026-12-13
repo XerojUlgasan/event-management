@@ -358,6 +358,8 @@ function EditRequestedDayTimes({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [stale, setStale] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(item.updatedAt);
+  const bookingChanged = draftRevision !== item.updatedAt;
   const dirty = useRef(false);
 
   const resetTimes = (saved: typeof day) => {
@@ -382,8 +384,10 @@ function EditRequestedDayTimes({
 
   async function save(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (busy || stale || bookingChanged) return;
+
     setError("");
-    setStale(false);
     setBusy(true);
 
     try {
@@ -407,7 +411,7 @@ function EditRequestedDayTimes({
       const result = await updateRequestedDayTimes(item.id, day.date, {
         startsAt,
         endsAt,
-        expectedUpdatedAt: item.updatedAt,
+        expectedUpdatedAt: draftRevision,
       });
       dirty.current = false;
       onSaved(result.bookingRequest);
@@ -433,6 +437,7 @@ function EditRequestedDayTimes({
         disabled={busy}
         onClick={() => {
           resetTimes(day);
+          setDraftRevision(item.updatedAt);
           setError("");
           setStale(false);
           setEditing(!editing);
@@ -486,8 +491,13 @@ function EditRequestedDayTimes({
               <span>End on the next day</span>
             </label>
             {error && <p role="alert">{error}</p>}
+            {bookingChanged && !error && (
+              <p role="status">
+                This booking changed. Refresh saved times before saving.
+              </p>
+            )}
             <div className="requested-day-actions">
-              {stale && (
+              {(stale || bookingChanged) && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -502,7 +512,10 @@ function EditRequestedDayTimes({
                           entry.id === day.id && entry.status === "requested",
                       );
 
-                      if (refreshed) resetTimes(refreshed);
+                      if (refreshed) {
+                        resetTimes(refreshed);
+                        setDraftRevision(result.bookingRequest.updatedAt);
+                      }
 
                       onSaved(result.bookingRequest);
                       setStale(false);
@@ -520,7 +533,7 @@ function EditRequestedDayTimes({
                   Refresh saved times
                 </Button>
               )}
-              <Button type="submit" disabled={stale}>
+              <Button type="submit" disabled={stale || bookingChanged}>
                 {busy ? "Saving…" : "Save times"}
               </Button>
             </div>

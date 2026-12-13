@@ -338,6 +338,8 @@ function InquiryDetails({
               organizerId={organizerId}
               inquiryId={inquiryId}
               contactName={bookingRequest.inquiryDetails.contact.name}
+              datePreference={bookingRequest.inquiryDetails.datePreference}
+              dateFlexible={bookingRequest.inquiryDetails.dateFlexible}
               onChange={() => {
                 setPlanningRevision((version) => version + 1);
                 refreshConfirmation();

@@ -169,7 +169,9 @@ function PreparationWorkspace({
       Date.parse(a.startsAt) - Date.parse(b.startsAt),
   );
 
-  const selectedDay = days.find(({ id }) => id === selection.dayId) ?? days[0];
+  const selectedDay = selection.dayId
+    ? days.find(({ id }) => id === selection.dayId)
+    : days[0];
 
   const items = tabs.map((tab) => ({
     ...tab,
@@ -187,11 +189,6 @@ function PreparationWorkspace({
     window.history.replaceState(window.history.state, "", url);
     setSelection(next);
   }, []);
-
-  useEffect(() => {
-    if (data && selection.dayId && selection.dayId !== selectedDay?.id)
-      changeSelection({ tab: selection.tab, dayId: selectedDay?.id });
-  }, [data, selection, selectedDay, changeSelection]);
 
   function reload() {
     setEditor(null);
@@ -293,7 +290,7 @@ function PreparationWorkspace({
               const tab = tabs.find((item) => item.value === value);
 
               if (tab)
-                changeSelection({ tab: tab.value, dayId: selectedDay?.id });
+                changeSelection({ tab: tab.value, dayId: selection.dayId });
             }}
           />
           <span className="sr-only" role="status">

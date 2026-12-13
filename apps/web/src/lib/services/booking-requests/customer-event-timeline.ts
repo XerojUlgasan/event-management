@@ -8,14 +8,18 @@ export function latestCustomerEvent(
   updated: BookingRequest,
 ) {
   const terminal = inquiryTerminalState(current);
+  const nextTerminal = inquiryTerminalState(updated);
+  const cancelsConfirmation =
+    terminal === "confirmed" && updated.status === "cancelled";
 
   return current.updatedAt > updated.updatedAt ||
     (terminal &&
       terminal !== "closed" &&
-      terminal !== inquiryTerminalState(updated)) ||
+      terminal !== nextTerminal &&
+      !cancelsConfirmation) ||
     (terminal === "closed" &&
       current.updatedAt === updated.updatedAt &&
-      !inquiryTerminalState(updated))
+      !nextTerminal)
     ? current
     : updated;
 }

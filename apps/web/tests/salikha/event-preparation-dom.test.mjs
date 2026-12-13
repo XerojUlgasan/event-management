@@ -450,7 +450,7 @@ test("tabs and days survive reload while booking lists stay shared", async () =>
   );
 });
 
-test("an inactive day link falls back to a scheduled day and keeps booking-level lists", async () => {
+test("an inactive day link requires a scheduled day choice and keeps booking-level lists", async () => {
   const state = fixture();
   state.days = state.days.filter(({ id }) => id !== day2);
   backend(state);
@@ -460,8 +460,18 @@ test("an inactive day link falls back to a scheduled day and keeps booking-level
     `${path}?tab=timeline&day=${day2}&keep=yes#details`,
   );
   await render();
+  assert.match(
+    document.body.textContent,
+    /The linked day is no longer scheduled/,
+  );
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Staff arrival|Second day setup|Add activity/,
+  );
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
+  const choice = document.querySelector(".preparation-day-picker button");
+  await act(async () => choice.click());
   assert.match(document.body.textContent, /Staff arrival/);
-  assert.doesNotMatch(document.body.textContent, /Second day setup/);
   assert.equal(new URL(window.location.href).searchParams.get("day"), day1);
   assert.equal(new URL(window.location.href).searchParams.get("keep"), "yes");
   assert.equal(window.location.hash, "#details");
@@ -480,7 +490,7 @@ test("an inactive day link falls back to a scheduled day and keeps booking-level
     document.body.textContent,
     /Staff arrival|Second day setup/,
   );
-  assert.equal(new URL(window.location.href).searchParams.has("day"), false);
+  assert.equal(new URL(window.location.href).searchParams.get("day"), day2);
   await click("Checklist");
   assert.match(document.body.textContent, /Confirm venue/);
   await click("Customer Requirements");

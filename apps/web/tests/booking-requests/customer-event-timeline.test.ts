@@ -303,6 +303,22 @@ test("a newer valid time save replaces the current request", () => {
   assert.strictEqual(latestCustomerEvent(current, saved), saved);
 });
 
+test("a current whole-booking cancellation replaces the confirmed snapshot", () => {
+  const confirmed = makeRequest({
+    status: "accepted",
+    salesMilestone: "booking_confirmed",
+    updatedAt: "2026-11-14T12:00:00.000Z",
+  });
+  const cancelled = makeRequest({
+    ...confirmed,
+    status: "cancelled",
+    updatedAt: "2026-11-14T12:00:01.000Z",
+  });
+
+  assert.strictEqual(latestCustomerEvent(confirmed, cancelled), cancelled);
+  assert.strictEqual(latestCustomerEvent(cancelled, confirmed), cancelled);
+});
+
 test("a delayed time save cannot reopen a confirmed booking or undo a closure", () => {
   const edited = makeRequest({ status: "accepted" });
 

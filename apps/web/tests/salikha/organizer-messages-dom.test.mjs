@@ -220,8 +220,8 @@ before(async () => {
       lastCustomerMessageId: customerMessage.id,
       followUpDue: true,
       nextAction: "Call the venue",
-      closed: false,
-      confirmed: false,
+      closed: requestFields.status === "cancelled",
+      confirmed: requestFields.salesMilestone === "booking_confirmed",
       latestMessage: customerMessage.body,
     };
     const current = {
@@ -661,6 +661,15 @@ test("the compact organizer brief shows agreed details and preserves the submitt
   assert.match(brief.textContent, /Agreed details.*Guest count30/);
   assert.match(brief.textContent, /exceeds the selected package/);
   assert.equal(original.open, false);
+});
+
+test("a cancelled booking takes precedence over its historical confirmation", async () => {
+  reset();
+  requestFields = { status: "cancelled", salesMilestone: "booking_confirmed" };
+  await mount(inquiryId, "inquiries");
+  const context = container.querySelector(".organizer-inquiry-context");
+  assert.match(context.textContent, /Cancelled/);
+  assert.doesNotMatch(context.textContent, /Confirmed/);
 });
 
 test("Messages links an accepted, unscheduled booking to its workspace preparation page for managers", async (t) => {
