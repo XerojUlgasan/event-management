@@ -25,6 +25,7 @@ type Booking = Selectable<BookingRequests>;
 function dayError<S extends 400 | 404 | 409>(error: string, status: S) {
   return { error, status };
 }
+
 type DayAction = Extract<
   InquiryWorkflowAction,
   {
@@ -67,8 +68,9 @@ async function prepareDayPlan(
     day.date,
     day.startsAt,
     day.endsAt,
-    state.timeZone,
+    state.bookingTimeZone,
   );
+
   if (invalid) return dayError(invalid, 400);
 
   if (moving && (!day.startsAt || !day.endsAt))
@@ -82,6 +84,7 @@ async function prepareDayPlan(
 
   let venueName = day.venueName;
   let venueDetails = day.venueDetails;
+
   if (day.venueId) {
     if (day.venueId === previous?.venueId) {
       venueName = previous.venueName;
@@ -94,7 +97,9 @@ async function prepareDayPlan(
         .where("archived_at", "is", null)
         .forShare()
         .executeTakeFirst();
+
       if (!venue) return dayError("Choose a venue from this organizer", 404);
+
       venueName = venue.name;
       venueDetails ??= venue.location;
     }
@@ -103,6 +108,7 @@ async function prepareDayPlan(
   const catalogIds = day.services.flatMap(({ serviceId }) =>
     serviceId ? [serviceId] : [],
   );
+
   const catalog = catalogIds.length
     ? await trx
         .selectFrom("services")
@@ -119,7 +125,9 @@ async function prepareDayPlan(
         .forShare()
         .execute()
     : [];
+
   const catalogById = new Map(catalog.map((service) => [service.id, service]));
+
   const assignments: Omit<Insertable<EventServices>, "event_day_id">[] = [];
   const retainedIds = new Set<string>();
 
@@ -127,6 +135,7 @@ async function prepareDayPlan(
     const existing = assignment.id
       ? previous?.services.find(({ id }) => id === assignment.id)
       : undefined;
+
     const preference = assignment.preferenceId
       ? state.servicePreferences.find(
           ({ id }) => id === assignment.preferenceId,
@@ -141,9 +150,11 @@ async function prepareDayPlan(
 
     if (assignment.id && retainedIds.has(assignment.id))
       return dayError("Choose each service assignment once", 400);
+
     if (assignment.id) retainedIds.add(assignment.id);
 
     const original = existing ?? preference;
+
     if (original && original.serviceId !== assignment.serviceId)
       return dayError(
         "Remove the assignment before changing its catalog service",
@@ -153,6 +164,7 @@ async function prepareDayPlan(
     const service = assignment.serviceId
       ? catalogById.get(assignment.serviceId)
       : undefined;
+
     if (assignment.serviceId && !service && !existing)
       return dayError("Choose services from this organizer", 404);
 
@@ -204,6 +216,7 @@ async function savePlan(
   moving: boolean,
 ) {
   const plan = await prepareDayPlan(trx, booking, state, day, previous, moving);
+
   if ("error" in plan) return plan;
 
   const row =
@@ -229,6 +242,7 @@ async function savePlan(
   const retained = plan.assignments.flatMap(({ id }) =>
     typeof id === "string" ? [id] : [],
   );
+
   await trx
     .deleteFrom("event_services")
     .where("booking_request_id", "=", booking.id)
@@ -270,6 +284,7 @@ export async function applyInquiryDayAction(
     "dayId" in action && action.dayId
       ? state.days.find(({ id }) => id === action.dayId)
       : undefined;
+
   if ("dayId" in action && action.dayId && !previous)
     return dayError("Event day not found", 404);
 
@@ -277,6 +292,7 @@ export async function applyInquiryDayAction(
     case "save_day": {
       if (previous && previous.status !== "requested")
         return dayError("Only requested days can be edited", 409);
+
       if (!previous && state.days.length >= 366)
         return dayError("The booking has reached the event day limit", 400);
 
@@ -288,6 +304,7 @@ export async function applyInquiryDayAction(
         previous,
         false,
       );
+
       if ("error" in result) return result;
 
       return {
@@ -298,11 +315,13 @@ export async function applyInquiryDayAction(
     case "remove_day":
       if (previous?.status !== "requested")
         return dayError("Only requested days can be removed", 409);
+
       await trx
         .deleteFrom("event_days")
         .where("booking_request_id", "=", booking.id)
         .where("id", "=", previous.id)
         .execute();
+
       return {
         summary: "Event day removed",
         scope: [scopeDetail("Date", previous.date)],
@@ -313,6 +332,7 @@ export async function applyInquiryDayAction(
         .set({ dates_are_alternatives: action.datesAreAlternatives })
         .where("id", "=", booking.id)
         .execute();
+
       return {
         summary: action.datesAreAlternatives
           ? "Dates marked as alternatives"
@@ -330,6 +350,7 @@ export async function applyInquiryDayAction(
         previous,
         true,
       );
+
       if ("error" in result) return result;
 
       const days = (await listBookingEventDaysData(trx, [booking.id])).get(
@@ -347,18 +368,23 @@ export async function applyInquiryDayAction(
           {
             group,
             dayId: result.id,
-            status: "works",
+            status: action.checks[group].status,
             stale: false,
-            note: action.checks[group],
+            note: action.checks[group].note,
             checkedAt: at,
             checkedBy: actorId,
-            scope: feasibilityScope({ ...state, days }, group, result.id),
+            scope: feasibilityScope(
+              { ...state, days, timeZone: state.bookingTimeZone },
+              group,
+              result.id,
+            ),
           },
           actorId,
         );
       }
 
       await endEventDayData(trx, previous.id, "moved", result.id);
+
       return {
         summary: "Event day moved",
         scope: [
@@ -374,6 +400,7 @@ export async function applyInquiryDayAction(
     case "postpone_day":
     case "cancel_day": {
       const status = action.kind === "postpone_day" ? "postponed" : "cancelled";
+
       if (
         previous?.status !== "scheduled" &&
         !(status === "cancelled" && previous?.status === "postponed")
@@ -381,6 +408,7 @@ export async function applyInquiryDayAction(
         return dayError("This event day cannot be changed", 409);
 
       await endEventDayData(trx, previous!.id, status, null);
+
       return {
         summary: `Event day ${status}`,
         scope: [scopeDetail("Date", previous!.date)],
@@ -422,6 +450,7 @@ export async function applyInquiryDayAction(
           },
         },
       );
+
       return {
         summary: "Booking cancelled",
         milestone: {

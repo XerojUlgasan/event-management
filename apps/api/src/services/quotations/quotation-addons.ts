@@ -29,6 +29,7 @@ export async function quotationAddons(
         .execute()
     ).map(({ service_id }) => service_id),
   );
+
   const addons = (
     (await listEventServicesData(trx, [booking.id])).get(booking.id) ?? []
   ).flatMap(({ offer, id, serviceId, name }) =>

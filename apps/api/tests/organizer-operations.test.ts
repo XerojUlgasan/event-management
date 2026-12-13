@@ -342,7 +342,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.deepEqual(desk.bookingRequest.agreedDetails, {});
   assert.equal(desk.bookingRequest.requestedDayCount, 1);
   assert.equal(desk.bookingRequest.requestedDays[0].date, requestedDate);
-  assert.equal(desk.bookingRequest.requestedDays[0].operationalSchedule, null);
+  assert.equal(desk.bookingRequest.eventDays[0].status, "requested");
   assert.equal(desk.bookingRequest.durationHours, null);
   const customerThread = await call(
     `/messages/conversations/${conversationId}`,
@@ -429,15 +429,13 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     .where("id", "=", inquiryId)
     .execute();
   const eventDay = await db
-    .insertInto("event_days")
-    .values({
-      booking_request_id: inquiryId,
+    .updateTable("event_days")
+    .set({
       status: "scheduled",
-      requested_event_day_id: requested[0].id,
-      day: requestedDate,
       starts_at: new Date(`${requestedDate}T03:00:00.000Z`),
       ends_at: new Date(`${requestedDate}T04:00:00.000Z`),
     })
+    .where("id", "=", requested[0].id)
     .returning("id")
     .executeTakeFirstOrThrow();
   const quotePath = `${organizerPath}/quotations`;
@@ -877,11 +875,14 @@ test("storefront retries keep service notes and original dates while quotes free
 
   const first = await issue();
   assert.equal(first.scope.guestCount, 22);
-  assert.deepEqual(first.scope.dates, ["2099-07-05"]);
+  assert.deepEqual(
+    first.scope.days.map((day: { date: string }) => day.date),
+    ["2099-07-05"],
+  );
   assert.equal(first.totalAmountMinor, 1_500_000);
 
   const workflow = await call(`${desk}/workflow`, 200, admin);
-  const scope = { guestCount: 30, eventDate: null, venue: input.venueDetails };
+  const scope = { guestCount: 30 };
   const agreement = {
     requestId: randomUUID(),
     expectedRevision: workflow.revision,
@@ -928,7 +929,7 @@ test("storefront retries keep service notes and original dates while quotes free
   assert.deepEqual(current.requestedServices, original.requestedServices);
   assert.deepEqual(current.agreedDetails, scope);
   assert.equal(current.resolvedDetails.guestCount, 30);
-  assert.equal(current.resolvedDetails.eventDate, null);
+  assert.equal(current.eventDays[0].date, "2099-07-05");
   assert.equal(current.resolvedDetails.budget, input.budget);
   assert.equal(current.exceedsGuestCapacity, true);
   assert.deepEqual(
@@ -938,7 +939,10 @@ test("storefront retries keep service notes and original dates while quotes free
   const revised = await issue();
   assert.equal(revised.previousQuotationId, first.id);
   assert.equal(revised.scope.guestCount, 30);
-  assert.deepEqual(revised.scope.dates, []);
+  assert.deepEqual(
+    revised.scope.days.map((day: { date: string }) => day.date),
+    ["2099-07-05"],
+  );
   const stored = (
     await pool.query(
       `SELECT b.inquiry_details, b.agreed_details, q.event_scope,

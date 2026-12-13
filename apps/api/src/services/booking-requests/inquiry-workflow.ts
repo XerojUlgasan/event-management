@@ -8,6 +8,7 @@ import {
   type SaveInquiryWorkflow,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import {
@@ -35,6 +36,7 @@ import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import {
+  budgetRevision,
   feasibilityScope,
   inquiryCheckLabels,
   inquiryScopeLabels,
@@ -88,36 +90,49 @@ async function loadWorkflow(
   storefrontOnly = false,
 ) {
   const target = { organizerId: booking.organizer_id, bookingId: booking.id };
-  const [row, profile, [brief], savedChecks, consultations, daysByBooking] =
-    await Promise.all([
-      selectInquiryWorkflow(db, booking.id)
-        .select([
-          "workflow.revision",
-          "workflow.closed_at",
-          "workflow.follow_up_action",
-          "workflow.follow_up_time_zone",
-          "brief.confirmed_at",
-          sql<
-            string | null
-          >`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as("due_on"),
-        ])
-        .executeTakeFirst(),
-      db
-        .selectFrom("business_information")
-        .select("information")
-        .where("organizer_id", "=", booking.organizer_id)
-        .where("id", "=", 1)
-        .executeTakeFirst(),
-      bookingRequestDtos(db, [booking]),
-      listInquiryChecks(db, target),
-      listInquiryConsultations(db, target),
-      listBookingEventDaysData(db, [booking.id]),
-    ]);
+  const [
+    row,
+    profile,
+    [brief],
+    savedChecks,
+    consultations,
+    daysByBooking,
+    pkg,
+  ] = await Promise.all([
+    selectInquiryWorkflow(db, booking.id)
+      .select([
+        "workflow.revision",
+        "workflow.closed_at",
+        "workflow.follow_up_action",
+        "workflow.follow_up_time_zone",
+        "brief.confirmed_at",
+        sql<string | null>`to_char(workflow.follow_up_due_on, 'YYYY-MM-DD')`.as(
+          "due_on",
+        ),
+      ])
+      .executeTakeFirst(),
+    db
+      .selectFrom("business_information")
+      .select("information")
+      .where("organizer_id", "=", booking.organizer_id)
+      .where("id", "=", 1)
+      .executeTakeFirst(),
+    bookingRequestDtos(db, [booking]),
+    listInquiryChecks(db, target),
+    listInquiryConsultations(db, target),
+    listBookingEventDaysData(db, [booking.id]),
+    resolveBookingPackageData(db, booking),
+  ]);
   const zone = businessInformationSchema.shape.hours.safeParse(
     (profile?.information as { hours?: unknown } | undefined)?.hours,
   );
   const submittedScope = submittedWorkflowScope(brief!);
-  const { agreedDetails, resolvedDetails } = brief!;
+  const { agreedDetails } = brief!;
+  const resolvedDetails = resolvedWorkflowScope(
+    { ...brief!, packageName: pkg?.name ?? null },
+    agreedDetails,
+    { ...submittedScope, packageName: pkg?.name ?? null },
+  );
 
   const days = daysByBooking.get(booking.id) ?? [];
   const context = {
@@ -125,6 +140,14 @@ async function loadWorkflow(
     resolvedDetails,
     servicePreferences: brief!.requestedServices,
   };
+  const currentChecks = workflowChecks(
+    { ...context, timeZone: brief!.timeZone, budgetPackage: pkg },
+    savedChecks,
+  );
+
+  const confirmedBudget = row?.confirmed_at
+    ? savedChecks.find((check) => check.group === "budget")
+    : undefined;
 
   const state: InquiryWorkflow = {
     ...context,
@@ -132,15 +155,20 @@ async function loadWorkflow(
     datesAreAlternatives: booking.dates_are_alternatives,
     revision: row?.revision ?? 0,
     bookingRevision: booking.revision,
+    budgetRevision: budgetRevision({
+      ...context,
+      timeZone: brief!.timeZone,
+      budgetPackage: pkg,
+    }),
     terminalState: workflowTerminalState(booking.status, row),
     closedAt: row?.closed_at?.toISOString() ?? null,
     confirmedAt: row?.confirmed_at?.toISOString() ?? null,
-    timeZone: brief!.timeZone,
+    bookingTimeZone: brief!.timeZone,
+    timeZone: (zone.success && zone.data.timeZone) || "Asia/Manila",
     submittedScope,
     agreedDetails,
-    checks: workflowChecks(
-      { ...context, timeZone: brief!.timeZone },
-      savedChecks,
+    checks: currentChecks.map((check) =>
+      check.group === "budget" && confirmedBudget ? confirmedBudget : check,
     ),
     followUp:
       row?.follow_up_action && row.follow_up_time_zone
@@ -157,8 +185,7 @@ async function loadWorkflow(
 
   return {
     state,
-    brief: brief!,
-    followUpTimeZone: (zone.success && zone.data.timeZone) || "Asia/Manila",
+    budgetPackage: pkg,
   };
 }
 
@@ -202,6 +229,41 @@ async function loadHistory(
   { state }: Awaited<ReturnType<typeof loadWorkflow>>,
   before?: number,
 ) {
+  if (!state.canManageDays) {
+    return {
+      ...state,
+      days: state.days.map((day) => ({
+        ...day,
+        services: day.services.map(({ serviceId, name, hours, included }) => ({
+          serviceId,
+          name,
+          hours,
+          included,
+          notes: null,
+          updatedAt: null,
+        })),
+      })),
+      servicePreferences: state.servicePreferences.map(
+        ({ serviceId, name, hours, included }) => ({
+          serviceId,
+          name,
+          hours,
+          included,
+          notes: null,
+          updatedAt: null,
+        }),
+      ),
+      checks: [],
+      followUp: null,
+      consultations: state.consultations.map((entry) => ({
+        ...entry,
+        decisions: null,
+      })),
+      history: [],
+      historyNextCursor: null,
+    };
+  }
+
   const limit =
     before === undefined
       ? state.revision
@@ -257,7 +319,7 @@ export async function getInquiryWorkflow(
 }
 
 function applyAction(
-  { state, brief, followUpTimeZone }: Awaited<ReturnType<typeof loadWorkflow>>,
+  { state, budgetPackage }: Awaited<ReturnType<typeof loadWorkflow>>,
   action: Exclude<
     InquiryWorkflowAction,
     Parameters<typeof applyInquiryDayAction>[4]
@@ -271,12 +333,27 @@ function applyAction(
   | null {
   switch (action.kind) {
     case "record_check": {
+      if (
+        action.group === "budget" &&
+        action.expectedBudgetRevision !== state.budgetRevision
+      )
+        return conflict(
+          "The budget review inputs changed. Reload the workflow before saving.",
+        );
+
       const day = state.days.find(({ id }) => id === action.dayId);
+
       if (action.dayId && !day)
         return { error: "Event day not found", status: 404 } as const;
+
       if (day && day.status !== "requested")
         return conflict("Only requested days can be checked");
-      const scope = feasibilityScope(state, action.group, action.dayId);
+
+      const scope = feasibilityScope(
+        { ...state, timeZone: state.bookingTimeZone, budgetPackage },
+        action.group,
+        action.dayId,
+      );
       state.checks = state.checks.map((check) =>
         check.group === action.group && check.dayId === action.dayId
           ? {
@@ -319,12 +396,16 @@ function applyAction(
       );
 
       state.agreedDetails = proposed;
-      state.resolvedDetails = resolvedWorkflowScope(
-        brief,
-        proposed,
-        state.submittedScope,
+      state.resolvedDetails = { ...state.resolvedDetails, ...proposed };
+      state.checks = workflowChecks(
+        { ...state, timeZone: state.bookingTimeZone, budgetPackage },
+        state.checks,
       );
-      state.checks = workflowChecks(state, state.checks);
+      state.budgetRevision = budgetRevision({
+        ...state,
+        timeZone: state.bookingTimeZone,
+        budgetPackage,
+      });
 
       return {
         summary: "Agreed details updated",
@@ -340,15 +421,13 @@ function applyAction(
       state.followUp = {
         action: action.action,
         dueOn: action.dueOn,
-        timeZone: followUpTimeZone,
+        timeZone: state.timeZone,
       };
 
       return {
         summary: wasSet ? "Follow-up rescheduled" : "Follow-up set",
         note: action.action,
-        scope: [
-          scopeDetail("Due date", `${action.dueOn} (${followUpTimeZone})`),
-        ],
+        scope: [scopeDetail("Due date", `${action.dueOn} (${state.timeZone})`)],
       };
     }
     case "complete_follow_up": {
@@ -536,6 +615,7 @@ export async function saveInquiryWorkflow(
       if (!thread) {
         if (dayAction)
           throw new Error("Event day change requires a customer thread");
+
         return conflict("This inquiry has no customer thread");
       }
 
@@ -614,6 +694,7 @@ export async function saveInquiryWorkflow(
     if (!dayAction) return loadHistory(trx, target, loaded);
 
     const updated = await scopedInquiry(trx, target).executeTakeFirstOrThrow();
+
     return loadHistory(
       trx,
       target,

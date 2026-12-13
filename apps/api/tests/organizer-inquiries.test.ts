@@ -1022,7 +1022,7 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
     "select * from booking_requests where id = $1",
     [receipt.inquiryId],
   );
-  assert.equal(Object.keys(rows[0]).length, 15);
+  assert.equal(Object.keys(rows[0]).length, 16);
   assert.deepEqual(rows[0].agreed_details, {});
   assert.equal(rows[0].venue_id, venue.rows[0].id);
   const days = await pool.query(
@@ -1463,6 +1463,38 @@ test("organizers can quote and revise package-free storefront inquiries within t
     409,
   );
   await read(scoped("/addons", betaAdmin, betaId, addon));
+  const { preparation: unassigned } = await read(scoped("/quotations/prepare"));
+  assert.deepEqual(unassigned.items, []);
+  const workflow = await read(scoped("/workflow"));
+  await read(
+    scoped("/workflow", betaAdmin, betaId, {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: {
+        kind: "save_day",
+        dayId: null,
+        day: {
+          date: "2099-07-11",
+          startsAt: null,
+          endsAt: null,
+          venueId: null,
+          venueName: "Customer garden",
+          venueDetails: null,
+          setup: null,
+          services: [
+            {
+              serviceId,
+              preferenceId: workflow.servicePreferences[0].id,
+              name: "Beta Styling",
+              hours: 3,
+              notes: null,
+            },
+          ],
+        },
+      },
+    }),
+  );
   const { preparation } = await read(scoped("/quotations/prepare"));
   assert.equal(preparation.items[0].amountMinor, 450000);
 
@@ -1550,7 +1582,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
 
   // Reproduce audit rows written before organizers were passed to the writers.
   await pool.query(
-    "update audit_events set organizer_id = $1 where entity_id in ($2, $3)",
+    "update audit_events set organizer_id = $1 where entity_id in ($2, $3) and inquiry_workflow_booking_id is null",
     [alphaId, inquiryId, original.id],
   );
   const unrelated = await pool.query(
@@ -1882,6 +1914,16 @@ test("confirmation requires the business rule, pins the issued scope and creates
       endTime: "2099-07-09T16:30:00.000Z",
     },
   ];
+
+  const summarizeDays = (
+    days: { date: string; startsAt: string; endsAt: string }[],
+  ) =>
+    days.map(({ date, startsAt, endsAt }) => ({
+      date,
+      startTime: startsAt,
+      endTime: endsAt,
+    }));
+
   let bookingRevision = (await call("", 200)).bookingRequest.updatedAt;
 
   for (const day of savedDays) {
@@ -1900,7 +1942,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   }
 
   const { preparation: p } = await call("/quotations/prepare", 200);
-  assert.deepEqual(p.scope.dayTimes, savedDays);
+  assert.deepEqual(summarizeDays(p.scope.days), savedDays);
   const base = {
     expectedBookingUpdatedAt: p.expectedBookingUpdatedAt,
     expectedPackageUpdatedAt: p.expectedPackageUpdatedAt,
@@ -1914,7 +1956,7 @@ test("confirmation requires the business rule, pins the issued scope and creates
   };
   const { quotation: first } = await call("/quotations/send", 200, base);
   assert.equal(first.scope.guestCount, 80);
-  assert.deepEqual(first.scope.dayTimes, savedDays);
+  assert.deepEqual(summarizeDays(first.scope.days), savedDays);
   const common = {
     quotationId: first.id,
     ruleRevision: randomUUID(),
@@ -1945,11 +1987,35 @@ test("confirmation requires the business rule, pins the issued scope and creates
       kind: "record_agreement",
       scope: {
         guestCount: 100,
-        eventDate: savedDays[1]!.date,
-        startTime: "18:30",
-        setupWindow: "2–3 pm",
         commitments: "Stage before doors open",
       },
+    },
+  });
+  async function saveWorkflow(action: object) {
+    const current = await call("/workflow", 200);
+
+    return call("/workflow", 200, {
+      requestId: randomUUID(),
+      expectedRevision: current.revision,
+      expectedBookingRevision: current.bookingRevision,
+      action,
+    });
+  }
+  const currentDays = (await call("/workflow", 200)).days;
+  await saveWorkflow({ kind: "remove_day", dayId: currentDays[0].id });
+  const keptDay = currentDays[1];
+  await saveWorkflow({
+    kind: "save_day",
+    dayId: keptDay.id,
+    day: {
+      date: keptDay.date,
+      startsAt: "2099-07-09T10:30:00.000Z",
+      endsAt: keptDay.endsAt,
+      venueId: null,
+      venueName: "Garden",
+      venueDetails: null,
+      setup: "2–3 pm",
+      services: [],
     },
   });
   const { preparation: revision } = await call("/quotations/prepare", 200);
@@ -2042,16 +2108,35 @@ test("confirmation requires the business rule, pins the issued scope and creates
     null,
   );
   assert.equal(second.scope.guestCount, 100);
-  assert.deepEqual(second.scope.dayTimes, [
-    { ...savedDays[1], startTime: "18:30" },
+  assert.deepEqual(summarizeDays(second.scope.days), [
+    { ...savedDays[1], startTime: "2099-07-09T10:30:00.000Z" },
   ]);
-  assert.deepEqual(second.scope.dates, [savedDays[1]!.date]);
+  assert.equal(second.scope.days[0].setup, "2–3 pm");
   await call("/confirmation", 409, action);
 
   const undated = await call("/workflow", 200);
   assert.equal(undated.followUp.action, "Confirm venue access");
   assert.equal(undated.followUp.dueOn, null);
   assert.equal((await call("", 200)).attention.followUpDue, false);
+
+  for (const group of ["date_and_crew", "venue_and_setup", "services"])
+    await saveWorkflow({
+      kind: "record_check",
+      group,
+      status: "works",
+      note: null,
+      dayId: keptDay.id,
+    });
+
+  const { budgetRevision } = await call("/workflow", 200);
+  await saveWorkflow({
+    kind: "record_check",
+    group: "budget",
+    status: "works",
+    note: null,
+    dayId: null,
+    expectedBudgetRevision: budgetRevision,
+  });
 
   const confirmation = {
     ...action,

@@ -53,9 +53,6 @@ export const inquiryAgreedScopeSchema = z
 // A submitted brief can contain many dates and services. Retain the full
 // submitted scope for checks while keeping agreement edits bounded.
 const submittedScopeSchema = inquiryAgreedScopeSchema.extend({
-  eventDate: date.nullable().optional(),
-  startTime: clock.nullable().optional(),
-  endTime: clock.nullable().optional(),
   timeZone: timeZone.nullable().optional(),
   services: z.string().nullable().optional(),
   venue: z.string().nullable().optional(),
@@ -195,10 +192,12 @@ export const inquiryWorkflowHistorySchema = z.object({
 export const inquiryWorkflowSchema = z.object({
   revision: z.number().int().nonnegative(),
   bookingRevision: z.iso.datetime(),
+  budgetRevision: z.string().regex(/^[0-9a-f]{64}$/),
   terminalState: inquiryTerminalStateSchema.nullable(),
   closedAt: z.iso.datetime().nullable(),
   confirmedAt: z.iso.datetime().nullable(),
   timeZone,
+  bookingTimeZone: timeZone,
   canManageDays: z.boolean(),
   datesAreAlternatives: z.boolean(),
   days: z.array(workingDaySchema),
@@ -216,6 +215,8 @@ export const inquiryWorkflowSchema = z.object({
 });
 
 const note = text(limits.staffNote).nullable();
+
+const successfulCheck = z.strictObject({ status: z.literal("works"), note });
 
 const followUp = {
   action: text(limits.nextAction),
@@ -253,6 +254,10 @@ const inquiryWorkflowActionSchema = z
       group: inquiryCheckGroupSchema,
       status: inquiryCheckStatusSchema,
       note,
+      expectedBudgetRevision: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
     }),
     z.strictObject({
       kind: z.literal("save_day"),
@@ -280,9 +285,9 @@ const inquiryWorkflowActionSchema = z
       dayId: z.uuid().toLowerCase(),
       day: eventDayPlanSchema,
       checks: z.strictObject({
-        date_and_crew: note,
-        venue_and_setup: note,
-        services: note,
+        date_and_crew: successfulCheck,
+        venue_and_setup: successfulCheck,
+        services: successfulCheck,
       }),
     }),
     z.strictObject({
@@ -377,9 +382,13 @@ export const saveInquiryWorkflowSchema = z.strictObject({
 });
 
 export type InquiryWorkflow = z.infer<typeof inquiryWorkflowSchema>;
+
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
+
 export type EventDayPlan = z.infer<typeof eventDayPlanSchema>;
+
 export type EventDayStatus = z.infer<typeof eventDayStatusSchema>;
+
 export type InquirySubmittedScope = z.infer<typeof submittedScopeSchema>;
 
 export type InquiryAgreedScope = z.infer<typeof inquiryAgreedScopeSchema>;

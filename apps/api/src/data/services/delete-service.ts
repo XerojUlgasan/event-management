@@ -9,6 +9,7 @@ export async function deleteServiceData(db: Transaction<DB>, id: string) {
     .set({ service_id: null, updated_at: new Date() })
     .where("service_id", "=", id)
     .where("offer", "is", null)
+    .where("event_day_id", "is", null)
     .where(
       "booking_request_id",
       "in",

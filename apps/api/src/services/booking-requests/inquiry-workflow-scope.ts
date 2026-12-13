@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
 import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import {
   zonedFormat,
@@ -104,14 +105,22 @@ type ScopeContext = {
   timeZone: string;
   resolvedDetails: InquirySubmittedScope;
   servicePreferences: ReviewedBookingService[];
+  budgetPackage?: { id: string; price: number };
 };
+
+export function budgetRevision(context: ScopeContext) {
+  return createHash("sha256")
+    .update(JSON.stringify(feasibilityScope(context, "budget", null)))
+    .digest("hex");
+}
 
 export function feasibilityScope(
   context: ScopeContext,
   group: InquiryCheckGroup,
   dayId: string | null,
 ): WorkflowScopeDetail[] {
-  const { days, timeZone, resolvedDetails, servicePreferences } = context;
+  const { days, timeZone, resolvedDetails, servicePreferences, budgetPackage } =
+    context;
 
   if (group === "budget") {
     const assigned = new Set(
@@ -121,17 +130,25 @@ export function feasibilityScope(
         )
         .flatMap((day) => day.services.map(({ serviceId }) => serviceId)),
     );
+
     return [
       scopeDetail("Budget", resolvedDetails.budget),
       scopeDetail("Package", resolvedDetails.packageName),
+      scopeDetail(
+        "Package price",
+        budgetPackage ? `₱${budgetPackage.price}` : null,
+        budgetPackage?.id,
+      ),
       ...servicePreferences.flatMap(({ offer, serviceId, name }) => {
         if (!offer || !assigned.has(serviceId)) return [];
+
         const price = [
           offer.fixedPricePesos != null &&
             `₱${offer.fixedPricePesos} for ${offer.includedHours} h`,
           `₱${offer.hourlyRatePesos}/h`,
           offer.totalHours != null && `${offer.totalHours} h total`,
         ].filter(Boolean);
+
         return [
           scopeDetail(
             `${name} offer`,
@@ -202,6 +219,7 @@ export function workflowChecks(
 
   return keys.map(({ group, dayId }) => {
     const scope = feasibilityScope(context, group, dayId);
+
     const saved = savedChecks.find(
       (entry) => entry.group === group && entry.dayId === dayId,
     );
@@ -221,6 +239,7 @@ export function workflowChecks(
     if (saved.status === "unchecked") return { ...saved, scope, stale: false };
 
     const stale = saved.stale || !isDeepStrictEqual(saved.scope, scope);
+
     return { ...saved, stale, ...(stale && { currentScope: scope }) };
   });
 }

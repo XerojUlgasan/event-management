@@ -997,6 +997,20 @@ async function quotationAddonsFixture() {
     201,
   );
 
+  await db
+    .insertInto("event_services")
+    .values(
+      [fixed, hourly].map((service) => ({
+        organizer_id: b.organizerId,
+        booking_request_id: b.id,
+        event_day_id: b.eventDays[0].id,
+        service_id: service.id,
+        service_name: service.name,
+        added_by: "organizer",
+      })),
+    )
+    .execute();
+
   return { b, catalog, fixed, hourly, included };
 }
 
@@ -1061,7 +1075,10 @@ test("a send commits one offer, exact conversation message and audit across conc
   assert.equal(quotation.status, "sent");
   assert.equal(quotation.previousQuotationId, null);
   assert.equal(quotation.createdBy, adminId);
-  assert.deepEqual(quotation.scope.dates, ["2099-01-01", "2099-01-03"]);
+  assert.deepEqual(
+    quotation.scope.days.map((day: { date: string }) => day.date),
+    ["2099-01-01", "2099-01-03"],
+  );
   assert.equal(quotation.scope.guestCount, 22);
 
   const after = await matrixSnapshot(b.id);
@@ -1400,7 +1417,7 @@ test("manual booking add-ons are automatically quoted using saved total hours an
   assert.deepEqual(await matrixSnapshot(b.id), before);
   assert.equal(prepared.packageId, catalog.id);
   assert.deepEqual(before.proposals, []);
-  assert.equal(before.services.length, 2);
+  assert.equal(before.services.length, 4);
   assert.equal(prepared.items.length, 2);
 
   for (const item of prepared.items) {
@@ -1558,7 +1575,7 @@ test("booking add-on edits serialize and revise the offer without changing the o
   assert.equal(withdrawn.id, hourlyRow.id);
   assert.equal(withdrawn.offer, undefined);
   const afterEdit = await matrixSnapshot(b.id);
-  assert.equal(afterEdit.services.length, 2);
+  assert.equal(afterEdit.services.length, 4);
 
   for (const original of before.services) {
     const current = afterEdit.services.find(
@@ -1572,7 +1589,10 @@ test("booking add-on edits serialize and revise the offer without changing the o
         original.id === fixedRow.id ? { ...pricing, totalHours: 10 } : null,
       updated_at: current.updated_at,
     });
-    assert.notEqual(current.updated_at, original.updated_at);
+
+    if (original.event_day_id)
+      assert.equal(current.updated_at, original.updated_at);
+    else assert.notEqual(current.updated_at, original.updated_at);
   }
 
   for (const key of [
@@ -1635,6 +1655,13 @@ test("service reference protection and archive checks follow booking add-ons", a
     }),
     200,
   );
+  await read(await call(`/admin/services/${hourly.id}`, "DELETE"), 409);
+  await db
+    .deleteFrom("event_services")
+    .where("booking_request_id", "=", b.id)
+    .where("service_id", "=", hourly.id)
+    .where("event_day_id", "is not", null)
+    .execute();
   assert.equal(
     (await call(`/admin/services/${hourly.id}`, "DELETE")).status,
     204,
@@ -1763,6 +1790,18 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
     200,
   );
   assert.equal(bookingRequest.requestedServices[0].origin, "admin");
+  await db
+    .insertInto("event_services")
+    .values({
+      organizer_id: bookingRequest.organizerId,
+      booking_request_id: b.id,
+      event_day_id: bookingRequest.eventDays[0].id,
+      service_id: service.id,
+      service_name: "Edge booking offer service",
+      added_by: "organizer",
+    })
+    .execute();
+
   const { preparation } = await read(
     await edge.request(`${path}/prepare`, { headers: { Cookie: adminCookie } }),
     200,
@@ -1781,7 +1820,7 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
   const { messages, quotations, services } = await matrixSnapshot(b.id);
   assert.equal(quotations.length, 1);
   assert.equal(messages[0].quotation_id, quotation.id);
-  assert.equal(services.length, 1);
+  assert.equal(services.length, 2);
   assert.equal(services[0].id, quotation.items[0].id);
   assert.equal(services[0].added_by, "organizer");
   assert.equal(services[0].requested_hours, null);
@@ -1794,7 +1833,10 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
   );
   assert.deepEqual(removed.bookingRequest.requestedServices, []);
   const after = await matrixSnapshot(b.id);
-  assert.deepEqual(after.services, []);
+  assert.deepEqual(
+    after.services,
+    services.filter((row: { event_day_id: string | null }) => row.event_day_id),
+  );
   assert.deepEqual(after.quotations, quotations);
 });
 

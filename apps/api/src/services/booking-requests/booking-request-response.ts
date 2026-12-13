@@ -96,6 +96,7 @@ export async function bookingRequestDtos(
     }));
 
     const eventDays = (schedules.get(r.id) ?? []).map(publicEventDay);
+
     const pending = eventDays
       .filter((day) => day.status === "requested")
       .map(({ id, date, startsAt, endsAt }) => ({
@@ -104,17 +105,21 @@ export async function bookingRequestDtos(
         startsAt,
         endsAt,
       }));
+
     const requestedDays = pending.length ? pending : null;
 
-    const durationHours = requestedDays?.every(
-      (day) => day.startsAt && day.endsAt,
-    )
-      ? requestedDays.reduce(
-          (sum, day) =>
-            sum + Date.parse(day.endsAt!) - Date.parse(day.startsAt!),
-          0,
-        ) / 3_600_000
-      : null;
+    const activeDays = eventDays.filter(
+      (day) => day.status === "requested" || day.status === "scheduled",
+    );
+
+    const durationHours =
+      activeDays.length && activeDays.every((day) => day.startsAt && day.endsAt)
+        ? activeDays.reduce(
+            (sum, day) =>
+              sum + Date.parse(day.endsAt!) - Date.parse(day.startsAt!),
+            0,
+          ) / 3_600_000
+        : null;
 
     const resolvedDetails = resolvedWorkflowScope(
       {
@@ -150,10 +155,10 @@ export async function bookingRequestDtos(
       requestedDays,
       eventDays,
       requestedServices,
-      requestedDayCount: requestedDays?.length ?? null,
-      durationMode: !requestedDays
+      requestedDayCount: activeDays.length || null,
+      durationMode: !activeDays.length
         ? null
-        : requestedDays.length === 1
+        : activeDays.length === 1
           ? ("one_day" as const)
           : ("multi_day" as const),
       durationHours,

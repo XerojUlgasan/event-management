@@ -270,7 +270,7 @@ export function projectBookingContext(
     eventType: booking.eventType,
     guestCount: booking.resolvedDetails.guestCount ?? null,
     timeZone: booking.timeZone,
-    salesMilestone: booking.salesMilestone,
+    ...(booking.salesMilestone && { salesMilestone: booking.salesMilestone }),
     eventDays: booking.eventDays.map(
       ({
         date,
@@ -286,12 +286,14 @@ export function projectBookingContext(
         date,
         startsAt,
         endsAt,
-        endDate,
         status,
-        venueName,
-        venueDetails,
-        setup,
-        services: services.map(({ name, hours }) => ({ name, hours })),
+        ...(endDate && endDate !== date && { endDate }),
+        ...(venueName && { venueName }),
+        ...(venueDetails && { venueDetails }),
+        ...(setup && { setup }),
+        ...(services.length && {
+          services: services.map(({ name, hours }) => ({ name, hours })),
+        }),
       }),
     ),
     dateFlexible: booking.inquiryDetails.dateFlexible,

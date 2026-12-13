@@ -114,11 +114,13 @@ async function dayAndQuotationBlockers(
   const days = (daysByBooking.get(booking.id) ?? []).filter(
     (day) => day.status === "requested",
   );
+
   const timeZone = booking.time_zone!;
   const blockers: string[] = [];
 
   if (booking.dates_are_alternatives)
     blockers.push("Resolve alternative dates in Planning.");
+
   if (!days.length) blockers.push("Add an agreed event day in Planning.");
 
   for (const day of days) {
@@ -131,6 +133,7 @@ async function dayAndQuotationBlockers(
         day.endsAt,
         timeZone,
       );
+
       if (invalid) blockers.push(`${day.date}: ${invalid}.`);
     }
   }
@@ -141,10 +144,11 @@ async function dayAndQuotationBlockers(
       ? await lockAnyPackageData(trx, resolvedPackage.id)
       : resolvedPackage;
   const servicePreferences = preferences.get(booking.id) ?? [];
+  const inquiryDetails = inquiryDetailsSchema.parse(booking.inquiry_details);
   const resolvedDetails = resolvedWorkflowScope(
     {
       requestedServices: servicePreferences,
-      inquiryDetails: inquiryDetailsSchema.parse(booking.inquiry_details),
+      inquiryDetails: { ...inquiryDetails, package: null },
       packageName: pkg?.name ?? null,
       timeZone,
     },
@@ -152,11 +156,13 @@ async function dayAndQuotationBlockers(
   );
 
   for (const check of workflowChecks(
-    { days, timeZone, resolvedDetails, servicePreferences },
+    { days, timeZone, resolvedDetails, servicePreferences, budgetPackage: pkg },
     checks,
   )) {
     if (check.status === "works" && !check.stale) continue;
+
     const day = days.find(({ id }) => id === check.dayId);
+
     const state = check.stale
       ? "needs a fresh check"
       : check.status === "issue"
@@ -171,6 +177,7 @@ async function dayAndQuotationBlockers(
     blockers.push("Issue a quotation for the current plan.");
   } else {
     const snapshot = eventScopeSchema.parse(quote.event_scope);
+
     if (
       !pkg ||
       pkg.archived_at ||
