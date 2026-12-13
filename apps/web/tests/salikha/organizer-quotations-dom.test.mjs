@@ -509,9 +509,9 @@ test("confirmation displays server blockers", async () => {
       canManageRule: false,
       canConfirm: false,
       blockers: [
+        "2027-07-10: Resolve the services issue.",
         "2027-07-09: venue check needs review",
         "2027-07-09: enter both start and end times.",
-        "2027-07-10: Services has an unresolved issue.",
         "Issue a revised quotation",
       ],
       currentQuote: null,
@@ -536,7 +536,7 @@ test("confirmation displays server blockers", async () => {
   );
   assert.match(
     days[1].textContent,
-    /Jul 10, 2027.*Services has an unresolved issue/,
+    /Jul 10, 2027.*Resolve the services issue/,
   );
   assert.match(blockers.textContent, /BookingIssue a revised quotation/);
   assert.match(document.body.textContent, /Issue a revised quotation/);

@@ -163,14 +163,13 @@ async function dayAndQuotationBlockers(
 
     const day = days.find(({ id }) => id === check.dayId);
 
-    const state = check.stale
-      ? "needs a fresh check"
+    const label = inquiryCheckLabels[check.group].toLowerCase();
+    const nextStep = check.stale
+      ? `Recheck the ${label} after the changes.`
       : check.status === "issue"
-        ? "has an unresolved issue"
-        : "needs review";
-    blockers.push(
-      `${day ? `${day.date}: ` : ""}${inquiryCheckLabels[check.group]} ${state}.`,
-    );
+        ? `Resolve the ${label} issue.`
+        : `Review the ${label}.`;
+    blockers.push(day ? `${day.date}: ${nextStep}` : nextStep);
   }
 
   if (!quote?.event_scope) {

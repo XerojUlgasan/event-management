@@ -499,18 +499,20 @@ function ConfirmationBlockers({
       <h3>Resolve before confirming</h3>
       {days.size > 0 && (
         <ul className="confirmation-blocker-days">
-          {[...days].map(([date, items]) => (
-            <li key={date}>
-              <strong>
-                <time dateTime={date}>{bookingDate(date)}</time>
-              </strong>
-              <ul>
-                {items.map((item, index) => (
-                  <li key={index}>{item}</li>
-                ))}
-              </ul>
-            </li>
-          ))}
+          {[...days]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([date, items]) => (
+              <li key={date}>
+                <strong>
+                  <time dateTime={date}>{bookingDate(date)}</time>
+                </strong>
+                <ul>
+                  {items.map((item, index) => (
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
         </ul>
       )}
       {booking.length > 0 && (
