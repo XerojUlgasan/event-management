@@ -4,6 +4,7 @@ import {
   type Quotation,
   type QuotationAddonItem,
   type QuotationItem,
+  type QuotationItemInput,
 } from "@event-management/contracts/quotations";
 import { z } from "@hono/zod-openapi";
 import type { Selectable } from "kysely";
@@ -49,6 +50,23 @@ export function basePrice(price: number) {
 
 export function quotationItems(items: Quote["items"]): QuotationItem[] {
   return z.array(itemSchema).parse(items);
+}
+
+export function quotationDayLinkError(
+  items: QuotationItemInput[],
+  requestedDays: { id: string }[],
+) {
+  const requestedIds = new Set(requestedDays.map((day) => day.id));
+
+  if (
+    items.some(
+      ({ eventDayId }) => eventDayId != null && !requestedIds.has(eventDayId),
+    )
+  )
+    return failure(
+      "Quotation items must link to requested days on this booking",
+      400,
+    );
 }
 
 export function dto(row: Quote): Quotation {

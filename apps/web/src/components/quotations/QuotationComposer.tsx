@@ -2,8 +2,17 @@ import { InquirySelections } from "../booking-requests/InquirySelections";
 import { BookingOfferAddons } from "../booking-requests/BookingOfferAddons";
 import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
 import { QuotationEventScope } from "./QuotationEventScope";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { InquiryQuoteLayout } from "./InquiryQuoteLayout";
 import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Badge,
   Button,
   FormField,
   Icon,
@@ -34,6 +43,7 @@ import {
   saveQuotationDraft,
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
+import { matchesSentQuotation } from "../../lib/data/quotations/quote-arrangements";
 import { ApiError } from "../../lib/http/request";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
@@ -205,6 +215,8 @@ export function QuotationComposer({
   onRefresh,
   onOfferChanged,
   onBusyChange,
+  onDraftSaved,
+  versionAction,
 }: {
   bookingId: string;
   inquiryQuote?: InquiryQuoteContext;
@@ -217,6 +229,8 @@ export function QuotationComposer({
   onRefresh: () => Promise<void>;
   onOfferChanged: () => void;
   onBusyChange: (busy: boolean) => void;
+  onDraftSaved?: () => void;
+  versionAction?: ReactNode;
 }) {
   const { notify, notifyError } = useNotifications();
   const [inquiry, setInquiry] = useState<BookingRequest>();
@@ -228,16 +242,27 @@ export function QuotationComposer({
   const [editing, setEditing] = useState<ManualQuotationItem | null>(null);
   const [applyAttempted, setApplyAttempted] = useState(false);
   const [terms, setTerms] = useState<string>();
-  const [reason, setReason] = useState("");
+  const [localReason, setReason] = useState<string>();
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [needsReview, setNeedsReview] = useState(false);
+  const [draftConflict, setDraftConflict] = useState(false);
+  const [offerConflict, setOfferConflict] = useState(false);
   const [error, setError] = useState("");
   const [reviewMessage, setReviewMessage] = useState("");
   const generation = useRequestGeneration();
   const inFlight = useRef<Operation | null>(null);
-  const requestedPlanningRevision = useRef(planningRevision);
+  const sourceKey = JSON.stringify([
+    planningRevision,
+    bookingRevision,
+    currentOffer?.id,
+    currentOffer?.updatedAt,
+  ]);
+  const requestedSource = useRef(sourceKey);
   const attempt = useRef<{ contents: string; requestId: string } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const reviewBookingRef = useRef<HTMLButtonElement>(null);
+  const focusSentAction = useRef(false);
   const editorOpener = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<HTMLElement>(null);
   const composerId = useId();
@@ -265,7 +290,7 @@ export function QuotationComposer({
 
     if (!isCurrent) return;
 
-    requestedPlanningRevision.current = planningRevision;
+    requestedSource.current = sourceKey;
     setError("");
 
     try {
@@ -285,16 +310,18 @@ export function QuotationComposer({
       setPreparation(next);
       setPreparedPlanningRevision(planningRevision);
 
-      if (
-        next.draft &&
-        (!preparation || next.draft.revision !== preparation.draft?.revision)
-      ) {
-        setLocalManualItems(next.draft.items);
-        setTerms(next.draft.terms ?? "");
-        setReason(next.draft.revisionReason ?? "");
-      }
-
       if (organizerId) setInquiry(bookingRequest);
+
+      const remoteDraftChanged =
+        preparation && next.draft?.revision !== preparation.draft?.revision;
+      const hasLocalEdits =
+        localManualItems !== undefined ||
+        terms !== undefined ||
+        localReason !== undefined ||
+        dialogOpen;
+      const competingDraft = remoteDraftChanged && hasLocalEdits;
+
+      if (competingDraft) setDraftConflict(true);
 
       setNeedsReview(
         bookingRequest.updatedAt !== next.expectedBookingUpdatedAt,
@@ -307,7 +334,10 @@ export function QuotationComposer({
         previousOffer?.updatedAt !== next.currentOffer?.updatedAt;
 
       if (offerChanged) {
-        if (!next.draft) setReason("");
+        if (inquiryQuote?.arrangementEditor && preparation && hasLocalEdits)
+          setOfferConflict(true);
+
+        if (!inquiryQuote?.arrangementEditor && !next.draft) setReason("");
 
         onOfferChanged();
       }
@@ -315,12 +345,15 @@ export function QuotationComposer({
       if (
         refresh ||
         offerChanged ||
+        competingDraft ||
         planningRevision !== preparedPlanningRevision
       ) {
         setReviewMessage(
-          offerChanged
-            ? "The latest offer changed. Review the current offer and these charges before sending."
-            : "Review the refreshed arrangements and charges before sending.",
+          competingDraft
+            ? "Another editor updated the saved draft while you were editing."
+            : offerChanged
+              ? "The latest offer changed. Review the current offer and these charges before sending."
+              : "Review the refreshed arrangements and charges before sending.",
         );
       }
 
@@ -340,7 +373,8 @@ export function QuotationComposer({
   }
 
   useEffect(() => {
-    headingRef.current?.focus();
+    if (!inquiryQuote?.arrangementEditor) headingRef.current?.focus();
+
     void loadPreparation();
 
     return () => {
@@ -350,9 +384,9 @@ export function QuotationComposer({
   }, []);
 
   useEffect(() => {
-    if (planningRevision !== requestedPlanningRevision.current && !operation)
+    if (sourceKey !== requestedSource.current && !operation)
       void loadPreparation();
-  }, [planningRevision, operation]);
+  }, [sourceKey, operation]);
 
   const editingId = editing?.id;
 
@@ -372,7 +406,22 @@ export function QuotationComposer({
     ) ?? [];
 
   const manualItems =
-    localManualItems ?? preparation?.items.filter((line) => !line.addon) ?? [];
+    localManualItems ??
+    preparation?.draft?.items ??
+    preparation?.items.filter((line) => !line.addon) ??
+    [];
+
+  const reason = localReason ?? preparation?.draft?.revisionReason ?? "";
+  const quoteTerms =
+    terms ??
+    preparation?.draft?.terms ??
+    (preparation?.draft ? "" : (preparation?.scope?.terms ?? ""));
+
+  const missingDay = manualItems.some(
+    (line) =>
+      line.eventDayId &&
+      !preparation?.scope?.days.some(({ id }) => id === line.eventDayId),
+  );
 
   const items: QuotationItem[] = [...addonItems, ...manualItems];
   const amounts = quotationAmounts(preparation?.baseAmountMinor ?? 0, items);
@@ -386,6 +435,8 @@ export function QuotationComposer({
 
   const requiresReview =
     needsReview ||
+    draftConflict ||
+    offerConflict ||
     Boolean(preparation && planningRevision !== preparedPlanningRevision) ||
     Boolean(
       bookingRevision &&
@@ -400,6 +451,8 @@ export function QuotationComposer({
     !requiresReview &&
     !operation &&
     !editing &&
+    !dialogOpen &&
+    !missingDay &&
     items.length <= MAX_QUOTATION_ITEMS &&
     total >= 0 &&
     total <= MAX_QUOTATION_AMOUNT_MINOR &&
@@ -419,7 +472,7 @@ export function QuotationComposer({
       ...(preparation.expectedScopeRevision
         ? {
             expectedScopeRevision: preparation.expectedScopeRevision,
-            terms: (terms ?? preparation.scope?.terms ?? "").trim() || null,
+            terms: quoteTerms.trim() || null,
           }
         : {}),
       revisionReason: preparation.currentOffer ? reason.trim() || null : null,
@@ -428,7 +481,16 @@ export function QuotationComposer({
   }
 
   async function saveDraft() {
-    if (!organizerId || !preparation || requiresReview || editing) return;
+    if (
+      !organizerId ||
+      !preparation ||
+      requiresReview ||
+      editing ||
+      dialogOpen ||
+      missingDay ||
+      items.length > MAX_QUOTATION_ITEMS
+    )
+      return;
 
     const isCurrent = begin("draft");
 
@@ -445,7 +507,11 @@ export function QuotationComposer({
 
       if (isCurrent()) {
         setPreparation({ ...preparation, draft });
+        setLocalManualItems(undefined);
+        setTerms(undefined);
+        setReason(undefined);
         notify("Private quotation draft saved.");
+        onDraftSaved?.();
       }
     } catch (cause) {
       if (isCurrent()) {
@@ -487,6 +553,20 @@ export function QuotationComposer({
       );
 
       if (isCurrent()) {
+        if (inquiryQuote?.arrangementEditor && quotation.status === "sent") {
+          focusSentAction.current = true;
+          setPreparation({
+            ...preparation,
+            scope: quotation.scope ?? preparation.scope,
+            items: quotation.items,
+            currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
+            draft: null,
+          });
+          setLocalManualItems(undefined);
+          setTerms(undefined);
+          setReason(undefined);
+        }
+
         notify("Quotation sent.");
         onSent(quotation);
       }
@@ -563,6 +643,264 @@ export function QuotationComposer({
     </section>
   );
 
+  const offerAddons = inquiryQuote && (
+    <BookingOfferAddons
+      booking={inquiry ?? inquiryQuote.booking}
+      organizer={inquiryQuote.organizer}
+      includedServices={inquiryQuote.includedServices}
+      disabled={!!operation || !!editing || dialogOpen}
+      showAmounts={false}
+      onBusyChange={(busy) => {
+        if (busy) begin("package");
+        else if (inFlight.current === "package") finish();
+      }}
+      onChanged={async (updated) => {
+        inquiryQuote.onChanged(updated);
+        setInquiry(updated);
+        finish();
+        await loadPreparation();
+      }}
+    />
+  );
+
+  const sent = !!(
+    preparation &&
+    !preparation.draft &&
+    !reason.trim() &&
+    matchesSentQuotation(
+      currentOffer,
+      preparation,
+      items,
+      quoteTerms.trim() || null,
+    )
+  );
+
+  useEffect(() => {
+    if (sent && focusSentAction.current) {
+      focusSentAction.current = false;
+      reviewBookingRef.current?.focus();
+    }
+  }, [sent]);
+
+  if (inquiryQuote?.arrangementEditor) {
+    const scope = preparation?.scope;
+    const revising = !!preparation?.currentOffer && !sent;
+    const editable = !operation;
+
+    return (
+      <section className="quotation-stack" aria-label="Inquiry quote editor">
+        {operation === "prepare" && (
+          <p role="status">
+            {preparation ? "Refreshing quote…" : "Loading quote…"}
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {reviewMessage && !sent && <p role="status">{reviewMessage}</p>}
+        {((requiresReview && !draftConflict && !offerConflict) ||
+          (error && !preparation)) && (
+          <div className="quote-controls">
+            <Button
+              variant="secondary"
+              disabled={!!operation}
+              onClick={() => void loadPreparation(true).catch(() => {})}
+            >
+              Refresh and review
+            </Button>
+          </div>
+        )}
+        {draftConflict && (
+          <section className="quote-conflict" aria-label="Saved draft changed">
+            <h2>Saved draft changed</h2>
+            <p role="alert">
+              Review the saved draft before choosing how to continue.
+            </p>
+            {preparation?.draft ? (
+              <>
+                <ul>
+                  {preparation.draft.items.map((item) => (
+                    <li key={item.id}>
+                      {item.description} · {chargeAmount(item)}
+                      {item.eventDayId && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          {scope?.days.find((day) => day.id === item.eventDayId)
+                            ?.date ?? "Removed event day"}
+                        </>
+                      )}
+                    </li>
+                  ))}
+                  {preparation.draft.items.length === 0 && (
+                    <li>No fees or discounts</li>
+                  )}
+                </ul>
+                {preparation.draft.terms && (
+                  <p>Terms: {preparation.draft.terms}</p>
+                )}
+                {preparation.draft.revisionReason && (
+                  <p>Revision reason: {preparation.draft.revisionReason}</p>
+                )}
+              </>
+            ) : (
+              <p>The private draft was cleared.</p>
+            )}
+            <div className="quote-controls">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={dialogOpen || !!operation}
+                onClick={() => {
+                  setLocalManualItems(undefined);
+                  setTerms(undefined);
+                  setReason(undefined);
+                  setDraftConflict(false);
+                }}
+              >
+                Use saved draft
+              </Button>
+              <Button
+                type="button"
+                disabled={dialogOpen || !!operation}
+                onClick={() => setDraftConflict(false)}
+              >
+                Keep my edits instead
+              </Button>
+            </div>
+          </section>
+        )}
+        {offerConflict && (
+          <section
+            className="quote-conflict"
+            aria-label="Current offer changed"
+          >
+            <h2>Current offer changed</h2>
+            <p role="alert">Review the latest sent quote before revising it.</p>
+            <div className="quote-controls">
+              {versionAction}
+              <Button
+                type="button"
+                disabled={dialogOpen || !!operation}
+                onClick={() => setOfferConflict(false)}
+              >
+                Revise latest quote
+              </Button>
+            </div>
+          </section>
+        )}
+        {preparation && scope && (
+          <InquiryQuoteLayout
+            scope={scope}
+            organizerSlug={inquiryQuote.organizer.slug}
+            base={amounts.base}
+            addonItems={addonItems}
+            manualItems={manualItems}
+            total={total}
+            incomplete={incomplete}
+            editable={editable}
+            badge={
+              sent ? (
+                <Badge tone="success">v{currentOffer?.version} sent</Badge>
+              ) : (
+                <Badge tone={revising ? "warning" : "neutral"}>
+                  {revising ? "Revision needed" : "Draft"}
+                </Badge>
+              )
+            }
+            onEditing={setDialogOpen}
+            onAdjustments={setLocalManualItems}
+            onEditDay={inquiryQuote.onOpenPlanning}
+            actions={
+              <>
+                {sent && inquiryQuote.onOpenBooking && (
+                  <Button
+                    ref={reviewBookingRef}
+                    icon="chevron"
+                    onClick={inquiryQuote.onOpenBooking}
+                  >
+                    Review booking
+                  </Button>
+                )}
+                {!sent && (
+                  <>
+                    <Button
+                      disabled={!canSend}
+                      pending={operation === "send"}
+                      onClick={() => void send()}
+                    >
+                      {revising ? "Send revised quote" : "Send quote"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={
+                        !!operation ||
+                        dialogOpen ||
+                        requiresReview ||
+                        missingDay ||
+                        items.length > MAX_QUOTATION_ITEMS
+                      }
+                      pending={operation === "draft"}
+                      onClick={() => void saveDraft()}
+                    >
+                      Save draft
+                    </Button>
+                  </>
+                )}
+                {!offerConflict && versionAction}
+              </>
+            }
+          >
+            {incomplete && (
+              <p role="status">Review the booking add-ons before sending.</p>
+            )}
+            {blockers.length > 0 && (
+              <ul
+                className="quotation-blockers"
+                aria-label="Issues to resolve before sending"
+              >
+                {blockers.map((blocker) => (
+                  <li key={blocker}>{blocker}</li>
+                ))}
+              </ul>
+            )}
+            {revising && (
+              <FormField label="Reason for the revision">
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={2}
+                    required
+                    disabled={!!operation}
+                    maxLength={MAX_QUOTATION_REASON_LENGTH}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                )}
+              </FormField>
+            )}
+            <details className="quote-options">
+              <summary>Quote terms and add-ons</summary>
+              <div className="quotation-stack">
+                <FormField label="Inclusions, exclusions or assumptions (optional)">
+                  {(props) => (
+                    <Textarea
+                      {...props}
+                      rows={2}
+                      disabled={!!operation}
+                      maxLength={4000}
+                      value={quoteTerms}
+                      onChange={(event) => setTerms(event.target.value)}
+                    />
+                  )}
+                </FormField>
+                {offerAddons}
+              </div>
+            </details>
+          </InquiryQuoteLayout>
+        )}
+      </section>
+    );
+  }
+
   const originalRequest = inquiry && (
     <section className="quotation-inquiry-brief" aria-label="Event brief">
       <h3>Event brief</h3>
@@ -611,23 +949,7 @@ export function QuotationComposer({
       )}
       {inquiryQuote && (
         <div className="inquiry-quote-services">
-          <BookingOfferAddons
-            booking={inquiry ?? inquiryQuote.booking}
-            organizer={inquiryQuote.organizer}
-            includedServices={inquiryQuote.includedServices}
-            disabled={!!operation || !!editing}
-            showAmounts={false}
-            onBusyChange={(busy) => {
-              if (busy) begin("package");
-              else if (inFlight.current === "package") finish();
-            }}
-            onChanged={async (updated) => {
-              inquiryQuote.onChanged(updated);
-              setInquiry(updated);
-              finish();
-              await loadPreparation();
-            }}
-          />
+          {offerAddons}
           <p className="quotation-lede">
             Add-on changes are saved to the booking. The customer sees the new
             total only after you send the quote.
@@ -660,7 +982,7 @@ export function QuotationComposer({
                     {...props}
                     rows={2}
                     maxLength={4000}
-                    value={terms ?? preparation.scope?.terms ?? ""}
+                    value={quoteTerms}
                     onChange={(event) => setTerms(event.target.value)}
                   />
                 )}

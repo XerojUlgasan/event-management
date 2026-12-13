@@ -1,4 +1,5 @@
 import { QuotationEventScope } from "./QuotationEventScope";
+import { quoteDayLabel } from "./QuotationAdjustmentDialog";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
@@ -10,7 +11,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   Badge,
   Button,
+  Dialog,
+  FormField,
   Pagination,
+  Select,
   useNotifications,
 } from "@event-management/ui";
 import {
@@ -126,35 +130,49 @@ export function QuotationSummaryRead({
           </div>
           <b>{formatPesosFromMinor(quotation.baseAmountMinor)}</b>
         </div>
-        {quotation.items.map((line) => (
-          <div className="quotation-summary-line" key={line.id}>
-            <div>
-              <b>{line.description || "Untitled adjustment"}</b>
-              <span className="quotation-item-note">
-                {line.addon
-                  ? addonDescription(line)
-                  : line.direction === "deduct"
-                    ? "Takes off the total"
-                    : "Adds to the total"}
-              </span>
+        {quotation.items.map((line) => {
+          const days = quotation.scope?.days ?? [];
+
+          const dayIndex =
+            line.addon || !line.eventDayId
+              ? -1
+              : days.findIndex(({ id }) => id === line.eventDayId);
+
+          return (
+            <div className="quotation-summary-line" key={line.id}>
+              <div>
+                <b>{line.description || "Untitled adjustment"}</b>
+                <span className="quotation-item-note">
+                  {line.addon
+                    ? addonDescription(line)
+                    : line.direction === "deduct"
+                      ? "Takes off the total"
+                      : "Adds to the total"}
+                </span>
+                {dayIndex >= 0 && (
+                  <span className="quotation-item-note">
+                    {quoteDayLabel(days[dayIndex], dayIndex)}
+                  </span>
+                )}
+              </div>
+              <b
+                className={
+                  line.direction === "deduct"
+                    ? "quotation-amount-deduct"
+                    : undefined
+                }
+              >
+                {line.amountMinor === null
+                  ? "Incomplete"
+                  : formatSignedPesosFromMinor(
+                      line.direction === "deduct"
+                        ? -line.amountMinor
+                        : line.amountMinor,
+                    )}
+              </b>
             </div>
-            <b
-              className={
-                line.direction === "deduct"
-                  ? "quotation-amount-deduct"
-                  : undefined
-              }
-            >
-              {line.amountMinor === null
-                ? "Incomplete"
-                : formatSignedPesosFromMinor(
-                    line.direction === "deduct"
-                      ? -line.amountMinor
-                      : line.amountMinor,
-                  )}
-            </b>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );
@@ -205,6 +223,7 @@ type QuotationsProps = {
   onBookingChanged?: (booking: BookingRequest) => void;
   readOnly?: boolean;
   onQuotationSent?: () => void;
+  onDraftSaved?: () => void;
   proposalAvailable?: boolean;
   organizerId?: string;
   bookingRevision?: string;
@@ -231,6 +250,7 @@ function QuotationsView({
   onBookingChanged,
   readOnly = false,
   onQuotationSent,
+  onDraftSaved,
   proposalAvailable = true,
   organizerId,
   bookingRevision,
@@ -244,6 +264,9 @@ function QuotationsView({
   const [bookingError, setBookingError] = useState("");
   const [refreshingBooking, setRefreshingBooking] = useState(false);
   const [composing, setComposing] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
+  const [selectedVersion, setSelectedVersion] = useState<string>();
+  const [deskStarted, setDeskStarted] = useState(false);
   const [page, setPage] = useState<Awaited<ReturnType<typeof getQuotations>>>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -353,7 +376,7 @@ function QuotationsView({
     return () => {
       generation.bump();
     };
-  }, [pagination.cursor]);
+  }, [pagination.cursor, bookingRevision, planningRevision]);
 
   const currentOffer = quotationId
     ? page?.quotations.find((quote) => quote.id === quotationId)
@@ -366,6 +389,39 @@ function QuotationsView({
       );
 
   const nextCursor = page?.nextCursor ?? null;
+  const arrangementEditor = !!inquiryQuote?.arrangementEditor;
+  const deskEditor = !!(
+    arrangementEditor &&
+    canWrite &&
+    page &&
+    (proposalAvailable || deskStarted)
+  );
+
+  useEffect(() => {
+    if (deskEditor) setDeskStarted(true);
+  }, [deskEditor]);
+
+  const versions = currentOffer
+    ? [currentOffer, ...earlierVersions]
+    : earlierVersions;
+
+  const version =
+    versions.find(({ id }) => id === selectedVersion) ?? currentOffer;
+
+  const versionAction = currentOffer && (
+    <Button
+      variant="secondary"
+      aria-haspopup="dialog"
+      onClick={() => {
+        setSelectedVersion(currentOffer.id);
+        setShowVersions(true);
+      }}
+    >
+      {earlierVersions.length > 0 || nextCursor
+        ? "View sent versions"
+        : "View sent quote"}
+    </Button>
+  );
 
   function closeComposer() {
     setComposing(false);
@@ -399,13 +455,14 @@ function QuotationsView({
         ],
       }));
 
-    closeComposer();
+    if (!deskEditor) closeComposer();
 
     if (pagination.page !== 1) pagination.reset();
     else void load();
   }
 
-  const canCompose = canWrite && page && proposalAvailable && !composing;
+  const canCompose =
+    !arrangementEditor && canWrite && page && proposalAvailable && !composing;
   const inquirySummary = inquiryQuote && currentOffer;
 
   return (
@@ -448,7 +505,9 @@ function QuotationsView({
           </a>
         </p>
       )}
-      {loading && <p role="status">Loading quotations…</p>}
+      {loading && (!arrangementEditor || !page) && (
+        <p role="status">Loading quotations…</p>
+      )}
       {error && (
         <p role="alert">
           {error}{" "}
@@ -459,21 +518,24 @@ function QuotationsView({
       )}
 
       {inquiryQuote && currentOffer
-        ? !composing && (
+        ? !deskEditor &&
+          !composing && (
             <QuotationSummaryRead
               quotation={currentOffer}
               current
               inquiryQuote={inquiryQuote}
               revise={
-                canCompose && (
-                  <Button
-                    ref={opener}
-                    icon="edit"
-                    onClick={() => setComposing(true)}
-                  >
-                    Revise quote
-                  </Button>
-                )
+                arrangementEditor
+                  ? versionAction
+                  : canCompose && (
+                      <Button
+                        ref={opener}
+                        icon="edit"
+                        onClick={() => setComposing(true)}
+                      >
+                        Revise quote
+                      </Button>
+                    )
               }
             />
           )
@@ -495,6 +557,7 @@ function QuotationsView({
         !loading &&
         !error &&
         !composing &&
+        !deskEditor &&
         (admin ? (
           <section className="quotation-empty">
             <h2>
@@ -520,7 +583,7 @@ function QuotationsView({
         </div>
       )}
 
-      {canWrite && bookingId && composing && (
+      {canWrite && bookingId && (composing || deskEditor) && (
         <QuotationComposer
           inquiryQuote={inquiryQuote}
           bookingId={bookingId}
@@ -530,6 +593,8 @@ function QuotationsView({
           currentOffer={currentOffer ?? null}
           onCancel={closeComposer}
           onSent={showSent}
+          onDraftSaved={onDraftSaved}
+          versionAction={arrangementEditor ? versionAction : undefined}
           onBusyChange={setComposerBusy}
           onRefresh={async () => {
             await loadBooking();
@@ -539,54 +604,92 @@ function QuotationsView({
         />
       )}
 
-      {(earlierVersions.length > 0 || pagination.page > 1 || !!nextCursor) && (
-        <section
-          className="quotation-history"
-          aria-labelledby={historyHeadingId}
+      {arrangementEditor && showVersions && version && (
+        <Dialog
+          title="Sent quotes"
+          className="quote-versions-dialog"
+          onClose={() => setShowVersions(false)}
         >
-          <h2 id={historyHeadingId}>Earlier versions</h2>
-          {earlierVersions.map((quotation) => {
-            const expanded = expandedHistoryId === quotation.id;
-
-            return (
-              <div key={quotation.id}>
-                <Button
-                  variant="plain"
-                  className="quotation-history-item"
-                  aria-expanded={expanded}
-                  onClick={() =>
-                    setExpandedHistoryId(expanded ? null : quotation.id)
-                  }
+          <div className="quotation-stack">
+            <FormField label="Version">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={version.id}
+                  onChange={(event) => setSelectedVersion(event.target.value)}
                 >
-                  <span>
-                    <strong>
-                      Version {quotation.version} ·{" "}
-                      {statusLabel[quotation.status]}
-                    </strong>
-                    <span>
-                      Sent {formatWhen(quotation.sentAt ?? quotation.createdAt)}
-                    </span>
-                  </span>
-                  <b>{formatPesosFromMinor(quotation.totalAmountMinor)}</b>
-                </Button>
-                {expanded && (
-                  <div className="quotation-history-body">
-                    <QuotationSummaryRead quotation={quotation} />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <Pagination
-            page={pagination.page}
-            hasNextPage={!!nextCursor}
-            onPrevious={pagination.previous}
-            onNext={() => pagination.next(nextCursor)}
-            pending={loading || composerBusy}
-            label="Quotation history"
-          />
-        </section>
+                  {versions.map((quote) => (
+                    <option value={quote.id} key={quote.id}>
+                      v{quote.version} ·{" "}
+                      {formatPesosFromMinor(quote.totalAmountMinor)}
+                      {quote.id === currentOffer?.id ? " · Latest" : ""}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+            <Pagination
+              page={pagination.page}
+              hasNextPage={!!nextCursor}
+              onPrevious={pagination.previous}
+              onNext={() => pagination.next(nextCursor)}
+              pending={loading}
+              label="Quotation versions"
+            />
+            <QuotationSummaryRead quotation={version} />
+          </div>
+        </Dialog>
       )}
+      {!arrangementEditor &&
+        (earlierVersions.length > 0 || pagination.page > 1 || !!nextCursor) && (
+          <section
+            className="quotation-history"
+            aria-labelledby={historyHeadingId}
+          >
+            <h2 id={historyHeadingId}>Earlier versions</h2>
+            {earlierVersions.map((quotation) => {
+              const expanded = expandedHistoryId === quotation.id;
+
+              return (
+                <div key={quotation.id}>
+                  <Button
+                    variant="plain"
+                    className="quotation-history-item"
+                    aria-expanded={expanded}
+                    onClick={() =>
+                      setExpandedHistoryId(expanded ? null : quotation.id)
+                    }
+                  >
+                    <span>
+                      <strong>
+                        Version {quotation.version} ·{" "}
+                        {statusLabel[quotation.status]}
+                      </strong>
+                      <span>
+                        Sent{" "}
+                        {formatWhen(quotation.sentAt ?? quotation.createdAt)}
+                      </span>
+                    </span>
+                    <b>{formatPesosFromMinor(quotation.totalAmountMinor)}</b>
+                  </Button>
+                  {expanded && (
+                    <div className="quotation-history-body">
+                      <QuotationSummaryRead quotation={quotation} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <Pagination
+              page={pagination.page}
+              hasNextPage={!!nextCursor}
+              onPrevious={pagination.previous}
+              onNext={() => pagination.next(nextCursor)}
+              pending={loading || composerBusy}
+              label="Quotation history"
+            />
+          </section>
+        )}
     </section>
   );
 }

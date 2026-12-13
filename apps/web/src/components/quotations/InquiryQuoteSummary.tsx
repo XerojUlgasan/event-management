@@ -12,6 +12,9 @@ export type InquiryQuoteContext = {
   catalogPreview?: InquiryCatalogPreview;
   organizer: { id: string; slug: string };
   includedServices: ReadonlySet<string>;
+  arrangementEditor?: boolean;
+  onOpenPlanning?: (dayId?: string) => void;
+  onOpenBooking?: () => void;
   onChanged: (booking: BookingRequest) => void;
 };
 

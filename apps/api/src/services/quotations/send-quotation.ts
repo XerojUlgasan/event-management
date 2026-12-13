@@ -10,6 +10,7 @@ import {
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
 import { sql, type Kysely } from "kysely";
+import { quotationInputItemsSchema } from "../../controllers/quotations/schemas.js";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
@@ -35,6 +36,7 @@ import {
   closed,
   dto,
   failure,
+  quotationDayLinkError,
 } from "./quotation-context.js";
 
 class MissingBookingConversation extends Error {}
@@ -163,9 +165,17 @@ export async function sendQuotationService(
           400,
         );
 
+      const manualItems = quotationInputItemsSchema.safeParse(input.items);
+
+      if (!manualItems.success)
+        return failure("Invalid manual quotation items", 400);
+
       const items: QuotationItem[] = [
         ...addons,
-        ...input.items.map((item) => ({ ...item, id: item.id.toLowerCase() })),
+        ...manualItems.data.map((item) => ({
+          ...item,
+          id: item.id.toLowerCase(),
+        })),
       ];
 
       if (
@@ -197,6 +207,10 @@ export async function sendQuotationService(
           "The event scope changed. Refresh the quotation and review it again",
           409,
         );
+
+      const invalidDay = quotationDayLinkError(manualItems.data, scope.days);
+
+      if (invalidDay) return invalidDay;
 
       const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
       const now = new Date();
