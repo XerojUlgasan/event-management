@@ -313,6 +313,10 @@ before(async () => {
     if (path === `/inquiries/${inquiryId}/catalog`)
       return Response.json({ items: [venue], nextCursor: null });
 
+    const hasPackage = requestFields.inquiryDetails?.package !== null;
+    const hasVenuePreference =
+      requestFields.inquiryDetails?.venueMode !== "need_venue";
+
     if (path === `/inquiries/${inquiryId}/workflow`)
       return Response.json({
         revision: 3,
@@ -327,6 +331,10 @@ before(async () => {
               : null,
         canManageDays: true,
         datesAreAlternatives: false,
+        planningAvailable: hasPackage || hasVenuePreference,
+        hasPackage,
+        hasVenuePreference,
+        packageServices: [],
         days:
           requestFields.eventDays ??
           requestedDates.map((date) => eventDay(date)),

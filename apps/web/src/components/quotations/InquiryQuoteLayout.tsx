@@ -254,6 +254,7 @@ export function InquiryQuoteLayout({
 
           const detailsId = `${id}-day-${day.id}`;
           const photo = day.venueId && photos?.get(day.venueId);
+          const venue = day.venueName || day.venueDetails;
           const missingDetails =
             dayBlockers?.[day.id] ??
             (!dayBlockers && (!day.startsAt || !day.endsAt)
@@ -297,35 +298,35 @@ export function InquiryQuoteLayout({
                 </Button>
               </h3>
               <div className="quote-day-details" id={detailsId} hidden={!open}>
-                <div className="quote-arrangement">
-                  {photo ? (
-                    <CatalogThumbnail src={photo} />
-                  ) : (
-                    <span className="quote-arrangement-placeholder">
-                      <Icon name="calendar" size={20} />
-                    </span>
-                  )}
-                  <div>
-                    <strong>
-                      {day.venueName ?? day.venueDetails ?? "No venue selected"}
-                    </strong>
-                    {day.venueName && day.venueDetails && (
-                      <p>{day.venueDetails}</p>
+                {(venue || photo || day.services.length > 0 || day.setup) && (
+                  <div className="quote-arrangement">
+                    {photo ? (
+                      <CatalogThumbnail src={photo} />
+                    ) : (
+                      <span className="quote-arrangement-placeholder">
+                        <Icon name="calendar" size={20} />
+                      </span>
                     )}
-                    <p>
-                      {day.services.length
-                        ? day.services
+                    <div>
+                      {venue && <strong>{venue}</strong>}
+                      {day.venueName && day.venueDetails && (
+                        <p>{day.venueDetails}</p>
+                      )}
+                      {day.services.length > 0 && (
+                        <p>
+                          {day.services
                             .map((service) =>
                               service.hours == null
                                 ? service.name
                                 : `${service.name} · ${bookingHoursLabel(service.hours)}`,
                             )
-                            .join(", ")
-                        : "No services selected"}
-                    </p>
-                    {day.setup && <p>Setup: {day.setup}</p>}
+                            .join(", ")}
+                        </p>
+                      )}
+                      {day.setup && <p>Setup: {day.setup}</p>}
+                    </div>
                   </div>
-                </div>
+                )}
                 {items.map(adjustment)}
                 {editable && (
                   <div className="quote-controls">

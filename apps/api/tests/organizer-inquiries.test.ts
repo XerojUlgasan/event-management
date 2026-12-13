@@ -1922,7 +1922,12 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       action: {
         kind: "save_day",
         dayId: null,
-        day: { ...day, date: "2099-07-13", services: undefined },
+        day: {
+          ...day,
+          date: "2099-07-13",
+          venueId: venue.rows[0].id,
+          services: undefined,
+        },
       },
     },
     200,
@@ -1951,6 +1956,89 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     200,
   );
   assert.equal(quotation.totalAmountMinor, 1000000);
+  assert.ok(
+    quotation.scope.days.some(
+      ({ venueId }: { venueId: string | null }) => venueId === venue.rows[0].id,
+    ),
+  );
+
+  // A saved empty services list overrides the package inclusions on that day.
+  let cleared = saved;
+
+  for (const planned of saved.days) {
+    cleared = await scoped(
+      "/workflow",
+      {
+        requestId: randomUUID(),
+        expectedRevision: cleared.revision,
+        expectedBookingRevision: cleared.bookingRevision,
+        action: {
+          kind: "save_day",
+          dayId: planned.id,
+          day: {
+            ...day,
+            date: planned.date,
+            startsAt: `${planned.date}T01:00:00Z`,
+            endsAt: `${planned.date}T10:00:00Z`,
+          },
+        },
+      },
+      200,
+    );
+  }
+
+  const reloaded = await scoped("/workflow", undefined, 200);
+  assert.deepEqual(reloaded.submittedScope, workflow.submittedScope);
+  assert.match(reloaded.submittedScope.venue, /Social hall/);
+  assert.match(reloaded.submittedScope.services, /Beta Coordination/);
+  assert.deepEqual(
+    reloaded.checks.map(({ group }: { group: string }) => group),
+    ["date_and_crew", "date_and_crew", "date_and_crew", "budget"],
+  );
+  assert.ok(
+    reloaded.days.every(
+      ({ services }: { services: unknown[] }) => !services.length,
+    ),
+  );
+
+  const { preparation: revision } = await scoped(
+    "/quotations/prepare",
+    undefined,
+    200,
+  );
+  assert.deepEqual(revision.dayBlockers, {});
+  assert.deepEqual(revision.blockers, []);
+  const { quotation: revised } = await scoped(
+    "/quotations/send",
+    {
+      requestId: randomUUID(),
+      expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
+      expectedScopeRevision: revision.expectedScopeRevision,
+      expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
+      packageId: revision.packageId,
+      currentOffer: revision.currentOffer,
+      revisionReason: "Remove day venue and services",
+      items: [],
+    },
+    200,
+  );
+  assert.equal(revised.totalAmountMinor, quotation.totalAmountMinor);
+  assert.ok(
+    revised.scope.days.every(
+      ({
+        venueId,
+        services,
+      }: {
+        venueId: string | null;
+        services: unknown[];
+      }) => venueId === null && services.length === 0,
+    ),
+  );
+  const { quotations } = await scoped("/quotations", undefined, 200);
+  assert.deepEqual(
+    quotations.find(({ id }: { id: string }) => id === quotation.id).scope,
+    quotation.scope,
+  );
 
   await pool.query("update packages set archived_at = now() where id = $1", [
     pkg.rows[0].id,
@@ -1962,7 +2050,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   const { package: replacement } = await scoped(
     "/custom-package",
     {
-      expectedBookingUpdatedAt: saved.bookingRevision,
+      expectedBookingUpdatedAt: cleared.bookingRevision,
       name: "Replacement proposal",
       maxGuests: 100,
       price: { kind: "fixed", currency: "PHP", amountMinor: 900000 },
@@ -1978,7 +2066,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     { organizer_id: betaId, published_at: null },
   ]);
   assert.equal(next.preparation.packageId, replacement.id);
-  assert.equal(next.preparation.currentOffer.id, quotation.id);
+  assert.equal(next.preparation.currentOffer.id, revised.id);
 });
 
 test("an authorized admin can confirm despite an old owner-only rule, pinning one private handoff on retry", async () => {

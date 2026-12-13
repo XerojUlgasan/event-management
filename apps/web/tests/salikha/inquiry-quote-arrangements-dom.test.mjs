@@ -572,6 +572,41 @@ test("a concurrent organizer's saved draft requires a choice before saving", asy
   assert.ok(!requestLog.some(({ input }) => input));
 });
 
+test("a priced package-only quote shows the day without empty arrangements", async () => {
+  mockApi();
+  preparation = {
+    ...preparation,
+    baseAmountMinor: 19800000,
+    items: [],
+    blockers: [],
+    dayBlockers: {},
+    scope: {
+      ...scope,
+      days: [{ ...day, venueName: null, setup: null, services: [] }],
+      services: [],
+    },
+  };
+  await act(async () =>
+    renderQuote(InquiryQuotations, {
+      inquiry: booking,
+      organizer,
+      planningAvailable: true,
+      key: "package-only",
+    }),
+  );
+
+  const quoteDay = document.querySelector(".quote-day");
+  assert.ok(quoteDay);
+  assert.match(quoteDay.textContent, /Jul 8.*10:15.*5:00/);
+  assert.equal(quoteDay.querySelector(".quote-day-status"), null);
+  assert.equal(control("Send quote").disabled, false);
+  assert.equal(control("Save draft").disabled, false);
+  assert.doesNotMatch(
+    quoteDay.textContent,
+    /No venue selected|No services selected/,
+  );
+});
+
 test("standalone quotes show preferences and require a priced fee", async () => {
   mockApi();
   preparation = {
