@@ -24,6 +24,7 @@ export async function hasCatalogListingReferenceData(
           .where((eb) =>
             eb.or([
               eb("offer", "is not", null),
+              eb("event_day_id", "is not", null),
               eb("b.submitted_at", "is", null),
             ]),
           )

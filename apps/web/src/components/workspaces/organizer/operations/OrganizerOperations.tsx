@@ -57,7 +57,10 @@ import { MessageImages } from "../../../messages/MessageImages";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
+import {
+  QuotationEventScope,
+  QuotationItemDay,
+} from "../../../quotations/QuotationEventScope";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -98,6 +101,7 @@ import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
 import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
 import { ScheduleAgenda } from "./ScheduleAgenda";
+import "../../../../styles/workspaces/organizer/event-details.css";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
 
@@ -270,15 +274,56 @@ function InquiryDetails({
   const panels = [
     { value: "overview", label: "Overview" },
     { value: "planning", label: "Planning" },
-    ...(canQuote ? [{ value: "quotes", label: "Quotes" }] : []),
-    { value: "booking", label: "Booking" },
+    ...(canQuote
+      ? [
+          { value: "quotes", label: "Quotes" },
+          { value: "booking", label: "Booking" },
+        ]
+      : []),
   ];
   const [tab, setTab] = useState<string>(initialTab);
   const [visited, setVisited] = useState(new Set([tab]));
+  const [tabRequest, setTabRequest] = useState<{ tab: string }>();
+  const [planningRequest, setPlanningRequest] = useState<{ dayId?: string }>();
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
+  const [planningRevision, setPlanningRevision] = useState(0);
+  const [confirmed, setConfirmed] = useState(false);
   const { bookingRequest, attention } = inquiry;
   const inquiryId = bookingRequest.id;
+
+  const activeTab = panels.some(({ value }) => value === tab)
+    ? tab
+    : "overview";
+
+  const canOpenPreparation =
+    canQuote &&
+    bookingRequest.status !== "cancelled" &&
+    bookingRequest.status !== "declined";
+
+  useLayoutEffect(() => {
+    if (tabRequest)
+      document
+        .getElementById(`${tabId}-${tabRequest.tab}`)
+        ?.focus({ preventScroll: true });
+  }, [tabId, tabRequest]);
+
+  function openTab(value: string) {
+    setTab(value);
+    setVisited((previous) =>
+      previous.has(value) ? previous : new Set([...previous, value]),
+    );
+  }
+
+  function openLinkedTab(value: string) {
+    setTabRequest({ tab: value });
+    openTab(value);
+  }
+
+  function openPlanning(dayId?: string) {
+    setPlanningRequest({ dayId });
+    openLinkedTab("planning");
+  }
 
   function refreshConfirmation() {
     setConfirmationVersion((version) => version + 1);
@@ -286,94 +331,124 @@ function InquiryDetails({
   }
 
   return (
-    <Drawer
-      title={bookingRequest.eventType?.trim() || "Event details"}
-      onClose={onClose}
-      className="inquiry-drawer"
+    <InquiryWorkflowPanel
+      organizerId={organizerId}
+      inquiryId={inquiryId}
+      eventType={bookingRequest.eventType?.trim() || "Event inquiry"}
+      datePreference={bookingRequest.inquiryDetails.datePreference}
+      dateFlexible={bookingRequest.inquiryDetails.dateFlexible}
+      planningActive={activeTab === "planning"}
+      planningRequest={planningRequest}
+      refreshVersion={`${workflowVersion}:${inquiryTerminalState(bookingRequest)}`}
+      onChange={() => {
+        setPlanningRevision((version) => version + 1);
+        refreshConfirmation();
+      }}
     >
-      <div className="event-drawer-context">
-        <span>
-          {bookingRequest.inquiryDetails.contact.name?.trim() ||
-            "Customer name unavailable"}
-        </span>
-        <InquiryStatus inquiry={bookingRequest} attention={attention} />
-      </div>
-      <Tabs
-        role="tablist"
-        aria-label="Event details"
-        className="event-drawer-tabs"
-        items={panels.map((item) => ({
-          ...item,
-          id: `${tabId}-${item.value}`,
-          panelId: `${tabId}-panel-${item.value}`,
-        }))}
-        active={tab}
-        onChange={(value) => {
-          setTab(value);
-          setVisited((previous) => new Set([...previous, value]));
-        }}
-      />
-      {panels.map(({ value }) => (
-        <div
-          key={value}
-          role="tabpanel"
-          tabIndex={0}
-          hidden={tab !== value}
-          className="event-drawer-panel"
-          id={`${tabId}-panel-${value}`}
-          aria-labelledby={`${tabId}-${value}`}
+      {({ overview, planning, saving }) => (
+        <Dialog
+          title={
+            <>
+              <span>Event details</span>
+              <InquiryStatus inquiry={bookingRequest} attention={attention} />
+            </>
+          }
+          onClose={() => {
+            if (!saving) onClose();
+          }}
+          className="inquiry-drawer organizer-event-details"
         >
-          {value === "overview" && (
-            <InquiryRecord
-              inquiry={bookingRequest}
-              catalogPreview={inquiry.catalogPreview}
-            />
-          )}
-          {value === "planning" && visited.has(value) && (
-            <InquiryWorkflowPanel
-              key={`workflow-${workflowVersion}-${inquiryTerminalState(bookingRequest)}`}
-              organizerId={organizerId}
-              inquiryId={inquiryId}
-              contactName={bookingRequest.inquiryDetails.contact.name}
-              openDateCheck={initialTab === "planning"}
-              onChange={refreshConfirmation}
-            />
-          )}
-          {value === "quotes" && canQuote && visited.has(value) && (
-            <InquiryQuotations
-              key={inquiryId}
-              inquiry={bookingRequest}
-              organizer={{ id: organizerId, slug: organizerSlug }}
-              onChange={() => {
-                setWorkflowVersion((version) => version + 1);
-                refreshConfirmation();
-              }}
-              readOnly={!!(attention?.closed || attention?.confirmed)}
-            />
-          )}
-          {value === "booking" && visited.has(value) && (
-            <InquiryConfirmationPanel
-              key={`confirmation-${confirmationVersion}`}
-              organizerId={organizerId}
-              inquiryId={inquiryId}
-              accepted={bookingRequest.status === "accepted"}
-              preparationHref={
-                canQuote
-                  ? organizerPreparationHref(
-                      organizerWorkspaceHref(organizerId),
-                      inquiryId,
-                    )
-                  : undefined
-              }
-              onChange={() => {
-                setWorkflowVersion((version) => version + 1);
-                onChange();
-              }}
-            />
-          )}
-        </div>
-      ))}
-    </Drawer>
+          <p className="event-drawer-context">
+            {[
+              bookingRequest.eventType?.trim(),
+              bookingRequest.inquiryDetails.contact.name?.trim(),
+            ]
+              .filter(Boolean)
+              .join(" · ") || "Customer name unavailable"}
+          </p>
+          <Tabs
+            role="tablist"
+            aria-label="Event details"
+            className="event-drawer-tabs"
+            items={panels.map((item) => ({
+              ...item,
+              id: `${tabId}-${item.value}`,
+              panelId: `${tabId}-panel-${item.value}`,
+            }))}
+            active={activeTab}
+            onChange={openTab}
+          />
+          {panels.map(({ value }) => (
+            <div
+              key={value}
+              role="tabpanel"
+              tabIndex={0}
+              hidden={activeTab !== value}
+              className="event-drawer-panel"
+              id={`${tabId}-panel-${value}`}
+              aria-labelledby={`${tabId}-${value}`}
+            >
+              {value === "overview" && (
+                <div className="event-overview-grid">
+                  <InquiryRecord
+                    inquiry={bookingRequest}
+                    catalogPreview={inquiry.catalogPreview}
+                  />
+                  {overview}
+                </div>
+              )}
+              {value === "planning" && visited.has(value) && planning}
+              {value === "quotes" && canQuote && visited.has(value) && (
+                <InquiryQuotations
+                  key={inquiryId}
+                  inquiry={bookingRequest}
+                  organizer={{ id: organizerId, slug: organizerSlug }}
+                  planningRevision={planningRevision}
+                  onChange={() => {
+                    setWorkflowVersion((version) => version + 1);
+                    refreshConfirmation();
+                  }}
+                  readOnly={
+                    confirmed || !!(attention?.closed || attention?.confirmed)
+                  }
+                  onOpenPlanning={openPlanning}
+                  onOpenBooking={() => openLinkedTab("booking")}
+                />
+              )}
+              {value === "booking" && visited.has(value) && (
+                <InquiryConfirmationPanel
+                  key={inquiryId}
+                  organizerId={organizerId}
+                  inquiryId={inquiryId}
+                  accepted={bookingRequest.status === "accepted"}
+                  onOpenPlanning={openPlanning}
+                  preparationHref={
+                    canOpenPreparation
+                      ? organizerPreparationHref(
+                          organizerWorkspaceHref(organizerId),
+                          inquiryId,
+                        )
+                      : undefined
+                  }
+                  onChange={(bookingConfirmed) => {
+                    if (bookingConfirmed) setConfirmed(true);
+
+                    setWorkflowVersion((version) => version + 1);
+
+                    if (!bookingConfirmed)
+                      setPlanningRevision((version) => version + 1);
+
+                    onChange();
+                  }}
+                  refreshVersion={confirmationVersion}
+                  onOpenQuotes={() => openLinkedTab("quotes")}
+                />
+              )}
+            </div>
+          ))}
+        </Dialog>
+      )}
+    </InquiryWorkflowPanel>
   );
 }
 
@@ -674,22 +749,25 @@ function OrganizerThread({
     refresh,
   );
 
-  const [recordOpen, setRecordOpen] = useState<
-    "booking" | "overview" | undefined
-  >(() => {
-    if (selection.kind !== "inquiry" || typeof window === "undefined") return;
+  const [recordOpen, setRecordOpen] = useState<InquiryDetailsTab | undefined>(
+    () => {
+      if (selection.kind !== "inquiry" || typeof window === "undefined") return;
 
-    const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(window.location.search);
 
-    return params.get("inquiry") === selection.id &&
-      params.get("panel") === "booking"
-      ? "booking"
-      : undefined;
-  });
+      const panel = params.get("panel");
+
+      if (
+        params.get("inquiry") === selection.id &&
+        (panel === "booking" || panel === "planning")
+      )
+        return panel;
+    },
+  );
 
   // Consume the return link once so a later visit opens Messages normally.
   useEffect(() => {
-    if (recordOpen !== "booking") return;
+    if (recordOpen !== "booking" && recordOpen !== "planning") return;
 
     const url = new URL(window.location.href);
     url.searchParams.delete("panel");
@@ -707,7 +785,7 @@ function OrganizerThread({
               {...props}
               inquiry={inquiry}
               initialThread={thread}
-              openBooking={recordOpen === "booking"}
+              initialDetailsTab={recordOpen}
             />
           ) : inquiry ? (
             <div className="organizer-messages-placeholder">
@@ -717,6 +795,7 @@ function OrganizerThread({
               <p>No conversation is linked to this inquiry.</p>
               <Button
                 variant="secondary"
+                aria-haspopup="dialog"
                 onClick={() => setRecordOpen("overview")}
               >
                 Event details
@@ -747,11 +826,11 @@ function OrganizerThreadContent({
   onReply,
   inquiry,
   initialThread,
-  openBooking,
+  initialDetailsTab,
 }: OrganizerThreadProps & {
   inquiry?: InquiryDetail;
   initialThread: ChatThread;
-  openBooking: boolean;
+  initialDetailsTab?: InquiryDetailsTab;
 }) {
   const id = initialThread.conversation.id;
   const attention = inquiry?.attention;
@@ -793,7 +872,7 @@ function OrganizerThreadContent({
     conversation.customerName;
   const detailsId = useId();
   const [details, setDetails] = useState<InquiryDetailsTab | undefined>(
-    openBooking && inquiry ? "booking" : undefined,
+    inquiry ? initialDetailsTab : undefined,
   );
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -1033,7 +1112,7 @@ function OrganizerThreadContent({
                 aria-haspopup="dialog"
                 onClick={() => setDetails("planning")}
               >
-                Check date and crew
+                Open planning
               </Button>
             )}
           </div>
@@ -1382,7 +1461,13 @@ function QuotationDetail({
                   <ul className="organizer-quote-items" role="list">
                     {quote.items.map((item) => (
                       <li key={item.id}>
-                        <span>{item.description}</span>
+                        <span>
+                          {item.description}
+                          <QuotationItemDay
+                            scope={quote.scope}
+                            eventDayId={item.eventDayId}
+                          />
+                        </span>
                         <strong>
                           {item.amountMinor === null
                             ? "Unpriced"

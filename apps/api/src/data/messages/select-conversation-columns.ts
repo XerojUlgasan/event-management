@@ -24,7 +24,7 @@ export function selectConversationColumnsData(db: Database) {
           .selectFrom("event_days")
           .select(["day", "starts_at", "ends_at"])
           .whereRef("booking_request_id", "=", "br.id")
-          .where("status", "=", "requested")
+          .where("status", "in", ["requested", "scheduled"])
           .orderBy("day")
           .limit(1)
           .as("first_request"),

@@ -3,8 +3,6 @@ import {
   saveInquiryWorkflowSchema,
 } from "@event-management/contracts/inquiry-workflow";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { bodyLimit } from "hono/body-limit";
-import { SMALL_JSON_BODY_LIMIT_BYTES } from "../../constants/http.js";
 import {
   getInquiryWorkflow,
   saveInquiryWorkflow,
@@ -28,11 +26,6 @@ const responses = {
 };
 
 export function registerInquiryWorkflowRoutes(routes: OpenAPIHono<HonoEnv>) {
-  routes.post(
-    path.replace("{id}", ":id"),
-    bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
-  );
-
   routes.openapi(
     createRoute({
       method: "get",

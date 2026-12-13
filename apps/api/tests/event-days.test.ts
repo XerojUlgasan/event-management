@@ -185,196 +185,27 @@ async function accept(id: string) {
   ).bookingRequest;
 }
 
-async function schedule(id: string) {
-  const row = await current(id);
-
-  return read(
-    await call(schedulePath, "POST", {
-      bookingRequestId: id,
-      expectedUpdatedAt: row.updatedAt,
-    }),
-  );
-}
-
-test("admin schedules ready requested dates, preserves pending times, and reloads linked days without duplicates", async () => {
+test("dated plans stay requested until organizer confirmation", async () => {
   const inquiry = await booking();
   const timed = await saveTime(inquiry.id, "2027-01-01");
-  await read(
-    await call(schedulePath, "POST", {
-      bookingRequestId: inquiry.id,
-      expectedUpdatedAt: timed.updatedAt,
-    }),
-    409,
-  );
   const accepted = await accept(inquiry.id);
-  await read(
-    await call(schedulePath, "POST", {
-      bookingRequestId: inquiry.id,
-      expectedUpdatedAt: timed.updatedAt,
-    }),
-    409,
-  );
-  await read(
-    await call(
-      schedulePath,
-      "POST",
-      { bookingRequestId: inquiry.id, expectedUpdatedAt: accepted.updatedAt },
-      customerCookie,
-    ),
-    403,
-  );
-  const first = await schedule(inquiry.id);
-  assert.equal(first.eventDays.length, 1);
-  assert.equal(first.eventDays[0].day, "2027-01-01");
-  assert.equal("staffingStatus" in first.eventDays[0], false);
-  const reloaded = await current(inquiry.id);
-  assert.equal(reloaded.requestedDays[0].eventDayId, first.eventDays[0].id);
-  assert.equal(
-    reloaded.requestedDays[0].operationalSchedule.id,
-    first.eventDays[0].id,
-  );
-  assert.equal(reloaded.requestedDays[1].operationalSchedule, null);
-  assert.equal(reloaded.requestedDays[1].startsAt, null);
-  assert.equal((await schedule(inquiry.id)).eventDays.length, 1);
-  assert.equal((await current(inquiry.id)).updatedAt, reloaded.updatedAt);
-  await saveTime(inquiry.id, "2027-01-02");
-  assert.equal((await schedule(inquiry.id)).eventDays.length, 2);
-  const list = await read(
-    await call(`/admin/event-days?bookingRequestId=${inquiry.id}`),
-  );
-  assert.equal(list.eventDays.length, 2);
-  await pool.query(
-    "UPDATE packages SET name='Updated schedule package' WHERE id=$1",
-    [packageId],
-  );
-  const renamed = await read(
-    await call(`/admin/event-days?bookingRequestId=${inquiry.id}`),
-  );
-  assert.ok(
-    renamed.eventDays.every(
-      (day: { packageName: string }) =>
-        day.packageName === "Updated schedule package",
-    ),
-  );
-});
-
-test("scheduling validates the complete batch and serializes concurrent attempts", async () => {
-  const inquiry = await booking(["2027-02-01", "2027-02-02"]);
-  await accept(inquiry.id);
-  await saveTime(inquiry.id, "2027-02-01");
-  await pool.query(
-    `UPDATE event_days SET starts_at='2027-02-03T01:00:00Z', ends_at='2027-02-03T02:00:00Z'
-     WHERE booking_request_id=$1 AND status='requested' AND day='2027-02-02'`,
-    [inquiry.id],
-  );
-  const invalid = await current(inquiry.id);
-  await read(
-    await call(schedulePath, "POST", {
-      bookingRequestId: inquiry.id,
-      expectedUpdatedAt: invalid.updatedAt,
-    }),
-    400,
-  );
-  assert.equal(
-    (
-      await pool.query(
-        "SELECT id FROM event_days WHERE booking_request_id=$1 AND status='scheduled'",
-        [inquiry.id],
-      )
-    ).rowCount,
-    0,
-  );
-  assert.ok(
-    (await current(inquiry.id)).requestedDays.every(
-      (day: { eventDayId?: string }) => !day.eventDayId,
-    ),
-  );
-  await saveTime(inquiry.id, "2027-02-02");
-  const ready = await current(inquiry.id);
-
-  const attempts = await Promise.all(
-    [1, 2].map(() =>
-      call(schedulePath, "POST", {
-        bookingRequestId: inquiry.id,
-        expectedUpdatedAt: ready.updatedAt,
-      }),
-    ),
-  );
-
+  assert.equal(accepted.status, "accepted");
   assert.deepEqual(
-    attempts.map((response) => response.status).sort(),
-    [200, 409],
+    accepted.eventDays.map((day: { id: string; status: string }) => [
+      day.id,
+      day.status,
+    ]),
+    timed.eventDays.map((day: { id: string }) => [day.id, "requested"]),
   );
-  assert.equal(
-    (
-      await pool.query(
-        "SELECT id FROM event_days WHERE booking_request_id=$1 AND status='scheduled'",
-        [inquiry.id],
-      )
-    ).rowCount,
-    2,
-  );
-});
-
-test("moving a requested-day schedule preserves history and cancellation follows its replacement", async () => {
-  const inquiry = await booking(["2027-03-01"]);
-  await saveTime(inquiry.id, "2027-03-01");
-  await accept(inquiry.id);
-  const day = (await schedule(inquiry.id)).eventDays[0];
-  const replacement = (
-    await read(
-      await call(`/admin/event-days/${day.id}/move`, "POST", {
-        day: "2027-03-02",
-        startsAt: "2027-03-02T01:00:00Z",
-        endsAt: "2027-03-02T02:00:00Z",
-      }),
-    )
-  ).eventDay;
-  assert.notEqual(replacement.id, day.id);
-  assert.equal(replacement.status, "scheduled");
-  const movedDays = (
-    await read(await call(`/admin/event-days?bookingRequestId=${inquiry.id}`))
-  ).eventDays;
-
-  const oldDay = movedDays.find((item: { id: string }) => item.id === day.id);
-
-  assert.equal(oldDay.status, "moved");
-  assert.equal(oldDay.replacementEventDayId, replacement.id);
-  const reloaded = await current(inquiry.id);
-  assert.equal(reloaded.requestedDays[0].eventDayId, day.id);
-  assert.equal(
-    reloaded.requestedDays[0].operationalSchedule.id,
-    replacement.id,
-  );
-  await read(
-    await call(
-      `/booking-requests/${inquiry.id}/cancel`,
-      "PATCH",
-      { reason: "Plans changed" },
-      customerCookie,
-    ),
-  );
-  const cancelledDays = (
-    await read(await call(`/admin/event-days?bookingRequestId=${inquiry.id}`))
-  ).eventDays;
-  assert.equal(
-    cancelledDays.find((item: { id: string }) => item.id === replacement.id)
-      .status,
-    "cancelled",
-  );
-  assert.equal(
-    cancelledDays.find((item: { id: string }) => item.id === day.id).status,
-    "moved",
-  );
-  const cancelled = await current(inquiry.id);
-  assert.equal(cancelled.requestedDayCount, 1);
-  assert.equal(cancelled.requestedDays[0].date, "2027-03-01");
-  assert.equal(cancelled.requestedDays[0].startsAt, "2027-03-01T01:00:00.000Z");
-  assert.equal(cancelled.durationHours, 1);
-  assert.equal(cancelled.status, "cancelled");
-  assert.equal(
-    cancelled.requestedDays[0].operationalSchedule.status,
-    "cancelled",
+  const retired = await call(schedulePath, "POST", {
+    bookingRequestId: inquiry.id,
+    expectedUpdatedAt: accepted.updatedAt,
+  });
+  assert.equal(retired.status, 404);
+  assert.deepEqual(
+    (await read(await call(`/admin/event-days?bookingRequestId=${inquiry.id}`)))
+      .eventDays,
+    [],
   );
 });
 
@@ -394,7 +225,7 @@ test("Node and Edge expose catalog venues but no retired scheduling, staff or ch
       );
 
     assert.ok(document.paths["/v1/admin/venues"].get);
-    assert.ok(document.paths[`/v1${schedulePath}`]);
+    assert.equal(document.paths[`/v1${schedulePath}`], undefined);
 
     for (const method of ["GET", "POST", "PATCH"]) {
       for (const path of [

@@ -10,13 +10,23 @@ export async function getBookingRequestService(
   organizerId?: string,
   storefrontOnly = false,
 ) {
-  const row = await findBookingRequestData(
-    db,
-    id,
-    customerId,
-    organizerId,
-    storefrontOnly,
-  );
+  async function read(reader: Kysely<DB>) {
+    const row = await findBookingRequestData(
+      reader,
+      id,
+      customerId,
+      organizerId,
+      storefrontOnly,
+    );
 
-  return row ? (await bookingRequestDtos(db, [row]))[0]! : null;
+    return row ? (await bookingRequestDtos(reader, [row]))[0]! : null;
+  }
+
+  return db.isTransaction
+    ? read(db)
+    : db
+        .transaction()
+        .setIsolationLevel("repeatable read")
+        .setAccessMode("read only")
+        .execute(read);
 }

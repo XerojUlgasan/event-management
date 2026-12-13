@@ -18,6 +18,21 @@ let server,
   SharedCatalogCard,
   CatalogRecommendations;
 
+const eventDay = {
+  id: "event-day",
+  date: "2026-11-15",
+  startsAt: null,
+  endsAt: null,
+  endDate: null,
+  status: "requested",
+  venueId: null,
+  venueName: null,
+  venueDetails: null,
+  setup: null,
+  services: [],
+  replacementEventDayId: null,
+};
+
 before(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), "clemora-message-markdown-"));
   server = await createServer({
@@ -436,7 +451,7 @@ test("event cards use human-readable accessible labels", () => {
     timeZone: "Asia/Manila",
     inquiryDetails: { package: { name: "Celebration" }, dateFlexible: false },
     agreedDetails: {},
-    requestedDays: [{ date: "2026-11-15", startsAt: null, endsAt: null }],
+    eventDays: [eventDay],
   };
 
   const html = renderToStaticMarkup(
@@ -523,20 +538,32 @@ test("customer event cards show public milestones with an ordinary status fallba
     timeZone: "Asia/Manila",
     inquiryDetails: { package: { name: "Celebration" }, dateFlexible: false },
     agreedDetails: {},
-    requestedDays: [{ date: "2026-11-15", startsAt: null, endsAt: null }],
+    eventDays: [eventDay],
   };
 
   const render = (milestone) =>
     renderToStaticMarkup(
       createElement(CustomerEventTimeline, {
-        items: [{ ...base, salesMilestone: milestone }],
+        items: [
+          {
+            ...base,
+            salesMilestone: milestone,
+            eventDays:
+              milestone === "booking_confirmed"
+                ? [{ ...eventDay, status: "postponed" }]
+                : base.eventDays,
+          },
+        ],
         now: new Date("2026-11-14T12:00:00Z"),
         hasMore: false,
         onDetails() {},
       }),
     );
 
-  assert.match(render("booking_confirmed"), /Booking confirmed/);
+  const confirmed = render("booking_confirmed");
+  assert.match(confirmed, /Booking confirmed/);
+  assert.match(confirmed, /Schedule changes/);
+  assert.match(confirmed, /No days currently scheduled/);
   assert.match(render("quote_sent"), /Quote sent/);
   assert.match(render("inquiry_closed"), /Inquiry closed/);
   assert.match(render(null), /Under review/);

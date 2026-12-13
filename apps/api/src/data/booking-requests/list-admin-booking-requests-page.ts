@@ -39,7 +39,7 @@ export const listAdminBookingRequestsPageData = (
   if (input.preferredDate)
     query = query.where(sql<boolean>`exists (
       select 1 from event_days d where d.booking_request_id = booking_requests.id
-      and d.status = 'requested' and d.day = ${input.preferredDate}::date
+      and d.status in ('requested', 'scheduled') and d.day = ${input.preferredDate}::date
     )`);
 
   if (input.position)

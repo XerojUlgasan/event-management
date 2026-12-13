@@ -1,23 +1,23 @@
 import type {
   ConfirmationState,
   ConfirmInquiryInput,
-  SaveConfirmationRuleInput,
+  SaveInquiryBudgetReviewInput,
 } from "@event-management/contracts/inquiry-confirmation";
 import { organizerInquiryRequest } from "./organizer-operations";
 
 export const getInquiryConfirmation = (organizerId: string, id: string) =>
   organizerInquiryRequest<ConfirmationState>(organizerId, id, "/confirmation");
 
-export const saveConfirmationRule = (
+export const saveInquiryBudgetReview = (
   organizerId: string,
   id: string,
-  rule: SaveConfirmationRuleInput,
+  input: SaveInquiryBudgetReviewInput,
 ) =>
   organizerInquiryRequest<ConfirmationState>(
     organizerId,
     id,
-    "/confirmation/rule",
-    rule,
+    "/confirmation/budget",
+    input,
   );
 
 export const confirmInquiry = (

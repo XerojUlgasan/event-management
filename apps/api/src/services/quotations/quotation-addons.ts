@@ -16,10 +16,26 @@ export async function quotationAddons(
   pkg: Pick<Selectable<Packages>, "id" | "canvas">,
   lock: boolean,
 ) {
+  const assigned = new Set(
+    (
+      await trx
+        .selectFrom("event_services as service")
+        .innerJoin("event_days as day", "day.id", "service.event_day_id")
+        .select("service.service_id")
+        .where("service.booking_request_id", "=", booking.id)
+        .where("day.status", "=", "requested")
+        .where("service.service_id", "is not", null)
+        .distinct()
+        .execute()
+    ).map(({ service_id }) => service_id),
+  );
+
   const addons = (
     (await listEventServicesData(trx, [booking.id])).get(booking.id) ?? []
   ).flatMap(({ offer, id, serviceId, name }) =>
-    offer && id && serviceId ? [{ offer, id, serviceId, name }] : [],
+    offer && id && serviceId && assigned.has(serviceId)
+      ? [{ offer, id, serviceId, name }]
+      : [],
   );
 
   if (!addons.length) return [];

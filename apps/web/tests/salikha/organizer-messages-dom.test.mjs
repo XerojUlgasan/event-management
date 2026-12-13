@@ -220,8 +220,8 @@ before(async () => {
       lastCustomerMessageId: customerMessage.id,
       followUpDue: true,
       nextAction: "Call the venue",
-      closed: false,
-      confirmed: false,
+      closed: requestFields.status === "cancelled",
+      confirmed: requestFields.salesMilestone === "booking_confirmed",
       latestMessage: customerMessage.body,
     };
     const current = {
@@ -270,12 +270,13 @@ before(async () => {
           ...booking,
           requestedDays: requestedDates.length
             ? requestedDates.map((date) => ({
+                id: date,
                 date,
                 startsAt: null,
                 endsAt: null,
-                operationalSchedule: null,
               }))
             : null,
+          eventDays: requestedDates.map((date) => eventDay(date)),
           ...requestFields,
           inquiryDetails: {
             ...booking.inquiryDetails,
@@ -283,7 +284,6 @@ before(async () => {
           },
           agreedDetails,
           resolvedDetails: {
-            eventDate: requestedDates.length === 1 ? requestedDates[0] : null,
             guestCount: 22,
             venue: "Old hall",
             packageName:
@@ -313,8 +313,68 @@ before(async () => {
     if (path === `/inquiries/${inquiryId}/catalog`)
       return Response.json({ items: [venue], nextCursor: null });
 
+    if (path === `/inquiries/${inquiryId}/workflow`)
+      return Response.json({
+        revision: 3,
+        bookingRevision: "2026-12-06T02:00:00.000001Z",
+        budgetRevision: "a".repeat(64),
+        terminalState:
+          requestFields.status === "declined" ||
+          requestFields.status === "cancelled"
+            ? requestFields.status
+            : attention.confirmed
+              ? "confirmed"
+              : null,
+        canManageDays: true,
+        datesAreAlternatives: false,
+        days:
+          requestFields.eventDays ??
+          requestedDates.map((date) => eventDay(date)),
+        servicePreferences: [],
+        timeZone: "Asia/Manila",
+        bookingTimeZone: "Asia/Manila",
+        checks: [],
+        submittedScope: {},
+        agreedDetails,
+        resolvedDetails: {
+          guestCount: booking.inquiryDetails.guestCount,
+          budget:
+            requestFields.inquiryDetails?.budget ??
+            booking.inquiryDetails.budget,
+          ...agreedDetails,
+        },
+        followUp: null,
+        consultations: [],
+        history: [],
+        historyNextCursor: null,
+      });
+
     if (path === `/inquiries/${inquiryId}/confirmation`)
-      return Response.json({ brief: null, rule: null });
+      return Response.json({
+        canConfirm: false,
+        readOnly: Boolean(attention.confirmed || attention.closed),
+        dayCount: 0,
+        blockers: [],
+        currentQuote: null,
+        budget: { agreed: null, reviewed: false, revision: "a".repeat(64) },
+        brief: attention.confirmed
+          ? {
+              confirmedAt: "2099-03-01T00:00:00Z",
+              timeZone: "Asia/Manila",
+              days: [],
+              quotation: {
+                id: "00000000-0000-4000-8000-000000000001",
+                version: 1,
+                currency: "PHP",
+                totalMinor: 100000,
+                baseMinor: 100000,
+                items: [],
+                scope: null,
+              },
+              tasks: [],
+            }
+          : null,
+      });
 
     if (path === "/conversations" && !failInbox) {
       return Response.json({
@@ -596,37 +656,125 @@ test("missing conversations cannot expose a composer and an empty or failed list
   );
 });
 
-test("the compact organizer brief shows agreed details and preserves the submitted record", async () => {
+function eventDay(date, fields = {}) {
+  return {
+    id: date,
+    date,
+    startsAt: null,
+    endsAt: null,
+    endDate: null,
+    status: "requested",
+    replacementEventDayId: null,
+    venueId: null,
+    venueName: null,
+    venueDetails: null,
+    setup: null,
+    services: [],
+    ...fields,
+  };
+}
+
+test("Event details shows customer preferences once and keeps source request information", async () => {
   reset();
-  agreedDetails = {
-    guestCount: 30,
-    venue: "Garden Hall",
-    eventDate: "2099-03-01",
+  agreedDetails = { guestCount: 30 };
+  requestedDates = ["2099-03-01"];
+  requestFields = {
+    eventDays: [eventDay("2099-03-01", { venueName: "Garden Hall" })],
   };
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
-  assert.match(facts.textContent, /New.*Agreed date.*2099.*Agreed guests30/);
+  assert.match(facts.textContent, /New.*Planned dates.*2099.*Agreed guests30/);
+
+  const opener = find("button", "Event details");
+  opener.focus();
   await click("button", "Event details");
-  const tabList = container.querySelector("dialog [role=tablist]");
+  const dialog = container.querySelector("dialog");
+  assert.equal(dialog.open, true);
+  assert.match(
+    dialog.querySelector(".modal-title").textContent,
+    /Event details/,
+  );
+  assert.match(
+    dialog.querySelector(".event-drawer-context").textContent,
+    /Wedding.*Synthetic Customer/,
+  );
+
+  const tabList = dialog.querySelector("[role=tablist]");
   assert.deepEqual(
     [...tabList.querySelectorAll("button")].map((button) => button.textContent),
-    ["Overview", "Planning", "Booking"],
+    ["Overview", "Planning"],
   );
+  const overviewTab = tabList.querySelector("[aria-selected=true]");
+  assert.equal(overviewTab.textContent, "Overview");
+  const overview = document.getElementById(
+    overviewTab.getAttribute("aria-controls"),
+  );
+  assert.equal(overview.hidden, false);
+  assert.equal(overview.getAttribute("aria-labelledby"), overviewTab.id);
   assert.equal(
-    tabList.querySelector("[aria-selected=true]").textContent,
-    "Overview",
+    overview.querySelectorAll(".event-overview-section h2").length,
+    3,
   );
-  const brief = container.querySelector("dialog .inquiry-record");
-  assert.match(brief.textContent, /Agreed venueGarden Hall/);
-  const original = brief.querySelector("details");
-  assert.match(original.textContent, /Original request.*Date not provided/);
-  assert.match(original.textContent, /Guest count22/);
-  assert.match(original.textContent, /Original package/);
+  assert.match(
+    overview.textContent,
+    /Customer preferences.*Dates.*Mar 1, 2099.*VenueOutside venueOld hall/,
+  );
+  assert.match(overview.textContent, /Agreed details.*Guests30/);
+
+  for (const action of [
+    "Edit agreed details",
+    "Set follow-up",
+    "Add consultation",
+  ]) {
+    const button = find("button", action);
+    assert.ok(button.classList.contains("button-secondary"));
+    assert.equal(button.getAttribute("aria-haspopup"), "dialog");
+    assert.ok(button.querySelector("svg"));
+  }
+
+  assert.match(overview.textContent, /exceeds the selected package/);
+  assert.doesNotMatch(overview.textContent, /Garden Hall|Organizer extra/);
+  const original = overview.querySelector(".event-overview-record");
+  assert.match(original.textContent, /Requested guests22/);
   assert.match(original.textContent, /Interpreter2 hoursInclude rehearsal/);
-  assert.doesNotMatch(original.textContent, /Organizer extra/);
-  assert.match(brief.textContent, /Agreed details.*Guest count30/);
-  assert.match(brief.textContent, /exceeds the selected package/);
+  assert.doesNotMatch(original.textContent, /2099-03-01|Mar(?:ch)? 1, 2099/);
   assert.equal(original.open, false);
+
+  overviewTab.focus();
+  await act(async () =>
+    overviewTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    ),
+  );
+  const planningTab = tabList.querySelector("[aria-selected=true]");
+  assert.equal(planningTab.textContent, "Planning");
+  assert.equal(document.activeElement, planningTab);
+  assert.equal(overview.hidden, true);
+  const planning = document.getElementById(
+    planningTab.getAttribute("aria-controls"),
+  );
+  assert.equal(planning.hidden, false);
+  assert.match(planning.textContent, /Garden Hall/);
+
+  await act(async () =>
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
+  assert.equal(dialog.isConnected, false);
+  assert.equal(document.activeElement, opener);
+});
+
+test("a cancelled booking takes precedence over its historical confirmation", async () => {
+  reset();
+  requestFields = { status: "cancelled", salesMilestone: "booking_confirmed" };
+  await mount(inquiryId, "inquiries", true);
+  const context = container.querySelector(".organizer-inquiry-context");
+  assert.match(context.textContent, /Cancelled/);
+  assert.doesNotMatch(context.textContent, /Confirmed/);
+  await click("button", "Event details");
+  await click('[role="tab"]', "Booking");
+  const handoff = container.querySelector("dialog .inquiry-confirmation");
+  assert.match(handoff.textContent, /Quote v1/);
+  assert.doesNotMatch(handoff.textContent, /Open preparation/);
 });
 
 test("Messages links an accepted, unscheduled booking to its workspace preparation page for managers", async (t) => {
@@ -640,22 +788,46 @@ test("Messages links an accepted, unscheduled booking to its workspace preparati
   for (const manager of [true, false]) {
     await mount(inquiryId, "inquiries", manager);
     await click("button", "Event details");
+
+    if (!manager) {
+      assert.doesNotMatch(
+        container.querySelector('dialog [role="tablist"]').textContent,
+        /Booking|Quotes/,
+      );
+      assert.equal(container.querySelector(".inquiry-confirmation"), null);
+      continue;
+    }
+
     await click('[role="tab"]', "Booking");
     const link = container.querySelector("dialog .inquiry-confirmation a");
     assert.equal(
       link?.getAttribute("href"),
-      manager ? `${workspaceHref}/preparation/${inquiryId}` : undefined,
+      `${workspaceHref}/preparation/${inquiryId}`,
     );
   }
 });
 
-test("Back to booking opens the Booking panel directly and consumes the link", async () => {
+test("A direct booking or planning link opens its panel", async () => {
   reset();
+  await mount(inquiryId, "inquiries", false, "&panel=booking");
+  assert.equal(
+    container.querySelector('dialog [role="tab"][aria-selected="true"]')
+      ?.textContent,
+    "Overview",
+  );
+  assert.equal(container.querySelector(".inquiry-confirmation"), null);
   await mount(inquiryId, "inquiries", true, "&panel=booking");
   assert.equal(
     container.querySelector('dialog [role="tab"][aria-selected="true"]')
       ?.textContent,
     "Booking",
+  );
+  assert.equal(browser.location.search, `?inquiry=${inquiryId}`);
+  await mount(inquiryId, "inquiries", true, "&panel=planning");
+  assert.equal(
+    container.querySelector('dialog [role="tab"][aria-selected="true"]')
+      ?.textContent,
+    "Planning",
   );
   assert.equal(browser.location.search, `?inquiry=${inquiryId}`);
 });
@@ -665,43 +837,22 @@ test("separate requested days appear in the summary even without a single resolv
   requestedDates = ["2099-03-01", "2099-03-07"];
   await mount(inquiryId, "inquiries");
   const facts = container.querySelector(".organizer-inquiry-context");
-  assert.match(facts.textContent, /Requested date.*2099 \+ 1 more/);
+  assert.match(facts.textContent, /Planned dates.*2099 \+ 1 more/);
   await click("button", "Event details");
   assert.match(document.querySelector("dialog").textContent, /Mar 7, 2099/);
 });
 
-test("an explicitly cleared date stays cleared in the thread and original dates stay in the brief", async () => {
-  reset();
-  requestedDates = ["2099-03-01"];
-  agreedDetails = { eventDate: null };
-  await mount(inquiryId, "inquiries");
-  const facts = container.querySelector(".organizer-inquiry-context");
-  assert.match(facts.textContent, /Agreed dateNot provided/);
-  assert.doesNotMatch(facts.textContent, /2099/);
-  await click("button", "Event details");
-  assert.match(
-    container.querySelector(".inquiry-overview-date").textContent,
-    /Date not provided/,
-  );
-  assert.match(
-    container.querySelector("dialog details").textContent,
-    /Mar(?:ch)? 1, 2099/,
-  );
-});
-
-test("Overview shows local times and current terms while preserving the original request", async () => {
+test("Overview separates current agreement from the submitted budget and package", async () => {
   reset();
   catalogPreview = { packagePhotoUrl: "/v1/catalog-media/old", services: [] };
   requestedDates = ["2027-06-12"];
   requestFields = {
     timeZone: "Asia/Manila",
-    requestedDays: [
-      {
-        date: "2027-06-12",
+    eventDays: [
+      eventDay("2027-06-12", {
         startsAt: "2027-06-12T08:00:00Z",
-        endsAt: "2027-06-12T13:00:00Z",
-        operationalSchedule: null,
-      },
+        endsAt: "2027-06-12T14:00:00Z",
+      }),
     ],
     inquiryDetails: {
       budget: "PHP 120000",
@@ -712,32 +863,22 @@ test("Overview shows local times and current terms while preserving the original
   agreedDetails = {
     packageName: "Garden package",
     budget: null,
-    endTime: "22:00",
   };
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");
 
-  const overview = container.querySelector(".inquiry-overview");
-  const original = overview.querySelector(".inquiry-brief-details");
-  assert.equal(overview.querySelector(".inquiry-overview-package img"), null);
+  const overview = container.querySelector(".event-overview-grid");
+  const original = overview.querySelector(".event-overview-record");
   assert.equal(original.open, false);
-  assert.match(original.textContent, /Original package/);
-  assert.match(original.textContent, /₱120,000/);
-  const summary = overview.cloneNode(true);
-  summary.querySelector(".inquiry-brief-details").remove();
-  assert.match(summary.textContent, /Saturday, June 12, 2027/);
-  assert.match(summary.textContent, /4:00 PM – 10:00 PM/);
-  assert.match(summary.textContent, /Garden package.*Photo booth/);
+  assert.match(original.textContent, /Requested budget₱120,000/);
+  assert.match(overview.textContent, /Jun 12, 2027/);
+  assert.match(overview.textContent, /Original package.*Photo booth/);
+  assert.match(overview.textContent, /Keep the centerpieces low/);
   assert.match(
-    summary.textContent,
-    /Note from Synthetic.*Keep the centerpieces low/,
+    overview.textContent,
+    /Agreed details.*BudgetNot provided.*Garden package/,
   );
-  assert.doesNotMatch(summary.textContent, /Original package|120,000/);
-  assert.doesNotMatch(
-    summary.querySelector(".inquiry-overview-facts").textContent,
-    /Budget/,
-  );
-  assert.doesNotMatch(overview.textContent, /Check date and crew/);
+  assert.doesNotMatch(overview.textContent, /4:00 PM|10:00 PM|Open planning/);
 });
 
 test("Overview matches catalog photos by ID and separates included and requested services", async () => {
@@ -746,6 +887,7 @@ test("Overview matches catalog photos by ID and separates included and requested
     inquiryDetails: {
       package: { id: "pkg", name: "Garden celebration" },
     },
+    packageId: "pkg",
     requestedServices: [
       { serviceId: "flowers", name: "Florals" },
       { serviceId: "music", name: "String quartet" },
@@ -771,7 +913,7 @@ test("Overview matches catalog photos by ID and separates included and requested
   };
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");
-  const summary = container.querySelector(".inquiry-overview-services");
+  const summary = container.querySelector(".event-overview-section");
   assert.match(
     summary.textContent,
     /Garden celebration.*Included services.*Florals.*Requested services.*String quartet.*Custom styling/,
@@ -785,30 +927,35 @@ test("Overview matches catalog photos by ID and separates included and requested
   );
 });
 
-test("Agreed service text replaces photos and inclusions from the submitted request", async () => {
+test("Assigned day services and original preferences use distinct sections", async () => {
   reset();
   requestFields = {
-    packageName: "Garden",
+    eventDays: [
+      eventDay("2099-03-01", {
+        services: [
+          {
+            serviceId: null,
+            name: "Acoustic guitar",
+            hours: 3,
+            notes: null,
+            included: false,
+            updatedAt: null,
+          },
+        ],
+      }),
+    ],
     requestedServices: [{ serviceId: "music", name: "Strings" }],
   };
-  catalogPreview = {
-    packagePhotoUrl: "/v1/catalog-media/garden",
-    services: [
-      {
-        id: "music",
-        name: "Strings",
-        photoUrl: "/v1/catalog-media/strings",
-        included: true,
-      },
-    ],
-  };
-  agreedDetails = { services: "Acoustic guitar" };
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");
-  const summary = container.querySelector(".inquiry-overview-services");
-  assert.match(summary.textContent, /Agreed services.*Acoustic guitar/);
-  assert.doesNotMatch(summary.textContent, /Strings/);
-  assert.equal(summary.querySelectorAll("img").length, 1);
+  const overview = container.querySelector(".event-overview-grid");
+  assert.match(overview.textContent, /Strings/);
+  assert.doesNotMatch(overview.textContent, /Acoustic guitar/);
+
+  await click('[role="tab"]', "Planning");
+  const planning = container.querySelector(".event-drawer-panel:not([hidden])");
+  assert.match(planning.textContent, /Acoustic guitar/);
+  assert.doesNotMatch(planning.textContent, /Strings/);
 });
 
 test("Overview shows a flexible date and omits unavailable actions and empty optional rows", async () => {
@@ -829,18 +976,20 @@ test("Overview shows a flexible date and omits unavailable actions and empty opt
   };
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");
-  const overview = container.querySelector(".inquiry-overview");
+  const overview = container.querySelector(".event-overview-section");
   assert.match(overview.textContent, /Flexible date.*Any Saturday in June/);
   assert.match(overview.textContent, /Needs a venue/);
   assert.doesNotMatch(
-    overview.querySelector(".inquiry-overview-facts").textContent,
+    overview.querySelector(".event-overview-facts").textContent,
     /Budget/,
   );
   assert.equal(
-    overview.querySelector(
-      ".inquiry-overview-services, .inquiry-overview-note, button",
-    ),
+    overview.querySelector(".inquiry-overview-services, .inquiry-notes"),
     null,
+  );
+  assert.doesNotMatch(
+    container.querySelector(".event-overview-grid").textContent,
+    /Edit agreed details|Set follow-up|Add consultation|Close inquiry/,
   );
 });
 
@@ -872,7 +1021,7 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
   assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.match(
     container.querySelector(".organizer-inquiry-context").textContent,
-    /Requested dateNot provided/,
+    /Planned datesDate not provided/,
   );
   assert.match(
     container.querySelector('[role="log"]').textContent,

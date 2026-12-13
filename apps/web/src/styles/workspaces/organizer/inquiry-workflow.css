@@ -535,3 +535,133 @@
     flex: 1 1 100%;
   }
 }
+
+.planning-checks > .planning-days,
+.planning-day-history > .planning-days {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+
+.planning-days > .planning-day {
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.planning-day-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.625rem;
+}
+
+.planning-day-heading h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+  flex: 1 1 auto;
+}
+
+.planning-day-facts {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.planning-day-facts div {
+  display: grid;
+  grid-template-columns: minmax(4rem, 26%) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.planning-day-facts dt {
+  color: var(--text-secondary);
+}
+
+.planning-day-facts dd {
+  margin: 0;
+}
+
+.planning-day .planning-row {
+  padding-block: 0.625rem;
+}
+
+.planning-day-action,
+.planning-day-history {
+  margin-block-start: 1rem;
+}
+
+.planning-date-options {
+  margin-block: 0.75rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  font-size: 0.875rem;
+}
+
+.planning-date-options p {
+  margin: 0 0 0.5rem;
+}
+
+.planning-day-editor,
+.planning-editor-section,
+.planning-service-editor,
+.planning-move-check {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.planning-editor-section {
+  padding: 0.75rem;
+  margin: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.planning-editor-section legend {
+  padding-inline: 0.375rem;
+  font-weight: 600;
+}
+
+.planning-editor-section p {
+  margin: 0;
+}
+
+.planning-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem;
+}
+
+.planning-day-editor :is(.ui-field, .ui-control) {
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+
+.planning-service-editor,
+.planning-move-check {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: 0.75rem;
+}
+
+.planning-preference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.planning-preference .ui-field {
+  flex: 1 1 10rem;
+}
+
+.planning-move-check > label:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}

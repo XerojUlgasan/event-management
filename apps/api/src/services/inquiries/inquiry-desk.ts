@@ -117,32 +117,38 @@ export async function getInquiryDeskDetail(
   scope: InquiryScope,
   id: string,
 ) {
-  const row = await inquiryAttentionQuery(db, scope)
-    .selectAll()
-    .select(inquiryAttentionSelections)
-    .where("id", "=", id)
-    .executeTakeFirst();
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .setAccessMode("read only")
+    .execute(async (trx) => {
+      const row = await inquiryAttentionQuery(trx, scope)
+        .selectAll()
+        .select(inquiryAttentionSelections)
+        .where("id", "=", id)
+        .executeTakeFirst();
 
-  if (!row) return null;
+      if (!row) return null;
 
-  const [bookingRequest] = await bookingRequestDtos(db, [row]);
-  const booking = bookingRequest!;
+      const [bookingRequest] = await bookingRequestDtos(trx, [row]);
+      const booking = bookingRequest!;
 
-  const services = booking.requestedServices.filter((item) => !item.origin);
+      const services = booking.requestedServices.filter((item) => !item.origin);
 
-  const catalogPreview = await getInquiryCatalogPreview(
-    db,
-    scope.organizerId,
-    booking.inquiryDetails.package?.id ?? booking.packageId,
-    services.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
-  );
+      const catalogPreview = await getInquiryCatalogPreview(
+        trx,
+        scope.organizerId,
+        booking.inquiryDetails.package?.id ?? booking.packageId,
+        services.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
+      );
 
-  return {
-    bookingRequest: booking,
-    catalogPreview,
-    conversationId: row.conversation_id,
-    attention: attentionDto(row),
-  };
+      return {
+        bookingRequest: booking,
+        catalogPreview,
+        conversationId: row.conversation_id,
+        attention: attentionDto(row),
+      };
+    });
 }
 
 export function clearInquiryWait(

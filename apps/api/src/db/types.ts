@@ -89,6 +89,7 @@ export interface BookingRequests {
   agreed_details: Generated<Json>;
   created_at: Generated<Timestamp>;
   customer_id: string | null;
+  dates_are_alternatives: Generated<boolean>;
   event_type: string | null;
   id: Generated<string>;
   inquiry_details: Generated<Json>;
@@ -182,16 +183,21 @@ export interface EventDays {
   ends_at: Timestamp | null;
   id: Generated<string>;
   replacement_event_day_id: string | null;
-  requested_event_day_id: string | null;
+  setup: string | null;
   starts_at: Timestamp | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
+  venue_details: string | null;
+  venue_id: string | null;
+  venue_name: string | null;
+  venue_organizer_id: string | null;
 }
 
 export interface EventServices {
   added_by: string;
   booking_request_id: string;
   created_at: Generated<Timestamp>;
+  event_day_id: string | null;
   id: Generated<string>;
   notes: string | null;
   offer: Json | null;
@@ -248,12 +254,13 @@ export interface InquiryConsultations {
 
 export interface InquiryEventBriefs {
   booking_request_id: string;
+  budget_revision: string | null;
   confirmed_at: Generated<Timestamp>;
   confirmed_by: string;
-  evidence: string;
+  evidence: string | null;
   organizer_id: string;
   quotation_id: string;
-  rule_snapshot: Json;
+  rule_snapshot: Json | null;
   tasks: Generated<Json>;
 }
 
@@ -262,6 +269,7 @@ export interface InquiryFeasibilityChecks {
   check_type: string;
   checked_at: Timestamp | null;
   checked_by: string | null;
+  event_day_id: string | null;
   id: Generated<string>;
   is_stale: Generated<boolean>;
   note: string | null;

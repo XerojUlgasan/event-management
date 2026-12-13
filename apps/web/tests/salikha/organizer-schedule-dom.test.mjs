@@ -172,10 +172,13 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
     past,
     overnight,
     later,
-    ...["requested", "moved", "cancelled"].map((status) => ({
+    ...["requested", "postponed", "moved", "cancelled"].map((status) => ({
       ...overnight,
+      day: "2026-12-07",
       id: status,
       eventType: "Off calendar",
+      startsAt: "2026-12-07T01:00:00Z",
+      endsAt: "2026-12-07T02:00:00Z",
       status,
     })),
   ]);

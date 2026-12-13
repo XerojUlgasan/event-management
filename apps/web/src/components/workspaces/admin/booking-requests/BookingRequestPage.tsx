@@ -18,13 +18,10 @@ import {
 } from "../../../../lib/data/booking-requests/requests";
 import { getBookingPackage } from "../../../../lib/data/booking-requests/packages";
 import { ApiError } from "../../../../lib/http/request";
-import { durationLabel } from "../../../../lib/utils/booking-requests/duration";
 import { useRequestGeneration } from "../../../../lib/pagination/use-request-generation";
 import {
   AgreedDetails,
   CurrentPackage,
-  requestedSummary,
-  bookingDate,
   bookingDateTime,
   BookingStatusBadge,
 } from "../../../booking-requests/BookingRequestDisplay";
@@ -102,9 +99,7 @@ export function BookingRequestPage({
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [editStatus, setEditStatus] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
-  const [savingDay, setSavingDay] = useState(false);
   const [proposalRevision, setProposalRevision] = useState(0);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const changeStatusButton = useRef<HTMLButtonElement>(null);
   const historySummary = useRef<HTMLElement>(null);
@@ -136,7 +131,6 @@ export function BookingRequestPage({
           ? current
           : next,
       );
-      setRefreshKey((value) => value + 1);
     } catch (cause) {
       if (generation.isCurrent(current)) {
         setNeedsSignIn(cause instanceof ApiError && cause.status === 401);
@@ -189,7 +183,7 @@ export function BookingRequestPage({
         </a>
         <Button
           variant="link"
-          disabled={refreshing || savingStatus || savingDay}
+          disabled={refreshing || savingStatus}
           onClick={() => {
             setEditStatus(false);
             refreshWithNotice("Unable to refresh this booking request.");
@@ -239,7 +233,7 @@ export function BookingRequestPage({
                   ref={changeStatusButton}
                   variant="secondary"
                   size="small"
-                  disabled={savingStatus || refreshing || savingDay}
+                  disabled={savingStatus || refreshing}
                   onClick={() => setEditStatus(true)}
                 >
                   Change status
@@ -249,7 +243,7 @@ export function BookingRequestPage({
             {pageTab === "details" && (
               <>
                 {editStatus && canChangeStatus && (
-                  <div inert={refreshing || savingDay || undefined}>
+                  <div inert={refreshing || undefined}>
                     <BookingStatusEditor
                       key={`${item.id}:${item.status}`}
                       item={item}
@@ -305,22 +299,21 @@ export function BookingRequestPage({
                 label: "Details",
                 id: "booking-tab-details",
                 panelId: detailsPanelId,
-                disabled: (savingDay || savingStatus) && pageTab !== "details",
+                disabled: savingStatus && pageTab !== "details",
               },
               {
                 value: "package",
                 label: "Package",
                 id: "booking-tab-package",
                 panelId: packagePanelId,
-                disabled: (savingDay || savingStatus) && pageTab !== "package",
+                disabled: savingStatus && pageTab !== "package",
               },
               {
                 value: "quotation",
                 label: "Quotation",
                 id: "booking-tab-quotation",
                 panelId: quotationPanelId,
-                disabled:
-                  (savingDay || savingStatus) && pageTab !== "quotation",
+                disabled: savingStatus && pageTab !== "quotation",
               },
             ]}
           />
@@ -342,25 +335,6 @@ export function BookingRequestPage({
                     <div>
                       <dt>Event type</dt>
                       <dd>{item.eventType}</dd>
-                    </div>
-                    <div>
-                      <dt>Requested dates</dt>
-                      <dd>
-                        {item.requestedDays?.length
-                          ? item.requestedDays
-                              .map((day) => bookingDate(day.date))
-                              .join(", ")
-                          : requestedSummary(item)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Duration</dt>
-                      <dd>
-                        {durationLabel(
-                          item.requestedDayCount,
-                          item.durationHours,
-                        )}
-                      </dd>
                     </div>
                     <InquirySelections details={item.inquiryDetails} />
                   </dl>
@@ -395,7 +369,7 @@ export function BookingRequestPage({
                 <CurrentPackage booking={item} />
                 <BookingOfferAddons
                   booking={item}
-                  disabled={refreshing || savingStatus || savingDay}
+                  disabled={refreshing || savingStatus}
                   onChanged={setItem}
                 />
                 {!readOnly && (
@@ -405,18 +379,7 @@ export function BookingRequestPage({
                   </p>
                 )}
               </section>
-              <div
-                inert={savingStatus || refreshing || undefined}
-                aria-busy={savingStatus || refreshing}
-              >
-                <AdminEventDays
-                  key={item.id}
-                  booking={item}
-                  onBookingChanged={refresh}
-                  refreshKey={refreshKey}
-                  onBusyChange={setSavingDay}
-                />
-              </div>
+              <AdminEventDays key={item.id} booking={item} />
             </div>
           )}
           {pageTab === "package" && (

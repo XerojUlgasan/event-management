@@ -8,7 +8,11 @@ import type {
   PackagePrice,
   ServicePricing,
 } from "@event-management/contracts/catalog";
-import type { InquiryAgreedScope } from "@event-management/contracts/inquiry-workflow";
+import type {
+  BookingEventDay,
+  InquiryAgreedScope,
+  InquirySubmittedScope,
+} from "@event-management/contracts/inquiry-workflow";
 import { request } from "../../http/request";
 import { organizerInquiryRequest } from "./organizer-operations";
 
@@ -40,23 +44,10 @@ export type BookingRequest = {
   timeZone: string;
   inquiryDetails: InquiryDetails;
   agreedDetails: InquiryAgreedScope;
-  resolvedDetails: InquiryAgreedScope;
+  resolvedDetails: InquirySubmittedScope;
+  eventDays: BookingEventDay[];
   requestedDays:
-    | {
-        date: string;
-        startsAt: string | null;
-        endsAt: string | null;
-        eventDayId?: string;
-        operationalSchedule: {
-          id: string;
-          day: string;
-          startsAt: string;
-          endsAt: string;
-          timeZone: string;
-          status: string;
-        } | null;
-      }[]
-    | null;
+    Pick<BookingEventDay, "id" | "date" | "startsAt" | "endsAt">[] | null;
   durationMode: "one_day" | "multi_day" | null;
   requestedDayCount: number | null;
   durationHours: number | null;

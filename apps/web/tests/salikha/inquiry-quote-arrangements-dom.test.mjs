@@ -1,0 +1,564 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
+import { createServer } from "vite";
+
+const inquiryPath = "/v1/organizer-operations/inquiries/inquiry";
+const sentAt = "2026-12-04T04:00:00.000Z";
+const serviceId = "256e40c7-4ffa-46ae-a0a9-f0b014494f8c";
+const firstDayId = "4980a390-f405-4d5d-b615-e125bac3e80a";
+const nextDayId = "b4302c2c-bad0-472c-9cf9-1f0d38687f9d";
+
+const day = {
+  id: firstDayId,
+  date: "2099-07-08",
+  startsAt: "2099-07-08T10:15:00+08:00",
+  endsAt: "2099-07-08T17:00:00+08:00",
+  endDate: "2099-07-08",
+  venueId: null,
+  venueName: "Garden Hall",
+  venueDetails: null,
+  setup: "Outdoor setup",
+  services: [{ serviceId, name: "Sound system", hours: 4 }],
+};
+
+const scope = {
+  eventType: "Wedding",
+  days: [
+    day,
+    { ...day, id: nextDayId, date: "2099-07-09", startsAt: null, endsAt: null },
+  ],
+  timeZone: "Asia/Manila",
+  guestCount: 50,
+  packageName: "Garden package",
+  agreedPackageName: null,
+  budget: "4,000",
+  services: ["Chairs"],
+  commitments: null,
+  terms: null,
+};
+
+const booking = {
+  id: "inquiry",
+  updatedAt: "booking-1",
+  status: "under_review",
+  eventType: "Wedding",
+  packageId: "package",
+  inquiryDetails: { contact: {} },
+  requestedServices: [],
+};
+
+const organizer = { id: "organizer", slug: "organizer" };
+
+const addon = {
+  id: serviceId,
+  direction: "add",
+  kind: "addition",
+  amountMinor: 100000,
+  serviceId,
+  description: "Sound system",
+  addon: {
+    totalHours: 4,
+    source: { packageId: "package", addonId: serviceId },
+  },
+};
+
+let browser,
+  server,
+  cache,
+  act,
+  createElement,
+  root,
+  NotificationProvider,
+  InquiryQuotations,
+  Quotations;
+let preparation, currentOffer, quotations, requestLog;
+const nativeFetch = globalThis.fetch;
+
+before(async () => {
+  browser = new Window({ url: "http://localhost/app/organizers/organizer" });
+
+  for (const name of [
+    "window",
+    "document",
+    "navigator",
+    "HTMLElement",
+    "HTMLDialogElement",
+    "MutationObserver",
+    "Element",
+    "Node",
+    "Event",
+  ]) {
+    Object.defineProperty(globalThis, name, {
+      value: browser[name],
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  ({ act, createElement } = await import("react"));
+  const { createRoot } = await import("react-dom/client");
+  root = createRoot(document.body);
+  cache = await mkdtemp(join(tmpdir(), "inquiry-quote-arrangements-"));
+  server = await createServer({
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    cacheDir: cache,
+    configFile: false,
+    appType: "custom",
+    server: { middlewareMode: true, ws: false },
+    esbuild: { jsx: "automatic" },
+    resolve: {
+      noExternal: ["@uiw/react-markdown-preview"],
+      external: ["@babel/runtime"],
+    },
+    ssr: {
+      noExternal: [
+        "@uiw/react-markdown-preview",
+        "@uiw/react-md-editor",
+        "@event-management/ui",
+      ],
+    },
+    logLevel: "silent",
+  });
+  ({ NotificationProvider } = await server.ssrLoadModule(
+    "/@fs" +
+      fileURLToPath(
+        new URL(
+          "../../../../packages/ui/src/molecules/NotificationProvider.tsx",
+          import.meta.url,
+        ),
+      ),
+  ));
+  ({ InquiryQuotations } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryQuotations.tsx",
+  ));
+  ({ Quotations } = await server.ssrLoadModule(
+    "/src/components/quotations/Quotations.tsx",
+  ));
+});
+
+after(async () => {
+  if (root) await act(async () => root.unmount());
+
+  globalThis.fetch = nativeFetch;
+  await server?.close();
+  browser?.close();
+
+  if (cache) await rm(cache, { recursive: true, force: true });
+});
+
+function renderQuote(Component, props) {
+  root.render(
+    createElement(NotificationProvider, null, createElement(Component, props)),
+  );
+}
+
+function mockApi() {
+  currentOffer = null;
+  quotations = [];
+  requestLog = [];
+  preparation = {
+    scope: structuredClone(scope),
+    draft: null,
+    bookingRequestId: booking.id,
+    baseAmountMinor: 250000,
+    packageId: "package",
+    expectedBookingUpdatedAt: booking.updatedAt,
+    expectedPackageUpdatedAt: "package-1",
+    expectedScopeRevision: "scope-1",
+    currentOffer: null,
+    items: [addon],
+  };
+
+  globalThis.fetch = async (url, options) => {
+    const { pathname } = new URL(url);
+    const input = options.body ? JSON.parse(options.body) : null;
+
+    requestLog.push({ pathname, input });
+
+    switch (pathname) {
+      case inquiryPath:
+        return Response.json({ bookingRequest: booking });
+      case inquiryPath + "/package":
+        return Response.json({
+          package: { id: "package", sections: [], packageType: "catalog" },
+          bookingUpdatedAt: booking.updatedAt,
+        });
+      case inquiryPath + "/quotations":
+        return Response.json({ quotations, currentOffer, nextCursor: null });
+      case inquiryPath + "/quotations/prepare":
+        return Response.json({ preparation });
+      case inquiryPath + "/quotations/draft":
+        preparation.draft = {
+          revision: "draft-1",
+          items: input.items,
+          terms: input.terms,
+          revisionReason: input.revisionReason,
+        };
+
+        return Response.json({ draft: preparation.draft });
+      case inquiryPath + "/quotations/send": {
+        const items = [addon, ...input.items];
+
+        const quotation = {
+          id: input.requestId,
+          version: quotations.length + 1,
+          status: "sent",
+          baseAmountMinor: preparation.baseAmountMinor,
+          totalAmountMinor: items.reduce(
+            (total, item) =>
+              total +
+              (item.direction === "add" ? item.amountMinor : -item.amountMinor),
+            preparation.baseAmountMinor,
+          ),
+          offeredPackageId: preparation.packageId,
+          revisionReason: input.revisionReason,
+          sentAt,
+          updatedAt: input.requestId,
+          scope: { ...preparation.scope, terms: input.terms },
+          items,
+          previousQuotationId: currentOffer?.id ?? null,
+        };
+
+        quotations = [
+          quotation,
+          ...quotations.map((previous) => ({
+            ...previous,
+            status: "superseded",
+            supersededAt: sentAt,
+          })),
+        ];
+        currentOffer = quotation;
+        preparation = {
+          ...preparation,
+          currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
+          scope: quotation.scope,
+          items,
+          draft: null,
+        };
+
+        return Response.json({ quotation });
+      }
+      default: {
+        const quote = quotations.find(
+          ({ id }) => pathname === "/v1/quotations/" + id,
+        );
+
+        assert.ok(quote, `Unexpected request ${pathname}`);
+
+        return Response.json({ quotation: quote });
+      }
+    }
+  };
+}
+
+function control(label, within = document) {
+  const button = [...within.querySelectorAll("button")].find(
+    (node) =>
+      !node.closest("[hidden]") &&
+      (node.getAttribute("aria-label") ?? node.textContent.trim()).startsWith(
+        label,
+      ),
+  );
+
+  assert.ok(button, `Missing button "${label}"`);
+
+  return button;
+}
+
+async function click(label, within) {
+  const button = control(label, within);
+
+  await act(async () => {
+    button.focus();
+    button.click();
+  });
+
+  return button;
+}
+
+function field(label, within = document) {
+  const element = [...within.querySelectorAll("label")].find(
+    (node) =>
+      node.textContent.trim() === label ||
+      node.firstElementChild?.textContent.trim() === label,
+  );
+
+  const input = element?.control;
+
+  assert.ok(input, `Missing field "${label}"`);
+
+  return input;
+}
+
+async function change(input, value) {
+  const prototype = Object.getPrototypeOf(input);
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(prototype, "value").set.call(input, value);
+    input.dispatchEvent(
+      new browser.Event(input.tagName === "SELECT" ? "change" : "input", {
+        bubbles: true,
+      }),
+    );
+  });
+}
+
+async function adjustment(description, amount, options = {}) {
+  const dialog = document.querySelector("dialog[open]");
+
+  assert.ok(dialog);
+
+  if (options.day !== undefined)
+    await change(field("Applies to", dialog), options.day);
+
+  if (options.type) await change(field("Item type", dialog), options.type);
+
+  if (description !== undefined)
+    await change(field("Description", dialog), description);
+
+  if (amount !== undefined) await change(field("Amount (PHP)", dialog), amount);
+
+  assert.match(dialog.textContent, /New quote total/);
+  const submit = control(options.edit ? "Save changes" : "Add item", dialog);
+  assert.ok(!submit.disabled, "A complete fee enables submission");
+  await act(async () => {
+    submit.form.dispatchEvent(
+      new browser.Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  assert.ok(
+    !document.querySelector("dialog[open]"),
+    "Adjustment dialog closes",
+  );
+}
+
+test("day adjustments support keyboard dialogs, moving, saving, refreshing and removing", async () => {
+  mockApi();
+  const edited = [];
+  let changed = 0;
+
+  const props = {
+    inquiry: booking,
+    organizer,
+    onChange: () => changed++,
+    onOpenPlanning: (id) => edited.push(id),
+  };
+
+  const render = async (key, planningRevision) =>
+    act(async () =>
+      renderQuote(InquiryQuotations, { ...props, key, planningRevision }),
+    );
+
+  await render("first", 0);
+  const layout = document.querySelector(".quote-layout");
+
+  assert.ok(layout);
+  assert.match(
+    layout.querySelector(".quote-balance").textContent,
+    /₱3,500.00.*₱500.00 under budget/,
+  );
+  assert.equal(
+    layout.querySelector(".quote-ledger").textContent.match(/Sound system/g)
+      .length,
+    1,
+  );
+  assert.equal(control("Day 2").getAttribute("aria-expanded"), "false");
+  await click("Expand all");
+  assert.equal(control("Day 2").getAttribute("aria-expanded"), "true");
+  await click("Edit day: Day 2");
+  assert.deepEqual(edited, [nextDayId]);
+
+  const opener = await click("Add fee or discount to Day 2");
+  let dialog = document.querySelector("dialog[open]");
+  assert.ok(
+    document.activeElement === field("Description", dialog),
+    "Description receives focus",
+  );
+  await act(async () =>
+    dialog.dispatchEvent(new browser.Event("cancel", { cancelable: true })),
+  );
+  assert.ok(
+    document.activeElement === opener,
+    "Closing the dialog restores focus",
+  );
+
+  await click("Add fee or discount to Day 2");
+  await adjustment("Delivery", "150");
+  assert.match(
+    layout.querySelector(".quote-day-totals").textContent,
+    /Jul 9.*₱150.00/,
+  );
+  await click("Edit fee: Delivery");
+  await adjustment(undefined, undefined, { edit: true, day: "" });
+  assert.ok(!layout.querySelector(".quote-day-totals"));
+  assert.match(layout.querySelector(".quote-ledger").textContent, /Delivery/);
+
+  await click("Add fee or discount to Day 1");
+  await adjustment("Setup saving", "50", { type: "deduct" });
+  await click("Save draft");
+  assert.equal(changed, 1);
+  assert.deepEqual(
+    preparation.draft.items.map(({ eventDayId, direction }) => [
+      eventDayId,
+      direction,
+    ]),
+    [
+      [null, "add"],
+      [firstDayId, "deduct"],
+    ],
+  );
+
+  await render("reopen", 0);
+  assert.ok(control("Edit discount: Setup saving"));
+  await click("Edit discount: Setup saving");
+  await adjustment(undefined, "75", { edit: true });
+
+  preparation.scope = {
+    ...preparation.scope,
+    days: preparation.scope.days.slice(1),
+  };
+  await render("reopen", 1);
+  assert.match(
+    document.querySelector(".quote-removed").textContent,
+    /Setup saving.*₱75.00/,
+  );
+  assert.equal(control("Send quote").disabled, true);
+  assert.equal(control("Save draft").disabled, true);
+  await click("Edit discount: Setup saving");
+  dialog = document.querySelector("dialog[open]");
+  await click("Remove item", dialog);
+  assert.ok(!document.querySelector(".quote-removed"));
+  await click("Save draft");
+  assert.deepEqual(
+    preparation.draft.items.map(({ description }) => description),
+    ["Delivery"],
+  );
+  assert.equal(changed, 2);
+});
+
+test("send and revise preserve the day shown in the customer’s exact sent version", async () => {
+  mockApi();
+  let reviewed = 0;
+
+  const props = {
+    inquiry: booking,
+    organizer,
+    onOpenBooking: () => reviewed++,
+  };
+
+  const render = async (planningRevision) =>
+    act(async () =>
+      renderQuote(InquiryQuotations, {
+        ...props,
+        key: "send",
+        planningRevision,
+      }),
+    );
+
+  await render(0);
+  await click("Add fee or discount to Day 1");
+  await adjustment("Delivery", "150");
+  await click("Send quote");
+  const first = currentOffer;
+  assert.ok(document.activeElement === control("Review booking"));
+  assert.equal(first.items[1].eventDayId, firstDayId);
+  assert.equal(first.totalAmountMinor, 365000);
+  await click("Review booking");
+  assert.equal(reviewed, 1);
+
+  preparation.scope = {
+    ...preparation.scope,
+    days: preparation.scope.days.slice(1),
+  };
+  await render(1);
+  await click("Edit fee: Delivery");
+  await adjustment(undefined, undefined, { edit: true, day: nextDayId });
+  assert.equal(control("Send revised quote").disabled, true);
+  await change(
+    field("Reason for the revision"),
+    "Moved to the second event day",
+  );
+  await click("Send revised quote");
+  assert.equal(currentOffer.revisionReason, "Moved to the second event day");
+  assert.equal(currentOffer.items[1].eventDayId, nextDayId);
+
+  await click("View sent versions");
+  const dialog = document.querySelector("dialog[open]");
+  await change(field("Version", dialog), first.id);
+  assert.match(dialog.textContent, /Delivery.*Day 1 · Jul 8/);
+
+  await act(async () =>
+    renderQuote(Quotations, { admin: false, quotationId: first.id }),
+  );
+
+  const line = [...document.querySelectorAll(".quotation-summary-line")].find(
+    (node) => node.textContent.includes("Delivery"),
+  );
+
+  assert.match(line.textContent, /Day 1 · Jul 8/);
+  assert.ok(
+    requestLog.some(
+      ({ pathname }) => pathname === `/v1/quotations/${first.id}`,
+    ),
+  );
+});
+
+test("a concurrent organizer's saved draft requires a choice before saving", async () => {
+  mockApi();
+  const props = { inquiry: booking, organizer, key: "competing" };
+
+  const render = (planningRevision) =>
+    act(async () =>
+      renderQuote(InquiryQuotations, { ...props, planningRevision }),
+    );
+
+  await render(0);
+  await click("Add fee or discount to Day 1");
+  await adjustment("Local delivery", "150");
+
+  preparation.draft = {
+    revision: "another-draft",
+    items: [
+      {
+        id: "11a75712-f3bb-4ce8-943b-e17fb1f52f1b",
+        description: "Remote delivery",
+        direction: "add",
+        kind: "addition",
+        amountMinor: 25000,
+        serviceId: null,
+        eventDayId: nextDayId,
+      },
+    ],
+    terms: "Remote terms",
+    revisionReason: null,
+  };
+  await render(1);
+  assert.match(
+    document.querySelector(".quote-conflict").textContent,
+    /Remote delivery.*Remote terms/,
+  );
+  assert.match(
+    document.querySelector(".quote-days").textContent,
+    /Local delivery/,
+  );
+  assert.equal(control("Save draft").disabled, true);
+  assert.equal(control("Send quote").disabled, true);
+
+  await click("Use saved draft");
+  assert.ok(!document.querySelector(".quote-conflict"));
+  assert.doesNotMatch(
+    document.querySelector(".quote-days").textContent,
+    /Local delivery/,
+  );
+  assert.match(
+    document.querySelector(".quote-days").textContent,
+    /Remote delivery/,
+  );
+  assert.ok(!requestLog.some(({ input }) => input));
+});

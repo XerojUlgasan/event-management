@@ -253,6 +253,84 @@ test("inquiry consolidation upgrades existing data and preserves ownership and h
       { history: null, rules: null },
     );
 
+    await db.query(
+      await readFile(
+        new URL("20261213144000_confirm_reviewed_booking/migration.sql", root),
+        "utf8",
+      ),
+    );
+    assert.deepEqual(
+      (
+        await db.query(
+          `SELECT rule_snapshot, evidence, budget_revision FROM inquiry_event_briefs
+         WHERE booking_request_id=$1`,
+          [confirmed],
+        )
+      ).rows[0],
+      {
+        rule_snapshot: { authority: "owner" },
+        evidence: "Approved",
+        budget_revision: null,
+      },
+    );
+    assert.deepEqual(
+      (
+        await db.query("SELECT confirmation_rule FROM organizers WHERE id=$1", [
+          organizer,
+        ])
+      ).rows[0].confirmation_rule,
+      state.confirmation_rule,
+    );
+
+    const currentQuote = randomUUID();
+    await db.query(
+      `INSERT INTO quotations(id,booking_request_id,offered_package_id,created_by,version,
+         base_amount_minor,total_amount_minor,status,sent_at)
+       VALUES($1,$2,$3,$4,1,100000,100000,'sent',$5)`,
+      [currentQuote, open, packageId, actor, at],
+    );
+    const recordReviewedBooking = `INSERT INTO inquiry_event_briefs(
+        booking_request_id, organizer_id, quotation_id, confirmed_by, budget_revision)
+      VALUES($1,$2,$3,$4,$5) RETURNING rule_snapshot, evidence, budget_revision`;
+    await assert.rejects(
+      db.query(recordReviewedBooking, [
+        open,
+        organizer,
+        currentQuote,
+        actor,
+        null,
+      ]),
+      { code: "23514" },
+    );
+    await assert.rejects(
+      db.query(recordReviewedBooking, [
+        open,
+        organizer,
+        currentQuote,
+        actor,
+        "invalid",
+      ]),
+      { code: "23514" },
+    );
+    const budgetRevision = "a".repeat(64);
+    assert.deepEqual(
+      (
+        await db.query(recordReviewedBooking, [
+          open,
+          organizer,
+          currentQuote,
+          actor,
+          budgetRevision,
+        ])
+      ).rows[0],
+      { rule_snapshot: null, evidence: null, budget_revision: budgetRevision },
+    );
+    await db.query(
+      "DELETE FROM inquiry_event_briefs WHERE booking_request_id=$1",
+      [open],
+    );
+    await db.query("DELETE FROM quotations WHERE id=$1", [currentQuote]);
+
     const duplicate = `INSERT INTO audit_events(organizer_id,action,entity_type,entity_id,inquiry_workflow_booking_id,metadata)
        VALUES($1,'inquiry.workflow_changed','booking_request',$2,$2,$3)`;
     await assert.rejects(
