@@ -16,7 +16,7 @@ const sentAt = "2026-12-04T04:00:00.000Z";
 
 const sent = {
   id: "sent-version",
-  inquiryId,
+      inquiryId,
   eventType: "Wedding",
   contactName: "Customer Example",
   version: 3,
@@ -45,15 +45,24 @@ const legacy = {
 
 const historicalScope = {
   eventType: "Wedding",
-  dates: ["2099-07-08"],
-  startTime: "10:15",
-  endTime: "17:00",
+  days: [
+    {
+      id: "day-1",
+      date: "2099-07-08",
+      startsAt: "2099-07-08T10:15:00+08:00",
+      endsAt: "2099-07-08T17:00:00+08:00",
+      endDate: "2099-07-08",
+      venueId: null,
+      venueName: null,
+      venueDetails: null,
+      setup: null,
+      services: [],
+    },
+  ],
   timeZone: "Asia/Manila",
   guestCount: 75,
-  venue: null,
   packageName: "Classic package",
   services: [],
-  setupWindow: null,
   commitments: null,
   terms: null,
 };
@@ -359,17 +368,22 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
   );
   const scope = {
     ...historicalScope,
-    dates: ["2099-07-08", "2099-07-09"],
     budget: "PHP 75,000",
-    requestedServices: "Photographer, Interpreter",
-    agreedServices: "Photographer",
     services: ["Styling"],
-    dayTimes: [
-      { date: "2099-07-08", startTime: "10:15", endTime: "12:00" },
+    days: [
       {
+        ...historicalScope.days[0],
+        endsAt: "2099-07-08T12:00:00+08:00",
+        venueName: "Garden Hall",
+        setup: "Indoor",
+        services: [{ serviceId: null, name: "Photographer", hours: 2 }],
+      },
+      {
+        ...historicalScope.days[0],
+        id: "day-2",
         date: "2099-07-09",
-        startTime: "20:00",
-        endTime: "01:00",
+        startsAt: "2099-07-09T20:00:00+08:00",
+        endsAt: "2099-07-10T01:00:00+08:00",
         endDate: "2099-07-10",
       },
     ],
@@ -413,8 +427,14 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
   ].map((row) => row.textContent);
 
   assert.ok(rows.includes("BudgetPHP 75,000"));
-  assert.ok(rows.includes("Requested servicesPhotographer, Interpreter"));
-  assert.ok(rows.includes("Agreed servicesPhotographer"));
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.includes("Garden Hall") &&
+        row.includes("Setup: Indoor") &&
+        row.includes("Photographer (2 h)"),
+    ),
+  );
   assert.ok(rows.includes("Included servicesStyling"));
   assert.ok(rows.some((row) => /Jul 8, 2099.*10:15 AM – 12:00 PM/.test(row)));
   assert.ok(
@@ -431,6 +451,38 @@ test("confirmed handoff renders each pinned date and its private recorded eviden
     `${workspaceHref}/preparation/${inquiryId}`,
   );
   assert.match(document.querySelector("a").textContent, /Open preparation/);
+});
+
+test("confirmation displays server blockers", async () => {
+  const { default: ConfirmationPanel } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
+  );
+  globalThis.fetch = async () =>
+    Response.json({
+      rule: { authority: "owner", evidencePrompt: "Signed agreement" },
+      ruleRevision: "rule-1",
+      canManageRule: false,
+      canConfirm: false,
+      blockers: [
+        "July 9: venue check needs review",
+        "Issue a revised quotation",
+      ],
+      currentQuote: null,
+      brief: null,
+    });
+  await act(async () =>
+    root.render(
+      createElement(ConfirmationPanel, {
+        organizerId: organizerSlug,
+        inquiryId: `${inquiryId}-blocked`,
+        accepted: false,
+        onChange() {},
+      }),
+    ),
+  );
+  assert.match(document.body.textContent, /July 9: venue check needs review/);
+  assert.match(document.body.textContent, /Issue a revised quotation/);
+  assert.doesNotMatch(document.body.textContent, /Review booking confirmation/);
 });
 
 test("an accepted booking can open preparation without a brief, an unconfirmed inquiry cannot", async () => {

@@ -229,6 +229,16 @@ function Confirmation({
                 </div>
               </dl>
             )}
+            {data.blockers?.length > 0 && (
+              <div role="status">
+                <p>Resolve these items before confirming:</p>
+                <ul>
+                  {data.blockers.map((blocker, index) => (
+                    <li key={`${index}-${blocker}`}>{blocker}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {data.canConfirm && !confirming && (
               <Button onClick={() => setConfirming(true)}>
                 Review booking confirmation

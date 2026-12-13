@@ -46,30 +46,29 @@ function timeRange(
 }
 
 export function QuotationEventScope({ scope }: { scope: EventScope }) {
-  const schedule = scope.dayTimes?.length
-    ? scope.dayTimes.map((day) => [
-        bookingDate(day.date),
-        timeRange(
-          day.startTime,
-          day.endTime,
-          scope.timeZone,
-          day.date,
-          day.endDate,
-        ) ?? "Time not provided",
-      ])
-    : [
-        [
-          "Date",
-          scope.dates.map(bookingDate).join(", ") || "Date not provided",
-        ],
-        ["Time", timeRange(scope.startTime, scope.endTime, scope.timeZone)],
-      ];
+  const schedule = scope.days.map((day) => [
+    bookingDate(day.date),
+    [
+      timeRange(
+        day.startsAt,
+        day.endsAt,
+        scope.timeZone,
+        day.date,
+        day.endDate ?? undefined,
+      ) ?? "Time not provided",
+      [day.venueName, day.venueDetails].filter(Boolean).join(" · "),
+      day.setup && `Setup: ${day.setup}`,
+      day.services.length &&
+        `Services: ${day.services.map((service) => `${service.name}${service.hours == null ? "" : ` (${service.hours} h)`}`).join(", ")}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  ]);
 
   const rows = [
     ["Event", scope.eventType],
     ...schedule,
     ["Guests", scope.guestCount?.toLocaleString()],
-    ["Venue", scope.venue],
     ["Package", scope.packageName],
     [
       "Agreed package",
@@ -78,10 +77,7 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
         : null,
     ],
     ["Budget", scope.budget],
-    ["Requested services", scope.requestedServices],
-    ["Agreed services", scope.agreedServices],
     ["Included services", scope.services.join(", ")],
-    ["Setup window", scope.setupWindow],
     ["Commitments", scope.commitments],
     ["Quote terms", scope.terms],
   ];

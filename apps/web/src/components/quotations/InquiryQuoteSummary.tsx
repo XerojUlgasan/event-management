@@ -38,7 +38,9 @@ export function InquiryQuoteSummary({
     offeredPackageId && offeredPackageId === photoPackageId
       ? catalogPreview?.packagePhotoUrl
       : null;
-  const dates = scope?.dates ?? [];
+
+  const dates = scope?.days.map((day) => day.date) ?? [];
+
   const facts = [
     dates.length > 1
       ? `${dates.length} event dates`
@@ -119,7 +121,7 @@ export function InquiryQuoteSummary({
           <p>
             {!scope ||
             items.some((item) => !item.serviceId) ||
-            scope.agreedServices
+            scope.days.some((day) => day.services.length > 0)
               ? "Check the quote details for what’s included."
               : canAdd
                 ? "Not in the total. Add them when revising."
