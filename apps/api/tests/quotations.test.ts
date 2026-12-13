@@ -1993,12 +1993,16 @@ test("the Edge dispatcher loads protected quotation routes and delivers through 
   assert.equal(quotations.length, 1);
   assert.equal(messages[0].quotation_id, quotation.id);
   assert.equal(services.length, 2);
-  assert.equal(services[0].id, quotation.items[0].id);
-  assert.equal(services[0].added_by, "organizer");
-  assert.equal(services[0].requested_hours, null);
-  assert.deepEqual(services[0].offer, { ...hourlyPricing, totalHours: 2 });
+  const offer = services.find(
+    (row: { event_day_id: string | null }) => row.event_day_id === null,
+  );
+  assert.ok(offer);
+  assert.equal(offer.id, quotation.items[0].id);
+  assert.equal(offer.added_by, "organizer");
+  assert.equal(offer.requested_hours, null);
+  assert.deepEqual(offer.offer, { ...hourlyPricing, totalHours: 2 });
   const removed = await read(
-    await call(`${addOnsPath(b.id)}/${services[0].id}`, "DELETE", {
+    await call(`${addOnsPath(b.id)}/${offer.id}`, "DELETE", {
       expectedBookingUpdatedAt: bookingRequest.updatedAt,
     }),
     200,
