@@ -1916,9 +1916,8 @@ test("organizer can save a draft while alternatives block send and refresh after
     },
   };
   await render(InquiryQuotations, props);
-  await click("Prepare quotation");
   assert.match(container.textContent, /Resolve alternative dates in Planning/);
-  assert.equal(button("Send").disabled, true);
+  assert.equal(button("Send quote").disabled, true);
   await change("Inclusions, exclusions or assumptions", "Delivery included");
   await click("Save draft");
   assert.equal(draft.terms, "Delivery included");
@@ -1927,19 +1926,19 @@ test("organizer can save a draft while alternatives block send and refresh after
   scenario.scope = quoteScope({ days: [secondDay] });
   scenario.scopeRevision = "agreed-day";
   await render(InquiryQuotations, { ...props, planningRevision: 1 }, false);
-  assert.equal(button("Send").disabled, true);
+  assert.equal(button("Send quote").disabled, true);
   assert.equal(writes().length, 1);
   await act(async () => releasePreparation());
 
-  const scope = container.querySelector(".quotation-event-scope").textContent;
+  const scope = container.querySelector(".quote-days").textContent;
   assert.match(scope, /Mar 22, 2099/);
   assert.doesNotMatch(scope, /Mar 21, 2099/);
   assert.doesNotMatch(
     container.textContent,
     /Resolve alternative dates in Planning/,
   );
-  assert.equal(button("Send").disabled, false);
-  await click("Send");
+  assert.equal(button("Send quote").disabled, false);
+  await click("Send quote");
   const sent = JSON.parse(writes().at(-1).body);
   assert.equal(sent.expectedScopeRevision, "agreed-day");
   assert.equal(sent.expectedDraftRevision, "draft-1");

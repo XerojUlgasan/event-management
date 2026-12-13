@@ -1,12 +1,16 @@
 import { sql, type Kysely } from "kysely";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
-import type { saveDraftBody } from "../../controllers/quotations/schemas.js";
+import {
+  quotationInputItemsSchema,
+  type saveDraftBody,
+} from "../../controllers/quotations/schemas.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
+import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import type { DB } from "../../db/types.js";
-import { closed, failure } from "./quotation-context.js";
+import { closed, failure, quotationDayLinkError } from "./quotation-context.js";
 
 export function saveInquiryQuotationDraft(
   db: Kysely<DB>,
@@ -46,9 +50,23 @@ export function saveInquiryQuotationDraft(
         409,
       );
 
+    const items = quotationInputItemsSchema.safeParse(input.items);
+
+    if (!items.success) return failure("Invalid manual quotation items", 400);
+
+    if (items.data.some((item) => item.eventDayId != null)) {
+      const days = await listRequestedDaySchedulesData(trx, [booking.id]);
+      const invalidDay = quotationDayLinkError(
+        items.data,
+        days.get(booking.id) ?? [],
+      );
+
+      if (invalidDay) return invalidDay;
+    }
+
     const draft = {
       revision: randomUUID(),
-      items: input.items,
+      items: items.data,
       revisionReason: input.revisionReason,
       terms: input.terms ?? null,
     };

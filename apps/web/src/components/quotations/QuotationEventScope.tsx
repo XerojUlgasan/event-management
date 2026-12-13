@@ -13,15 +13,12 @@ function eventTime(value: string | null, zone: string) {
   });
 }
 
-function timeRange(
-  startTime: string | null,
-  endTime: string | null,
+export function quotationDayTime(
+  { startsAt, endsAt, date, endDate }: EventScope["days"][number],
   zone: string,
-  date: string,
-  endDate: string | null,
 ) {
-  const start = eventTime(startTime, zone);
-  let end = eventTime(endTime, zone);
+  const start = eventTime(startsAt, zone);
+  let end = eventTime(endsAt, zone);
 
   if (end && endDate && endDate !== date)
     end = `${end} (${bookingDate(endDate)})`;
@@ -70,15 +67,7 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
         <div key={day.id}>
           <dt>{bookingDate(day.date)}</dt>
           <dd className="quotation-event-day">
-            <span>
-              {timeRange(
-                day.startsAt,
-                day.endsAt,
-                scope.timeZone,
-                day.date,
-                day.endDate,
-              )}
-            </span>
+            <span>{quotationDayTime(day, scope.timeZone)}</span>
             {(day.venueName || day.venueDetails) && (
               <span>
                 {[day.venueName, day.venueDetails].filter(Boolean).join(" · ")}

@@ -14,6 +14,8 @@ export type ManualQuotationItem = {
   description: string;
   amountMinor: number;
   serviceId: string | null;
+  /** Missing or null applies to the whole booking. */
+  eventDayId?: string | null;
   addon?: never;
 };
 
@@ -39,6 +41,7 @@ export type QuotationAddonItem = {
   description: string;
   amountMinor: number | null;
   serviceId: string;
+  eventDayId?: never;
   addon: QuotationAddonTerms & {
     source: QuotationAddonSource;
     /** Total booked hours. Older delivered items only stored billed hours. */
