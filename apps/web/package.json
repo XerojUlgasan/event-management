@@ -9,6 +9,7 @@
     "deploy:workers": "pnpm run build:workers && wrangler deploy",
     "preview": "astro preview",
     "check": "astro check",
+    "test:e2e": "playwright test",
     "test:catalog": "node --test tests/catalog/catalog-ssr.test.mjs tests/catalog/package-service-dom.test.mjs tests/catalog/details-validation.test.ts tests/catalog/canvas-validation.test.ts",
     "test:proposal-status": "node --test tests/quotations/proposal-status.test.mjs"
   },
@@ -33,6 +34,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.11",
     "@astrojs/cloudflare": "14.4.6",
+    "@playwright/test": "1.66.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",

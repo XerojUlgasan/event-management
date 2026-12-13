@@ -11,6 +11,11 @@ import type { DB } from "../../src/db/types.js";
 import type { HonoEnv } from "../../src/types/hono.js";
 import routes from "../../src/controllers/ai/index.js";
 import { hashSessionToken } from "../../src/utils/session.js";
+import { grantLegacyAdmin } from "../helpers/legacy-admin-fixture.js";
+import {
+  provisionTestOrganizer,
+  testOrganizerOptions,
+} from "../helpers/test-organizer.js";
 import { catalogKnowledgeDigest } from "../../src/services/ai/catalog-knowledge-hash.js";
 import { syncCatalogKnowledge } from "../../src/services/ai/workflows/sync-catalog-knowledge.js";
 import { saveCatalogKnowledgeEmbeddingData } from "../../src/data/ai/save-catalog-knowledge-embedding.js";
@@ -59,7 +64,11 @@ before(async () => {
   };
   admin = new Pool({ ...connection, database: process.env.DB_NAME });
   await admin.query(`CREATE DATABASE "${database}"`);
-  const pool = new Pool({ ...connection, database });
+  const pool = new Pool({
+    ...connection,
+    database,
+    options: testOrganizerOptions,
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const root = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -69,6 +78,8 @@ before(async () => {
     await pool.query(
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
+
+  await provisionTestOrganizer(pool);
 
   async function session(role: string) {
     const token = randomUUID();
@@ -89,6 +100,8 @@ before(async () => {
         expires_at: new Date(Date.now() + 3600000),
       })
       .execute();
+
+    if (role === "admin") await grantLegacyAdmin(pool, user.id);
 
     return `em_session=${token}`;
   }

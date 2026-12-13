@@ -1,3 +1,5 @@
 .dev.vars
 .dev.vars.*
 .wrangler/
+/test-results/
+/playwright-report/

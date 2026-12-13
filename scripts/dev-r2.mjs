@@ -1,13 +1,13 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, request } from "node:http";
-import { createServer as createPortProbe, isIPv4 } from "node:net";
+import { createServer as createPortProbe } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
+import { createRelay, supabaseGateway, s3Path } from "./local-r2-relay.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -40,39 +40,9 @@ const configFile = join(directory, "wrangler.json");
 
 const loopback = "127.0.0.1";
 
-const origin = `http://${loopback}:${port}`;
-
-const s3Path = "/cdn-cgi/local/r2/s3";
 const bucket = "salikha-local";
 
-function supabaseGateway() {
-  let gateway;
-
-  try {
-    gateway = execFileSync(
-      "docker",
-      [
-        "network",
-        "inspect",
-        "supabase_network_clemora",
-        "--format",
-        "{{(index .IPAM.Config 0).Gateway}}",
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    ).trim();
-  } catch {
-    throw new Error(
-      "Start local Supabase for Edge, or use pnpm r2:dev --loopback for Node.",
-    );
-  }
-
-  if (!isIPv4(gateway))
-    throw new Error("The Supabase bridge needs an IPv4 gateway.");
-
-  return gateway;
-}
-
-const gateway = values.loopback ? null : supabaseGateway();
+const gateway = values.loopback ? null : supabaseGateway("clemora");
 
 const startupLock = createSocket("udp4");
 
@@ -142,41 +112,7 @@ writeFileSync(
   { mode: 0o600 },
 );
 
-function createRelay() {
-  return createServer((incoming, outgoing) => {
-    const target = new URL(incoming.url, origin);
-
-    if (
-      target.origin !== origin ||
-      (target.pathname !== s3Path && !target.pathname.startsWith(`${s3Path}/`))
-    ) {
-      outgoing.writeHead(404).end();
-
-      return;
-    }
-
-    const upstream = request(
-      target,
-      {
-        method: incoming.method,
-        headers: { ...incoming.headers, host: target.host },
-      },
-      (response) => {
-        outgoing.writeHead(response.statusCode, response.headers);
-        response.pipe(outgoing);
-      },
-    );
-
-    upstream.on("error", () => {
-      if (outgoing.headersSent) outgoing.destroy();
-      else outgoing.writeHead(502).end();
-    });
-    outgoing.on("close", () => upstream.destroy());
-    incoming.pipe(upstream);
-  });
-}
-
-const relay = gateway ? createRelay().listen(port, gateway) : null;
+const relay = gateway ? createRelay(port).listen(port, gateway) : null;
 
 if (relay) await once(relay, "listening");
 

@@ -2,6 +2,7 @@ import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
 } from "./helpers/legacy-admin-fixture.js";
+import { testOrganizerOptions } from "./helpers/test-organizer.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -52,7 +53,7 @@ before(async () => {
   };
   adminPool = new Pool({ ...connection, database: process.env.DB_NAME });
   await adminPool.query(`CREATE DATABASE "${database}"`);
-  pool = new Pool({ ...connection, database });
+  pool = new Pool({ ...connection, database, options: testOrganizerOptions });
 
   const migrations = new URL("../prisma/migrations/", import.meta.url);
 

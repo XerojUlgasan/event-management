@@ -18,7 +18,8 @@ const repoLabel = "io.salikha.test-db.repository";
 
 const exec = promisify(execFile);
 
-const usage = "Usage: pnpm db:test test:SUITE [test:SUITE ...] | --recover";
+const usage =
+  "Usage: pnpm db:test [--keep-going] test:SUITE [test:SUITE ...] | --recover";
 
 const environment = cleanEnvironment();
 
@@ -166,7 +167,7 @@ function signalSuite(child, signal) {
   }
 }
 
-async function runTests(suites, repository) {
+async function runTests(suites, repository, keepGoing) {
   if (await instanceId())
     throw new Error(
       `${name} is already in use. If its owner exited, run pnpm db:test --recover.`,
@@ -263,6 +264,8 @@ async function runTests(suites, repository) {
       `[db:test] ${name} serves a disposable PostgreSQL server at 127.0.0.1:${port}.`,
     );
 
+    const failed = [];
+
     for (const suite of suites) {
       if (interrupted) break;
 
@@ -272,7 +275,17 @@ async function runTests(suites, repository) {
 
       child = undefined;
 
-      if (code !== 0) return code;
+      if (code !== 0) {
+        if (!keepGoing) return code;
+
+        failed.push(suite);
+      }
+    }
+
+    if (failed.length) {
+      console.error(`[db:test] Failed suites: ${failed.join(", ")}`);
+
+      return 1;
     }
 
     return 0;
@@ -304,6 +317,10 @@ async function main(args) {
   }
 
   const recovery = args.length === 1 && args[0] === "--recover";
+  const keepGoing = args[0] === "--keep-going";
+
+  if (keepGoing) args = args.slice(1);
+
   const { scripts } = JSON.parse(
     await readFile(join(root, "apps/api/package.json")),
   );
@@ -333,7 +350,7 @@ async function main(args) {
     .digest("hex");
 
   if (recovery) await recover(repository);
-  else process.exitCode = await runTests(args, repository);
+  else process.exitCode = await runTests(args, repository, keepGoing);
 }
 
 main(process.argv.slice(2)).catch((error) => {

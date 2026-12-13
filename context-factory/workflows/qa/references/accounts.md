@@ -33,4 +33,6 @@ checkout=/path/to/assigned/worktree
 pnpm room start "$room" --worktree "$checkout"
 ```
 
+For the CI setup, use loopback R2 and append `--edge` to the [room command](../../../../scripts/room.mjs) on each start. The room builds and serves the local `api` function, connects it to R2 on the room's Docker bridge, and points Astro at Edge. With a custom R2 port, read the settings from `.scratch/local-r2-PORT/.env.r2.local`. In room status, `edge` is the direct function URL and `api` is the Node URL. Without `--edge`, Astro uses Node.
+
 Use `pnpm room create NAME REVISION` when the task genuinely needs a new detached checkout. Verify the room applied migrations and seeded the selected revision's fixtures. Use the issued URL after readiness. Keep local R2 and the room overrides available when restarting so existing media references resolve. Stop a task-owned room with `pnpm room stop "$room"` and verify it with `pnpm room status "$room"`. Preserve its checkout and volumes.

@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { once } from "node:events";
 import { createServer } from "node:net";
 import {
   closeSync,
@@ -17,6 +18,7 @@ import {
 import {
   access,
   chmod,
+  cp,
   lstat,
   mkdir,
   open,
@@ -31,6 +33,7 @@ import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import fixtures from "./salikha-fixtures.json" with { type: "json" };
+import { createRelay, s3Path, supabaseGateway } from "./local-r2-relay.mjs";
 
 const runner = fileURLToPath(import.meta.url);
 
@@ -259,7 +262,7 @@ export function runtimeEnvironment(
   };
 }
 
-export function supabaseConfig(source, plan) {
+export function supabaseConfig(source, plan, edge = false) {
   const edits = {
     "": { project_id: JSON.stringify(plan.project) },
     api: { port: plan.ports.supabase },
@@ -285,7 +288,7 @@ export function supabaseConfig(source, plan) {
       site_url: JSON.stringify(plan.webUrl),
       additional_redirect_urls: JSON.stringify([plan.webUrl]),
     },
-    edge_runtime: { enabled: false, inspector_port: plan.ports.inspector },
+    edge_runtime: { enabled: edge, inspector_port: plan.ports.inspector },
     analytics: { enabled: false, port: plan.ports.analytics },
   };
   let section = "";
@@ -305,8 +308,11 @@ export function supabaseConfig(source, plan) {
       section = header[1];
     }
 
-    // Node serves the API. No Edge entrypoint or selected checkout's private env is used.
-    if (section.startsWith("functions.")) continue;
+    if (
+      section.startsWith("functions.") &&
+      !(edge && section === "functions.api")
+    )
+      continue;
 
     const entry = line.match(/^\s*([\w-]+)\s*=/);
 
@@ -849,12 +855,66 @@ function supabaseArgs(plan, command) {
     "--dir",
     join(plan.path, "apps/supabase"),
     "exec",
+    ...(command === "functions" ? ["--"] : []),
     "supabase",
     "--workdir",
     join(plan.stateDir, "project"),
     command,
     ...(command === "status" ? ["-o", "json"] : []),
   ];
+}
+
+function edgeOrigin(plan) {
+  return `http://127.0.0.1:${plan.ports.supabase}`;
+}
+
+async function stageEdgeApi(plan) {
+  // Copy only the built API. Never mount the checkout's private function settings.
+  const source = join(plan.path, "apps/supabase/functions/api");
+  const functions = join(plan.stateDir, "project/supabase/functions");
+  const api = join(functions, "api");
+  await ensureDirectory(functions);
+  await ensureDirectory(api);
+  await cp(join(source, "index.ts"), join(api, "index.ts"));
+  await cp(join(source, "_generated"), join(api, "_generated"), {
+    recursive: true,
+    filter: async (path) => {
+      const entry = await lstat(path);
+
+      return entry.isDirectory() || (entry.isFile() && path.endsWith(".js"));
+    },
+  });
+}
+
+async function prepareEdgeRelay(plan, env) {
+  const endpoint = new URL(env.S3_API_URL);
+  const port = Number(endpoint.port);
+
+  if (port < 1024 || endpoint.href !== `http://127.0.0.1:${port}${s3Path}`)
+    throw new Error("Edge rooms require a loopback Wrangler R2 endpoint.");
+
+  // Supabase injects the container's database URL. The host seed and Edge
+  // function share only the room's local bucket, prefix and web origin.
+  const gateway = supabaseGateway(plan.project);
+  endpoint.hostname = gateway;
+
+  const settings = Object.fromEntries(
+    [...r2OverrideNames, "WEB_ORIGIN", "SESSION_TTL_DAYS", "NODE_ENV"]
+      .filter((name) => env[name] !== undefined)
+      .map((name) => [name, env[name]]),
+  );
+
+  settings.S3_API_URL = endpoint.href;
+  await privateWrite(
+    join(plan.stateDir, "edge.env"),
+    Object.entries(settings)
+      .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+      .join("\n") + "\n",
+  );
+  const relay = createRelay(port).listen(port, gateway);
+  await once(relay, "listening");
+
+  return relay;
 }
 
 function dockerRows(args, fields) {
@@ -971,19 +1031,39 @@ async function stopProject(plan, active, track) {
   throw failure;
 }
 
-async function httpOk(url) {
+async function httpOk(url, timeout = 5000) {
   try {
-    return (await fetch(url, { signal: AbortSignal.timeout(5000) })).ok;
+    const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+    await response.body?.cancel();
+
+    return response.ok;
   } catch {
     return false;
   }
+}
+
+async function servicesReady(plan, edge) {
+  // Warm a single worker before Astro's proxy and server-rendered page
+  // make concurrent requests against a cold Deno cache.
+  if (edge) {
+    const health = `${edgeOrigin(plan)}/functions/v1/api/v1/health`;
+
+    if (!(await httpOk(health, 45000))) return false;
+
+    if (!(await httpOk(`${plan.webUrl}/v1/health`))) return false;
+  }
+
+  return (
+    await Promise.all([httpOk(`${plan.apiUrl}/health`), httpOk(plan.webUrl)])
+  ).every(Boolean);
 }
 
 async function readiness(plan, state) {
   return (
     state.phase === "ready" &&
     (await alive(state.supervisor)) &&
-    state.children?.length === (await serviceCommands(plan)).length &&
+    state.children?.length ===
+      (await serviceCommands(plan, undefined, state.edge)).length &&
     (await Promise.all(state.children.map(alive))).every(Boolean) &&
     (
       await Promise.all([
@@ -991,9 +1071,7 @@ async function readiness(plan, state) {
         listenerOwnedByGroup(plan.ports.web, state.children[1]),
       ])
     ).every(Boolean) &&
-    (
-      await Promise.all([httpOk(`${plan.apiUrl}/health`), httpOk(plan.webUrl)])
-    ).every(Boolean)
+    (await servicesReady(plan, state.edge))
   );
 }
 
@@ -1104,6 +1182,7 @@ async function seedSmoke(plan, env, require) {
 export async function serviceCommands(
   plan,
   config = join(plan.stateDir, "astro.config.mjs"),
+  edge = false,
 ) {
   const manifest = await json(join(plan.path, "package.json"));
 
@@ -1130,6 +1209,20 @@ export async function serviceCommands(
     ],
     ...(manifest?.scripts?.["worker:background-jobs"]
       ? [["worker", ["worker:background-jobs"]]]
+      : []),
+    ...(edge
+      ? [
+          [
+            "edge",
+            [
+              ...supabaseArgs(plan, "functions"),
+              "serve",
+              "api",
+              "--env-file",
+              join(plan.stateDir, "edge.env"),
+            ],
+          ],
+        ]
       : []),
   ];
 }
@@ -1243,6 +1336,7 @@ async function supervise(plan, token) {
   };
 
   let failed = false;
+  let relay;
 
   try {
     await verifyWorktree(plan);
@@ -1306,11 +1400,19 @@ async function supervise(plan, token) {
 
     await ensureDirectory(join(plan.stateDir, "project"));
     await ensureDirectory(join(plan.stateDir, "project/supabase"));
+
+    if (state.edge) {
+      await update({ stage: "building local Edge API" });
+      await run(["build:edge"], cleanEnvironment(), "build-edge");
+      await stageEdgeApi(plan);
+    }
+
     await privateWrite(
       join(plan.stateDir, "project/supabase/config.toml"),
       supabaseConfig(
         await readFile(join(plan.path, "apps/supabase/config.toml"), "utf8"),
         plan,
+        state.edge,
       ),
     );
     await update({
@@ -1318,7 +1420,11 @@ async function supervise(plan, token) {
       supabasePending: true,
     });
     await run(
-      supabaseArgs(plan, "start"),
+      [
+        ...supabaseArgs(plan, "start"),
+        // Serve the prepared bundle once the database and R2 are ready.
+        ...(state.edge ? ["--exclude", "edge-runtime"] : []),
+      ],
       cleanEnvironment(),
       "supabase-start",
     );
@@ -1359,6 +1465,19 @@ async function supervise(plan, token) {
     await run(["db:deploy"], baseRuntimeEnv, "migrations");
     await update({ stage: "seeding isolated database" });
     await run(["db:seed"], env, "seed");
+
+    if (state.edge) {
+      await update({ stage: "connecting Edge to room storage" });
+      relay = await prepareEdgeRelay(plan, env);
+    }
+
+    const webEnv = state.edge
+      ? {
+          ...baseRuntimeEnv,
+          PUBLIC_API_URL: "/v1",
+          API_PROXY_TARGET: edgeOrigin(plan),
+        }
+      : baseRuntimeEnv;
     const config = join(plan.stateDir, "astro.config.mjs");
     await privateWrite(
       config,
@@ -1367,12 +1486,21 @@ async function supervise(plan, token) {
     await update({ stage: "starting room application services" });
     const exits = [];
 
-    for (const [label, args] of await serviceCommands(plan, config)) {
+    for (const [label, args] of await serviceCommands(
+      plan,
+      config,
+      state.edge,
+    )) {
       assertRunning();
       const log = roomLog(plan, label);
       const child = spawn(process.execPath, [runner, "_service", ...args], {
         cwd: plan.path,
-        env: label === "web" ? baseRuntimeEnv : env,
+        env:
+          label === "web"
+            ? webEnv
+            : label === "edge"
+              ? cleanEnvironment()
+              : env,
         detached: true,
         stdio: ["ignore", "pipe", "pipe", "ipc"],
       });
@@ -1421,8 +1549,7 @@ async function supervise(plan, token) {
       if (
         (
           await Promise.all([
-            httpOk(`${plan.apiUrl}/health`),
-            httpOk(plan.webUrl),
+            servicesReady(plan, state.edge),
             listenerOwnedByGroup(plan.ports.api, children[0]),
             listenerOwnedByGroup(plan.ports.web, children[1]),
           ])
@@ -1440,6 +1567,14 @@ async function supervise(plan, token) {
 
     await update({ stage: "checking database, seed login and catalog" });
     await seedSmoke(plan, env, require);
+
+    if (state.edge) {
+      await update({
+        stage: "checking Edge login, catalog and media through Astro",
+      });
+      await seedSmoke({ ...plan, apiUrl: `${plan.webUrl}/v1` }, env, require);
+    }
+
     // Do not declare readiness while a service failed during the smoke check.
     assertRunning();
 
@@ -1482,6 +1617,9 @@ async function supervise(plan, token) {
     }
   }
 
+  relay?.close();
+  relay?.closeAllConnections();
+
   try {
     await update({ phase: "stopping", stage: "stopping room services" });
     await terminateProcesses([...active]);
@@ -1507,7 +1645,7 @@ async function supervise(plan, token) {
   }
 }
 
-async function startRoom(primary, name, { revision, create, worktree }) {
+async function startRoom(primary, name, { revision, create, worktree, edge }) {
   const directory = await initializeStateRoot(primary);
   let token;
   let launched = false;
@@ -1566,6 +1704,9 @@ async function startRoom(primary, name, { revision, create, worktree }) {
           ["starting", "ready"].includes(currentState?.phase) &&
           (await alive(currentState.supervisor))
         ) {
+          if (edge && !currentState.edge)
+            throw new Error("The active room was started without Edge.");
+
           plan = current;
           token = currentState.token;
 
@@ -1631,6 +1772,7 @@ async function startRoom(primary, name, { revision, create, worktree }) {
         await atomicJson(statePath(plan), {
           token,
           commit,
+          edge,
           phase: "starting",
           stage: "launching supervisor",
           children: [],
@@ -1821,6 +1963,7 @@ async function roomStatus(plan, checkedPhase) {
     commit,
     web: plan.webUrl,
     api: plan.apiUrl,
+    ...(state?.edge ? { edge: `${edgeOrigin(plan)}/functions/v1/api` } : {}),
     studio: `http://127.0.0.1:${plan.ports.studio}`,
     ports: plan.ports,
     project: plan.project,
@@ -1877,7 +2020,7 @@ async function inventory(primary, roots, entries, rooms) {
           .filter(
             (entry) =>
               entry.isFile() &&
-              /^(?:supervisor|install|supabase-start|supabase-status|supabase-stop|seed-config|migrations|seed|api|web|worker)\.log(?:\.1)?$/.test(
+              /^(?:supervisor|install|build-edge|supabase-start|supabase-status|supabase-stop|seed-config|migrations|seed|api|edge|web|worker)\.log(?:\.1)?$/.test(
                 entry.name,
               ),
           )
@@ -1956,6 +2099,10 @@ async function inventory(primary, roots, entries, rooms) {
 }
 
 export async function main(args = process.argv.slice(2)) {
+  const edge = args[0] === "start" && args.at(-1) === "--edge";
+
+  if (edge) args = args.slice(0, -1);
+
   const [command, name, third, fourth] = args;
 
   if (command === "_service" || command === "_command") {
@@ -2004,7 +2151,7 @@ export async function main(args = process.argv.slice(2)) {
         (args.length < 2 || args.length > (command === "create" ? 3 : 2)))
   )
     throw new Error(
-      "Usage: pnpm room create NAME [REVISION] | start NAME [--worktree PATH] | stop NAME | recover NAME | status NAME | list | inventory",
+      "Usage: pnpm room create NAME [REVISION] | start NAME [--worktree PATH] [--edge] | stop NAME | recover NAME | status NAME | list | inventory",
     );
 
   const primary = await primaryRoot();
@@ -2026,6 +2173,7 @@ export async function main(args = process.argv.slice(2)) {
   if (command === "create" || command === "start") {
     await startRoom(primary, name, {
       create: command === "create",
+      edge,
       revision: third,
       worktree: worktreeOption ? resolve(fourth) : undefined,
     });

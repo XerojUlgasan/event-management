@@ -40,6 +40,11 @@ import type { Selectable } from "kysely";
 import type { MediaAssets } from "../../src/db/types.js";
 import { localR2Fetch, r2Fixture } from "../helpers/r2-fixture.js";
 import { setTestConfig } from "../helpers/set-test-config.js";
+import { grantLegacyAdmin } from "../helpers/legacy-admin-fixture.js";
+import {
+  provisionTestOrganizer,
+  testOrganizerOptions,
+} from "../helpers/test-organizer.js";
 
 const database = `em_catalog_embeddings_${randomUUID().replaceAll("-", "")}`;
 
@@ -432,7 +437,11 @@ before(async () => {
   };
   adminPool = new Pool({ ...connection, database: process.env.DB_NAME });
   await adminPool.query(`CREATE DATABASE "${database}"`);
-  testPool = new Pool({ ...connection, database });
+  testPool = new Pool({
+    ...connection,
+    database,
+    options: testOrganizerOptions,
+  });
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: testPool }) });
   const migrationRoot = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -448,6 +457,8 @@ before(async () => {
       ),
     );
   }
+
+  await provisionTestOrganizer(testPool);
 
   storageServer = createServer((request, response) => {
     if (
@@ -629,6 +640,8 @@ test("admin submits all pending owners without provider configuration and worker
         expires_at: new Date(Date.now() + 3600000),
       })
       .execute();
+
+    if (role === "admin") await grantLegacyAdmin(testPool!, user.id);
 
     return `em_session=${token}`;
   }

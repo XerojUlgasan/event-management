@@ -11,7 +11,7 @@ Use this guide with [API](../api/SKILL.md) and the selected task workflow. Inspe
 
 - [Queue data](../../../apps/api/src/data/background-jobs/) owns claims, lease fencing, deduplication, and short state-transition transactions.
 - [Job definitions](../../../apps/api/src/services/background-jobs/job-definitions.ts) owns job types, payload schemas, timeouts, and retries. Enqueue inside the initiating transaction through [enqueue-job.ts](../../../apps/api/src/services/background-jobs/enqueue-job.ts).
-- [Handlers](../../../apps/api/src/services/background-jobs/handlers/) delegate to domain services. Inspect the [Node worker](../../../apps/api/src/workers/background-jobs.ts), [Edge workers](../../../apps/api/src/constants/edge-job-workers.ts), and [deployment workflow](../../../.github/workflows/deploy-supabase.yml) for actual consumers. A change in the registry also affects queued payloads.
+- [Handlers](../../../apps/api/src/services/background-jobs/handlers/) delegate to domain services. Inspect the [Node worker](../../../apps/api/src/workers/background-jobs.ts), [Edge workers](../../../apps/api/src/constants/edge-job-workers.ts), and [Edge scheduling script](../../../apps/api/scripts/schedule-edge-workers.ts) for actual consumers. A change in the registry also affects queued payloads.
 
 ## Change or verify a job
 

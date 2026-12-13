@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import type { Profile } from "../src/controllers/auth/profile.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { provisionTestOrganizer } from "./helpers/test-organizer.js";
 
 const projectId = "demo-event-management";
 
@@ -54,6 +55,8 @@ before(async () => {
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
   }
+
+  await provisionTestOrganizer(pool);
 
   // Import configuration only after selecting the disposable database.
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
