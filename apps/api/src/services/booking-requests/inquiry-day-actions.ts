@@ -1,5 +1,6 @@
 import {
-  inquiryDayCheckGroups,
+  applicableInquiryDayChecks,
+  inquiryPlanningScope,
   type EventDayPlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -12,6 +13,10 @@ import {
   type Insertable,
 } from "kysely";
 import type { BookingRequests, DB, EventServices } from "../../db/types.js";
+import {
+  recordDayServiceEdits,
+  removeDayServiceEdits,
+} from "../../data/booking-requests/package-day-services.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
 import { recordInquiryCheck } from "../../data/booking-requests/inquiry-workflow-records.js";
@@ -108,7 +113,19 @@ async function prepareDayPlan(
     }
   }
 
-  const catalogIds = day.services.flatMap(({ serviceId }) =>
+  const services =
+    day.services ??
+    (previous?.services ?? state.packageServices).map(
+      ({ id, serviceId, name, hours, notes }) => ({
+        id,
+        serviceId,
+        name,
+        hours,
+        notes,
+      }),
+    );
+
+  const catalogIds = services.flatMap(({ serviceId }) =>
     serviceId ? [serviceId] : [],
   );
 
@@ -134,21 +151,19 @@ async function prepareDayPlan(
   const assignments: Omit<Insertable<EventServices>, "event_day_id">[] = [];
   const retainedIds = new Set<string>();
 
-  for (const assignment of day.services) {
+  for (const assignment of services) {
     const existing = assignment.id
       ? previous?.services.find(({ id }) => id === assignment.id)
       : undefined;
 
-    const preference = assignment.preferenceId
-      ? state.servicePreferences.find(
-          ({ id }) => id === assignment.preferenceId,
-        )
+    const preferenceId =
+      "preferenceId" in assignment ? assignment.preferenceId : undefined;
+
+    const preference = preferenceId
+      ? state.servicePreferences.find(({ id }) => id === preferenceId)
       : undefined;
 
-    if (
-      (assignment.id && !existing) ||
-      (assignment.preferenceId && !preference)
-    )
+    if ((assignment.id && !existing) || (preferenceId && !preference))
       return dayError("Service assignment or preference not found", 404);
 
     if (assignment.id && retainedIds.has(assignment.id))
@@ -216,23 +231,58 @@ async function savePlan(
   state: InquiryWorkflow,
   day: EventDayPlan,
   previous: Day | undefined,
-  moving: boolean,
+  checks?: Extract<DayAction, { kind: "move_day" }>["checks"],
 ) {
+  const moving = checks !== undefined;
   const plan = await prepareDayPlan(trx, booking, state, day, previous, moving);
 
   if ("error" in plan) return plan;
 
-  if (moving) {
-    const error = requestedDayReadinessError(
-      {
-        ...day,
-        venueName: plan.dayValues.venue_name,
-        services: plan.assignments,
-      },
-      state.bookingTimeZone,
-    );
+  const replacement = {
+    ...day,
+    venueName: plan.dayValues.venue_name,
+    venueDetails: plan.dayValues.venue_details,
+    services: plan.assignments.map(({ service_id, service_name }) => ({
+      serviceId: service_id ?? null,
+      name: service_name,
+    })),
+  };
 
-    if (error) return dayError(error, 409);
+  const scope = inquiryPlanningScope(
+    state.hasPackage,
+    state.hasVenuePreference,
+    state.servicePreferences,
+    [
+      ...state.days.filter(
+        ({ id, status }) =>
+          id !== previous?.id && status !== "moved" && status !== "cancelled",
+      ),
+      replacement,
+    ],
+  );
+
+  const groups = applicableInquiryDayChecks(scope, replacement);
+
+  if (checks) {
+    if (
+      !scope.available ||
+      groups.length !== Object.keys(checks).length ||
+      groups.some((group) => !checks[group])
+    )
+      return dayError(
+        "Confirm exactly the checks that apply to the replacement day",
+        409,
+      );
+
+    for (const group of groups) {
+      const error = requestedDayReadinessError(
+        replacement,
+        state.bookingTimeZone,
+        group,
+      );
+
+      if (error) return dayError(error, 409);
+    }
   }
 
   const row =
@@ -285,7 +335,10 @@ async function savePlan(
       )
       .execute();
 
-  return row;
+  if (!moving)
+    await recordDayServiceEdits(trx, booking, row.id, state.hasPackage);
+
+  return { id: row.id, groups };
 }
 
 export async function applyInquiryDayAction(
@@ -312,14 +365,7 @@ export async function applyInquiryDayAction(
       if (!previous && state.days.length >= 366)
         return dayError("The booking has reached the event day limit", 400);
 
-      const result = await savePlan(
-        trx,
-        booking,
-        state,
-        action.day,
-        previous,
-        false,
-      );
+      const result = await savePlan(trx, booking, state, action.day, previous);
 
       if ("error" in result) return result;
 
@@ -337,6 +383,7 @@ export async function applyInquiryDayAction(
         .where("booking_request_id", "=", booking.id)
         .where("id", "=", previous.id)
         .execute();
+      await removeDayServiceEdits(trx, booking.id, previous.id);
 
       return {
         summary: "Event day removed",
@@ -364,7 +411,7 @@ export async function applyInquiryDayAction(
         state,
         action.day,
         previous,
-        true,
+        action.checks,
       );
 
       if ("error" in result) return result;
@@ -377,16 +424,16 @@ export async function applyInquiryDayAction(
         organizerId: booking.organizer_id,
       };
 
-      for (const group of inquiryDayCheckGroups) {
+      for (const group of result.groups) {
         await recordInquiryCheck(
           trx,
           target,
           {
             group,
             dayId: result.id,
-            status: action.checks[group].status,
+            status: action.checks[group]!.status,
             stale: false,
-            note: action.checks[group].note,
+            note: action.checks[group]!.note,
             checkedAt: at,
             checkedBy: actorId,
             scope: feasibilityScope(

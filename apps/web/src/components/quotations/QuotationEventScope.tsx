@@ -71,6 +71,11 @@ export function QuotationEventScope({ scope }: { scope: EventScope }) {
     ],
     ["Budget", scope.budget],
     ["Included services", scope.services.join(", ")],
+    ["Requested venue", scope.requestedVenue],
+    [
+      "Requested services",
+      scope.requestedServices?.map(({ name }) => name).join(", "),
+    ],
     ["Commitments", scope.commitments],
     ["Quote terms", scope.terms],
   ];

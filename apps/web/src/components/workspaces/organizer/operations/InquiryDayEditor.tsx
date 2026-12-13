@@ -9,7 +9,10 @@ import {
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
   eventDayPlanSchema,
-  inquiryDayCheckGroups,
+  applicableInquiryDayChecks,
+  inquiryPlanningScope,
+  hasDayVenue,
+  type InquiryDayCheckGroup,
   type EventDayPlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -26,11 +29,11 @@ import {
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { checkTitles } from "./InquiryPlanning";
 
-type Service = EventDayPlan["services"][number];
+type Service = NonNullable<EventDayPlan["services"]>[number];
 
 type PlannedDay = InquiryWorkflow["days"][number];
 
-type MoveCheck = (typeof inquiryDayCheckGroups)[number];
+type MoveCheck = InquiryDayCheckGroup;
 
 const fieldText = (form: FormData, field: string) =>
   String(form.get(field) ?? "").trim() || null;
@@ -90,19 +93,51 @@ export function InquiryDayEditor({
 
   const [services, setServices] = useState<{ key: string; value: Service }[]>(
     () =>
-      (day?.services ?? []).map(({ id, serviceId, name, hours, notes }) => ({
-        key: id ?? crypto.randomUUID(),
-        value: { id, serviceId, name, hours, notes },
-      })),
+      (day?.services ?? state.packageServices).map(
+        ({ id, serviceId, name, hours, notes }) => ({
+          key: id ?? crypto.randomUUID(),
+          value: { id, serviceId, name, hours, notes },
+        }),
+      ),
   );
 
   const [pickKind, setPickKind] = useState<"venue" | "service">();
   const [error, setError] = useState("");
   const [preference, setPreference] = useState("");
+  const [replacementTimesReady, setReplacementTimesReady] = useState(false);
   const [verified, setVerified] = useState<Partial<Record<MoveCheck, boolean>>>(
     {},
   );
   const canAddService = services.length < MAX_BOOKING_ADDON_SERVICES;
+
+  const replacement = {
+    venueId: venue.id,
+    venueName: venue.name,
+    venueDetails: venue.details,
+    services: services
+      .map(({ value }) => value)
+      .filter(({ name }) => name.trim()),
+  };
+
+  const availability = inquiryPlanningScope(
+    state.hasPackage,
+    state.hasVenuePreference,
+    state.servicePreferences,
+    [
+      ...state.days.filter(
+        ({ id, status }) =>
+          id !== day?.id && status !== "cancelled" && status !== "moved",
+      ),
+      replacement,
+    ],
+  );
+
+  const moveChecks = applicableInquiryDayChecks(availability, replacement);
+
+  const missingMoveCheck = (group: MoveCheck) =>
+    !replacementTimesReady ||
+    (group === "venue_and_setup" && !hasDayVenue(replacement)) ||
+    (group === "services" && replacement.services.length === 0);
 
   function clearVerified(group?: MoveCheck) {
     if (move)
@@ -215,9 +250,12 @@ export function InquiryDayEditor({
       if (
         !startsAt ||
         !endsAt ||
-        inquiryDayCheckGroups.some((group) => !form.has(group))
+        !moveChecks.length ||
+        moveChecks.some((group) => !form.has(group))
       ) {
-        setError("Enter the replacement times and confirm all three checks.");
+        setError(
+          "Enter the replacement details and confirm every applicable check.",
+        );
 
         return;
       }
@@ -231,11 +269,18 @@ export function InquiryDayEditor({
             status: "works",
             note: fieldText(form, "date_and_crew-note"),
           },
-          venue_and_setup: {
-            status: "works",
-            note: fieldText(form, "venue_and_setup-note"),
-          },
-          services: { status: "works", note: fieldText(form, "services-note") },
+          ...(moveChecks.includes("venue_and_setup") && {
+            venue_and_setup: {
+              status: "works",
+              note: fieldText(form, "venue_and_setup-note"),
+            },
+          }),
+          ...(moveChecks.includes("services") && {
+            services: {
+              status: "works",
+              note: fieldText(form, "services-note"),
+            },
+          }),
         },
       });
 
@@ -257,7 +302,38 @@ export function InquiryDayEditor({
       <fieldset
         disabled={pending}
         className="planning-editor-section"
-        onInput={() => clearVerified()}
+        onInput={(event) => {
+          if (!move || !event.currentTarget.form) return;
+
+          clearVerified();
+          const form = new FormData(event.currentTarget.form);
+          const date = fieldText(form, "date");
+          const endDate = fieldText(form, "endDate") ?? date;
+
+          if (!date || !endDate) {
+            setReplacementTimesReady(false);
+
+            return;
+          }
+
+          try {
+            const next = new Date(`${date}T00:00:00Z`);
+            next.setUTCDate(next.getUTCDate() + 1);
+            const start = readTime(date, fieldText(form, "start"), zone, null);
+            const end = readTime(endDate, fieldText(form, "end"), zone, null);
+            setReplacementTimesReady(
+              Boolean(
+                start &&
+                end &&
+                Date.parse(end) > Date.parse(start) &&
+                (endDate === date ||
+                  endDate === next.toISOString().slice(0, 10)),
+              ),
+            );
+          } catch {
+            setReplacementTimesReady(false);
+          }
+        }}
       >
         <legend>Date and time</legend>
         <p className="inquiry-secondary">All times use {zone}.</p>
@@ -528,7 +604,7 @@ export function InquiryDayEditor({
       {move && (
         <fieldset disabled={pending} className="planning-editor-section">
           <legend>Verify the replacement</legend>
-          {inquiryDayCheckGroups.map((group) => (
+          {moveChecks.map((group) => (
             <div key={group} className="planning-move-check">
               <label>
                 <Input
@@ -536,6 +612,7 @@ export function InquiryDayEditor({
                   type="checkbox"
                   name={group}
                   required
+                  disabled={missingMoveCheck(group)}
                   checked={verified[group] ?? false}
                   onChange={(event) => {
                     const checked = event.target.checked;

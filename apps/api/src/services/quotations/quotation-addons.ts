@@ -1,5 +1,4 @@
 import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
   calculateQuotationAddonAmount,
@@ -8,12 +7,12 @@ import {
 import type { Selectable, Transaction } from "kysely";
 import { quotationServicesData } from "../../data/quotations/quotation-services.js";
 import type { BookingRequests, DB, Packages } from "../../db/types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { packageServiceIds } from "../../data/booking-requests/package-day-services.js";
 
 export async function quotationAddons(
   trx: Transaction<DB>,
   booking: Pick<Selectable<BookingRequests>, "id">,
-  pkg: Pick<Selectable<Packages>, "id" | "canvas">,
+  pkg: Pick<Selectable<Packages>, "id" | "canvas"> | undefined,
   lock: boolean,
 ) {
   const assigned = new Set(
@@ -30,10 +29,15 @@ export async function quotationAddons(
     ).map(({ service_id }) => service_id),
   );
 
+  const included = packageServiceIds(pkg?.canvas);
+
   const addons = (
     (await listEventServicesData(trx, [booking.id])).get(booking.id) ?? []
-  ).flatMap(({ offer, id, serviceId, name }) =>
-    offer && id && serviceId && assigned.has(serviceId)
+  ).flatMap(({ offer, id, serviceId, name, origin }) =>
+    offer &&
+    id &&
+    serviceId &&
+    (assigned.has(serviceId) || (!pkg && !origin))
       ? [{ offer, id, serviceId, name }]
       : [],
   );
@@ -47,8 +51,6 @@ export async function quotationAddons(
   );
 
   const byId = new Map(services.map((service) => [service.id, service]));
-
-  const included = canvasServiceIds(storedSectionsSchema.parse(pkg.canvas));
 
   return addons.map(({ id, serviceId, name, offer }) => {
     const service = byId.get(serviceId);
@@ -66,7 +68,7 @@ export async function quotationAddons(
         : undefined;
     const addon: QuotationAddonItem["addon"] = {
       source: {
-        packageId: pkg.id,
+        packageId: pkg?.id ?? null,
         addonId: id,
         fixedPriceMinor:
           fixedPricePesos === null ? null : pesosToCentavos(fixedPricePesos),

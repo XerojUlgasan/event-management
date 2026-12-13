@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { inquiryAgreedScopeSchema } from "@event-management/contracts/inquiry-workflow";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import type { Selectable, Transaction } from "kysely";
 import type { BookingRequests, DB, Packages } from "../../db/types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { hasBookingVenuePreference } from "./booking-planning-scope.js";
+import { listEventServicesData } from "./list-event-services.js";
+import { packageServiceIds } from "./package-day-services.js";
 import {
   listBookingEventDaysData,
   quotedEventDay,
@@ -17,7 +18,7 @@ export const alternativeDatesBlocker =
 export async function quotationEventScope(
   db: Transaction<DB>,
   booking: Selectable<BookingRequests>,
-  pkg: Selectable<Packages>,
+  pkg: Selectable<Packages> | undefined,
   terms: string | null,
 ): Promise<EventScope> {
   if (!booking.time_zone || !booking.event_type)
@@ -27,7 +28,7 @@ export async function quotationEventScope(
   const agreed = inquiryAgreedScopeSchema.parse(booking.agreed_details);
   const days =
     (await listBookingEventDaysData(db, [booking.id])).get(booking.id) ?? [];
-  const ids = [...canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))];
+  const ids = [...packageServiceIds(pkg?.canvas)];
   const included = ids.length
     ? await db
         .selectFrom("services")
@@ -38,13 +39,25 @@ export async function quotationEventScope(
         .execute()
     : [];
 
+  const preferences = pkg
+    ? []
+    : ((await listEventServicesData(db, [booking.id])).get(booking.id) ?? []);
+
   return {
     eventType: booking.event_type,
     days: days.filter((day) => day.status === "requested").map(quotedEventDay),
     timeZone: booking.time_zone,
     guestCount:
       agreed.guestCount === undefined ? inquiry.guestCount : agreed.guestCount,
-    packageName: pkg.name,
+    packageName: pkg?.name ?? null,
+    ...(!pkg && {
+      requestedVenue: hasBookingVenuePreference(booking)
+        ? (inquiry.venue?.name ?? inquiry.venuePreference)
+        : null,
+      requestedServices: preferences
+        .filter(({ origin }) => !origin)
+        .map(({ serviceId, name, hours }) => ({ serviceId, name, hours })),
+    }),
     agreedPackageName: agreed.packageName ?? null,
     budget: agreed.budget === undefined ? inquiry.budget : agreed.budget,
     services: included.map((s) => s.name),

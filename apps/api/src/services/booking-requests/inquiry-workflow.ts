@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import {
+  applicableInquiryDayChecks,
+  noInquiryPlanning,
   inquiryWorkflowHistorySchema,
   saveInquiryWorkflowSchema,
   type InquiryWorkflow,
@@ -11,6 +13,11 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
+import { hasBookingVenuePreference } from "../../data/booking-requests/booking-planning-scope.js";
+import {
+  packageDayServices,
+  packageServiceIds,
+} from "../../data/booking-requests/package-day-services.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import {
   applyInquiryDayAction,
@@ -47,6 +54,8 @@ import {
   scopeDetail,
   submittedWorkflowScope,
   resolvedWorkflowScope,
+  inquiryCheckAvailability,
+  visibleWorkflowChecks,
   workflowChecks,
 } from "./inquiry-workflow-scope.js";
 import {
@@ -148,6 +157,8 @@ async function loadWorkflow(
     days,
     resolvedDetails,
     servicePreferences: brief!.requestedServices,
+    hasPackage: Boolean(pkg),
+    hasVenuePreference: hasBookingVenuePreference(booking),
   };
   const budgetContext = {
     budgetPackage: pkg,
@@ -166,6 +177,12 @@ async function loadWorkflow(
 
   const state: InquiryWorkflow = {
     ...context,
+    planningAvailable: inquiryCheckAvailability(checkContext).available,
+    packageServices: storefrontOnly
+      ? []
+      : await packageDayServices(db, booking.organizer_id, [
+          ...packageServiceIds(pkg?.canvas),
+        ]),
     canManageDays: !storefrontOnly,
     datesAreAlternatives: booking.dates_are_alternatives,
     revision: row?.revision ?? 0,
@@ -297,6 +314,10 @@ async function loadHistory(
 
   return {
     ...state,
+    checks: visibleWorkflowChecks(
+      { ...state, timeZone: state.bookingTimeZone },
+      state.checks,
+    ),
     history: page.map((row) =>
       inquiryWorkflowHistorySchema.parse({
         id: row.id,
@@ -361,8 +382,20 @@ function applyAction(
       if (day && day.status !== "requested")
         return conflict("Only requested days can be checked");
 
-      if (day && action.status !== "unchecked") {
-        const error = requestedDayReadinessError(day, state.bookingTimeZone);
+      if (day && action.group !== "budget") {
+        const available = inquiryCheckAvailability({
+          ...state,
+          timeZone: state.bookingTimeZone,
+        });
+
+        if (!applicableInquiryDayChecks(available, day).includes(action.group))
+          return conflict("This check does not apply to the event day.");
+
+        const error = requestedDayReadinessError(
+          day,
+          state.bookingTimeZone,
+          action.group,
+        );
 
         if (error) return conflict(error);
       }
@@ -597,10 +630,13 @@ export async function saveInquiryWorkflow(
       );
 
     if (
-      action.kind === "record_check" &&
-      action.group === "budget" &&
-      action.status !== "unchecked"
-    ) {
+      (dayAction || action.kind === "record_check") &&
+      !state.planningAvailable &&
+      !postConfirmation
+    )
+      return conflict(noInquiryPlanning);
+
+    if (action.kind === "record_check" && action.group === "budget") {
       const { budgetPackage, budgetQuote } = loaded.budgetContext;
       const pkg = budgetPackage
         ? await lockAnyPackageData(trx, budgetPackage.id)

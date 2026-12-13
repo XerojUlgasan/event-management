@@ -1,3 +1,4 @@
+import { noInquiryPlanning } from "@event-management/contracts/inquiry-workflow";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { useEffect, useState, type SubmitEvent } from "react";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
@@ -31,6 +32,7 @@ export function InquiryQuotations({
   onChange,
   readOnly = false,
   planningRevision,
+  planningAvailable,
   onOpenPlanning,
   onOpenBooking,
 }: {
@@ -39,6 +41,7 @@ export function InquiryQuotations({
   onChange?: () => void;
   readOnly?: boolean;
   planningRevision?: number;
+  planningAvailable?: boolean;
   onOpenPlanning?: (dayId?: string) => void;
   onOpenBooking?: () => void;
 }) {
@@ -57,7 +60,8 @@ export function InquiryQuotations({
   const pkg = proposal?.package ?? null;
   const needsProposal =
     !pkg || (pkg.packageType === "catalog" && Boolean(pkg.archivedAt));
-  const showProposalForm = !closed && needsProposal && creating && !!proposal;
+  const showProposalForm =
+    planningAvailable && !closed && needsProposal && creating && !!proposal;
 
   async function load(keepOpen = false) {
     const ticket = generation.bump();
@@ -146,6 +150,14 @@ export function InquiryQuotations({
       className="inquiry-quotes"
       aria-label="Inquiry quotes"
     >
+      {planningAvailable === false && (
+        <div className="quotation-empty">
+          <h2>{noInquiryPlanning}</h2>
+          <p>
+            Select a package, venue or service to start planning and quoting.
+          </p>
+        </div>
+      )}
       {error && !showProposalForm && (
         <div className="inquiry-drawer-error">
           <p role="alert">{error}</p>
@@ -159,7 +171,8 @@ export function InquiryQuotations({
       {!proposal && !error && <p role="status">Loading proposal…</p>}
       {proposal && (
         <>
-          {!closed &&
+          {planningAvailable &&
+            !closed &&
             needsProposal &&
             (creating ? (
               <form className="quotation-stack" onSubmit={saveProposal}>
@@ -246,8 +259,8 @@ export function InquiryQuotations({
             bookingStatus={booking.status}
             bookingRevision={booking.updatedAt}
             planningRevision={planningRevision}
-            proposalAvailable={!!pkg && !pkg.archivedAt}
-            readOnly={closed}
+            proposalAvailable={planningAvailable === true && !pkg?.archivedAt}
+            readOnly={closed || planningAvailable !== true}
             onQuotationSent={onChange}
             onDraftSaved={onChange}
             onBookingChanged={(updated) => {

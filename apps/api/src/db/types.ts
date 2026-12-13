@@ -416,7 +416,7 @@ export interface Quotations {
   event_scope: Json | null;
   id: Generated<string>;
   items: Generated<Json>;
-  offered_package_id: string;
+  offered_package_id: string | null;
   previous_quotation_id: string | null;
   revision_reason: string | null;
   sent_at: Timestamp | null;

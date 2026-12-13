@@ -7,6 +7,7 @@ import { nextBookingRevision } from "../src/data/booking-requests/booking-revisi
 import {
   inquiryDayCheckGroups,
   inquiryWorkflowSchema,
+  noInquiryPlanning,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { getInquiryAgreedScope } from "../src/data/booking-requests/get-inquiry-agreed-scope.js";
@@ -472,7 +473,9 @@ test("workflow actions retain private scope and history, serialize retries and d
     "select details from inquiry_workflows where booking_request_id = $1",
     [inquiryId],
   );
-  assert.deepEqual(workflow.details, {});
+  assert.deepEqual(workflow.details, {
+    editedServiceDays: { [start.days[0]!.id]: false },
+  });
   await call(
     path,
     400,
@@ -672,12 +675,22 @@ test("public actions without an authorized thread leave the private workflow unc
     member,
     actionPayload(0, { kind: "complete_follow_up" }),
   );
-  const updated = await call(
+  const planned = await call(
     path,
     200,
     admin,
     actionPayload(
       0,
+      { kind: "save_day", dayId: state.days[0].id, day: plannedDay },
+      state.bookingRevision,
+    ),
+  );
+  const updated = await call(
+    path,
+    200,
+    admin,
+    actionPayload(
+      planned.revision,
       {
         kind: "record_check",
         dayId: state.days[0].id,
@@ -685,10 +698,10 @@ test("public actions without an authorized thread leave the private workflow unc
         status: "unchecked",
         note: null,
       },
-      state.bookingRevision,
+      planned.bookingRevision,
     ),
   );
-  assert.equal(updated.revision, 1);
+  assert.equal(updated.revision, 2);
 });
 
 function customerPatch(
@@ -1639,6 +1652,205 @@ test("day checks, quotation scope and confirmation remain independent across thr
   assert.equal(after.budget.revision, revisedConfirmation.budgetRevision);
 });
 
+test("intake with a generic venue need leaves planning and quotes empty", async () => {
+  const business = await organizer("Empty planning scope");
+  const admin = await account(business, "admin");
+  const customer = await account();
+  const { inquiryId } = await call(
+    `/organizers/${business}/inquiries`,
+    201,
+    customer,
+    {
+      submissionKey: randomUUID(),
+      eventType: "Wedding",
+      contactName: "Ana Luna",
+      phoneNumber: "09171234567",
+      timeZone: "Asia/Manila",
+      requestedDays: [{ date: plannedDay.date }],
+      venueMode: "need_venue",
+    },
+  );
+  const path = workflowPath(inquiryId);
+  let state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  const agreement = await call(
+    path,
+    200,
+    admin,
+    actionPayload(
+      state.revision,
+      { kind: "record_agreement", scope: { packageName: "A free-text label" } },
+      state.bookingRevision,
+    ),
+  );
+  state = inquiryWorkflowSchema.parse(agreement);
+  assert.equal(state.planningAvailable, false);
+  assert.deepEqual(state.checks, []);
+  assert.equal(state.history[0]?.summary, "Agreed details updated");
+
+  const denied = await call(
+    path,
+    409,
+    admin,
+    actionPayload(
+      state.revision,
+      {
+        kind: "record_check",
+        dayId: state.days[0]!.id,
+        group: "date_and_crew",
+        status: "unchecked",
+        note: null,
+      },
+      state.bookingRevision,
+    ),
+  );
+  assert.equal(denied.error, noInquiryPlanning);
+  const inquiry = `${operations}/inquiries/${inquiryId}`;
+  const unpreparable = await call(`${inquiry}/quotations/prepare`, 409, admin);
+  assert.equal(unpreparable.error, noInquiryPlanning);
+  const confirmation = await call(`${inquiry}/confirmation`, 200, admin);
+  assert.deepEqual(confirmation.blockers, [
+    { kind: "planning", message: noInquiryPlanning },
+  ]);
+  assert.equal(confirmation.canConfirm, false);
+});
+
+test("a venue-only quote can confirm and move with exactly its two checks", async () => {
+  const business = await organizer("Venue events");
+  const admin = await account(business, "admin");
+  const { inquiryId } = await submitInquiry(business, await account());
+  const path = workflowPath(inquiryId);
+  const inquiry = `${operations}/inquiries/${inquiryId}`;
+  let state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+  const dayId = state.days[0]!.id;
+  async function save(action: InquiryWorkflowAction, status = 200) {
+    const result = await call(
+      path,
+      status,
+      admin,
+      actionPayload(state.revision, action, state.bookingRevision),
+    );
+
+    if (status === 200) state = inquiryWorkflowSchema.parse(result);
+
+    return result;
+  }
+
+  const day = { ...plannedDay, services: [] };
+  await save({ kind: "save_day", dayId, day });
+  const groups = ["date_and_crew", "venue_and_setup"] as const;
+  assert.deepEqual(
+    state.checks
+      .filter((check) => check.dayId === dayId)
+      .map(({ group }) => group),
+    [...groups],
+  );
+  await save(
+    {
+      kind: "record_check",
+      dayId,
+      group: "services",
+      status: "unchecked",
+      note: null,
+    },
+    409,
+  );
+
+  for (const group of groups)
+    await save({
+      kind: "record_check",
+      dayId,
+      group,
+      status: "works",
+      note: null,
+    });
+
+  const { preparation } = await call(
+    `${inquiry}/quotations/prepare`,
+    200,
+    admin,
+  );
+  assert.equal(preparation.baseAmountMinor, 0);
+  assert.deepEqual(preparation.dayBlockers, {});
+  const { quotation } = await call(`${inquiry}/quotations/send`, 200, admin, {
+    requestId: randomUUID(),
+    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPackageUpdatedAt: null,
+    packageId: null,
+    currentOffer: null,
+    revisionReason: null,
+    items: [
+      {
+        id: randomUUID(),
+        direction: "add",
+        kind: "addition",
+        description: "Venue hire",
+        amountMinor: 50000,
+        serviceId: null,
+        eventDayId: dayId,
+      },
+    ],
+  });
+  const issued = await call(`${inquiry}/confirmation`, 200, admin);
+  const confirmation = {
+    quotationId: quotation.id,
+    budgetRevision: issued.budget.revision,
+  };
+  await call(`${inquiry}/confirmation`, 409, admin, confirmation);
+  await call(`${inquiry}/confirmation/budget`, 200, admin, {
+    ...confirmation,
+    reviewed: true,
+  });
+  const confirmed = await call(
+    `${inquiry}/confirmation`,
+    200,
+    admin,
+    confirmation,
+  );
+  assert.equal(confirmed.brief.days[0].status, "scheduled");
+  state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+
+  const check = { status: "works", note: null } as const;
+  const move = {
+    kind: "move_day",
+    dayId,
+    day: {
+      ...day,
+      date: "2099-12-08",
+      startsAt: "2099-12-08T10:00:00Z",
+      endsAt: "2099-12-08T13:00:00Z",
+    },
+    checks: { date_and_crew: check, venue_and_setup: check },
+  } as const;
+  await save({ ...move, checks: { date_and_crew: check } }, 409);
+  await save({ ...move, checks: { ...move.checks, services: check } }, 409);
+  await save(move);
+
+  const fresh = inquiryWorkflowSchema.parse(await call(path, 200, admin));
+
+  const replacement = fresh.days.find(({ status }) => status === "scheduled")!;
+
+  assert.equal(replacement.date, move.day.date);
+  assert.equal(
+    fresh.days.find(({ id }) => id === dayId)?.replacementEventDayId,
+    replacement.id,
+  );
+
+  const replacementChecks = fresh.checks.filter(
+    (entry) => entry.dayId === replacement.id,
+  );
+
+  assert.deepEqual(
+    replacementChecks.map(({ group }) => group),
+    [...groups],
+  );
+  assert.ok(
+    replacementChecks.every(
+      ({ status, stale }) => status === "works" && !stale,
+    ),
+  );
+});
+
 test("planning edits invalidate only affected checks and reject stale or foreign writes", async () => {
   const business = await organizer("Planning checks");
   const admin = await account(business, "admin");
@@ -1757,10 +1969,18 @@ test("planning edits invalidate only affected checks and reject stale or foreign
     ),
   );
   const incompletePlans = [
-    { day: { ...day, startsAt: null }, message: /start/i },
-    { day: { ...day, endsAt: null }, message: /end/i },
-    { day: { ...day, venueName: null }, message: /venue/i },
-    { day: { ...day, services: [] }, message: /service/i },
+    {
+      day: { ...day, startsAt: null },
+      message: /start/i,
+      blocked: inquiryDayCheckGroups,
+    },
+    {
+      day: { ...day, endsAt: null },
+      message: /end/i,
+      blocked: inquiryDayCheckGroups,
+    },
+    { day: { ...day, venueName: null }, blocked: ["venue_and_setup"] as const },
+    { day: { ...day, services: [] }, blocked: ["services"] as const },
   ];
 
   const invalidTimes = await call(
@@ -1779,7 +1999,7 @@ test("planning edits invalidate only affected checks and reject stale or foreign
   );
   assert.match(invalidTimes.error, /end must be after start/i);
 
-  for (const { day: incomplete, message } of incompletePlans) {
+  for (const { day: incomplete, message, blocked } of incompletePlans) {
     await save({ kind: "save_day", dayId: firstId, day: incomplete });
     const confirmation = await call(
       `${operations}/inquiries/${inquiryId}/confirmation`,
@@ -1787,33 +2007,62 @@ test("planning edits invalidate only affected checks and reject stale or foreign
       admin,
     );
     assert.equal(confirmation.canConfirm, false);
-    assert.ok(
-      confirmation.blockers.some(
-        (blocker: {
-          kind: string;
-          dayId?: string;
-          date?: string;
-          message: string;
-        }) =>
-          blocker.kind === "day" &&
-          blocker.dayId === firstId &&
-          blocker.date === day.date &&
-          message.test(blocker.message),
-      ),
-    );
+
+    if (message) {
+      assert.ok(
+        confirmation.blockers.some(
+          (blocker: {
+            kind: string;
+            dayId?: string;
+            date?: string;
+            message: string;
+          }) =>
+            blocker.kind === "day" &&
+            blocker.dayId === firstId &&
+            blocker.date === day.date &&
+            message.test(blocker.message),
+        ),
+      );
+    }
+
+    const applicable = state.checks.filter(({ dayId }) => dayId === firstId);
 
     for (const group of inquiryDayCheckGroups) {
-      for (const status of ["works", "issue"] as const)
-        await call(
-          path,
-          409,
-          admin,
-          actionPayload(
-            state.revision,
-            { kind: "record_check", dayId: firstId, group, status, note: null },
-            state.bookingRevision,
-          ),
-        );
+      const denied = blocked.some((candidate) => candidate === group);
+
+      assert.equal(
+        applicable.some((check) => check.group === group),
+        !!message || !denied,
+      );
+
+      for (const status of ["works", "issue", "unchecked"] as const) {
+        if (denied)
+          await call(
+            path,
+            409,
+            admin,
+            actionPayload(
+              state.revision,
+              {
+                kind: "record_check",
+                dayId: firstId,
+                group,
+                status,
+                note: null,
+              },
+              state.bookingRevision,
+            ),
+          );
+      }
+
+      if (!denied)
+        await save({
+          kind: "record_check",
+          dayId: firstId,
+          group,
+          status: "works",
+          note: null,
+        });
     }
 
     assert.deepEqual(

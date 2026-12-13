@@ -1425,35 +1425,37 @@ test("organizers can quote and revise package-free storefront inquiries within t
     "Customer garden",
   );
   assert.equal(bookingRequest.requestedServices[0].hours, 3);
-  await read(scoped("/quotations/prepare"), 409);
+  const { preparation: beforeOffer } = await read(
+    scoped("/quotations/prepare"),
+  );
+  assert.equal(beforeOffer.packageId, null);
+  assert.equal(beforeOffer.expectedPackageUpdatedAt, null);
+  assert.equal(beforeOffer.baseAmountMinor, 0);
+  assert.equal(beforeOffer.scope.requestedVenue, "Customer garden");
+  assert.deepEqual(beforeOffer.scope.requestedServices, [
+    { serviceId, name: "Beta Styling", hours: 3 },
+  ]);
+  assert.deepEqual(beforeOffer.items, []);
+  const unpriced = await read(
+    scoped("/quotations/send", betaAdmin, betaId, {
+      requestId: randomUUID(),
+      expectedBookingUpdatedAt: beforeOffer.expectedBookingUpdatedAt,
+      expectedScopeRevision: beforeOffer.expectedScopeRevision,
+      expectedPackageUpdatedAt: null,
+      packageId: null,
+      currentOffer: null,
+      revisionReason: null,
+      items: [],
+    }),
+    400,
+  );
+  assert.match(unpriced.error, /priced fee or service/);
   await read(scoped("/quotations", alphaAdmin, alphaId), 404);
   await read(scoped("/quotations/prepare", alphaAdmin), 403);
   await read(scoped("/quotations", buyer), 403);
 
-  const { package: proposal, bookingRequest: proposed } = await read(
-    scoped("/custom-package", betaAdmin, betaId, {
-      name: "Private styling proposal",
-      maxGuests: 100,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 250000 },
-      expectedBookingUpdatedAt: bookingRequest.updatedAt,
-    }),
-  );
-  assert.equal(proposal.packageType, "custom");
-  assert.equal(proposed.packageId, null);
-  const savedProposal = await pool.query(
-    "select organizer_id, published_at from packages where id = $1",
-    [proposal.id],
-  );
-  assert.deepEqual(savedProposal.rows, [
-    { organizer_id: betaId, published_at: null },
-  ]);
-
-  const { preparation: beforeOffer } = await read(
-    scoped("/quotations/prepare"),
-  );
-  assert.deepEqual(beforeOffer.items, []);
   const addon = {
-    expectedBookingUpdatedAt: proposed.updatedAt,
+    expectedBookingUpdatedAt: bookingRequest.updatedAt,
     serviceId,
     totalHours: 3,
     pricing: {
@@ -1471,7 +1473,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
   );
   await read(scoped("/addons", betaAdmin, betaId, addon));
   const { preparation: unassigned } = await read(scoped("/quotations/prepare"));
-  assert.deepEqual(unassigned.items, []);
+  assert.equal(unassigned.items.length, 1);
+  assert.equal(unassigned.items[0].amountMinor, 450000);
   const workflow = await read(scoped("/workflow"));
   await read(
     scoped("/workflow", betaAdmin, betaId, {
@@ -1503,22 +1506,69 @@ test("organizers can quote and revise package-free storefront inquiries within t
     }),
   );
   const { preparation } = await read(scoped("/quotations/prepare"));
+  assert.equal(preparation.items.length, 1);
   assert.equal(preparation.items[0].amountMinor, 450000);
+  assert.equal(preparation.items[0].addon.source.packageId, null);
+
+  const venueFee = {
+    id: randomUUID(),
+    direction: "add",
+    kind: "addition",
+    description: "Venue fee",
+    amountMinor: 250000,
+    serviceId: null,
+  };
+  const draftInput = {
+    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPackageUpdatedAt: null,
+    packageId: null,
+    currentOffer: null,
+    revisionReason: null,
+    items: [venueFee],
+  };
+  await read(
+    scoped("/quotations/draft", betaAdmin, betaId, {
+      ...draftInput,
+      expectedScopeRevision: undefined,
+      expectedDraftRevision: null,
+    }),
+    400,
+  );
+  await read(
+    scoped("/quotations/draft", betaAdmin, betaId, {
+      ...draftInput,
+      expectedScopeRevision: "0".repeat(64),
+      expectedDraftRevision: null,
+    }),
+    409,
+  );
+  const { draft } = await read(
+    scoped("/quotations/draft", betaAdmin, betaId, {
+      ...draftInput,
+      expectedDraftRevision: null,
+    }),
+  );
+  await read(
+    scoped("/quotations/send", betaAdmin, betaId, {
+      ...draftInput,
+      requestId: randomUUID(),
+    }),
+    409,
+  );
 
   const input = {
+    ...draftInput,
     requestId: randomUUID(),
-    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
-    expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
-    packageId: preparation.packageId,
-    currentOffer: preparation.currentOffer,
-    revisionReason: null,
-    items: [],
+    expectedDraftRevision: draft.revision,
   };
   await read(scoped("/quotations/send", alphaAdmin, alphaId, input), 404);
   const { quotation: original } = await read(
     scoped("/quotations/send", betaAdmin, betaId, input),
   );
   assert.equal(original.totalAmountMinor, 700000);
+  assert.equal(original.offeredPackageId, null);
+  assert.equal(original.baseAmountMinor, 0);
   const { app: edge } = await import("../src/edge/server.js");
   const replay = await read(
     edge.request("/v1" + path + "/quotations/send", {
@@ -1538,8 +1588,11 @@ test("organizers can quote and revise package-free storefront inquiries within t
     ...input,
     requestId: randomUUID(),
     currentOffer: next.currentOffer,
+    expectedDraftRevision: null,
+    expectedScopeRevision: next.expectedScopeRevision,
     revisionReason: "Customer asked about pricing for 120 guests",
     items: [
+      venueFee,
       {
         id: randomUUID(),
         direction: "add",
@@ -1581,7 +1634,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
 
   const expectedAudits = [
     "booking.addon_changed",
-    "booking.custom_package_created",
     "quotation.sent",
     "quotation.sent",
   ].map((action) => ({ action, organizer_id: betaId }));
@@ -1640,7 +1692,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   );
   assert.equal(
     updatedReview.items.find(
-      (item: { id: string }) => item.id === revised.items[0].id,
+      (item: { id: string }) => item.id === revised.items[1].id,
     )?.eventDayId,
     next.scope.days[0].id,
   );
@@ -1771,6 +1823,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     {
       ...submission(),
       packageId: pkg.rows[0].id,
+      requestedDays: [{ date: "2099-07-11" }, { date: "2099-07-12" }],
       venueId: venue.rows[0].id,
       venueMode: "catalog",
       services: [{ serviceId, requestedHours: 3 }],
@@ -1833,6 +1886,54 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   );
   assert.match(conflict.error, /already included/);
 
+  const workflow = await scoped("/workflow", undefined, 200);
+  assert.deepEqual(
+    workflow.days.map((day: { services: { serviceId: string }[] }) =>
+      day.services.map((service) => service.serviceId),
+    ),
+    [[serviceId], [serviceId]],
+  );
+  const day = {
+    date: workflow.days[0].date,
+    startsAt: null,
+    endsAt: null,
+    venueId: null,
+    venueName: null,
+    venueDetails: null,
+    setup: null,
+    services: [],
+  };
+  const amended = await scoped(
+    "/workflow",
+    {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: { kind: "save_day", dayId: workflow.days[0].id, day },
+    },
+    200,
+  );
+  await scoped(
+    "/workflow",
+    {
+      requestId: randomUUID(),
+      expectedRevision: amended.revision,
+      expectedBookingRevision: amended.bookingRevision,
+      action: {
+        kind: "save_day",
+        dayId: null,
+        day: { ...day, date: "2099-07-13", services: undefined },
+      },
+    },
+    200,
+  );
+  const saved = await scoped("/workflow", undefined, 200);
+  assert.deepEqual(
+    saved.days.map((day: { services: { serviceId: string }[] }) =>
+      day.services.map((service) => service.serviceId),
+    ),
+    [[], [serviceId], [serviceId]],
+  );
   const { preparation } = await scoped("/quotations/prepare", undefined, 200);
   assert.deepEqual(preparation.items, []);
   const { quotation } = await scoped(
@@ -1840,6 +1941,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     {
       requestId: randomUUID(),
       expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+      expectedScopeRevision: preparation.expectedScopeRevision,
       expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
       packageId: preparation.packageId,
       currentOffer: preparation.currentOffer,
@@ -1860,7 +1962,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   const { package: replacement } = await scoped(
     "/custom-package",
     {
-      expectedBookingUpdatedAt: bookingRequest.updatedAt,
+      expectedBookingUpdatedAt: saved.bookingRevision,
       name: "Replacement proposal",
       maxGuests: 100,
       price: { kind: "fixed", currency: "PHP", amountMinor: 900000 },
@@ -1868,6 +1970,13 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     200,
   );
   const next = await scoped("/quotations/prepare", undefined, 200);
+  const savedProposal = await pool.query(
+    "select organizer_id, published_at from packages where id = $1",
+    [replacement.id],
+  );
+  assert.deepEqual(savedProposal.rows, [
+    { organizer_id: betaId, published_at: null },
+  ]);
   assert.equal(next.preparation.packageId, replacement.id);
   assert.equal(next.preparation.currentOffer.id, quotation.id);
 });

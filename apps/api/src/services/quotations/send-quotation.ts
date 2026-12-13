@@ -1,3 +1,5 @@
+import { noInquiryPlanning } from "@event-management/contracts/inquiry-workflow";
+import { hasBookingPlanningScope } from "../../data/booking-requests/booking-planning-scope.js";
 import {
   alternativeDatesBlocker,
   quotationEventScope,
@@ -6,6 +8,7 @@ import {
 import { createHash } from "node:crypto";
 import {
   MAX_QUOTATION_ITEMS,
+  hasPricedQuotationItem,
   type QuotationItem,
   type SendQuotationInput,
 } from "@event-management/contracts/quotations";
@@ -46,6 +49,7 @@ export async function sendQuotationService(
   bookingId: string,
   actor: string,
   input: SendQuotationInput,
+  organizerDesk = false,
 ) {
   const requestDigest = createHash("sha256")
     .update(JSON.stringify(input))
@@ -103,9 +107,8 @@ export async function sendQuotationService(
         return failure(alternativeDatesBlocker, 409);
 
       if (
-        input.expectedDraftRevision !== undefined &&
-        input.expectedDraftRevision !==
-          (workflow?.quotation_draft_revision ?? null)
+        (input.expectedDraftRevision ?? null) !==
+        (workflow?.quotation_draft_revision ?? null)
       )
         return failure(
           "The private quotation draft changed. Refresh before sending",
@@ -120,11 +123,15 @@ export async function sendQuotationService(
         ? await lockAnyPackageData(trx, resolved.id)
         : undefined;
 
+      if (!(await hasBookingPlanningScope(trx, booking, pkg)))
+        return failure(noInquiryPlanning, 409);
+
       if (
-        !pkg ||
-        pkg.archived_at ||
-        pkg.id !== input.packageId.toLowerCase() ||
-        pkg.updated_at.toISOString() !== input.expectedPackageUpdatedAt
+        (resolved && !pkg) ||
+        pkg?.archived_at ||
+        (pkg?.id ?? null) !== (input.packageId?.toLowerCase() ?? null) ||
+        (pkg?.updated_at.toISOString() ?? null) !==
+          input.expectedPackageUpdatedAt
       )
         return failure("Proposal package changed. Refresh and try again", 409);
 
@@ -146,7 +153,7 @@ export async function sendQuotationService(
       if (!offer && input.revisionReason !== null)
         return failure("A revision reason requires a current offer", 400);
 
-      const base = basePrice(pkg.price);
+      const base = pkg ? basePrice(pkg.price) : 0;
 
       if (base === null)
         return failure("Package price is outside the supported range", 400);
@@ -187,6 +194,12 @@ export async function sendQuotationService(
           400,
         );
 
+      if (!pkg && !hasPricedQuotationItem(items))
+        return failure(
+          "Add at least one priced fee or service to send this quotation",
+          400,
+        );
+
       const total = amount(base, items);
 
       if (total === null || total < 0)
@@ -200,7 +213,7 @@ export async function sendQuotationService(
       );
 
       if (
-        input.expectedScopeRevision &&
+        (organizerDesk || input.expectedScopeRevision !== undefined) &&
         input.expectedScopeRevision !== quotationScopeRevision(scope)
       )
         return failure(
@@ -231,7 +244,7 @@ export async function sendQuotationService(
         status: "sent",
         sent_at: now,
         created_by: actor,
-        offered_package_id: pkg.id,
+        offered_package_id: pkg?.id ?? null,
         items: JSON.stringify(items),
         adjustments_reviewed: true,
         previous_quotation_id: offer?.id ?? null,

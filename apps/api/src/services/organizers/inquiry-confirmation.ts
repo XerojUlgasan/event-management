@@ -8,7 +8,7 @@ import {
 } from "@event-management/contracts/inquiry-confirmation";
 import {
   inquiryAgreedScopeSchema,
-  inquiryDayCheckGroups,
+  noInquiryPlanning,
 } from "@event-management/contracts/inquiry-workflow";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
 import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
@@ -19,6 +19,8 @@ import {
   listInquiryChecks,
   recordInquiryCheck,
 } from "../../data/booking-requests/inquiry-workflow-records.js";
+import { hasBookingVenuePreference } from "../../data/booking-requests/booking-planning-scope.js";
+import { savePackageDayDefaults } from "../../data/booking-requests/package-day-services.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
@@ -37,10 +39,11 @@ import { serviceError } from "../../utils/service-result.js";
 import {
   budgetRevision,
   feasibilityScope,
+  inquiryCheckAvailability,
+  visibleWorkflowChecks,
   resolvedWorkflowScope,
   workflowChecks,
 } from "../booking-requests/inquiry-workflow-scope.js";
-import { requestedDayReadinessError } from "../booking-requests/requested-day-times.js";
 import { quotationAddons } from "../quotations/quotation-addons.js";
 import { basePrice, quotationItems } from "../quotations/quotation-context.js";
 
@@ -135,10 +138,9 @@ export async function inquiryQuotationBlocker(
 
   if (
     booking.dates_are_alternatives ||
-    !pkg ||
-    pkg.archived_at ||
-    pkg.id !== quote.offered_package_id ||
-    basePrice(pkg.price) !== quote.base_amount_minor ||
+    pkg?.archived_at ||
+    (pkg?.id ?? null) !== quote.offered_package_id ||
+    (pkg ? basePrice(pkg.price) : 0) !== quote.base_amount_minor ||
     quotationScopeRevision(snapshot) !==
       quotationScopeRevision(
         await quotationEventScope(trx, booking, pkg, snapshot.terms),
@@ -241,25 +243,35 @@ async function loadReview(
     resolvedDetails,
     servicePreferences,
     budgetPackage: pkg,
+    hasVenuePreference: hasBookingVenuePreference(booking),
     budgetQuote: quote,
   };
-  const currentChecks = workflowChecks(context, [...checks]);
+  const availability = inquiryCheckAvailability(context);
+  const currentChecks = visibleWorkflowChecks(
+    context,
+    workflowChecks(context, [...checks]),
+  );
 
   const budgetCheck = currentChecks.find(({ group }) => group === "budget");
 
   const blockers: ConfirmationState["blockers"] = [];
   const quoteBlocker = readOnly
     ? null
-    : await inquiryQuotationBlocker(
-        trx,
-        booking,
-        quote,
-        pkg,
-        workflow?.quotation_draft,
-        lock,
-      );
+    : !availability.available
+      ? noInquiryPlanning
+      : await inquiryQuotationBlocker(
+          trx,
+          booking,
+          quote,
+          pkg,
+          workflow?.quotation_draft,
+          lock,
+        );
 
-  if (!readOnly) {
+  if (!readOnly && !availability.available)
+    blockers.push({ kind: "planning", message: noInquiryPlanning });
+
+  if (!readOnly && availability.available) {
     if (booking.dates_are_alternatives)
       blockers.push({ kind: "planning", message: alternativeDatesBlocker });
 
@@ -269,17 +281,16 @@ async function loadReview(
         message: "Add an agreed event day in Planning.",
       });
 
-    const readyCounts = new Map<string, number>();
-
-    for (const check of currentChecks) {
-      if (check.dayId && check.status === "works" && !check.stale)
-        readyCounts.set(check.dayId, (readyCounts.get(check.dayId) ?? 0) + 1);
-    }
-
     for (const day of days) {
-      const missing = requestedDayReadinessError(day, timeZone);
-      const pending =
-        inquiryDayCheckGroups.length - (readyCounts.get(day.id) ?? 0);
+      const dayChecks = currentChecks.filter((check) => check.dayId === day.id);
+
+      const missing = dayChecks.find(
+        (check) => check.blockedReason,
+      )?.blockedReason;
+
+      const pending = dayChecks.filter(
+        (check) => check.status !== "works" || check.stale,
+      ).length;
 
       if (missing || pending)
         blockers.push({
@@ -489,6 +500,8 @@ export function confirmInquiry(
         budget_revision: input.budgetRevision,
       })
       .execute();
+
+    await savePackageDayDefaults(trx, booking, days);
 
     const scheduled = await trx
       .updateTable("event_days")

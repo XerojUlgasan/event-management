@@ -9,7 +9,17 @@ export const eventScopeSchema = z.object({
   days: z.array(eventDayScopeSchema),
   timeZone: z.string(),
   guestCount: z.number().int().nullable(),
-  packageName: z.string(),
+  packageName: z.string().nullable(),
+  requestedVenue: z.string().nullable().optional(),
+  requestedServices: z
+    .array(
+      z.object({
+        serviceId: z.uuid().nullable(),
+        name: z.string(),
+        hours: z.number().nullable(),
+      }),
+    )
+    .optional(),
   agreedPackageName: z.string().nullable().optional(),
   budget: z.string().nullable().optional(),
   services: z.array(z.string()),

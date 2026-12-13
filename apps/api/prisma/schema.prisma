@@ -469,7 +469,7 @@ model Quotation {
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
   supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
-  offeredPackageId String @map("offered_package_id") @db.Uuid
+  offeredPackageId String? @map("offered_package_id") @db.Uuid
   eventScope Json? @map("event_scope") @db.JsonB
   adjustmentsReviewed Boolean @default(true) @map("adjustments_reviewed")
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
