@@ -25,6 +25,7 @@ const allowedOrigins = getAllowedWebOrigins();
 const loaders = {
   "message-images": () => import("../controllers/message-images/index.js"),
   "guest-chat": () => import("../controllers/guest-chat/index.js"),
+  "staff-timeline": () => import("../controllers/staff-timeline/index.js"),
   ai: () => import("../controllers/ai/index.js"),
   "ai-agent-settings": () =>
     import("../controllers/ai-agent-settings/index.js"),

@@ -183,6 +183,7 @@ export interface EventDays {
   id: Generated<string>;
   replacement_event_day_id: string | null;
   requested_event_day_id: string | null;
+  staff_link_nonce: string | null;
   starts_at: Timestamp | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;

@@ -569,6 +569,7 @@ model EventDay {
   status String @default("requested")
   requestedEventDayId String? @map("requested_event_day_id") @db.Uuid
   replacementEventDayId String? @map("replacement_event_day_id") @db.Uuid
+  staffLinkNonce String? @map("staff_link_nonce") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   bookingRequest BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)

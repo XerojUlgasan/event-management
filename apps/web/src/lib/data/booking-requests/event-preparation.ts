@@ -1,6 +1,8 @@
 import type {
   EventPreparation,
   PreparationAction,
+  StaffLinkAction,
+  StaffLinkResult,
 } from "@event-management/contracts/event-preparation";
 import { organizerInquiryRequest } from "./organizer-operations";
 
@@ -9,6 +11,20 @@ export function getEventPreparation(organizerId: string, bookingId: string) {
     organizerId,
     bookingId,
     "/preparation",
+  );
+}
+
+export function changeStaffLink(
+  organizerId: string,
+  bookingId: string,
+  eventDayId: string,
+  action: StaffLinkAction,
+) {
+  return organizerInquiryRequest<StaffLinkResult>(
+    organizerId,
+    bookingId,
+    `/preparation/days/${encodeURIComponent(eventDayId)}/staff-link`,
+    { action },
   );
 }
 

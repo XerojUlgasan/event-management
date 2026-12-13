@@ -1,6 +1,7 @@
 .event-preparation {
   container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -86,6 +87,42 @@
   border: 1px solid var(--border-default);
   border-radius: var(--radius-panel);
   background: var(--surface-base);
+}
+
+.preparation-timeline {
+  --preparation-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.preparation-sharing-actions,
+.preparation-sharing-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.preparation-sharing-actions .button {
+  min-height: 44px;
+}
+
+.preparation-sharing-hint,
+.preparation-sharing-status {
+  margin: 0 0 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.preparation-sharing-status {
+  color: var(--status-success-text);
+  font-weight: 700;
+}
+
+.preparation-sharing-status:empty {
+  margin: 0;
+}
+
+.preparation-sharing-fallback {
+  margin-block: 0.75rem;
 }
 
 .preparation-list :is(ul, ol) {
@@ -270,7 +307,8 @@
     gap: 0.25rem 0.75rem;
   }
 
-  .preparation-cell:has(.preparation-empty-value) {
+  .preparation-list:not(.preparation-timeline)
+    .preparation-cell:has(.preparation-empty-value) {
     display: none;
   }
 
@@ -289,6 +327,20 @@
     color: var(--text-muted);
     font-size: 0.75rem;
     font-weight: 700;
+  }
+}
+
+@container (max-width: 34rem) {
+  .preparation-sharing-actions {
+    width: 100%;
+  }
+
+  .preparation-sharing-actions > .button:first-child {
+    flex: 1 1 auto;
+  }
+
+  .preparation-sharing-actions .ui-info-disclosure-panel {
+    width: 9rem;
   }
 }
 
