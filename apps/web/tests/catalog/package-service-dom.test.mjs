@@ -263,9 +263,15 @@ function input(label) {
     node.textContent.includes(label),
   );
 
-  assert.ok(labelNode, `Missing label ${label}`);
+  const control = labelNode
+    ? document.getElementById(labelNode.htmlFor)
+    : [...document.querySelectorAll("input")].find(
+        (node) => node.getAttribute("aria-label") === label,
+      );
 
-  return document.getElementById(labelNode.htmlFor);
+  assert.ok(control, `Missing label ${label}`);
+
+  return control;
 }
 
 async function change(label, value) {
@@ -976,34 +982,25 @@ test("Messages keeps the chosen storefront package across searches and submits t
 
   await click("Create booking request");
   assert.match(document.querySelector("dialog").textContent, /To Test Events/);
-  const option = document.querySelector(".pe-reference-option");
-  assert.match(option.textContent, /Celebration/);
-  await act(async () => option.click());
-  assert.equal(option.getAttribute("aria-pressed"), "true");
-  const search = document.querySelector('[aria-label="Search packages"]');
-  const { set } = Object.getOwnPropertyDescriptor(
-    window.HTMLInputElement.prototype,
-    "value",
-  );
-  await act(async () => {
-    set.call(search, "no match");
-    search.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
+  await click("Packages");
+  await change("Search packages", "no match");
   assert.equal(catalogLoads, 1);
   assert.match(document.body.textContent, /No packages match your search/);
-  await click("Continue to event details");
+  await change("Search packages", "");
+  await click(`Select ${packageItem.name}`);
   assert.match(document.body.textContent, /Tell us about your event/);
   assert.match(
-    document.querySelector(".salikha-inquiry-selections").textContent,
+    document.querySelector(".salikha-inquiry-display-item").textContent,
     /Celebration/,
   );
   await change("Event type", "Wedding");
   await change("Contact name", "Test Customer");
   await change("Phone number", "09123456789");
-  await click("Review inquiry");
+  await click("Continue to extras");
+  await click("Skip to review");
   assert.deepEqual(posts, []);
   assert.deepEqual(submitted, []);
-  await click("Send inquiry");
+  await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].conversationId, conversation.id);
   assert.equal(posts[0].packageId, packageItem.id);

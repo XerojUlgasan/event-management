@@ -11,7 +11,18 @@ export type StorefrontListing = Pick<
   OrganizerCatalogItem,
   "id" | "slug" | "collection" | "name"
 > &
-  Partial<Pick<OrganizerCatalogItem, "description" | "imageUrl">>;
+  Partial<
+    Pick<
+      OrganizerCatalogItem,
+      | "description"
+      | "imageUrl"
+      | "location"
+      | "maxGuests"
+      | "pricePesos"
+      | "hourlyRatePesos"
+      | "includedHours"
+    >
+  >;
 
 export type StorefrontInquiryReceipt = {
   inquiryId: string;
