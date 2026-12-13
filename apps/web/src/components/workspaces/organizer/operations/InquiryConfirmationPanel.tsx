@@ -1,538 +1,493 @@
-import { useState, useEffect, useRef } from "react";
-import type {
-  ConfirmationRule,
-  ConfirmationState,
-  ConfirmInquiryInput,
-} from "@event-management/contracts/inquiry-confirmation";
+import { useEffect, useId, useRef, useState } from "react";
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
+import { ActionLink, Badge, Button, Icon, Input } from "@event-management/ui";
 import {
-  ActionLink,
-  Button,
-  FormField,
-  Icon,
-  Input,
-  Panel,
-  Select,
-  Textarea,
-} from "@event-management/ui";
-import {
-  getInquiryConfirmation,
-  saveConfirmationRule,
   confirmInquiry,
+  getInquiryConfirmation,
+  saveInquiryBudgetReview,
 } from "../../../../lib/data/booking-requests/inquiry-confirmation";
 import { ApiError } from "../../../../lib/http/request";
+import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
-import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
-import { QuotationEventScope } from "../../../quotations/QuotationEventScope";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 
 type Scope = {
   organizerId: string;
   inquiryId: string;
   accepted: boolean;
+  refreshVersion?: number;
   preparationHref?: string;
-  onOpenPlanning?: () => void;
+  onOpenPlanning?: (dayId?: string) => void;
+  onOpenQuotes?: () => void;
   onChange: () => void;
 };
 
+type Quote = NonNullable<ConfirmationState["currentQuote"]>;
+
+type Blocker = ConfirmationState["blockers"][number];
+
+type ScheduledDay = NonNullable<Quote["scope"]>["days"][number];
+
+const reviewDate = (date: string) =>
+  formatEnPh(new Date(`${date}T00:00:00Z`), {
+    dateStyle: "long",
+    timeZone: "UTC",
+  });
+
+function budgetInCentavos(text: string) {
+  // A bare amount follows the same PHP convention as the inquiry budget display.
+  const match =
+    /^(?:PHP\s*|₱\s*)?(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/i.exec(text);
+
+  if (!match) return null;
+
+  const whole = Number(match[1].replaceAll(",", ""));
+  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+  const amount = whole * 100 + fraction;
+
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
+function quoteTotal(quote: Quote) {
+  if (quote.currency === "PHP") return formatPesosFromMinor(quote.totalMinor);
+
+  if (/^[A-Z]{3}$/.test(quote.currency)) {
+    const format = new Intl.NumberFormat("en-PH", {
+      style: "currency",
+      currency: quote.currency,
+      currencyDisplay: "code",
+    });
+    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+
+    return format.format(quote.totalMinor / 10 ** digits);
+  }
+
+  return `${quote.totalMinor} minor units (${quote.currency})`;
+}
+
+function scheduledTime(day: ScheduledDay, timeZone: string) {
+  const clock = (value: string) =>
+    formatEnPh(new Date(value), {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+
+  const start = day.startsAt && clock(day.startsAt);
+  const end = day.endsAt && clock(day.endsAt);
+  const endDate =
+    day.endsAt &&
+    (day.endDate ?? calendarDateInTimeZone(new Date(day.endsAt), timeZone));
+  const nextDay = endDate && day.date !== endDate ? " next day" : "";
+  const zone = timeZone === "Asia/Manila" ? "PHT" : timeZone;
+
+  if (start && end) return `${start} – ${end}${nextDay} ${zone}`;
+
+  if (start) return `Starts ${start} ${zone}`;
+
+  if (end) return `Ends ${end}${nextDay} ${zone}`;
+
+  return "Time not recorded";
+}
+
 export default function InquiryConfirmationPanel(props: Scope) {
-  return <Confirmation key={props.organizerId + props.inquiryId} {...props} />;
+  return (
+    <Confirmation
+      key={JSON.stringify([props.organizerId, props.inquiryId])}
+      {...props}
+    />
+  );
 }
 
 function Confirmation({
   organizerId,
   inquiryId,
   accepted,
+  refreshVersion,
   preparationHref,
   onOpenPlanning,
+  onOpenQuotes,
   onChange,
 }: Scope) {
   const [data, setData] = useState<ConfirmationState>();
   const [error, setError] = useState("");
-  const [forbidden, setForbidden] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [pending, setPending] = useState<"budget" | "confirm">();
+  const [attempt, setAttempt] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string>();
+  const loadKey = JSON.stringify([refreshVersion, attempt]);
+  const loading = loadedKey !== loadKey;
   const flight = useRef(false);
-  const [refresh, setRefresh] = useState(0);
-  const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [evidence, setEvidence] = useState("");
-  const [tasks, setTasks] = useState<
-    (ConfirmInquiryInput["tasks"][number] & { key: string })[]
-  >([]);
+  const confirmedHeading = useRef<HTMLHeadingElement>(null);
+  const focusConfirmation = useRef(false);
+  const confirmHintId = useId();
 
   useEffect(() => {
+    // Read a shell refresh after any in-flight write has returned its new revision.
+    if (pending || !loading) return;
+
     let current = true;
+
     getInquiryConfirmation(organizerId, inquiryId).then(
       (result) => {
-        if (current) {
-          setData(result);
-          setError("");
-        }
-      },
-      (cause) => {
-        if (!current) return;
+        if (!current || flight.current) return;
 
-        if (cause instanceof ApiError && cause.status === 403)
-          setForbidden(true);
-        else
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Unable to load booking confirmation.",
-          );
+        setData(result);
+        setError("");
+        setConflict(false);
+        setLoadedKey(loadKey);
+      },
+      (cause: unknown) => {
+        if (!current || flight.current) return;
+
+        if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
+          setData(undefined);
+
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Unable to load booking confirmation.",
+        );
+        setConflict(true);
+        setLoadedKey(loadKey);
       },
     );
 
     return () => {
       current = false;
     };
-  }, [organizerId, inquiryId, refresh]);
+  }, [organizerId, inquiryId, loadKey, loading, pending]);
 
-  async function save(action: () => Promise<ConfirmationState>) {
+  useEffect(() => {
+    if (!data?.brief || !focusConfirmation.current) return;
+
+    focusConfirmation.current = false;
+    confirmedHeading.current?.focus();
+  }, [data]);
+
+  function refresh() {
+    setError("");
+    setAttempt((value) => value + 1);
+  }
+
+  async function save(
+    operation: "budget" | "confirm",
+    action: () => Promise<ConfirmationState>,
+  ) {
     if (flight.current) return;
 
     flight.current = true;
-    setBusy(true);
+    setPending(operation);
     setError("");
 
     try {
-      setData(await action());
-      setEditing(false);
-      setConfirming(false);
+      const result = await action();
+      focusConfirmation.current = operation === "confirm";
+      setData(result);
       onChange();
     } catch (cause) {
+      setConflict(
+        cause instanceof ApiError && [403, 404, 409].includes(cause.status),
+      );
       setError(
         cause instanceof Error ? cause.message : "Unable to save your changes.",
       );
-      // Keep the form and evidence in place for a retry.
     } finally {
       flight.current = false;
-      setBusy(false);
+      setPending(undefined);
     }
   }
 
-  if (forbidden) return null;
-
-  const quote = data?.brief?.quotation ?? data?.currentQuote;
-  const showConfirmationForm =
-    confirming && data?.canConfirm && quote && data.ruleRevision;
-  const showRuleForm = data?.canManageRule && editing;
-
-  const feedback = error && (
-    <div className="inquiry-drawer-error">
-      <p role="alert">{error}</p>
-      <Button
-        variant="light"
-        disabled={busy}
-        onClick={() => setRefresh((x) => x + 1)}
-      >
-        Refresh
-      </Button>
-    </div>
-  );
+  const quote = data?.currentQuote;
+  const confirmedQuote = data?.brief?.quotation;
+  const confirmedScope = confirmedQuote?.scope;
+  const openScheduledDays = confirmedQuote ? onOpenPlanning : undefined;
+  const preparation =
+    data && (confirmedQuote || accepted) ? preparationHref : undefined;
+  const agreedBudget = data?.budget.agreed?.trim() ?? "";
+  const budgetMinor = budgetInCentavos(agreedBudget);
+  const excess =
+    quote?.currency === "PHP" && budgetMinor !== null
+      ? quote.totalMinor - budgetMinor
+      : 0;
+  const confirmHint = !data
+    ? ""
+    : data.blockers.length || !quote
+      ? "Finish the booking review first."
+      : !data.budget.reviewed
+        ? "Review the budget first."
+        : !data.canConfirm
+          ? "This booking is not ready to confirm."
+          : "";
+  const busy = !!pending || loading;
+  const canConfirm = data?.canConfirm && !confirmHint && !conflict && !busy;
 
   return (
-    <Panel
-      as="section"
-      className="inquiry-record-section inquiry-confirmation inquiry-drawer-section"
-      aria-label="Booking confirmation"
-    >
-      <h2>{data?.brief ? "Event handoff" : "Booking confirmation"}</h2>
-      {preparationHref && data && (data.brief || accepted) && (
-        <ActionLink href={preparationHref} variant="solid">
-          Open preparation
-        </ActionLink>
+    <section className="inquiry-confirmation" aria-label="Booking confirmation">
+      {error && (
+        <div className="inquiry-drawer-error">
+          <p role="alert">{error}</p>
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={busy}
+            onClick={refresh}
+          >
+            {data ? "Refresh" : "Try again"}
+          </Button>
+        </div>
       )}
-      {!showConfirmationForm && !showRuleForm && feedback}
-      {!data && !error && <p role="status">Loading confirmation…</p>}
-      {data?.brief && onOpenPlanning && (
-        <Button variant="secondary" onClick={onOpenPlanning}>
-          View current event days
-        </Button>
+      {loading && !pending && (
+        <p role="status">
+          {data ? "Refreshing confirmation…" : "Loading confirmation…"}
+        </p>
       )}
-      {data?.brief && quote ? (
+      {confirmedQuote && (
         <>
-          <dl className="quotation-event-scope">
+          <div className="confirmation-notice confirmation-success-heading">
+            <Icon name="check" size={23} />
             <div>
-              <dt>Agreed quotation · Version {quote.version}</dt>
-              <dd>{formatPesosFromMinor(quote.totalMinor)}</dd>
+              <h2 ref={confirmedHeading} tabIndex={-1}>
+                Booking confirmed
+              </h2>
+              {confirmedScope?.days.length ? (
+                <p>
+                  {confirmedScope.days.length === 1
+                    ? "The event day is scheduled."
+                    : `All ${confirmedScope.days.length} event days are scheduled.`}
+                </p>
+              ) : null}
             </div>
-          </dl>
-          {quote.scope && <QuotationEventScope scope={quote.scope} />}
-          <details>
-            <summary>
-              Agreed charges
-              <Icon name="chevron" size={16} />
-            </summary>
-            <dl className="quotation-event-scope">
-              <div>
-                <dt>Package base</dt>
-                <dd>{formatPesosFromMinor(quote.baseMinor)}</dd>
-              </div>
-              {quote.items.map((line, i) => (
-                <div key={i}>
-                  <dt>{line.description}</dt>
-                  <dd>
-                    {line.amountMinor == null
-                      ? "Pending"
-                      : formatPesosFromMinor(
-                          line.direction === "deduct"
-                            ? -line.amountMinor
-                            : line.amountMinor,
-                        )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-          <dl className="quotation-event-scope">
-            <div>
-              <dt>Recorded confirmation evidence (private)</dt>
-              <dd>{data.brief.evidence}</dd>
-            </div>
-          </dl>
-          <div className="inquiry-delivery-tasks">
-            <h3>Delivery tasks</h3>
-            {data.brief.tasks.length ? (
-              <ul>
-                {data.brief.tasks.map((task, i) => (
-                  <li key={i}>
-                    {task.action}
-                    {task.dueOn && <> · {bookingDate(task.dueOn)}</>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>No outstanding tasks recorded.</p>
-            )}
           </div>
+          {confirmedScope && (
+            <ul
+              className="confirmation-scheduled-days"
+              aria-label="Scheduled event days"
+            >
+              {confirmedScope.days.map((day) => (
+                <li key={day.id}>
+                  <strong>
+                    <time dateTime={day.date}>{reviewDate(day.date)}</time>
+                  </strong>
+                  <small>{scheduledTime(day, confirmedScope.timeZone)}</small>
+                  <Badge tone="success">Scheduled</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+          <dl className="confirmation-facts">
+            <div>
+              <dt>Quote v{confirmedQuote.version}</dt>
+              <dd>{quoteTotal(confirmedQuote)}</dd>
+            </div>
+          </dl>
         </>
-      ) : (
-        data && (
-          <>
-            {!data.rule ? (
-              <p>
-                The business owner must define the confirmation rule before a
-                booking can be confirmed.
-              </p>
-            ) : !data.blockers?.length && !quote ? (
-              <p>Send an itemized quotation to enable confirmation.</p>
-            ) : !data.blockers?.length && quote && !quote.scope ? (
-              <p>
-                Send a revised quotation to capture the event details for
-                handoff.
-              </p>
-            ) : null}
-            {data.rule && (
-              <dl className="quotation-event-scope">
-                {quote?.scope && (
-                  <div>
-                    <dt>Current quotation · Version {quote.version}</dt>
-                    <dd>{formatPesosFromMinor(quote.totalMinor)}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>Required evidence</dt>
-                  <dd>{data.rule.evidencePrompt}</dd>
-                </div>
-              </dl>
-            )}
-            {data.rule?.authority === "owner" && !data.canManageRule && (
-              <p>Only the business owner can confirm this booking.</p>
-            )}
-            {!!data.blockers?.length && (
+      )}
+      {data?.readOnly && !data.brief && (
+        <div className="confirmation-terminal">
+          <h2>{accepted ? "Booking confirmed" : "Inquiry closed"}</h2>
+        </div>
+      )}
+      {data && !data.readOnly && !data.brief && (
+        <div className="confirmation-grid">
+          <section className="confirmation-review">
+            <h2>Booking review</h2>
+            {data.blockers.length > 0 ? (
               <ConfirmationBlockers
                 blockers={data.blockers}
                 onOpenPlanning={onOpenPlanning}
+                onOpenQuotes={onOpenQuotes}
               />
+            ) : (
+              <p className="confirmation-notice">
+                <Icon name="check" size={16} />
+                {data.dayCount === 1
+                  ? "1 day checked"
+                  : `All ${data.dayCount} days checked`}
+              </p>
             )}
-            {data.canConfirm && !confirming && (
-              <Button onClick={() => setConfirming(true)}>
-                Review booking confirmation
-              </Button>
+          </section>
+          <section className="confirmation-budget">
+            <h2>Budget</h2>
+            <dl className="confirmation-facts">
+              <div>
+                <dt>Agreed</dt>
+                <dd>
+                  {budgetMinor === null
+                    ? agreedBudget || "Not provided"
+                    : formatPesosFromMinor(budgetMinor)}
+                </dd>
+              </div>
+              {quote && (
+                <div>
+                  <dt>Quote v{quote.version}</dt>
+                  <dd>{quoteTotal(quote)}</dd>
+                </div>
+              )}
+            </dl>
+            {excess > 0 && (
+              <div className="confirmation-budget-warning">
+                <p>
+                  The quote exceeds the agreed budget by{" "}
+                  {formatPesosFromMinor(excess)}.
+                </p>
+                {onOpenQuotes && (
+                  <Button variant="link" onClick={onOpenQuotes}>
+                    Review prices
+                  </Button>
+                )}
+              </div>
             )}
-            {confirming && data.canConfirm && quote && data.ruleRevision && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
+            <label className="confirmation-budget-check">
+              <Input
+                variant="plain"
+                name="budget-check"
+                type="checkbox"
+                checked={data.budget.reviewed}
+                disabled={!quote || busy || conflict}
+                onChange={(event) => {
+                  if (!quote) return;
 
-                  if (!data.ruleRevision) return;
-
-                  const input = {
-                    quotationId: quote.id,
-                    ruleRevision: data.ruleRevision,
-                    evidence: evidence.trim(),
-                    tasks: tasks.map(({ action, dueOn }) => ({
-                      action: action.trim(),
-                      dueOn,
-                    })),
-                  };
-
-                  void save(() =>
-                    confirmInquiry(organizerId, inquiryId, input),
+                  const reviewed = event.currentTarget.checked;
+                  void save("budget", () =>
+                    saveInquiryBudgetReview(organizerId, inquiryId, {
+                      quotationId: quote.id,
+                      budgetRevision: data.budget.revision,
+                      reviewed,
+                    }),
                   );
                 }}
-              >
-                {quote.scope && <QuotationEventScope scope={quote.scope} />}
-                <FormField label="Evidence for this booking (private)">
-                  {(props) => (
-                    <Textarea
-                      {...props}
-                      required
-                      rows={2}
-                      value={evidence}
-                      maxLength={2000}
-                      onChange={(e) => setEvidence(e.target.value)}
-                    />
-                  )}
-                </FormField>
-                <fieldset>
-                  <legend>Open delivery tasks</legend>
-                  {tasks.map((task) => (
-                    <div key={task.key} className="inquiry-task">
-                      <FormField label="Next action">
-                        {(props) => (
-                          <Input
-                            {...props}
-                            required
-                            maxLength={500}
-                            value={task.action}
-                            onChange={(e) =>
-                              setTasks((list) =>
-                                list.map((row) =>
-                                  row.key === task.key
-                                    ? { ...row, action: e.target.value }
-                                    : row,
-                                ),
-                              )
-                            }
-                          />
-                        )}
-                      </FormField>
-                      <FormField label="Due date (optional)">
-                        {(props) => (
-                          <Input
-                            {...props}
-                            type="date"
-                            value={task.dueOn ?? ""}
-                            onChange={(e) =>
-                              setTasks((list) =>
-                                list.map((row) =>
-                                  row.key === task.key
-                                    ? { ...row, dueOn: e.target.value || null }
-                                    : row,
-                                ),
-                              )
-                            }
-                          />
-                        )}
-                      </FormField>
-                      <Button
-                        type="button"
-                        variant="light"
-                        onClick={() =>
-                          setTasks((list) =>
-                            list.filter((row) => row.key !== task.key),
-                          )
-                        }
-                      >
-                        Remove task
-                      </Button>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="light"
-                    disabled={tasks.length >= 30}
-                    onClick={() =>
-                      setTasks((list) => [
-                        ...list,
-                        { key: crypto.randomUUID(), action: "", dueOn: null },
-                      ])
-                    }
-                  >
-                    Add task
-                  </Button>
-                </fieldset>
-                <p>
-                  Confirming posts the booking in the customer’s conversation
-                  and creates the event brief. Any open follow-up becomes a
-                  delivery task.
-                </p>
-                {feedback}
-                <div className="quotation-actions">
-                  <Button
-                    type="submit"
-                    disabled={!evidence.trim()}
-                    pending={busy}
-                  >
-                    Confirm booking
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => setConfirming(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            )}
-            {data.canManageRule && !confirming && !editing && (
-              <Button variant="light" onClick={() => setEditing(true)}>
-                {data.rule
-                  ? "Edit business confirmation rule"
-                  : "Set business confirmation rule"}
-              </Button>
-            )}
-            {data.canManageRule && editing && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const fields = new FormData(event.currentTarget);
-                  const rule: ConfirmationRule = {
-                    authority:
-                      fields.get("authority") === "owner_or_admin"
-                        ? "owner_or_admin"
-                        : "owner",
-                    evidencePrompt: String(fields.get("prompt") ?? "").trim(),
-                  };
-                  void save(() =>
-                    saveConfirmationRule(organizerId, inquiryId, {
-                      expectedRevision: data.ruleRevision,
-                      rule,
+              />
+              Budget reviewed
+            </label>
+            {pending === "budget" && <p role="status">Saving budget review…</p>}
+            <div className="confirmation-actions">
+              {confirmHint && <p id={confirmHintId}>{confirmHint}</p>}
+              <Button
+                aria-describedby={confirmHint ? confirmHintId : undefined}
+                disabled={!canConfirm}
+                pending={pending === "confirm"}
+                onClick={() => {
+                  if (!quote || !canConfirm) return;
+
+                  void save("confirm", () =>
+                    confirmInquiry(organizerId, inquiryId, {
+                      quotationId: quote.id,
+                      budgetRevision: data.budget.revision,
                     }),
                   );
                 }}
               >
-                <p>This rule applies to all inquiries for your business.</p>
-                <FormField label="Who may confirm">
-                  {(props) => (
-                    <Select
-                      {...props}
-                      name="authority"
-                      defaultValue={data.rule?.authority ?? "owner"}
-                    >
-                      <option value="owner">Business owner</option>
-                      <option value="owner_or_admin">
-                        Owner or organizer admin
-                      </option>
-                    </Select>
-                  )}
-                </FormField>
-                <FormField label="Evidence your business requires">
-                  {(props) => (
-                    <Input
-                      {...props}
-                      name="prompt"
-                      required
-                      maxLength={500}
-                      defaultValue={data.rule?.evidencePrompt ?? ""}
-                    />
-                  )}
-                </FormField>
-                {feedback}
-                <div className="quotation-actions">
-                  <Button type="submit" pending={busy}>
-                    Save rule
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => setEditing(false)}
-                  >
-                    Cancel
-                  </Button>
-                  {data.rule && (
-                    <Button
-                      type="button"
-                      variant="danger"
-                      disabled={busy}
-                      onClick={() =>
-                        void save(() =>
-                          saveConfirmationRule(organizerId, inquiryId, {
-                            expectedRevision: data.ruleRevision,
-                            rule: null,
-                          }),
-                        )
-                      }
-                    >
-                      Disable confirmation
-                    </Button>
-                  )}
-                </div>
-              </form>
-            )}
-          </>
-        )
+                {pending === "confirm"
+                  ? "Confirming…"
+                  : `Confirm ${data.dayCount} ${data.dayCount === 1 ? "day" : "days"}`}
+              </Button>
+            </div>
+          </section>
+        </div>
       )}
-    </Panel>
+      {(openScheduledDays || preparation) && (
+        <div className="confirmation-links">
+          {openScheduledDays && (
+            <Button variant="secondary" onClick={() => openScheduledDays()}>
+              View scheduled days
+            </Button>
+          )}
+          {preparation && (
+            <ActionLink href={preparation} variant="solid">
+              Open preparation
+            </ActionLink>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
 function ConfirmationBlockers({
   blockers,
   onOpenPlanning,
-}: {
-  blockers: string[];
-  onOpenPlanning?: () => void;
-}) {
-  const booking: string[] = [];
-  const days = new Map<string, string[]>();
+  onOpenQuotes,
+}: Pick<Scope, "onOpenPlanning" | "onOpenQuotes"> & { blockers: Blocker[] }) {
+  const days = new Map<string, { date: string; messages: string[] }>();
+  const planning = [];
+  const quotes = [];
 
   for (const blocker of blockers) {
-    const day = /^(\d{4}-\d{2}-\d{2}):\s*(.+)$/.exec(blocker);
+    if (blocker.kind === "day") {
+      const day = days.get(blocker.dayId);
 
-    if (day) {
-      const [, date, message] = day;
-      const items = days.get(date) ?? [];
-      items.push(message[0].toUpperCase() + message.slice(1));
-      days.set(date, items);
+      if (day) day.messages.push(blocker.message);
+      else
+        days.set(blocker.dayId, {
+          date: blocker.date,
+          messages: [blocker.message],
+        });
+    } else if (blocker.kind === "planning") {
+      planning.push(blocker.message);
     } else {
-      booking.push(blocker);
+      quotes.push(blocker.message);
     }
   }
 
   return (
-    <section
-      className="inquiry-confirmation-blockers"
-      aria-label="Resolve before confirming"
-    >
-      <h3>Resolve before confirming</h3>
-      {days.size > 0 && (
-        <ul className="confirmation-blocker-days">
-          {[...days]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([date, items]) => (
-              <li key={date}>
-                <strong>
-                  <time dateTime={date}>{bookingDate(date)}</time>
-                </strong>
-                <ul>
-                  {items.map((item, index) => (
-                    <li key={index}>{item}</li>
-                  ))}
-                </ul>
-              </li>
+    <ul className="inquiry-confirmation-blockers">
+      {[...days]
+        .sort(([, left], [, right]) => left.date.localeCompare(right.date))
+        .map(([dayId, { date, messages }]) => (
+          <li key={dayId}>
+            <div>
+              <strong>
+                <time dateTime={date}>{reviewDate(date)}</time>
+              </strong>
+              {messages.map((message) => (
+                <small key={message}>{message}</small>
+              ))}
+            </div>
+            {onOpenPlanning && (
+              <Button variant="link" onClick={() => onOpenPlanning(dayId)}>
+                Review{" "}
+                {formatEnPh(new Date(`${date}T00:00:00Z`), {
+                  month: "short",
+                  day: "numeric",
+                  timeZone: "UTC",
+                })}
+              </Button>
+            )}
+          </li>
+        ))}
+      {planning.length > 0 && (
+        <li>
+          <div>
+            <strong>Planning</strong>
+            {planning.map((message) => (
+              <small key={message}>{message}</small>
             ))}
-        </ul>
+          </div>
+          {onOpenPlanning && (
+            <Button variant="link" onClick={() => onOpenPlanning()}>
+              Open Planning
+            </Button>
+          )}
+        </li>
       )}
-      {booking.length > 0 && (
-        <div>
-          <strong>Booking</strong>
-          <ul>
-            {booking.map((item, index) => (
-              <li key={index}>{item}</li>
+      {quotes.length > 0 && (
+        <li>
+          <div>
+            <strong>Quote</strong>
+            {quotes.map((message) => (
+              <small key={message}>{message}</small>
             ))}
-          </ul>
-        </div>
+          </div>
+          {onOpenQuotes && (
+            <Button variant="link" onClick={onOpenQuotes}>
+              Open Quotes
+            </Button>
+          )}
+        </li>
       )}
-      {onOpenPlanning && (
-        <Button variant="secondary" size="small" onClick={onOpenPlanning}>
-          Open Planning
-        </Button>
-      )}
-    </section>
+    </ul>
   );
 }
