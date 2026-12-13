@@ -24,6 +24,7 @@ import {
   MAX_QUOTATION_AMOUNT_MINOR,
   MAX_QUOTATION_DESCRIPTION_LENGTH,
   MAX_QUOTATION_ITEMS,
+  hasPricedQuotationItem,
   MAX_QUOTATION_REASON_LENGTH,
   type ManualQuotationItem,
   type Quotation,
@@ -431,6 +432,8 @@ export function QuotationComposer({
     (line) => line.amountMinor === null || line.addon.requiresRemoval,
   );
 
+  const missingPrice =
+    preparation?.packageId === null && !hasPricedQuotationItem(items);
   const blockers = preparation?.blockers ?? [];
 
   const requiresReview =
@@ -448,6 +451,7 @@ export function QuotationComposer({
     !!preparation &&
     blockers.length === 0 &&
     !incomplete &&
+    !missingPrice &&
     !requiresReview &&
     !operation &&
     !editing &&
@@ -790,6 +794,7 @@ export function QuotationComposer({
         {preparation && scope && (
           <InquiryQuoteLayout
             scope={scope}
+            dayBlockers={preparation.dayBlockers}
             organizerSlug={inquiryQuote.organizer.slug}
             base={amounts.base}
             addonItems={addonItems}
@@ -811,6 +816,9 @@ export function QuotationComposer({
             onEditDay={inquiryQuote.onOpenPlanning}
             actions={
               <>
+                {missingPrice && (
+                  <p>Add a priced fee or service to send the quote.</p>
+                )}
                 {sent && inquiryQuote.onOpenBooking && (
                   <Button
                     ref={reviewBookingRef}
@@ -1011,15 +1019,20 @@ export function QuotationComposer({
             </FormField>
           )}
           <div className="quotation-charge-list">
-            <div className="quotation-charge-row">
-              <div>
-                <strong>Package base</strong>
-                <span>Included services</span>
+            {preparation.packageId && (
+              <div className="quotation-charge-row">
+                <div>
+                  <strong>Package base</strong>
+                  <span>Included services</span>
+                </div>
+                <strong>
+                  {formatPesosFromMinor(preparation.baseAmountMinor)}
+                </strong>
               </div>
-              <strong>
-                {formatPesosFromMinor(preparation.baseAmountMinor)}
-              </strong>
-            </div>
+            )}
+            {missingPrice && (
+              <p>Add a priced fee or service to send the quote.</p>
+            )}
             {addonItems.map((line) => (
               <div
                 key={`${line.addon.source.packageId}:${line.id}`}

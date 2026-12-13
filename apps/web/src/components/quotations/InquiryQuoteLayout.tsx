@@ -25,6 +25,7 @@ import { quotationDayTime, quoteDayLabel } from "./QuotationEventScope";
 
 export function InquiryQuoteLayout({
   scope,
+  dayBlockers,
   organizerSlug,
   base,
   addonItems,
@@ -40,6 +41,7 @@ export function InquiryQuoteLayout({
   onAdjustments,
 }: {
   scope: EventScope;
+  dayBlockers?: Record<string, string>;
   organizerSlug: string;
   base: number;
   addonItems: QuotationAddonItem[];
@@ -253,11 +255,10 @@ export function InquiryQuoteLayout({
           const detailsId = `${id}-day-${day.id}`;
           const photo = day.venueId && photos?.get(day.venueId);
           const missingDetails =
-            !day.startsAt ||
-            !day.endsAt ||
-            day.startsAt === day.endsAt ||
-            !day.venueName ||
-            day.services.length === 0;
+            dayBlockers?.[day.id] ??
+            (!dayBlockers && (!day.startsAt || !day.endsAt)
+              ? "Enter the event times."
+              : null);
 
           return (
             <section className="quote-day" key={day.id}>
@@ -305,8 +306,12 @@ export function InquiryQuoteLayout({
                     </span>
                   )}
                   <div>
-                    <strong>{day.venueName ?? "Venue needed"}</strong>
-                    {day.venueDetails && <p>{day.venueDetails}</p>}
+                    <strong>
+                      {day.venueName ?? day.venueDetails ?? "No venue selected"}
+                    </strong>
+                    {day.venueName && day.venueDetails && (
+                      <p>{day.venueDetails}</p>
+                    )}
                     <p>
                       {day.services.length
                         ? day.services
@@ -352,6 +357,27 @@ export function InquiryQuoteLayout({
           </section>
         )}
       </section>
+      {(scope.requestedVenue || !!scope.requestedServices?.length) && (
+        <section className="quote-arrangements" aria-label="Original request">
+          <h2>Original request</h2>
+          <dl className="quotation-event-scope">
+            {scope.requestedVenue && (
+              <div>
+                <dt>Requested venue</dt>
+                <dd>{scope.requestedVenue}</dd>
+              </div>
+            )}
+            {!!scope.requestedServices?.length && (
+              <div>
+                <dt>Requested services</dt>
+                <dd>
+                  {scope.requestedServices.map(({ name }) => name).join(", ")}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      )}
       <section className="quote-bill" aria-labelledby={`${id}-whole`}>
         <header className="quote-section-heading">
           <h2 id={`${id}-whole`} tabIndex={-1}>
@@ -363,15 +389,17 @@ export function InquiryQuoteLayout({
           Shared prices apply once across all days.
         </p>
         <div className="quote-ledger">
-          <div className="quote-line">
-            <span>
-              {scope.packageName}
-              {scope.services.length > 0 && (
-                <small>{scope.services.join(", ")}</small>
-              )}
-            </span>
-            <strong>{formatPesosFromMinor(base)}</strong>
-          </div>
+          {scope.packageName && (
+            <div className="quote-line">
+              <span>
+                {scope.packageName}
+                {scope.services.length > 0 && (
+                  <small>{scope.services.join(", ")}</small>
+                )}
+              </span>
+              <strong>{formatPesosFromMinor(base)}</strong>
+            </div>
+          )}
           {addonItems.map((item) => (
             <div className="quote-line" key={item.id}>
               <span>

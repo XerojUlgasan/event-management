@@ -11,9 +11,10 @@ import {
   Textarea,
   useNotifications,
 } from "@event-management/ui";
-import type {
-  InquiryWorkflow,
-  InquiryWorkflowAction,
+import {
+  noInquiryPlanning,
+  type InquiryWorkflow,
+  type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { MAX_BOOKING_REASON_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import { InquiryDayEditor } from "./InquiryDayEditor";
@@ -50,12 +51,17 @@ type WorkflowProps = {
   children: (panels: {
     overview: ReactNode;
     planning: ReactNode;
+    planningAvailable?: boolean;
     saving: boolean;
   }) => ReactNode;
 };
 
 function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
-  if (!state.canManageDays) return false;
+  if (
+    !state.canManageDays ||
+    (!state.planningAvailable && !state.terminalState)
+  )
+    return false;
 
   if (command.kind === "add") return !state.terminalState;
 
@@ -541,7 +547,18 @@ function WorkflowContent({
         />
       </>
     ),
-    planning: planningContent,
+    planning:
+      !state.planningAvailable && state.terminalState !== "confirmed" ? (
+        <section className="inquiry-workflow" aria-label="Event planning">
+          <h2>{noInquiryPlanning}</h2>
+          <p>
+            Select a package, venue or service to start planning and quoting.
+          </p>
+        </section>
+      ) : (
+        planningContent
+      ),
+    planningAvailable: state.planningAvailable,
     saving: busy || planningSaving,
   });
 }

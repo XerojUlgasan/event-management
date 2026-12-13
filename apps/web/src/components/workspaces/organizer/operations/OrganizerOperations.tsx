@@ -345,7 +345,7 @@ function InquiryDetails({
         refreshConfirmation();
       }}
     >
-      {({ overview, planning, saving }) => (
+      {({ overview, planning, planningAvailable, saving }) => (
         <Dialog
           title={
             <>
@@ -404,6 +404,7 @@ function InquiryDetails({
                   inquiry={bookingRequest}
                   organizer={{ id: organizerId, slug: organizerSlug }}
                   planningRevision={planningRevision}
+                  planningAvailable={planningAvailable}
                   onChange={() => {
                     setWorkflowVersion((version) => version + 1);
                     refreshConfirmation();

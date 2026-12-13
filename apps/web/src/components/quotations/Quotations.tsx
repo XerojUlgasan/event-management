@@ -122,13 +122,15 @@ export function QuotationSummaryRead({
         </p>
       )}
       <div className="quotation-summary-lines">
-        <div className="quotation-summary-line">
-          <div>
-            <b>Package base</b>
-            <span className="quotation-item-note">Included</span>
+        {quotation.baseAmountMinor > 0 && (
+          <div className="quotation-summary-line">
+            <div>
+              <b>Package base</b>
+              <span className="quotation-item-note">Included</span>
+            </div>
+            <b>{formatPesosFromMinor(quotation.baseAmountMinor)}</b>
           </div>
-          <b>{formatPesosFromMinor(quotation.baseAmountMinor)}</b>
-        </div>
+        )}
         {quotation.items.map((line) => (
           <div className="quotation-summary-line" key={line.id}>
             <div>

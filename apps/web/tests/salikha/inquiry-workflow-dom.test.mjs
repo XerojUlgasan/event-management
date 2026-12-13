@@ -159,6 +159,10 @@ test("inquiry Overview and Planning workflows", async (t) => {
       bookingTimeZone: "Asia/Manila",
       canManageDays: true,
       datesAreAlternatives: false,
+      planningAvailable: true,
+      hasPackage: false,
+      hasVenuePreference: false,
+      packageServices: [],
       days: [
         plannedDay,
         {
@@ -190,7 +194,11 @@ test("inquiry Overview and Planning workflows", async (t) => {
         check(null, "budget", {
           scope: [{ label: "Budget", value: "PHP 40,000" }],
         }),
+        check(secondDayId, "date_and_crew", {
+          blockedReason: "Enter the start time.",
+        }),
         check(secondDayId, "venue_and_setup", {
+          blockedReason: "Enter the start time.",
           status: "works",
           checkedAt: bookingRevision,
         }),
@@ -643,6 +651,36 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
 
     await t.test(
+      "empty scope preserves Overview and shows the Planning empty state",
+      async () => {
+        await reset({ planningAvailable: false, checks: [] });
+        assert.match(planning().textContent, /No planning and quotations/);
+        assert.doesNotMatch(planning().textContent, /Add day|Day checklist/);
+        assert.ok(button("Edit agreed details", overview()));
+      },
+    );
+
+    await t.test(
+      "a day enables crew when only the venue check is locked",
+      async () => {
+        await reset({
+          checks: [
+            check(dayId, "date_and_crew"),
+            check(dayId, "venue_and_setup", {
+              blockedReason: "Choose a venue.",
+            }),
+          ],
+        });
+        assert.equal(checkbox("date_and_crew").disabled, false);
+        assert.equal(checkbox("venue_and_setup").disabled, true);
+        assert.equal(editor().querySelector('input[name="services"]'), null);
+        assert.match(editor().textContent, /0 of 2 checked/);
+        await act(async () => checkbox("date_and_crew").click());
+        assert.equal(requests.at(-1).action.group, "date_and_crew");
+      },
+    );
+
+    await t.test(
       "checklist writes revisioned day checks and locks incomplete days",
       async () => {
         await reset();
@@ -1003,7 +1041,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
 
         await click("Move day", planning());
         const form = container.querySelector(".planning-day-editor");
-        form.elements.date.value = "2099-03-09";
+        assert.equal(form.elements.date_and_crew.disabled, true);
+        await changeClock(form.elements.date, "2099-03-09");
         const count = requests.length;
         await submit(form);
         assert.equal(requests.length, count);

@@ -24,6 +24,7 @@ export const sendQuotationRouteHandler: AppRouteHandler<
     c.req.valid("param").id,
     c.get("session").user.id,
     c.req.valid("json"),
+    Boolean(c.get("organizer")),
   );
 
   return "message" in r

@@ -108,7 +108,7 @@ export function InquiryQuoteSummary({
         <section className="inquiry-quote-package">
           {photo && <CatalogThumbnail src={catalogMediaSrc(photo)} />}
           <div>
-            <h3>{scope.packageName}</h3>
+            <h3>{scope.packageName ?? scope.eventType}</h3>
             {facts.length > 0 && <p>{facts.join(" · ")}</p>}
           </div>
         </section>

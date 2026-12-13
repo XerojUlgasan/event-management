@@ -51,7 +51,7 @@ const addonItemSchema = z.strictObject({
   serviceId: z.string().uuid(),
   addon: addonTermsSchema.extend({
     source: z.strictObject({
-      packageId: z.string().uuid(),
+      packageId: z.string().uuid().nullable(),
       addonId: z.string().uuid(),
       fixedPriceMinor: z.number().int().positive().nullable(),
       includedHours: z
@@ -104,8 +104,8 @@ const sourceFields = {
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   expectedBookingUpdatedAt: revision,
-  packageId: z.string().uuid(),
-  expectedPackageUpdatedAt: revision,
+  packageId: z.string().uuid().nullable(),
+  expectedPackageUpdatedAt: revision.nullable(),
   currentOffer: z
     .strictObject({ id: z.string().uuid(), updatedAt: revision })
     .nullable(),
@@ -132,11 +132,13 @@ export const privateDraftSchema = sendBody
     terms: z.string().nullable(),
   });
 
-export const saveDraftBody = sendBody
-  .omit({ requestId: true })
-  .extend({ expectedDraftRevision: z.uuid().nullable() });
+export const saveDraftBody = sendBody.omit({ requestId: true }).extend({
+  expectedDraftRevision: z.uuid().nullable(),
+  expectedScopeRevision: sourceFields.expectedScopeRevision.unwrap(),
+});
 
 export const preparationSchema = z.object({
+  dayBlockers: z.record(z.string().uuid(), z.string()).optional(),
   blockers: z.array(z.string()).optional(),
   draft: privateDraftSchema.nullable().optional(),
   scope: eventScopeSchema.optional(),

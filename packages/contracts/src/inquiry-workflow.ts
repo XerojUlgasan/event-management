@@ -67,6 +67,64 @@ export const inquiryDayCheckGroups = [
   "services",
 ] as const;
 
+export type InquiryDayCheckGroup = (typeof inquiryDayCheckGroups)[number];
+
+export const noInquiryPlanning = "No planning and quotations";
+
+type PlanningService = { serviceId: string | null; name: string };
+
+type PlanningVenue = {
+  venueId: string | null;
+  venueName: string | null;
+  venueDetails: string | null;
+};
+
+export function hasDayVenue(day: PlanningVenue) {
+  return Boolean(
+    day.venueId || day.venueName?.trim() || day.venueDetails?.trim(),
+  );
+}
+
+export function inquiryPlanningScope(
+  hasPackage: boolean,
+  hasVenuePreference: boolean,
+  servicePreferences: readonly (PlanningService & { origin?: string })[],
+  days: readonly (PlanningVenue & { services: readonly PlanningService[] })[],
+) {
+  const venueAssigned = days.some(hasDayVenue);
+
+  const servicesAssigned = days.some(({ services }) => services.length > 0);
+
+  const requestedServices = servicePreferences.some(({ origin }) => !origin);
+
+  return {
+    available:
+      hasPackage ||
+      hasVenuePreference ||
+      venueAssigned ||
+      requestedServices ||
+      servicesAssigned,
+    venuePending: hasVenuePreference && !venueAssigned,
+    servicesPending: requestedServices && !servicesAssigned,
+  };
+}
+
+export function applicableInquiryDayChecks(
+  scope: ReturnType<typeof inquiryPlanningScope>,
+  day: PlanningVenue & { services: readonly PlanningService[] },
+): InquiryDayCheckGroup[] {
+  if (!scope.available) return [];
+
+  return inquiryDayCheckGroups.filter(
+    (group) =>
+      group === "date_and_crew" ||
+      (group === "venue_and_setup" &&
+        (hasDayVenue(day) || scope.venuePending)) ||
+      (group === "services" &&
+        (day.services.length > 0 || scope.servicesPending)),
+  );
+}
+
 export const inquiryCheckGroupSchema = z.enum([
   ...inquiryDayCheckGroups,
   "budget",
@@ -138,7 +196,8 @@ export const eventDayPlanSchema = z.strictObject({
           ),
         ).size === items.length,
       "Choose each service once per day",
-    ),
+    )
+    .optional(),
 });
 
 export const inquiryClosureReasonSchema = z.enum([
@@ -168,6 +227,7 @@ export const inquiryCheckSchema = z.object({
   stale: z.boolean(),
   scope: detailsSchema,
   currentScope: detailsSchema.optional(),
+  blockedReason: z.string().optional(),
 });
 
 export const inquiryConsultationSchema = z.object({
@@ -200,6 +260,10 @@ export const inquiryWorkflowSchema = z.object({
   bookingTimeZone: timeZone,
   canManageDays: z.boolean(),
   datesAreAlternatives: z.boolean(),
+  planningAvailable: z.boolean(),
+  hasPackage: z.boolean(),
+  hasVenuePreference: z.boolean(),
+  packageServices: z.array(reviewedServiceSchema),
   days: z.array(workingDaySchema),
   servicePreferences: z.array(reviewedServiceSchema),
   submittedScope: submittedScopeSchema,
@@ -286,8 +350,8 @@ const inquiryWorkflowActionSchema = z
       day: eventDayPlanSchema,
       checks: z.strictObject({
         date_and_crew: successfulCheck,
-        venue_and_setup: successfulCheck,
-        services: successfulCheck,
+        venue_and_setup: successfulCheck.optional(),
+        services: successfulCheck.optional(),
       }),
     }),
     z.strictObject({

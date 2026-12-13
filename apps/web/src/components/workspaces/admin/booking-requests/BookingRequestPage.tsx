@@ -1,3 +1,8 @@
+import {
+  inquiryPlanningScope,
+  noInquiryPlanning,
+} from "@event-management/contracts/inquiry-workflow";
+import { hasRequestedInquiryVenue } from "@event-management/contracts/organizer-inquiry";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { InquirySelections } from "../../../booking-requests/InquirySelections";
 import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
@@ -14,7 +19,6 @@ import {
 import {
   getAdminBookingRequest,
   type BookingRequest,
-  type BookingStatus,
 } from "../../../../lib/data/booking-requests/requests";
 import { getBookingPackage } from "../../../../lib/data/booking-requests/packages";
 import { ApiError } from "../../../../lib/http/request";
@@ -30,26 +34,32 @@ import { Quotations } from "../../../quotations/Quotations";
 import { AdminEventDays } from "../event-days/AdminEventDays";
 
 function BookingQuotations({
-  bookingId,
-  status,
+  booking,
   readOnly,
   onBookingChanged,
 }: {
-  bookingId: string;
-  status: BookingStatus;
+  booking: BookingRequest;
   readOnly: boolean;
   onBookingChanged: (booking: BookingRequest) => void;
 }) {
-  const [state, setState] = useState<"loading" | "ready" | "missing" | "error">(
-    "loading",
-  );
+  const [state, setState] = useState<
+    "loading" | "ready" | "missing" | "archived" | "error"
+  >("loading");
   const [attempt, setAttempt] = useState(0);
+  const bookingId = booking.id;
   useEffect(() => {
     let active = true;
     setState("loading");
     void getBookingPackage(bookingId, true)
       .then((result) => {
-        if (active) setState(result.package ? "ready" : "missing");
+        if (active)
+          setState(
+            result.package?.archivedAt
+              ? "archived"
+              : result.package
+                ? "ready"
+                : "missing",
+          );
       })
       .catch(() => {
         if (active) setState("error");
@@ -75,15 +85,32 @@ function BookingQuotations({
       </p>
     );
 
+  const planning = inquiryPlanningScope(
+    state === "ready" || state === "archived",
+    hasRequestedInquiryVenue(booking.inquiryDetails),
+    booking.requestedServices,
+    booking.eventDays.filter(({ status }) => status === "requested"),
+  );
+
   return (
-    <Quotations
-      bookingId={bookingId}
-      admin
-      bookingStatus={status}
-      readOnly={readOnly}
-      onBookingChanged={onBookingChanged}
-      proposalAvailable={state === "ready"}
-    />
+    <>
+      {!planning.available && (
+        <div className="quotation-empty">
+          <h2>{noInquiryPlanning}</h2>
+          <p>
+            Select a package, venue or service to start planning and quoting.
+          </p>
+        </div>
+      )}
+      <Quotations
+        bookingId={bookingId}
+        admin
+        bookingStatus={booking.status}
+        readOnly={readOnly || !planning.available}
+        onBookingChanged={onBookingChanged}
+        proposalAvailable={state !== "archived" && planning.available}
+      />
+    </>
   );
 }
 
@@ -410,8 +437,7 @@ export function BookingRequestPage({
             >
               <BookingQuotations
                 key={`${item.id}:${proposalRevision}`}
-                bookingId={item.id}
-                status={item.status}
+                booking={item}
                 readOnly={readOnly}
                 onBookingChanged={(booking) => {
                   setItem((current) =>

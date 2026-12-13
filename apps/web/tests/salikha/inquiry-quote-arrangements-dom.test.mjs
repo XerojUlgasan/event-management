@@ -186,7 +186,9 @@ function mockApi() {
         return Response.json({ bookingRequest: booking });
       case inquiryPath + "/package":
         return Response.json({
-          package: { id: "package", sections: [], packageType: "catalog" },
+          package: preparation.packageId
+            ? { id: "package", sections: [], packageType: "catalog" }
+            : null,
           bookingUpdatedAt: booking.updatedAt,
         });
       case inquiryPath + "/quotations":
@@ -346,6 +348,7 @@ test("day adjustments support keyboard dialogs, moving, saving, refreshing and r
   const props = {
     inquiry: booking,
     organizer,
+    planningAvailable: true,
     onChange: () => changed++,
     onOpenPlanning: (id) => edited.push(id),
   };
@@ -449,6 +452,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   const props = {
     inquiry: booking,
     organizer,
+    planningAvailable: true,
     onOpenBooking: () => reviewed++,
   };
 
@@ -511,7 +515,12 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
 
 test("a concurrent organizer's saved draft requires a choice before saving", async () => {
   mockApi();
-  const props = { inquiry: booking, organizer, key: "competing" };
+  const props = {
+    inquiry: booking,
+    organizer,
+    planningAvailable: true,
+    key: "competing",
+  };
 
   const render = (planningRevision) =>
     act(async () =>
@@ -561,4 +570,40 @@ test("a concurrent organizer's saved draft requires a choice before saving", asy
     /Remote delivery/,
   );
   assert.ok(!requestLog.some(({ input }) => input));
+});
+
+test("standalone quotes show preferences and require a priced fee", async () => {
+  mockApi();
+  preparation = {
+    ...preparation,
+    packageId: null,
+    expectedPackageUpdatedAt: null,
+    baseAmountMinor: 0,
+    items: [],
+    dayBlockers: {},
+    scope: {
+      ...scope,
+      packageName: null,
+      requestedVenue: "Garden pavilion",
+      requestedServices: [{ serviceId, name: "Lighting", hours: 3 }],
+    },
+  };
+
+  await act(async () =>
+    renderQuote(InquiryQuotations, {
+      inquiry: booking,
+      organizer,
+      planningAvailable: true,
+      key: "standalone",
+    }),
+  );
+  const layout = document.querySelector(".quote-layout");
+  assert.ok(layout);
+  assert.match(layout.textContent, /Requested venue.*Garden pavilion/);
+  assert.match(layout.textContent, /Requested services.*Lighting/);
+  assert.doesNotMatch(layout.textContent, /Incomplete|Package base/);
+  assert.equal(control("Send quote").disabled, true);
+  await click("Add fee or discount to Whole booking");
+  await adjustment("Venue rental", "3000");
+  assert.equal(control("Send quote").disabled, false);
 });

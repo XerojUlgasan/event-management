@@ -1873,7 +1873,12 @@ test("organizer can save a draft while alternatives block send and refresh after
   const { booking, organizer } = inquiryQuote([]);
   let draft;
   let releasePreparation;
-  const props = { inquiry: booking, organizer, planningRevision: 0 };
+  const props = {
+    inquiry: booking,
+    organizer,
+    planningRevision: 0,
+    planningAvailable: true,
+  };
   const firstDay = quotedDay("2099-03-21");
   const secondDay = quotedDay("2099-03-22");
 

@@ -18,7 +18,6 @@ import {
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import {
   eventDayPlanSchema,
-  inquiryDayCheckGroups,
   type EventDayPlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -35,16 +34,12 @@ import {
   formatEnPh,
 } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
-import {
-  formatWorkflowValue,
-  planningCheck,
-  type DayCommand,
-} from "./InquiryPlanning";
+import { formatWorkflowValue, type DayCommand } from "./InquiryPlanning";
 import "../../../../styles/workspaces/organizer/inquiry-inline-planning.css";
 
 type Day = InquiryWorkflow["days"][number];
 
-type Service = EventDayPlan["services"][number];
+type Service = NonNullable<EventDayPlan["services"]>[number];
 
 type Venue = Pick<EventDayPlan, "venueId" | "venueName" | "venueDetails">;
 
@@ -201,21 +196,6 @@ function validateDraft(day: Day, zone: string, fields: DayFields) {
         cause instanceof Error ? cause.message : "Enter valid event times.",
     };
   }
-}
-
-function missingDetail(clocks: Clocks, venue: Venue, services: Service[]) {
-  if (!validClock(clocks.start)) return "Enter the start time.";
-
-  if (!validClock(clocks.end)) return "Enter the end time.";
-
-  if (clocks.start === clocks.end) return "Enter a different end time.";
-
-  if (!venue.venueId && !venue.venueName && !venue.venueDetails)
-    return "Choose a venue.";
-
-  if (!services.length) return "Choose a service.";
-
-  return null;
 }
 
 function endAfter(start: string, hours: number) {
@@ -545,17 +525,25 @@ export function InquiryInlinePlanning({
   const endsAt = validation?.plan ? validation.plan.endsAt : day?.endsAt;
   const endsNextDay =
     !!day && !!endsAt && localInput(endsAt, zone).slice(0, 10) > day.date;
-  const missing = venue ? missingDetail(clocks, venue, services) : null;
-  const locked = !!(missing || validation?.error || draft);
+
+  const blockedReasons = [
+    ...new Set(
+      checks.flatMap(({ blockedReason }) =>
+        blockedReason ? [blockedReason] : [],
+      ),
+    ),
+  ];
+
+  const locked = !!(validation?.error || draft);
   const preferredDate =
     datePreference?.trim() || (dateFlexible ? "Flexible date" : "");
 
   const ready = activeDays.filter((item) => {
     if (item.status !== "requested" || drafts[item.id]) return false;
 
-    return (
-      !missingDetail(readClocks(item, zone), item, item.services) &&
-      dayChecks(item).every(({ status, stale }) => status === "works" && !stale)
+    return dayChecks(item).every(
+      ({ status, stale, blockedReason }) =>
+        status === "works" && !stale && !blockedReason,
     );
   });
 
@@ -568,10 +556,12 @@ export function InquiryInlinePlanning({
   }, [onSavingChange, saving]);
 
   function dayChecks(item: Day) {
-    return inquiryDayCheckGroups.map((group) => ({
-      ...planningCheck(state, { dayId: item.id, group }),
-      group,
-    }));
+    return state.checks
+      .filter(({ dayId, group }) => dayId === item.id && group !== "budget")
+      .map((check) => ({
+        ...check,
+        group: check.group as keyof typeof checkLabels,
+      }));
   }
 
   function focusPicker(kind: "venue" | "service") {
@@ -593,7 +583,7 @@ export function InquiryInlinePlanning({
   }
 
   async function recordCheck(check: (typeof checks)[number], checked: boolean) {
-    if (!editable || locked || busy) return;
+    if (!editable || locked || busy || check.blockedReason) return;
 
     setCheckErrorDay(undefined);
     setChecking(true);
@@ -619,12 +609,15 @@ export function InquiryInlinePlanning({
   }
 
   function renderRailDay(item: Day) {
-    const count = dayChecks(item).filter(
+    const itemChecks = dayChecks(item);
+
+    const count = itemChecks.filter(
       ({ status, stale }) => status === "works" && !stale,
     ).length;
 
     const complete = ready.includes(item);
     const localDraft = canPlan ? drafts[item.id] : undefined;
+
     const status =
       item.status !== "requested"
         ? dayStatuses[item.status]
@@ -634,9 +627,9 @@ export function InquiryInlinePlanning({
             ? "Unsaved changes"
             : complete
               ? "Ready"
-              : missingDetail(readClocks(item, zone), item, item.services)
+              : itemChecks.some(({ blockedReason }) => blockedReason)
                 ? "Details needed"
-                : `${count} / 3 checks`;
+                : `${count} / ${itemChecks.length} checks`;
 
     return (
       <li key={item.id}>
@@ -997,21 +990,37 @@ export function InquiryInlinePlanning({
                 <h3 id={checklistId}>Day checklist</h3>
                 <Badge
                   tone={
-                    checked === checks.length && !locked ? "success" : "neutral"
+                    checked === checks.length &&
+                    !locked &&
+                    !blockedReasons.length
+                      ? "success"
+                      : "neutral"
                   }
                 >
-                  {editable && locked ? "Locked" : `${checked} of 3 checked`}
+                  {editable &&
+                  (locked ||
+                    (checks.length > 0 &&
+                      checks.every(({ blockedReason }) => blockedReason)))
+                    ? "Locked"
+                    : `${checked} of ${checks.length} checked`}
                 </Badge>
               </header>
-              {editable && missing && (
-                <p id={`${checklistId}-hint`}>{missing}</p>
+              {editable && blockedReasons.length > 0 && (
+                <p id={`${checklistId}-hint`}>{blockedReasons.join(" ")}</p>
               )}
               <fieldset
                 aria-labelledby={checklistId}
                 aria-describedby={
-                  editable && missing ? `${checklistId}-hint` : undefined
+                  editable && blockedReasons.length > 0
+                    ? `${checklistId}-hint`
+                    : undefined
                 }
-                disabled={!editable || busy || locked}
+                disabled={
+                  !editable ||
+                  busy ||
+                  locked ||
+                  checks.every(({ blockedReason }) => !!blockedReason)
+                }
               >
                 {checks.map((check) => {
                   const status = check.stale
@@ -1027,6 +1036,7 @@ export function InquiryInlinePlanning({
                           variant="plain"
                           type="checkbox"
                           name={check.group}
+                          disabled={!!check.blockedReason}
                           checked={!check.stale && check.status === "works"}
                           onChange={(event) =>
                             void recordCheck(check, event.currentTarget.checked)

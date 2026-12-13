@@ -6,12 +6,15 @@ import {
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
 import {
+  applicableInquiryDayChecks,
   inquiryDayCheckGroups,
+  inquiryPlanningScope,
   type InquiryAgreedScope,
   type InquiryCheck,
   type InquiryCheckGroup,
   type InquirySubmittedScope,
 } from "@event-management/contracts/inquiry-workflow";
+import { requestedDayReadinessError } from "./requested-day-times.js";
 import {
   quotedEventDay,
   type PlanningDay,
@@ -108,6 +111,8 @@ type ScopeContext = {
   timeZone: string;
   resolvedDetails: InquirySubmittedScope;
   servicePreferences: ReviewedBookingService[];
+  hasPackage?: boolean;
+  hasVenuePreference?: boolean;
   budgetPackage?: { id: string; price: number };
   budgetQuote?: {
     id: string;
@@ -244,6 +249,44 @@ export function feasibilityScope(
       ...(notes ? [scopeDetail(`${name} notes`, notes)] : []),
     ]),
   ];
+}
+
+export function inquiryCheckAvailability(context: ScopeContext) {
+  return inquiryPlanningScope(
+    context.hasPackage ?? Boolean(context.budgetPackage),
+    context.hasVenuePreference ?? false,
+    context.servicePreferences,
+    context.days.filter(
+      (day) => day.status !== "moved" && day.status !== "cancelled",
+    ),
+  );
+}
+
+export function visibleWorkflowChecks(
+  context: ScopeContext,
+  checks: InquiryCheck[],
+) {
+  const availability = inquiryCheckAvailability(context);
+
+  return checks.flatMap((check) => {
+    if (check.group === "budget") return availability.available ? [check] : [];
+
+    const day = context.days.find(({ id }) => id === check.dayId);
+
+    if (
+      !day ||
+      !applicableInquiryDayChecks(availability, day).includes(check.group)
+    )
+      return [];
+
+    const blockedReason = requestedDayReadinessError(
+      day,
+      context.timeZone,
+      check.group,
+    );
+
+    return [{ ...check, ...(blockedReason && { blockedReason }) }];
+  });
 }
 
 export function workflowChecks(

@@ -20,7 +20,7 @@ export type ManualQuotationItem = {
 };
 
 export type QuotationAddonSource = {
-  packageId: string;
+  packageId: string | null;
   addonId: string;
   fixedPriceMinor: number | null;
   includedHours: number | null;
@@ -59,12 +59,19 @@ type QuotationOfferRevision = { id: string; updatedAt: string };
 type QuotationSource = {
   expectedScopeRevision?: string;
   expectedBookingUpdatedAt: string;
-  packageId: string;
-  expectedPackageUpdatedAt: string;
+  packageId: string | null;
+  expectedPackageUpdatedAt: string | null;
   currentOffer: QuotationOfferRevision | null;
 };
 
+export function hasPricedQuotationItem(items: readonly QuotationItem[]) {
+  return items.some(
+    (item) => item.direction === "add" && (item.amountMinor ?? 0) > 0,
+  );
+}
+
 export type QuotationPreparation = QuotationSource & {
+  dayBlockers?: Record<string, string>;
   blockers?: string[];
   draft?: QuotationDraft | null;
   scope?: EventScope;
