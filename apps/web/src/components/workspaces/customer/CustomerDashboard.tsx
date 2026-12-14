@@ -882,7 +882,7 @@ export function CustomerDashboard({
         {tab === "My events" && (
           <div className="customer-content">
             <BookingList
-              key={bookingRevision}
+              refreshKey={bookingRevision}
               requestedId={new URLSearchParams(search).get("bookingRequest")}
               onExplore={() => go("Catalogs")}
               onOpenChat={(reference: string) => {

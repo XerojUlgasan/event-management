@@ -38,3 +38,31 @@ export function inquiryTerminalState(booking: {
 
   return null;
 }
+
+const filterId = z.uuid().toLowerCase().optional();
+
+export const customerBookingFiltersSchema = z.object({
+  organizerId: filterId,
+  packageId: filterId,
+  serviceId: filterId,
+  venueId: filterId,
+});
+
+const organizerOption = z.object({ id: z.uuid(), name: z.string() });
+
+const catalogOption = organizerOption.extend({ organizerId: z.uuid() });
+
+export const customerBookingOptionsSchema = z.object({
+  organizers: z.array(organizerOption),
+  packages: z.array(catalogOption),
+  services: z.array(catalogOption),
+  venues: z.array(catalogOption),
+});
+
+export type CustomerBookingFilters = z.infer<
+  typeof customerBookingFiltersSchema
+>;
+
+export type CustomerBookingOptions = z.infer<
+  typeof customerBookingOptionsSchema
+>;

@@ -1153,6 +1153,182 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
   );
 });
 
+test("My events filters use original selections across submitted pages and stay customer scoped", async () => {
+  const {
+    rows: [venue],
+  } = await pool.query(
+    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Courtyard', 'filters-courtyard', now()) returning id",
+    [alphaId],
+  );
+  const {
+    rows: [betaService],
+  } = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, published_at) values ($1, 'Alpha Florals', 'filter-florals', 'Fresh flowers', 1000, now()) returning id",
+    [betaId],
+  );
+  const {
+    rows: [organizerService, dayService],
+  } = await pool.query(
+    `insert into services (organizer_id, name, slug, description, hourly_rate_pesos, published_at)
+     values ($1, 'Organizer Florals', 'filter-organizer-florals', 'Flowers', 1000, now()),
+       ($1, 'Day Florals', 'filter-day-florals', 'Flowers', 1000, now()) returning id`,
+    [alphaId],
+  );
+
+  async function submit(organizerId: string, fields: Record<string, unknown>) {
+    const result = await request(
+      `/organizers/${organizerId}/inquiries`,
+      buyer,
+      { ...submission(), ...fields },
+    );
+    assert.equal(result.status, 201, await result.clone().text());
+
+    return (await result.json()).inquiryId as string;
+  }
+
+  const older = await submit(alphaId, {
+    packageId: alphaPackageId,
+    services: [{ serviceId: alphaServiceId }],
+    venueId: venue.id,
+    venueMode: "catalog",
+  });
+  const newer = await submit(betaId, {
+    packageId: betaPackageId,
+    services: [{ serviceId: betaService.id }],
+  });
+  const latest = await submit(alphaId, {
+    packageId: alphaPackageId,
+    services: [{ serviceId: alphaServiceId }],
+  });
+
+  await pool.query(
+    "update booking_requests set package_id = $1 where id = $2",
+    [archivedPackageId, older],
+  );
+  await pool.query(
+    `insert into event_services (organizer_id, booking_request_id, service_id, service_name, added_by)
+     values ($1, $2, $3, 'Organizer Florals', 'organizer')`,
+    [alphaId, older, organizerService.id],
+  );
+  await pool.query(
+    `insert into event_services (organizer_id, booking_request_id, event_day_id, service_id, service_name, added_by)
+     select $1, $2, id, $3, 'Day Florals', 'customer' from event_days
+     where booking_request_id = $2 limit 1`,
+    [alphaId, older, dayService.id],
+  );
+
+  const path = "/booking-requests/mine";
+
+  async function page(query: string, cookie = buyer) {
+    const result = await request(`${path}?${query}`, cookie);
+    assert.equal(result.status, 200, await result.clone().text());
+
+    return result.json();
+  }
+
+  const first = await page("limit=1&includeFilterOptions=true");
+  assert.equal(first.bookingRequests[0].id, latest);
+  assert.ok(first.nextCursor);
+  assert.deepEqual(
+    new Set(
+      first.filterOptions.packages
+        .filter(({ name }: { name: string }) => name === "Garden Wedding")
+        .map(({ id }: { id: string }) => id),
+    ),
+    new Set([alphaPackageId, betaPackageId]),
+  );
+  assert.deepEqual(
+    new Set(
+      first.filterOptions.services
+        .filter(({ name }: { name: string }) => name === "Alpha Florals")
+        .map(({ id }: { id: string }) => id),
+    ),
+    new Set([alphaServiceId, betaService.id]),
+  );
+  assert.deepEqual(
+    first.filterOptions.venues.find(
+      ({ id }: { id: string }) => id === venue.id,
+    ),
+    {
+      id: venue.id,
+      name: "Courtyard",
+      organizerId: alphaId,
+    },
+  );
+
+  for (const filter of [
+    `organizerId=${betaId}`,
+    `packageId=${betaPackageId}`,
+    `serviceId=${betaService.id}`,
+  ]) {
+    const result = await page(`limit=1&${filter}`);
+    assert.equal(result.bookingRequests[0]?.id, newer);
+    assert.equal("filterOptions" in result, false);
+  }
+
+  const venueResult = await page(
+    `venueId=${venue.id}&includeFilterOptions=true`,
+  );
+  assert.deepEqual(
+    venueResult.bookingRequests.map(({ id }: { id: string }) => id),
+    [older],
+  );
+  assert.deepEqual(venueResult.filterOptions, first.filterOptions);
+
+  const combined = await page(
+    `limit=1&organizerId=${alphaId}&serviceId=${alphaServiceId}`,
+  );
+  assert.equal(combined.bookingRequests[0].id, latest);
+  assert.ok(combined.nextCursor);
+  const next = await page(
+    `limit=1&serviceId=${alphaServiceId.toUpperCase()}&cursor=${combined.nextCursor}&organizerId=${alphaId}`,
+  );
+  assert.equal(next.bookingRequests[0].id, older);
+  assert.equal(
+    (await page(`limit=1&packageId=${alphaPackageId}&venueId=${venue.id}`))
+      .bookingRequests[0].id,
+    older,
+  );
+
+  for (const filter of [
+    `serviceId=${organizerService.id}`,
+    `serviceId=${dayService.id}`,
+    `packageId=${archivedPackageId}&venueId=${venue.id}`,
+    `organizerId=${betaId}&venueId=${venue.id}`,
+  ]) {
+    assert.deepEqual((await page(filter)).bookingRequests, []);
+  }
+
+  for (const query of [
+    "organizerId=nope",
+    "packageId=nope",
+    "serviceId=nope",
+    "venueId=nope",
+    `venueId=${venue.id}&cursor=${first.nextCursor}`,
+  ]) {
+    assert.equal((await request(`${path}?${query}`, buyer)).status, 400);
+  }
+
+  const other = await page(
+    `venueId=${venue.id}&includeFilterOptions=true`,
+    stranger,
+  );
+  assert.deepEqual(other.bookingRequests, []);
+  assert.ok(
+    !other.filterOptions.venues.some(
+      ({ id }: { id: string }) => id === venue.id,
+    ),
+  );
+  assert.equal(
+    (await request(`${path}?cursor=${first.nextCursor}`, stranger)).status,
+    400,
+  );
+  assert.equal(
+    (await request(`/booking-requests/${older}`, stranger)).status,
+    404,
+  );
+});
+
 test("Messages inquiry and the legacy form can compete for the same thread and package", async () => {
   const thread = await (
     await request("/messages/conversations", stranger, {})

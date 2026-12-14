@@ -1,4 +1,8 @@
-import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
+import {
+  inquiryTerminalState,
+  type CustomerBookingFilters,
+  type CustomerBookingOptions,
+} from "@event-management/contracts/booking-requests";
 import { usePagination } from "../../lib/pagination/use-pagination";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
@@ -32,6 +36,7 @@ import {
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
 import { BookingDetails } from "./BookingDetails";
+import { CustomerEventFilters } from "./CustomerEventFilters";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
 import {
   groupEventsByOrganizer,
@@ -45,24 +50,35 @@ export function BookingList(props: {
   onExplore?: () => void;
   onOpenChat?: (reference: string) => void;
   requestedId?: string | null;
+  refreshKey?: number;
 }) {
   return props.admin ? <AdminBookingList /> : <BookingCards {...props} />;
 }
+
+type CustomerPageRequest = { cursor?: string; includeFilterOptions?: boolean };
 
 function BookingCards({
   onExplore,
   onOpenChat,
   requestedId,
+  refreshKey = 0,
 }: {
   onExplore?: () => void;
   onOpenChat?: (reference: string) => void;
   requestedId?: string | null;
+  refreshKey?: number;
 }) {
   const { notify, notifyError } = useNotifications();
   const eventsPage = useRef<HTMLDivElement>(null);
   const detailsOpener = useRef<HTMLButtonElement | null>(null);
   const mounted = useRef(true);
   const generation = useRequestGeneration();
+  const loadedOptionsRevision = useRef<number | null>(null);
+  const [options, setOptions] = useState<CustomerBookingOptions>();
+  const [filters, setFilters] = useState<CustomerBookingFilters>({});
+  const [initialSection, setInitialSection] = useState<
+    "overview" | "quotation"
+  >("overview");
   const [items, setItems] = useState<BookingRequest[]>([]);
   const [manualBooking, setManualBooking] = useState<BookingRequest | null>(
     null,
@@ -82,12 +98,17 @@ function BookingCards({
     : manualBooking;
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{
+    message: string;
+    request: CustomerPageRequest;
+  }>();
   const [cancelError, setCancelError] = useState("");
   const [busy, setBusy] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
   const [now, setNow] = useState(() => new Date());
+
+  const hasFilters = Object.values(filters).some(Boolean);
 
   useEffect(() => {
     mounted.current = true;
@@ -99,21 +120,31 @@ function BookingCards({
       generation.bump();
       window.clearInterval(timer);
     };
-  }, []);
+  }, [generation]);
 
   const load = useCallback(
-    async (cursor?: string) => {
+    async (request: CustomerPageRequest) => {
       const current = generation.bump();
+      const { cursor, includeFilterOptions } = request;
 
       if (cursor) setLoadingMore(true);
       else setLoading(true);
 
-      setError("");
+      setError(undefined);
 
       try {
-        const result = await getMyBookingRequests(cursor);
+        const result = await getMyBookingRequests(
+          cursor,
+          filters,
+          includeFilterOptions,
+        );
 
         if (!mounted.current || !generation.isCurrent(current)) return;
+
+        if (includeFilterOptions) {
+          setOptions(result.filterOptions);
+          loadedOptionsRevision.current = refreshKey;
+        }
 
         setItems((rows) => {
           if (!cursor) return result.bookingRequests;
@@ -128,7 +159,10 @@ function BookingCards({
         setNextCursor(result.nextCursor);
       } catch (cause) {
         if (mounted.current && generation.isCurrent(current))
-          setError(notifyError(cause, "Unable to load your event requests."));
+          setError({
+            message: notifyError(cause, "Unable to load your event requests."),
+            request,
+          });
       } finally {
         if (mounted.current && generation.isCurrent(current)) {
           setLoading(false);
@@ -136,12 +170,24 @@ function BookingCards({
         }
       }
     },
-    [notifyError],
+    [filters, generation, notifyError, refreshKey],
   );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load({
+      includeFilterOptions: loadedOptionsRevision.current !== refreshKey,
+    });
+  }, [load, refreshKey]);
+
+  function changeFilters(next: CustomerBookingFilters) {
+    generation.bump();
+    setItems([]);
+    setNextCursor(null);
+    setError(undefined);
+    setLoadingMore(false);
+    setLoading(true);
+    setFilters(next);
+  }
 
   useEffect(() => {
     if (!requestedId) return;
@@ -151,6 +197,7 @@ function BookingCards({
     setLinkedBooking(null);
     setLinkError(null);
     setManualBooking(null);
+    setInitialSection("overview");
     setCancelError("");
     getMyBookingRequest(requestedId)
       .then((result) => {
@@ -232,20 +279,14 @@ function BookingCards({
       <PageHeader
         title="My events"
         description="Your plans, requested dates, and updates from your organizers."
-        actions={
-          onExplore ? (
-            <Button icon="calendar" onClick={onExplore}>
-              Plan an event
-            </Button>
-          ) : undefined
-        }
       />
-      <p className="customer-events-notice">
-        <Icon name="info" size={17} />
-        <span>
-          Submitting a request does not reserve a date or confirm a booking.
-        </span>
-      </p>
+      {options && (options.organizers.length > 0 || hasFilters) && (
+        <CustomerEventFilters
+          filters={filters}
+          options={options}
+          onChange={changeFilters}
+        />
+      )}
       {loading && (
         <div className="customer-events-loading" role="status">
           <span>Loading your event requests…</span>
@@ -262,15 +303,26 @@ function BookingCards({
           <span className="customer-events-empty-icon">
             <Icon name="calendar" size={28} />
           </span>
-          <h2 id="events-empty-title">A place for every celebration</h2>
+          <h2 id="events-empty-title">
+            {hasFilters
+              ? "No requests match these filters"
+              : "No event requests yet"}
+          </h2>
           <p>
-            Planning a wedding, birthday, or get-together? Find a package and
-            share your plans. Your requests and updates will appear here.
+            {hasFilters
+              ? "Clear your filters to see all your requests."
+              : "Browse organizers, packages, services, and venues to start planning."}
           </p>
-          {onExplore && (
-            <Button onClick={onExplore} icon="arrow">
-              Explore packages
+          {hasFilters ? (
+            <Button variant="secondary" onClick={() => changeFilters({})}>
+              Clear filters
             </Button>
+          ) : (
+            onExplore && (
+              <Button onClick={onExplore} icon="arrow">
+                Browse Catalogs
+              </Button>
+            )
           )}
         </section>
       )}
@@ -294,11 +346,10 @@ function BookingCards({
               <CustomerEventTimeline
                 items={group.items}
                 now={now}
-                hasMore={!!nextCursor}
-                idPrefix={`organizer-${index}`}
-                onDetails={(item, opener) => {
+                onDetails={(item, opener, section) => {
                   detailsOpener.current = opener;
                   setCancelError("");
+                  setInitialSection(section);
 
                   if (requestedId) dismissLink();
 
@@ -323,11 +374,9 @@ function BookingCards({
       )}
       {error && (
         <div className="customer-events-error" role="alert">
-          <p>{error}</p>
-          <Button
-            variant="secondary"
-            onClick={() => void load(nextCursor ?? undefined)}
-          >
+          <h2>Couldn’t load your requests</h2>
+          <p>{error.message}</p>
+          <Button variant="secondary" onClick={() => void load(error.request)}>
             Try again
           </Button>
         </div>
@@ -338,7 +387,7 @@ function BookingCards({
           <Button
             variant="secondary"
             pending={loadingMore}
-            onClick={() => void load(nextCursor)}
+            onClick={() => void load({ cursor: nextCursor })}
           >
             {loadingMore
               ? "Loading earlier requests…"
@@ -357,6 +406,7 @@ function BookingCards({
         <BookingDetails
           key={selected.id}
           item={selected}
+          initialSection={initialSection}
           onRestoreFocus={restoreListFocus}
           onOpenChat={onOpenChat}
           onClose={() => {
