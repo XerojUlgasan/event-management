@@ -100,7 +100,7 @@ import { InquiryQuotations } from "./InquiryQuotations";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
 import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
-import { ScheduleAgenda } from "./ScheduleAgenda";
+import { ScheduleAgenda, ScheduleDate } from "./ScheduleAgenda";
 import "../../../../styles/workspaces/organizer/event-details.css";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
@@ -1639,12 +1639,20 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
 
 function Schedule({ organizerSlug, workspaceHref }: Scope) {
   const agendaId = useId();
+  const agendaHeading = useRef<HTMLHeadingElement>(null);
+  const focusAgendaAfterReset = useRef(false);
+  const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
 
-  const [month, setMonth] = useState(() =>
-    calendarDateInTimeZone(new Date(), "Asia/Manila").slice(0, 7),
-  );
+  const [month, setMonth] = useState(() => today.slice(0, 7));
 
   const [selectedDate, setSelectedDate] = useState("");
+
+  useLayoutEffect(() => {
+    if (!selectedDate && focusAgendaAfterReset.current) {
+      focusAgendaAfterReset.current = false;
+      agendaHeading.current?.focus({ preventScroll: true });
+    }
+  }, [selectedDate]);
 
   const operation = useOperation(
     () => getOrganizerSchedule(organizerSlug, month),
@@ -1663,6 +1671,7 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
       <div className="organizer-schedule-layout">
         <MonthCalendar
           month={month}
+          today={today}
           onMonthChange={(value) => {
             setMonth(value);
             setSelectedDate("");
@@ -1675,7 +1684,7 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
           }
           counts={counts}
           countLabel="scheduled event day"
-          caption="Select a date to filter the agenda. Select it again to show the whole month."
+          countDisplay="populated"
           loading={!operation.data && !operation.error}
           error={
             operation.error && (
@@ -1695,11 +1704,31 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
         <Panel
           as="section"
           aria-labelledby={agendaId}
-          title={<h2 id={agendaId}>Agenda</h2>}
+          className="organizer-schedule-agenda"
+          title={
+            <h2 id={agendaId} ref={agendaHeading} tabIndex={-1}>
+              {selectedDate ? <ScheduleDate date={selectedDate} /> : "Agenda"}
+            </h2>
+          }
+          action={
+            selectedDate && (
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={() => {
+                  focusAgendaAfterReset.current = true;
+                  setSelectedDate("");
+                }}
+              >
+                Show full month
+              </Button>
+            )
+          }
         >
           {operation.data && (
             <ScheduleAgenda
               eventDays={scheduled}
+              month={month}
               selectedDate={selectedDate}
               workspaceHref={workspaceHref}
             />
@@ -1707,6 +1736,23 @@ function Schedule({ organizerSlug, workspaceHref }: Scope) {
         </Panel>
       </div>
     </div>
+  );
+}
+
+function OrganizerSchedule(scope: Scope) {
+  const [ready, setReady] = useState(false);
+
+  // Wait for the browser clock so hydration cannot retain a stale Today marker.
+  useEffect(() => setReady(true), []);
+
+  return ready ? (
+    <Schedule {...scope} />
+  ) : (
+    <Panel>
+      <p className="ui-month-calendar-status" role="status">
+        Loading calendar…
+      </p>
+    </Panel>
   );
 }
 
@@ -1741,6 +1787,6 @@ export function OrganizerOperations({
     case "quotations":
       return <Quotations key={organizerSlug} {...scope} />;
     case "calendar":
-      return <Schedule key={organizerSlug} {...scope} />;
+      return <OrganizerSchedule key={organizerSlug} {...scope} />;
   }
 }

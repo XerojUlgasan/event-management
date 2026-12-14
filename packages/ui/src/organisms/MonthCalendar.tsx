@@ -8,8 +8,10 @@ export type MonthCalendarProps = {
   onMonthChange: (month: string) => void;
   selectedDate?: string;
   onDateSelect: (date: string) => void;
+  today?: string;
   counts?: Record<string, number>;
   countLabel?: string;
+  countDisplay?: "heatmap" | "populated";
   caption?: ReactNode;
   loading?: boolean;
   error?: ReactNode;
@@ -24,8 +26,10 @@ export function MonthCalendar({
   onMonthChange,
   selectedDate,
   onDateSelect,
+  today = keyForDate(new Date()),
   counts = {},
   countLabel = "event day",
+  countDisplay = "heatmap",
   caption,
   loading = false,
   error,
@@ -36,7 +40,7 @@ export function MonthCalendar({
   const current = new Date(year, monthNumber - 1, 1);
   const firstDay = current.getDay();
   const days = new Date(year, monthNumber, 0).getDate();
-  const today = keyForDate(new Date());
+  const heatmap = countDisplay === "heatmap";
   const monthLabel = new Intl.DateTimeFormat("en-PH", {
     month: "long",
     year: "numeric",
@@ -73,20 +77,22 @@ export function MonthCalendar({
         </Button>
       </div>
       {caption && <div className="ui-month-calendar-caption">{caption}</div>}
-      <div
-        className="ui-month-calendar-legend"
-        aria-label={`Color scale: fewer to more ${countLabel}s`}
-      >
-        <span>Fewer</span>
-        {[0, 1, 2, 3, 4].map((level) => (
-          <i
-            key={level}
-            className={`ui-month-calendar-heat-${level}`}
-            aria-hidden="true"
-          />
-        ))}
-        <span>More</span>
-      </div>
+      {heatmap && (
+        <div
+          className="ui-month-calendar-legend"
+          aria-label={`Color scale: fewer to more ${countLabel}s`}
+        >
+          <span>Fewer</span>
+          {[0, 1, 2, 3, 4].map((level) => (
+            <i
+              key={level}
+              className={`ui-month-calendar-heat-${level}`}
+              aria-hidden="true"
+            />
+          ))}
+          <span>More</span>
+        </div>
+      )}
       {loading && (
         <p className="ui-month-calendar-status" role="status">
           Loading calendar…
@@ -112,13 +118,17 @@ export function MonthCalendar({
           const label = new Intl.DateTimeFormat("en-PH", {
             dateStyle: "full",
           }).format(new Date(year, monthNumber - 1, index + 1));
-          const showCount = !loading && !error;
+          const showCount = !loading && !error && (heatmap || count > 0);
+          const heatClass = heatmap
+            ? ` ui-month-calendar-heat-${showCount ? Math.min(count, 4) : 0}`
+            : "";
 
           return (
             <Button
               variant="plain"
               key={date}
-              className={`ui-month-calendar-day ui-month-calendar-heat-${showCount ? Math.min(count, 4) : 0}`}
+              className={`ui-month-calendar-day${heatClass}`}
+              data-has-events={!heatmap && showCount ? true : undefined}
               aria-pressed={selectedDate === date}
               aria-current={date === today ? "date" : undefined}
               aria-label={`${label}${showCount ? `, ${count} ${countLabel}${count === 1 ? "" : "s"}` : ""}`}
