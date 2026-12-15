@@ -5,7 +5,7 @@ import {
   type PreparationAction,
 } from "@event-management/contracts/event-preparation";
 import assert from "node:assert/strict";
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Pool } from "pg";
@@ -1690,8 +1690,6 @@ test("confirmed organizers can manage private booking lists and per-day preparat
   await t.test(
     "shares exactly one day and revokes staff links without changing progress",
     async () => {
-      const legacyNonce = randomUUID();
-
       const [day, sibling, unrelated] = await db
         .insertInto("event_days")
         .values(
@@ -1700,7 +1698,6 @@ test("confirmed organizers can manage private booking lists and per-day preparat
               booking_request_id: booking.id,
               starts_at: "2000-03-07T00:00:00Z",
               ends_at: "2000-03-07T03:00:00Z",
-              staff_link_nonce: legacyNonce,
             },
             {
               booking_request_id: booking.id,
@@ -1818,19 +1815,8 @@ test("confirmed organizers can manage private booking lists and per-day preparat
         (await read()).days.find((item) => item.id === day.id)?.hasStaffLink,
         false,
       );
-      const legacySignature = createHmac(
-        "sha256",
-        randomBytes(32).toString("hex"),
-      )
-        .update(`staff-timeline:v1:${day.id}:${legacyNonce}`)
-        .digest("base64url");
-      const legacyToken = `${day.id}.${legacySignature}`;
 
-      for (const credential of [
-        day.id,
-        randomBytes(32).toString("base64url"),
-        legacyToken,
-      ])
+      for (const credential of [day.id, randomBytes(32).toString("base64url")])
         assert.equal((await publicRequest(credential)).status, 404);
 
       const [token, duplicate] = await Promise.all([
@@ -1840,7 +1826,6 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       assert.ok(token === duplicate);
       assert.ok(token === (await manage("copy").then(link)));
       assert.ok(token === (await manage("copy", { runtime: edge }).then(link)));
-      assert.equal((await publicRequest(legacyToken)).status, 404);
       assert.equal(
         (await app.request(`/v1/staff-timeline?token=${token}`)).status,
         404,
@@ -1892,7 +1877,6 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       assert.deepEqual(empty.activities, []);
       const change = { ...revision(shared.activities[0]), completed: true };
       assert.equal((await publicRequest(undefined, change)).status, 404);
-      assert.equal((await publicRequest(legacyToken, change)).status, 404);
       assert.equal((await publicRequest(emptyToken, change)).status, 404);
       assert.equal(
         (await publicRequest(token, { ...change, id: unrelatedActivity.id }))

@@ -45,8 +45,6 @@ On the selected day’s **Event Timeline**, choose **Create & copy staff link**.
 
 Anyone with the active link can open that day’s timeline without signing in and complete or reopen its activities. Staff and organizers see the same saved finish times. Use the **Manage staff link** menu to replace or delete the link. Either action immediately ends access through the previous link and preserves progress. Moving or cancelling a day ends its link’s access. A replacement day needs its own link.
 
-After the upgrade from signed staff links, use **Create & copy staff link** on each day you still want to share. Send the new URL to staff. Previously copied links expire during the upgrade, and saved activities and finish times carry over.
+The upgrade invalidates previously shared staff links and preserves saved activities and finish times. Use **Create & copy staff link** on each day you still want to share, then send the new URL to staff.
 
-The first origin in `WEB_ORIGIN` is used for share URLs. Apply the token migration before rolling out the Node or Edge API. The migration leaves legacy links available to the previous API while it serves traffic. Route staff and organizer requests to the upgraded API together. The upgraded API issues random tokens for repeat copying and rejects signed links. Remove the legacy nonce column in a later migration once the previous API is outside the rollback window.
-
-If a rollback is needed after the new API has served traffic, stop staff-link traffic and clear `staff_link_nonce` and `staff_link_token` before returning traffic to the previous API with its previous configuration. This keeps revoked links from working again. Organizers must then create and share links again. Saved activities and finish times carry over.
+Pause API traffic for the upgrade. Apply the token migration and deploy the updated Node or Edge API before resuming traffic. Share URLs use the first origin in `WEB_ORIGIN`.

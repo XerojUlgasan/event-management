@@ -547,7 +547,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
     );
 
     await t.test(
-      "staff link migration resets sharing and protects new tokens",
+      "staff link migration removes nonces, preserves the timeline, and protects tokens",
       async () => {
         for (const name of migrations.filter(
           (name) => name > eventDaysMigration && name < staffTokenMigration,
@@ -569,19 +569,31 @@ export async function testBookingPlanningSchema(t: TestContext) {
 
         await apply(staffTokenMigration);
 
+        const oldColumn = await db.query(
+          `SELECT column_name FROM information_schema.columns
+         WHERE table_schema='public' AND table_name='event_days' AND column_name='staff_link_nonce'`,
+        );
+        assert.equal(oldColumn.rowCount, 0);
+
         const persisted = await db.query(
-          `SELECT d.staff_link_token, d.staff_link_nonce IS NOT NULL AS has_legacy_nonce,
-          i.activity, i.status, i.finished_at
+          `SELECT d.booking_request_id, d.day::text, d.starts_at, d.ends_at,
+          d.status AS day_status, d.staff_link_token, i.activity, i.scheduled_at,
+          i.status AS activity_status, i.finished_at
          FROM event_days d JOIN event_timeline_items i ON i.event_day_id=d.id
          WHERE d.id=$1`,
           [day],
         );
         assert.deepEqual(persisted.rows, [
           {
+            booking_request_id: booking,
+            day: "2099-05-01",
+            starts_at: new Date("2099-05-01T10:00Z"),
+            ends_at: new Date("2099-05-01T11:00Z"),
+            day_status: "scheduled",
             staff_link_token: null,
-            has_legacy_nonce: true,
             activity: "Sound check",
-            status: "completed",
+            scheduled_at: new Date("2099-05-01T10:00Z"),
+            activity_status: "completed",
             finished_at: new Date(finishedAt),
           },
         ]);

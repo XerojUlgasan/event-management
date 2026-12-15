@@ -571,7 +571,6 @@ model EventDay {
   endsAt DateTime? @map("ends_at") @db.Timestamptz(6)
   status String @default("requested")
   replacementEventDayId String? @map("replacement_event_day_id") @db.Uuid
-  staffLinkNonce String? @map("staff_link_nonce") @db.Uuid
   staffLinkToken String? @unique @map("staff_link_token")
   venueOrganizerId String? @map("venue_organizer_id") @db.Uuid
   venueId String? @map("venue_id") @db.Uuid
