@@ -45,4 +45,6 @@ On the selected day’s **Event Timeline**, choose **Create & copy staff link**.
 
 Anyone with the active link can open that day’s timeline without signing in and complete or reopen its activities. Staff and organizers see the same saved finish times. Use the **Manage staff link** menu to replace or delete the link. Either action immediately ends access through the previous link and preserves progress. Moving or cancelling a day ends its link’s access. A replacement day needs its own link.
 
-The API requires a dedicated server-side `STAFF_TIMELINE_SIGNING_SECRET` of at least 32 bytes for staff sharing. Generate it with `openssl rand -hex 32` and configure it for the serving Node or Supabase Edge environment. For the Supabase deployment workflow, set it in GitHub’s **Edge Functions** environment. The first origin in `WEB_ORIGIN` is used for share URLs. Apply the database migration before deploying the API. Keep the same signing secret across API instances and releases. Rotating it invalidates previously copied URLs, and organizers can copy again to get working links.
+The upgrade invalidates previously shared staff links and preserves saved activities and finish times. Use **Create & copy staff link** on each day you still want to share, then send the new URL to staff.
+
+Pause API traffic for the upgrade. Apply the token migration and deploy the updated Node or Edge API before resuming traffic. Share URLs use the first origin in `WEB_ORIGIN`.

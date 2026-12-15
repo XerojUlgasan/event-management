@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import type { TestContext } from "node:test";
 import { Pool } from "pg";
@@ -7,6 +7,7 @@ import { testDatabaseUrl } from "../helpers/set-test-config.js";
 
 const migration = "20261212082000_simplify_booking_planning";
 const eventDaysMigration = "20261213100000_event_day_management";
+const staffTokenMigration = "20261215160000_staff_timeline_bearer";
 
 const root = new URL("../../prisma/migrations/", import.meta.url);
 
@@ -40,13 +41,19 @@ export async function testBookingPlanningSchema(t: TestContext) {
     ).rows.map(({ rolname }) => rolname);
 
     const migrations = (await readdir(root, { withFileTypes: true }))
-      .filter(
-        (entry) => entry.isDirectory() && entry.name <= eventDaysMigration,
-      )
+      .filter((entry) => entry.isDirectory())
       .map(({ name }) => name)
       .sort();
 
-    for (const name of migrations) {
+    const apply = async (name: string) => {
+      await db.query(
+        await readFile(new URL(`${name}/migration.sql`, root), "utf8"),
+      );
+    };
+
+    for (const name of migrations.filter(
+      (name) => name <= eventDaysMigration,
+    )) {
       if (name === migration) {
         // Reproduce Supabase default grants before creating the private tables.
         await db.query(
@@ -54,9 +61,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
         );
       }
 
-      await db.query(
-        await readFile(new URL(`${name}/migration.sql`, root), "utf8"),
-      );
+      await apply(name);
     }
 
     await t.test("server retains access, PUBLIC has no grants", async () => {
@@ -538,6 +543,107 @@ export async function testBookingPlanningSchema(t: TestContext) {
           ).rowCount,
           0,
         );
+      },
+    );
+
+    await t.test(
+      "staff link migration removes nonces, preserves the timeline, and protects tokens",
+      async () => {
+        for (const name of migrations.filter(
+          (name) => name > eventDaysMigration && name < staffTokenMigration,
+        ))
+          await apply(name);
+
+        const day = randomUUID();
+        const finishedAt = "2099-05-01T10:30:00.000Z";
+        await db.query(
+          `INSERT INTO event_days(id,booking_request_id,day,starts_at,ends_at,status,staff_link_nonce)
+         VALUES ($1,$2,'2099-05-01','2099-05-01T10:00Z','2099-05-01T11:00Z','scheduled',$3)`,
+          [day, booking, randomUUID()],
+        );
+        await db.query(
+          `INSERT INTO event_timeline_items(event_day_id,activity,scheduled_at,status,finished_at)
+         VALUES ($1,'Sound check','2099-05-01T10:00Z','completed',$2)`,
+          [day, finishedAt],
+        );
+
+        await apply(staffTokenMigration);
+
+        const oldColumn = await db.query(
+          `SELECT column_name FROM information_schema.columns
+         WHERE table_schema='public' AND table_name='event_days' AND column_name='staff_link_nonce'`,
+        );
+        assert.equal(oldColumn.rowCount, 0);
+
+        const persisted = await db.query(
+          `SELECT d.booking_request_id, d.day::text, d.starts_at, d.ends_at,
+          d.status AS day_status, d.staff_link_token, i.activity, i.scheduled_at,
+          i.status AS activity_status, i.finished_at
+         FROM event_days d JOIN event_timeline_items i ON i.event_day_id=d.id
+         WHERE d.id=$1`,
+          [day],
+        );
+        assert.deepEqual(persisted.rows, [
+          {
+            booking_request_id: booking,
+            day: "2099-05-01",
+            starts_at: new Date("2099-05-01T10:00Z"),
+            ends_at: new Date("2099-05-01T11:00Z"),
+            day_status: "scheduled",
+            staff_link_token: null,
+            activity: "Sound check",
+            scheduled_at: new Date("2099-05-01T10:00Z"),
+            activity_status: "completed",
+            finished_at: new Date(finishedAt),
+          },
+        ]);
+        const token = randomBytes(32).toString("base64url");
+        await db.query(
+          "UPDATE event_days SET staff_link_token=$1 WHERE id=$2",
+          [token, day],
+        );
+        await reject(
+          "23505",
+          "UPDATE event_days SET staff_link_token=$1 WHERE booking_request_id=$2 AND id<>$3",
+          [token, booking, day],
+        );
+        const protection = await db.query(
+          `SELECT c.relrowsecurity,
+          EXISTS (SELECT FROM aclexplode(c.relacl) WHERE grantee=0) AS public_grant,
+          EXISTS (SELECT FROM aclexplode(a.attacl) WHERE grantee=0) AS public_column_grant
+         FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+         WHERE c.oid='public.event_days'::regclass AND a.attname='staff_link_token'`,
+        );
+        assert.deepEqual(protection.rows, [
+          {
+            relrowsecurity: true,
+            public_grant: false,
+            public_column_grant: false,
+          },
+        ]);
+
+        for (const role of roles) {
+          const client = await db.connect();
+
+          try {
+            await client.query(`SET ROLE "${role}"`);
+            const grants = await client.query(
+              `SELECT has_column_privilege('public.event_days','staff_link_token','SELECT,INSERT,UPDATE,REFERENCES') AS granted`,
+            );
+            assert.equal(grants.rows[0].granted, false, role);
+            await assert.rejects(
+              client.query("SELECT staff_link_token FROM event_days"),
+              { code: "42501" },
+            );
+            await assert.rejects(
+              client.query("UPDATE event_days SET staff_link_token=NULL"),
+              { code: "42501" },
+            );
+          } finally {
+            await client.query("RESET ROLE");
+            client.release();
+          }
+        }
       },
     );
   } finally {

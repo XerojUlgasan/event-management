@@ -1690,9 +1690,6 @@ test("confirmed organizers can manage private booking lists and per-day preparat
   await t.test(
     "shares exactly one day and revokes staff links without changing progress",
     async () => {
-      const secret = randomBytes(32).toString("hex");
-      setTestConfig({ STAFF_TIMELINE_SIGNING_SECRET: secret });
-
       const [day, sibling, unrelated] = await db
         .insertInto("event_days")
         .values(
@@ -1791,7 +1788,11 @@ test("confirmed organizers can manage private booking lists and per-day preparat
         assert.equal(parsed.pathname, "/staff-timeline");
         assert.equal(parsed.search, "");
 
-        return parsed.hash.slice(1);
+        const token = parsed.hash.slice(1);
+        assert.ok(/^[A-Za-z0-9_-]{43}$/.test(token));
+        assert.equal(Buffer.from(token, "base64url").byteLength, 32);
+
+        return token;
       }
 
       assert.equal((await manage("create", { actor: customer })).status, 403);
@@ -1809,6 +1810,14 @@ test("confirmed organizers can manage private booking lists and per-day preparat
         404,
       );
       assert.equal((await publicRequest()).status, 404);
+      assert.equal((await manage("copy")).status, 409);
+      assert.equal(
+        (await read()).days.find((item) => item.id === day.id)?.hasStaffLink,
+        false,
+      );
+
+      for (const credential of [day.id, randomBytes(32).toString("base64url")])
+        assert.equal((await publicRequest(credential)).status, 404);
 
       const [token, duplicate] = await Promise.all([
         manage("create", { actor: owner }).then(link),
@@ -1816,6 +1825,11 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       ]);
       assert.ok(token === duplicate);
       assert.ok(token === (await manage("copy").then(link)));
+      assert.ok(token === (await manage("copy", { runtime: edge }).then(link)));
+      assert.equal(
+        (await app.request(`/v1/staff-timeline?token=${token}`)).status,
+        404,
+      );
       assert.equal(
         (await read()).days.find((item) => item.id === day.id)?.hasStaffLink,
         true,
@@ -1862,6 +1876,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       );
       assert.deepEqual(empty.activities, []);
       const change = { ...revision(shared.activities[0]), completed: true };
+      assert.equal((await publicRequest(undefined, change)).status, 404);
       assert.equal((await publicRequest(emptyToken, change)).status, 404);
       assert.equal(
         (await publicRequest(token, { ...change, id: unrelatedActivity.id }))
@@ -1971,20 +1986,14 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       assert.equal((await reopened.json()).finishedAt, null);
       assert.equal((await publicRequest(replacement, change)).status, 409);
       assert.equal((await manage("delete")).status, 200);
+      assert.equal((await publicRequest(replacement)).status, 404);
+      assert.equal((await publicRequest(replacement, change)).status, 404);
+      assert.equal((await manage("copy")).status, 409);
       const fresh = await manage("create").then(link);
       assert.ok(fresh !== token && fresh !== replacement);
 
       for (const old of [token, replacement, `${fresh.slice(0, -1)}!`])
         assert.equal((await publicRequest(old)).status, 404);
-
-      setTestConfig({ STAFF_TIMELINE_SIGNING_SECRET: undefined });
-
-      try {
-        assert.equal((await publicRequest(fresh)).status, 404);
-        assert.equal((await manage("copy")).status, 503);
-      } finally {
-        setTestConfig({ STAFF_TIMELINE_SIGNING_SECRET: secret });
-      }
 
       await db
         .updateTable("event_days")

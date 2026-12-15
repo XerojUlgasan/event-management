@@ -1568,8 +1568,26 @@ test("day checks, quotation scope and confirmation remain independent across thr
     JSON.stringify(customerView),
     /Private budget review|Private service note/,
   );
+
+  async function shareDay(dayId: string) {
+    const { url } = await call(
+      `${inquiry}/preparation/days/${dayId}/staff-link`,
+      200,
+      owner,
+      { action: "create" },
+    );
+
+    return { Authorization: `Bearer ${new URL(url).hash.slice(1)}` };
+  }
+
+  const movingLink = await shareDay(second.id);
+  const cancellingLink = await shareDay(third.id);
+  await call("/staff-timeline", 200, movingLink);
+  await call("/staff-timeline", 200, cancellingLink);
+
   state = confirmed;
   await save({ kind: "postpone_day", dayId: second.id });
+  await call("/staff-timeline", 404, movingLink);
   assert.equal(
     state.days.find((day) => day.id === second.id)?.status,
     "postponed",
@@ -1610,7 +1628,24 @@ test("day checks, quotation scope and confirmation remain independent across thr
     state.days.find((day) => day.id === moved.replacementEventDayId)?.status,
     "scheduled",
   );
+  await call("/staff-timeline", 404, movingLink);
+  const movedPreparation = await call(`${inquiry}/preparation`, 200, owner);
+  assert.equal(
+    movedPreparation.days.find(
+      (day: { id: string }) => day.id === moved.replacementEventDayId,
+    )?.hasStaffLink,
+    false,
+  );
+  const replacementLink = await shareDay(moved.replacementEventDayId!);
+  const replacementTimeline = await call(
+    "/staff-timeline",
+    200,
+    replacementLink,
+  );
+  assert.equal(replacementTimeline.day, "2099-12-23");
   await save({ kind: "cancel_day", dayId: third.id });
+  await call("/staff-timeline", 404, cancellingLink);
+  await call("/staff-timeline", 200, replacementLink);
   assert.equal(
     state.days.find((day) => day.id === firstId)?.status,
     "scheduled",
@@ -1621,6 +1656,7 @@ test("day checks, quotation scope and confirmation remain independent across thr
     reason: "The client cancelled the booking",
   });
   assert.equal(state.terminalState, "cancelled");
+  await call("/staff-timeline", 404, replacementLink);
   assert.ok(
     state.days.every((day) =>
       day.id === second.id
