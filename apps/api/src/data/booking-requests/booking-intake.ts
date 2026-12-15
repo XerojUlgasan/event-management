@@ -5,6 +5,13 @@ import type { DB } from "../../db/types.js";
 
 type Booking = { id: string; organizer_id: string };
 
+export function selectBookingIntakeServices(db: Kysely<DB>) {
+  return db
+    .selectFrom("event_services")
+    .where("added_by", "=", "customer")
+    .where("event_day_id", "is", null);
+}
+
 export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
   const days = await db
     .selectFrom("event_days")
@@ -13,13 +20,10 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
     .where("status", "=", "requested")
     .orderBy("day")
     .execute();
-  const services = await db
-    .selectFrom("event_services")
+  const services = await selectBookingIntakeServices(db)
     .select(["id", "service_id", "service_name", "requested_hours", "notes"])
     .where("booking_request_id", "=", booking.id)
     .where("organizer_id", "=", booking.organizer_id)
-    .where("added_by", "=", "customer")
-    .where("event_day_id", "is", null)
     .orderBy("created_at")
     .orderBy("id")
     .execute();

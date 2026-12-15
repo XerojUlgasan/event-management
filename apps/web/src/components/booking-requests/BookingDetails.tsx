@@ -55,6 +55,7 @@ const sections = [
 
 export function BookingDetails({
   item,
+  initialSection = "overview",
   onClose,
   onRestoreFocus,
   onOpenChat,
@@ -62,20 +63,21 @@ export function BookingDetails({
   requestActions,
 }: {
   item: BookingRequest;
+  initialSection?: "overview" | "quotation";
   onClose: () => void;
   onRestoreFocus: () => void;
   onOpenChat?: (reference: string) => void;
   onSaved: (item: BookingRequest) => void;
   requestActions: ReactNode;
 }) {
-  const [pageTab, setPageTab] = useState("overview");
+  const [pageTab, setPageTab] = useState<string>(initialSection);
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
   const terminal = inquiryTerminalState(item);
   const dialog = useRef<HTMLDialogElement>(null);
   const quotationPanel = useRef<HTMLDivElement>(null);
-  const focusQuotation = useRef(false);
+  const focusQuotation = useRef(initialSection === "quotation");
 
   useEffect(() => {
     const element = dialog.current;

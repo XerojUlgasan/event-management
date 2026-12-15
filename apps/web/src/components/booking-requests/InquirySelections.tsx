@@ -1,17 +1,22 @@
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
 
-export function InquirySelections({
-  details,
-}: {
-  details: BookingRequest["inquiryDetails"];
-}) {
-  const venue =
+export function inquiryVenueLabel(details: BookingRequest["inquiryDetails"]) {
+  return (
     details.venue?.name ??
     (details.venueMode === "outside"
       ? "Outside venue"
       : details.venueMode === "need_venue"
         ? "Needs a venue"
-        : null);
+        : details.venuePreference)
+  );
+}
+
+export function InquirySelections({
+  details,
+}: {
+  details: BookingRequest["inquiryDetails"];
+}) {
+  const venue = inquiryVenueLabel(details);
 
   return (
     <>
@@ -33,7 +38,7 @@ export function InquirySelections({
         <dt>Venue</dt>
         <dd>{venue ?? "Not provided"}</dd>
       </div>
-      {details.venuePreference && (
+      {details.venuePreference && details.venuePreference !== venue && (
         <div>
           <dt>Venue preference</dt>
           <dd>{details.venuePreference}</dd>
