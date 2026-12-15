@@ -22,7 +22,6 @@ import {
   Badge,
   Button,
   Dialog,
-  Drawer,
   Icon,
   Input,
   Markdown,
@@ -1415,10 +1414,32 @@ function QuotationDetail({
     selected.id,
   );
 
+  const quote = operation.data;
+  const heading = quote ?? selected;
+  const hasRevision = Boolean(quote?.revisionReason || quote?.supersededAt);
+  const summary =
+    quote?.scope &&
+    [
+      quote.scope.days[0]
+        ? quotationDate.format(
+            new Date(`${quote.scope.days[0].date}T00:00:00+08:00`),
+          )
+        : null,
+      quote.scope.days.length > 1
+        ? `+${quote.scope.days.length - 1} more days`
+        : null,
+      quote.scope.guestCount != null
+        ? `${quote.scope.guestCount.toLocaleString()} guests`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
   return (
-    <Drawer
-      title={`Quotation version ${selected.version}`}
-      className="organizer-quote-drawer"
+    <Dialog
+      title={heading.eventType || "Event inquiry"}
+      intro={heading.contactName || "Customer name unavailable"}
+      className="organizer-quote-dialog"
       onClose={onClose}
     >
       <div className="organizer-quote-detail">
@@ -1426,9 +1447,8 @@ function QuotationDetail({
           {(quote) => (
             <>
               <div className="organizer-quote-context">
-                <h3>{quote.eventType || "Event inquiry"}</h3>
-                <p>{quote.contactName || "Customer name unavailable"}</p>
                 <div className="organizer-quote-status">
+                  <span>Version {quote.version}</span>
                   <QuotationStatus status={quote.status} />
                   {quote.sentAt ? (
                     <span>
@@ -1442,70 +1462,86 @@ function QuotationDetail({
                     <span>No sent date recorded</span>
                   )}
                 </div>
+                {quote.previousVersion !== null && (
+                  <p>Revises version {quote.previousVersion}</p>
+                )}
               </div>
-              {quote.scope && <QuotationEventScope scope={quote.scope} />}
-              <dl className="organizer-quote-amounts">
+              <dl
+                className="organizer-quote-amounts"
+                aria-label="Saved quotation pricing"
+              >
                 <div>
                   <dt>Base amount</dt>
                   <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
                 </div>
-                <div>
+                {quote.items.length ? (
+                  quote.items.map((item) => (
+                    <div key={item.id}>
+                      <dt>
+                        {item.description}
+                        <QuotationItemDay
+                          scope={quote.scope}
+                          eventDayId={item.eventDayId}
+                        />
+                      </dt>
+                      <dd>
+                        {item.amountMinor === null
+                          ? "Unpriced"
+                          : formatSignedPesosFromMinor(
+                              item.direction === "deduct"
+                                ? -item.amountMinor
+                                : item.amountMinor,
+                            )}
+                      </dd>
+                    </div>
+                  ))
+                ) : (
+                  <div>
+                    <dt>Additions and deductions</dt>
+                    <dd>None saved</dd>
+                  </div>
+                )}
+                <div className="organizer-quote-total">
                   <dt>Quoted total</dt>
-                  <dd>
-                    <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
-                  </dd>
+                  <dd>{formatPesosFromMinor(quote.amountMinor)}</dd>
                 </div>
               </dl>
-              <section>
-                <h3>Additions and deductions</h3>
-                {quote.items.length ? (
-                  <ul className="organizer-quote-items" role="list">
-                    {quote.items.map((item) => (
-                      <li key={item.id}>
-                        <span>
-                          {item.description}
-                          <QuotationItemDay
-                            scope={quote.scope}
-                            eventDayId={item.eventDayId}
-                          />
-                        </span>
-                        <strong>
-                          {item.amountMinor === null
-                            ? "Unpriced"
-                            : formatSignedPesosFromMinor(
-                                item.direction === "deduct"
-                                  ? -item.amountMinor
-                                  : item.amountMinor,
-                              )}
-                        </strong>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No line items were saved for this version.</p>
-                )}
-              </section>
-              {(quote.previousVersion !== null ||
-                quote.revisionReason ||
-                quote.supersededAt) && (
-                <section className="organizer-quote-context">
-                  <h3>Revision history</h3>
-                  {quote.previousVersion !== null && (
-                    <p>Revision of version {quote.previousVersion}</p>
+              {quote.scope || hasRevision ? (
+                <details className="organizer-quote-disclosure">
+                  <summary>
+                    {hasRevision
+                      ? "Event details and revision"
+                      : "Event details"}
+                    {summary && <span>{summary}</span>}
+                  </summary>
+                  {quote.scope ? (
+                    <QuotationEventScope scope={quote.scope} />
+                  ) : (
+                    <p>No event details were saved</p>
                   )}
-                  {quote.revisionReason && <p>{quote.revisionReason}</p>}
-                  {quote.supersededAt && (
-                    <p>
-                      Superseded{" "}
-                      <time dateTime={quote.supersededAt}>
-                        {quotationDateTime.format(new Date(quote.supersededAt))}
-                      </time>{" "}
-                      (PHT)
-                    </p>
+                  {hasRevision && (
+                    <div className="organizer-quote-revision">
+                      {quote.revisionReason && <p>{quote.revisionReason}</p>}
+                      {quote.supersededAt && (
+                        <p>
+                          Superseded{" "}
+                          <time dateTime={quote.supersededAt}>
+                            {quotationDateTime.format(
+                              new Date(quote.supersededAt),
+                            )}
+                          </time>{" "}
+                          (PHT)
+                        </p>
+                      )}
+                    </div>
                   )}
-                </section>
+                </details>
+              ) : (
+                <p className="organizer-quote-missing">
+                  No event details were saved
+                </p>
               )}
-              <div className="organizer-quote-actions">
+              <footer className="organizer-quote-actions">
                 <ActionLink
                   href={organizerBookingHref(workspaceHref, quote.inquiryId)}
                 >
@@ -1521,12 +1557,12 @@ function QuotationDetail({
                     Open conversation
                   </ActionLink>
                 )}
-              </div>
+              </footer>
             </>
           )}
         </OperationResult>
       </div>
-    </Drawer>
+    </Dialog>
   );
 }
 
@@ -1551,9 +1587,9 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                   aria-hidden="true"
                 >
                   <span>Event and customer</span>
-                  <span>Offer</span>
+                  <span>Version</span>
                   <span>Quoted total</span>
-                  <span>Actions</span>
+                  <span></span>
                 </div>
                 <ul aria-label="Quotation versions" role="list">
                   {quotations.map((quote) => (
@@ -1582,35 +1618,24 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                         )}
                       </div>
                       <div className="organizer-quote-list-total">
-                        <span className="organizer-quote-total-label">
-                          Quoted total
-                        </span>
-                        <span className="sr-only organizer-quote-total-accessible">
-                          Quoted total
-                        </span>
+                        <span className="sr-only">Quoted total</span>
                         <strong>
                           {formatPesosFromMinor(quote.amountMinor)}
                         </strong>
                       </div>
-                      <div className="organizer-quote-actions">
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          aria-haspopup="dialog"
-                          aria-label={`View version ${quote.version} for ${quote.eventType || "event inquiry"}${quote.contactName ? `, ${quote.contactName}` : ""}`}
-                          onClick={() => setSelected(quote)}
-                        >
-                          View version
-                        </Button>
-                        <ActionLink
-                          href={organizerBookingHref(
-                            workspaceHref,
-                            quote.inquiryId,
-                          )}
-                        >
-                          View inquiry
-                        </ActionLink>
-                      </div>
+                      <Button
+                        className="organizer-quote-preview"
+                        variant="secondary"
+                        size="small"
+                        aria-haspopup="dialog"
+                        aria-label={`Preview quotation for ${quote.eventType || "Event inquiry"}, ${quote.contactName || "Customer name unavailable"}, version ${quote.version}`}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setSelected(quote);
+                        }}
+                      >
+                        Preview quotation
+                      </Button>
                     </li>
                   ))}
                 </ul>

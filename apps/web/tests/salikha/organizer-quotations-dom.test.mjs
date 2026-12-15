@@ -160,7 +160,7 @@ function detail(quotation, fields) {
   };
 }
 
-test("pages saved versions and keeps delayed responses out of the next drawer", async () => {
+test("pages saved versions and keeps delayed responses out of the next dialog", async () => {
   let resolveDelayed;
   let sentOpens = 0;
   let legacyOpens = 0;
@@ -187,12 +187,27 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
           detail(sent, {
             previousVersion: 2,
             revisionReason: "Updated guest count",
+            items: [
+              {
+                id: "addition",
+                direction: "add",
+                description: "Lighting",
+                amountMinor: 5000,
+              },
+              {
+                id: "unpriced",
+                direction: "add",
+                description: "Pending service",
+                amountMinor: null,
+              },
+            ],
           }),
         );
       case `${listPath}/${replaced.id}`:
         return Response.json(
           detail(replaced, {
             scope: historicalScope,
+            previousVersion: 1,
             items: [
               {
                 id: "saved-line",
@@ -229,36 +244,54 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
     document.body.textContent,
     /Wedding.*Customer Example.*₱1,500.00/,
   );
-  const opener = await click("View version 3");
+  assert.match(
+    document.body.textContent,
+    /Event and customerVersionQuoted total/,
+  );
+  assert.equal(document.querySelectorAll(".organizer-quote-row a").length, 0);
+  const opener = await click(
+    "Preview quotation for Wedding, Customer Example, version 3",
+  );
   assert.equal(document.querySelector("dialog")?.open, true);
   assert.match(document.querySelector("dialog").textContent, /Loading…/);
-  await click("Close panel");
+  await click("Close dialog");
   assert.equal(document.activeElement, opener);
-  await click("View version 2");
+  await click("Preview quotation for Wedding, Customer Example, version 2");
   await act(async () => resolveDelayed());
-  const drawer = document.querySelector("dialog");
-  assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
+  const dialog = document.querySelector("dialog");
+  assert.match(dialog.textContent, /Wedding.*Version 2.*Superseded/);
+  assert.match(dialog.textContent, /Revises version 1/);
+  assert.equal(dialog.querySelector(".organizer-quote-revision"), null);
   assert.match(
-    drawer.querySelector(".organizer-quote-items").textContent,
+    dialog.querySelector(".organizer-quote-amounts").textContent,
     /Early planning discount.*Day 1 · Jul 8, 2099.*−₱125.50/,
   );
-  assert.match(drawer.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
+  assert.match(dialog.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
+  assert.equal(dialog.querySelector("details").open, false);
+  assert.match(
+    dialog.querySelector("summary").textContent,
+    /^Event detailsJul 8, 2099.*75 guests$/,
+  );
+  assert.match(
+    dialog.querySelector(".organizer-quote-amounts").textContent,
+    /Base amount.*₱1,000.00.*Early planning discount.*−₱125.50.*Quoted total.*₱874.50/,
+  );
   assert.equal(
-    drawer.querySelector("a").getAttribute("href"),
+    dialog.querySelector("a").getAttribute("href"),
     `${workspaceHref}/messages?inquiry=${inquiryId}`,
   );
   assert.equal(
-    drawer.querySelectorAll("a")[1].getAttribute("href"),
+    dialog.querySelectorAll("a")[1].getAttribute("href"),
     `${workspaceHref}/messages?conversation=${conversationId}`,
   );
 
   await act(async () =>
-    drawer.dispatchEvent(new Event("cancel", { cancelable: true })),
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
   );
   assert.equal(document.querySelector("dialog"), null);
   await click("Next");
   assert.match(document.body.textContent, /Legacy unsent/);
-  await click("View version 1");
+  await click("Preview quotation for Wedding, Customer Example, version 1");
   assert.match(
     document.querySelector("dialog").textContent,
     /Quotation not found/,
@@ -269,13 +302,26 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
     /No sent date recorded/,
   );
   assert.equal(document.querySelectorAll("dialog a").length, 1);
-  await click("Close panel");
-  await click("Previous");
-  await click("View version 3");
   assert.match(
     document.querySelector("dialog").textContent,
-    /Revision of version 2.*Updated guest count/,
+    /None saved.*Quoted total.*No event details were saved/,
   );
+  await click("Close dialog");
+  await click("Previous");
+  await click("Preview quotation for Wedding, Customer Example, version 3");
+  assert.match(
+    document.querySelector("dialog").textContent,
+    /Revises version 2.*Updated guest count/,
+  );
+  assert.match(
+    document.querySelector("dialog").textContent,
+    /Lighting.*\+₱50.00.*Pending service.*Unpriced/,
+  );
+  assert.match(
+    document.querySelector("dialog details").textContent,
+    /No event details were saved.*Updated guest count/,
+  );
+  assert.equal(document.querySelector("dialog details").open, false);
   assert.equal(sentOpens, 2);
   assert.equal(window.location.search, "?existing=1");
 });

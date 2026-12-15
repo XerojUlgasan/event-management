@@ -2,18 +2,14 @@
   container-type: inline-size;
   min-inline-size: 0;
 }
-
 .organizer-quotations .panel.organizer-quote-list {
   padding: 0;
 }
-
-.organizer-quote-list > ul,
-.organizer-quote-items {
+.organizer-quote-list > ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-
 .organizer-quote-list-head {
   display: none;
   color: var(--text-muted);
@@ -23,48 +19,38 @@
   font-size: 0.8125rem;
   font-weight: 600;
 }
-
 .organizer-quote-columns {
   padding: 1rem;
 }
-
 .organizer-quote-row {
   display: grid;
-  gap: 0.75rem;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 0.5rem;
+  align-items: start;
   overflow-wrap: anywhere;
 }
-
-.organizer-quote-row + .organizer-quote-row,
-.organizer-quote-items li + li {
+.organizer-quote-row + .organizer-quote-row {
   border-block-start: 1px solid var(--line);
 }
-
 .organizer-quote-context,
 .organizer-quote-list-total {
   display: grid;
   gap: 0.25rem;
+  min-width: 0;
 }
-
 .organizer-quote-context > span,
 .organizer-quote-context > p,
-.organizer-quote-total-label,
 .organizer-quote-status time {
   color: var(--text-muted);
 }
-
 .organizer-quote-context > span,
-.organizer-quote-total-label,
 .organizer-quote-status {
   font-size: 0.875rem;
 }
-
 .organizer-quote-list-total,
-.organizer-quote-amounts dd,
-.organizer-quote-items strong {
+.organizer-quote-amounts dd {
   font-variant-numeric: tabular-nums;
 }
-
 .organizer-quote-status,
 .organizer-quote-actions {
   display: flex;
@@ -72,102 +58,152 @@
   align-items: center;
   gap: 0.5rem 0.75rem;
 }
-
-.organizer-quote-total-accessible {
-  display: none;
+.organizer-quote-row > .organizer-quote-context:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
 }
-
-@container (min-width: 34rem) {
-  .organizer-quote-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.organizer-quote-list-total {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
 }
-
+.organizer-quote-preview {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  min-height: 44px;
+}
 @container (min-width: 52rem) {
   .organizer-quote-columns {
     display: grid;
     grid-template-columns:
       minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 0.85fr)
-      13rem;
+      10rem;
     gap: 1rem;
+    align-items: center;
   }
-
   .organizer-quote-row {
     border-block-start: 1px solid var(--line);
   }
-
-  .organizer-quote-total-label {
-    display: none;
+  .organizer-quote-row > .organizer-quote-context:nth-child(2),
+  .organizer-quote-list-total,
+  .organizer-quote-preview {
+    grid-column: auto;
+    grid-row: auto;
   }
-
-  .organizer-quote-total-accessible {
-    display: block;
+  .organizer-quote-list-total,
+  .organizer-quote-list-head > :nth-child(3) {
+    text-align: right;
   }
 }
-
-.drawer-backdrop:has(> .organizer-quote-drawer) {
+.modal.organizer-quote-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(37.25rem, 100%);
+  max-height: calc(100dvh - 40px);
   overflow: hidden;
+  padding: 1.5rem 1.75rem 0;
 }
-
-.detail-drawer.organizer-quote-drawer {
-  box-sizing: border-box;
-  width: min(100%, 31rem);
-  padding: clamp(1rem, 4vw, 2rem);
-  overscroll-behavior: contain;
+.organizer-quote-dialog .modal-close {
+  width: 44px;
+  height: 44px;
 }
-
-.organizer-quote-detail {
-  display: grid;
-  gap: 1.5rem;
-  margin-block-start: 1rem;
+.organizer-quote-dialog .modal-close:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+.organizer-quote-dialog .modal-title {
+  padding-inline-end: 3.5rem;
+  font-size: 2rem;
+}
+.organizer-quote-dialog .modal-intro {
+  margin: 0.4rem 3rem 0.5rem 0;
   overflow-wrap: anywhere;
 }
-
-.organizer-quote-detail h3,
+.organizer-quote-detail {
+  min-height: 0;
+  overflow: auto;
+  padding-block-end: 1.25rem;
+  overflow-wrap: anywhere;
+}
 .organizer-quote-detail p,
 .organizer-quote-amounts,
 .organizer-quote-amounts dd {
   margin: 0;
 }
-
-.organizer-quote-detail h3 {
-  font-size: 1rem;
-}
-
 .organizer-quote-amounts {
-  padding: 0.75rem 1rem;
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
+  margin-block-start: 1.25rem;
+  border-block-start: 1px solid var(--line);
 }
-
-.organizer-quote-amounts > div,
-.organizer-quote-items > li {
+.organizer-quote-amounts > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   gap: 1rem;
   padding-block: 0.5rem;
   align-items: baseline;
 }
-
 .organizer-quote-amounts > div + div {
   border-block-start: 1px solid var(--line);
 }
-
-.organizer-quote-items {
+.organizer-quote-amounts dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.organizer-quote-amounts .organizer-quote-total {
+  background: var(--surface-muted);
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0.75rem;
   margin-block-start: 0.5rem;
+  font-weight: 700;
 }
-
-.organizer-quote-items li {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 2.5rem;
+.organizer-quote-total dd {
+  font-size: 1.3rem;
 }
-
-.organizer-quote-items li > span {
-  white-space: pre-wrap;
+.organizer-quote-disclosure {
+  margin-block-start: 1rem;
+  border-block-end: 1px solid var(--line);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .organizer-quote-drawer {
-    animation: none;
+.organizer-quote-disclosure summary {
+  cursor: pointer;
+  padding-block: 0.5rem;
+  font-weight: 700;
+}
+.organizer-quote-disclosure summary span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.organizer-quote-disclosure > p,
+.organizer-quote-revision {
+  margin-block: 0.5rem;
+}
+.organizer-quote-missing {
+  color: var(--text-muted);
+  margin-block-start: 1rem !important;
+}
+.organizer-quote-actions {
+  padding-block-start: 0.75rem;
+}
+@media (max-width: 600px) {
+  .modal-backdrop:has(> .organizer-quote-dialog) {
+    padding: 10px;
+  }
+  .modal.organizer-quote-dialog {
+    max-height: calc(100dvh - 20px);
+    padding: 1rem 1rem 0;
+  }
+  .organizer-quote-dialog .modal-title {
+    font-size: 1.7rem;
+  }
+  .organizer-quote-dialog .modal-close {
+    top: 0.75rem;
+    right: 1rem;
+  }
+}
+@media (max-width: 360px) {
+  .organizer-quote-dialog .modal-title {
+    font-size: 1.25rem;
   }
 }
