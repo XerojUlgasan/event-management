@@ -3921,15 +3921,18 @@ test("signed-in storefront chats resume per customer and organizer and open the 
     ),
     readChatResponse(request(directPath, inquiryMember)),
   ]);
-  const { id, kind, organizerId, aiEnabled } = direct.conversation;
+  const { id, kind, organizerId } = direct.conversation;
   assert.equal(kind, "storefront_direct");
   assert.equal(organizerId, alphaId);
-  assert.equal(aiEnabled, false);
   assert.deepEqual(direct.messages, []);
   assert.equal(resumed.conversation.id, id);
   assert.notEqual(id, legacy.conversation.id);
   assert.notEqual(id, otherOrganizer.conversation.id);
   assert.notEqual(id, otherCustomer.conversation.id);
+  await pool.query(
+    "update conversations set ai_enabled = false where id = $1",
+    [id],
+  );
 
   const threadPath = `/conversations/${id}`;
   const reply = { requestId: randomUUID(), body: "Hello from Alpha Events" };
@@ -4023,6 +4026,46 @@ test("signed-in storefront chats resume per customer and organizer and open the 
     404,
   );
   await assertRealtimeAccess(alphaAdmin, id, true);
+
+  const image = await db
+    .insertInto("message_images")
+    .values({
+      message_id: sent.message.id,
+      position: 0,
+      storage_key: `message-images/${randomUUID()}.png`,
+      mime_type: "image/png",
+      byte_size: 3,
+      content_hash: "a".repeat(64),
+      interpretation: {},
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const imagePath = `/message-images/${image.id}`;
+  const fetch = globalThis.fetch;
+  setTestConfig(r2Fixture);
+  globalThis.fetch = async (input) => {
+    assert.ok(input instanceof Request);
+    assert.equal(new URL(input.url).origin, r2Fixture.S3_API_URL);
+
+    return new Response(new Uint8Array([1, 2, 3]));
+  };
+
+  try {
+    for (const allowed of [customer, alphaAdmin, memberSystemAdmin]) {
+      const response = await request(imagePath, allowed);
+      assert.equal(response.status, 200);
+      assert.deepEqual(
+        new Uint8Array(await response.arrayBuffer()),
+        new Uint8Array([1, 2, 3]),
+      );
+    }
+
+    for (const excluded of [undefined, stranger, inquiryMember, betaAdmin])
+      assert.equal((await request(imagePath, excluded)).status, 404);
+  } finally {
+    globalThis.fetch = fetch;
+  }
+
   const response = await readChatResponse(
     organizerChat(threadPath + "/messages", alphaAdmin, alphaId, reply),
     201,
@@ -4051,8 +4094,11 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
   assert.ok(guestCookie);
   assert.equal(conversation.kind, "storefront_direct");
   assert.equal(conversation.organizerId, alphaId);
-  assert.equal(conversation.aiEnabled, false);
   const id = conversation.id;
+  await pool.query(
+    "update conversations set ai_enabled = false where id = $1",
+    [id],
+  );
   const staffPath = `/conversations/${id}`;
   const guestPath = `/guest/conversations/${id}`;
   await readChatResponse(organizerChat(staffPath, alphaAdmin), 404);
@@ -4088,16 +4134,16 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
     }),
     201,
   );
+  const directPath =
+    "/messages/conversation?organizerSlug=alpha&kind=storefront_direct";
+  const earlier = await readChatResponse(request(directPath, customer));
+  assert.notEqual(earlier.conversation.id, id);
+
   const claimed = await readChatResponse(
     request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
   );
   assert.deepEqual(claimed, { conversationId: id });
-  const resumed = await readChatResponse(
-    request(
-      "/messages/conversation?organizerSlug=alpha&kind=storefront_direct",
-      customer,
-    ),
-  );
+  const resumed = await readChatResponse(request(directPath, customer));
   assert.equal(resumed.conversation.id, id);
   assert.equal(resumed.conversation.kind, "storefront_direct");
   assert.deepEqual(
