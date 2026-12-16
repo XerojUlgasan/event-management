@@ -88,6 +88,18 @@ export const getMyConversation = (
   );
 };
 
+export async function getMyStorefrontConversation(organizerSlug: string) {
+  const thread = await getMyConversation(organizerSlug, "storefront_direct");
+
+  if (
+    thread.conversation.kind !== "storefront_direct" ||
+    thread.conversation.organizerSlug !== organizerSlug
+  )
+    throw new Error("Unexpected storefront conversation.");
+
+  return thread;
+}
+
 export const createMyConversation = (kind?: "salikha") =>
   request<ChatThread>("/messages/conversations", { kind });
 

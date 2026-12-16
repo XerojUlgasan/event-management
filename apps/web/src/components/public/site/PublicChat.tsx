@@ -18,7 +18,7 @@ import { AuthDialog } from "../../auth/AuthDialog";
 import { canUseCustomerWorkspace } from "../../app/routes";
 import { getMe } from "../../../lib/data/auth/session";
 import {
-  getMyConversation,
+  getMyStorefrontConversation,
   type ChatMessage,
 } from "../../../lib/data/messages/conversations";
 import {
@@ -28,7 +28,10 @@ import {
   type GuestThread,
 } from "../../../lib/data/messages/guest";
 import { ApiError } from "../../../lib/http/request";
-import { customerConversationPath } from "../../../lib/navigation/workspace-navigation";
+import {
+  customerConversationPath,
+  storefrontCustomerPath,
+} from "../../../lib/navigation/workspace-navigation";
 import {
   addGuestSentMessages,
   guestRemaining,
@@ -144,18 +147,15 @@ export default function PublicChat({
       if (profile) {
         setThread(null);
         updateOutbox(() => ({}));
-        const { conversation } = await getMyConversation(
-          organizerSlug,
-          "storefront_direct",
+        const { conversation } =
+          await getMyStorefrontConversation(organizerSlug);
+
+        window.location.assign(
+          storefrontCustomerPath(
+            customerConversationPath(conversation.id),
+            organizerSlug,
+          ),
         );
-
-        if (
-          conversation.kind !== "storefront_direct" ||
-          conversation.organizerSlug !== organizerSlug
-        )
-          throw new Error("Unexpected storefront conversation.");
-
-        window.location.assign(customerConversationPath(conversation.id));
 
         return;
       }

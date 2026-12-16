@@ -7,6 +7,7 @@ import {
   customerConversationPath,
   interceptWorkspaceLink,
   navigateWorkspace,
+  storefrontCustomerPath,
   useWorkspaceLocation,
 } from "../../lib/navigation/workspace-navigation";
 import {
@@ -25,6 +26,7 @@ import {
   allowedWorkspacePath,
   appHome,
   canUseCustomerWorkspace,
+  customerPaths,
   customerTab,
   isCustomerWorkspacePath,
   isStorefrontInquiryLogin,
@@ -111,6 +113,9 @@ function Workspace({
   const storefrontIntent = storefrontLogin
     ? parseStorefrontIntent(search)
     : null;
+  const storefrontDashboardHref = storefrontIntent
+    ? storefrontCustomerPath(customerPaths.Home, storefrontIntent.organizerSlug)
+    : null;
   const storefrontInquiryHref = storefrontIntent
     ? storefrontResumeHref(storefrontIntent)
     : null;
@@ -162,14 +167,15 @@ function Workspace({
     }
 
     if (path === "/login") {
+      let storefrontReturnHref = canUseCustomerWorkspace(profile)
+        ? storefrontDashboardHref
+        : null;
+
+      if (storefrontIntent && hasStorefrontInquiryDraft(storefrontIntent))
+        storefrontReturnHref = storefrontInquiryHref;
+
       window.location.replace(
-        loginReturnPath(
-          profile,
-          search,
-          storefrontIntent && hasStorefrontInquiryDraft(storefrontIntent)
-            ? storefrontInquiryHref
-            : null,
-        ),
+        loginReturnPath(profile, search, storefrontReturnHref),
       );
 
       return;
@@ -189,6 +195,7 @@ function Workspace({
     guestId,
     claimAttempt,
     storefrontInquiryHref,
+    storefrontDashboardHref,
   ]);
 
   const handleSignOut = async () => {

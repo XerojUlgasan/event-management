@@ -87,10 +87,10 @@ export function AuthPage({
               <p className="login-intro">
                 {storefrontInquiry.href ? (
                   <>
-                    Sign in with a customer account to return to your inquiry
-                    review.{" "}
+                    Sign in with a customer account to continue with this
+                    organizer.{" "}
                     <ActionLink href={storefrontInquiry.href}>
-                      Return to inquiry
+                      Return to storefront
                     </ActionLink>
                   </>
                 ) : (

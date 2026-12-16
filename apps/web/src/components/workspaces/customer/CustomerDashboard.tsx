@@ -6,7 +6,9 @@ import { ApiError } from "../../../lib/http/request";
 import {
   customerConversationPath,
   navigateWorkspace,
+  storefrontCustomerPath,
 } from "../../../lib/navigation/workspace-navigation";
+import { parseStorefrontIntent } from "../../../lib/services/salikha/storefront-intent";
 import { useEffect, useRef, useState } from "react";
 import {
   Avatar,
@@ -54,6 +56,7 @@ import {
 } from "../../../lib/data/catalog/packages";
 import {
   createMyConversation,
+  getMyStorefrontConversation,
   getMyConversations,
   getMyConversationById,
   sendMyMessage,
@@ -116,9 +119,16 @@ export function CustomerDashboard({
     }
   }, [notify]);
   const tab = customerTab(path);
+  const storefrontSlug = parseStorefrontIntent(search)?.organizerSlug;
+  const messagesHref = storefrontCustomerPath(
+    customerPaths.Messages,
+    storefrontSlug,
+  );
 
   const go = (next: CustomerTab) => {
-    navigateWorkspace(customerPaths[next]);
+    navigateWorkspace(
+      storefrontCustomerPath(customerPaths[next], storefrontSlug),
+    );
   };
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -238,6 +248,14 @@ export function CustomerDashboard({
     };
   }, [search, notifyError]);
 
+  const firstConversation = storefrontSlug
+    ? messageConversations.find(
+        (conversation) =>
+          conversation.kind === "storefront_direct" &&
+          conversation.organizerSlug === storefrontSlug,
+      )
+    : messageConversations[0];
+
   useEffect(() => {
     if (tab !== "Messages") return;
 
@@ -247,16 +265,16 @@ export function CustomerDashboard({
       !requestedConversation &&
       !startingChat &&
       !selectedConversationId &&
-      messageConversations[0]
+      firstConversation
     )
-      setSelectedConversationId(messageConversations[0].id);
+      setSelectedConversationId(firstConversation.id);
   }, [
     tab,
     pendingBookingReference,
     requestedConversation,
     startingChat,
     selectedConversationId,
-    messageConversations,
+    firstConversation,
   ]);
 
   useEffect(() => {
@@ -283,7 +301,13 @@ export function CustomerDashboard({
           return;
         }
 
-        navigateWorkspace(customerConversationPath(conversation.id), true);
+        navigateWorkspace(
+          storefrontCustomerPath(
+            customerConversationPath(conversation.id),
+            storefrontSlug,
+          ),
+          true,
+        );
       })
       .catch((cause) => {
         if (active && selection === referenceSelection.current)
@@ -295,13 +319,20 @@ export function CustomerDashboard({
     return () => {
       active = false;
     };
-  }, [tab, pendingBookingReference, notifyError, referenceAttempt]);
+  }, [
+    tab,
+    pendingBookingReference,
+    notifyError,
+    referenceAttempt,
+    storefrontSlug,
+  ]);
 
   const singleConversation =
     messageConversations.length === 1 &&
     messageConversations[0]?.id === selectedConversationId &&
     !inbox.nextCursor;
   const newConversation =
+    !storefrontSlug &&
     !requestedConversation &&
     !pendingBookingReference &&
     (startingChat ||
@@ -686,12 +717,52 @@ export function CustomerDashboard({
     await deliverMessage(conversation, message);
   };
 
-  const startNewChat = () => {
-    referenceSelection.current++;
+  const startNewChat = async () => {
+    if (startingRequest.current) return;
+
+    const selection = ++referenceSelection.current;
+
+    if (storefrontSlug) {
+      const { href } = window.location;
+      startingRequest.current = true;
+      setNewChatBusy(true);
+
+      try {
+        const { conversation } =
+          await getMyStorefrontConversation(storefrontSlug);
+
+        if (
+          selection !== referenceSelection.current ||
+          window.location.href !== href
+        )
+          return;
+
+        selectConversation(conversation.id);
+        navigateWorkspace(
+          storefrontCustomerPath(
+            customerConversationPath(conversation.id),
+            storefrontSlug,
+          ),
+        );
+        void inbox.refresh();
+      } catch (cause) {
+        if (
+          selection === referenceSelection.current &&
+          window.location.href === href
+        )
+          notifyError(cause, "Unable to open this organizer’s chat.");
+      } finally {
+        startingRequest.current = false;
+
+        if (mounted.current) setNewChatBusy(false);
+      }
+
+      return;
+    }
 
     if (routeConversation.current || pendingBookingReference) {
       routeConversation.current = null;
-      navigateWorkspace(customerPaths.Messages, true);
+      navigateWorkspace(messagesHref, true);
     }
 
     setSelectedConversationId(null);
@@ -848,7 +919,7 @@ export function CustomerDashboard({
           <div className="customer-content">
             <section className="customer-welcome">
               <div>
-                <span className="eyebrow">Your Styled by AMAC workspace</span>
+                <span className="eyebrow">Your customer workspace</span>
                 <h1 className="page-title">Welcome back, {userName}</h1>
                 <p>Plan an event and keep in touch with our team.</p>
               </div>
@@ -887,7 +958,10 @@ export function CustomerDashboard({
               onExplore={() => go("Catalogs")}
               onOpenChat={(reference: string) => {
                 navigateWorkspace(
-                  `/app/messages?request=${encodeURIComponent(reference)}`,
+                  storefrontCustomerPath(
+                    `/app/messages?request=${encodeURIComponent(reference)}`,
+                    storefrontSlug,
+                  ),
                 );
               }}
             />
@@ -998,7 +1072,7 @@ export function CustomerDashboard({
               onSelect={(id) => {
                 if (requestedConversation || pendingBookingReference) {
                   routeConversation.current = null;
-                  navigateWorkspace(customerPaths.Messages, true);
+                  navigateWorkspace(messagesHref, true);
                 }
 
                 void selectConversation(id);
@@ -1084,7 +1158,7 @@ export function CustomerDashboard({
                 referenceSelection.current++;
 
                 if (requestedConversation || pendingBookingReference)
-                  navigateWorkspace(customerPaths.Messages, true);
+                  navigateWorkspace(messagesHref, true);
 
                 setMobilePane("inbox");
               }}
@@ -1093,7 +1167,9 @@ export function CustomerDashboard({
               newChatBusy={newChatBusy}
               listEmpty={{
                 title: "No conversation yet",
-                body: "Start planning with SALIKHA.",
+                body: storefrontSlug
+                  ? "Start a chat with this organizer."
+                  : "Start planning with SALIKHA.",
               }}
               threadEmpty={{
                 title: "Say hello",
