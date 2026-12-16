@@ -2821,9 +2821,11 @@ test("SALIKHA and direct chats keep the existing assistant within their conversa
   );
   assert.ok(salikhaReply.assistantMessage);
   const salikhaTurn = model.doGenerateCalls[0]!;
+
   const salikhaTools = salikhaTurn.tools?.map(({ name }) => name) ?? [];
 
   assert.ok(salikhaTools.includes("searchPublicCatalog"));
+
   for (const name of [
     "searchSupportingDocuments",
     "requestHumanHandoff",
@@ -2844,7 +2846,9 @@ test("SALIKHA and direct chats keep the existing assistant within their conversa
   const directReply = await send(direct.id, "What venues can I browse?");
   assert.ok(directReply.assistantMessage);
   const directTurn = model.doGenerateCalls[0]!;
+
   const directTools = directTurn.tools?.map(({ name }) => name) ?? [];
+
   const system = directTurn.prompt.find((message) => message.role === "system");
 
   assert.match(
