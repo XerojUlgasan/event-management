@@ -9,6 +9,22 @@
   width: 100%;
   height: auto;
 }
+.brand-wordmark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.brand-wordmark svg {
+  flex: none;
+}
 .brand-light {
   background: var(--brand-paper);
 }
@@ -2190,9 +2206,13 @@ a.ui-listing-card-main:hover {
 .ui-catalog-thumbnail-brand {
   position: absolute;
   inset: 12%;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.ui-catalog-thumbnail-brand > svg {
+  width: min(42%, 64px);
+  height: auto;
 }
 .ui-catalog-thumbnail > img {
   position: absolute;

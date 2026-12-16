@@ -128,12 +128,14 @@ function validate(
 
 export function BookingRequestDialog({
   item: initialItem,
+  organizerName,
   resume = false,
   onClose,
   conversationId,
   onSubmitted,
 }: {
   item: PublicPackage | null;
+  organizerName?: string | null;
   conversationId?: string;
   onSubmitted?: () => void;
   resume?: boolean;
@@ -600,7 +602,7 @@ export function BookingRequestDialog({
           </Button>
         )}
         <span className="booking-eyebrow">
-          Styled by AMAC / Booking request
+          {organizerName ?? "SALIKHA"} / Booking request
         </span>
         <h2 id={titleId} ref={heading} tabIndex={-1}>
           {submitted

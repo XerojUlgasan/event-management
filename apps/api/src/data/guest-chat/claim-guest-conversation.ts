@@ -1,7 +1,10 @@
 import { sql } from "kysely";
 import { nextBookingRevision } from "../booking-requests/booking-revision.js";
 import { withConversationActivity } from "./activity.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import {
+  isOrganizerAssistantHandoff,
+  organizerAssistantPredicate,
+} from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import {
   assertGuestActive,
@@ -19,10 +22,12 @@ export function claimGuestConversationData(
     if (!token) throw new GuestChatError(404, "Conversation not found");
 
     const conversation = await trx
-      .selectFrom("conversations")
-      .selectAll()
-      .where("id", "=", id)
-      .forUpdate()
+      .selectFrom("conversations as c")
+      .innerJoin("organizers as o", "o.id", "c.organizer_id")
+      .selectAll("c")
+      .select("o.slug as organizer_slug")
+      .where("c.id", "=", id)
+      .forUpdate("c")
       .executeTakeFirst();
 
     if (!conversation?.organizer_id)
@@ -42,6 +47,14 @@ export function claimGuestConversationData(
 
     if (!identity) throw new GuestChatError(404, "Conversation not found");
 
+    const storefront =
+      conversation.kind === "storefront_direct" ||
+      isOrganizerAssistantHandoff(conversation.ai_handoff);
+    const claimed = {
+      conversationId: id,
+      ...(storefront && { organizerSlug: conversation.organizer_slug }),
+    };
+
     if (conversation.customer_id) {
       if (
         conversation.customer_id !== customerId ||
@@ -49,7 +62,7 @@ export function claimGuestConversationData(
       )
         throw new GuestChatError(404, "Conversation not found");
 
-      return { conversationId: id };
+      return claimed;
     }
 
     assertGuestActive(await withConversationActivity(trx, conversation));
@@ -75,6 +88,6 @@ export function claimGuestConversationData(
         .executeTakeFirstOrThrow();
 
     // Guest human messages retain their original provenance and NULL sender IDs.
-    return { conversationId: id };
+    return claimed;
   });
 }

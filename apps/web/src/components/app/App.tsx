@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brand, Button, NotificationProvider } from "@event-management/ui";
 
+import { getPublicOrganizerCatalog } from "../../lib/data/catalog/public-discovery";
 import { claimGuestChat } from "../../lib/data/messages/guest";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
@@ -37,16 +38,66 @@ import {
   showsWorkspaceLoginToggle,
   workspaceLoginMode,
 } from "./routes";
+import {
+  defaultWorkspaceTitle,
+  workspaceStorefrontSlug,
+} from "../auth/workspace-title";
 
 export default function App({
   initialPath,
   initialSearch,
+  initialTitle,
 }: {
   initialPath: string;
   initialSearch: string;
+  initialTitle: string;
 }) {
   const location = useWorkspaceLocation(`${initialPath}${initialSearch}`);
   const previousPath = useRef(location.path);
+  const initialStorefrontSlug = workspaceStorefrontSlug(
+    initialPath,
+    initialSearch,
+  );
+  const storefrontSlug = workspaceStorefrontSlug(
+    location.path,
+    location.search,
+  );
+  const [storefrontBrand, setStorefrontBrand] = useState<{
+    slug: string;
+    name: string;
+  } | null>(null);
+  const brandName =
+    storefrontSlug === initialStorefrontSlug
+      ? initialTitle
+      : storefrontBrand && storefrontBrand.slug === storefrontSlug
+        ? storefrontBrand.name
+        : defaultWorkspaceTitle;
+
+  useEffect(() => {
+    document.title = brandName;
+  }, [brandName]);
+
+  useEffect(() => {
+    if (!storefrontSlug || storefrontSlug === initialStorefrontSlug) return;
+
+    let active = true;
+    void getPublicOrganizerCatalog(storefrontSlug)
+      .then((catalog) => {
+        if (active && catalog?.organizer.name)
+          setStorefrontBrand({
+            slug: storefrontSlug,
+            name: catalog.organizer.name,
+          });
+      })
+      .catch(() => {
+        // Keep the platform title if the storefront cannot be loaded.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialStorefrontSlug, storefrontSlug]);
+
   useEffect(() => {
     document.addEventListener("click", interceptWorkspaceLink);
 
@@ -91,6 +142,7 @@ export default function App({
           path={normalizePath(location.path)}
           search={location.search}
           hash={location.hash}
+          brandName={brandName}
         />
       </AuthProvider>
     </NotificationProvider>
@@ -101,10 +153,12 @@ function Workspace({
   path,
   search,
   hash,
+  brandName,
 }: {
   path: string;
   search: string;
   hash: string;
+  brandName: string;
 }) {
   const { status, profile, signOut } = useAuth();
   const guestId =
@@ -150,9 +204,14 @@ function Workspace({
       let active = true;
       setClaimError("");
       void claimGuestChat(guestId)
-        .then(({ conversationId }) => {
+        .then(({ conversationId, organizerSlug }) => {
           if (active)
-            window.location.replace(customerConversationPath(conversationId));
+            window.location.replace(
+              storefrontCustomerPath(
+                customerConversationPath(conversationId),
+                organizerSlug,
+              ),
+            );
         })
         .catch(() => {
           if (active)
@@ -210,7 +269,7 @@ function Workspace({
   if (status === "loading" && !storefrontInquiryHref && !organizerIntent) {
     return (
       <div className="auth-splash">
-        <Brand />
+        <Brand name={brandName} />
         <span>Loading your workspace…</span>
       </div>
     );
@@ -223,7 +282,7 @@ function Workspace({
 
       return (
         <div className="auth-splash">
-          <Brand />
+          <Brand name={brandName} />
           <span>Loading your workspace…</span>
         </div>
       );
@@ -231,6 +290,7 @@ function Workspace({
 
     return (
       <AuthPage
+        brandName={brandName}
         initialMode={mode}
         workspaceMode={
           showsWorkspaceLoginToggle(search)
@@ -256,7 +316,7 @@ function Workspace({
   if (path === "/login" && guestId) {
     return (
       <main className="auth-splash">
-        <Brand />
+        <Brand name={brandName} />
         <span>{claimError || "Continuing your conversation…"}</span>
         {claimError && (
           <>
@@ -273,11 +333,7 @@ function Workspace({
               variant="link"
               onClick={() => {
                 void signOut()
-                  .then(() =>
-                    window.location.assign(
-                      `/login?guest=${encodeURIComponent(guestId)}`,
-                    ),
-                  )
+                  .then(() => window.location.assign(`/login${search}`))
                   .catch(() => {});
               }}
             >
@@ -296,7 +352,7 @@ function Workspace({
   ) {
     return (
       <div className="auth-splash">
-        <Brand />
+        <Brand name={brandName} />
         <span>Loading your workspace…</span>
       </div>
     );
@@ -331,6 +387,7 @@ function Workspace({
       publicDetailLayout={customerTab(path) === "Catalogs"}
     >
       <CustomerDashboard
+        brandName={brandName}
         path={path}
         search={search}
         onPublic={() => {

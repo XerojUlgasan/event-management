@@ -78,9 +78,7 @@ function useReply(
           text: prompt.some(
             (message) =>
               message.role === "system" &&
-              message.content.startsWith(
-                "Translate AMAC's booking message copy",
-              ),
+              message.content.startsWith("Translate the booking message copy"),
           )
             ? JSON.stringify({ style: "en", copy: null })
             : isAssistantPrompt(prompt)
@@ -937,7 +935,7 @@ test("native tools collect, review and submit the same draft once", async () => 
   );
   assert.match(
     review.assistantMessage?.body ?? "",
-    /Should I send this request to AMAC for review\?/,
+    /Should I send this request to Test Organizer for review\?/,
   );
   assert.equal(review.assistantError, null);
   assert.deepEqual(review.assistantMessage?.suggestedReplies, [
@@ -992,7 +990,7 @@ test("native tools collect, review and submit the same draft once", async () => 
   ]);
   assert.match(
     submitted.assistantMessage?.body ?? "",
-    /message AMAC staff here in this chat/u,
+    /message Test Organizer staff here in this chat/u,
   );
 
   const savedBooking = () =>
@@ -1044,7 +1042,10 @@ test("native tools collect, review and submit the same draft once", async () => 
   ]);
   const handoff = await send(id, change);
   assert.equal(handoff.assistantError, null);
-  assert.equal(handoff.assistantMessage?.body, humanHandoffAcknowledgement);
+  assert.equal(
+    handoff.assistantMessage?.body,
+    humanHandoffAcknowledgement.replace("SALIKHA", "Test Organizer"),
+  );
 
   const tools = model.doGenerateCalls[0].tools?.map(({ name }) => name) ?? [];
 
@@ -1479,7 +1480,7 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
   );
   assert.match(
     retried.assistantMessage?.body ?? "",
-    /Envié tu solicitud (?!\[).+ al equipo de AMAC/u,
+    /Envié tu solicitud (?!\[).+ al equipo de Test Organizer/u,
   );
 });
 
@@ -1744,7 +1745,7 @@ test("repeated large review summaries do not prevent corrections or confirmation
     assert.equal(review.assistantError, null);
     assert.match(
       review.assistantMessage?.body ?? "",
-      /Should I send this request to AMAC for review\?/,
+      /Should I send this request to Test Organizer for review\?/,
     );
   }
 
@@ -5918,7 +5919,10 @@ test("handoff commits its acknowledgement and audit, stops the loop and keeps ad
   const id = await conversation();
   const result = await send(id, "Please let me talk to someone");
   assert.equal(result.assistantError, null);
-  assert.equal(result.assistantMessage?.body, humanHandoffAcknowledgement);
+  assert.equal(
+    result.assistantMessage?.body,
+    humanHandoffAcknowledgement.replace("SALIKHA", "Test Organizer"),
+  );
   assert.deepEqual(result.assistantMessage?.suggestedReplies, [
     "What information can I share with the team?",
   ]);
@@ -6605,7 +6609,7 @@ test("a completed booking draft uses the standard review after a supporting docu
     assert.match(result.assistantMessage.body, /Birthday/);
     assert.match(
       result.assistantMessage.body,
-      /Should I send this request to AMAC for review\?/,
+      /Should I send this request to Test Organizer for review\?/,
     );
     const calls = await db
       .selectFrom("ai_tool_calls")

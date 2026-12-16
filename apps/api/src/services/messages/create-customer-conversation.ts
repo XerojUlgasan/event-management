@@ -6,9 +6,8 @@ import { getConversationThreadService } from "./get-conversation-thread.js";
 export async function createCustomerConversationService(
   db: Kysely<DB>,
   customerId: string,
-  kind?: "salikha",
 ) {
-  const conversation = await createConversationData(db, customerId, kind);
+  const conversation = await createConversationData(db, customerId);
 
   return getConversationThreadService(db, conversation, "customer");
 }

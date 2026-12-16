@@ -1,18 +1,14 @@
-import { BRAND_LOGO_URL, brandLogoSize } from "../assets/brand";
+import { Icon } from "./Icon";
 
 export function Wordmark({ href = "/" }: { href?: string }) {
   return (
     <a
-      className="brand cl-wordmark"
+      className="brand brand-wordmark cl-wordmark"
       href={href}
-      aria-label="Styled by AMAC home"
+      aria-label="SALIKHA home"
     >
-      <img
-        className="brand-logo"
-        src={BRAND_LOGO_URL}
-        alt="Styled by AMAC"
-        {...brandLogoSize}
-      />
+      <Icon name="spark" size={22} />
+      <span>SALIKHA</span>
     </a>
   );
 }

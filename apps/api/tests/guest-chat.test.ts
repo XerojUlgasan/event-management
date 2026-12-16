@@ -1651,7 +1651,10 @@ test("guest handoff persists one acknowledgement, audit and private admin state 
     await send(thread, "Please get a person", requestId),
     201,
   );
-  assert.equal(sent.assistantMessage?.body, humanHandoffAcknowledgement);
+  assert.equal(
+    sent.assistantMessage?.body,
+    humanHandoffAcknowledgement.replace("SALIKHA", "Test Organizer"),
+  );
   assert.equal(sent.assistantMessage?.handoffAcknowledgement, true);
   assert.equal(sent.assistantError, null);
   assert.deepEqual(sent.assistantMessage?.suggestedReplies, [
@@ -1821,6 +1824,7 @@ test("storefront chat resumes per organizer and customer, with private guest cla
     200,
   );
   assert.equal(claim.conversationId, id);
+  assert.equal(claim.organizerSlug, firstSlug);
   const claimed = await customerChat(firstSlug);
   assert.equal(claimed.conversation.id, id);
   assert.equal(claimed.messages[0].id, sent.message.id);

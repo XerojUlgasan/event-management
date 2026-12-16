@@ -2975,7 +2975,10 @@ test("an unsubmitted request stays out of booking detail, management and calenda
   assert.equal(displayed?.booking_request_reference, null);
   const { ensureConversationData } =
     await import("../src/data/messages/ensure-conversation.js");
-  assert.equal((await ensureConversationData(db, customerId)).id, chat.id);
+  const general = await ensureConversationData(db, customerId);
+  assert.notEqual(general.id, chat.id);
+  assert.equal(general.kind, "salikha");
+  assert.equal(general.organizer_id, null);
   await read(
     await call(
       `/booking-requests/${draft.id}`,

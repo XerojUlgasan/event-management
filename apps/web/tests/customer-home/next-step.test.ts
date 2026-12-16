@@ -113,7 +113,7 @@ test("owned returned draft links to its exact conversation", async (t) => {
   assert.deepEqual(await loadCustomerHomeStep(), {
     eventType: "Wedding",
     title: "Continue planning your event",
-    description: "Pick up where you left off in your conversation with AMAC.",
+    description: "Pick up where you left off in your conversation.",
     action: {
       kind: "navigate",
       label: "Continue conversation",

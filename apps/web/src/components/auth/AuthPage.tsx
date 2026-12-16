@@ -7,6 +7,7 @@ import { AuthWorkspaceSelector } from "./AuthWorkspaceSelector";
 
 export function AuthPage({
   onBack,
+  brandName,
   initialMode = "signin",
   storefrontInquiry,
   organizerIntent,
@@ -14,6 +15,7 @@ export function AuthPage({
   onWorkspaceChange,
 }: {
   onBack: () => void;
+  brandName: string;
   initialMode?: AuthMode;
   storefrontInquiry?: { href: string | null };
   organizerIntent?: OrganizerLoginIntent;
@@ -38,7 +40,7 @@ export function AuthPage({
           {organizerIntent ? "Back to For organizers" : "Back to customer site"}
         </Button>
         <div className="login-visual-content">
-          <Brand light />
+          <Brand name={brandName} light />
           <div className="login-quote">
             One connected workspace, from first inquiry to final service.
           </div>
@@ -62,10 +64,10 @@ export function AuthPage({
               aria-label={
                 organizerIntent
                   ? "Back to For organizers"
-                  : "Styled by AMAC home"
+                  : `Back to ${brandName}`
               }
             >
-              <Brand />
+              <Brand name={brandName} />
             </Button>
           </div>
           <AuthForm

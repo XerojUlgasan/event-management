@@ -74,6 +74,7 @@ import {
 } from "../../app/routes";
 
 export function CustomerDashboard({
+  brandName,
   path,
   search,
   onPublic,
@@ -83,6 +84,7 @@ export function CustomerDashboard({
   userEmail,
   onSignOut,
 }: {
+  brandName: string;
   path: string;
   search: string;
   onPublic: () => void;
@@ -849,7 +851,7 @@ export function CustomerDashboard({
           className="customer-brand-button"
           onClick={onPublic}
         >
-          <Brand />
+          <Brand name={brandName} />
         </Button>
         {tab === "Messages" && (
           <h1 className="customer-messages-heading">Messages</h1>
@@ -947,7 +949,10 @@ export function CustomerDashboard({
                 </div>
               </div>
             </section>
-            <CustomerHomeNextStep key={`${profileId}:${bookingRevision}`} />
+            <CustomerHomeNextStep
+              key={`${profileId}:${bookingRevision}:${storefrontSlug ?? ""}`}
+              storefrontSlug={storefrontSlug}
+            />
           </div>
         )}
         {tab === "My events" && (

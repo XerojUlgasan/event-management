@@ -42,7 +42,7 @@ export const sendGuestMessage = (
   );
 
 export const claimGuestChat = (id: string) =>
-  request<{ conversationId: string }>(
+  request<{ conversationId: string; organizerSlug?: string }>(
     `/guest/conversations/${encodeURIComponent(id)}/claim`,
     {},
   );

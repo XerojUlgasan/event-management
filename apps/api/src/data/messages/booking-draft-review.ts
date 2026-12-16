@@ -101,6 +101,7 @@ export function reviewBookingDraftData({
         resolved,
         !!scope.guestIdentityId,
         copy,
+        conversation.organizer_name ?? undefined,
       ),
     });
     abortSignal?.throwIfAborted();

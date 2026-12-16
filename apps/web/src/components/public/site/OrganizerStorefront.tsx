@@ -248,7 +248,7 @@ function OrganizerStorefrontContent({
         <a href={base} className="salikha-storefront-brand">
           {organizer.slug === "styled-by-amac" &&
           organizer.name === "Styled by AMAC" ? (
-            <Brand />
+            <Brand name={organizer.name} amacLogo />
           ) : (
             organizer.name
           )}

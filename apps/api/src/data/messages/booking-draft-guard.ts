@@ -23,6 +23,7 @@ export async function guardBookingDraftData(
   abortSignal?: AbortSignal,
 ) {
   abortSignal?.throwIfAborted();
+
   const conversation = await db
     .selectFrom("conversations")
     .select([
@@ -35,6 +36,13 @@ export async function guardBookingDraftData(
     ])
     .select(
       organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
+    )
+    .select((eb) =>
+      eb
+        .selectFrom("organizers")
+        .select("name")
+        .whereRef("organizers.id", "=", "conversations.organizer_id")
+        .as("organizer_name"),
     )
     .where("id", "=", scope.conversationId)
     .forUpdate()

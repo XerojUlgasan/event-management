@@ -590,6 +590,13 @@ export default function PublicChat({
     setSignInHref(event.currentTarget.getAttribute("href"));
   };
 
+  const guestSignInHref = thread
+    ? storefrontCustomerPath(
+        `/login?guest=${encodeURIComponent(thread.conversation.id)}`,
+        thread.conversation.organizerSlug ?? undefined,
+      )
+    : undefined;
+
   return (
     <>
       <Button
@@ -652,7 +659,7 @@ export default function PublicChat({
                   <p>
                     <a
                       className="cl-action-link cl-action-link--text"
-                      href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      href={guestSignInHref}
                       aria-haspopup="dialog"
                       onClick={openGuestSignIn}
                     >
@@ -859,7 +866,7 @@ export default function PublicChat({
                     </p>
                     <a
                       className="button button-primary"
-                      href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      href={guestSignInHref}
                       aria-haspopup="dialog"
                       onClick={openGuestSignIn}
                     >

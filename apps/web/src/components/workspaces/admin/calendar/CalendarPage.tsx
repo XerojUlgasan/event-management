@@ -411,7 +411,7 @@ export function CalendarPage() {
             <span>overlaps</span>
             <div>
               <Badge tone="warning">Private tasting</Badge>
-              <strong>Styled by AMAC</strong>
+              <strong>Tasting room</strong>
               <span>1:30–3:30 PM · Tasting lead</span>
               <small>Current end time leaves no travel buffer</small>
             </div>

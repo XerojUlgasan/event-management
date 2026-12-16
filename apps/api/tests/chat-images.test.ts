@@ -251,9 +251,13 @@ async function read(response: Response, status = 201) {
 }
 
 async function conversation() {
-  return (
-    await read(await call("/messages/conversations", customer.cookie, {}))
-  ).conversation.id as string;
+  const { id } = await db
+    .insertInto("conversations")
+    .values({ customer_id: customer.id, organizer_id: testOrganizerId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
 }
 
 const signal = () => new AbortController().signal;

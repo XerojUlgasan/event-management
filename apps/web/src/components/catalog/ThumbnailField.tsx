@@ -65,7 +65,7 @@ export function ThumbnailField({
         )}
         <div className="thumbnail-field-controls">
           {unavailable && <small role="status">Image unavailable</small>}
-          {!previewUrl && <small>AMAC default image</small>}
+          {!previewUrl && <small>SALIKHA default image</small>}
           <div className="thumbnail-field-actions">
             <Button
               ref={chooseRef}

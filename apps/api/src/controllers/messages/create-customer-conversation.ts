@@ -6,12 +6,11 @@ import { threadSchema } from "./schemas.js";
 import { errors, json } from "./http.js";
 import { createCustomerConversationService } from "../../services/messages/create-customer-conversation.js";
 
-async function startConversation(c: Context<HonoEnv>, kind?: "salikha") {
+async function startConversation(c: Context<HonoEnv>) {
   return c.json(
     await createCustomerConversationService(
       c.get("db"),
       c.get("session").user.id,
-      kind,
     ),
     201,
   );
@@ -35,7 +34,7 @@ export const createCustomerConversationRoute = createRoute({
   method: "post",
   path: "/messages/conversations",
   tags: ["Messages"],
-  summary: "Start a new customer conversation",
+  summary: "Start a new SALIKHA conversation",
   middleware: [allowEmptyConversationBody] as const,
   request: {
     body: {
@@ -52,4 +51,4 @@ export const createCustomerConversationRoute = createRoute({
 
 export const createCustomerConversationRouteHandler: AppRouteHandler<
   typeof createCustomerConversationRoute
-> = (c) => startConversation(c, c.req.valid("json").kind);
+> = startConversation;

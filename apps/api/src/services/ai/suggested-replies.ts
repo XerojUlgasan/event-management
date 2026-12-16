@@ -158,7 +158,7 @@ export async function localizeHandoff(
   try {
     const { output } = await generateText({
       model: getTextModel(),
-      system: `Translate AMAC's handoff acknowledgement and customer reply. ${languageInstructions} Preserve the meaning of both strings. The chat will be passed to the team for review. Make no promises or other claims. Use plain text.`,
+      system: `Translate the handoff acknowledgement and customer reply. ${languageInstructions} Preserve the meaning of both strings and copy the name SALIKHA exactly. The chat will be passed to the team for review. Make no promises or other claims. Use plain text.`,
       prompt: JSON.stringify({
         samples,
         acknowledgement: source.acknowledgement,

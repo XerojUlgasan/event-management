@@ -11,7 +11,10 @@ import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import { finishToolCallData } from "../ai/finish-tool-call.js";
 import { linkToolCallsToReplyData } from "../ai/link-tool-calls-to-reply.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
-import { suggestedReplyCopy } from "../../services/messages/suggested-reply-copy.js";
+import {
+  suggestedReplyCopy,
+  withOrganizerName,
+} from "../../services/messages/suggested-reply-copy.js";
 import { insertAssistantMessageData } from "./create-assistant-message.js";
 import { createNotificationData } from "../notifications/create-notification.js";
 
@@ -50,6 +53,13 @@ export function requestHumanHandoffData({
     const conversation = await trx
       .selectFrom("conversations")
       .selectAll()
+      .select((eb) =>
+        eb
+          .selectFrom("organizers")
+          .select("name")
+          .whereRef("organizers.id", "=", "conversations.organizer_id")
+          .as("organizer_name"),
+      )
       .where("id", "=", scope.conversationId)
       .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
       .forUpdate()
@@ -136,7 +146,10 @@ export function requestHumanHandoffData({
       (await insertAssistantMessageData(trx, {
         conversationId: scope.conversationId,
         customerMessageId: scope.customerMessageId,
-        body: acknowledgement,
+        body: withOrganizerName(
+          acknowledgement,
+          conversation.organizer_name ?? undefined,
+        ),
         suggestedReplies,
       }));
 

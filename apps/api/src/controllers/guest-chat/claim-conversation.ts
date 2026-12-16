@@ -5,6 +5,7 @@ import { GUEST_COOKIE } from "../../utils/guest-chat.js";
 import { errors } from "./schemas.js";
 import { body, idParams, json } from "../messages/http.js";
 import { claimGuestConversationData } from "../../data/guest-chat/claim-guest-conversation.js";
+import { organizerSlugSchema } from "../organizers/schemas.js";
 
 export const claimGuestConversationRoute = createRoute({
   method: "post",
@@ -14,7 +15,12 @@ export const claimGuestConversationRoute = createRoute({
   request: { params: idParams, body: body(z.object({}).strict()) },
   responses: {
     200: {
-      content: json(z.object({ conversationId: z.string().uuid() })),
+      content: json(
+        z.object({
+          conversationId: z.string().uuid(),
+          organizerSlug: organizerSlugSchema.optional(),
+        }),
+      ),
       description: "Conversation claimed",
     },
     ...errors,

@@ -29,9 +29,7 @@ if (catalogId && item && !autoOpen)
 
 const inquiry = item ? await loadCatalogInquiry("packages", item.id) : null;
 
-const title = item
-  ? `${item.name} | Styled by AMAC`
-  : "Package not found | Styled by AMAC";
+const title = item ? `${item.name} | SALIKHA` : "Package not found | SALIKHA";
 
 const description = item?.description || "This package is not available.";
 ---

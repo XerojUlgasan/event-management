@@ -215,6 +215,16 @@ async function read(response: Response, status: number): Promise<any> {
   return response.status === 204 ? null : response.json();
 }
 
+async function existingOrganizerConversation(customerId: string) {
+  const { id } = await db
+    .insertInto("conversations")
+    .values({ customer_id: customerId, organizer_id: testOrganizerId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
 test("Realtime tokens are limited to the live session and requested receive scope", async (t) => {
   const originalKey = process.env.SUP_JWT_KEY;
   t.after(() => setTestConfig({ SUP_JWT_KEY: originalKey }));
@@ -672,6 +682,7 @@ test("customer and admin conversations enforce roles and validate messages", asy
     200,
   );
   assert.equal(again.conversation.id, empty.conversation.id);
+  assert.equal(empty.conversation.organizerId, null);
 
   await read(
     await call(
@@ -707,11 +718,12 @@ test("customer and admin conversations enforce roles and validate messages", asy
     403,
   );
 
+  const conversationId = await existingOrganizerConversation(customerId);
   const sent = await read(
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "  Hello team  " },
+      { body: "  Hello team  ", conversationId },
       customerCookie,
     ),
     201,
@@ -732,13 +744,13 @@ test("customer and admin conversations enforce roles and validate messages", asy
     200,
   );
   assert.equal(list.conversations.length, 1);
-  assert.equal(list.conversations[0].id, empty.conversation.id);
+  assert.equal(list.conversations[0].id, conversationId);
   assert.equal(list.conversations[0].unreadCount, 1);
   assert.equal(list.conversations[0].lastMessage.body, "Hello team");
 
   const thread = await read(
     await call(
-      `/admin/conversations/${empty.conversation.id}`,
+      `/admin/conversations/${conversationId}`,
       "GET",
       undefined,
       adminCookie,
@@ -760,7 +772,7 @@ test("customer and admin conversations enforce roles and validate messages", asy
 
   const reply = await read(
     await call(
-      `/admin/conversations/${empty.conversation.id}/messages`,
+      `/admin/conversations/${conversationId}/messages`,
       "POST",
       { body: " We can help " },
       adminCookie,
@@ -778,7 +790,12 @@ test("customer and admin conversations enforce roles and validate messages", asy
   assert.equal(customerListAfterReply.conversations[0].unreadCount, 1);
 
   const customerThread = await read(
-    await call("/messages/conversation", "GET", undefined, customerCookie),
+    await call(
+      `/messages/conversations/${conversationId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
     200,
   );
   assert.deepEqual(
@@ -800,7 +817,7 @@ test("customer and admin conversations enforce roles and validate messages", asy
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "One more question" },
+      { body: "One more question", conversationId },
       customerCookie,
     ),
     201,
@@ -820,12 +837,13 @@ test("conversations are isolated per customer and unknown ids return 404", async
   );
   assert.equal(other.conversation.customerId, otherCustomerId);
   assert.equal(other.messages.length, 0);
+  const conversationId = await existingOrganizerConversation(otherCustomerId);
 
   await read(
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "Second customer here" },
+      { body: "Second customer here", conversationId },
       otherCustomerCookie,
     ),
     201,
@@ -849,6 +867,15 @@ test("conversations are isolated per customer and unknown ids return 404", async
     mine.messages.every(
       (message: any) => message.body !== "Second customer here",
     ),
+  );
+  await read(
+    await call(
+      `/messages/conversations/${conversationId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    404,
   );
 
   await read(
@@ -876,6 +903,15 @@ test("customers can start a separate conversation without losing the previous on
     await call("/messages/conversation", "GET", undefined, otherCustomerCookie),
     200,
   );
+  await read(
+    await call(
+      "/messages/conversation/messages",
+      "POST",
+      { body: "An earlier planning question" },
+      otherCustomerCookie,
+    ),
+    201,
+  );
   const created = await read(
     await call("/messages/conversations", "POST", {}, otherCustomerCookie),
     201,
@@ -890,23 +926,29 @@ test("customers can start a separate conversation without losing the previous on
   assert.equal(current.messages.length, 0);
   const old = await read(
     await call(
-      `/admin/conversations/${previous.conversation.id}`,
+      `/messages/conversations/${previous.conversation.id}`,
       "GET",
       undefined,
-      adminCookie,
+      otherCustomerCookie,
     ),
     200,
   );
   assert.ok(
     old.messages.some(
-      (message: any) => message.body === "Second customer here",
+      (message: any) => message.body === "An earlier planning question",
     ),
   );
 });
 
 test("old general threads stay available", async () => {
+  const conversationId = await existingOrganizerConversation(chatCustomerId);
   const thread = await read(
-    await call("/messages/conversation", "GET", undefined, chatCustomerCookie),
+    await call(
+      `/messages/conversations/${conversationId}`,
+      "GET",
+      undefined,
+      chatCustomerCookie,
+    ),
     200,
   );
 

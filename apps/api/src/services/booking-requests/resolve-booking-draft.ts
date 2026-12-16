@@ -96,7 +96,7 @@ export async function resolveBookingDraft(
 
   if (exceedsGuestCapacity)
     warnings.push(
-      `Your guest count exceeds this package’s listed capacity of ${pkg.max_guests}. ${organizer?.name ?? (organizerDraft ? "The organizer" : "AMAC")} will review the fit.`,
+      `Your guest count exceeds this package’s listed capacity of ${pkg.max_guests}. ${organizer?.name ?? "The organizer"} will review the fit.`,
     );
 
   const requestedDays = (fields.requestedDates ?? []).map((date) => ({ date }));

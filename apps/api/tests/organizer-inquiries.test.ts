@@ -1351,10 +1351,16 @@ test("My events filters use original selections across submitted pages and stay 
 });
 
 test("Messages inquiry and the legacy form can compete for the same thread and package", async () => {
-  const thread = await (
-    await request("/messages/conversations", stranger, {})
-  ).json();
-  const conversationId = thread.conversation.id;
+  const { id: customerId } = await db
+    .selectFrom("users")
+    .select("id")
+    .where("email", "=", "Stranger@example.test")
+    .executeTakeFirstOrThrow();
+  const { id: conversationId } = await db
+    .insertInto("conversations")
+    .values({ customer_id: customerId, organizer_id: alphaId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const reviewed = submission();
   const legacy = {
     conversationId,
@@ -4181,7 +4187,13 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
   const claimed = await readChatResponse(
     request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
   );
-  assert.deepEqual(claimed, { conversationId: id });
+  assert.deepEqual(claimed, { conversationId: id, organizerSlug: "alpha" });
+  assert.deepEqual(
+    await readChatResponse(
+      request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
+    ),
+    claimed,
+  );
   const resumed = await readChatResponse(request(directPath, customer));
   assert.equal(resumed.conversation.id, id);
   assert.equal(resumed.conversation.kind, "storefront_direct");
@@ -4199,65 +4211,88 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
   );
 });
 
-test("SALIKHA stores a private organizer-free thread and preserves no-kind legacy get and send", async () => {
+test("unscoped customer chat requests start or resume private SALIKHA threads", async () => {
   const customer = await session("Salikha-chat-customer");
-  const legacy = await readChatResponse(
-    request("/messages/conversation", customer),
-  );
-  assert.equal(legacy.conversation.organizerId, alphaId);
-  const { conversation } = await readChatResponse(
+  const [first, concurrent] = await Promise.all([
+    readChatResponse(request("/messages/conversation", customer)),
+    readChatResponse(request("/messages/conversation", customer)),
+  ]);
+
+  assert.equal(first.conversation.kind, "salikha");
+  assert.equal(first.conversation.organizerId, null);
+  assert.equal(concurrent.conversation.id, first.conversation.id);
+
+  const requests = [
     request("/messages/conversations", customer, { kind: "salikha" }),
+    request("/messages/conversations", customer, {}),
+    ...[false, true].map((json) => {
+      const headers = new Headers({ cookie: customer });
+
+      if (json) headers.set("Content-Type", "application/json");
+
+      return app.request("/v1/messages/conversations", {
+        method: "POST",
+        headers,
+      });
+    }),
+  ];
+
+  for (const response of requests) {
+    const { conversation } = await readChatResponse(response, 201);
+
+    assert.equal(conversation.kind, "salikha");
+    assert.equal(conversation.organizerId, null);
+    assert.equal(conversation.organizerSlug, null);
+    assert.equal(conversation.organizerName, null);
+  }
+
+  const { conversation } = await readChatResponse(
+    request("/messages/conversations", customer, {}),
     201,
   );
-  const { id, kind, organizerId, organizerSlug, organizerName } = conversation;
-  assert.notEqual(id, legacy.conversation.id);
-  assert.deepEqual(
-    { kind, organizerId, organizerSlug, organizerName },
-    {
-      kind: "salikha",
-      organizerId: null,
-      organizerSlug: null,
-      organizerName: null,
-    },
-  );
-  const persisted = await db
-    .selectFrom("conversations")
-    .select("organizer_id")
-    .where("id", "=", id)
+  const { id } = conversation;
+  const existing = await db
+    .insertInto("conversations")
+    .values({
+      customer_id: conversation.customerId,
+      organizer_id: alphaId,
+      ai_enabled: false,
+    })
+    .returning("id")
     .executeTakeFirstOrThrow();
-  assert.equal(persisted.organizer_id, null);
-  await pool.query(
-    "update conversations set ai_enabled = false where id = any($1::uuid[])",
-    [[id, legacy.conversation.id]],
-  );
-  const salikha = await readChatResponse(
+  await db
+    .updateTable("conversations")
+    .set({ ai_enabled: false })
+    .where("id", "=", id)
+    .execute();
+
+  const sent = await readChatResponse(
     request("/messages/conversation/messages", customer, {
-      conversationId: id,
       body: "This belongs in SALIKHA",
     }),
     201,
   );
-  const legacySent = await readChatResponse(
-    request("/messages/conversation/messages", customer, {
-      body: "This belongs in the existing legacy thread",
-    }),
-    201,
-  );
-  const legacyHistory = await readChatResponse(
+  const resumed = await readChatResponse(
     request("/messages/conversation", customer),
   );
-  assert.equal(legacyHistory.conversation.id, legacy.conversation.id);
+
+  assert.equal(resumed.conversation.id, id);
   assert.deepEqual(
-    legacyHistory.messages.map(({ id }: { id: string }) => id),
-    [legacySent.message.id],
+    resumed.messages.map(({ id }: { id: string }) => id),
+    [sent.message.id],
   );
-  const salikhaHistory = await readChatResponse(
-    request(`/messages/conversations/${id}`, customer),
+  const saved = await db
+    .selectFrom("conversations")
+    .select("organizer_id")
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  assert.equal(saved.organizer_id, null);
+
+  const historical = await readChatResponse(
+    request(`/messages/conversations/${existing.id}`, customer),
   );
-  assert.deepEqual(
-    salikhaHistory.messages.map(({ id }: { id: string }) => id),
-    [salikha.message.id],
-  );
+  assert.equal(historical.conversation.organizerId, alphaId);
+  assert.equal(historical.messages.length, 0);
   assert.equal(
     (await organizerInbox(alphaAdmin)).some(
       (item) => item.conversationId === id,
@@ -4275,13 +4310,4 @@ test("SALIKHA stores a private organizer-free thread and preserves no-kind legac
     404,
   );
   await assertRealtimeAccess(alphaAdmin, id, false);
-
-  const bodyless = await readChatResponse(
-    app.request("/v1/messages/conversations", {
-      method: "POST",
-      headers: { cookie: customer, "Content-Type": "application/json" },
-    }),
-    201,
-  );
-  assert.equal(bodyless.conversation.kind, "legacy");
 });
