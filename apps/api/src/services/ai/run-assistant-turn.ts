@@ -57,6 +57,7 @@ import { localizeBookingReview } from "./localize-booking-chat.js";
 import { readVerifiedMessageImageBytes } from "../messages/read-validated-message-image.js";
 import { attachLinkedPhotoRecommendations } from "./attach-linked-photo-recommendations.js";
 import { searchedCatalogPhotoIds } from "./searched-catalog-photo-ids.js";
+import type { OrganizerCatalogScope } from "./organizer-catalog-scope.js";
 
 const maxInputCharacters = 200_000;
 
@@ -148,7 +149,7 @@ export async function runAssistantTurnService({
   if (history.at(-1)?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
-  let organizerCatalog;
+  let organizerCatalog: OrganizerCatalogScope | undefined;
 
   if (
     conversation.is_organizer_assistant ||
