@@ -45,6 +45,17 @@ export function ensureStorefrontDirectConversationData(
       .where("c.customer_id", "=", customerId)
       .where("c.organizer_id", "=", organizerId)
       .where("c.kind", "=", "storefront_direct")
+      .orderBy(
+        (eb) =>
+          eb.exists(
+            eb
+              .selectFrom("messages")
+              .select("messages.id")
+              .whereRef("messages.conversation_id", "=", "c.id")
+              .where("messages.sender_role", "=", "customer"),
+          ),
+        "desc",
+      )
       .orderBy("c.updated_at", "desc")
       .orderBy("c.id", "desc")
       .executeTakeFirst();

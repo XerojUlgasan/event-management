@@ -28,6 +28,7 @@ import { useAuth } from "../../lib/auth/AuthProvider";
 import {
   customerBookingRequestPath,
   customerConversationPath,
+  storefrontCustomerPath,
 } from "../../lib/navigation/workspace-navigation";
 import { ApiError } from "../../lib/http/request";
 import {
@@ -848,13 +849,19 @@ export function StorefrontInquiry({
                     ) : (
                       <ActionLink
                         variant="solid"
-                        href={customerConversationPath(receipt.conversationId)}
+                        href={storefrontCustomerPath(
+                          customerConversationPath(receipt.conversationId),
+                          context.organizerSlug,
+                        )}
                       >
                         Open conversation
                       </ActionLink>
                     )}
                     <ActionLink
-                      href={customerBookingRequestPath(receipt.inquiryId)}
+                      href={storefrontCustomerPath(
+                        customerBookingRequestPath(receipt.inquiryId),
+                        context.organizerSlug,
+                      )}
                     >
                       View in My Events
                     </ActionLink>

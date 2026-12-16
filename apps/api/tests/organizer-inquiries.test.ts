@@ -4214,6 +4214,8 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
 test("customers can start a fresh chat with a published storefront", async () => {
   const customer = await session("Fresh-storefront-chat-customer");
   const path = "/messages/conversations";
+  const resumePath =
+    "/messages/conversation?organizerSlug=alpha&kind=storefront_direct";
   const input = { kind: "storefront_direct", organizerSlug: "alpha" };
 
   await readChatResponse(
@@ -4251,6 +4253,9 @@ test("customers can start a fresh chat with a published storefront", async () =>
     request(`${path}/${original.conversation.id}`, customer),
   );
   assert.equal(history.messages[0].id, sent.message.id);
+  const resumed = await readChatResponse(request(resumePath, customer));
+  assert.equal(resumed.conversation.id, original.conversation.id);
+  assert.equal(resumed.messages[0].id, sent.message.id);
 
   await readChatResponse(
     request("/messages/conversation/messages", customer, {
@@ -4261,6 +4266,8 @@ test("customers can start a fresh chat with a published storefront", async () =>
     201,
   );
   await readChatResponse(organizerChat(`/conversations/${id}`, alphaAdmin));
+  const latest = await readChatResponse(request(resumePath, customer));
+  assert.equal(latest.conversation.id, id);
   await readChatResponse(
     organizerChat(`/conversations/${id}`, betaAdmin, betaId),
     404,
