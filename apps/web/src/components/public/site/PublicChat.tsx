@@ -25,10 +25,10 @@ import {
   getGuestChat,
   sendGuestMessage,
   retryGuestMessageProcessing,
-  startGuestChat,
   type GuestThread,
 } from "../../../lib/data/messages/guest";
 import { ApiError } from "../../../lib/http/request";
+import { customerConversationPath } from "../../../lib/navigation/workspace-navigation";
 import {
   addGuestSentMessages,
   guestRemaining,
@@ -36,6 +36,7 @@ import {
   mergeGuestAllowance,
   mergeGuestThread,
   acknowledgeGuestSends,
+  openStorefrontGuestChat,
   prepareGuestSend,
 } from "../../../lib/services/messages/guest-thread";
 import {
@@ -143,23 +144,25 @@ export default function PublicChat({
       if (profile) {
         setThread(null);
         updateOutbox(() => ({}));
-        const result = await getMyConversation(organizerSlug);
-        window.location.assign(
-          `/app/messages?conversation=${encodeURIComponent(result.conversation.id)}`,
+        const { conversation } = await getMyConversation(
+          organizerSlug,
+          "storefront_direct",
         );
+
+        if (
+          conversation.kind !== "storefront_direct" ||
+          conversation.organizerSlug !== organizerSlug
+        )
+          throw new Error("Unexpected storefront conversation.");
+
+        window.location.assign(customerConversationPath(conversation.id));
 
         return;
       }
 
       setAdmin(false);
 
-      // Tabs on this origin serialize the first bootstrap, allowing the next
-      // request to use the HttpOnly cookie set by the first response.
-      const bootstrap = () => startGuestChat(organizerSlug);
-
-      const result = navigator.locks
-        ? await navigator.locks.request("clemora-guest-bootstrap", bootstrap)
-        : await bootstrap();
+      const result = await openStorefrontGuestChat(organizerSlug);
 
       if (
         threadRef.current &&
@@ -653,7 +656,7 @@ export default function PublicChat({
                       aria-haspopup="dialog"
                       onClick={openGuestSignIn}
                     >
-                      Sign in to continue your request
+                      Sign in to continue your chat
                     </a>
                   </p>
                 )}
@@ -913,7 +916,11 @@ export default function PublicChat({
                   void send();
                 }}
               >
-                <MessageAttachments files={files} onChange={setFiles} />
+                <MessageAttachments
+                  files={files}
+                  onChange={setFiles}
+                  textOnly={thread.conversation.textOnly}
+                />
                 <Textarea
                   variant="plain"
                   rows={1}

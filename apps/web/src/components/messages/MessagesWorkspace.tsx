@@ -93,6 +93,12 @@ function preview(conversation: ChatConversation) {
   );
 }
 
+function conversationHost(conversation: ChatConversation | null) {
+  return conversation?.kind === "salikha"
+    ? "SALIKHA"
+    : (conversation?.organizerName ?? "Organizer");
+}
+
 const handoffReason = {
   customer_requested: "Customer requested a person",
   needs_admin_review: "Requires an admin decision",
@@ -261,10 +267,19 @@ export function MessagesWorkspace({
     conversations.find((item) => item.id === activeId) ??
     null;
 
-  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
-  const assistantLabel = active?.isOrganizerAssistant
-    ? "AI assistant"
-    : agentProfile.senderLabel;
+  const agentProfile = useAgentProfile(
+    !active?.isOrganizerAssistant &&
+      active?.kind !== "salikha" &&
+      active?.kind !== "storefront_direct",
+  );
+  const assistantLabel =
+    active?.kind === "salikha"
+      ? "SALIKHA · AI assistant"
+      : active?.kind === "storefront_direct"
+        ? conversationHost(active)
+        : active?.isOrganizerAssistant
+          ? "AI assistant"
+          : agentProfile.senderLabel;
 
   const aiReplyPending =
     !!activeId &&
@@ -281,16 +296,24 @@ export function MessagesWorkspace({
       ? latestSuggestedReplyMessage(messages)
       : undefined;
   const activeName = isTeam
-    ? (active?.organizerName ?? "Organizer")
+    ? conversationHost(active)
     : (active?.customerName ?? "Messages");
-  const activeDetail = isTeam
-    ? active?.eventType || "Events and catering support"
-    : [active?.eventType, active?.customerEmail].filter(Boolean).join(" · ") ||
-      (active
-        ? active.customerId
-          ? "General inquiry"
-          : "Anonymous inquiry"
-        : "Choose a conversation to reply");
+  const activeDetail =
+    active?.kind === "storefront_direct"
+      ? "Storefront chat"
+      : isTeam
+        ? active?.eventType ||
+          (active?.kind === "salikha"
+            ? "Event planning"
+            : "Events and catering support")
+        : [active?.eventType, active?.customerEmail]
+            .filter(Boolean)
+            .join(" · ") ||
+          (active
+            ? active.customerId
+              ? "General inquiry"
+              : "Anonymous inquiry"
+            : "Choose a conversation to reply");
   const avatar = initialsFromName(activeName);
   const [bookingConversationId, setBookingConversationId] = useState<
     string | null
@@ -628,14 +651,18 @@ export function MessagesWorkspace({
         </div>
       )}
       {conversations.map((conversation) => {
+        const host = conversationHost(conversation);
         const name = isTeam
           ? conversation.eventType ||
+            ((conversation.kind === "storefront_direct" ||
+              conversation.kind === "salikha") &&
+              host) ||
             (conversation.isOrganizerAssistant && conversation.organizerName) ||
             "General questions"
           : conversation.customerName;
-        const conversationAvatar = isTeam
-          ? initialsFromName(conversation.organizerName ?? "Organizer")
-          : initialsFromName(conversation.customerName);
+        const conversationAvatar = initialsFromName(
+          isTeam ? host : conversation.customerName,
+        );
 
         return (
           <Button
@@ -1182,7 +1209,7 @@ export function MessagesWorkspace({
                 <h2 ref={welcomeHeading} tabIndex={-1}>
                   What are you planning?
                 </h2>
-                <p>Ask about packages, dates, or your event.</p>
+                <p>Ask SALIKHA about dates or your event.</p>
               </div>
             )}
             {sendError && (

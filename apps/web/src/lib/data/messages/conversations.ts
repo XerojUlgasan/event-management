@@ -1,9 +1,10 @@
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
 import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
+import type {
+  ChatMessage as PersistedChatMessage,
+  ConversationKind,
+} from "@event-management/contracts/messages";
 import { request } from "../../http/request";
-
-type PersistedChatMessage =
-  import("@event-management/contracts/messages").ChatMessage;
 
 export type ChatMessage = Omit<
   PersistedChatMessage,
@@ -18,9 +19,10 @@ export type ChatMessage = Omit<
 
 export type ChatConversation = {
   id: string;
-  organizerId?: string;
-  organizerSlug?: string;
-  organizerName?: string | null;
+  kind: ConversationKind;
+  organizerId: string | null;
+  organizerSlug: string | null;
+  organizerName: string | null;
   isOrganizerAssistant?: boolean;
   textOnly?: boolean;
   customerId: string | null;
@@ -71,15 +73,23 @@ export function messagePayload(
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getMyConversation = (organizerSlug?: string) =>
-  request<ChatThread>(
-    organizerSlug
-      ? `/messages/conversation?organizerSlug=${encodeURIComponent(organizerSlug)}`
-      : "/messages/conversation",
-  );
+export const getMyConversation = (
+  organizerSlug?: string,
+  kind?: "storefront_direct",
+) => {
+  const query = new URLSearchParams();
 
-export const createMyConversation = () =>
-  request<ChatThread>("/messages/conversations", {});
+  if (organizerSlug) query.set("organizerSlug", organizerSlug);
+
+  if (kind) query.set("kind", kind);
+
+  return request<ChatThread>(
+    `/messages/conversation${query.size ? `?${query}` : ""}`,
+  );
+};
+
+export const createMyConversation = (kind?: "salikha") =>
+  request<ChatThread>("/messages/conversations", { kind });
 
 export const getMyConversations = (cursor?: string, reference?: string) => {
   const query = new URLSearchParams();

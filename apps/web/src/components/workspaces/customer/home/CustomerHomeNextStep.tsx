@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Panel, useNotifications } from "@event-management/ui";
-import { getMyConversation } from "../../../../lib/data/messages/conversations";
+import { createMyConversation } from "../../../../lib/data/messages/conversations";
 import { markNotificationRead } from "../../../../lib/data/notifications/notifications";
 import {
   customerConversationPath,
@@ -60,7 +60,7 @@ export function CustomerHomeNextStep() {
       let path;
 
       if (action.kind === "start") {
-        const { conversation } = await getMyConversation();
+        const { conversation } = await createMyConversation("salikha");
         path = customerConversationPath(conversation.id);
       } else {
         const updated = await loadCustomerHomeStep();

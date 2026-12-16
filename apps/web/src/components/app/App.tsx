@@ -4,6 +4,7 @@ import { Brand, Button, NotificationProvider } from "@event-management/ui";
 import { claimGuestChat } from "../../lib/data/messages/guest";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
+  customerConversationPath,
   interceptWorkspaceLink,
   navigateWorkspace,
   useWorkspaceLocation,
@@ -146,9 +147,7 @@ function Workspace({
       void claimGuestChat(guestId)
         .then(({ conversationId }) => {
           if (active)
-            window.location.replace(
-              `/app/messages?conversation=${encodeURIComponent(conversationId)}`,
-            );
+            window.location.replace(customerConversationPath(conversationId));
         })
         .catch(() => {
           if (active)

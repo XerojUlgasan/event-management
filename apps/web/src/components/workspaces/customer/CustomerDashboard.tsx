@@ -709,7 +709,7 @@ export function CustomerDashboard({
     setNewChatBusy(true);
 
     try {
-      const thread = await createMyConversation();
+      const thread = await createMyConversation("salikha");
       void inbox.refresh();
 
       if (
@@ -1093,7 +1093,7 @@ export function CustomerDashboard({
               newChatBusy={newChatBusy}
               listEmpty={{
                 title: "No conversation yet",
-                body: "Start a conversation with the Styled by AMAC team.",
+                body: "Start planning with SALIKHA.",
               }}
               threadEmpty={{
                 title: "Say hello",
