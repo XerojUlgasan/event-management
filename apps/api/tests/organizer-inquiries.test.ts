@@ -4211,6 +4211,62 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
   );
 });
 
+test("customers can start a fresh chat with a published storefront", async () => {
+  const customer = await session("Fresh-storefront-chat-customer");
+  const path = "/messages/conversations";
+  const input = { kind: "storefront_direct", organizerSlug: "alpha" };
+
+  await readChatResponse(
+    request(path, customer, { kind: "storefront_direct" }),
+    400,
+  );
+  await readChatResponse(
+    request(path, customer, { ...input, organizerSlug: "missing-storefront" }),
+    404,
+  );
+
+  const original = await readChatResponse(request(path, customer, input), 201);
+  const sent = await readChatResponse(
+    request("/messages/conversation/messages", customer, {
+      conversationId: original.conversation.id,
+      requestId: randomUUID(),
+      body: "Keep this message in the original chat",
+    }),
+    201,
+  );
+  const fresh = await readChatResponse(request(path, customer, input), 201);
+  const { id } = fresh.conversation;
+
+  assert.notEqual(id, original.conversation.id);
+  assert.equal(fresh.conversation.customerId, original.conversation.customerId);
+  assert.equal(fresh.conversation.organizerId, alphaId);
+  assert.equal(fresh.conversation.kind, "storefront_direct");
+  assert.deepEqual(fresh.messages, []);
+  await readChatResponse(
+    organizerChat(`/conversations/${id}`, alphaAdmin),
+    404,
+  );
+
+  const history = await readChatResponse(
+    request(`${path}/${original.conversation.id}`, customer),
+  );
+  assert.equal(history.messages[0].id, sent.message.id);
+
+  await readChatResponse(
+    request("/messages/conversation/messages", customer, {
+      conversationId: id,
+      requestId: randomUUID(),
+      body: "This message belongs to the new chat",
+    }),
+    201,
+  );
+  await readChatResponse(organizerChat(`/conversations/${id}`, alphaAdmin));
+  await readChatResponse(
+    organizerChat(`/conversations/${id}`, betaAdmin, betaId),
+    404,
+  );
+});
+
 test("unscoped customer chat requests start or resume private SALIKHA threads", async () => {
   const customer = await session("Salikha-chat-customer");
   const [first, concurrent] = await Promise.all([

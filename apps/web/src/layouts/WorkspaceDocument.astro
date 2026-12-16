@@ -15,7 +15,7 @@ const organizer = storefrontSlug
   ? await loadPublicOrganizerDetails(storefrontSlug)
   : null;
 
-const title = organizer?.name || defaultWorkspaceTitle;
+const initialBrandName = organizer?.name || defaultWorkspaceTitle;
 ---
 
 <!doctype html>
@@ -25,14 +25,14 @@ const title = organizer?.name || defaultWorkspaceTitle;
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/salikha-mark.svg" type="image/svg+xml" />
-    <title>{title}</title>
+    <title>{defaultWorkspaceTitle}</title>
   </head>
   <body>
     <App
       client:only="react"
       initialPath={pathname}
       initialSearch={search}
-      initialTitle={title}
+      initialBrandName={initialBrandName}
     />
   </body>
 </html>

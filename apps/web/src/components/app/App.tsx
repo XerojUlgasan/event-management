@@ -46,11 +46,11 @@ import {
 export default function App({
   initialPath,
   initialSearch,
-  initialTitle,
+  initialBrandName,
 }: {
   initialPath: string;
   initialSearch: string;
-  initialTitle: string;
+  initialBrandName: string;
 }) {
   const location = useWorkspaceLocation(`${initialPath}${initialSearch}`);
   const previousPath = useRef(location.path);
@@ -68,14 +68,10 @@ export default function App({
   } | null>(null);
   const brandName =
     storefrontSlug === initialStorefrontSlug
-      ? initialTitle
+      ? initialBrandName
       : storefrontBrand && storefrontBrand.slug === storefrontSlug
         ? storefrontBrand.name
         : defaultWorkspaceTitle;
-
-  useEffect(() => {
-    document.title = brandName;
-  }, [brandName]);
 
   useEffect(() => {
     if (!storefrontSlug || storefrontSlug === initialStorefrontSlug) return;
@@ -90,7 +86,7 @@ export default function App({
           });
       })
       .catch(() => {
-        // Keep the platform title if the storefront cannot be loaded.
+        // Use the platform name if the storefront cannot be loaded.
       });
 
     return () => {
@@ -269,7 +265,7 @@ function Workspace({
   if (status === "loading" && !storefrontInquiryHref && !organizerIntent) {
     return (
       <div className="auth-splash">
-        <Brand name={brandName} />
+        <Brand />
         <span>Loading your workspace…</span>
       </div>
     );
@@ -282,7 +278,7 @@ function Workspace({
 
       return (
         <div className="auth-splash">
-          <Brand name={brandName} />
+          <Brand />
           <span>Loading your workspace…</span>
         </div>
       );
@@ -316,7 +312,7 @@ function Workspace({
   if (path === "/login" && guestId) {
     return (
       <main className="auth-splash">
-        <Brand name={brandName} />
+        <Brand />
         <span>{claimError || "Continuing your conversation…"}</span>
         {claimError && (
           <>
@@ -352,7 +348,7 @@ function Workspace({
   ) {
     return (
       <div className="auth-splash">
-        <Brand name={brandName} />
+        <Brand />
         <span>Loading your workspace…</span>
       </div>
     );
@@ -387,7 +383,7 @@ function Workspace({
       publicDetailLayout={customerTab(path) === "Catalogs"}
     >
       <CustomerDashboard
-        brandName={brandName}
+        storefrontName={brandName}
         path={path}
         search={search}
         onPublic={() => {

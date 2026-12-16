@@ -46,14 +46,15 @@ async function registerCustomer(page: Page) {
 async function openNewChat(page: Page) {
   const newChat = page.getByRole("button", { name: "New chat", exact: true });
   const showConversations = page.getByRole("button", {
-    name: "Show conversations",
-    exact: true,
+    name: /^(Show conversations|Keep conversations open)$/,
   });
   await expect(newChat.or(showConversations).first()).toBeVisible();
 
-  if (await showConversations.isVisible()) await showConversations.click();
+  if (await showConversations.isVisible())
+    await showConversations.press("Enter");
 
-  await newChat.click();
+  await expect(newChat).toBeVisible();
+  await newChat.press("Enter");
 }
 
 async function openedConversation(page: Page, storefront: string | null) {
@@ -72,7 +73,32 @@ async function openedConversation(page: Page, storefront: string | null) {
   return (await response.json()).conversation;
 }
 
-test("dashboard New chat uses the organizer from storefront sign-in", async ({
+async function sendStorefrontDraft(page: Page, body: string) {
+  const thread = page.getByRole("region", {
+    name: "Conversation",
+    exact: true,
+  });
+  await expect(
+    thread.getByText(`Ask ${organizerName} about dates or your event.`),
+  ).toBeVisible();
+  const composer = thread.getByRole("textbox", { name: "Write a message" });
+  await expect(composer).toHaveValue("");
+
+  const delivered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/v1/messages/conversation/messages",
+  );
+
+  await composer.fill(body);
+  await thread.getByRole("button", { name: "Send message" }).click();
+  expect((await delivered).ok()).toBe(true);
+  await expect(thread.getByText(body, { exact: true })).toBeVisible();
+
+  return openedConversation(page, organizerSlug);
+}
+
+test("dashboard New chat keeps the storefront after switching catalog categories", async ({
   page,
 }) => {
   await page.goto(`/o/${organizerSlug}`);
@@ -82,7 +108,7 @@ test("dashboard New chat uses the organizer from storefront sign-in", async ({
     `/login?storefront=${organizerSlug}`,
   );
   await page.goto((await signInLink.getAttribute("href"))!);
-  await expect(page).toHaveTitle(organizerName);
+  await expect(page).toHaveTitle("SALIKHA");
   await expect(
     page
       .locator(".login-visual-content")
@@ -94,24 +120,82 @@ test("dashboard New chat uses the organizer from storefront sign-in", async ({
     await expect(page).toHaveURL(
       new RegExp(`/app/home\\?storefront=${organizerSlug}$`),
     );
-    await expect(page).toHaveTitle(organizerName);
+    await expect(page).toHaveTitle("SALIKHA");
     await expect(
-      page.locator(".customer-brand-button").getByText(organizerName),
+      page.locator(".customer-brand-button").getByText("SALIKHA"),
     ).toBeVisible();
     const profile = await page.request.get("/v1/me");
     expect(profile.ok()).toBe(true);
     expect((await profile.json()).role).toBe("customer");
 
-    await page
-      .getByRole("navigation", { name: "Customer workspace" })
+    const workspace = page.getByRole("navigation", {
+      name: "Customer workspace",
+    });
+
+    await workspace
+      .getByRole("button", { name: "My events", exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/app/events\\?storefront=${organizerSlug}$`),
+    );
+    await expect(
+      page.locator(".customer-brand-button").getByText("SALIKHA"),
+    ).toBeVisible();
+    await expect(page).toHaveTitle("SALIKHA");
+
+    await workspace
+      .getByRole("button", { name: "Catalogs", exact: true })
+      .click();
+    const categories = page.getByRole("tablist", {
+      name: "Catalog categories",
+    });
+
+    for (const name of ["Services", "Venues", "Organizers", "Packages"]) {
+      const category = categories.getByRole("tab", { name, exact: true });
+
+      await category.click();
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === "/app/catalogs" &&
+          url.searchParams.get("catalog") === name.toLowerCase() &&
+          url.searchParams.get("storefront") === organizerSlug,
+      );
+      await expect(category).toHaveAttribute("aria-selected", "true");
+      await expect(page).toHaveTitle("SALIKHA");
+      await expect(
+        page.locator(".customer-brand-button").getByText("SALIKHA"),
+      ).toBeVisible();
+    }
+
+    await page.goBack();
+    await page.reload();
+    await expect(page).toHaveTitle("SALIKHA");
+    await expect(
+      categories.getByRole("tab", { name: "Organizers", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    await workspace
       .getByRole("button", { name: "Messages", exact: true })
       .click();
     await expect(page).toHaveURL(
       new RegExp(`/app/messages\\?storefront=${organizerSlug}$`),
     );
-    await expect(page).toHaveTitle(organizerName);
+    await expect(page).toHaveTitle("SALIKHA");
     await openNewChat(page);
-    const conversation = await openedConversation(page, organizerSlug);
+    const firstMessage = `First storefront message ${randomUUID()}`;
+    const first = await sendStorefrontDraft(page, firstMessage);
+    expect(first.organizerSlug).toBe(organizerSlug);
+
+    await openNewChat(page);
+    const thread = page.getByRole("region", { name: "Conversation" });
+    await expect(thread.getByText(firstMessage, { exact: true })).toHaveCount(
+      0,
+    );
+    const conversation = await sendStorefrontDraft(
+      page,
+      `Fresh storefront message ${randomUUID()}`,
+    );
+    expect(conversation.id).not.toBe(first.id);
     expect(conversation.organizerSlug).toBe(organizerSlug);
     expect(conversation.kind).toBe("storefront_direct");
     await expect(
@@ -162,7 +246,7 @@ test("signing in from a guest chat keeps its storefront for New chat", async ({
         url.searchParams.get("conversation") === conversation.id &&
         url.searchParams.get("storefront") === organizerSlug,
     );
-    await expect(page).toHaveTitle(organizerName);
+    await expect(page).toHaveTitle("SALIKHA");
     const profile = await page.request.get("/v1/me");
     expect(profile.ok()).toBe(true);
     expect((await profile.json()).role).toBe("customer");
@@ -175,8 +259,12 @@ test("signing in from a guest chat keeps its storefront for New chat", async ({
       new RegExp(`/app/messages\\?storefront=${organizerSlug}$`),
     );
     await openNewChat(page);
-    const reopened = await openedConversation(page, organizerSlug);
-    expect(reopened.organizerSlug).toBe(organizerSlug);
+    const fresh = await sendStorefrontDraft(
+      page,
+      `New chat after guest sign-in ${randomUUID()}`,
+    );
+    expect(fresh.organizerSlug).toBe(organizerSlug);
+    expect(fresh.id).not.toBe(conversation.id);
   } finally {
     await page.request.post("/v1/auth/logout");
   }
@@ -258,34 +346,45 @@ test("the first message from general New chat stays with SALIKHA", async ({
     await expect(
       page.getByRole("heading", { name: "SALIKHA", exact: true }),
     ).toBeVisible();
+
+    await openNewChat(page);
+    const thread = page.getByRole("region", {
+      name: "Conversation",
+      exact: true,
+    });
+
+    await expect(
+      thread.getByText("Ask SALIKHA about dates or your event."),
+    ).toBeVisible();
+    await expect(
+      thread.getByRole("textbox", { name: "Write a message" }),
+    ).toHaveValue("");
+    await expect(thread.getByText(body, { exact: true })).toHaveCount(0);
   } finally {
     await page.request.post("/v1/auth/logout");
   }
 });
 
-test("login titles follow valid storefronts and default to SALIKHA", async ({
+test("sign-in tabs use SALIKHA with or without a storefront", async ({
   page,
 }) => {
   const next = encodeURIComponent(`/app/home?storefront=${organizerSlug}`);
 
-  for (const [path, title] of [
-    ["/login", "SALIKHA"],
-    ["/login?storefront=missing-storefront", "SALIKHA"],
-    ["/login?storefront=styled-by-amac", "Styled by AMAC"],
-    [`/login?next=${next}`, organizerName],
+  for (const path of [
+    "/login",
+    "/login?storefront=missing-storefront",
+    "/login?storefront=styled-by-amac",
+    `/login?next=${next}`,
   ]) {
     await page.goto(path);
-    await expect(page).toHaveTitle(title);
+    await expect(page).toHaveTitle("SALIKHA");
   }
 });
 
-test("workspace loading uses the storefront or SALIKHA brand", async ({
+test("workspace loading uses the SALIKHA brand with or without a storefront", async ({
   page,
 }) => {
-  for (const [path, name] of [
-    ["/app/home", "SALIKHA"],
-    [`/app/home?storefront=${organizerSlug}`, organizerName],
-  ]) {
+  for (const path of ["/app/home", `/app/home?storefront=${organizerSlug}`]) {
     const session = Promise.withResolvers<void>();
     await page.route("**/v1/me", async (route) => {
       await session.promise;
@@ -296,7 +395,8 @@ test("workspace loading uses the storefront or SALIKHA brand", async ({
       await page.goto(path, { waitUntil: "domcontentloaded" });
       const splash = page.locator(".auth-splash");
       await expect(splash.getByText("Loading your workspace…")).toBeVisible();
-      await expect(splash.getByText(name, { exact: true })).toBeVisible();
+      await expect(splash.getByText("SALIKHA", { exact: true })).toBeVisible();
+      await expect(page).toHaveTitle("SALIKHA");
     } finally {
       session.resolve();
     }

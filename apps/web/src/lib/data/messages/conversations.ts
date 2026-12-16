@@ -103,6 +103,12 @@ export async function getMyStorefrontConversation(organizerSlug: string) {
 export const createMyConversation = (kind?: "salikha") =>
   request<ChatThread>("/messages/conversations", { kind });
 
+export const createMyStorefrontConversation = (organizerSlug: string) =>
+  request<ChatThread>("/messages/conversations", {
+    kind: "storefront_direct",
+    organizerSlug,
+  });
+
 export const getMyConversations = (cursor?: string, reference?: string) => {
   const query = new URLSearchParams();
 

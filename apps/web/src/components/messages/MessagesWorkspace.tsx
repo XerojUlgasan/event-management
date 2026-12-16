@@ -133,6 +133,7 @@ export function MessagesWorkspace({
   onNewChat,
   newChatBusy = false,
   newConversation = false,
+  newChatOrganizer,
   newChatRequested = false,
   onSendNewConversation,
   sendDisabled = false,
@@ -194,6 +195,7 @@ export function MessagesWorkspace({
   onNewChat?: () => void;
   newChatBusy?: boolean;
   newConversation?: boolean;
+  newChatOrganizer?: { slug: string; name: string };
   newChatRequested?: boolean;
   onSendNewConversation?: (body: string, files: File[]) => Promise<boolean>;
   sendDisabled?: boolean;
@@ -211,7 +213,10 @@ export function MessagesWorkspace({
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const draftKey = newConversation ? "" : activeId;
+  const newChatDraftKey = newChatOrganizer
+    ? `new:${newChatOrganizer.slug}`
+    : "";
+  const draftKey = newConversation ? newChatDraftKey : activeId;
   const draft = draftKey === null ? "" : (drafts[draftKey] ?? "");
   const reviewPins = useRef<Record<string, string | null | undefined>>({});
   const respondedToSuggestion = useRef<Record<string, string>>({});
@@ -516,8 +521,8 @@ export function MessagesWorkspace({
 
       try {
         if (await onSendNewConversation(body, sentFiles)) {
-          setDrafts((previous) => ({ ...previous, "": "" }));
-          setFileDrafts((previous) => ({ ...previous, "": [] }));
+          setDrafts((previous) => ({ ...previous, [newChatDraftKey]: "" }));
+          setFileDrafts((previous) => ({ ...previous, [newChatDraftKey]: [] }));
           composer.current?.focus({ preventScroll: true });
         } else {
           welcomeComposerPosition.current = null;
@@ -1209,7 +1214,10 @@ export function MessagesWorkspace({
                 <h2 ref={welcomeHeading} tabIndex={-1}>
                   What are you planning?
                 </h2>
-                <p>Ask SALIKHA about dates or your event.</p>
+                <p>
+                  Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or your
+                  event.
+                </p>
               </div>
             )}
             {sendError && (

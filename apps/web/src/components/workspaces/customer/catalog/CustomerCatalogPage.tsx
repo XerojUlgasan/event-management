@@ -1,11 +1,20 @@
 import { useId } from "react";
 import { PageHeader, Tabs } from "@event-management/ui";
 import { customerPaths } from "../../../app/routes";
-import { navigateWorkspace } from "../../../../lib/navigation/workspace-navigation";
+import {
+  navigateWorkspace,
+  storefrontCustomerPath,
+} from "../../../../lib/navigation/workspace-navigation";
 import { PublicCatalog } from "../../../catalog/PublicCatalog";
 import { CustomerCatalogDiscovery } from "./CustomerCatalogDiscovery";
 
-export function CustomerCatalogPage({ search }: { search: string }) {
+export function CustomerCatalogPage({
+  search,
+  storefrontSlug,
+}: {
+  search: string;
+  storefrontSlug?: string;
+}) {
   const id = useId();
   const value = new URLSearchParams(search).get("catalog");
 
@@ -36,7 +45,12 @@ export function CustomerCatalogPage({ search }: { search: string }) {
         active={kind}
         items={items}
         onChange={(next) =>
-          navigateWorkspace(`${customerPaths.Catalogs}?catalog=${next}`)
+          navigateWorkspace(
+            storefrontCustomerPath(
+              `${customerPaths.Catalogs}?catalog=${next}`,
+              storefrontSlug,
+            ),
+          )
         }
       />
       {items.map((item) => (

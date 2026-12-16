@@ -14,6 +14,22 @@ export function insertStorefrontDirectConversation(
   });
 }
 
+export async function createStorefrontDirectConversationData(
+  db: Kysely<DB>,
+  customerId: string,
+  organizerId: string,
+) {
+  const row = await insertStorefrontDirectConversation(db, organizerId, {
+    customer_id: customerId,
+  })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return selectConversationColumnsData(db)
+    .where("c.id", "=", row.id)
+    .executeTakeFirstOrThrow();
+}
+
 export function ensureStorefrontDirectConversationData(
   db: Kysely<DB>,
   customerId: string,
@@ -35,14 +51,6 @@ export function ensureStorefrontDirectConversationData(
 
     if (existing) return existing;
 
-    const row = await insertStorefrontDirectConversation(trx, organizerId, {
-      customer_id: customerId,
-    })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    return selectConversationColumnsData(trx)
-      .where("c.id", "=", row.id)
-      .executeTakeFirstOrThrow();
+    return createStorefrontDirectConversationData(trx, customerId, organizerId);
   });
 }
