@@ -1,4 +1,7 @@
-import type { ChatMessage } from "@event-management/contracts/messages";
+import type {
+  ChatMessage,
+  ConversationKind,
+} from "@event-management/contracts/messages";
 import { parseAiHandoff } from "../../utils/ai-handoff.js";
 import type { ConversationWithCustomer } from "../../data/messages/types.js";
 
@@ -8,9 +11,10 @@ export type MessageDto = ChatMessage;
 
 export type ConversationDto = {
   id: string;
-  organizerId: string;
-  organizerSlug: string;
-  organizerName: string;
+  kind: ConversationKind;
+  organizerId: string | null;
+  organizerSlug: string | null;
+  organizerName: string | null;
   isOrganizerAssistant: boolean;
   textOnly: boolean;
   customerId: string | null;
@@ -42,6 +46,7 @@ export function conversationDto(
 ): ConversationDto {
   return {
     id: row.id,
+    kind: row.kind,
     organizerId: row.organizer_id,
     organizerSlug: row.organizer_slug,
     organizerName: row.organizer_name,

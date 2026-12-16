@@ -26,7 +26,7 @@ export async function getCustomerPreparation(
 
       if (!conversation) return { found: false } as const;
 
-      if (!conversation.booking_request_id)
+      if (!conversation.booking_request_id || !conversation.organizer_id)
         return { found: true, preparation: null } as const;
 
       const booking = await trx

@@ -9,6 +9,7 @@ type Database = Kysely<DB>;
 export async function ensureConversationData(db: Database, customerId: string) {
   const existing = await selectConversationColumnsData(db)
     .where("c.customer_id", "=", customerId)
+    .where("c.kind", "=", "legacy")
     .where((eb) => eb.not(organizerAssistantPredicate("c.ai_handoff")))
     .where("br.id", "is", null)
     .orderBy("c.created_at", "desc")
@@ -24,6 +25,7 @@ export async function ensureConversationData(db: Database, customerId: string) {
 
   return selectConversationColumnsData(db)
     .where("c.customer_id", "=", customerId)
+    .where("c.kind", "=", "legacy")
     .where((eb) => eb.not(organizerAssistantPredicate("c.ai_handoff")))
     .where("br.id", "is", null)
     .orderBy("c.created_at", "desc")

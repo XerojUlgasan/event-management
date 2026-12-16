@@ -1,5 +1,5 @@
 import { paginationQuerySchema } from "../../utils/pagination.js";
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { threadSchema } from "./schemas.js";
 import { json, errors } from "./http.js";
@@ -15,6 +15,7 @@ export const getCustomerConversationRoute = createRoute({
   request: {
     query: paginationQuerySchema.extend({
       organizerSlug: organizerSlugSchema.optional(),
+      kind: z.literal("storefront_direct").optional(),
     }),
   },
   responses: {
@@ -33,7 +34,11 @@ export const getCustomerConversationRouteHandler: AppRouteHandler<
   typeof getCustomerConversationRoute
 > = async (c) => {
   const db = c.get("db");
-  const { organizerSlug, limit, cursor } = c.req.valid("query");
+  const { organizerSlug, kind, limit, cursor } = c.req.valid("query");
+
+  if (kind && !organizerSlug)
+    return c.json({ error: "A storefront organizer is required" }, 400);
+
   const organizer = organizerSlug
     ? await findStorefrontOrganizer(db, organizerSlug)
     : undefined;
@@ -48,6 +53,7 @@ export const getCustomerConversationRouteHandler: AppRouteHandler<
       limit,
       cursor,
       organizer?.id,
+      kind,
     ),
     200,
   );

@@ -17,7 +17,10 @@ export const bootstrapGuestConversationRoute = createRoute({
   summary: "Resume or create this browser's anonymous conversation",
   request: {
     body: body(
-      z.strictObject({ organizerSlug: organizerSlugSchema.optional() }),
+      z.strictObject({
+        organizerSlug: organizerSlugSchema.optional(),
+        kind: z.literal("storefront_direct").optional(),
+      }),
     ),
   },
   responses: {
@@ -33,7 +36,11 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
   typeof bootstrapGuestConversationRoute
 > = async (c) => {
   const db = c.get("db");
-  const { organizerSlug } = c.req.valid("json");
+  const { organizerSlug, kind } = c.req.valid("json");
+
+  if (kind && !organizerSlug)
+    return c.json({ error: "A storefront organizer is required" }, 400);
+
   const organizer = organizerSlug
     ? await findStorefrontOrganizer(db, organizerSlug)
     : undefined;
@@ -45,7 +52,12 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
   const token = (await resolveGuestTokenData(db, presented))
     ? presented!
     : createGuestToken();
-  const result = await bootstrapGuestChatService(db, token, organizer?.id);
+  const result = await bootstrapGuestChatService(
+    db,
+    token,
+    organizer?.id,
+    kind,
+  );
   setGuestCookie(c, token);
 
   return c.json(result, 200);

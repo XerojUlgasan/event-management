@@ -1,5 +1,5 @@
 import { sql, type Kysely } from "kysely";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerReadableConversation } from "../messages/conversation-access.js";
 import type { DB } from "../../db/types.js";
 import type { SessionContext } from "../../types/hono.js";
 import { canAdminAccessOrganizer } from "./can-admin-access-organizer.js";
@@ -17,23 +17,28 @@ export function findRealtimeConversationData(
     .innerJoin("users", "users.id", "sessions.user_id")
     .select("conversations.id as conversationId")
     .where("conversations.id", "=", conversationId)
-    .where("conversations.customer_id", "is not", null)
-    .where("conversations.guest_identity_id", "is", null)
     .where("sessions.user_id", "=", session.user.id)
     .where("sessions.expires_at", ">", new Date())
+    .where("users.role", "!=", "super_admin")
     .where(({ eb, and, or }) =>
       or([
         and([
-          eb("users.role", "!=", "super_admin"),
-          eb.not(organizerAssistantPredicate("conversations.ai_handoff")),
+          organizerReadableConversation("conversations"),
+          or([
+            eb("conversations.kind", "=", "storefront_direct"),
+            and([
+              eb("conversations.customer_id", "is not", null),
+              eb("conversations.guest_identity_id", "is", null),
+            ]),
+          ]),
           canAdminAccessOrganizer(
             sql.ref("conversations.organizer_id"),
             session.user.id,
           ),
         ]),
         and([
-          eb("users.role", "!=", "super_admin"),
           eb("conversations.customer_id", "=", session.user.id),
+          eb("conversations.guest_identity_id", "is", null),
         ]),
       ]),
     )

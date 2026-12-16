@@ -147,13 +147,23 @@ export async function runAssistantTurnService({
   if (history.at(-1)?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
-  const organizerCatalog = conversation.is_organizer_assistant
-    ? await db
-        .selectFrom("organizers")
-        .select(["id", "name", "slug"])
-        .where("id", "=", conversation.organizer_id)
-        .executeTakeFirstOrThrow()
-    : undefined;
+  let organizerCatalog;
+
+  if (
+    conversation.is_organizer_assistant ||
+    conversation.kind === "storefront_direct"
+  ) {
+    const {
+      organizer_id: id,
+      organizer_name: name,
+      organizer_slug: slug,
+    } = conversation;
+
+    if (id === null || name === null || slug === null)
+      throw new Error("Conversation organizer is unavailable");
+
+    organizerCatalog = { id, name, slug };
+  }
   const settings = organizerCatalog
     ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
     : (await getAgentSettingsService(db)).settings;
@@ -679,8 +689,11 @@ export async function runAssistantTurnService({
     turnId,
     organizerCatalog,
     organizerId: conversation.organizer_id,
-    ...(!organizerCatalog && { handoffScope: turnScope }),
-    ...(memory && (!conversation.booking_request_id || draft)
+    ...(!organizerCatalog &&
+      conversation.organizer_id && { handoffScope: turnScope }),
+    ...(conversation.kind === "legacy" &&
+    memory &&
+    (!conversation.booking_request_id || draft)
       ? {
           draftScope,
           carryForwardBudget,

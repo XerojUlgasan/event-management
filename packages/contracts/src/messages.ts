@@ -5,6 +5,14 @@ import {
   messageProcessingSchema,
 } from "./message-images.js";
 
+export const conversationKindSchema = z.enum([
+  "legacy",
+  "storefront_direct",
+  "salikha",
+]);
+
+export type ConversationKind = z.infer<typeof conversationKindSchema>;
+
 export const MAX_NEW_CATALOG_RECOMMENDATIONS = 3;
 export const MAX_SUGGESTED_REPLIES = 3;
 

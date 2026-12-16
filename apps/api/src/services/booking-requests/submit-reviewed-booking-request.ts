@@ -227,7 +227,6 @@ export function submitReviewedBookingRequestService({
         : suggestedReplyCopy(receiptCopy.style).receipt;
     const message = await createAssistantMessageInTransactionData(trx, {
       conversationId: scope.conversationId,
-      customerId,
       toolTurn: { turnId, customerMessageId: scope.customerMessageId },
       body,
       suggestedReplies,

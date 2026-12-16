@@ -25,7 +25,8 @@ export function claimGuestConversationData(
       .forUpdate()
       .executeTakeFirst();
 
-    if (!conversation) throw new GuestChatError(404, "Conversation not found");
+    if (!conversation?.organizer_id)
+      throw new GuestChatError(404, "Conversation not found");
 
     const identityId =
       conversation.guest_identity_id ?? conversation.claimed_guest_identity_id;
@@ -58,7 +59,7 @@ export function claimGuestConversationData(
         customer_id: customerId,
         claimed_guest_identity_id: identity.id,
         guest_identity_id: null,
-        updated_at: sql<Date>`case when ${organizerAssistantPredicate("ai_handoff")} then clock_timestamp() else updated_at end`,
+        updated_at: sql<Date>`case when kind = 'storefront_direct' or ${organizerAssistantPredicate("ai_handoff")} then clock_timestamp() else updated_at end`,
       })
       .where("id", "=", id)
       .execute();

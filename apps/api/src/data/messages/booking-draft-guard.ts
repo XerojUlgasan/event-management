@@ -31,6 +31,7 @@ export async function guardBookingDraftData(
       "booking_request_id",
       "guest_identity_id",
       "organizer_id",
+      "kind",
     ])
     .select(
       organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
@@ -39,7 +40,8 @@ export async function guardBookingDraftData(
     .forUpdate()
     .executeTakeFirst();
 
-  if (!conversation) return null;
+  if (conversation?.kind !== "legacy" || !conversation.organizer_id)
+    return null;
 
   // A guest capability must not inherit the customer's authority after claim.
   if (
@@ -68,7 +70,7 @@ export async function guardBookingDraftData(
 
   abortSignal?.throwIfAborted();
 
-  return conversation;
+  return { ...conversation, organizer_id: conversation.organizer_id };
 }
 
 export async function readBookingDraftData(
@@ -90,7 +92,7 @@ export async function readBookingDraftData(
       "submission_key",
       "venue_id",
       "inquiry_details",
-      "c.organizer_id",
+      "booking_requests.organizer_id",
     ])
     .select(
       organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),

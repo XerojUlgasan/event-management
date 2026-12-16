@@ -34,7 +34,8 @@ export async function readMessageImageService(
       allowed =
         (user.role !== "super_admin" || image.is_storefront_inquiry) &&
         (user.id === image.customer_id ||
-          (!image.is_organizer_assistant &&
+          (image.organizer_id !== null &&
+            image.organizer_readable &&
             (await canAdminReadMessageImageData(
               db,
               image.organizer_id,
@@ -48,6 +49,7 @@ export async function readMessageImageService(
     !allowed &&
     guestToken &&
     !image.customer_id &&
+    image.organizer_id &&
     image.guest_identity_id &&
     image.guest_active
   )

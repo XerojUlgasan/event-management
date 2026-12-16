@@ -18,7 +18,12 @@ export async function publishConversationMessageData(
       "conversation.id",
       "m.conversation_id",
     )
-    .where("conversation.customer_id", "is not", null)
+    .where((eb) =>
+      eb.or([
+        eb("conversation.customer_id", "is not", null),
+        eb("conversation.kind", "=", "storefront_direct"),
+      ]),
+    )
     .where("m.id", "=", messageId)
     .where(
       sql<boolean>`

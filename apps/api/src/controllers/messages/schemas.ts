@@ -1,4 +1,7 @@
-import { chatMessageSchema } from "@event-management/contracts/messages";
+import {
+  chatMessageSchema,
+  conversationKindSchema,
+} from "@event-management/contracts/messages";
 import { aiHandoffSchema } from "@event-management/contracts/ai-handoff";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import { z } from "@hono/zod-openapi";
@@ -28,9 +31,10 @@ export const customerMessageBodySchema = messageBodySchema
 export const messageSchema = chatMessageSchema;
 
 export const conversationSchema = z.object({
-  organizerId: z.string().uuid(),
-  organizerSlug: z.string(),
-  organizerName: z.string(),
+  kind: conversationKindSchema,
+  organizerId: z.string().uuid().nullable(),
+  organizerSlug: z.string().nullable(),
+  organizerName: z.string().nullable(),
   isOrganizerAssistant: z.boolean(),
   textOnly: z.boolean(),
   id: z.string().uuid(),

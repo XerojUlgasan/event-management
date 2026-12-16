@@ -9,8 +9,8 @@ type ConversationRow = Omit<
 
 export type ConversationWithCustomer = ConversationRow & {
   is_organizer_assistant: boolean;
-  organizer_name: string;
-  organizer_slug: string;
+  organizer_name: string | null;
+  organizer_slug: string | null;
   last_activity_at: Date;
   ai_reply_pending: boolean;
   customer_display_name: string | null;

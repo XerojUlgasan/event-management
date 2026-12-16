@@ -1,4 +1,4 @@
-import { storefrontConversation } from "../organizers/storefront-conversation.js";
+import { organizerReadableConversation } from "./conversation-access.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -15,8 +15,9 @@ export async function findConversationData(
   return selectConversationColumnsData(db)
     .where("c.id", "=", id)
     .$if(organizerId !== undefined, (query) =>
-      query.where("c.organizer_id", "=", organizerId!),
+      query
+        .where("c.organizer_id", "=", organizerId!)
+        .where(organizerReadableConversation("c", storefrontOnly)),
     )
-    .$if(storefrontOnly, (query) => query.where(storefrontConversation("c")))
     .executeTakeFirst();
 }

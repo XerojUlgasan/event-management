@@ -6,11 +6,13 @@ export async function bootstrapGuestChatService(
   db: GuestDatabase,
   token: string,
   organizerId?: string,
+  kind?: "storefront_direct",
 ) {
   const conversation = await bootstrapGuestConversationData(
     db,
     token,
     organizerId,
+    kind,
   );
 
   return getGuestChatService(db, conversation.id, token);

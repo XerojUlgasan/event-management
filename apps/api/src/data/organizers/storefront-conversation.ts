@@ -12,7 +12,7 @@ export function storefrontConversation(table: string) {
 }
 
 export function isOrganizerMember(
-  organizerId: Expression<string>,
+  organizerId: Expression<string | null>,
   userId: string,
 ) {
   return sql<boolean>`exists (

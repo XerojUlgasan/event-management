@@ -1,6 +1,6 @@
 import { touchBookingRevisionData } from "../booking-requests/booking-revision.js";
 import { getInquiryTerminalState } from "../inquiries/terminal-state.js";
-import { storefrontConversation } from "../organizers/storefront-conversation.js";
+import { organizerReadableConversation } from "./conversation-access.js";
 import { withConversationActivity } from "../guest-chat/activity.js";
 import {
   enqueueImageMessageProcessingData,
@@ -14,7 +14,6 @@ import {
 } from "./message-images.js";
 import {
   clearPendingAiHandoff,
-  organizerAssistantPredicate,
   parseAiHandoff,
 } from "../../utils/ai-handoff.js";
 import { sql, type Kysely } from "kysely";
@@ -76,7 +75,9 @@ export async function createMessageData(
       .selectAll()
       .where("id", "=", conversationId)
       .$if(senderRole === "admin", (query) =>
-        query.where((eb) => eb.not(organizerAssistantPredicate("ai_handoff"))),
+        query.where(
+          organizerReadableConversation("conversations", storefrontOnly),
+        ),
       )
       .$if(Boolean(organizerId), (query) =>
         query
@@ -94,9 +95,6 @@ export async function createMessageData(
                 ),
             ),
           ),
-      )
-      .$if(storefrontOnly, (query) =>
-        query.where(storefrontConversation("conversations")),
       )
       .forUpdate()
       .executeTakeFirst();
@@ -182,18 +180,22 @@ export async function createMessageData(
 
     if (preflight) return null;
 
-    if (!inquiry && (answeredCustomerMessageId || waitForReply || catalogItem))
+    if (
+      (!inquiry || !conversation.organizer_id) &&
+      (answeredCustomerMessageId || waitForReply || catalogItem)
+    )
       throw new InquiryMessageError(
         "Inquiry reply requires a submitted inquiry",
       );
 
-    const sharedCatalog = catalogItem
-      ? await lockInquiryCatalogItemData(
-          trx,
-          conversation.organizer_id,
-          catalogItem,
-        )
-      : null;
+    const sharedCatalog =
+      catalogItem && conversation.organizer_id
+        ? await lockInquiryCatalogItemData(
+            trx,
+            conversation.organizer_id,
+            catalogItem,
+          )
+        : null;
 
     if (catalogItem && !sharedCatalog)
       throw new InquiryMessageError(
@@ -287,7 +289,7 @@ export async function createMessageData(
 
     const reopens = senderRole === "customer" && terminalState === "closed";
 
-    if (reopens && inquiry) {
+    if (reopens && inquiry && conversation.organizer_id) {
       await trx
         .updateTable("inquiry_workflows")
         .set({ closed_at: null })
@@ -329,7 +331,7 @@ export async function createMessageData(
       .where("id", "=", senderId)
       .executeTakeFirstOrThrow();
 
-    if (conversation.customer_id)
+    if (conversation.customer_id || conversation.kind === "storefront_direct")
       await publishConversationMessageData(trx, conversation.id, row.id);
 
     return {

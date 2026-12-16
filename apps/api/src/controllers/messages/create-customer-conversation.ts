@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { threadSchema } from "./schemas.js";
 import { errors, json } from "./http.js";
@@ -9,8 +9,14 @@ export const createCustomerConversationRoute = createRoute({
   path: "/messages/conversations",
   tags: ["Messages"],
   summary: "Start a new customer conversation",
+  request: {
+    body: {
+      content: json(z.object({ kind: z.literal("salikha").optional() })),
+    },
+  },
   responses: {
     201: { content: json(threadSchema), description: "New conversation" },
+    400: errors[400],
     401: errors[401],
     403: errors[403],
   },
@@ -23,6 +29,7 @@ export const createCustomerConversationRouteHandler: AppRouteHandler<
     await createCustomerConversationService(
       c.get("db"),
       c.get("session").user.id,
+      c.req.valid("json").kind,
     ),
     201,
   );

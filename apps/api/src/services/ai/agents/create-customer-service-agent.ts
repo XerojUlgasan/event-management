@@ -162,10 +162,13 @@ export function createCustomerServiceAgent({
     instructions,
     output: replyOutput,
     tools: {
-      ...(!options.organizerCatalog && {
-        searchSupportingDocuments:
-          createSearchSupportingDocumentsTool(toolContext),
-      }),
+      ...(!options.organizerCatalog &&
+        options.organizerId && {
+          searchSupportingDocuments: createSearchSupportingDocumentsTool({
+            ...toolContext,
+            organizerId: options.organizerId,
+          }),
+        }),
       ...(options.handoffScope
         ? {
             requestHumanHandoff: createRequestHumanHandoffTool({
@@ -181,7 +184,9 @@ export function createCustomerServiceAgent({
             }),
           }
         : {}),
-      ...(settings.allowBusinessInformation && !options.organizerCatalog
+      ...(settings.allowBusinessInformation &&
+      !options.organizerCatalog &&
+      options.organizerId
         ? {
             getBusinessInformation:
               createGetBusinessInformationTool(toolContext),

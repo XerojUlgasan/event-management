@@ -13,6 +13,7 @@ import {
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import { insertOrganizerAssistantConversation } from "../messages/organizer-assistant-conversation.js";
+import { insertStorefrontDirectConversation } from "../messages/storefront-direct-conversation.js";
 
 export type GuestDatabase = Kysely<DB>;
 
@@ -73,7 +74,11 @@ export async function lockGuestConversation(
     .forUpdate()
     .executeTakeFirst();
 
-  if (!conversation?.guest_identity_id || conversation.customer_id)
+  if (
+    !conversation?.guest_identity_id ||
+    !conversation.organizer_id ||
+    conversation.customer_id
+  )
     throw new GuestChatError(404, "Conversation not found");
 
   const identity = await trx
@@ -96,6 +101,7 @@ export async function bootstrapGuestConversationData(
   db: GuestDatabase,
   token: string,
   organizerId?: string,
+  kind?: "storefront_direct",
 ) {
   return db.transaction().execute(async (trx) => {
     const hash = hashSessionToken(token);
@@ -127,10 +133,11 @@ export async function bootstrapGuestConversationData(
       .selectAll("c")
       .select(conversationActivity().as("last_activity_at"))
       .where("c.guest_identity_id", "=", identity.id)
+      .where("c.kind", "=", kind ?? "legacy")
       .where(
         organizerAssistantPredicate("c.ai_handoff"),
         "=",
-        Boolean(organizerId),
+        Boolean(organizerId && !kind),
       )
       .where(guestIsActive())
       .orderBy(conversationActivity(), "desc")
@@ -140,9 +147,13 @@ export async function bootstrapGuestConversationData(
     if (current) return current;
 
     const guest = { guest_identity_id: identity.id };
+    const insertOrganizerConversation =
+      kind === "storefront_direct"
+        ? insertStorefrontDirectConversation
+        : insertOrganizerAssistantConversation;
     const created = await (
       organizerId
-        ? insertOrganizerAssistantConversation(trx, organizerId, guest)
+        ? insertOrganizerConversation(trx, organizerId, guest)
         : trx.insertInto("conversations").values(guest)
     )
       .returningAll()

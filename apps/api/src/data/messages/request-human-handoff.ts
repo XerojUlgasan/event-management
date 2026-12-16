@@ -63,7 +63,8 @@ export function requestHumanHandoffData({
         : scope.customerId !== null &&
           conversation.customer_id === scope.customerId);
 
-    if (!owned) throw new Error("Assistant turn is no longer active");
+    if (!owned || !conversation.organizer_id)
+      throw new Error("Assistant turn is no longer active");
 
     if (conversation.guest_identity_id)
       assertGuestActive(await withConversationActivity(trx, conversation));
