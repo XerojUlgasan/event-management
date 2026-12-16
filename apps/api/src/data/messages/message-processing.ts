@@ -2,7 +2,8 @@ import { withConversationActivity } from "../guest-chat/activity.js";
 import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely, type Transaction } from "kysely";
-import type { DB } from "../../db/types.js";
+import type { Conversations, DB } from "../../db/types.js";
+import type { Selectable } from "kysely";
 import type {
   MessageProcessing,
   MessageImageInterpretation,
@@ -77,7 +78,10 @@ export const messageProcessingSelection = (alias = "m") =>
 export async function enqueueImageMessageProcessingData(
   trx: Transaction<DB>,
   messageId: string,
-  conversation: { id: string; ai_version: number; ai_enabled: boolean },
+  conversation: Pick<
+    Selectable<Conversations>,
+    "id" | "organizer_id" | "ai_version" | "ai_enabled"
+  >,
   senderRole: "customer" | "admin",
   hasImages: boolean,
 ) {
@@ -96,6 +100,7 @@ export async function enqueueImageMessageProcessingData(
       conversationId: conversation.id,
       aiVersion,
     },
+    conversation.organizer_id ?? undefined,
   );
 
   if (!jobId) throw new Error("Message job enqueue failed");

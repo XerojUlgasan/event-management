@@ -4036,7 +4036,14 @@ test("signed-in storefront chats resume per customer and organizer and open the 
       mime_type: "image/png",
       byte_size: 3,
       content_hash: "a".repeat(64),
-      interpretation: {},
+      interpretation: {
+        summary: "Reference photo",
+        objects: [],
+        colors: [],
+        styles: [],
+        visibleText: null,
+        uncertainty: [],
+      },
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -4062,6 +4069,38 @@ test("signed-in storefront chats resume per customer and organizer and open the 
 
     for (const excluded of [undefined, stranger, inquiryMember, betaAdmin])
       assert.equal((await request(imagePath, excluded)).status, 404);
+
+    const { Image } = await import("imagescript");
+    const photo = Buffer.from(
+      await new Image(1, 1).fill(0x0000ffff).encodePNG(),
+    );
+    const form = new FormData();
+    form.append("conversationId", otherOrganizer.conversation.id);
+    form.append(
+      "images",
+      new File([photo], "reference.png", { type: "image/png" }),
+    );
+    const uploaded = await readChatResponse(
+      app.request("/v1/messages/conversation/messages", {
+        method: "POST",
+        headers: { cookie: customer },
+        body: form,
+      }),
+      201,
+    );
+    const job = await db
+      .selectFrom("background_jobs")
+      .select("organizer_id")
+      .where("type", "=", "process_image_message")
+      .where("dedupe_key", "=", uploaded.message.id)
+      .executeTakeFirstOrThrow();
+
+    assert.equal(job.organizer_id, betaId);
+    assert.ok(
+      (await organizerInbox(betaAdmin, betaId)).some(
+        (item) => item.conversationId === otherOrganizer.conversation.id,
+      ),
+    );
   } finally {
     globalThis.fetch = fetch;
   }
@@ -4236,4 +4275,13 @@ test("SALIKHA stores a private organizer-free thread and preserves no-kind legac
     404,
   );
   await assertRealtimeAccess(alphaAdmin, id, false);
+
+  const bodyless = await readChatResponse(
+    app.request("/v1/messages/conversations", {
+      method: "POST",
+      headers: { cookie: customer, "Content-Type": "application/json" },
+    }),
+    201,
+  );
+  assert.equal(bodyless.conversation.kind, "legacy");
 });
