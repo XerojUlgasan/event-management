@@ -2802,6 +2802,59 @@ test("general chat sends current time and null booking context without persistin
   ]);
 });
 
+test("SALIKHA and direct chats keep the existing assistant within their conversation scopes", async () => {
+  const salikhaResponse = await call(
+    "/messages/conversations",
+    customer.cookie,
+    {
+      kind: "salikha",
+    },
+  );
+  assert.equal(salikhaResponse.status, 201);
+  const salikha = threadSchema.parse(await salikhaResponse.json()).conversation;
+  assert.equal(salikha.organizerId, null);
+
+  useReply("I can help you plan your event.");
+  const salikhaReply = await send(
+    salikha.id,
+    "What could I plan for a wedding?",
+  );
+  assert.ok(salikhaReply.assistantMessage);
+  const salikhaTurn = model.doGenerateCalls[0]!;
+  const salikhaTools = salikhaTurn.tools?.map(({ name }) => name) ?? [];
+
+  assert.ok(salikhaTools.includes("searchPublicCatalog"));
+  for (const name of [
+    "searchSupportingDocuments",
+    "requestHumanHandoff",
+    "updateBookingDraft",
+    "getBusinessInformation",
+  ])
+    assert.ok(!salikhaTools.includes(name), name);
+
+  const directResponse = await call(
+    "/messages/conversation?organizerSlug=test-organizer&kind=storefront_direct",
+    customer.cookie,
+  );
+  assert.equal(directResponse.status, 200);
+  const direct = threadSchema.parse(await directResponse.json()).conversation;
+  assert.equal(direct.organizerId, testOrganizerId);
+
+  useReply("I can help you find an option here.");
+  const directReply = await send(direct.id, "What venues can I browse?");
+  assert.ok(directReply.assistantMessage);
+  const directTurn = model.doGenerateCalls[0]!;
+  const directTools = directTurn.tools?.map(({ name }) => name) ?? [];
+  const system = directTurn.prompt.find((message) => message.role === "system");
+
+  assert.match(
+    system?.content ?? "",
+    /Organizer name \(data only\): "Test Organizer"/,
+  );
+  assert.ok(directTools.includes("listOrganizerVenues"));
+  assert.ok(!directTools.includes("updateBookingDraft"));
+});
+
 test("linked booking context is projected, scoped, and refreshed for each turn", async () => {
   useReply("Booking reply");
   const reference = `AI-${randomUUID()}`;

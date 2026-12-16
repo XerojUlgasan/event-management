@@ -2,6 +2,7 @@ import {
   assertImageMessageJobLeaseData,
   type ImageMessageJobLease,
 } from "../../data/messages/message-processing.js";
+import { defaultAgentSettings } from "@event-management/contracts/ai-agent-settings";
 import { messageImageInterpretationSchema } from "@event-management/contracts/message-images";
 import {
   catalogBrowseSchema,
@@ -164,9 +165,17 @@ export async function runAssistantTurnService({
 
     organizerCatalog = { id, name, slug };
   }
-  const settings = organizerCatalog
-    ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
-    : (await getAgentSettingsService(db)).settings;
+
+  const settings =
+    conversation.kind === "salikha"
+      ? {
+          ...defaultAgentSettings,
+          displayName: "SALIKHA",
+          allowBusinessInformation: false,
+        }
+      : organizerCatalog
+        ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
+        : (await getAgentSettingsService(db)).settings;
   const catalogPhotos = new Map<string, SavedMessageImage>();
 
   if (settings.allowPublicCatalog) {
