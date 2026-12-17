@@ -12,9 +12,10 @@ export type BookingDraftDay = {
   key: string;
   date: string;
   guestCount: string;
+  notes: string;
   package: PublicPackage | null;
   venue: { id: string; name: string } | null;
-  services: { service: PublicService; hours: string }[];
+  services: { service: PublicService; hours: string; notes: string }[];
 };
 
 export type BookingDraftFields = {
@@ -54,6 +55,7 @@ function validFields(fields: BookingDraftFields | undefined) {
     fields.days.length > 366
   )
     return false;
+
   if (
     ![
       fields.eventType,
@@ -67,12 +69,15 @@ function validFields(fields: BookingDraftFields | undefined) {
     ].every((value) => typeof value === "string")
   )
     return false;
+
   if (
     fields.attemptCustomerId !== undefined &&
     typeof fields.attemptCustomerId !== "string"
   )
     return false;
+
   const ids = new Set<string>();
+
   return fields.days.every((day) => {
     if (
       !day ||
@@ -81,21 +86,26 @@ function validFields(fields: BookingDraftFields | undefined) {
       ids.has(day.key) ||
       typeof day.date !== "string" ||
       typeof day.guestCount !== "string" ||
+      (day.notes !== undefined && typeof day.notes !== "string") ||
       !validPackage(day.package) ||
       !Array.isArray(day.services)
     )
       return false;
+
     ids.add(day.key);
+
     if (
       day.venue !== null &&
       (typeof day.venue?.id !== "string" || typeof day.venue.name !== "string")
     )
       return false;
+
     return day.services.every(
-      ({ service, hours }) =>
+      ({ service, hours, notes }) =>
         typeof service?.id === "string" &&
         typeof service.name === "string" &&
-        typeof hours === "string",
+        typeof hours === "string" &&
+        (notes === undefined || typeof notes === "string"),
     );
   });
 }
@@ -105,9 +115,24 @@ export function readBookingDraft(): BookingDraft | null {
     const draft = JSON.parse(
       sessionStorage.getItem(KEY) || "null",
     ) as BookingDraft | null;
-    return draft && validPackage(draft.item) && validFields(draft.fields)
-      ? draft
-      : null;
+
+    if (!draft || !validPackage(draft.item) || !validFields(draft.fields))
+      return null;
+
+    return {
+      ...draft,
+      fields: {
+        ...draft.fields,
+        days: draft.fields.days.map((day) => ({
+          ...day,
+          notes: day.notes ?? "",
+          services: day.services.map((service) => ({
+            ...service,
+            notes: service.notes ?? "",
+          })),
+        })),
+      },
+    };
   } catch {
     return null;
   }

@@ -1,7 +1,15 @@
-import { Button, Dialog, FormField, Input, Select } from "@event-management/ui";
+import {
+  Button,
+  Dialog,
+  FormField,
+  Input,
+  Select,
+  Textarea,
+} from "@event-management/ui";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
+  MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -114,6 +122,18 @@ export function ManualBookingDays({
                 </Select>
               )}
             </FormField>
+            <FormField label="Day notes (optional)" className="booking-wide">
+              {(props) => (
+                <Textarea
+                  {...props}
+                  value={day.notes}
+                  maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                  onChange={(event) =>
+                    update(day.key, { notes: event.target.value })
+                  }
+                />
+              )}
+            </FormField>
             {venueError && <p role="alert">{venueError}</p>}
             <div>
               <p>Package: {day.package?.name ?? "None"}</p>
@@ -136,7 +156,7 @@ export function ManualBookingDays({
             </div>
             <div className="booking-wide">
               <h4>Services</h4>
-              {day.services.map(({ service, hours }) => (
+              {day.services.map(({ service, hours, notes }) => (
                 <div key={service.id}>
                   <FormField
                     label={`Requested hours for ${service.name} (optional)`}
@@ -154,6 +174,24 @@ export function ManualBookingDays({
                             services: day.services.map((entry) =>
                               entry.service.id === service.id
                                 ? { ...entry, hours: event.target.value }
+                                : entry,
+                            ),
+                          })
+                        }
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={`Notes for ${service.name} (optional)`}>
+                    {(props) => (
+                      <Textarea
+                        {...props}
+                        value={notes}
+                        maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                        onChange={(event) =>
+                          update(day.key, {
+                            services: day.services.map((entry) =>
+                              entry.service.id === service.id
+                                ? { ...entry, notes: event.target.value }
                                 : entry,
                             ),
                           })
@@ -247,7 +285,10 @@ export function ManualBookingDays({
               selected.services.length < MAX_BOOKING_ADDON_SERVICES
             )
               update(selected.key, {
-                services: [...selected.services, { service, hours: "" }],
+                services: [
+                  ...selected.services,
+                  { service, hours: "", notes: "" },
+                ],
               });
           }}
         />

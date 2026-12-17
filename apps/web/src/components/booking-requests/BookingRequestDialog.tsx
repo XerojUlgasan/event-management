@@ -49,7 +49,11 @@ import {
 import { canUseCustomerWorkspace } from "../app/routes";
 import { AuthDialog } from "../auth/AuthDialog";
 import { ManualBookingDays } from "./ManualBookingDays";
-import { manualDayError, newManualDay } from "./manual-booking-days";
+import {
+  manualDayError,
+  manualDayPayload,
+  newManualDay,
+} from "./manual-booking-days";
 
 const OTHER = "__other__";
 
@@ -258,16 +262,7 @@ export function BookingRequestDialog({
         ? { specialRequests: fields.specialRequests.trim() }
         : {}),
       ...(fields.budget.trim() ? { budget: fields.budget.trim() } : {}),
-      requestedDays: fields.days.map((day) => ({
-        date: day.date,
-        guestCount: day.guestCount ? Number(day.guestCount) : null,
-        packageId: day.package?.id ?? null,
-        venueId: day.venue?.id ?? null,
-        services: day.services.map(({ service, hours }) => ({
-          serviceId: service.id,
-          ...(hours ? { requestedHours: Number(hours) } : {}),
-        })),
-      })),
+      requestedDays: fields.days.map(manualDayPayload),
     };
   }
   async function submit() {
@@ -498,6 +493,14 @@ export function BookingRequestDialog({
                               `${service.name}${hours ? ` (${hours} hours)` : ""}`,
                           )
                           .join(", ") || "None"}
+                        {day.notes.trim() && <p>Day notes: {day.notes}</p>}
+                        {day.services.map(({ service, notes }) =>
+                          notes.trim() ? (
+                            <p key={service.id}>
+                              Notes for {service.name}: {notes}
+                            </p>
+                          ) : null,
+                        )}
                       </dd>
                     </div>
                   ))}

@@ -34,14 +34,25 @@ test("package-free draft restores each day's identity and details", () => {
           key: "second",
           date: "2027-02-02",
           guestCount: "80",
+          notes: "Evening setup",
           package: null,
           venue: { id: "venue-b", name: "Hall B" },
-          services: [],
+          services: [
+            {
+              service: {
+                id: "dj",
+                name: "DJ",
+              } as BookingDraft["fields"]["days"][number]["services"][number]["service"],
+              hours: "6",
+              notes: "Quiet arrival",
+            },
+          ],
         },
         {
           key: "first",
           date: "2027-02-01",
           guestCount: "40",
+          notes: "Lunch setup",
           package: null,
           venue: null,
           services: [],
@@ -51,6 +62,13 @@ test("package-free draft restores each day's identity and details", () => {
   };
   saveBookingDraft(draft);
   assert.deepEqual(readBookingDraft(), draft);
+  const [key, value] = [...storage.entries()][0];
+  const previous = JSON.parse(value);
+  delete previous.fields.days[0].notes;
+  delete previous.fields.days[0].services[0].notes;
+  storage.set(key, JSON.stringify(previous));
+  assert.equal(readBookingDraft()?.fields.days[0].notes, "");
+  assert.equal(readBookingDraft()?.fields.days[0].services[0].notes, "");
   clearBookingDraft();
   assert.equal(readBookingDraft(), null);
   delete (globalThis as { sessionStorage?: Storage }).sessionStorage;
