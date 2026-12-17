@@ -83,6 +83,7 @@ export async function findQuoteData(db: Database, id: string) {
       utcTimestampSql("q.updated_at").as("revision"),
     ])
     .where("q.id", "=", id)
+    .where("q.status", "in", ["sent", "superseded"])
     .executeTakeFirst();
   if (!row) return undefined;
   const itemRows = await db
@@ -130,16 +131,16 @@ export async function hasPendingQuotationReviews(
   );
 }
 
-export const findQuoteSendAuditData = (
-  db: Database,
-  id: string,
-  organizerId: string,
-) =>
+export const findQuoteSendAuditData = (db: Database, requestId: string) =>
   db
     .selectFrom("audit_events")
-    .select("metadata")
-    .where("entity_type", "=", "quotation")
-    .where("entity_id", "=", id)
-    .where("organizer_id", "=", organizerId)
-    .where("action", "=", "quotation.sent")
+    .select([
+      "action",
+      "entity_type",
+      "entity_id",
+      "organizer_id",
+      "actor_id",
+      "metadata",
+    ])
+    .where("id", "=", requestId)
     .executeTakeFirst();

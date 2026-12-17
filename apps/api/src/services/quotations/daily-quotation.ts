@@ -7,6 +7,7 @@ import type {
 import { sql, type Transaction } from "kysely";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import {
   findLatestSentQuotation,
   quotationItemAmount,
@@ -18,8 +19,29 @@ import { serviceError } from "../../utils/service-result.js";
 
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export function draftRevision(id: string, updatedAt: string) {
+  const digest = hash([id, updatedAt]);
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
 const money = (value: number | null) =>
   value === null ? null : pesosToCentavos(value);
+
+export async function hasActiveQuotationManager(
+  trx: Transaction<DB>,
+  organizerId: string,
+  actor: string,
+) {
+  return Boolean(
+    await trx
+      .selectFrom("organizer_memberships")
+      .select("role")
+      .where("organizer_id", "=", organizerId)
+      .where("user_id", "=", actor)
+      .where(activeOrganizerManager("organizer_memberships"))
+      .forShare()
+      .executeTakeFirst(),
+  );
+}
 
 export async function dailyBasis(
   db: Database,
@@ -30,12 +52,14 @@ export async function dailyBasis(
   let dayQuery = db
     .selectFrom("event_days as d")
     .innerJoin("booking_requests as b", "b.id", "d.booking_request_id")
+    .leftJoin("inquiry_workflows as w", "w.booking_request_id", "b.id")
     .selectAll("d")
     .select([
       "b.organizer_id",
       "b.customer_id",
       "b.status as booking_status",
       "b.submitted_at",
+      "w.closed_at as workflow_closed_at",
       sql<string>`d.event_date::text`.as("event_date_text"),
       utcTimestampSql("d.updated_at").as("revision"),
       utcTimestampSql("b.updated_at").as("booking_revision"),
@@ -183,6 +207,7 @@ export async function dailyBasis(
   const draft = await db
     .selectFrom("event_days_quotations")
     .selectAll()
+    .select(utcTimestampSql("updated_at").as("revision_timestamp"))
     .where("event_day_id", "=", dayId)
     .where("status", "=", "draft")
     .$if(Boolean(offer), (q) => q.where("version", ">", offer!.version))
@@ -208,6 +233,7 @@ export function validateBasis(
   input: SaveQuotationDraftInput,
 ) {
   if (
+    basis.day.workflow_closed_at !== null ||
     ["cancelled", "declined"].includes(basis.day.booking_status) ||
     ["cancelled", "moved", "scheduled"].includes(basis.day.status)
   )
@@ -219,7 +245,9 @@ export function validateBasis(
     (basis.offer?.id ?? null) !== (input.currentOffer?.id ?? null) ||
     (basis.offer?.revision ?? null) !==
       (input.currentOffer?.updatedAt ?? null) ||
-    (basis.draft?.id ?? null) !== input.expectedDraftRevision
+    (basis.draft
+      ? draftRevision(basis.draft.id, basis.draft.revision_timestamp)
+      : null) !== input.expectedDraftRevision
   )
     return serviceError(
       "The event day, quotation or draft changed. Refresh before continuing",
@@ -280,30 +308,56 @@ export async function writeDraft(
   basis: DailyBasis,
   actor: string,
   input: SaveQuotationDraftInput,
-  id: string,
 ) {
-  const versionRow = await trx
-    .selectFrom("event_days_quotations")
-    .select(sql<number>`coalesce(max(version), 0)::int`.as("version"))
-    .where("event_day_id", "=", basis.day.id)
-    .executeTakeFirstOrThrow();
-  const version = versionRow.version + 1;
-  await trx
-    .insertInto("event_days_quotations")
-    .values({
-      id,
-      event_day_id: basis.day.id,
-      version,
-      status: "draft",
-      currency: "PHP",
-      terms: input.terms,
-      previous_quotation_id: basis.offer?.id ?? null,
-      revision_reason: input.revisionReason,
-      created_by: actor,
-      sent_at: null,
-      superseded_at: null,
-    })
-    .execute();
+  const id = basis.draft?.id ?? randomUUID();
+  let version = basis.draft?.version;
+  const oldItems = basis.draft
+    ? await trx
+        .selectFrom("event_days_quotations_items")
+        .selectAll()
+        .where("quotation_id", "=", id)
+        .execute()
+    : [];
+  if (basis.draft) {
+    await trx
+      .updateTable("event_days_quotations")
+      .set({
+        terms: input.terms,
+        revision_reason: input.revisionReason,
+        updated_at: sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 microsecond')`,
+      })
+      .where("id", "=", id)
+      .where("status", "=", "draft")
+      .executeTakeFirstOrThrow();
+    await trx
+      .deleteFrom("event_days_quotations_items")
+      .where("quotation_id", "=", id)
+      .execute();
+  } else {
+    const versionRow = await trx
+      .selectFrom("event_days_quotations")
+      .select(sql<number>`coalesce(max(version), 0)::int`.as("version"))
+      .where("event_day_id", "=", basis.day.id)
+      .executeTakeFirstOrThrow();
+    version = versionRow.version + 1;
+    await trx
+      .insertInto("event_days_quotations")
+      .values({
+        id,
+        event_day_id: basis.day.id,
+        version,
+        status: "draft",
+        currency: "PHP",
+        terms: input.terms,
+        previous_quotation_id: basis.offer?.id ?? null,
+        revision_reason: input.revisionReason,
+        created_by: actor,
+        sent_at: null,
+        superseded_at: null,
+        updated_at: sql<Date>`clock_timestamp()`,
+      })
+      .execute();
+  }
   const canonical = new Map(
     basis.items.map((item) => [
       `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
@@ -318,8 +372,16 @@ export async function writeDraft(
           const original = canonical.get(
             `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
           );
+          const existing = oldItems.find(
+            (row) =>
+              row.id === item.id &&
+              row.item_type === item.type &&
+              row.package_id === item.packageId &&
+              row.venue_id === item.venueId &&
+              row.service_id === item.serviceId,
+          );
           return {
-            id: randomUUID(),
+            id: existing?.id ?? randomUUID(),
             quotation_id: id,
             item_type: item.type,
             package_id: item.packageId,
@@ -341,7 +403,16 @@ export async function writeDraft(
         }),
       )
       .execute();
-  return version;
+  const saved = await trx
+    .selectFrom("event_days_quotations")
+    .select(utcTimestampSql("updated_at").as("revision_timestamp"))
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  return {
+    id,
+    version: version!,
+    revision: draftRevision(id, saved.revision_timestamp),
+  };
 }
 
 export function validateSendItems(items: QuotationItemInput[]) {

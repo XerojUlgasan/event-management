@@ -6,7 +6,7 @@ import type { Kysely } from "kysely";
 import { quotationItemAmount } from "../../data/quotations/find-quotation.js";
 import type { DB, EventDaysQuotationsItems } from "../../db/types.js";
 import type { Selectable } from "kysely";
-import { dailyBasis } from "./daily-quotation.js";
+import { dailyBasis, draftRevision } from "./daily-quotation.js";
 import { serviceError } from "../../utils/service-result.js";
 
 export function draftItem(
@@ -82,12 +82,20 @@ export async function prepareQuotationService(
         currentOffer: basis.offer
           ? { id: basis.offer.id, updatedAt: basis.offer.revision }
           : null,
-        blockers: items.flatMap((item) => item.blockers),
+        blockers: [
+          ...(basis.day.workflow_closed_at
+            ? ["This event day is closed for quotation"]
+            : []),
+          ...items.flatMap((item) => item.blockers),
+        ],
         items,
         draft: basis.draft
           ? {
               eventDayId,
-              revision: basis.draft.id,
+              revision: draftRevision(
+                basis.draft.id,
+                basis.draft.revision_timestamp,
+              ),
               terms: basis.draft.terms,
               revisionReason: basis.draft.revision_reason,
               items: draftRows.map(draftItem),

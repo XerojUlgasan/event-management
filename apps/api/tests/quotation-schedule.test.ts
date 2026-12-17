@@ -5,6 +5,8 @@ import {
   type QuotationItemInput,
 } from "@event-management/contracts/quotations";
 import { quotationItemAmount } from "../src/data/quotations/find-quotation.js";
+import { draftRevision } from "../src/services/quotations/daily-quotation.js";
+import { z } from "zod";
 
 const service: QuotationItemInput = {
   id: "a002ce5d-ecdd-49be-bcdd-051652fa9941",
@@ -20,6 +22,16 @@ const service: QuotationItemInput = {
   totalHours: 6,
   sortOrder: 0,
 };
+
+test("draft revision distinguishes microseconds and quotation identity", () => {
+  const id = "a002ce5d-ecdd-49be-bcdd-051652fa9943";
+  const timestamp = "2099-12-20T14:00:00.123456Z";
+  const revision = draftRevision(id, timestamp);
+  assert.equal(z.uuid().safeParse(revision).success, true);
+  assert.equal(draftRevision(id, timestamp), revision);
+  assert.notEqual(draftRevision(id, "2099-12-20T14:00:00.123457Z"), revision);
+  assert.notEqual(draftRevision(service.id, timestamp), revision);
+});
 
 test("daily prices apply included hours independently and reject unsafe totals", () => {
   assert.equal(quotationItemAmount(service), 600000);

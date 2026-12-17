@@ -12,6 +12,7 @@ import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
 import {
   dailyBasis,
+  hasActiveQuotationManager,
   validateBasis,
   validateSendItems,
   writeDraft,
@@ -39,32 +40,31 @@ export async function sendQuotationService(
         .forUpdate()
         .executeTakeFirst();
       if (!booking) return serviceError("Booking request not found", 404);
-      const existing = await trx
-        .selectFrom("event_days_quotations as q")
-        .innerJoin("event_days as d", "d.id", "q.event_day_id")
-        .select(["q.id", "q.created_by", "q.status", "d.booking_request_id"])
-        .where("q.id", "=", input.requestId)
-        .executeTakeFirst();
-      if (existing) {
+      if (!(await hasActiveQuotationManager(trx, booking.organizer_id, actor)))
+        return serviceError("Organizer management access required", 403);
+      const audit = await findQuoteSendAuditData(trx, input.requestId);
+      if (audit) {
         if (
-          existing.booking_request_id === bookingId &&
-          existing.created_by === actor &&
-          existing.status !== "draft"
+          audit.action === "quotation.sent" &&
+          audit.entity_type === "quotation" &&
+          audit.organizer_id === booking.organizer_id &&
+          audit.actor_id === actor &&
+          audit.metadata &&
+          typeof audit.metadata === "object" &&
+          "requestDigest" in audit.metadata &&
+          audit.metadata.requestDigest === requestDigest &&
+          "bookingRequestId" in audit.metadata &&
+          audit.metadata.bookingRequestId === bookingId &&
+          "eventDayId" in audit.metadata &&
+          audit.metadata.eventDayId === input.eventDayId
         ) {
-          const audit = await findQuoteSendAuditData(
-            trx,
-            existing.id,
-            booking.organizer_id,
-          );
+          const prior = await findQuoteData(trx, audit.entity_id);
           if (
-            audit?.metadata &&
-            typeof audit.metadata === "object" &&
-            "requestDigest" in audit.metadata &&
-            audit.metadata.requestDigest === requestDigest
-          ) {
-            const prior = await findQuoteData(trx, existing.id);
-            if (prior) return quotationDto(prior);
-          }
+            prior &&
+            prior.booking_request_id === bookingId &&
+            prior.event_day_id === input.eventDayId
+          )
+            return quotationDto(prior);
         }
         return serviceError(
           "Quotation send request ID has already been used",
@@ -108,12 +108,11 @@ export async function sendQuotationService(
           "The quotation reviews changed. Refresh before sending",
           409,
         );
-      const version = await writeDraft(
+      const { id: quotationId, version } = await writeDraft(
         trx,
         basis,
         actor,
         input,
-        input.requestId,
       );
       const now = new Date();
       if (basis.offer)
@@ -126,22 +125,23 @@ export async function sendQuotationService(
       await trx
         .updateTable("event_days_quotations")
         .set({ status: "sent", sent_at: now, updated_at: now })
-        .where("id", "=", input.requestId)
+        .where("id", "=", quotationId)
         .where("status", "=", "draft")
         .executeTakeFirst();
       const conversationId = await createQuotationMessageData(
         trx,
         bookingId,
         actor,
-        input.requestId,
+        quotationId,
       );
       if (!conversationId) throw new MissingConversation();
       await createAuditEventData(trx, {
+        id: input.requestId,
         organizer_id: booking.organizer_id,
         actor_id: actor,
         action: "quotation.sent",
         entity_type: "quotation",
-        entity_id: input.requestId,
+        entity_id: quotationId,
         metadata: JSON.stringify({
           bookingRequestId: bookingId,
           eventDayId: input.eventDayId,
@@ -154,13 +154,13 @@ export async function sendQuotationService(
       await createNotificationData(
         trx,
         { userId: booking.customer_id, organizerId: booking.organizer_id },
-        input.requestId,
+        quotationId,
         {
           type: "quotation_sent",
           payload: {
             bookingRequestId: bookingId,
             eventDayId: input.eventDayId,
-            quotationId: input.requestId,
+            quotationId,
             conversationId,
             version,
           },
@@ -174,7 +174,7 @@ export async function sendQuotationService(
           .where("quotation_id", "=", basis.offer!.id)
           .where("status", "=", "pending")
           .execute();
-      const sent = await findQuoteData(trx, input.requestId);
+      const sent = await findQuoteData(trx, quotationId);
       if (!sent) throw new Error("Saved quotation could not be read");
       return quotationDto(sent);
     });
@@ -187,7 +187,7 @@ export async function sendQuotationService(
       "code" in error &&
       error.code === "23505" &&
       "constraint" in error &&
-      error.constraint === "event_days_quotations_pkey"
+      error.constraint === "audit_events_pkey"
     )
       return serviceError(
         "Quotation send request ID has already been used",
