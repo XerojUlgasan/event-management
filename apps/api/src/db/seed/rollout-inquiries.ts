@@ -45,7 +45,11 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   const day = manilaInterval(addUtcDays(now, 14 + index * 7));
   const submittedAt = new Date(now.getTime() - (index + 2) * 86_400_000);
   const reviewedAt = new Date(submittedAt.getTime() + 3_600_000);
-  const sentAt = new Date(reviewedAt.getTime() + 3_600_000);
+  const firstQuoteSentAt = new Date(reviewedAt.getTime() + 3_600_000);
+  const agreedAt = new Date(firstQuoteSentAt.getTime() + 60_000);
+  const confirmedAt = new Date(agreedAt.getTime() + 60_000);
+  const planningQuoteSentAt = new Date(confirmedAt.getTime() + 60_000);
+  const planningChangedAt = new Date(planningQuoteSentAt.getTime() + 60_000);
   const status =
     index < 3 ? "accepted" : index < 6 ? "needs_details" : "under_review";
 
@@ -66,15 +70,45 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   });
 
   // The inquiry and its children are created atomically. Preserve later user edits.
-  if (!newInquiry) return;
+  if (!newInquiry) {
+    const stored = await db
+      .selectFrom("booking_requests")
+      .select(["organizer_id", "customer_id"])
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+
+    if (
+      stored.organizer_id !== organizerId ||
+      stored.customer_id !== customer.id
+    )
+      throw new Error(`Rollout inquiry identity is already in use: ${id}`);
+
+    return;
+  }
+
+  await insertIfNew(db, "audit_events", {
+    id: idFor("submitted-audit"),
+    organizer_id: organizerId,
+    actor_id: customer.id,
+    action: "booking_request.submitted_manual",
+    entity_type: "booking_request",
+    entity_id: id,
+    created_at: submittedAt,
+  });
 
   const days = [
     day,
     ...(index === 0 ? [manilaInterval(addUtcDays(now, 15 + index * 7))] : []),
   ];
+
   const dayIds = days.map((_, position) =>
     idFor(position === 0 ? "requested-day" : `requested-day:${position}`),
   );
+
+  const requestedHours = days.map((_, position) => (position === 0 ? 4 : 8));
+
+  const guestCount = Math.min(pkg.max_guests, 22 + index * 3);
+
   for (const [position, eventDay] of days.entries()) {
     const eventDayId = dayIds[position];
     await insertIfNew(db, "event_days", {
@@ -83,7 +117,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       event_date: eventDay.day,
       starts_at: eventDay.startsAt,
       ends_at: eventDay.endsAt,
-      guest_count: Math.min(pkg.max_guests, 22 + index * 3),
+      guest_count: guestCount,
       status: "requested",
       created_at: submittedAt,
       updated_at: submittedAt,
@@ -108,12 +142,13 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         updated_at: submittedAt,
       })
       .execute();
+
     for (const [serviceIndex, service] of catalog.services.entries()) {
       await insertIfNew(db, "event_days_services", {
         id: idFor(`day:${position}:service:${serviceIndex}`),
         event_day_id: eventDayId,
         service_id: service.id,
-        requested_hours: 4,
+        requested_hours: requestedHours[position],
         added_by: "customer",
         created_at: submittedAt,
         updated_at: submittedAt,
@@ -150,7 +185,9 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     created_at: submittedAt,
     updated_at:
       status === "accepted"
-        ? sentAt
+        ? days.length === 1
+          ? confirmedAt
+          : planningChangedAt
         : status === "needs_details"
           ? reviewedAt
           : submittedAt,
@@ -215,24 +252,22 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   function minor(pesos: number | null, label: string) {
     if (pesos === null || !Number.isFinite(pesos) || pesos < 0)
       throw new Error(`Invalid price for seeded ${label}`);
+
     const amount = pesosToCentavos(pesos);
+
     if (!Number.isSafeInteger(amount))
       throw new Error(`Invalid price for seeded ${label}`);
+
     return amount;
   }
 
   for (const [position, eventDayId] of dayIds.entries()) {
+    const sentAt = position === 0 ? firstQuoteSentAt : planningQuoteSentAt;
+    const dayDate = days[position].day;
     const quotationId = idFor(
       position === 0 ? "quotation" : `quotation:${position}`,
     );
-    for (const service of catalog.services) {
-      if (
-        !catalog.includedServiceIds.includes(service.id) &&
-        service.fixed_price_pesos === null &&
-        service.hourly_rate_pesos === null
-      )
-        throw new Error(`Missing price for seeded service ${service.id}`);
-    }
+
     const quoteItems = [
       {
         item_type: "package" as const,
@@ -259,23 +294,32 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         total_hours: null,
       },
       ...catalog.services
-        .filter((service) => !catalog.includedServiceIds.includes(service.id))
-        .map((service) => ({
-          item_type: "service" as const,
-          package_id: null,
-          venue_id: null,
-          service_id: service.id,
-          name: service.name,
-          description: service.description,
-          fixed_price_minor: minor(service.fixed_price_pesos ?? 0, "service"),
-          included_hours: service.included_hours,
-          hourly_rate_minor:
+        .filter((service) => !catalog.includedServiceIds.has(service.id))
+        .map((service) => {
+          if (
+            service.fixed_price_pesos === null &&
             service.hourly_rate_pesos === null
-              ? null
-              : minor(service.hourly_rate_pesos, "service hourly rate"),
-          total_hours: 4,
-        })),
+          )
+            throw new Error(`Missing price for seeded service ${service.id}`);
+
+          return {
+            item_type: "service" as const,
+            package_id: null,
+            venue_id: null,
+            service_id: service.id,
+            name: service.name,
+            description: service.description,
+            fixed_price_minor: minor(service.fixed_price_pesos ?? 0, "service"),
+            included_hours: service.included_hours,
+            hourly_rate_minor:
+              service.hourly_rate_pesos === null
+                ? null
+                : minor(service.hourly_rate_pesos, "service hourly rate"),
+            total_hours: requestedHours[position],
+          };
+        }),
     ];
+
     const total = quoteItems.reduce(
       (sum, item) =>
         sum +
@@ -284,6 +328,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
           Math.max(0, (item.total_hours ?? 0) - (item.included_hours ?? 0)),
       0,
     );
+
     if (!Number.isSafeInteger(total))
       throw new Error("Invalid seeded quotation total");
 
@@ -297,6 +342,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       created_at: sentAt,
       updated_at: sentAt,
     });
+
     for (const [sortOrder, item] of quoteItems.entries())
       await insertIfNew(db, "event_days_quotations_items", {
         ...item,
@@ -306,6 +352,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         created_at: sentAt,
         updated_at: sentAt,
       });
+
     await db
       .updateTable("event_days_quotations")
       .set({ status: "sent", sent_at: sentAt, updated_at: sentAt })
@@ -316,7 +363,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       conversation_id: conversationId,
       sender_id: adminId,
       sender_role: "admin",
-      body: "Here is the itemized quotation for your event day.",
+      body: `Here is the itemized quotation for ${dayDate}.`,
       quotation_id: quotationId,
       created_at: sentAt,
     });
@@ -351,28 +398,44 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     });
 
     if (position > 0) {
-      const originalCount = Math.min(pkg.max_guests, 22 + index * 3);
+      const updatedGuestCount = guestCount + 5;
+      await insertIfNew(db, "messages", {
+        id: idFor(`guest-count-message:${position}`),
+        conversation_id: conversationId,
+        sender_id: customer.id,
+        sender_role: "customer",
+        body: `Please update the guest count for ${dayDate} to ${updatedGuestCount}.`,
+        created_at: planningChangedAt,
+      });
       await db
         .updateTable("event_days")
-        .set({ guest_count: originalCount + 5, updated_at: sentAt })
+        .set({ guest_count: updatedGuestCount, updated_at: planningChangedAt })
         .where("id", "=", eventDayId)
         .execute();
       await insertIfNew(db, "event_days_quotation_reviews", {
         id: idFor(`quotation-review:${position}`),
         quotation_id: quotationId,
         change_type: "guest_count",
-        previous_snapshot: JSON.stringify({ guestCount: originalCount }),
-        current_snapshot: JSON.stringify({ guestCount: originalCount + 5 }),
+        previous_snapshot: JSON.stringify({ guestCount }),
+        current_snapshot: JSON.stringify({ guestCount: updatedGuestCount }),
         status: "pending",
         changed_by: customer.id,
-        created_at: sentAt,
+        created_at: planningChangedAt,
       });
       continue;
     }
 
+    await insertIfNew(db, "messages", {
+      id: idFor("quotation-agreement-message"),
+      conversation_id: conversationId,
+      sender_id: customer.id,
+      sender_role: "customer",
+      body: `I agree to quotation version 1 for ${dayDate}.`,
+      created_at: agreedAt,
+    });
     await db
       .updateTable("event_days")
-      .set({ status: "scheduled", updated_at: sentAt })
+      .set({ status: "scheduled", updated_at: confirmedAt })
       .where("id", "=", eventDayId)
       .execute();
     await db
@@ -383,7 +446,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         organizer_id: organizerId,
         quotation_id: quotationId,
         confirmed_by: adminId,
-        confirmed_at: sentAt,
+        confirmed_at: confirmedAt,
         evidence: "Customer agreed to the quotation in Messages.",
         rule_snapshot: JSON.stringify({
           authority: "owner_or_admin",
@@ -397,9 +460,9 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       conversation_id: conversationId,
       sender_id: adminId,
       sender_role: "admin",
-      body: "Event day confirmed for quotation version 1.",
+      body: `${dayDate} is confirmed for quotation version 1.`,
       inquiry_milestone: "booking_confirmed",
-      created_at: sentAt,
+      created_at: confirmedAt,
     });
   }
 }

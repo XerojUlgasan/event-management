@@ -4,6 +4,7 @@ import { businessInformationSchema } from "@event-management/contracts/business-
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { seedSampleShowcases } from "../seed-showcases.js";
 import { seedAssetUpload } from "./asset-upload.js";
 import { insertIfNew, scenarioId, type SeedDb } from "./context.js";
@@ -142,6 +143,7 @@ export async function seedRolloutCatalog(
 
     if (inserted)
       await addCanvas(db, "service", id, organizer.id, adminId, copy, position);
+
     services.push(
       await db
         .selectFrom("services")
@@ -171,13 +173,9 @@ export async function seedRolloutCatalog(
     .where("organizer_id", "=", organizer.id)
     .where("package_type", "=", "catalog")
     .executeTakeFirstOrThrow();
-  const includedServiceIds = storedSectionsSchema
-    .parse(storedPackage.canvas)
-    .flatMap((section) =>
-      section.widgets.flatMap((widget) =>
-        widget.type === "service" && widget.serviceId ? [widget.serviceId] : [],
-      ),
-    );
+  const includedServiceIds = canvasServiceIds(
+    storedSectionsSchema.parse(storedPackage.canvas),
+  );
   const venue = await seedVenue(db, {
     organizerId: organizer.id,
     now,

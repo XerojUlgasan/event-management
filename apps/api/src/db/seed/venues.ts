@@ -143,11 +143,20 @@ export async function seedVenue(
     .executeTakeFirst();
 
   if (!row) {
-    return db
+    const stored = await db
       .selectFrom("venues")
       .selectAll()
       .where("id", "=", id)
       .where("organizer_id", "=", organizerId)
+      .executeTakeFirst();
+
+    if (stored) return stored;
+
+    return db
+      .selectFrom("venues")
+      .selectAll()
+      .where("organizer_id", "=", organizerId)
+      .where("slug", "=", slug)
       .executeTakeFirstOrThrow();
   }
 
