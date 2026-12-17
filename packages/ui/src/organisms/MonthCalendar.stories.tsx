@@ -5,6 +5,14 @@ import { Button, MonthCalendar } from "@event-management/ui";
 const meta = {
   title: "Organisms/MonthCalendar",
   component: MonthCalendar,
+  parameters: { layout: "padded" },
+  decorators: [
+    (Story) => (
+      <div style={{ maxWidth: 560 }}>
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     month: "2026-11",
     onMonthChange: () => undefined,
@@ -37,6 +45,15 @@ export const WithCounts: Story = {
   args: {
     counts: { "2026-11-03": 1, "2026-11-12": 3, "2026-11-21": 5 },
     caption: "Select a date to filter the list.",
+  },
+  render: (args) => <Interactive {...args} />,
+};
+
+export const PopulatedDates: Story = {
+  args: {
+    countDisplay: "populated",
+    today: "2026-11-03",
+    counts: { "2026-11-03": 1, "2026-11-12": 3 },
   },
   render: (args) => <Interactive {...args} />,
 };

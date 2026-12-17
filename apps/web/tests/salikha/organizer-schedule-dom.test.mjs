@@ -109,11 +109,11 @@ after(async () => {
   if (cache) await rm(cache, { recursive: true, force: true });
 });
 
-function mockSchedule(t, timed = false) {
+function mockSchedule(t, timed = false, now = clock) {
   const requests = [];
   t.mock.timers.enable({
     apis: timed ? ["Date", "setTimeout"] : ["Date"],
-    now: clock,
+    now,
   });
   t.mock.method(globalThis, "fetch", (url, options) => {
     const { pathname, searchParams } = new URL(url);
@@ -188,12 +188,13 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
     ".organizer-schedule-layout > section:last-child",
   );
   assert.equal(agenda.querySelectorAll("h3").length, 2);
-  assert.match(agenda.textContent, /3 scheduled event days for this month/);
+  assert.match(agenda.textContent, /3 scheduled event days for December 2026/);
+  assert.equal(document.querySelector(".ui-month-calendar-legend"), null);
   const next = agenda.querySelector("[data-next]");
   assert.match(next.textContent, /Wedding.*Morgan/);
   assert.match(
     next.textContent,
-    /10:00\s*PM to Dec 7, 2026, 1:00\s*AM.*Asia\/Manila/i,
+    /10:00\s*PM – Dec 7, 2026, 1:00\s*AM.*Asia\/Manila/i,
   );
   assert.equal(
     next.querySelector("a").getAttribute("href"),
@@ -206,7 +207,9 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
   await act(async () => scheduled.click());
   assert.equal(scheduled.getAttribute("aria-pressed"), "true");
   assert.equal(document.activeElement, scheduled);
-  assert.match(agenda.textContent, /2 scheduled event days on Dec 6, 2026/);
+  assert.match(agenda.querySelector("h2").textContent, /Sun, Dec 6/);
+  assert.equal(agenda.querySelector(".organizer-schedule-date"), null);
+  assert.match(agenda.textContent, /2 scheduled event days for Sun, Dec 6/);
   assert.doesNotMatch(agenda.textContent, /Birthday/);
   await act(async () => scheduled.click());
   assert.equal(scheduled.getAttribute("aria-pressed"), "false");
@@ -216,12 +219,30 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
     button(/December 4, 2026, 1 scheduled event day/).click(),
   );
   assert.equal(agenda.querySelector("[data-next]"), null);
-  await act(async () =>
-    button(/December 7, 2026, 0 scheduled event days/).click(),
-  );
-  assert.match(agenda.textContent, /No events scheduled for Dec 7, 2026/);
+  const empty = button(/^Monday, December 7, 2026$/);
+  assert.equal(empty.querySelector("strong"), null);
+  await act(async () => empty.click());
+  assert.match(agenda.textContent, /No events scheduled for Mon, Dec 7/);
   assert.equal(agenda.querySelectorAll("a").length, 0);
+  assert.equal(scheduled.querySelector("strong").textContent, "2");
+  await act(async () => button(/^Show full month$/).click());
+  assert.equal(document.activeElement, agenda.querySelector("h2"));
+  assert.equal(agenda.querySelector("h2").textContent, "Agenda");
+  assert.equal(empty.getAttribute("aria-pressed"), "false");
+  assert.doesNotMatch(agenda.textContent, /Show full month/);
+  assert.match(agenda.textContent, /Birthday/);
   assert.equal(requests.length, 1);
+});
+
+test("the opening month and Today share the Manila date at the month boundary", async (t) => {
+  const requests = mockSchedule(t, false, new Date("2026-11-30T16:30:00Z"));
+  await render();
+  assert.equal(requests[0].month, "2026-12-01");
+  assert.equal(
+    document.querySelector('[aria-current="date"]'),
+    button(/^Tuesday, December 1, 2026$/),
+  );
+  assert.equal(document.querySelector('[aria-pressed="true"]'), null);
 });
 
 test("changing months and organizer scope discards stale responses and supports retry", async (t) => {
@@ -258,7 +279,10 @@ test("changing months and organizer scope discards stale responses and supports 
   await reply(requests[3], [overnight]);
   assert.doesNotMatch(document.body.textContent, /Wedding/);
   await reply(requests[4], []);
-  assert.match(document.body.textContent, /No events scheduled for this month/);
+  assert.match(
+    document.body.textContent,
+    /No events scheduled for December 2026/,
+  );
   assert.equal(document.querySelector("[data-next]"), null);
 });
 
@@ -300,6 +324,7 @@ test("Schedule opens the selected day's timeline and preserves the inquiry link"
       createElement(ScheduleAgenda, {
         workspaceHref,
         eventDays,
+        month: "2026-10",
         selectedDate: "",
       }),
     ),
@@ -308,9 +333,7 @@ test("Schedule opens the selected day's timeline and preserves the inquiry link"
   assert.equal(cards.length, 3);
   assert.deepEqual(
     cards.map((card) =>
-      card
-        .querySelector('a[aria-label^="Open timeline"]')
-        ?.getAttribute("href"),
+      card.querySelector('a[href*="/preparation/"]')?.getAttribute("href"),
     ),
     [
       `${workspaceHref}/preparation/${inquiryId}?tab=timeline&day=day-1`,

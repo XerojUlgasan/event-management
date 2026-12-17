@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { ActionLink, Badge, ListingCard } from "@event-management/ui";
+import { ActionLink, ListingCard } from "@event-management/ui";
 import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
 import {
   organizerBookingHref,
@@ -8,6 +8,35 @@ import {
 } from "../../../../lib/navigation/salikha-routes";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import "../../../../styles/workspaces/organizer/schedule.css";
+
+const shortDate = new Intl.DateTimeFormat("en-PH", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+const fullDate = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "full",
+  timeZone: "UTC",
+});
+
+const monthName = new Intl.DateTimeFormat("en-PH", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function ScheduleDate({ date }: { date: string }) {
+  const civilDate = new Date(`${date}T00:00:00Z`);
+
+  return (
+    <time dateTime={date}>
+      <span aria-hidden="true">{shortDate.format(civilDate)}</span>
+      <span className="sr-only">{fullDate.format(civilDate)}</span>
+    </time>
+  );
+}
 
 function ScheduledTime({ day }: { day: OrganizerEventDay }) {
   const timeZone = day.timeZone ?? "Asia/Manila";
@@ -26,7 +55,7 @@ function ScheduledTime({ day }: { day: OrganizerEventDay }) {
         {startDate !== day.day && `${bookingDate(startDate)}, `}
         {time.format(start)}
       </time>
-      {" to "}
+      {" – "}
       <time dateTime={day.endsAt}>
         {endDate !== startDate && `${bookingDate(endDate)}, `}
         {time.format(end)}
@@ -39,10 +68,12 @@ function ScheduledTime({ day }: { day: OrganizerEventDay }) {
 
 export function ScheduleAgenda({
   eventDays,
+  month,
   selectedDate,
   workspaceHref,
 }: {
   eventDays: OrganizerEventDay[];
+  month: string;
   selectedDate: string;
   workspaceHref: string;
 }) {
@@ -83,24 +114,35 @@ export function ScheduleAgenda({
     return () => clearTimeout(timeout);
   }, [nextStart, now]);
 
-  const scope = selectedDate ? bookingDate(selectedDate) : "this month";
+  const scope = selectedDate ? (
+    <ScheduleDate date={selectedDate} />
+  ) : (
+    monthName.format(new Date(`${month}-01T00:00:00Z`))
+  );
 
   return (
     <>
-      <p className="organizer-schedule-summary" role="status">
+      <p
+        className={visibleCount ? "sr-only" : "organizer-schedule-empty"}
+        role="status"
+      >
         {visibleCount === 0
-          ? `No events scheduled for ${scope}.`
-          : `${visibleCount} scheduled event ${visibleCount === 1 ? "day" : "days"} ${selectedDate ? "on" : "for"} ${scope}.`}
+          ? "No events scheduled for "
+          : `${visibleCount} scheduled event ${visibleCount === 1 ? "day" : "days"} for `}
+        {scope}.
       </p>
       {[...groups].map(([date, rows]) => (
         <div className="organizer-schedule-group" key={date}>
-          <h3>
-            <time dateTime={date}>{bookingDate(date)}</time>
-          </h3>
+          {!selectedDate && (
+            <h3 className="organizer-schedule-date">
+              <ScheduleDate date={date} />
+            </h3>
+          )}
           <ul className="organizer-schedule-list" role="list">
             {rows.map((day) => {
               const isNext = day.id === nextId;
               const eventType = day.eventType?.trim() || "Event inquiry";
+              const linkContext = ` for ${eventType} on ${bookingDate(date)}`;
 
               return (
                 <li
@@ -110,42 +152,37 @@ export function ScheduleAgenda({
                 >
                   <ListingCard
                     title={eventType}
-                    titleAs="h4"
-                    link={
-                      day.canPrepare
-                        ? {
-                            href: organizerPreparationHref(
-                              workspaceHref,
-                              day.inquiryId,
-                              day.id,
-                            ),
-                            label: `Open timeline for ${eventType} on ${bookingDate(date)}`,
-                            cue: "Open timeline",
-                          }
-                        : undefined
-                    }
-                    icon="calendar"
+                    titleAs={selectedDate ? "h3" : "h4"}
+                    eyebrow={isNext ? "Next event" : undefined}
                     description={
                       day.contactName?.trim() || "Contact not recorded"
                     }
                     metadata={<ScheduledTime day={day} />}
-                    badge={
-                      <Badge tone={isNext ? "accent" : "neutral"}>
-                        {isNext ? "Next scheduled this month" : "Scheduled"}
-                      </Badge>
-                    }
                     actions={
-                      <ActionLink
-                        href={organizerBookingHref(
-                          workspaceHref,
-                          day.inquiryId,
+                      <>
+                        <ActionLink
+                          href={organizerBookingHref(
+                            workspaceHref,
+                            day.inquiryId,
+                          )}
+                          className="organizer-schedule-inquiry"
+                        >
+                          Open inquiry
+                          <span className="sr-only">{linkContext}</span>
+                        </ActionLink>
+                        {day.canPrepare && (
+                          <ActionLink
+                            href={organizerPreparationHref(
+                              workspaceHref,
+                              day.inquiryId,
+                              day.id,
+                            )}
+                          >
+                            Open timeline
+                            <span className="sr-only">{linkContext}</span>
+                          </ActionLink>
                         )}
-                      >
-                        Open inquiry
-                        <span className="sr-only">
-                          {` for ${eventType} on ${bookingDate(date)}`}
-                        </span>
-                      </ActionLink>
+                      </>
                     }
                   />
                 </li>
