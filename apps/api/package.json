@@ -14,7 +14,7 @@
     "test:seed": "tsx --test tests/seed.test.ts",
     "test:rls": "tsx --test tests/rls-migration.test.ts",
     "test:independent-event-days-contract": "tsx --test tests/independent-event-days-contract.test.ts",
-    "test:independent-event-days-api": "tsx --test --test-name-pattern='manual submission retains|daily inquiry selections|submission evidence fixes|daily planning keeps|confirmation isolates each day|daily draft review promotes|guest claim retains day identities' tests/booking-requests.test.ts tests/organizer-inquiries.test.ts tests/inquiry-workflow.test.ts tests/organizer-operations.test.ts tests/conversational-booking.test.ts",
+    "test:independent-event-days-api": "tsx --test --test-concurrency=1 --test-name-pattern='manual submission retains|daily inquiry selections|submission evidence fixes|daily planning keeps|confirmation isolates each day|daily draft review promotes|guest claim retains day identities' tests/booking-requests.test.ts tests/organizer-inquiries.test.ts tests/inquiry-workflow.test.ts tests/organizer-operations.test.ts tests/conversational-booking.test.ts",
     "start": "tsx src/index.ts",
     "db:up": "docker compose --env-file .env -f compose.yaml up -d db",
     "db:down": "docker compose --env-file .env -f compose.yaml down",

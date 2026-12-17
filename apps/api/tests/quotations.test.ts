@@ -5,6 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import type { QuotationPreparation } from "@event-management/contracts/quotations";
+import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import { hashSessionToken } from "../src/utils/session.js";
 import {
   grantLegacyAdmin,
@@ -464,11 +465,41 @@ test("drafts leave reviews pending and stale keep cannot clear a later review", 
     ).rows[0].status,
     "pending",
   );
-  const laterReview = randomUUID();
-  await pool.query(
-    "insert into event_days_quotation_reviews (id, quotation_id, change_type, previous_snapshot, current_snapshot, changed_by) values ($1,$2,'setup','{}','{}',$3)",
-    [laterReview, quote.id, adminId],
+  const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
+  const workflow = inquiryWorkflowSchema.parse(
+    await read(await call(workflowPath), 200),
   );
+  const day = workflow.days.find(({ id }) => id === friday);
+  assert.ok(day);
+  await read(
+    await call(workflowPath, "POST", {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: {
+        kind: "save_day",
+        eventDayId: friday,
+        day: {
+          date: day.date,
+          startsAt: day.startsAt,
+          endsAt: day.endsAt,
+          guestCount: day.guestCount,
+          venueId: day.venueId,
+          packageId: day.packageId,
+          setup: "Add a raised stage",
+          notes: day.notes,
+        },
+      },
+    }),
+    200,
+  );
+  const {
+    rows: [laterReview],
+  } = await pool.query<{ id: string }>(
+    "select id from event_days_quotation_reviews where quotation_id=$1 and change_type='setup'",
+    [quote.id],
+  );
+  assert.ok(laterReview);
   const keep = {
     eventDayId: friday,
     quotationId: quote.id,
@@ -487,7 +518,7 @@ test("drafts leave reviews pending and stale keep cannot clear a later review", 
   const kept = await read(
     await call(`${prefix}/keep`, "POST", {
       ...keep,
-      expectedPendingReviewIds: [firstReview, laterReview],
+      expectedPendingReviewIds: [firstReview, laterReview.id],
     }),
     200,
   );
