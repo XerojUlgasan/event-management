@@ -13,7 +13,6 @@ import { catalogCollections } from "@event-management/contracts/organizer-catalo
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
-  MAX_EVENT_TYPE_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
@@ -152,7 +151,6 @@ export function StorefrontInquirySelections({
   primary = false,
   replacingService = false,
   onSelect,
-  onCustomService,
 }: {
   items: readonly StorefrontListing[];
   selections: InquirySelections;
@@ -160,7 +158,6 @@ export function StorefrontInquirySelections({
   primary?: boolean;
   replacingService?: boolean;
   onSelect: (item: StorefrontListing) => void;
-  onCustomService?: () => void;
 }) {
   const [active, setActive] = useState<InquiryCollection>();
   const [search, setSearch] = useState("");
@@ -268,16 +265,6 @@ export function StorefrontInquirySelections({
             : `No ${label.toLowerCase()} listed yet.`}
         </p>
       )}
-      {collection === "services" && onCustomService && (
-        <Button
-          variant="secondary"
-          icon="plus"
-          disabled={atServiceLimit}
-          onClick={onCustomService}
-        >
-          Add custom service
-        </Button>
-      )}
     </section>
   );
 }
@@ -301,10 +288,7 @@ export function InquirySelectionSummary({
   function updateService(
     id: string,
     changes: Partial<
-      Pick<
-        InquirySelections["services"][number],
-        "name" | "notes" | "requestedHours"
-      >
+      Pick<InquirySelections["services"][number], "notes" | "requestedHours">
     >,
   ) {
     onChange?.({
@@ -319,11 +303,7 @@ export function InquirySelectionSummary({
     <section className="salikha-inquiry-selections" aria-labelledby={headerId}>
       <h3 id={headerId}>{heading}</h3>
       {!pkg && !venue && !services.length ? (
-        <p className="salikha-note">
-          {onChange
-            ? "Add something from the catalog or continue with a custom request."
-            : "This is a custom request."}
-        </p>
+        <p className="salikha-note">No catalog selections for this day.</p>
       ) : (
         <ul>
           {pkg && (
@@ -352,32 +332,11 @@ export function InquirySelectionSummary({
               )}
             </li>
           )}
-          {services.map(({ id, name, custom, requestedHours, notes }) => (
+          {services.map(({ id, name, requestedHours, notes }) => (
             <li key={id}>
               <span className="salikha-inquiry-kind">Service</span>
               <div>
-                {custom && onChange ? (
-                  <FormField
-                    label="Custom service name"
-                    htmlFor={`customName-${id}`}
-                    error={errors?.[`customName-${id}`]}
-                  >
-                    {(props) => (
-                      <Input
-                        {...props}
-                        required
-                        name={`customName-${id}`}
-                        value={name}
-                        maxLength={MAX_EVENT_TYPE_LENGTH}
-                        onChange={(event) =>
-                          updateService(id, { name: event.target.value })
-                        }
-                      />
-                    )}
-                  </FormField>
-                ) : (
-                  <strong>{name}</strong>
-                )}
+                <strong>{name}</strong>
                 {onChange ? (
                   <>
                     <FormField
@@ -386,7 +345,7 @@ export function InquirySelectionSummary({
                           Requested hours
                           <span className="sr-only">
                             {" "}
-                            for {name.trim() || "custom service"}
+                            for {name.trim() || "service"}
                           </span>{" "}
                           (optional)
                         </>
@@ -399,9 +358,9 @@ export function InquirySelectionSummary({
                           name={`requestedHours-${id}`}
                           autoComplete="off"
                           type="number"
-                          min={custom ? 0 : 1}
+                          min={1}
                           max={MAX_BOOKING_ADDON_HOURS}
-                          step={custom ? "any" : 1}
+                          step={1}
                           value={requestedHours ?? ""}
                           onChange={(event) =>
                             updateService(id, {
@@ -417,7 +376,7 @@ export function InquirySelectionSummary({
                           Service notes
                           <span className="sr-only">
                             {" "}
-                            for {name.trim() || "custom service"}
+                            for {name.trim() || "service"}
                           </span>{" "}
                           (optional)
                         </>
@@ -448,7 +407,7 @@ export function InquirySelectionSummary({
               </div>
               {onChange && protectedService !== id && (
                 <Remove
-                  name={name.trim() || "custom service"}
+                  name={name.trim() || "service"}
                   onClick={() =>
                     onChange({
                       ...selections,
