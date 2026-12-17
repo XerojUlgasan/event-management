@@ -70,7 +70,12 @@ export async function listAdminBookingRequestsPageService(
       );
 
       return {
-        bookingRequests: await bookingRequestDtos(trx, page.items),
+        bookingRequests: await bookingRequestDtos(
+          trx,
+          page.items,
+          !customerId &&
+            !("storefrontOnly" in input.viewer && input.viewer.storefrontOnly),
+        ),
         nextCursor: page.nextCursor,
         ...(customerId && input.includeFilterOptions
           ? { filterOptions: await customerBookingOptions(trx, customerId) }

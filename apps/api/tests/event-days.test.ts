@@ -151,11 +151,13 @@ async function current(id: string) {
 
 async function saveTime(id: string, date: string) {
   const row = await current(id);
+  const day = row.eventDays.find((day: { date: string }) => day.date === date);
+  assert.ok(day);
 
   return (
     await read(
       await call(
-        `/booking-requests/${id}/requested-days/${date}/times`,
+        `/booking-requests/${id}/requested-days/${day.id}/times`,
         "PATCH",
         {
           startsAt: `${date}T01:00:00Z`,
@@ -283,7 +285,7 @@ test("overnight times persist on the selected day without changing its sibling",
   const second = (
     await read(
       await call(
-        `/booking-requests/${request.id}/requested-days/${dates[1]}/times`,
+        `/booking-requests/${request.id}/requested-days/${first.eventDays[1].id}/times`,
         "PATCH",
         {
           startsAt: "2099-05-06T23:30:00+08:00",

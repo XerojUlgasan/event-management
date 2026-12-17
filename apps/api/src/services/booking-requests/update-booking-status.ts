@@ -54,6 +54,6 @@ export async function updateBookingStatusService(
         },
       );
 
-    return (await bookingRequestDtos(trx, [updated]))[0]!;
+    return (await bookingRequestDtos(trx, [updated], true))[0]!;
   });
 }

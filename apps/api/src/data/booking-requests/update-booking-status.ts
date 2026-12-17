@@ -1,11 +1,11 @@
 import type { Transaction } from "kysely";
 import { bookingRevision, nextBookingRevision } from "./booking-revision.js";
-import type { DB } from "../../db/types.js";
+import type { BookingStatus, DB } from "../../db/types.js";
 
 export const updateBookingStatusData = (
   db: Transaction<DB>,
   id: string,
-  status: string,
+  status: BookingStatus,
 ) =>
   db
     .updateTable("booking_requests")

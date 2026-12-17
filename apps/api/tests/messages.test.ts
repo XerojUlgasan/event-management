@@ -984,15 +984,15 @@ test("old general threads stay available", async () => {
   );
 
   for (const field of [
-    "packageId",
-    "packageName",
     "bookingRequestId",
     "eventType",
     "eventStartsAt",
     "eventEndsAt",
-    "guestCount",
   ]) {
     assert.equal(thread.conversation[field], null);
+  }
+  for (const field of ["packageId", "packageName", "guestCount"]) {
+    assert.equal(field in thread.conversation, false);
   }
 
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);

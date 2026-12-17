@@ -11,7 +11,7 @@ import { body, errors, json } from "./http.js";
 
 export const saveRequestedDayTimesRoute = createRoute({
   method: "patch",
-  path: "/booking-requests/{id}/requested-days/{date}/times",
+  path: "/booking-requests/{id}/requested-days/{eventDayId}/times",
   tags: ["Booking requests"],
   request: {
     params: requestedDayParams,
@@ -29,17 +29,16 @@ export const saveRequestedDayTimesRoute = createRoute({
 export const saveRequestedDayTimesRouteHandler: AppRouteHandler<
   typeof saveRequestedDayTimesRoute
 > = async (c) => {
-  const { id, date } = c.req.valid("param");
+  const { id, eventDayId } = c.req.valid("param");
   const result = await saveRequestedDayTimesService(
     c.get("db"),
     id,
-    date,
+    eventDayId,
     c.get("session").user.id,
     c.req.valid("json"),
   );
 
-  if ("message" in result)
-    return jsonError(c, result.message, result.status);
+  if ("message" in result) return jsonError(c, result.message, result.status);
 
   return c.json({ bookingRequest: result }, 200);
 };

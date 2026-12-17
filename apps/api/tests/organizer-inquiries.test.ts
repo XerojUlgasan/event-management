@@ -56,7 +56,7 @@ async function session(
   if (membership)
     await pool.query(
       `insert into organizer_memberships (organizer_id, user_id, role, activated_at)
-       values ($1, $2, $3, case when $3 = 'owner' then now() end)`,
+       values ($1, $2, $3::organizer_membership_role, case when $3::organizer_membership_role = 'owner' then now() end)`,
       [membership.id, user.id, membership.role],
     );
 
@@ -4615,7 +4615,7 @@ test("submission evidence fixes source across retries and scopes inquiry-only ac
   assert.equal(
     (await request(`/admin/booking-requests/${inquiry.inquiryId}`, alphaAdmin))
       .status,
-    404,
+    403,
   );
 
   // A one-microsecond mismatch must fail even though JavaScript Date loses it.
@@ -4650,7 +4650,7 @@ test("submission evidence fixes source across retries and scopes inquiry-only ac
   );
   assert.equal(
     (await request(`/admin/booking-requests/${manual.id}`, alphaAdmin)).status,
-    200,
+    403,
   );
   assert.equal((await request(storefrontPath, buyer, manualInput)).status, 409);
 });

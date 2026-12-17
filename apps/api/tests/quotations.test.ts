@@ -22,6 +22,7 @@ let adminCookie: string;
 let customerCookie: string;
 let otherCookie: string;
 let foreignAdminCookie: string;
+let foreignOrganizerId: string;
 let customerId: string;
 let adminId: string;
 let serviceId: string;
@@ -74,7 +75,7 @@ before(async () => {
   customerId = customer.id;
   customerCookie = customer.cookie;
   otherCookie = (await session("customer")).cookie;
-  const foreignOrganizerId = randomUUID();
+  foreignOrganizerId = randomUUID();
   await pool.query(
     "insert into organizers (id, slug, name, published_at) values ($1,$2,'Foreign organizer',now())",
     [foreignOrganizerId, `foreign-${foreignOrganizerId}`],
@@ -117,7 +118,8 @@ function call(
     method,
     headers: {
       Cookie: cookie,
-      "x-organizer-slug": "test-organizer",
+      "x-organizer-id":
+        cookie === foreignAdminCookie ? foreignOrganizerId : testOrganizerId,
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -157,7 +159,7 @@ async function prepare(
   return (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/prepare?eventDayId=${dayId}`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/prepare?eventDayId=${dayId}`,
       ),
       200,
     )
@@ -190,7 +192,7 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
   const sent = (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         fridayInput,
       ),
@@ -200,7 +202,7 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
   const retried = (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         fridayInput,
       ),
@@ -210,7 +212,7 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
   const otherDay = (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         saturdayInput,
       ),
@@ -257,7 +259,7 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
   );
   await read(
     await call(
-      `/admin/booking-requests/${bookingId}/quotations/prepare?eventDayId=${friday}`,
+      `/organizer-operations/inquiries/${bookingId}/quotations/prepare?eventDayId=${friday}`,
       "GET",
       undefined,
       foreignAdminCookie,
@@ -266,7 +268,7 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
   );
   await read(
     await call(
-      `/admin/booking-requests/${bookingId}/quotations/send`,
+      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
       "POST",
       fridayInput,
       foreignAdminCookie,
@@ -280,7 +282,7 @@ test("failed delivery rolls back the header, items, notification and audit", asy
   const input = sendInput(await prepare(bookingId, friday));
   await read(
     await call(
-      `/admin/booking-requests/${bookingId}/quotations/send`,
+      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
       "POST",
       input,
     ),
@@ -308,7 +310,7 @@ test("simultaneous sends cannot both replace the same day", async () => {
   const responses = await Promise.all(
     requests.map((input) =>
       call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         input,
       ),
@@ -322,13 +324,84 @@ test("simultaneous sends cannot both replace the same day", async () => {
   assert.equal(result.rows[0].n, 1);
 });
 
+test("editing a saved draft retains its quote ID and first delivery stays at version one", async () => {
+  const { bookingId, friday } = await fixture();
+  const prefix = `/organizer-operations/inquiries/${bookingId}/quotations`;
+  const initial = sendInput(await prepare(bookingId, friday));
+  const { requestId, expectedPendingReviewIds, ...draftInput } = initial;
+  const first = (
+    await read(await call(`${prefix}/draft`, "POST", draftInput), 200)
+  ).draft;
+  const headers = () =>
+    pool.query<{ id: string; version: number; status: string }>(
+      "select id, version, status from event_days_quotations where event_day_id=$1",
+      [friday],
+    );
+  const {
+    rows: [original],
+  } = await headers();
+  assert.ok(original);
+  assert.equal(original.version, 1);
+  assert.equal(original.status, "draft");
+  await read(
+    await call(`/quotations/${original.id}`, "GET", undefined, customerCookie),
+    404,
+  );
+
+  const editInput = {
+    ...draftInput,
+    expectedDraftRevision: first.revision,
+    items: first.items,
+    terms: "Adjusted draft terms",
+  };
+  const edited = (
+    await read(await call(`${prefix}/draft`, "POST", editInput), 200)
+  ).draft;
+  assert.notEqual(edited.revision, first.revision);
+  assert.equal(edited.items[0].id, first.items[0].id);
+  assert.deepEqual((await headers()).rows, [original]);
+  await read(await call(`${prefix}/draft`, "POST", editInput), 409);
+
+  const send = {
+    ...editInput,
+    expectedDraftRevision: edited.revision,
+    items: edited.items,
+    requestId,
+    expectedPendingReviewIds,
+  };
+  const sent = (await read(await call(`${prefix}/send`, "POST", send), 200))
+    .quotation;
+  assert.equal(sent.id, original.id);
+  assert.equal(sent.version, 1);
+  assert.equal(sent.items[0].id, first.items[0].id);
+  assert.equal(
+    (await read(await call(`${prefix}/send`, "POST", send), 200)).quotation.id,
+    original.id,
+  );
+  await read(
+    await call(`${prefix}/send`, "POST", { ...send, terms: "Changed replay" }),
+    409,
+  );
+  const associated = await pool.query(
+    "select m.quotation_id, n.source_event_id, a.entity_id from messages m join notifications n on n.source_event_id=m.quotation_id join audit_events a on a.entity_id=m.quotation_id and a.action='quotation.sent' where m.quotation_id=$1 and a.id=$2",
+    [original.id, requestId],
+  );
+  assert.deepEqual(associated.rows, [
+    {
+      quotation_id: original.id,
+      source_event_id: original.id,
+      entity_id: original.id,
+    },
+  ]);
+});
+
 test("drafts leave reviews pending and stale keep cannot clear a later review", async () => {
   const { bookingId, friday } = await fixture();
   const initial = sendInput(await prepare(bookingId, friday));
   const quote = (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         initial,
       ),
@@ -431,7 +504,7 @@ test("failed revision delivery preserves the sent quote and pending review until
   const original = (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         originalInput,
       ),
@@ -460,7 +533,7 @@ test("failed revision delivery preserves the sent quote and pending review until
   );
   try {
     const failed = await call(
-      `/admin/booking-requests/${bookingId}/quotations/send`,
+      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
       "POST",
       revision,
     );
@@ -508,7 +581,7 @@ test("failed revision delivery preserves the sent quote and pending review until
   const replacement = (
     await read(
       await call(
-        `/admin/booking-requests/${bookingId}/quotations/send`,
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
         "POST",
         revision,
       ),
@@ -535,7 +608,7 @@ test("failed revision delivery preserves the sent quote and pending review until
   );
   await read(
     await call(
-      `/admin/booking-requests/${bookingId}/quotations/send`,
+      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
       "POST",
       revision,
     ),

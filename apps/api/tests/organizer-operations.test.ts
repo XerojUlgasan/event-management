@@ -2256,4 +2256,97 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
   assert.ok(
     !agenda.eventDays.some((day: { id: string }) => day.id === days[1]!.id),
   );
+  await db
+    .updateTable("packages")
+    .set({ name: "Renamed package" })
+    .where("id", "=", pkg.id)
+    .execute();
+  const workflow = await call(workflowPath, 200, manager);
+  const confirmedDay = workflow.days.find(
+    (day: { id: string }) => day.id === days[0]!.id,
+  );
+  assert.equal(confirmedDay.packageName, "Daily package");
+  assert.equal(
+    workflow.days.find((day: { id: string }) => day.id === days[1]!.id)
+      .packageName,
+    "Renamed package",
+  );
+
+  const beforeMove = await call(
+    `${preparationPath}/days/${confirmedDay.id}/staff-link`,
+    200,
+    manager,
+    { action: "create" },
+  );
+  const originalToken = new URL(beforeMove.url).hash.slice(1);
+  const openTimeline = async (token: string, status: number) => {
+    const response = await app.request("/v1/staff-timeline", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, status, await response.clone().text());
+    return response.json();
+  };
+  await openTimeline(originalToken, 200);
+
+  const moved = await call(workflowPath, 200, manager, {
+    requestId: randomUUID(),
+    expectedRevision: workflow.revision,
+    expectedBookingRevision: workflow.bookingRevision,
+    action: {
+      kind: "move_day",
+      eventDayId: confirmedDay.id,
+      day: {
+        date: "2099-03-09",
+        startsAt: "2099-03-09T23:30:00+08:00",
+        endsAt: "2099-03-10T01:00:00+08:00",
+        guestCount: confirmedDay.guestCount,
+        packageId: confirmedDay.packageId,
+        venueId: confirmedDay.venueId,
+        setup: confirmedDay.setup,
+        notes: confirmedDay.notes,
+        services: [],
+      },
+      checks: { date_and_crew: { status: "works", note: null } },
+    },
+  });
+  const original = moved.days.find(
+    (day: { id: string }) => day.id === confirmedDay.id,
+  );
+  const replacement = moved.days.find(
+    (day: { id: string }) => day.id === original.replacementEventDayId,
+  );
+  assert.equal(original.status, "moved");
+  assert.equal(replacement.status, "scheduled");
+  assert.equal(replacement.packageId, confirmedDay.packageId);
+  assert.equal(replacement.date, "2099-03-09");
+  assert.equal(replacement.endDate, "2099-03-10");
+  assert.equal(
+    (
+      await db
+        .selectFrom("event_days")
+        .select("staff_link_token")
+        .where("id", "=", replacement.id)
+        .executeTakeFirstOrThrow()
+    ).staff_link_token,
+    null,
+  );
+  await openTimeline(originalToken, 404);
+  const movedStaff = await call(
+    `${preparationPath}/days/${replacement.id}/staff-link`,
+    200,
+    manager,
+    { action: "create" },
+  );
+  const movedToken = new URL(movedStaff.url).hash.slice(1);
+  assert.notEqual(movedToken, originalToken);
+  const staff = await openTimeline(movedToken, 200);
+  assert.equal(staff.day, "2099-03-09");
+  assert.deepEqual(
+    await db
+      .selectFrom("inquiry_event_briefs")
+      .select(["event_day_id", "quotation_id"])
+      .where("booking_request_id", "=", booking.id)
+      .execute(),
+    briefs,
+  );
 });

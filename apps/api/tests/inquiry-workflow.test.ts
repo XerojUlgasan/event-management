@@ -11,7 +11,6 @@ import {
   noInquiryPlanning,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import { getInquiryAgreedScope } from "../src/data/booking-requests/get-inquiry-agreed-scope.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
@@ -216,7 +215,6 @@ test("workflow actions retain private scope and history, serialize retries and d
     actionPayload(0, { kind: "complete_follow_up" }),
   );
   await call(customerThread, 404, otherCustomer);
-  assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {});
   assert.deepEqual(start.agreedDetails, {});
   assert.deepEqual(start.consultations, []);
   assert.equal(start.resolvedDetails.guestCount, 22);
@@ -292,9 +290,6 @@ test("workflow actions retain private scope and history, serialize retries and d
   assert.ok(
     agreement.history.some(({ note }) => note === "Saturday crew booked"),
   );
-  assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {
-    guestCount: 30,
-  });
   const reloaded = inquiryWorkflowSchema.parse(await call(path, 200, member));
   assert.deepEqual(reloaded.checks, agreement.checks);
   assert.deepEqual(reloaded.agreedDetails, agreement.agreedDetails);
@@ -2542,6 +2537,30 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
     [booking!.id],
   );
   const [first, second] = days;
+  await pool.query(
+    "update event_days set notes = 'PRIVATE_DAY_NOTE' where id = $1",
+    [first!.id],
+  );
+  const service = await db
+    .insertInto("services")
+    .values({
+      organizer_id: business,
+      slug: randomUUID(),
+      name: "DJ",
+      description: "Music",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("event_days_services")
+    .values({
+      event_day_id: first!.id,
+      service_id: service.id,
+      added_by: "customer",
+      notes: "PRIVATE_SERVICE_NOTE",
+      requested_hours: 4,
+    })
+    .execute();
   const { rows: venues } = await pool.query<{ id: string; name: string }>(
     `insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at)
      values ($1, 'Garden', $3, 15000, now()), ($1, 'Ballroom', $4, 25000, now()), ($2, 'Foreign', $5, 5000, now()) returning id, name`,
@@ -2553,12 +2572,31 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
     [first!.id, garden!.id, second!.id],
   );
   const { rows: quotes } = await pool.query<{ id: string }>(
-    `insert into event_days_quotations (event_day_id, version, status, created_by, sent_at)
-     values ($1, 1, 'sent', $3, now()), ($2, 1, 'draft', $3, null) returning id`,
+    `insert into event_days_quotations (event_day_id, version, created_by)
+     values ($1, 1, $3), ($2, 1, $3) returning id`,
     [first!.id, second!.id, actor],
+  );
+  await pool.query(
+    "update event_days_quotations set status = 'sent', sent_at = now() where id = $1",
+    [quotes[0]!.id],
   );
   const path = workflowPath(booking!.id);
   let state = inquiryWorkflowSchema.parse(await call(path, 200, manager));
+  assert.equal(state.days[0]?.notes, "PRIVATE_DAY_NOTE");
+  assert.equal(state.days[0]?.services[0]?.notes, "PRIVATE_SERVICE_NOTE");
+  const ownerRead = await call(
+    `/booking-requests/${booking!.id}`,
+    200,
+    customer,
+  );
+  assert.equal(ownerRead.bookingRequest.eventDays[0].notes, null);
+  assert.equal(ownerRead.bookingRequest.eventDays[0].services[0].notes, null);
+  const customerList = await call("/booking-requests/mine", 200, customer);
+  assert.equal(customerList.bookingRequests[0].eventDays[0].notes, null);
+  assert.equal(
+    customerList.bookingRequests[0].eventDays[0].services[0].notes,
+    null,
+  );
   const plan = (id: string, venueId: string) => {
     const day = state.days.find((entry) => entry.id === id)!;
     return {

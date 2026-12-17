@@ -1,8 +1,7 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { type SaveRequestedDayTimesInput } from "../../controllers/booking-requests/schemas.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
-import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
 import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { updateRequestedDayTimesData } from "../../data/booking-requests/update-requested-days.js";
@@ -13,7 +12,7 @@ import { requestedDayTimesError } from "./requested-day-times.js";
 export async function saveRequestedDayTimesService(
   db: Kysely<DB>,
   id: string,
-  date: string,
+  eventDayId: string,
   customerId: string,
   input: SaveRequestedDayTimesInput,
 ) {
@@ -39,22 +38,22 @@ export async function saveRequestedDayTimesService(
     if (row.revision !== input.expectedUpdatedAt)
       return error("Booking request changed. Refresh and try again", 409);
 
-    const days = (await listRequestedDaySchedulesData(trx, [id])).get(id);
-
-    const day = days?.find((day) => day.date === date);
-
-    if (!day) return error("Requested day not found", 404);
-
     // Serialize against confirmation, quote delivery and other edits after the booking lock.
     const lockedDay = await trx
       .selectFrom("event_days")
-      .select(["id", "starts_at", "ends_at"])
+      .select([
+        "id",
+        "starts_at",
+        "ends_at",
+        sql<string>`event_date::text`.as("date"),
+      ])
       .where("booking_request_id", "=", id)
-      .where("id", "=", day.id)
+      .where("id", "=", eventDayId)
       .where("status", "=", "requested")
       .forUpdate()
       .executeTakeFirst();
     if (!lockedDay) return error("Requested day not found", 404);
+    const { date } = lockedDay;
 
     const invalid = requestedDayTimesError(
       date,
@@ -81,10 +80,15 @@ export async function saveRequestedDayTimesService(
     )
       return (await bookingRequestDtos(trx, [row]))[0]!;
 
-    const updated = await updateRequestedDayTimesData(trx, id, day.id, input);
+    const updated = await updateRequestedDayTimesData(
+      trx,
+      id,
+      lockedDay.id,
+      input,
+    );
     await recordDayQuotationReviews(trx, {
       bookingId: id,
-      eventDayId: day.id,
+      eventDayId: lockedDay.id,
       actorId: customerId,
       changes: [{ type: "schedule", previous, current }],
     });

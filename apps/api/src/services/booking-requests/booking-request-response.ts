@@ -1,13 +1,23 @@
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
+import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { DB, BookingRequests } from "../../db/types.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
+export function hidePrivateDayNotes(day: BookingEventDay): BookingEventDay {
+  return {
+    ...day,
+    notes: null,
+    services: day.services.map((service) => ({ ...service, notes: null })),
+  };
+}
+
 export async function bookingRequestDtos(
   db: Database,
   rows: (Selectable<BookingRequests> & { revision: string })[],
+  includePrivateDayNotes = false,
 ) {
   if (!rows.length) return [];
 
@@ -57,6 +67,8 @@ export async function bookingRequestDtos(
     )
       throw new Error("Expected a submitted booking request");
 
+    const eventDays = days.get(row.id) ?? [];
+
     return {
       id: row.id,
       organizerId: row.organizer_id,
@@ -69,7 +81,9 @@ export async function bookingRequestDtos(
         notes: row.notes,
         budget: row.budget,
       }),
-      eventDays: days.get(row.id) ?? [],
+      eventDays: includePrivateDayNotes
+        ? eventDays
+        : eventDays.map(hidePrivateDayNotes),
       salesMilestone: byId.get(row.id) ?? null,
       status: row.status,
       submittedAt: row.submitted_at.toISOString(),

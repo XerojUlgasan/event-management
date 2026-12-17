@@ -42,7 +42,11 @@ export async function customPackageResult(
       after: pkg,
     }),
   });
-  const [bookingRequest] = await bookingRequestDtos(trx, [updatedBooking]);
+  const [bookingRequest] = await bookingRequestDtos(
+    trx,
+    [updatedBooking],
+    true,
+  );
 
   return { package: pkg, bookingRequest };
 }

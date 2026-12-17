@@ -156,7 +156,7 @@ async function loadReview(
           }
         : null,
   });
-  return { state, brief, workflow };
+  return { state, brief, workflow, day };
 }
 
 export function getInquiryConfirmation(
@@ -231,6 +231,20 @@ export function confirmInquiry(
         event_day_id: input.eventDayId,
         quotation_id: input.quotationId,
         confirmed_by: viewer.actorId,
+        rule_snapshot: JSON.stringify({
+          selections: {
+            packageName: review.day.packageName,
+            packageMaxGuests: review.day.packageMaxGuests,
+            venueName: review.day.venueName,
+            services: review.day.services.map(
+              ({ serviceId, name, included }) => ({
+                serviceId,
+                name,
+                included,
+              }),
+            ),
+          },
+        }),
         tasks: JSON.stringify(
           followUp ? [{ action: followUp.action, dueOn: followUp.dueOn }] : [],
         ),

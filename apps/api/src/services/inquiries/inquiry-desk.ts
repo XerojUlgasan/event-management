@@ -99,7 +99,11 @@ export async function listInquiryDesk(
         }),
       );
 
-      const bookings = await bookingRequestDtos(trx, page.items);
+      const bookings = await bookingRequestDtos(
+        trx,
+        page.items,
+        !scope.storefrontOnly,
+      );
 
       return {
         bookingRequests: bookings.map((booking, index) => ({
@@ -130,7 +134,11 @@ export async function getInquiryDeskDetail(
 
       if (!row) return null;
 
-      const [bookingRequest] = await bookingRequestDtos(trx, [row]);
+      const [bookingRequest] = await bookingRequestDtos(
+        trx,
+        [row],
+        !scope.storefrontOnly,
+      );
       const booking = bookingRequest!;
 
       const selections = await trx

@@ -31,6 +31,7 @@ import {
 } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
+import { hidePrivateDayNotes } from "./booking-request-response.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
@@ -185,10 +186,7 @@ async function loadHistory(
   if (!state.canManageDays) {
     return {
       ...state,
-      days: state.days.map((day) => ({
-        ...day,
-        services: day.services.map((service) => ({ ...service, notes: null })),
-      })),
+      days: state.days.map(hidePrivateDayNotes),
       checks: [],
       followUp: null,
       consultations: state.consultations.map((entry) => ({

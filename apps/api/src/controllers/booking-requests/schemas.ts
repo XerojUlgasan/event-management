@@ -41,8 +41,8 @@ export const saveRequestedDayTimesSchema = z
   .strict();
 
 export const requestedDayParams = z.object({
-  id: z.string().uuid(),
-  date: requestedDateSchema,
+  id: z.uuid().toLowerCase(),
+  eventDayId: z.uuid().toLowerCase(),
 });
 
 export type SaveRequestedDayTimesInput = z.infer<

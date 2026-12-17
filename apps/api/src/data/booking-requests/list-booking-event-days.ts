@@ -1,9 +1,11 @@
 import {
   bookingEventDaySchema,
+  bookingDayServiceSchema,
   type BookingEventDay,
 } from "@event-management/contracts/booking-requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
@@ -14,6 +16,20 @@ export const publicEventDay = (day: PlanningDay) =>
   bookingEventDaySchema.parse(day);
 
 export const quotedEventDay = publicEventDay;
+
+const confirmedSelectionsSchema = z.object({
+  selections: bookingEventDaySchema
+    .pick({ packageName: true, packageMaxGuests: true, venueName: true })
+    .extend({
+      services: z.array(
+        bookingDayServiceSchema.pick({
+          serviceId: true,
+          name: true,
+          included: true,
+        }),
+      ),
+    }),
+});
 
 export async function listBookingEventDaysData(
   db: Kysely<DB>,
@@ -30,6 +46,11 @@ export async function listBookingEventDaysData(
     .leftJoin("venues as v", "v.id", "dv.venue_id")
     .leftJoin("event_days_package as dp", "dp.event_day_id", "d.id")
     .leftJoin("packages as p", "p.id", "dp.package_id")
+    .leftJoin("inquiry_event_briefs as brief", (join) =>
+      join
+        .onRef("brief.event_day_id", "=", "d.id")
+        .onRef("brief.booking_request_id", "=", "b.id"),
+    )
     .select([
       "d.id",
       "d.booking_request_id",
@@ -49,6 +70,7 @@ export async function listBookingEventDaysData(
       "p.name as package_name",
       "p.max_guests as package_max_guests",
       "p.canvas",
+      "brief.rule_snapshot",
     ])
     .where("d.booking_request_id", "in", bookingIds)
     .orderBy("d.event_date")
@@ -78,6 +100,11 @@ export async function listBookingEventDaysData(
     : [];
 
   for (const row of days) {
+    const snapshot = confirmedSelectionsSchema.safeParse(row.rule_snapshot);
+    const selections = snapshot.success ? snapshot.data.selections : undefined;
+    const confirmedServices = new Map(
+      selections?.services.map((service) => [service.serviceId, service]),
+    );
     const included = row.canvas
       ? canvasServiceIds(storedSectionsSchema.parse(row.canvas))
       : new Set<string>();
@@ -96,23 +123,27 @@ export async function listBookingEventDaysData(
       notes: row.notes,
       status: row.status,
       venueId: row.venue_id,
-      venueName: row.venue_name,
+      venueName: selections ? selections.venueName : row.venue_name,
       packageId: row.package_id,
-      packageName: row.package_name,
-      packageMaxGuests: row.package_max_guests,
+      packageName: selections ? selections.packageName : row.package_name,
+      packageMaxGuests: selections
+        ? selections.packageMaxGuests
+        : row.package_max_guests,
       replacementEventDayId: row.replacement_event_day_id,
       updatedAt: row.updated_at.toISOString(),
       services: assignments
         .filter((service) => service.event_day_id === row.id)
         .map((service) => ({
           serviceId: service.service_id,
-          name: service.name,
+          name: confirmedServices.get(service.service_id)?.name ?? service.name,
           requestedHours:
             service.requested_hours == null
               ? null
               : Number(service.requested_hours),
           notes: service.notes,
-          included: included.has(service.service_id),
+          included:
+            confirmedServices.get(service.service_id)?.included ??
+            included.has(service.service_id),
         })),
     });
 

@@ -84,7 +84,6 @@ export async function getOwnedBookingPlan({
       "d.starts_at",
       "d.ends_at",
       "d.setup",
-      "d.notes",
       "v.name as venue_name",
       "p.name as package_name",
     ])
@@ -98,7 +97,7 @@ export async function getOwnedBookingPlan({
     ? await db
         .selectFrom("event_days_services as ds")
         .innerJoin("services as s", "s.id", "ds.service_id")
-        .select(["ds.event_day_id", "s.name", "ds.requested_hours", "ds.notes"])
+        .select(["ds.event_day_id", "s.name", "ds.requested_hours"])
         .where(
           "ds.event_day_id",
           "in",
@@ -209,7 +208,6 @@ export async function getBookingDetailsService({
               starts_at,
               ends_at,
               setup,
-              notes,
               venue_name,
               package_name,
             }) => ({
@@ -219,15 +217,13 @@ export async function getBookingDetailsService({
               startsAt: starts_at?.toISOString() ?? null,
               endsAt: ends_at?.toISOString() ?? null,
               setup,
-              notes,
               venueName: venue_name,
               packageName: package_name,
               services: plan.services
                 .filter((s) => s.event_day_id === id)
-                .map(({ name, requested_hours, notes }) => ({
+                .map(({ name, requested_hours }) => ({
                   name,
                   requestedHours: safeHours(requested_hours),
-                  notes,
                 })),
             }),
           ),

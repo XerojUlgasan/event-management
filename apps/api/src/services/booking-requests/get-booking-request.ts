@@ -19,7 +19,15 @@ export async function getBookingRequestService(
       storefrontOnly,
     );
 
-    return row ? (await bookingRequestDtos(reader, [row]))[0]! : null;
+    return row
+      ? (
+          await bookingRequestDtos(
+            reader,
+            [row],
+            !customerId && !storefrontOnly,
+          )
+        )[0]!
+      : null;
   }
 
   return db.isTransaction
