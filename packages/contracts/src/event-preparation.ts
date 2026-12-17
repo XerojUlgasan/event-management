@@ -179,6 +179,7 @@ export const customerEventPreparationSchema = z.object({
   ),
   activities: z.array(
     z.object({
+      eventDayId: id,
       eventDay: z.iso.date(),
       scheduledAt: instant,
       activity: title,

@@ -165,13 +165,18 @@ export const quotationEstimateItemSchema = z.strictObject({
   blockers: z.array(z.string()),
 });
 
-export const quotationPreparationSchema = z.strictObject({
-  ...sourceFields,
-  bookingRequestId: id,
-  blockers: z.array(z.string()),
-  draft: quotationDraftSchema.nullable(),
-  items: z.array(quotationEstimateItemSchema),
-});
+export const quotationPreparationSchema = z
+  .strictObject({
+    ...sourceFields,
+    bookingRequestId: id,
+    blockers: z.array(z.string()),
+    draft: quotationDraftSchema.nullable(),
+    items: z.array(quotationEstimateItemSchema),
+  })
+  .refine(
+    ({ eventDayId, draft }) => !draft || draft.eventDayId === eventDayId,
+    { message: "Draft must belong to the selected day", path: ["draft"] },
+  );
 
 const sentItemFields = {
   ...itemFields,
@@ -204,6 +209,22 @@ export const quotationSchema = z.strictObject({
   items: z.array(quotationItemSchema),
   totalAmountMinor: amount,
 });
+
+export const quotationHistorySchema = z
+  .strictObject({
+    eventDayId: id,
+    quotations: z.array(quotationSchema),
+    currentOffer: quotationSchema.nullable(),
+    nextCursor: z.string().nullable(),
+  })
+  .refine(
+    ({ eventDayId, quotations, currentOffer }) =>
+      quotations.every((quotation) => quotation.eventDayId === eventDayId) &&
+      (!currentOffer ||
+        (currentOffer.eventDayId === eventDayId &&
+          currentOffer.status === "sent")),
+    "Quotation history and current offer must belong to the selected day",
+  );
 
 // Only organizer endpoints may return change snapshots and reviewer identities.
 const snapshot = z.record(z.string(), z.json());
@@ -255,6 +276,8 @@ export type QuotationDraft = z.infer<typeof quotationDraftSchema>;
 export type QuotationPreparation = z.infer<typeof quotationPreparationSchema>;
 
 export type Quotation = z.infer<typeof quotationSchema>;
+
+export type QuotationHistory = z.infer<typeof quotationHistorySchema>;
 
 export type QuotationReview = z.infer<typeof quotationReviewSchema>;
 

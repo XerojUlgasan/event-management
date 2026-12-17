@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bookingEventDaySchema } from "./booking-requests.js";
 import { quotationSchema } from "./quotations.js";
 
 const id = z.uuid().toLowerCase();
@@ -13,14 +14,16 @@ export const confirmInquirySchema = z.strictObject({
   quotationId: id,
 });
 
-const confirmedDaySchema = z.strictObject({
-  id,
-  date: z.iso.date(),
-  startsAt: z.iso.datetime({ offset: true }).nullable(),
-  endsAt: z.iso.datetime({ offset: true }).nullable(),
-  endDate: z.iso.date().nullable(),
-  status: z.enum(["requested", "scheduled", "postponed", "moved", "cancelled"]),
-});
+const confirmedDaySchema = bookingEventDaySchema
+  .pick({
+    id: true,
+    date: true,
+    startsAt: true,
+    endsAt: true,
+    endDate: true,
+    status: true,
+  })
+  .strict();
 
 export const confirmationStateSchema = z
   .strictObject({
@@ -53,6 +56,15 @@ export const confirmationStateSchema = z
         (brief.day.id === eventDayId &&
           brief.quotation.eventDayId === eventDayId)),
     "Quotation and brief must belong to the selected day",
+  )
+  .refine(
+    ({ canConfirm, readOnly, blockers, currentQuote, brief }) =>
+      !canConfirm ||
+      (!readOnly && blockers.length === 0 && currentQuote !== null && !brief),
+    {
+      message: "Confirmation requires a current quote and no blockers",
+      path: ["canConfirm"],
+    },
   );
 
 export type ConfirmationState = z.infer<typeof confirmationStateSchema>;

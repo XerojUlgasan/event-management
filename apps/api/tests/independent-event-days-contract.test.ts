@@ -6,8 +6,16 @@ import {
   bookingDraftPatchSchema,
   requestedDaysSchema,
 } from "@event-management/contracts/booking-draft";
+import {
+  createBookingRequestSchema,
+  inquiryTerminalState,
+  saveRequestedDayTimesSchema,
+} from "@event-management/contracts/booking-requests";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
-import { confirmInquirySchema } from "@event-management/contracts/inquiry-confirmation";
+import {
+  confirmationStateSchema,
+  confirmInquirySchema,
+} from "@event-management/contracts/inquiry-confirmation";
 import {
   applicableInquiryDayChecks,
   saveInquiryWorkflowSchema,
@@ -15,12 +23,15 @@ import {
 import {
   keepQuotationSchema,
   organizerQuotationComparisonSchema,
+  quotationHistorySchema,
   quotationItemInputSchema,
   quotationItemSchema,
   quotationSchema,
   saveQuotationDraftSchema,
   sendQuotationSchema,
 } from "@event-management/contracts/quotations";
+import { notificationContentSchema } from "@event-management/contracts/notifications";
+import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
 
 const ids = {
   first: "11111111-1111-4111-8111-111111111111",
@@ -74,6 +85,14 @@ test("dated submissions retain each day's selections and allow shared catalog it
     ],
   );
   assert.equal(organizerInquirySchema.safeParse(inquiry).success, true);
+  assert.equal(createBookingRequestSchema.safeParse(inquiry).success, true);
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...inquiry,
+      submissionKey: undefined,
+    }).success,
+    false,
+  );
 });
 
 test("submitted days reject missing, impossible, flexible, duplicate and legacy inputs", () => {
@@ -144,6 +163,13 @@ test("draft day edits retain identity, selections, and sibling day", () => {
       .success,
     false,
   );
+  assert.equal(
+    bookingDraftPatchSchema.safeParse({
+      upsertDays: [{ eventDayId: ids.first, date: "2027-01-18" }],
+      removeDayIds: [ids.first],
+    }).success,
+    false,
+  );
 });
 
 const baseDay = {
@@ -165,6 +191,17 @@ const workflow = (action: unknown) =>
   });
 
 test("workflow actions use event day IDs, specific dates and valid clocks", () => {
+  const overnight = {
+    startsAt: "2027-01-15T20:00:00+08:00",
+    endsAt: "2027-01-16T01:00:00+08:00",
+  };
+  assert.equal(
+    saveRequestedDayTimesSchema.safeParse({
+      ...overnight,
+      expectedUpdatedAt: "2027-01-01T00:00:00.000Z",
+    }).success,
+    true,
+  );
   assert.equal(
     workflow({
       kind: "record_check",
@@ -183,10 +220,19 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
     workflow({
       kind: "move_day",
       eventDayId: ids.first,
-      day: baseDay,
+      day: { ...baseDay, ...overnight },
       checks: { date_and_crew: { status: "works", note: null } },
     }).success,
     true,
+  );
+  assert.equal(
+    workflow({
+      kind: "move_day",
+      eventDayId: ids.first,
+      day: baseDay,
+      checks: { date_and_crew: { status: "works", note: null } },
+    }).success,
+    false,
   );
   assert.equal(
     workflow({
@@ -233,6 +279,22 @@ test("planning checks depend only on the selected day", () => {
     ["date_and_crew", "venue_and_setup", "services"],
   );
   assert.deepEqual(applicableInquiryDayChecks(baseDay), ["date_and_crew"]);
+});
+
+test("a confirmed Friday leaves a requested Saturday editable", () => {
+  const partial = {
+    status: "accepted",
+    salesMilestone: "booking_confirmed",
+    eventDays: [{ status: "scheduled" }, { status: "requested" }],
+  } as const;
+  assert.equal(inquiryTerminalState(partial), null);
+  assert.equal(
+    inquiryTerminalState({
+      ...partial,
+      eventDays: [{ status: "scheduled" }, { status: "scheduled" }],
+    }),
+    "confirmed",
+  );
 });
 
 const item = {
@@ -410,6 +472,77 @@ test("public quotation excludes private review snapshots and organizer compariso
       eventDayId: ids.first,
       quotation,
       reviews: [{ ...review, quotationId: ids.second }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    quotationHistorySchema.safeParse({
+      eventDayId: ids.second,
+      quotations: [quotation],
+      currentOffer: quotation,
+      nextCursor: null,
+    }).success,
+    false,
+  );
+  const pending = {
+    eventDayId: ids.first,
+    currentQuote: quotation,
+    canConfirm: false,
+    readOnly: false,
+    brief: null,
+    blockers: [{ kind: "review", message: "Review the venue change" }],
+  };
+  assert.equal(confirmationStateSchema.safeParse(pending).success, true);
+  assert.equal(
+    confirmationStateSchema.safeParse({ ...pending, canConfirm: true }).success,
+    false,
+  );
+});
+
+test("quotation notifications and Realtime messages carry the selected day", () => {
+  const payload = {
+    bookingRequestId: ids.request,
+    conversationId: ids.request,
+    eventDayId: ids.first,
+    quotationId: ids.quote,
+    version: 1,
+  };
+  assert.equal(
+    notificationContentSchema.safeParse({ type: "quotation_sent", payload })
+      .success,
+    true,
+  );
+  assert.equal(
+    notificationContentSchema.safeParse({
+      type: "quotation_sent",
+      payload: { ...payload, bookingReference: "legacy" },
+    }).success,
+    false,
+  );
+  const event = {
+    type: "conversation_message_added",
+    delivery: "inline",
+    conversationId: payload.conversationId,
+    message: {
+      id: ids.review,
+      body: "A quotation is ready for your review.",
+      images: [],
+      processing: null,
+      quotationId: ids.quote,
+      eventDayId: ids.first,
+      replyToMessageId: null,
+      senderId: ids.request,
+      senderRole: "admin",
+      senderName: "Organizer",
+      createdAt: "2027-01-01T00:00:00.000Z",
+      readAt: null,
+    },
+  };
+  assert.equal(conversationMessageAddedSchema.safeParse(event).success, true);
+  assert.equal(
+    conversationMessageAddedSchema.safeParse({
+      ...event,
+      message: { ...event.message, eventDayId: undefined },
     }).success,
     false,
   );

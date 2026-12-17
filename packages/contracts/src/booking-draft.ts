@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { servicePricingSchema } from "./catalog-service-terms.js";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
@@ -173,7 +172,18 @@ export const bookingDraftPatchSchema = z
         "Choose each day only once",
       ),
   })
-  .partial();
+  .partial()
+  .refine(
+    ({ upsertDays, removeDayIds }) => {
+      const removed = new Set(removeDayIds);
+
+      return !upsertDays?.some(({ eventDayId }) => removed.has(eventDayId));
+    },
+    {
+      message: "A day cannot be updated and removed together",
+      path: ["upsertDays"],
+    },
+  );
 
 export type BookingDraftPatch = z.infer<typeof bookingDraftPatchSchema>;
 
@@ -217,33 +227,3 @@ export function applyBookingDraftPatch(
 
   return next;
 }
-
-export const bookingAddonHoursSchema = z
-  .number()
-  .int()
-  .positive()
-  .max(MAX_BOOKING_ADDON_HOURS)
-  .nullable();
-
-export const bookingAddonOfferSchema = servicePricingSchema.safeExtend({
-  totalHours: bookingAddonHoursSchema,
-});
-
-export const reviewedServiceSchema = z
-  .strictObject({
-    id: id.optional(),
-    serviceId: id.nullable(),
-    name: z.string(),
-    hours: z.number().nullable(),
-    notes: z.string().nullable(),
-    included: z.boolean(),
-    updatedAt: z.string().nullable(),
-    catalogPricing: servicePricingSchema.optional(),
-    origin: z.literal("admin").optional(),
-    offer: bookingAddonOfferSchema.optional(),
-  })
-  .refine((row) => !row.offer || (!!row.id && !!row.serviceId), {
-    message: "A booking add-on requires a stable ID and a catalog service",
-  });
-
-export type ReviewedBookingService = z.infer<typeof reviewedServiceSchema>;
