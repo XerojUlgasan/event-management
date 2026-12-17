@@ -1,26 +1,23 @@
 import { messageBodyLimit } from "../constants/http.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import { edgeJobWorkers } from "../constants/edge-job-workers.js";
 import {
   CATALOG_JSON_BODY_LIMIT_BYTES,
-  getAllowedWebOrigins,
   MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
   SMALL_JSON_BODY_LIMIT_BYTES,
   AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES,
   BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES,
   bookingBodyLimit,
 } from "../constants/http.js";
+import { checkWriteOrigin, webCors } from "../middleware/cors.js";
 import type { HonoEnv } from "../types/hono.js";
 import {
   matchRouteFamily,
   routeFamilies,
   type RouteFamilyId,
 } from "./match-route.js";
-
-const allowedOrigins = getAllowedWebOrigins();
 
 const loaders = {
   "message-images": () => import("../controllers/message-images/index.js"),
@@ -228,35 +225,8 @@ function stripMountPrefix(request: Request) {
 
 export const app = new OpenAPIHono<HonoEnv>();
 
-app.use(
-  "*",
-  cors({
-    origin: (origin) =>
-      origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
-    credentials: true,
-    allowHeaders: [
-      "Authorization",
-      "Content-Type",
-      "X-Organizer-Slug",
-      "X-Organizer-Id",
-    ],
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  }),
-);
-
-app.use("/v1/*", async (c, next) => {
-  const origin = c.req.header("origin");
-
-  if (
-    ["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method) &&
-    origin &&
-    !allowedOrigins.includes(origin)
-  ) {
-    return c.json({ error: "Origin is not allowed" }, 403);
-  }
-
-  await next();
-});
+app.use("*", webCors);
+app.use("/v1/*", checkWriteOrigin);
 
 app.all("/openapi.json", (c) =>
   loadDocumentation().then((docs) => docs.fetch(c.req.raw)),
