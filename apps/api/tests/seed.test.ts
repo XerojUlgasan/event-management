@@ -696,13 +696,14 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     const submissions = await rolloutPool.query<{
       id: string;
       booking_id: string;
+      submission_key: string;
     }>(`
-      SELECT a.id, b.id AS booking_id
+      SELECT a.id, b.id AS booking_id, b.submission_key
       FROM audit_events a
       LEFT JOIN booking_requests b ON b.id = a.entity_id
         AND a.entity_type = 'booking_request'
         AND a.actor_id = b.customer_id AND a.organizer_id = b.organizer_id
-        AND a.created_at = b.submitted_at AND b.submission_key IS NULL
+        AND a.created_at = b.submitted_at
         AND a.action = 'booking_request.submitted_manual'
       WHERE a.action IN ('booking_request.submitted_manual', 'booking_request.submitted_storefront')
     `);
@@ -712,8 +713,12 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       11,
     );
 
-    for (const { id, booking_id } of submissions.rows) {
+    for (const { id, booking_id, submission_key } of submissions.rows) {
       assert.ok(booking_id);
+      assert.equal(
+        submission_key,
+        scenarioId(`rollout:submission:${booking_id}`),
+      );
       assert.equal(id, scenarioId(`rollout:submitted-audit:${booking_id}`));
     }
 
@@ -849,6 +854,25 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         AND confirmation.created_at = brief.confirmed_at
     `);
     assert.equal(confirmedInMessages.rowCount, 3);
+
+    const pinnedSelections = await rolloutPool.query(`
+      SELECT b.event_day_id FROM inquiry_event_briefs b
+      JOIN event_days_package p ON p.event_day_id = b.event_day_id
+      JOIN packages pkg ON pkg.id = p.package_id
+      JOIN event_days_venue v ON v.event_day_id = b.event_day_id
+      JOIN venues venue ON venue.id = v.venue_id
+      JOIN event_days_services s ON s.event_day_id = b.event_day_id
+      JOIN services service ON service.id = s.service_id
+      WHERE b.rule_snapshot->'selections' @> jsonb_build_object(
+        'packageName', pkg.name, 'packageMaxGuests', pkg.max_guests, 'venueName', venue.name)
+      GROUP BY b.event_day_id, b.rule_snapshot
+      HAVING jsonb_array_length(b.rule_snapshot->'selections'->'services') = count(*)
+        AND b.rule_snapshot->'selections'->'services' @> jsonb_agg(jsonb_build_object(
+          'serviceId', service.id, 'name', service.name, 'included',
+          pkg.canvas @> jsonb_build_array(jsonb_build_object('widgets', jsonb_build_array(
+            jsonb_build_object('type', 'service', 'serviceId', service.id))))))
+    `);
+    assert.equal(pinnedSelections.rowCount, 3);
 
     const mixed = await rolloutPool.query(`
       SELECT planning.guest_count, review.previous_snapshot, review.current_snapshot FROM booking_requests b

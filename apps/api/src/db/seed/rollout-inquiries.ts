@@ -57,6 +57,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     id,
     organizer_id: organizerId,
     customer_id: customer.id,
+    submission_key: idFor("submission"),
     event_type: catalog.eventType,
     time_zone: "Asia/Manila",
     contact_name: customer.display_name ?? "Demo customer",
@@ -449,9 +450,16 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         confirmed_at: confirmedAt,
         evidence: "Customer agreed to the quotation in Messages.",
         rule_snapshot: JSON.stringify({
-          authority: "owner_or_admin",
-          evidencePrompt: "Record the customer's agreement.",
-          revision: idFor("confirmation-rule"),
+          selections: {
+            packageName: pkg.name,
+            packageMaxGuests: pkg.max_guests,
+            venueName: catalog.venue.name,
+            services: catalog.services.map(({ id, name }) => ({
+              serviceId: id,
+              name,
+              included: catalog.includedServiceIds.has(id),
+            })),
+          },
         }),
       })
       .execute();
