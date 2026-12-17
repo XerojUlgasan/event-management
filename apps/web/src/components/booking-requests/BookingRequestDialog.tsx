@@ -33,7 +33,7 @@ import {
   requestedDateFields,
   requestedDateErrors,
 } from "../../lib/utils/booking-requests/booking-dates";
-import { InquiryDateFields } from "./InquiryDateFields";
+import { InquiryDateFields, SavedDateNote } from "./InquiryDateFields";
 import { ApiError } from "../../lib/http/request";
 import { priceLabel } from "../../lib/utils/formatting/money";
 import { AuthProvider } from "../../lib/auth/AuthProvider";
@@ -164,9 +164,7 @@ export function BookingRequestDialog({
             ? ""
             : oldType
         : "",
-      dateFlexible: old?.dateFlexible === true,
-      datePreference:
-        typeof old?.datePreference === "string" ? old.datePreference : "",
+      savedDateNote: old?.savedDateNote,
       dates:
         Array.isArray(old?.dates) &&
         old.dates.every((date) => typeof date === "string") &&
@@ -565,7 +563,7 @@ export function BookingRequestDialog({
     </FormField>
   );
 
-  const props = (key: Exclude<keyof Fields, "dates" | "dateFlexible">) => ({
+  const props = (key: Exclude<keyof Fields, "dates" | "savedDateNote">) => ({
     value: fields[key],
     onChange: (
       e: React.ChangeEvent<
@@ -638,12 +636,9 @@ export function BookingRequestDialog({
               <div>
                 <dt>Requested dates</dt>
                 <dd>
-                  {fields.dateFlexible
-                    ? ["Flexible date", fields.datePreference.trim()]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : fields.dates.filter(Boolean).sort().join(", ") ||
-                      "Date not provided"}
+                  {fields.dates.filter(Boolean).sort().join(", ") ||
+                    "Date not provided"}
+                  <SavedDateNote note={fields.savedDateNote} />
                 </dd>
               </div>
               <div>

@@ -53,6 +53,7 @@ import {
 import { canUseCustomerWorkspace } from "../app/routes";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 import { AuthDialog } from "../auth/AuthDialog";
+import { SavedDateNote } from "./InquiryDateFields";
 import { StorefrontInquiryFields } from "./StorefrontInquiryFields";
 import {
   InquiryCategoryCards,
@@ -93,8 +94,6 @@ function newFields(): InquiryFields {
     contactName: "",
     phoneNumber: "",
     dates: [""],
-    dateFlexible: false,
-    datePreference: "",
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Asia/Manila",
     venueMode: "",
     venueDetails: "",
@@ -1188,13 +1187,11 @@ function InquiryFieldReview({
 }: {
   draft: InquiryDraft;
 }) {
-  const dates = fields.dateFlexible
-    ? ["Flexible date", fields.datePreference].filter(Boolean).join(" · ")
-    : fields.dates
-        .filter(Boolean)
-        .sort()
-        .map((date) => formatEnPhDate(new Date(`${date}T00:00:00Z`), "UTC"))
-        .join(", ");
+  const dates = fields.dates
+    .filter(Boolean)
+    .sort()
+    .map((date) => formatEnPhDate(new Date(`${date}T00:00:00Z`), "UTC"))
+    .join(", ");
 
   const venue = selections.venue
     ? ""
@@ -1219,15 +1216,18 @@ function InquiryFieldReview({
   ];
 
   return (
-    <dl className="salikha-inquiry-field-review">
-      {rows
-        .filter(([, value]) => value.trim())
-        .map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value.trim()}</dd>
-          </div>
-        ))}
-    </dl>
+    <>
+      <SavedDateNote note={fields.savedDateNote} />
+      <dl className="salikha-inquiry-field-review">
+        {rows
+          .filter(([, value]) => value.trim())
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value.trim()}</dd>
+            </div>
+          ))}
+      </dl>
+    </>
   );
 }

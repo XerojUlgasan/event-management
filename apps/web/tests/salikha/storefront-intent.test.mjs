@@ -498,8 +498,6 @@ test("a venue draft resumes for the same organizer across resolved listings", ()
       phoneNumber: "09171234567",
       dates: ["2099-03-01"],
       timeZone: "Asia/Manila",
-      dateFlexible: false,
-      datePreference: "",
       venueMode: "",
       venueDetails: "",
       guestCount: "50",
@@ -516,7 +514,15 @@ test("a venue draft resumes for the same organizer across resolved listings", ()
     service.storefrontResumeHref(returned),
     "/o/second-events/venues/hilltop-pavilion?inquiry=resume",
   );
-  assert.equal(service.saveStorefrontInquiryDraft(scope, draft), true);
+  const oldDraft = {
+    ...draft,
+    fields: {
+      ...draft.fields,
+      dateFlexible: false,
+      datePreference: "Hidden text",
+    },
+  };
+  assert.equal(service.saveStorefrontInquiryDraft(scope, oldDraft), true);
   assert.deepEqual(service.readStorefrontInquiryDraft(returned), {
     context: scope,
     draft,
@@ -537,7 +543,38 @@ test("a venue draft resumes for the same organizer across resolved listings", ()
   );
 });
 
-test("venue prefill shares selection editing, flexible dates and one send", async () => {
+test("resuming a flexible draft keeps answers and never requests hidden dates", async () => {
+  await mount();
+  await fillAndReview();
+  const { draft } = service.readStorefrontInquiryDraft(context);
+  service.saveStorefrontInquiryDraft(context, {
+    ...draft,
+    fields: {
+      ...draft.fields,
+      dateFlexible: true,
+      datePreference: "Any Saturday in June",
+      details: "Outdoor seating",
+    },
+  });
+  profile = { id: "customer-a", role: "customer" };
+  await mount(true);
+  assert.match(container.textContent, /Date not provided/);
+  assert.match(container.textContent, /Any Saturday in June/);
+  await click("Edit event details");
+  assert.equal(container.querySelector('[type="date"]').value, "");
+  await click("Save details");
+  await mount(true);
+  assert.match(container.textContent, /Any Saturday in June/);
+  await click("Submit Booking Request");
+  assert.deepEqual(posts[0].requestedDays, []);
+  assert.equal(posts[0].notes, "Outdoor seating");
+  assert.equal(posts[0].packageId, listing.id);
+  assert.ok(!("dateFlexible" in posts[0]));
+  assert.ok(!("datePreference" in posts[0]));
+  assert.ok(!("savedDateNote" in posts[0]));
+});
+
+test("venue prefill shares selection editing, optional dates and one send", async () => {
   profile = { id: "customer-a", role: "customer" };
   await mount(false, venue);
   await click("Book a venue");
@@ -547,10 +584,11 @@ test("venue prefill shares selection editing, flexible dates and one send", asyn
   );
   assert.equal(container.querySelector('[name="venueMode"]'), null);
   await enter('[name="eventType"]', "Wedding");
-  await act(async () =>
-    container.querySelector('[name="dateFlexible"]').click(),
+  assert.equal(
+    container.querySelector('[name="dateFlexible"], [name="datePreference"]'),
+    null,
   );
-  await enter('[name="datePreference"]', "Any Saturday in June");
+  assert.equal(container.querySelector('[type="date"]').required, false);
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
   await click("Continue to extras");
@@ -568,7 +606,7 @@ test("venue prefill shares selection editing, flexible dates and one send", asyn
   await click("Add Styling");
   await enter('[name="requestedHours-service-a"]', "3");
   await click("Review booking request");
-  assert.match(container.textContent, /Flexible date · Any Saturday in June/);
+  assert.match(container.textContent, /Date not provided/);
   assert.equal(posts.length, 0);
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
@@ -578,8 +616,8 @@ test("venue prefill shares selection editing, flexible dates and one send", asyn
     { serviceId: serviceItem.id, requestedHours: 3 },
   ]);
   assert.deepEqual(posts[0].requestedDays, []);
-  assert.equal(posts[0].dateFlexible, true);
-  assert.equal(posts[0].datePreference, "Any Saturday in June");
+  assert.ok(!("dateFlexible" in posts[0]));
+  assert.ok(!("datePreference" in posts[0]));
   assert.match(container.textContent, /Hilltop Pavilion/);
 });
 
@@ -697,6 +735,12 @@ test("Messages keeps reviewed fields and retries scoped to the originating threa
   await click("Services");
   await click("Select Styling");
   await enter('[name="requestedHours-service-a"]', "2");
+  assert.doesNotMatch(
+    container.textContent,
+    /My date is flexible|Preferred dates or months/,
+  );
+  assert.match(container.textContent, /Add another date/);
+  assert.equal(container.querySelector('[type="date"]').required, false);
   await enter('[name="eventType"]', "Event in the first thread");
   await enter('[type="date"]', "2099-08-18");
   await enter('[name="contactName"]', "Ana Reyes");
@@ -721,6 +765,9 @@ test("Messages keeps reviewed fields and retries scoped to the originating threa
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[0], posts[1]);
   assert.equal(posts[0].conversationId, "thread-one");
+  assert.deepEqual(posts[0].requestedDays, [{ date: "2099-08-18" }]);
+  assert.ok(!("dateFlexible" in posts[0]));
+  assert.ok(!("datePreference" in posts[0]));
   assert.equal(posts[0].venueId, venue.id);
   assert.deepEqual(posts[0].services, [
     { serviceId: serviceItem.id, requestedHours: 2 },
@@ -769,7 +816,7 @@ test("catalog and custom service details survive review, resume, and retry witho
       notes: "Include the rehearsal",
     },
   ]);
-  assert.equal(posts[0].dateFlexible, false);
+  assert.ok(!("dateFlexible" in posts[0]));
   assert.deepEqual(posts[0].requestedDays, []);
   assert.ok(!("durationMode" in posts[0]));
 });

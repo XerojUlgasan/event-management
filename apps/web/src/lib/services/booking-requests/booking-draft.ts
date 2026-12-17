@@ -1,3 +1,7 @@
+import {
+  restoreDraftDates,
+  type DateSelection,
+} from "../../utils/booking-requests/booking-dates";
 import type { PublicService } from "../../data/catalog/services";
 
 export type BookingAddon = {
@@ -11,12 +15,9 @@ import type { PublicPackage } from "../../data/catalog/packages";
 
 const KEY = "clemora-booking-draft";
 
-export type BookingDraftFields = {
+export type BookingDraftFields = DateSelection & {
   eventType: string;
   customEventType: string;
-  dateFlexible: boolean;
-  datePreference: string;
-  dates: string[];
   contactName: string;
   phoneNumber: string;
   specialRequests: string;
@@ -39,7 +40,7 @@ export function readBookingDraft(): BookingDraft | null {
       Number.isInteger(draft.item?.maxGuests) &&
       draft.fields &&
       typeof draft.fields === "object"
-      ? (draft as BookingDraft)
+      ? { ...draft, fields: restoreDraftDates(draft.fields) }
       : null;
   } catch {
     return null;

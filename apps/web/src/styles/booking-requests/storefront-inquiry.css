@@ -533,19 +533,11 @@
   flex: 1;
 }
 
-.salikha-inquiry-check,
 .salikha-inquiry-reference {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-}
-
-.salikha-inquiry-check {
-  cursor: pointer;
-}
-
-.salikha-inquiry-reference {
   color: var(--text-muted);
   font-size: 0.875rem;
 }

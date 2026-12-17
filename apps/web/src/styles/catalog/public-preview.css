@@ -539,9 +539,6 @@
   font-size: 13px;
   line-height: 1.45;
 }
-.booking-fields .salikha-inquiry-check {
-  display: flex;
-}
 .booking-fields .salikha-inquiry-date input[type="date"] {
   cursor: pointer;
 }

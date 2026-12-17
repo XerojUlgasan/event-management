@@ -1,12 +1,20 @@
 import "../../styles/booking-requests/storefront-inquiry.css";
 import { useId } from "react";
 import { Button, FormField, Input } from "@event-management/ui";
-import { MAX_PREFERRED_VENUE_LOCATION_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import {
   type DateSelection,
   earliestSelectableEventDate,
   maxInquiryDates,
 } from "../../lib/utils/booking-requests/booking-dates";
+
+export function SavedDateNote({ note }: { note?: string }) {
+  return note ? (
+    <p>
+      Your earlier draft said “{note}”. To send this preference, copy it into
+      your event details or note.
+    </p>
+  ) : null;
+}
 
 export function InquiryDateFields<T extends DateSelection>({
   fields,
@@ -38,98 +46,68 @@ export function InquiryDateFields<T extends DateSelection>({
           {errors.dates}
         </small>
       )}
-      <label className="salikha-inquiry-check">
-        <Input
-          variant="plain"
-          type="checkbox"
-          name="dateFlexible"
-          checked={fields.dateFlexible}
-          onChange={(event) =>
-            onChange({ ...fields, dateFlexible: event.target.checked })
-          }
-        />
-        My date is flexible
-      </label>
-      {fields.dateFlexible && (
-        <FormField
-          label="Preferred dates or months (optional)"
-          error={errors.datePreference}
-        >
-          {(props) => (
-            <Input
-              {...props}
-              name="datePreference"
-              maxLength={MAX_PREFERRED_VENUE_LOCATION_LENGTH}
-              value={fields.datePreference}
-              onChange={(event) =>
-                onChange({ ...fields, datePreference: event.target.value })
-              }
-            />
-          )}
-        </FormField>
-      )}
-      {!fields.dateFlexible &&
-        fields.dates.map((date, index) => (
-          <div className="salikha-inquiry-date" key={index}>
-            <FormField
-              label={
-                fields.dates.length === 1
-                  ? "Event date (optional)"
-                  : `Event date ${index + 1}`
-              }
-              htmlFor={`${dateId}-${index}`}
-              error={errors[`eventDate-${index + 1}`]}
-            >
-              {(props) => (
-                <Input
-                  {...props}
-                  name={`eventDate-${index + 1}`}
-                  type="date"
-                  required={fields.dates.length > 1}
-                  min={earliest}
-                  value={date}
-                  onClick={(event) => {
-                    if (!event.isTrusted) return;
+      <SavedDateNote note={fields.savedDateNote} />
+      {fields.dates.map((date, index) => (
+        <div className="salikha-inquiry-date" key={index}>
+          <FormField
+            label={
+              fields.dates.length === 1
+                ? "Event date (optional)"
+                : `Event date ${index + 1}`
+            }
+            htmlFor={`${dateId}-${index}`}
+            error={errors[`eventDate-${index + 1}`]}
+          >
+            {(props) => (
+              <Input
+                {...props}
+                name={`eventDate-${index + 1}`}
+                type="date"
+                required={fields.dates.length > 1}
+                min={earliest}
+                value={date}
+                onClick={(event) => {
+                  if (!event.isTrusted) return;
 
-                    try {
-                      event.currentTarget.showPicker?.();
-                    } catch {
-                      // Keep the native input usable if the browser blocks showPicker.
-                    }
-                  }}
-                  onChange={(event) =>
-                    onChange({
-                      ...fields,
-                      dates: fields.dates.map((value, row) =>
-                        row === index ? event.target.value : value,
-                      ),
-                    })
+                  try {
+                    event.currentTarget.showPicker?.();
+                  } catch {
+                    // Keep the native input usable if the browser blocks showPicker.
                   }
-                />
-              )}
-            </FormField>
-            {fields.dates.length > 1 && (
-              <Button
-                variant="secondary"
-                size="icon"
-                icon="close"
-                aria-label={`Remove event date ${index + 1}`}
-                onClick={() => {
+                }}
+                onChange={(event) =>
                   onChange({
                     ...fields,
-                    dates: fields.dates.filter((_, row) => row !== index),
-                  });
-                  window.requestAnimationFrame(() =>
-                    document
-                      .getElementById(`${dateId}-${Math.max(0, index - 1)}`)
-                      ?.focus(),
-                  );
-                }}
+                    dates: fields.dates.map((value, row) =>
+                      row === index ? event.target.value : value,
+                    ),
+                  })
+                }
               />
             )}
-          </div>
-        ))}
-      {!fields.dateFlexible && fields.dates.length < maxInquiryDates && (
+          </FormField>
+          {fields.dates.length > 1 && (
+            <Button
+              variant="secondary"
+              size="icon"
+              icon="close"
+              aria-label={`Remove event date ${index + 1}`}
+              onClick={() => {
+                onChange({
+                  ...fields,
+                  dates: fields.dates.filter((_, row) => row !== index),
+                });
+                window.requestAnimationFrame(() =>
+                  document
+                    .getElementById(`${dateId}-${Math.max(0, index - 1)}`)
+                    ?.focus(),
+                );
+              }}
+            />
+          )}
+        </div>
+      ))}
+      {fields.dates.length < maxInquiryDates && (
         <Button
           variant="secondary"
           size="small"
