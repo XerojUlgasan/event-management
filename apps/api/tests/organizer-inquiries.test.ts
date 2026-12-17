@@ -320,9 +320,7 @@ const submission = () => ({
   contactName: "Test Buyer",
   phoneNumber: "09171234567",
   timeZone: "Asia/Manila",
-  requestedDays: [{ date: "2099-07-08" }],
-  venueDetails: "Davao",
-  guestCount: 55,
+  requestedDays: [{ date: "2099-07-08", guestCount: 55 }],
   budget: "15000 PHP",
   notes: "Garden setup",
 });
@@ -578,7 +576,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const data = submission();
   const selected = {
     ...data,
-    packageId: alphaPackageId,
+    requestedDays: [{ ...data.requestedDays[0], packageId: alphaPackageId }],
   };
   const alphaPath = `/organizers/${alphaId}/inquiries`;
   const betaPath = `/organizers/${betaId}/inquiries`;
@@ -589,19 +587,21 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     (
       await request(alphaPath, buyer, {
         ...data,
-        packageId: betaPackageId,
+        requestedDays: [{ ...data.requestedDays[0], packageId: betaPackageId }],
       })
     ).status,
-    404,
+    409,
   );
   assert.equal(
     (
       await request(alphaPath, buyer, {
         ...data,
-        packageId: archivedPackageId,
+        requestedDays: [
+          { ...data.requestedDays[0], packageId: archivedPackageId },
+        ],
       })
     ).status,
-    404,
+    409,
   );
 
   const responses = await Promise.all([
@@ -618,7 +618,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
 
   assert.deepEqual(replay, alpha);
   const { rows } = await pool.query(
-    `select b.reference,
+    `select b.id,
       (select count(*) from booking_request_status_history h where h.booking_request_id = b.id)::int as statuses,
       (select count(*) from messages m where m.conversation_id = c.id)::int as messages
       from booking_requests b join conversations c on c.booking_request_id = b.id
@@ -626,20 +626,26 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     [data.submissionKey, alphaId],
   );
   assert.equal(rows.length, 1);
-  assert.match(rows[0].reference, /^BR-[A-F0-9-]{36}$/);
+  assert.equal(rows[0].id, alpha.inquiryId);
   assert.deepEqual([rows[0].statuses, rows[0].messages], [1, 1]);
 
   const betaResponse = await request(betaPath, buyer, {
     ...data,
-    packageId: betaPackageId,
+    requestedDays: [{ ...data.requestedDays[0], packageId: betaPackageId }],
   });
   assert.equal(betaResponse.status, 201, await betaResponse.clone().text());
   const beta = await betaResponse.json();
   assert.notEqual(beta.inquiryId, alpha.inquiryId);
 
+  const serviceData = submission();
   const serviceResponse = await request(alphaPath, buyer, {
-    ...submission(),
-    services: [{ serviceId: alphaServiceId }],
+    ...serviceData,
+    requestedDays: [
+      {
+        ...serviceData.requestedDays[0],
+        services: [{ serviceId: alphaServiceId }],
+      },
+    ],
   });
   assert.equal(
     serviceResponse.status,
@@ -738,22 +744,26 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   const { bookingRequest: alphaBooking } = await (
     await request(alphaBookingPath, alphaAdmin)
   ).json();
-  assert.equal(alphaBooking.packageId, alphaPackageId);
+  assert.equal(alphaBooking.eventDays[0].packageId, alphaPackageId);
   assert.equal(alphaBooking.organizerName, "Alpha Events");
-  assert.equal(alphaBooking.exceedsGuestCapacity, true);
+  assert.equal(alphaBooking.eventDays[0].guestCount, 55);
+  assert.equal(alphaBooking.eventDays[0].packageMaxGuests, 50);
   assert.equal(alphaBooking.status, "under_review");
   assert.equal(alphaBooking.inquiryDetails.budget, "15000 PHP");
   const { bookingRequest: betaBooking } = await (
     await request(betaBookingPath, betaAdmin)
   ).json();
-  assert.equal(betaBooking.packageId, betaPackageId);
-  assert.equal(alphaBooking.packageName, "Garden Wedding");
-  assert.equal(betaBooking.packageName, alphaBooking.packageName);
+  assert.equal(betaBooking.eventDays[0].packageId, betaPackageId);
+  assert.equal(alphaBooking.eventDays[0].packageName, "Garden Wedding");
+  assert.equal(
+    betaBooking.eventDays[0].packageName,
+    alphaBooking.eventDays[0].packageName,
+  );
   assert.equal(betaBooking.inquiryDetails.notes, "Garden setup");
   const serviceThread = await (
     await request(`${alphaInboxPath}/${service.conversationId}`, alphaAdmin)
   ).json();
-  assert.match(serviceThread.messages[0].body, /Alpha Florals/);
+  assert.equal(serviceThread.messages[0].body, "Garden setup");
 
   const reply = { requestId: randomUUID(), body: "Hello from Alpha Events" };
   assert.equal(
@@ -939,16 +949,9 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
 });
 
 test("ordinary bookings remain scoped to their organizer in multi-organizer mode", async () => {
-  const {
-    submissionKey: _submissionKey,
-    venueDetails,
-    notes,
-    budget: _budget,
-    ...fields
-  } = submission();
+  const { notes, ...fields } = submission();
   const created = await request("/booking-requests", buyer, {
     ...fields,
-    preferredVenueLocation: venueDetails,
     specialRequests: notes,
   });
   assert.equal(created.status, 201, await created.clone().text());
@@ -997,42 +1000,91 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   );
 });
 
-test("unified inquiry saves flexible dates and mixed organizer selections, and retries once", async () => {
+test("inquiry rejects flexible dates and invalid daily selections without partial writes", async () => {
   const venue = await pool.query(
     "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Garden Hall', 'inquiry-hall', now()) returning id",
-    [alphaId],
-  );
-  const second = await pool.query(
-    "insert into services (organizer_id, name, slug, description) values ($1, 'Music', 'inquiry-music', 'Music') returning id",
     [alphaId],
   );
   const otherService = await pool.query(
     "insert into services (organizer_id, name, slug, description) values ($1, 'Beta Music', 'inquiry-beta', 'Music') returning id",
     [betaId],
   );
-  const hiddenVenue = await pool.query(
-    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Hidden', 'inquiry-hidden', null) returning id",
-    [alphaId],
-  );
-  const input = {
-    ...submission(),
-    requestedDays: [],
-    dateFlexible: true,
-    datePreference: "Any Saturday",
+  const path = `/organizers/${alphaId}/inquiries`;
+  const base = submission();
+  const day = {
+    date: "2099-07-08",
+    guestCount: 55,
     packageId: alphaPackageId,
     venueId: venue.rows[0].id,
-    venueMode: "catalog",
     services: [
       { serviceId: alphaServiceId, requestedHours: 3, notes: "Ivory roses" },
-      { serviceId: second.rows[0].id },
-      {
-        customName: "Bilingual host",
-        requestedHours: 1.5,
-        notes: "Cebuano and English",
-      },
     ],
   };
-  const path = `/organizers/${alphaId}/inquiries`;
+
+  for (const invalid of [
+    { requestedDays: [] },
+    {
+      requestedDays: [day],
+      dateFlexible: true,
+      datePreference: "Any Saturday",
+    },
+    { requestedDays: [{}] },
+    {
+      requestedDays: [
+        {
+          ...day,
+          services: [
+            { serviceId: alphaServiceId },
+            { serviceId: alphaServiceId },
+          ],
+        },
+      ],
+    },
+    { requestedDays: [{ ...day, services: [{ customName: "Host" }] }] },
+  ]) {
+    const submissionKey = randomUUID();
+    const response = await request(path, buyer, {
+      ...base,
+      submissionKey,
+      ...invalid,
+    });
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.equal(
+      (
+        await pool.query(
+          "select id from booking_requests where submission_key = $1",
+          [submissionKey],
+        )
+      ).rowCount,
+      0,
+    );
+  }
+
+  for (const selection of [
+    { packageId: betaPackageId },
+    { packageId: archivedPackageId },
+    { venueId: randomUUID() },
+    { services: [{ serviceId: otherService.rows[0].id }] },
+  ]) {
+    const submissionKey = randomUUID();
+    const response = await request(path, buyer, {
+      ...base,
+      submissionKey,
+      requestedDays: [{ ...day, ...selection }],
+    });
+    assert.equal(response.status, 409, await response.clone().text());
+    assert.equal(
+      (
+        await pool.query(
+          "select id from booking_requests where submission_key = $1",
+          [submissionKey],
+        )
+      ).rowCount,
+      0,
+    );
+  }
+
+  const input = { ...base, requestedDays: [day] };
   const responses = await Promise.all([
     request(path, buyer, input),
     request(path, buyer, input),
@@ -1046,135 +1098,29 @@ test("unified inquiry saves flexible dates and mixed organizer selections, and r
   );
 
   assert.deepEqual(retry, receipt);
-  const { rows } = await pool.query(
-    "select * from booking_requests where id = $1",
+  const saved = await pool.query(
+    `select d.event_date::text as date, d.guest_count, p.package_id, v.venue_id,
+      s.service_id, s.requested_hours::text as hours, s.notes
+     from event_days d join event_days_package p on p.event_day_id = d.id
+     join event_days_venue v on v.event_day_id = d.id
+     join event_days_services s on s.event_day_id = d.id
+     where d.booking_request_id = $1`,
     [receipt.inquiryId],
   );
-  assert.equal(Object.keys(rows[0]).length, 16);
-  assert.deepEqual(rows[0].agreed_details, {});
-  assert.equal(rows[0].venue_id, venue.rows[0].id);
-  const days = await pool.query(
-    "select id from event_days where booking_request_id = $1",
-    [receipt.inquiryId],
-  );
-  assert.equal(days.rowCount, 0);
-  const services = await pool.query(
-    `select organizer_id, service_id, service_name, requested_hours, notes, added_by, pricing, offer
-     from event_services where booking_request_id = $1 order by created_at, id`,
-    [receipt.inquiryId],
-  );
-  assert.deepEqual(services.rows, [
+  assert.deepEqual(saved.rows, [
     {
-      organizer_id: alphaId,
+      date: day.date,
+      guest_count: 55,
+      package_id: alphaPackageId,
+      venue_id: venue.rows[0].id,
       service_id: alphaServiceId,
-      service_name: "Alpha Florals",
-      requested_hours: "3",
+      hours: "3",
       notes: "Ivory roses",
-      added_by: "customer",
-      pricing: {
-        hourlyRatePesos: 1000,
-        fixedPricePesos: null,
-        includedHours: null,
-      },
-      offer: null,
-    },
-    {
-      organizer_id: alphaId,
-      service_id: second.rows[0].id,
-      service_name: "Music",
-      requested_hours: null,
-      notes: null,
-      added_by: "customer",
-      pricing: null,
-      offer: null,
-    },
-    {
-      organizer_id: alphaId,
-      service_id: null,
-      service_name: "Bilingual host",
-      requested_hours: "1.5",
-      notes: "Cebuano and English",
-      added_by: "customer",
-      pricing: null,
-      offer: null,
     },
   ]);
-  assert.deepEqual(rows[0].inquiry_details, {
-    contact: { name: "Test Buyer", phoneNumber: "09171234567" },
-    dateFlexible: true,
-    datePreference: "Any Saturday",
-    package: { id: alphaPackageId, name: "Garden Wedding" },
-    venue: { id: venue.rows[0].id, name: "Garden Hall" },
-    guestCount: 55,
-    venueMode: "catalog",
-    venuePreference: "Davao",
-    notes: "Garden setup",
-    budget: "15000 PHP",
-  });
-  const unknown = await request(path, buyer, {
-    ...submission(),
-    requestedDays: [],
-  });
-  assert.equal(unknown.status, 201);
-  const unknownRecord = await pool.query(
-    `select inquiry_details, (select count(*)::int from event_days where booking_request_id = b.id) as days
-     from booking_requests b where id = $1`,
-    [(await unknown.json()).inquiryId],
-  );
-  assert.equal(unknownRecord.rows[0].inquiry_details.dateFlexible, false);
-  assert.equal(unknownRecord.rows[0].days, 0);
-
-  for (const services of [
-    [{ customName: "Host" }, { customName: " host " }],
-    [{ serviceId: alphaServiceId }, { serviceId: alphaServiceId }],
-    [{ serviceId: alphaServiceId, customName: "Host" }],
-  ])
-    assert.equal(
-      (await request(path, buyer, { ...submission(), services })).status,
-      400,
-    );
-
-  assert.equal(
-    (await request(path, buyer, { ...submission(), phoneNumber: "" })).status,
-    400,
-  );
-
-  for (const selection of [
-    { packageId: betaPackageId },
-    { packageId: archivedPackageId },
-    { venueId: randomUUID(), venueMode: "catalog" },
-    { services: [{ serviceId: otherService.rows[0].id }] },
-    { venueId: hiddenVenue.rows[0].id, venueMode: "catalog" },
-  ]) {
-    const invalid = await request(path, buyer, {
-      ...submission(),
-      ...selection,
-    });
-    assert.equal(invalid.status, 404, await invalid.clone().text());
-    assert.equal((await invalid.json()).code, "listing_unavailable");
-  }
-
-  const multi = await request(path, buyer, {
-    ...submission(),
-    requestedDays: [{ date: "2099-07-09" }, { date: "2099-07-08" }],
-  });
-  assert.equal(multi.status, 201, await multi.clone().text());
-  const record = await pool.query(
-    "select day::text, status, starts_at, ends_at from event_days where booking_request_id = $1 order by day",
-    [(await multi.json()).inquiryId],
-  );
-  assert.deepEqual(
-    record.rows,
-    ["2099-07-08", "2099-07-09"].map((day) => ({
-      day,
-      status: "requested",
-      starts_at: null,
-      ends_at: null,
-    })),
-  );
 });
 
-test("My events filters use original selections across submitted pages and stay customer scoped", async () => {
+test("My events filters use daily selections across pages and stay customer scoped", async () => {
   const {
     rows: [venue],
   } = await pool.query(
@@ -1196,11 +1142,11 @@ test("My events filters use original selections across submitted pages and stay 
     [alphaId],
   );
 
-  async function submit(organizerId: string, fields: Record<string, unknown>) {
+  async function submit(organizerId: string, day: Record<string, unknown>) {
     const result = await request(
       `/organizers/${organizerId}/inquiries`,
       buyer,
-      { ...submission(), ...fields },
+      { ...submission(), requestedDays: [{ date: "2099-07-08", ...day }] },
     );
     assert.equal(result.status, 201, await result.clone().text());
 
@@ -1211,7 +1157,6 @@ test("My events filters use original selections across submitted pages and stay 
     packageId: alphaPackageId,
     services: [{ serviceId: alphaServiceId }],
     venueId: venue.id,
-    venueMode: "catalog",
   });
   const newer = await submit(betaId, {
     packageId: betaPackageId,
@@ -1223,19 +1168,14 @@ test("My events filters use original selections across submitted pages and stay 
   });
 
   await pool.query(
-    "update booking_requests set package_id = $1 where id = $2",
-    [archivedPackageId, older],
+    `insert into event_days_services (event_day_id, service_id, added_by)
+     select id, $2, 'organizer' from event_days where booking_request_id=$1`,
+    [older, organizerService.id],
   );
   await pool.query(
-    `insert into event_services (organizer_id, booking_request_id, service_id, service_name, added_by)
-     values ($1, $2, $3, 'Organizer Florals', 'organizer')`,
-    [alphaId, older, organizerService.id],
-  );
-  await pool.query(
-    `insert into event_services (organizer_id, booking_request_id, event_day_id, service_id, service_name, added_by)
-     select $1, $2, id, $3, 'Day Florals', 'customer' from event_days
-     where booking_request_id = $2 limit 1`,
-    [alphaId, older, dayService.id],
+    `insert into event_days_services (event_day_id, service_id, added_by)
+     select id, $2, 'customer' from event_days where booking_request_id=$1`,
+    [older, dayService.id],
   );
 
   const path = "/booking-requests/mine";
@@ -1311,9 +1251,14 @@ test("My events filters use original selections across submitted pages and stay 
     older,
   );
 
+  for (const serviceId of [organizerService.id, dayService.id]) {
+    assert.equal(
+      (await page(`serviceId=${serviceId}`)).bookingRequests[0].id,
+      older,
+    );
+  }
+
   for (const filter of [
-    `serviceId=${organizerService.id}`,
-    `serviceId=${dayService.id}`,
     `packageId=${archivedPackageId}&venueId=${venue.id}`,
     `organizerId=${betaId}&venueId=${venue.id}`,
   ]) {
@@ -4519,6 +4464,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
     requestedDays: [{ ...input.requestedDays[0], packageId: betaPackageId }],
   });
   assert.equal(invalid.status, 404, await invalid.clone().text());
+  assert.equal((await invalid.json()).code, "listing_unavailable");
   assert.equal(
     Number(
       (
@@ -4607,6 +4553,27 @@ test("submission evidence fixes source across retries and scopes inquiry-only ac
       timestamp_matches: true,
     },
   ]);
+
+  const ownerId = (
+    await pool.query("select user_id from sessions where token_hash=$1", [
+      hashSessionToken(alphaAdmin.slice("em_session=".length)),
+    ])
+  ).rows[0].user_id;
+  const ownerPath = `/organizer-workspaces/alpha/inquiries/${inquiry.inquiryId}`;
+  assert.equal((await request(ownerPath, alphaAdmin)).status, 200);
+  await pool.query(
+    "update organizer_memberships set activated_at=null where organizer_id=$1 and user_id=$2",
+    [alphaId, ownerId],
+  );
+
+  try {
+    assert.equal((await request(ownerPath, alphaAdmin)).status, 403);
+  } finally {
+    await pool.query(
+      "update organizer_memberships set activated_at=now() where organizer_id=$1 and user_id=$2",
+      [alphaId, ownerId],
+    );
+  }
 
   const inquiryPath = `/organizer-workspaces/alpha/inquiries/${inquiry.inquiryId}`;
   const conversationPath = `/organizer-workspaces/alpha/conversations/${inquiry.conversationId}`;
