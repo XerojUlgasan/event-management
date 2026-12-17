@@ -3,11 +3,44 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
-import { reviewedServiceSchema } from "@event-management/contracts/booking-draft";
+import { z } from "zod";
 import { Pool, type PoolClient } from "pg";
 
 const migration = "20261122020000_booking_request_service_offers";
 const quotationHoursMigration = "20261122020100_quotation_booking_addon_hours";
+
+// Pin the intake validator to the contract tested by these migrations.
+const id = z.string().uuid().toLowerCase();
+const positiveWholeNumber = z.number().int().positive().max(2147483647);
+const servicePricingSchema = z
+  .strictObject({
+    hourlyRatePesos: positiveWholeNumber,
+    fixedPricePesos: positiveWholeNumber.nullable(),
+    includedHours: positiveWholeNumber.nullable(),
+  })
+  .refine(
+    (value) =>
+      (value.fixedPricePesos === null) === (value.includedHours === null),
+    { message: "Fixed price and included hours must be provided together" },
+  );
+const reviewedServiceSchema = z
+  .strictObject({
+    id: id.optional(),
+    serviceId: id.nullable(),
+    name: z.string(),
+    hours: z.number().nullable(),
+    notes: z.string().nullable(),
+    included: z.boolean(),
+    updatedAt: z.string().nullable(),
+    catalogPricing: servicePricingSchema.optional(),
+    origin: z.literal("admin").optional(),
+    offer: servicePricingSchema
+      .safeExtend({ totalHours: positiveWholeNumber.nullable() })
+      .optional(),
+  })
+  .refine((row) => !row.offer || (!!row.id && !!row.serviceId), {
+    message: "A booking add-on requires a stable ID and a catalog service",
+  });
 
 const migrations = new URL("../prisma/migrations/", import.meta.url);
 

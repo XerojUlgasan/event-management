@@ -76,6 +76,7 @@ export async function writeBookingIntakeData(
   booking: Booking,
   days: InputDay[],
   editingDraft: boolean,
+  newDraftDayIds?: ReadonlySet<string>,
 ) {
   const prior = editingDraft
     ? (await readBookingIntakeData(trx, booking)).days
@@ -92,7 +93,12 @@ export async function writeBookingIntakeData(
       ? byId.get(day.eventDayId)
       : byDate.get(day.date);
 
-    if (editingDraft && day.eventDayId && !old)
+    if (
+      editingDraft &&
+      day.eventDayId &&
+      !old &&
+      !newDraftDayIds?.has(day.eventDayId)
+    )
       throw new Error("Choose a day on the current draft");
 
     const id = old?.eventDayId ?? day.eventDayId ?? randomUUID();

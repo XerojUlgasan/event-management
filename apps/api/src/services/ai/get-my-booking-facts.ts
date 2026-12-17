@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { sql, type Kysely } from "kysely";
+import type { Kysely } from "kysely";
+import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import type { DB } from "../../db/types.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
 import { findLatestSentQuotation } from "../../data/quotations/find-quotation.js";
@@ -13,14 +14,6 @@ export class BookingFactAccessDenied extends Error {
   constructor() {
     super("Booking facts are unavailable");
   }
-}
-
-function safeHours(value: string | number | null) {
-  if (value === null) return null;
-  const result = Number(value);
-  if (!Number.isFinite(result) || Math.abs(result) > Number.MAX_SAFE_INTEGER)
-    throw new Error("Requested service hours are unavailable");
-  return result;
 }
 
 export async function getOwnedBookingPlan({
@@ -57,58 +50,9 @@ export async function getOwnedBookingPlan({
     .where("submitted_at", "is not", null)
     .executeTakeFirst();
   if (!booking) throw new BookingFactAccessDenied();
-  const days = await db
-    .selectFrom("event_days as d")
-    .leftJoin("event_days_venue as dv", "dv.event_day_id", "d.id")
-    .leftJoin("venues as v", (join) =>
-      join
-        .onRef("v.id", "=", "dv.venue_id")
-        .on("v.organizer_id", "=", booking.organizer_id),
-    )
-    .leftJoin("event_days_package as dp", "dp.event_day_id", "d.id")
-    .leftJoin("packages as p", (join) =>
-      join
-        .onRef("p.id", "=", "dp.package_id")
-        .on("p.organizer_id", "=", booking.organizer_id)
-        .on((eb) =>
-          eb.or([
-            eb("p.package_type", "=", "catalog"),
-            eb("p.custom_for_booking_request_id", "=", booking.id),
-          ]),
-        ),
-    )
-    .select([
-      "d.id",
-      "d.status",
-      "d.guest_count",
-      "d.starts_at",
-      "d.ends_at",
-      "d.setup",
-      "v.name as venue_name",
-      "p.name as package_name",
-    ])
-    .select(sql<string>`d.event_date::text`.as("date"))
-    .where("d.booking_request_id", "=", booking.id)
-    .orderBy("d.event_date")
-    .orderBy("d.created_at")
-    .orderBy("d.id")
-    .execute();
-  const services = days.length
-    ? await db
-        .selectFrom("event_days_services as ds")
-        .innerJoin("services as s", "s.id", "ds.service_id")
-        .select(["ds.event_day_id", "s.name", "ds.requested_hours"])
-        .where(
-          "ds.event_day_id",
-          "in",
-          days.map(({ id }) => id),
-        )
-        .where("s.organizer_id", "=", booking.organizer_id)
-        .orderBy("ds.created_at")
-        .orderBy("ds.id")
-        .execute()
-    : [];
-  return { booking, days, services };
+  const days =
+    (await listBookingEventDaysData(db, [booking.id])).get(booking.id) ?? [];
+  return { booking, days };
 }
 
 export async function getLatestQuotationService({
@@ -201,30 +145,28 @@ export async function getBookingDetailsService({
           notes: plan.booking.notes,
           eventDays: plan.days.map(
             ({
-              id,
               date,
               status,
-              guest_count,
-              starts_at,
-              ends_at,
+              guestCount,
+              startsAt,
+              endsAt,
               setup,
-              venue_name,
-              package_name,
+              venueName,
+              packageName,
+              services,
             }) => ({
               date,
               status,
-              guestCount: guest_count,
-              startsAt: starts_at?.toISOString() ?? null,
-              endsAt: ends_at?.toISOString() ?? null,
+              guestCount,
+              startsAt,
+              endsAt,
               setup,
-              venueName: venue_name,
-              packageName: package_name,
-              services: plan.services
-                .filter((s) => s.event_day_id === id)
-                .map(({ name, requested_hours }) => ({
-                  name,
-                  requestedHours: safeHours(requested_hours),
-                })),
+              venueName,
+              packageName,
+              services: services.map(({ name, requestedHours }) => ({
+                name,
+                requestedHours,
+              })),
             }),
           ),
         },

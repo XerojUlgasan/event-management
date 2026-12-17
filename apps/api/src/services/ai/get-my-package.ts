@@ -67,9 +67,9 @@ export async function getMyPackageService({
           date: day.date,
           proposal: {
             packageType: pkg.packageType,
-            name: pkg.name,
+            name: day.packageName ?? pkg.name,
             description: pkg.description,
-            maxGuests: pkg.maxGuests,
+            maxGuests: day.packageMaxGuests ?? pkg.maxGuests,
             price: pkg.price,
             updatedAt: pkg.updatedAt,
             sections: pkg.sections,

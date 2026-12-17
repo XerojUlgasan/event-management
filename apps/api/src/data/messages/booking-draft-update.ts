@@ -151,6 +151,12 @@ export function updateBookingDraftData({
         draft,
         next.requestedDays ?? [],
         !!previous,
+        // The patch rejects unknown supplied IDs and assigns these IDs on the server.
+        new Set(
+          next.requestedDays
+            ?.filter((day) => !previousDays.has(day.eventDayId))
+            .map((day) => day.eventDayId),
+        ),
       );
 
       if (!previous)

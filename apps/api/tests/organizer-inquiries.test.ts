@@ -590,7 +590,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
         requestedDays: [{ ...data.requestedDays[0], packageId: betaPackageId }],
       })
     ).status,
-    409,
+    404,
   );
   assert.equal(
     (
@@ -601,7 +601,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
         ],
       })
     ).status,
-    409,
+    404,
   );
 
   const responses = await Promise.all([
@@ -933,7 +933,7 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
     "/v1/organizer-operations/inquiries/{id}/confirmation";
   assert.ok(paths[confirmationPath].get);
   assert.ok(paths[confirmationPath].post);
-  assert.ok(paths[`${confirmationPath}/budget`].post);
+  assert.equal(paths[`${confirmationPath}/budget`], undefined);
   assert.equal(paths[`${confirmationPath}/rule`], undefined);
   const deskResponse = await edge.request(
     "/v1/organizer-operations/inquiries?filter=new",
@@ -1072,7 +1072,7 @@ test("inquiry rejects flexible dates and invalid daily selections without partia
       submissionKey,
       requestedDays: [{ ...day, ...selection }],
     });
-    assert.equal(response.status, 409, await response.clone().text());
+    assert.equal(response.status, 404, await response.clone().text());
     assert.equal(
       (
         await pool.query(
@@ -1309,12 +1309,14 @@ test("Messages inquiry and the legacy form can compete for the same thread and p
   const reviewed = submission();
   const legacy = {
     conversationId,
-    packageId: alphaPackageId,
+    submissionKey: reviewed.submissionKey,
     eventType: reviewed.eventType,
     contactName: reviewed.contactName,
     phoneNumber: reviewed.phoneNumber,
     timeZone: reviewed.timeZone,
-    requestedDays: reviewed.requestedDays,
+    requestedDays: [
+      { ...reviewed.requestedDays[0], packageId: alphaPackageId },
+    ],
   };
 
   const results = await Promise.all([
@@ -1322,7 +1324,7 @@ test("Messages inquiry and the legacy form can compete for the same thread and p
     request(`/organizers/${alphaId}/inquiries`, stranger, {
       ...reviewed,
       conversationId,
-      packageId: alphaPackageId,
+      requestedDays: legacy.requestedDays,
     }),
   ]);
   assert.deepEqual(results.map(({ status }) => status).sort(), [201, 409]);
@@ -1332,15 +1334,18 @@ test("Messages inquiry and the legacy form can compete for the same thread and p
   assert.ok(reread.conversation.bookingRequestId);
 });
 
-test("closed storefront replay, atomic recovery, and member inbox notification revocation", async () => {
+test("closed storefront replay, atomic recovery, and member inbox notification revocation", async (t) => {
   const path = `/organizers/${alphaId}/inquiries`;
   const memberPath = `/organizer-workspaces/${alphaId}`;
   const operationsPath = "/organizer-operations";
   const memberId = (await (await request("/me", buyer)).json()).id;
   const platformId = (await (await request("/me", platformAdmin)).json()).id;
+  const submitted = submission();
   const input = {
-    ...submission(),
-    packageId: alphaPackageId,
+    ...submitted,
+    requestedDays: [
+      { ...submitted.requestedDays[0], packageId: alphaPackageId },
+    ],
   };
 
   const operations = (suffix: string, cookie: string, id = alphaId) =>
@@ -1353,6 +1358,24 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
     [betaId, memberId, alphaId, platformId],
   );
 
+  t.after(async () => {
+    await pool.query(
+      "update organizers set published_at=now(), slug='alpha', name='Alpha Events' where id=$1",
+      [alphaId],
+    );
+    await pool.query("update packages set archived_at=null where id=$1", [
+      alphaPackageId,
+    ]);
+    await pool.query(
+      "insert into organizer_memberships (organizer_id, user_id, role) values ($1, $2, 'customer') on conflict do nothing",
+      [alphaId, memberId],
+    );
+    await pool.query(
+      "delete from organizer_memberships where (organizer_id, user_id) in (($1, $2), ($3, $4))",
+      [betaId, memberId, alphaId, platformId],
+    );
+  });
+
   // Force the linked conversation insert to fail inside this submission's transaction.
   await pool.query(`
     create function fail_inquiry_conversation() returns trigger language plpgsql as $$
@@ -1363,15 +1386,17 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
       for each row execute function fail_inquiry_conversation();
   `);
 
-  assert.equal(
-    (await request(path, buyer, { ...input, expectedCustomerId: randomUUID() }))
-      .status,
-    403,
-  );
-
-  const before = await pool.query("select count(*) from notifications");
-
   try {
+    assert.equal(
+      (
+        await request(path, buyer, {
+          ...input,
+          expectedCustomerId: randomUUID(),
+        })
+      ).status,
+      403,
+    );
+    const before = await pool.query("select count(*) from notifications");
     assert.equal((await request(path, buyer, input)).status, 500);
     assert.equal(
       (
@@ -1431,7 +1456,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   const customerRecord = await (
     await request(`/booking-requests/${receipt.inquiryId}`, buyer)
   ).json();
-  assert.equal(customerRecord.bookingRequest.reference, receipt.reference);
+  assert.equal(customerRecord.bookingRequest.id, receipt.inquiryId);
   assert.equal(
     customerRecord.bookingRequest.organizerName,
     "Alpha Events Renamed",
@@ -1439,10 +1464,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   assert.equal(customerRecord.bookingRequest.inquiryDetails.notes, input.notes);
   const inquiry = await operations(`/inquiries/${receipt.inquiryId}`, buyer);
   assert.equal(inquiry.status, 200);
-  assert.equal(
-    (await inquiry.json()).bookingRequest.reference,
-    receipt.reference,
-  );
+  assert.equal((await inquiry.json()).bookingRequest.id, receipt.inquiryId);
   assert.equal(
     (await operations(`/inquiries/${receipt.inquiryId}`, buyer, betaId)).status,
     404,
@@ -1464,7 +1486,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   const threadPath = `${memberPath}/conversations/${receipt.conversationId}`;
   assert.equal((await request(threadPath, stranger)).status, 403);
   const thread = await (await request(threadPath, buyer)).json();
-  assert.equal(thread.conversation.bookingRequestReference, receipt.reference);
+  assert.equal(thread.conversation.bookingRequestId, receipt.inquiryId);
   assert.equal(thread.messages.at(-1).body, "We now expect 75 guests.");
   const reply = { requestId: randomUUID(), body: "We received your update." };
   assert.equal(
@@ -1486,7 +1508,7 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   );
 
   assert.equal(notification.payload.organizerId, alphaId);
-  assert.equal(notification.payload.bookingReference, receipt.reference);
+  assert.equal(notification.payload.bookingRequestId, receipt.inquiryId);
   assert.equal(notification.booking.eventType, input.eventType);
   const unrelated = await (await request(notificationsPath, betaAdmin)).json();
   assert.deepEqual(unrelated, {

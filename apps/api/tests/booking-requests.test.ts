@@ -1626,6 +1626,7 @@ test("manual daily service selections validate and persist atomically", async ()
       },
       {
         date: "2099-04-01",
+        packageId: pkg.id,
         services: [
           { serviceId: fixed.id, requestedHours: 2 },
           { serviceId: hourly.id, requestedHours: 1 },
