@@ -2045,7 +2045,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     "Remove day venue and services",
   );
   const reviews = await pendingReviews(firstQuote.id);
-  assert.equal(reviews.length, 2);
+  assert.equal(reviews.length, 3);
   const revised = await send(changedInput, reviews);
   assert.equal(revised.totalAmountMinor, 1000000);
   assert.deepEqual(
@@ -2357,8 +2357,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   try {
     for (const { cookie, status, workspace } of [
       { cookie: buyer, status: 403, workspace: organizer },
-      { cookie: systemAdmin, status: 403, workspace: organizer },
-      { cookie: platformAdmin, status: 403, workspace: organizer },
+      { cookie: systemAdmin, status: 404, workspace: organizer },
+      { cookie: platformAdmin, status: 404, workspace: organizer },
       { cookie: alphaAdmin, status: 403, workspace: organizer },
       { cookie: betaAdmin, status: 404, workspace: betaId },
       { cookie: guestCookie, status: 401, workspace: organizer },

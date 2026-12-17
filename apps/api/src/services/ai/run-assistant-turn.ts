@@ -418,6 +418,7 @@ export async function runAssistantTurnService({
       draft.fields,
       false,
       draft.organizer,
+      draft.submissionKey,
     );
 
     if (draft.organizer && !resolved.organizer)

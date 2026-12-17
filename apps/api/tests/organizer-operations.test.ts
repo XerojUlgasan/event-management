@@ -750,7 +750,7 @@ test("one inbox pages through linked events, standalone chats and events without
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  await recordSubmissionAudit(pool, offline.id);
+  await recordSubmissionAudit(pool, offline.id, "manual");
   await db
     .insertInto("event_days")
     .values({
@@ -1421,7 +1421,10 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       );
       assert.equal(guestList.receivedAt, null);
       assert.ok(guestList.dueAt && Date.parse(guestList.dueAt) < Date.now());
-      assert.deepEqual(list.days, []);
+      assert.deepEqual(
+        list.days.map((day) => day.id),
+        [first.id, second.id],
+      );
       const receipt = {
         kind: "mark_received",
         ...revision(guestList),
@@ -1758,6 +1761,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
         ],
         activities: [
           {
+            eventDayId: activityShared.eventDayId,
             eventDay: "2000-03-02",
             scheduledAt: activityShared.scheduledAt,
             activity: activityShared.activity,

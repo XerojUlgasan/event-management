@@ -74,14 +74,18 @@ export function serviceById<T extends { serviceId: string | null }>(
 }
 
 // Directly inserted submitted bookings need the same server-side evidence as intake.
-export async function recordSubmissionAudit(pool: Pool, bookingId: string) {
+export async function recordSubmissionAudit(
+  pool: Pool,
+  bookingId: string,
+  source: "manual" | "storefront" = "storefront",
+) {
   const result = await pool.query(
     `insert into audit_events (organizer_id, entity_type, entity_id, actor_id, action, created_at)
      select organizer_id, 'booking_request', id, customer_id,
-       'booking_request.submitted_storefront', submitted_at
+       $2, submitted_at
      from booking_requests
      where id = $1 and customer_id is not null and submitted_at is not null`,
-    [bookingId],
+    [bookingId, `booking_request.submitted_${source}`],
   );
   assert.equal(
     result.rowCount,

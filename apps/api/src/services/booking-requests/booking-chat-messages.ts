@@ -143,7 +143,9 @@ export const bookingReceiptModelCopySchema = z.object({
 
 export type BookingReceiptCopy = z.infer<typeof bookingReceiptModelCopySchema>;
 
-export const bookingReceiptTemplateSchema = copyText;
+export const bookingReceiptTemplateSchema = copyText.refine(
+  (text) => !/\[\[|\]\]/u.test(text),
+);
 
 export const englishBookingReceiptTemplate =
   "Booking request submitted for SALIKHA review. Your requested dates are preferences.";
@@ -267,7 +269,15 @@ export function bookingReviewBody(
           `${day.selectedVenue.name} · ${day.selectedVenue.location}`,
         ),
       );
-    lines.push(line(copy.package, day.selectedPackage?.name ?? copy.noPackage));
+    const pkg = day.selectedPackage;
+    lines.push(
+      line(
+        copy.package,
+        pkg
+          ? `${pkg.name} · ₱${pkg.price.toLocaleString("en-PH")} · ${copy.packageCapacity.replace("[[capacity]]", String(pkg.maxGuests))}`
+          : copy.noPackage,
+      ),
+    );
     if (day.selectedServices.length) {
       lines.push(`**${quote(copy.services)}**`);
       for (const service of day.selectedServices) {

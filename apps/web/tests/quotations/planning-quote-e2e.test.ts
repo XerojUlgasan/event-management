@@ -70,6 +70,24 @@ function observeConversationSocket(page: Page, conversationId: string) {
 
   const frame = (data: string | Buffer) => {
     try {
+      // Supabase Realtime v2 sends database broadcasts as binary frames.
+      // The header gives the byte lengths of the topic, event and metadata.
+      if (Buffer.isBuffer(data) && data[0] === 4 && data[4] === 1) {
+        const topicEnd = 5 + data[1]!;
+        const eventEnd = topicEnd + data[2]!;
+        return {
+          ref: undefined,
+          topic: data.toString("utf8", 5, topicEnd),
+          event: "broadcast",
+          payload: {
+            event: data.toString("utf8", topicEnd, eventEnd),
+            payload: JSON.parse(
+              data.toString("utf8", eventEnd + data[3]!),
+            ) as unknown,
+            status: undefined,
+          },
+        };
+      }
       const value: unknown = JSON.parse(data.toString());
 
       if (Array.isArray(value)) {
@@ -695,6 +713,25 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       savedDraft.draft.items,
     );
     expect(await comparison(firstId)).toBeNull();
+    // Chromium can keep existing sockets alive when Playwright disables HTTP.
+    // Disconnect only actual Realtime sockets and let the app rejoin normally.
+    await customer.addInitScript(() => {
+      const Native = window.WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          if (new URL(this.url).pathname.endsWith("/realtime/v1/websocket")) {
+            const disconnect = () => this.close(4000, "Test network loss");
+            window.addEventListener("offline", disconnect, { once: true });
+            this.addEventListener(
+              "close",
+              () => window.removeEventListener("offline", disconnect),
+              { once: true },
+            );
+          }
+        }
+      };
+    });
     const socket = observeConversationSocket(customer, conversation!.id);
     await customer.goto(`/app/messages?conversation=${conversation!.id}`);
     const customerThread = customer.getByRole("region", {
@@ -1031,17 +1068,33 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     const selector = page.getByLabel("Event day");
     await selector.selectOption(firstId);
     await expect(selector).toHaveValue(firstId);
+    const versions = page.getByRole("dialog", { name: "Sent quotes" });
+    await page.getByRole("button", { name: "View sent versions" }).click();
     await expect(
-      page.getByText(newVenue.name, { exact: true }).first(),
+      versions.getByText(newVenue.name, { exact: true }),
     ).toBeVisible();
+    await versions.getByLabel("Version").selectOption(first.quotation.id);
+    await expect(
+      versions.getByText(oldVenue.name, { exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(versions).toBeHidden();
     await selector.selectOption(secondId);
     await expect(selector).toHaveValue(secondId);
+    await page
+      .getByRole("button", { name: "View sent quote", exact: true })
+      .click();
     await expect(
-      page.getByText(oldVenue.name, { exact: true }).first(),
+      versions.getByText(oldVenue.name, { exact: true }),
     ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(versions).toBeHidden();
     await page.getByRole("tab", { name: "Booking", exact: true }).click();
     const bookingPanel = page.getByRole("tabpanel", { name: "Booking" });
-    await bookingPanel.getByLabel("Event day").selectOption(firstId);
+    await selector.selectOption(firstId);
+    await expect(
+      bookingPanel.getByText(/Current quote: version 2/),
+    ).toBeVisible();
 
     const confirming = page.waitForResponse(
       (response) =>

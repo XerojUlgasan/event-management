@@ -8,6 +8,7 @@ import { testOrganizerId } from "./helpers/test-organizer.js";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
+import { bookingDay } from "./ai/booking-fixtures.js";
 import { type BookingDraftPatch } from "@event-management/contracts/booking-draft";
 import { sql } from "kysely";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
@@ -1534,7 +1535,7 @@ test(
         assert.match(review.assistantMessage.body, value);
 
       const draft = await linkedBooking(conversation.id);
-      assert.equal(draft.package_id, pkg.id);
+      assert.equal((await bookingDay(db, draft.id)).package_id, pkg.id);
       assert.equal(draft.submitted_at, null);
 
       const result = await send("Yes, submit", review.assistantMessage.id);

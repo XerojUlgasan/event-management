@@ -72,6 +72,7 @@ export async function getCustomerPreparation(
         .where("day.status", "=", "scheduled")
         .where("item.is_customer_visible", "=", true)
         .select([
+          "day.id as eventDayId",
           sql<string>`day.event_date::text`.as("eventDay"),
           "item.scheduled_at as scheduledAt",
           "item.activity",

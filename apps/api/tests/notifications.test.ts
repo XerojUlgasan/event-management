@@ -385,12 +385,6 @@ test("Node and Edge paginate an account's own notifications and keep exact order
   }
 });
 
-// The daily send route must cover retry, revision and failed-delivery rollback once
-// the quotation writer is cut over to event_days_quotations.
-test.todo(
-  "daily quotation sends are idempotent and failed delivery rolls back all effects",
-);
-
 test("daily quotation notifications correlate historical versions and exclude foreign or mismatched records", async () => {
   const admin = await account("admin");
   const customer = await account("customer");
