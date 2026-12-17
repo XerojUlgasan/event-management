@@ -351,6 +351,7 @@ model Venue {
   description String @default("")
   location String?
   maxGuests Int? @map("max_guests")
+  fixedPricePesos Int? @map("fixed_price_pesos")
   canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   // The migration clears only the nullable reference when the parent is deleted.

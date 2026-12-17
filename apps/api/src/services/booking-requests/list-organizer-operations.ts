@@ -124,15 +124,13 @@ export async function getOrganizerQuotationService(
     ...serializeSentAt(summary),
     supersededAt: supersededAt?.toISOString() ?? null,
     scope: event_scope == null ? null : eventScopeSchema.parse(event_scope),
-    items: quotationItems(items).map(
-      ({ id, description, direction, amountMinor, eventDayId }) => ({
-        id,
-        description,
-        direction,
-        amountMinor,
-        eventDayId,
-      }),
-    ),
+    items: quotationItems(items).map((item) => {
+      if (item.type) return item;
+
+      const { id, description, direction, amountMinor, eventDayId } = item;
+
+      return { id, description, direction, amountMinor, eventDayId };
+    }),
   };
 }
 

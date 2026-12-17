@@ -32,6 +32,7 @@ import {
   getQuotation,
   getQuotations,
 } from "../../lib/data/quotations/quotations";
+import { quotationServicePricingLabel } from "../../lib/data/quotations/quote-arrangements";
 import {
   getAdminBookingRequest,
   type BookingRequest,
@@ -138,13 +139,18 @@ export function QuotationSummaryRead({
               <span className="quotation-item-note">
                 {line.addon
                   ? addonDescription(line)
-                  : line.direction === "deduct"
-                    ? "Takes off the total"
-                    : "Adds to the total"}
+                  : line.type === "service"
+                    ? quotationServicePricingLabel(line.pricing)
+                    : line.type && line.type !== "adjustment"
+                      ? line.type.charAt(0).toUpperCase() + line.type.slice(1)
+                      : line.direction === "deduct"
+                        ? "Takes off the total"
+                        : "Adds to the total"}
               </span>
               <QuotationItemDay
                 scope={quotation.scope}
                 eventDayId={line.eventDayId}
+                eventDayIds={line.eventDayIds}
               />
             </div>
             <b

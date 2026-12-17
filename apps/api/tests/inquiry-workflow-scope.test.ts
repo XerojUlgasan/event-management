@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { InquiryCheck } from "@event-management/contracts/inquiry-workflow";
+import {
+  eventDayPlanSchema,
+  eventDayScopeSchema,
+  type InquiryCheck,
+} from "@event-management/contracts/inquiry-workflow";
 import type { PlanningDay } from "../src/data/booking-requests/list-booking-event-days.js";
 import {
   visibleWorkflowChecks,
@@ -46,6 +50,37 @@ const context = {
   resolvedDetails: { guestCount: 10, budget: "PHP 25,000" },
   servicePreferences: [],
 };
+
+test("planning accepts whole hours while historical scope retains fractional hours", () => {
+  const serviceId = "00000000-0000-4000-8000-000000000001";
+  const day = {
+    ...first,
+    id: "00000000-0000-4000-8000-000000000002",
+    services: [{ ...first.services[0]!, serviceId, hours: 2.5 }],
+  };
+  const scope = eventDayScopeSchema.parse(day);
+  assert.deepEqual(scope.services, [
+    { serviceId, name: "Photography", hours: 2.5 },
+  ]);
+  const plan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    venueId: day.venueId,
+    venueName: day.venueName,
+    venueDetails: day.venueDetails,
+    setup: day.setup,
+    services: [{ serviceId, name: "Photography", hours: 2.5, notes: null }],
+  };
+  assert.equal(eventDayPlanSchema.safeParse(plan).success, false);
+  assert.equal(
+    eventDayPlanSchema.safeParse({
+      ...plan,
+      services: [{ serviceId, name: "Photography", hours: 3, notes: null }],
+    }).success,
+    true,
+  );
+});
 
 const reviewed = workflowChecks(context, []).map((check): InquiryCheck => ({
   ...check,

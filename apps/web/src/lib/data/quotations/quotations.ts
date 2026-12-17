@@ -46,16 +46,30 @@ export const getQuotations = (
 export const getQuotation = (id: string) =>
   request<{ quotation: Quotation }>(quote(id));
 
-export const prepareQuotation = (id: string, organizerId?: string) =>
-  organizerId
+export const prepareQuotation = (
+  id: string,
+  organizerId?: string,
+  repriceItems?: string[],
+) => {
+  const query = new URLSearchParams();
+
+  if (repriceItems) {
+    if (!repriceItems.length) query.append("repriceItem", "");
+    else repriceItems.forEach((item) => query.append("repriceItem", item));
+  }
+
+  const suffix = query.size ? `?${query}` : "";
+
+  return organizerId
     ? organizerInquiryRequest<{ preparation: QuotationPreparation }>(
         organizerId,
         id,
-        "/quotations/prepare",
+        `/quotations/prepare${suffix}`,
       )
     : request<{ preparation: QuotationPreparation }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/quotations/prepare`,
+        `/admin/booking-requests/${encodeURIComponent(id)}/quotations/prepare${suffix}`,
       );
+};
 
 export const saveQuotationDraft = (
   id: string,

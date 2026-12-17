@@ -1,7 +1,7 @@
 import { request } from "../../http/request";
 import type {
   Quotation,
-  QuotationItem,
+  QuotationReviewItem,
 } from "@event-management/contracts/quotations";
 import type { EventDayStatus } from "@event-management/contracts/inquiry-workflow";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
@@ -34,10 +34,7 @@ export type OrganizerQuotationDetail = OrganizerQuotation &
   > & {
     conversationId: string | null;
     previousVersion: Quotation["version"] | null;
-    items: Pick<
-      QuotationItem,
-      "id" | "description" | "direction" | "amountMinor" | "eventDayId"
-    >[];
+    items: QuotationReviewItem[];
   };
 
 export type OrganizerEventDay = {

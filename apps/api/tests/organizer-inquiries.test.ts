@@ -1617,6 +1617,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
       requestId: randomUUID(),
       expectedBookingUpdatedAt: beforeOffer.expectedBookingUpdatedAt,
       expectedScopeRevision: beforeOffer.expectedScopeRevision,
+      expectedPricingRevision: beforeOffer.expectedPricingRevision,
+      repriceItems: beforeOffer.repriceItems,
       expectedPackageUpdatedAt: null,
       packageId: null,
       currentOffer: null,
@@ -1625,7 +1627,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     }),
     400,
   );
-  assert.match(unpriced.error, /priced fee or service/);
+  assert.match(unpriced.error, /priced venue, service or fee/);
   await read(scoped("/quotations", alphaAdmin, alphaId), 404);
   await read(scoped("/quotations/prepare", alphaAdmin), 403);
   await read(scoped("/quotations", buyer), 403);
@@ -1649,8 +1651,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   );
   await read(scoped("/addons", betaAdmin, betaId, addon));
   const { preparation: unassigned } = await read(scoped("/quotations/prepare"));
-  assert.equal(unassigned.items.length, 1);
-  assert.equal(unassigned.items[0].amountMinor, 450000);
+  assert.deepEqual(unassigned.items, []);
   const workflow = await read(scoped("/workflow"));
   await read(
     scoped("/workflow", betaAdmin, betaId, {
@@ -1684,7 +1685,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
   const { preparation } = await read(scoped("/quotations/prepare"));
   assert.equal(preparation.items.length, 1);
   assert.equal(preparation.items[0].amountMinor, 450000);
-  assert.equal(preparation.items[0].addon.source.packageId, null);
+  assert.equal(preparation.items[0].type, "service");
+  assert.equal(preparation.items[0].catalogItemId, serviceId);
 
   const venueFee = {
     id: randomUUID(),
@@ -1697,6 +1699,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
   const draftInput = {
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: null,
     packageId: null,
     currentOffer: null,
@@ -1766,6 +1770,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
     currentOffer: next.currentOffer,
     expectedDraftRevision: null,
     expectedScopeRevision: next.expectedScopeRevision,
+    expectedPricingRevision: next.expectedPricingRevision,
+    repriceItems: next.repriceItems,
     revisionReason: "Customer asked about pricing for 120 guests",
     items: [
       venueFee,
@@ -1866,11 +1872,11 @@ test("organizers can quote and revise package-free storefront inquiries within t
       headers: { cookie: betaAdmin, "X-Organizer-Slug": "beta" },
     }),
   );
-  assert.equal(
+  assert.deepEqual(
     updatedReview.items.find(
       (item: { id: string }) => item.id === revised.items[1].id,
-    )?.eventDayId,
-    next.scope.days[0].id,
+    )?.eventDayIds,
+    [next.scope.days[0].id],
   );
 
   const { quotations: ownQuotes } = await read(
@@ -1989,7 +1995,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     ],
   );
   const venue = await pool.query(
-    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Social hall', 'quote-social-hall', now()) returning id",
+    "insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at) values ($1, 'Social hall', 'quote-social-hall', 1000, now()) returning id",
     [betaId],
   );
 
@@ -2116,13 +2122,20 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     [[], [serviceId], [serviceId]],
   );
   const { preparation } = await scoped("/quotations/prepare", undefined, 200);
-  assert.deepEqual(preparation.items, []);
+  assert.equal(
+    preparation.items.filter(
+      (item: { type: string }) => item.type === "package",
+    ).length,
+    1,
+  );
   const { quotation } = await scoped(
     "/quotations/send",
     {
       requestId: randomUUID(),
       expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
       expectedScopeRevision: preparation.expectedScopeRevision,
+      expectedPricingRevision: preparation.expectedPricingRevision,
+      repriceItems: preparation.repriceItems,
       expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
       packageId: preparation.packageId,
       currentOffer: preparation.currentOffer,
@@ -2131,7 +2144,13 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     },
     200,
   );
-  assert.equal(quotation.totalAmountMinor, 1000000);
+  assert.equal(
+    quotation.totalAmountMinor,
+    1000000 +
+      quotation.items.filter((item: { type: string }) => item.type === "venue")
+        .length *
+        100000,
+  );
   assert.ok(
     quotation.scope.days.some(
       ({ venueId }: { venueId: string | null }) => venueId === venue.rows[0].id,
@@ -2190,6 +2209,8 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       requestId: randomUUID(),
       expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
       expectedScopeRevision: revision.expectedScopeRevision,
+      expectedPricingRevision: revision.expectedPricingRevision,
+      repriceItems: revision.repriceItems,
       expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
       packageId: revision.packageId,
       currentOffer: revision.currentOffer,
@@ -2198,7 +2219,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     },
     200,
   );
-  assert.equal(revised.totalAmountMinor, quotation.totalAmountMinor);
+  assert.equal(revised.totalAmountMinor, 1000000);
   assert.ok(
     revised.scope.days.every(
       ({
@@ -2373,6 +2394,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     expectedBookingUpdatedAt: p.expectedBookingUpdatedAt,
     expectedPackageUpdatedAt: p.expectedPackageUpdatedAt,
     expectedScopeRevision: p.expectedScopeRevision,
+    expectedPricingRevision: p.expectedPricingRevision,
+    repriceItems: p.repriceItems,
     packageId: p.packageId,
     currentOffer: null,
     revisionReason: null,
@@ -2406,9 +2429,9 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     offerPackage,
   ]);
   const repriced = await call("/confirmation", 200);
-  assert.equal(repriced.currentQuote, null);
-  assert.equal(repriced.budget.reviewed, false);
-  await call("/confirmation/budget", 409, {
+  assert.equal(repriced.currentQuote.totalMinor, first.totalAmountMinor);
+  assert.deepEqual(repriced.budget, firstReviewed.budget);
+  await call("/confirmation/budget", 200, {
     ...firstConfirmation,
     reviewed: true,
   });
@@ -2469,6 +2492,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
     currentOffer: revision.currentOffer,
     expectedScopeRevision: revision.expectedScopeRevision,
+    expectedPricingRevision: revision.expectedPricingRevision,
+    repriceItems: revision.repriceItems,
     revisionReason: "Confirmed guest count",
     expectedDraftRevision: null,
   };
@@ -2521,6 +2546,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     requestId: randomUUID(),
     expectedDraftRevision: draft.revision,
     expectedScopeRevision: p.expectedScopeRevision,
+    expectedPricingRevision: p.expectedPricingRevision,
+    repriceItems: p.repriceItems,
   });
   assert.match(stale.error, /event scope changed/i);
   const afterRejection = (await call("/quotations/prepare", 200)).preparation;
@@ -2543,6 +2570,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
     expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
     expectedScopeRevision: revision.expectedScopeRevision,
+    expectedPricingRevision: revision.expectedPricingRevision,
+    repriceItems: revision.repriceItems,
     expectedDraftRevision: draft.revision,
     requestId: randomUUID(),
     currentOffer: revision.currentOffer,
@@ -2553,6 +2582,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     null,
   );
   assert.equal(second.scope.guestCount, 100);
+  assert.equal(second.totalAmountMinor, first.totalAmountMinor);
   assert.deepEqual(summarizeDays(second.scope.days), [
     { ...savedDays[1], startTime: "2099-07-09T10:30:00.000Z" },
   ]);

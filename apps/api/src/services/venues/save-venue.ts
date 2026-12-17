@@ -20,6 +20,7 @@ import { catalogCard } from "./organizer-catalog.js";
 export async function adminVenueDto(db: Database, venue: Selectable<Venues>) {
   return {
     ...catalogCard(venue),
+    fixedPricePesos: venue.fixed_price_pesos,
     updatedAt: venue.updated_at.toISOString(),
     sections: await resolveCatalogSectionsService(
       db,
@@ -126,6 +127,10 @@ export async function saveVenueService(
         description: input.description,
         location: input.location,
         max_guests: input.maxGuests,
+        fixed_price_pesos:
+          input.fixedPricePesos === undefined
+            ? (previous?.fixed_price_pesos ?? null)
+            : input.fixedPricePesos,
         thumbnail_media_id: thumbnailId,
         canvas: sql<JsonValue>`${JSON.stringify(sections)}::jsonb`,
         published_at: input.published

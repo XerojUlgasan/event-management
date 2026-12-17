@@ -11,6 +11,8 @@ import {
   noInquiryPlanning,
 } from "@event-management/contracts/inquiry-workflow";
 import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
+import { pesosToCentavos } from "@event-management/contracts/money";
+import type { QuotationAddonItem } from "@event-management/contracts/quotations";
 import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import { privateDraftSchema } from "../../controllers/quotations/schemas.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
@@ -44,8 +46,10 @@ import {
   resolvedWorkflowScope,
   workflowChecks,
 } from "../booking-requests/inquiry-workflow-scope.js";
-import { quotationAddons } from "../quotations/quotation-addons.js";
-import { basePrice, quotationItems } from "../quotations/quotation-context.js";
+import {
+  manualAdjustment,
+  quotationItems,
+} from "../quotations/quotation-context.js";
 
 type Viewer = {
   organizerId: string;
@@ -104,22 +108,68 @@ function summarizeQuote(row: Selectable<Quotations>) {
       amountMinor: item.amountMinor,
       direction: item.direction,
       eventDayId: item.eventDayId,
+      eventDayIds: item.eventDayIds,
+      type: item.type,
     })),
     scope: row.event_scope ? eventScopeSchema.parse(row.event_scope) : null,
   };
 }
 
-function manualPricing(items: ReturnType<typeof quotationItems>) {
-  return items
-    .filter((item) => !item.addon && !item.serviceId)
-    .map((item) => ({
-      id: item.id.toLowerCase(),
-      description: item.description,
-      amountMinor: item.amountMinor,
-      direction: item.direction,
-      kind: item.kind,
-      eventDayId: item.eventDayId?.toLowerCase() ?? null,
-    }));
+async function legacyOffersChanged(
+  trx: Transaction<DB>,
+  bookingId: string,
+  snapshot: ReturnType<typeof eventScopeSchema.parse>,
+  items: QuotationAddonItem[],
+  packageId: string | null,
+) {
+  const assignments = snapshot.days.length
+    ? await trx
+        .selectFrom("event_services")
+        .select("service_id")
+        .where("booking_request_id", "=", bookingId)
+        .where(
+          "event_day_id",
+          "in",
+          snapshot.days.map(({ id }) => id),
+        )
+        .execute()
+    : [];
+
+  const assigned = new Set(assignments.map(({ service_id }) => service_id));
+
+  const requested =
+    (await listEventServicesData(trx, [bookingId])).get(bookingId) ?? [];
+
+  const offers = new Map(
+    requested.flatMap((item) =>
+      item.id &&
+      item.offer &&
+      (assigned.has(item.serviceId) || (!packageId && !item.origin))
+        ? [[item.id, item.offer] as const]
+        : [],
+    ),
+  );
+
+  if (offers.size !== items.length) return true;
+
+  return items.some(({ addon }) => {
+    const { source, totalHours, hours } = addon;
+    const current = offers.get(source.addonId);
+
+    if (!current || current.totalHours === null) return true;
+
+    return (
+      (totalHours != null && totalHours !== current.totalHours) ||
+      hours !==
+        Math.max(0, current.totalHours - (current.includedHours ?? 0)) ||
+      source.includedHours !== current.includedHours ||
+      source.fixedPriceMinor !==
+        (current.fixedPricePesos === null
+          ? null
+          : pesosToCentavos(current.fixedPricePesos)) ||
+      source.hourlyRateMinor !== pesosToCentavos(current.hourlyRatePesos)
+    );
+  });
 }
 
 export async function inquiryQuotationBlocker(
@@ -128,7 +178,6 @@ export async function inquiryQuotationBlocker(
   quote: Selectable<Quotations> | undefined,
   pkg: Selectable<Packages> | undefined,
   draft: unknown,
-  lock: boolean,
 ) {
   if (!quote?.event_scope) return "Send the itemized quote.";
 
@@ -140,22 +189,26 @@ export async function inquiryQuotationBlocker(
     booking.dates_are_alternatives ||
     pkg?.archived_at ||
     (pkg?.id ?? null) !== quote.offered_package_id ||
-    (pkg ? basePrice(pkg.price) : 0) !== quote.base_amount_minor ||
     quotationScopeRevision(snapshot) !==
       quotationScopeRevision(
         await quotationEventScope(trx, booking, pkg, snapshot.terms),
       ) ||
-    !isDeepStrictEqual(
-      items.filter((item) => item.addon),
-      await quotationAddons(trx, booking, pkg, lock),
-    ) ||
+    (items.every((item) => !item.type) &&
+      (await legacyOffersChanged(
+        trx,
+        booking.id,
+        snapshot,
+        items.filter((item): item is QuotationAddonItem => !!item.addon),
+        quote.offered_package_id,
+      ))) ||
     (draftQuote &&
       (!draftQuote.success ||
+        Boolean(draftQuote.data.repriceItems?.length) ||
         (draftQuote.data.terms?.trim() || null) !==
           (snapshot.terms?.trim() || null) ||
         !isDeepStrictEqual(
-          manualPricing(draftQuote.data.items),
-          manualPricing(items),
+          draftQuote.data.items.flatMap(manualAdjustment),
+          items.flatMap(manualAdjustment),
         )))
   ) {
     return "Send a revised quote.";
@@ -265,7 +318,6 @@ async function loadReview(
           quote,
           pkg,
           workflow?.quotation_draft,
-          lock,
         );
 
   if (!readOnly && !availability.available)

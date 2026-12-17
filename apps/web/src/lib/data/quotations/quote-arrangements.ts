@@ -4,24 +4,75 @@ import {
 } from "@event-management/contracts/inquiry-confirmation";
 import type {
   ManualQuotationItem,
+  QuotationItemInput,
   Quotation,
   QuotationItem,
   QuotationPreparation,
+  QuotationServicePricing,
 } from "@event-management/contracts/quotations";
 import {
+  bookingHoursLabel,
   formatBudget,
   formatPesosFromMinor,
   pesosToCentavos,
 } from "../../utils/formatting/money";
 
-export function quotationItemAmount(item: QuotationItem) {
+export function quotationServicePricingLabel(pricing: QuotationServicePricing) {
+  const {
+    totalHours,
+    includedHours,
+    fixedPriceMinor,
+    billableHours,
+    hourlyRateMinor,
+  } = pricing;
+  const parts = [bookingHoursLabel(totalHours)];
+
+  if (fixedPriceMinor !== null && includedHours !== null)
+    parts.push(
+      `${formatPesosFromMinor(fixedPriceMinor)} for ${bookingHoursLabel(includedHours)}`,
+    );
+
+  if (billableHours !== null && hourlyRateMinor !== null && billableHours > 0)
+    parts.push(
+      `${billableHours}${includedHours === null ? "" : " extra"} ${billableHours === 1 ? "hour" : "hours"} × ${formatPesosFromMinor(hourlyRateMinor)}/hour`,
+    );
+
+  return parts.join(" · ");
+}
+
+export function quotationItemAmount(
+  item: Pick<QuotationItem, "amountMinor" | "direction">,
+) {
   const amount = item.amountMinor ?? 0;
 
   return item.direction === "deduct" ? -amount : amount;
 }
 
-export function quoteDayItems(items: ManualQuotationItem[], dayId: string) {
-  return items.filter((item) => item.eventDayId === dayId);
+export type QuoteAdjustment = Omit<
+  ManualQuotationItem,
+  "eventDayId" | "eventDayIds"
+> & {
+  eventDayIds: string[];
+};
+
+export function adjustmentForEditing(
+  item: QuotationItemInput,
+): QuoteAdjustment {
+  return {
+    id: item.id,
+    direction: item.direction,
+    description: item.description,
+    amountMinor: item.amountMinor,
+    serviceId: null,
+    kind: item.kind ?? (item.direction === "deduct" ? "deduction" : "addition"),
+    eventDayIds:
+      ("eventDayIds" in item ? item.eventDayIds : undefined) ??
+      (item.eventDayId ? [item.eventDayId] : []),
+  };
+}
+
+export function quoteDayItems(items: QuoteAdjustment[], dayId: string) {
+  return items.filter((item) => item.eventDayIds.includes(dayId));
 }
 
 export function quoteBudget(budget: string | null | undefined, total: number) {
@@ -55,10 +106,11 @@ function comparableItems(items: QuotationItem[]) {
   return items.map((item) => [
     item.id,
     item.direction,
-    item.kind,
+    ("type" in item ? item.type : undefined) ?? item.kind,
     item.description,
     item.amountMinor,
-    item.serviceId,
+    ("catalogItemId" in item ? item.catalogItemId : undefined) ??
+      item.serviceId,
     item.addon
       ? [
           item.addon.source.packageId,
@@ -72,7 +124,10 @@ function comparableItems(items: QuotationItem[]) {
           item.addon.totalHours ?? null,
           item.addon.requiresRemoval ?? null,
         ]
-      : (item.eventDayId ?? null),
+      : (("eventDayIds" in item ? item.eventDayIds : undefined) ??
+        item.eventDayId ??
+        null),
+    "pricing" in item ? item.pricing : null,
   ]);
 }
 

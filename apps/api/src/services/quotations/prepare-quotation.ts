@@ -14,10 +14,7 @@ import {
   quotationScopeRevision,
 } from "../../data/booking-requests/quotation-event-scope.js";
 import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
-import type {
-  QuotationItem,
-  QuotationPreparation,
-} from "@event-management/contracts/quotations";
+import type { QuotationPreparation } from "@event-management/contracts/quotations";
 import { sql, type Kysely } from "kysely";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
 import { findQuotationBookingData } from "../../data/quotations/find-quotation-booking.js";
@@ -26,18 +23,19 @@ import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.
 import type { DB } from "../../db/types.js";
 import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
 import { requestedDayReadinessError } from "../booking-requests/requested-day-times.js";
-import { quotationAddons } from "./quotation-addons.js";
 import {
-  basePrice,
   closed,
   failure,
+  manualAdjustment,
   quotationItems,
 } from "./quotation-context.js";
+import { quotationPricing } from "./quotation-pricing.js";
 
 export async function prepareQuotationService(
   db: Kysely<DB>,
   bookingId: string,
   organizerDesk = false,
+  selectedRepricing?: string[],
 ) {
   return db
     .transaction()
@@ -72,39 +70,28 @@ export async function prepareQuotationService(
           409,
         );
 
-      const base = pkg ? basePrice(pkg.price) : 0;
-
-      if (base === null)
-        return failure("Package price is outside the supported range", 400);
-
       const offer = await latestDeliveredQuoteData(trx, booking.id);
       const previousItems = offer ? quotationItems(offer.items) : [];
-      const addons = await quotationAddons(trx, booking, pkg, false);
-
-      const addonIds = new Set(addons.map((item) => item.id));
-
-      // Historical service-linked manual lines cannot become new service charges.
-      const items: QuotationItem[] = [
-        ...addons,
-        ...previousItems.filter(
-          (item) =>
-            !item.addon &&
-            !item.serviceId &&
-            !addonIds.has(item.id.toLowerCase()),
-        ),
-      ];
-
-      const priorScope = eventScopeSchema.safeParse(offer?.event_scope);
-      const scope = organizerDesk
-        ? await quotationEventScope(
-            trx,
-            booking,
-            pkg,
-            priorScope.success ? priorScope.data.terms : null,
-          )
+      const draft = workflow?.quotation_draft
+        ? privateDraftSchema.parse(workflow.quotation_draft)
         : null;
-
-      const preferences = scope
+      const priorScope = eventScopeSchema.safeParse(offer?.event_scope);
+      const scope = await quotationEventScope(
+        trx,
+        booking,
+        pkg,
+        priorScope.success ? priorScope.data.terms : null,
+      );
+      const pricing = await quotationPricing(
+        trx,
+        booking,
+        pkg,
+        scope,
+        offer,
+        selectedRepricing ?? draft?.repriceItems ?? [],
+        false,
+      );
+      const preferences = organizerDesk
         ? ((await listEventServicesData(trx, [booking.id])).get(booking.id) ??
           [])
         : [];
@@ -112,16 +99,12 @@ export async function prepareQuotationService(
         Boolean(pkg),
         hasBookingVenuePreference(booking),
         preferences,
-        scope?.days ?? [],
+        scope.days,
       );
 
       return {
-        ...(scope
+        ...(organizerDesk
           ? {
-              blockers: booking.dates_are_alternatives
-                ? [alternativeDatesBlocker]
-                : [],
-              scope,
               dayBlockers: Object.fromEntries(
                 scope.days.flatMap((day) => {
                   const blocked = applicableInquiryDayChecks(availability, day)
@@ -133,12 +116,15 @@ export async function prepareQuotationService(
                   return blocked ? [[day.id, blocked]] : [];
                 }),
               ),
-              draft: workflow?.quotation_draft
-                ? privateDraftSchema.parse(workflow.quotation_draft)
-                : null,
-              expectedScopeRevision: quotationScopeRevision(scope),
+              draft,
             }
           : {}),
+        blockers: [
+          ...(booking.dates_are_alternatives ? [alternativeDatesBlocker] : []),
+          ...pricing.blockers,
+        ],
+        scope,
+        expectedScopeRevision: quotationScopeRevision(scope),
         bookingRequestId: booking.id,
         expectedBookingUpdatedAt: booking.revision,
         packageId: pkg?.id ?? null,
@@ -146,8 +132,11 @@ export async function prepareQuotationService(
         currentOffer: offer
           ? { id: offer.id, updatedAt: offer.revision }
           : null,
-        baseAmountMinor: base,
-        items,
+        baseAmountMinor: 0,
+        expectedPricingRevision: pricing.expectedPricingRevision,
+        repriceItems: pricing.repriceItems,
+        repricableItemIds: pricing.repricableItemIds,
+        items: [...pricing.items, ...previousItems.flatMap(manualAdjustment)],
       } satisfies QuotationPreparation;
     });
 }

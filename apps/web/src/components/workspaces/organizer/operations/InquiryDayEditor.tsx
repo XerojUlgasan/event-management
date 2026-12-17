@@ -485,8 +485,8 @@ export function InquiryDayEditor({
                 <Input
                   {...props}
                   type="number"
-                  min="0"
-                  step="any"
+                  min="1"
+                  step="1"
                   max={MAX_BOOKING_ADDON_HOURS}
                   value={service.hours ?? ""}
                   onChange={(event) =>

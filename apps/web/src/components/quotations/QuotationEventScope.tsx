@@ -9,19 +9,32 @@ export function quoteDayLabel(day: EventScope["days"][number], index: number) {
 export function QuotationItemDay({
   scope,
   eventDayId,
+  eventDayIds,
 }: {
   scope?: EventScope | null;
   eventDayId?: string | null;
+  eventDayIds?: string[];
 }) {
-  if (!scope || !eventDayId) return null;
+  if (!scope) return null;
 
-  const index = scope.days.findIndex((day) => day.id === eventDayId);
+  const ids = eventDayIds ?? (eventDayId ? [eventDayId] : []);
 
-  if (index === -1) return null;
+  if (!ids.length)
+    return eventDayIds ? (
+      <span className="quotation-item-note">Whole booking</span>
+    ) : null;
 
   return (
     <span className="quotation-item-note">
-      {quoteDayLabel(scope.days[index], index)}
+      {ids
+        .map((id) => {
+          const index = scope.days.findIndex((day) => day.id === id);
+
+          return index < 0
+            ? "Removed event day"
+            : quoteDayLabel(scope.days[index], index);
+        })
+        .join(", ")}
     </span>
   );
 }

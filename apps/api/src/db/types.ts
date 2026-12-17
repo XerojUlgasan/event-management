@@ -517,6 +517,7 @@ export interface Venues {
   canvas: Generated<Json>;
   created_at: Generated<Timestamp>;
   description: Generated<string>;
+  fixed_price_pesos: number | null;
   id: Generated<string>;
   location: string | null;
   max_guests: number | null;

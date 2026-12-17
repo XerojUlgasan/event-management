@@ -3,10 +3,12 @@ import type { EventScope } from "@event-management/contracts/inquiry-confirmatio
 import {
   MAX_QUOTATION_AMOUNT_MINOR,
   MAX_QUOTATION_DESCRIPTION_LENGTH,
-  type ManualQuotationItem,
 } from "@event-management/contracts/quotations";
 import { Button, Dialog, FormField, Input, Select } from "@event-management/ui";
-import { quotationItemAmount } from "../../lib/data/quotations/quote-arrangements";
+import {
+  quotationItemAmount,
+  type QuoteAdjustment,
+} from "../../lib/data/quotations/quote-arrangements";
 import {
   centavosToPesos,
   formatPesosFromMinor,
@@ -16,6 +18,7 @@ import { quoteDayLabel } from "./QuotationEventScope";
 
 export function QuotationAdjustmentDialog({
   line,
+  multipleDays,
   original,
   days,
   total,
@@ -24,16 +27,17 @@ export function QuotationAdjustmentDialog({
   onSave,
   onRemove,
 }: {
-  line: ManualQuotationItem;
-  original?: ManualQuotationItem;
+  line: QuoteAdjustment;
+  multipleDays: boolean;
+  original?: QuoteAdjustment;
   days: EventScope["days"];
   total: number;
   incomplete: boolean;
   onClose: () => void;
-  onSave: (item: ManualQuotationItem) => void;
+  onSave: (item: QuoteAdjustment) => void;
   onRemove: () => void;
 }) {
-  const [eventDayId, setEventDayId] = useState(line.eventDayId ?? "");
+  const [eventDayIds, setEventDayIds] = useState(line.eventDayIds);
   const [direction, setDirection] = useState(line.direction);
   const [description, setDescription] = useState(line.description);
   const [amount, setAmount] = useState(
@@ -46,7 +50,7 @@ export function QuotationAdjustmentDialog({
     amountMinor > 0 &&
     amountMinor <= MAX_QUOTATION_AMOUNT_MINOR;
 
-  const validDay = !eventDayId || days.some((day) => day.id === eventDayId);
+  const validDay = eventDayIds.every((id) => days.some((day) => day.id === id));
 
   const projected =
     total -
@@ -60,7 +64,7 @@ export function QuotationAdjustmentDialog({
 
     onSave({
       ...line,
-      eventDayId: eventDayId || null,
+      eventDayIds,
       amountMinor,
       description: description.trim(),
       direction,
@@ -81,25 +85,46 @@ export function QuotationAdjustmentDialog({
       className="quote-adjustment-dialog"
     >
       <form className="quotation-stack" onSubmit={submit}>
-        <FormField label="Applies to">
-          {(props) => (
-            <Select
-              {...props}
-              value={eventDayId}
-              onChange={(event) => setEventDayId(event.target.value)}
-            >
-              <option value="">Whole booking</option>
-              {!validDay && (
-                <option value={eventDayId}>Removed event day</option>
-              )}
-              {days.map((day, index) => (
-                <option key={day.id} value={day.id}>
-                  {quoteDayLabel(day, index)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </FormField>
+        <fieldset>
+          <legend>Applies to</legend>
+          <p>
+            Choose event days, or leave all unchecked for the whole booking.
+          </p>
+          {eventDayIds
+            .filter((id) => !days.some((day) => day.id === id))
+            .map((id) => (
+              <label key={id}>
+                <Input
+                  variant="plain"
+                  type="checkbox"
+                  checked
+                  onChange={() =>
+                    setEventDayIds(eventDayIds.filter((value) => value !== id))
+                  }
+                />{" "}
+                Removed event day
+              </label>
+            ))}
+          {days.map((day, index) => (
+            <label key={day.id}>
+              <Input
+                variant="plain"
+                type="checkbox"
+                checked={eventDayIds.includes(day.id)}
+                onChange={(event) =>
+                  setEventDayIds(
+                    event.target.checked
+                      ? multipleDays
+                        ? [...eventDayIds, day.id]
+                        : [day.id]
+                      : eventDayIds.filter((id) => id !== day.id),
+                  )
+                }
+              />{" "}
+              {quoteDayLabel(day, index)}
+            </label>
+          ))}
+        </fieldset>
         <FormField label="Item type">
           {(props) => (
             <Select

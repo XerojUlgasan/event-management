@@ -62,6 +62,7 @@ import {
   QuotationItemDay,
 } from "../../../quotations/QuotationEventScope";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
+import { quotationServicePricingLabel } from "../../../../lib/data/quotations/quote-arrangements";
 import type {
   ChatConversation,
   ChatThread,
@@ -1445,10 +1446,12 @@ function QuotationDetail({
               </div>
               {quote.scope && <QuotationEventScope scope={quote.scope} />}
               <dl className="organizer-quote-amounts">
-                <div>
-                  <dt>Base amount</dt>
-                  <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
-                </div>
+                {quote.baseAmountMinor > 0 && (
+                  <div>
+                    <dt>Package base</dt>
+                    <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Quoted total</dt>
                   <dd>
@@ -1457,16 +1460,22 @@ function QuotationDetail({
                 </div>
               </dl>
               <section>
-                <h3>Additions and deductions</h3>
+                <h3>Line items</h3>
                 {quote.items.length ? (
                   <ul className="organizer-quote-items" role="list">
                     {quote.items.map((item) => (
                       <li key={item.id}>
                         <span>
                           {item.description}
+                          {item.type === "service" && (
+                            <span className="quotation-item-note">
+                              {quotationServicePricingLabel(item.pricing)}
+                            </span>
+                          )}
                           <QuotationItemDay
                             scope={quote.scope}
                             eventDayId={item.eventDayId}
+                            eventDayIds={item.eventDayIds}
                           />
                         </span>
                         <strong>

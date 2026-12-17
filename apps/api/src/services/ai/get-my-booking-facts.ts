@@ -180,7 +180,7 @@ export async function getLatestQuotationService({
       sentAt: quotation.sentAt,
       items: quotation.items.map((item) => {
         return {
-          kind: item.kind,
+          kind: item.type ?? item.kind,
           direction: item.direction,
           description: item.description,
           amountPesos:

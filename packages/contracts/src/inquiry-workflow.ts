@@ -179,7 +179,12 @@ export const eventDayPlanSchema = z.strictObject({
         preferenceId: z.uuid().toLowerCase().optional(),
         serviceId: z.uuid().toLowerCase().nullable(),
         name: text(limits.services),
-        hours: z.number().positive().max(MAX_BOOKING_ADDON_HOURS).nullable(),
+        hours: z
+          .number()
+          .int()
+          .positive()
+          .max(MAX_BOOKING_ADDON_HOURS)
+          .nullable(),
         notes: text(limits.staffNote).nullable(),
       }),
     )

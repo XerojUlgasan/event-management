@@ -930,6 +930,8 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   const offer = {
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
     expectedDraftRevision: null,
     packageId: preparation.packageId,
@@ -960,6 +962,8 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
     ...offer,
     expectedBookingUpdatedAt: replacement.expectedBookingUpdatedAt,
     expectedScopeRevision: replacement.expectedScopeRevision,
+    expectedPricingRevision: replacement.expectedPricingRevision,
+    repriceItems: replacement.repriceItems,
     currentOffer: replacement.currentOffer,
     revisionReason: "New delivery terms",
     terms: "Delivery access confirmed.",
@@ -1062,6 +1066,8 @@ test("customer cancellation waiting on a confirmation sees the workflow committe
     requestId: randomUUID(),
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
     expectedDraftRevision: null,
     packageId: preparation.packageId,
@@ -1199,6 +1205,7 @@ test("day checks, quotation scope and confirmation remain independent across thr
       organizer_id: business,
       name: "Garden Hall",
       slug: "garden-hall",
+      fixed_price_pesos: 7000,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1347,6 +1354,8 @@ test("day checks, quotation scope and confirmation remain independent across thr
     requestId: randomUUID(),
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
     expectedDraftRevision: null,
     packageId: preparation.packageId,
@@ -1354,9 +1363,9 @@ test("day checks, quotation scope and confirmation remain independent across thr
     revisionReason: null,
     items: [],
   });
-  assert.equal(quotation.baseAmountMinor, 10000);
-  assert.equal(quotation.totalAmountMinor, 360000);
-  assert.equal(quotation.items.length, 1);
+  assert.equal(quotation.baseAmountMinor, 0);
+  assert.equal(quotation.totalAmountMinor, 2460000);
+  assert.equal(quotation.items.length, 5);
   assert.deepEqual(
     quotation.scope.days
       .slice(0, 2)
@@ -1485,6 +1494,8 @@ test("day checks, quotation scope and confirmation remain independent across thr
       expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
       expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
       expectedScopeRevision: revision.expectedScopeRevision,
+      expectedPricingRevision: revision.expectedPricingRevision,
+      repriceItems: revision.repriceItems,
       expectedDraftRevision: null,
       packageId: revision.packageId,
       currentOffer: revision.currentOffer,
@@ -1492,7 +1503,7 @@ test("day checks, quotation scope and confirmation remain independent across thr
       items: [],
     })
   ).quotation;
-  assert.equal(revised.totalAmountMinor, quotation.totalAmountMinor);
+  assert.equal(revised.totalAmountMinor, quotation.totalAmountMinor - 700000);
   const savedScope = structuredClone(revised.scope);
   const history = await call(`${inquiry}/quotations`, 200, owner);
   assert.deepEqual(
@@ -1811,6 +1822,8 @@ test("a venue-only quote can confirm and move with exactly its two checks", asyn
     requestId: randomUUID(),
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: null,
     packageId: null,
     currentOffer: null,
@@ -2003,6 +2016,8 @@ test("removing an outside venue leaves a package-only day ready to quote, confir
   const offer = {
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
     expectedDraftRevision: null,
     packageId: preparation.packageId,
@@ -2417,6 +2432,8 @@ test("flexible requests, alternative dates and incomplete times block confirmati
         expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
         expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
         expectedScopeRevision: preparation.expectedScopeRevision,
+        expectedPricingRevision: preparation.expectedPricingRevision,
+        repriceItems: preparation.repriceItems,
         expectedDraftRevision: null,
         packageId: preparation.packageId,
         currentOffer: preparation.currentOffer,

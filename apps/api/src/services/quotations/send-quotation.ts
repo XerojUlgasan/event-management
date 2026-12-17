@@ -32,15 +32,15 @@ import {
 } from "../../data/quotations/list-quotations.js";
 import { supersedeQuotationData } from "../../data/quotations/update-quotation.js";
 import type { DB } from "../../db/types.js";
-import { quotationAddons } from "./quotation-addons.js";
 import {
   amount,
-  basePrice,
   closed,
   dto,
   failure,
+  manualAdjustment,
   quotationDayLinkError,
 } from "./quotation-context.js";
+import { quotationPricing } from "./quotation-pricing.js";
 
 class MissingBookingConversation extends Error {}
 
@@ -49,7 +49,6 @@ export async function sendQuotationService(
   bookingId: string,
   actor: string,
   input: SendQuotationInput,
-  organizerDesk = false,
 ) {
   const requestDigest = createHash("sha256")
     .update(JSON.stringify(input))
@@ -153,37 +152,52 @@ export async function sendQuotationService(
       if (!offer && input.revisionReason !== null)
         return failure("A revision reason requires a current offer", 400);
 
-      const base = pkg ? basePrice(pkg.price) : 0;
-
-      if (base === null)
-        return failure("Package price is outside the supported range", 400);
-
-      const addons = await quotationAddons(trx, booking, pkg, true);
-
-      if (addons.some((item) => item.addon.requiresRemoval))
-        return failure(
-          "Remove unavailable or already included booking add-ons before sending",
-          409,
-        );
-
-      if (addons.some((item) => item.amountMinor === null))
-        return failure(
-          "Complete booking add-on hours and pricing before sending",
-          400,
-        );
-
       const manualItems = quotationInputItemsSchema.safeParse(input.items);
 
       if (!manualItems.success)
         return failure("Invalid manual quotation items", 400);
 
-      const items: QuotationItem[] = [
-        ...addons,
-        ...manualItems.data.map((item) => ({
-          ...item,
-          id: item.id.toLowerCase(),
-        })),
-      ];
+      const scope = await quotationEventScope(
+        trx,
+        booking,
+        pkg,
+        input.terms?.trim() || null,
+      );
+
+      if (input.expectedScopeRevision !== quotationScopeRevision(scope))
+        return failure(
+          "The event scope changed. Refresh the quotation and review it again",
+          409,
+        );
+
+      const adjustmentItems = manualItems.data.flatMap(manualAdjustment);
+      const invalidDay = quotationDayLinkError(adjustmentItems, scope.days);
+
+      if (invalidDay) return invalidDay;
+
+      const pricing = await quotationPricing(
+        trx,
+        booking,
+        pkg,
+        scope,
+        offer,
+        input.repriceItems ?? [],
+        true,
+      );
+
+      if (
+        input.expectedPricingRevision !== pricing.expectedPricingRevision ||
+        (input.repriceItems?.length ?? 0) !== pricing.repriceItems.length
+      )
+        return failure(
+          "The quotation prices changed. Refresh the quotation and review it again",
+          409,
+        );
+
+      if (pricing.blockers.length)
+        return failure(pricing.blockers.join(" "), 400);
+
+      const items: QuotationItem[] = [...pricing.items, ...adjustmentItems];
 
       if (
         items.length > MAX_QUOTATION_ITEMS ||
@@ -196,34 +210,14 @@ export async function sendQuotationService(
 
       if (!pkg && !hasPricedQuotationItem(items))
         return failure(
-          "Add at least one priced fee or service to send this quotation",
+          "Add at least one priced venue, service or fee to send this quotation",
           400,
         );
 
-      const total = amount(base, items);
+      const total = amount(0, items);
 
       if (total === null || total < 0)
         return failure("Quotation total is outside the supported range", 400);
-
-      const scope = await quotationEventScope(
-        trx,
-        booking,
-        pkg,
-        input.terms?.trim() || null,
-      );
-
-      if (
-        (organizerDesk || input.expectedScopeRevision !== undefined) &&
-        input.expectedScopeRevision !== quotationScopeRevision(scope)
-      )
-        return failure(
-          "The event scope changed. Refresh the quotation and review it again",
-          409,
-        );
-
-      const invalidDay = quotationDayLinkError(manualItems.data, scope.days);
-
-      if (invalidDay) return invalidDay;
 
       const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
       const now = new Date();
@@ -239,7 +233,7 @@ export async function sendQuotationService(
         event_scope: JSON.stringify(scope),
         version,
         currency: "PHP",
-        base_amount_minor: base,
+        base_amount_minor: 0,
         total_amount_minor: total,
         status: "sent",
         sent_at: now,

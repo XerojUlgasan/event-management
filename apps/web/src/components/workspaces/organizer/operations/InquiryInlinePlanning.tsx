@@ -23,6 +23,7 @@ import {
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
+import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import {
@@ -152,7 +153,7 @@ function dayServices(day: Day, changes?: DayFields["services"]) {
 
   for (const [key, service] of Object.entries(changes)) {
     if (!service) services.delete(key);
-    else if (!services.has(key)) services.set(key, service);
+    else services.set(key, service);
   }
 
   return [...services.values()];
@@ -304,6 +305,76 @@ function useDayDrafts(state: InquiryWorkflow, pending: boolean, onSave: Save) {
   }, [next, onSave, pending, state, write]);
 
   return { drafts, edit, saving: !!(next || write) };
+}
+
+function ServiceHours({
+  service,
+  onChange,
+}: {
+  service: Service;
+  onChange: (hours: number | null) => void;
+}) {
+  const [value, setValue] = useState(
+    service.hours == null ? "" : String(service.hours),
+  );
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    setValue(service.hours == null ? "" : String(service.hours));
+    setError(undefined);
+  }, [service.hours]);
+
+  function commit() {
+    if (value === "") {
+      setError(undefined);
+
+      if (service.hours !== null) onChange(null);
+
+      return;
+    }
+
+    const hours = Number(value);
+
+    if (
+      !Number.isInteger(hours) ||
+      hours < 1 ||
+      hours > MAX_BOOKING_ADDON_HOURS
+    ) {
+      setError(
+        `Enter whole hours from 1 to ${MAX_BOOKING_ADDON_HOURS}, or leave blank.`,
+      );
+
+      return;
+    }
+
+    setError(undefined);
+
+    if (hours !== service.hours) onChange(hours);
+  }
+
+  return (
+    <FormField
+      label={`Hours for ${service.name}`}
+      error={error}
+      className="inquiry-inline-service-hours"
+    >
+      {(props) => (
+        <Input
+          {...props}
+          type="number"
+          min="1"
+          max={MAX_BOOKING_ADDON_HOURS}
+          step="1"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      )}
+    </FormField>
+  );
 }
 
 function ClockField({
@@ -788,7 +859,16 @@ export function InquiryInlinePlanning({
                       service.serviceId ? catalog[service.serviceId] : undefined
                     }
                   />
-                  <strong>{service.name}</strong>
+                  <span>
+                    <strong>{service.name}</strong>
+                    {!editable && (
+                      <small>
+                        {service.hours == null
+                          ? "Hours open"
+                          : `${service.hours} ${service.hours === 1 ? "hour" : "hours"}`}
+                      </small>
+                    )}
+                  </span>
                   {editable && (
                     <Button
                       variant="plain"
@@ -804,6 +884,19 @@ export function InquiryInlinePlanning({
                         });
                         focusPicker("service");
                       }}
+                    />
+                  )}
+                  {editable && (
+                    <ServiceHours
+                      service={service}
+                      onChange={(hours) =>
+                        edit(item.id, {
+                          services: {
+                            ...draft?.fields.services,
+                            [serviceKey(service)]: { ...service, hours },
+                          },
+                        })
+                      }
                     />
                   )}
                 </li>

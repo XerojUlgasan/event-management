@@ -2015,3 +2015,55 @@ test("customer sees revised day assignments and opens the previous issued snapsh
   assert.doesNotMatch(saved.textContent, /Ballroom/);
   assert.equal(writes().length, 0);
 });
+
+test("customer history preserves itemized day and whole-booking charges", async () => {
+  const first = quotedDay("2099-07-08");
+  const second = quotedDay("2099-07-09");
+  const service = {
+    id: "service-line",
+    type: "service",
+    catalogItemId: "service-1",
+    description: "Lighting",
+    eventDayIds: [first.id, second.id],
+    direction: "add",
+    amountMinor: 20000,
+    pricing: {
+      fixedPriceMinor: 10000,
+      includedHours: 2,
+      hourlyRateMinor: 5000,
+      totalHours: 4,
+      billableHours: 2,
+    },
+  };
+  const discount = {
+    id: "discount",
+    type: "adjustment",
+    catalogItemId: null,
+    description: "Discount",
+    eventDayIds: [],
+    direction: "deduct",
+    amountMinor: 1000,
+  };
+  scenario = {
+    quote: {
+      ...quotation(),
+      baseAmountMinor: 0,
+      items: [service, discount],
+      totalAmountMinor: 19000,
+      scope: quoteScope({ days: [first, second] }),
+    },
+  };
+  await render(Quotations, { admin: false, bookingId: "booking-1" });
+  const lines = container.querySelectorAll(".quotation-summary-line");
+  assert.equal(lines.length, 2);
+  assert.match(
+    lines[0].textContent,
+    /Lighting.*4 hours.*₱100\.00 for 2 hours.*2 extra hours × ₱50\.00\/hour.*Day 1.*Day 2/,
+  );
+  assert.match(lines[1].textContent, /Discount.*Whole booking/);
+  assert.match(
+    container.querySelector(".quotation-hero-total").textContent,
+    /₱190\.00/,
+  );
+  assert.equal(writes().length, 0);
+});

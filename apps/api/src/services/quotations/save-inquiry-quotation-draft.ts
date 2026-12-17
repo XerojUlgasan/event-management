@@ -13,11 +13,17 @@ import {
   type saveDraftBody,
 } from "../../controllers/quotations/schemas.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
-import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
+import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
 import type { DB } from "../../db/types.js";
-import { closed, failure, quotationDayLinkError } from "./quotation-context.js";
+import {
+  closed,
+  failure,
+  manualAdjustment,
+  quotationDayLinkError,
+} from "./quotation-context.js";
+import { quotationPricing } from "./quotation-pricing.js";
 
 export function saveInquiryQuotationDraft(
   db: Kysely<DB>,
@@ -44,7 +50,10 @@ export function saveInquiryQuotationDraft(
     if (closed(booking) || workflow?.closed_at || workflow?.confirmed_at)
       return failure("This inquiry is closed", 409);
 
-    const pkg = await resolveBookingPackageData(trx, booking);
+    const resolved = await resolveBookingPackageData(trx, booking);
+    const pkg = resolved
+      ? await lockAnyPackageData(trx, resolved.id)
+      : undefined;
 
     if (!(await hasBookingPlanningScope(trx, booking, pkg)))
       return failure(noInquiryPlanning, 409);
@@ -67,12 +76,14 @@ export function saveInquiryQuotationDraft(
         409,
       );
 
-    if (
-      input.expectedScopeRevision !==
-      quotationScopeRevision(
-        await quotationEventScope(trx, booking, pkg, input.terms ?? null),
-      )
-    )
+    const scope = await quotationEventScope(
+      trx,
+      booking,
+      pkg,
+      input.terms ?? null,
+    );
+
+    if (input.expectedScopeRevision !== quotationScopeRevision(scope))
       return failure(
         "The event scope changed. Refresh the quotation and review it again",
         409,
@@ -82,21 +93,36 @@ export function saveInquiryQuotationDraft(
 
     if (!items.success) return failure("Invalid manual quotation items", 400);
 
-    if (items.data.some((item) => item.eventDayId != null)) {
-      const days = await listRequestedDaySchedulesData(trx, [booking.id]);
-      const invalidDay = quotationDayLinkError(
-        items.data,
-        days.get(booking.id) ?? [],
-      );
+    const adjustments = items.data.flatMap(manualAdjustment);
+    const invalidDay = quotationDayLinkError(adjustments, scope.days);
 
-      if (invalidDay) return invalidDay;
-    }
+    if (invalidDay) return invalidDay;
+
+    const pricing = await quotationPricing(
+      trx,
+      booking,
+      pkg,
+      scope,
+      quote,
+      input.repriceItems ?? [],
+      true,
+    );
+
+    if (
+      input.expectedPricingRevision !== pricing.expectedPricingRevision ||
+      (input.repriceItems?.length ?? 0) !== pricing.repriceItems.length
+    )
+      return failure(
+        "The quotation prices changed. Refresh the quotation and review it again",
+        409,
+      );
 
     const draft = {
       revision: randomUUID(),
-      items: items.data,
+      items: adjustments,
       revisionReason: input.revisionReason,
       terms: input.terms ?? null,
+      repriceItems: pricing.repriceItems,
     };
     await trx
       .insertInto("inquiry_workflows")

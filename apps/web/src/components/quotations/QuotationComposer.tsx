@@ -26,9 +26,7 @@ import {
   MAX_QUOTATION_ITEMS,
   hasPricedQuotationItem,
   MAX_QUOTATION_REASON_LENGTH,
-  type ManualQuotationItem,
   type Quotation,
-  type QuotationAddonItem,
   type QuotationItem,
   type QuotationPreparation,
   type SendQuotationInput,
@@ -44,7 +42,12 @@ import {
   saveQuotationDraft,
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
-import { matchesSentQuotation } from "../../lib/data/quotations/quote-arrangements";
+import {
+  adjustmentForEditing,
+  matchesSentQuotation,
+  quotationServicePricingLabel,
+  type QuoteAdjustment,
+} from "../../lib/data/quotations/quote-arrangements";
 import { ApiError } from "../../lib/http/request";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
@@ -55,7 +58,9 @@ import {
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
 
-function chargeAmount(line: QuotationItem) {
+function chargeAmount(
+  line: Pick<QuotationItem, "amountMinor" | "direction" | "addon">,
+) {
   if (line.amountMinor === null || line.addon?.requiresRemoval)
     return "Incomplete";
 
@@ -137,8 +142,8 @@ function QuotationAdjustmentFields({
   onChange,
   descriptionError,
 }: {
-  line: ManualQuotationItem;
-  onChange: (patch: Partial<ManualQuotationItem>) => void;
+  line: QuoteAdjustment;
+  onChange: (patch: Partial<QuoteAdjustment>) => void;
   descriptionError?: string;
 }) {
   const directionGroup = useId();
@@ -238,9 +243,9 @@ export function QuotationComposer({
   const [preparation, setPreparation] = useState<QuotationPreparation>();
   const [preparedPlanningRevision, setPreparedPlanningRevision] =
     useState(planningRevision);
-  const [localManualItems, setLocalManualItems] =
-    useState<ManualQuotationItem[]>();
-  const [editing, setEditing] = useState<ManualQuotationItem | null>(null);
+  const [localManualItems, setLocalManualItems] = useState<QuoteAdjustment[]>();
+  const [localRepriceItems, setLocalRepriceItems] = useState<string[]>();
+  const [editing, setEditing] = useState<QuoteAdjustment | null>(null);
   const [applyAttempted, setApplyAttempted] = useState(false);
   const [terms, setTerms] = useState<string>();
   const [localReason, setReason] = useState<string>();
@@ -286,7 +291,10 @@ export function QuotationComposer({
     onBusyChange(false);
   }
 
-  async function loadPreparation(refresh = false) {
+  async function loadPreparation(
+    refresh = false,
+    selectedReprices: string[] | null | undefined = localRepriceItems,
+  ) {
     const isCurrent = begin("prepare");
 
     if (!isCurrent) return;
@@ -300,7 +308,7 @@ export function QuotationComposer({
       if (!isCurrent()) return;
 
       const [{ preparation: next }, { bookingRequest }] = await Promise.all([
-        prepareQuotation(bookingId, organizerId),
+        prepareQuotation(bookingId, organizerId, selectedReprices ?? undefined),
         organizerId
           ? getOrganizerInquiry(organizerId, bookingId)
           : getAdminBookingRequest(bookingId),
@@ -317,6 +325,7 @@ export function QuotationComposer({
         preparation && next.draft?.revision !== preparation.draft?.revision;
       const hasLocalEdits =
         localManualItems !== undefined ||
+        localRepriceItems !== undefined ||
         terms !== undefined ||
         localReason !== undefined ||
         dialogOpen;
@@ -401,16 +410,53 @@ export function QuotationComposer({
     editorOpener.current?.focus();
   }
 
-  const addonItems =
+  const generatedItems =
     preparation?.items.filter(
-      (line): line is QuotationAddonItem => !!line.addon,
+      (line) =>
+        !!line.addon ||
+        ("type" in line && !!line.type && line.type !== "adjustment"),
     ) ?? [];
 
   const manualItems =
     localManualItems ??
-    preparation?.draft?.items ??
-    preparation?.items.filter((line) => !line.addon) ??
-    [];
+    (
+      preparation?.draft?.items ??
+      preparation?.items.filter(
+        (line) =>
+          !line.addon &&
+          (!("type" in line) || !line.type || line.type === "adjustment"),
+      ) ??
+      []
+    ).map((line) =>
+      adjustmentForEditing(
+        line as import("@event-management/contracts/quotations").QuotationItemInput,
+      ),
+    );
+
+  const repriceItems = preparation?.repriceItems ?? [];
+  const modern = !!preparation?.expectedPricingRevision;
+
+  const adjustmentInputs = manualItems.map((line) =>
+    modern
+      ? {
+          id: line.id,
+          type: "adjustment" as const,
+          catalogItemId: null,
+          description: line.description,
+          eventDayIds: line.eventDayIds,
+          direction: line.direction,
+          amountMinor: line.amountMinor,
+        }
+      : {
+          id: line.id,
+          description: line.description,
+          direction: line.direction,
+          kind: line.kind,
+          amountMinor: line.amountMinor,
+          serviceId: null,
+          eventDayId: line.eventDayIds[0] ?? null,
+        },
+  );
 
   const reason = localReason ?? preparation?.draft?.revisionReason ?? "";
   const quoteTerms =
@@ -418,18 +464,18 @@ export function QuotationComposer({
     preparation?.draft?.terms ??
     (preparation?.draft ? "" : (preparation?.scope?.terms ?? ""));
 
-  const missingDay = manualItems.some(
-    (line) =>
-      line.eventDayId &&
-      !preparation?.scope?.days.some(({ id }) => id === line.eventDayId),
+  const missingDay = manualItems.some((line) =>
+    line.eventDayIds.some(
+      (dayId) => !preparation?.scope?.days.some(({ id }) => id === dayId),
+    ),
   );
 
-  const items: QuotationItem[] = [...addonItems, ...manualItems];
+  const items: QuotationItem[] = [...generatedItems, ...adjustmentInputs];
   const amounts = quotationAmounts(preparation?.baseAmountMinor ?? 0, items);
   const { total } = amounts;
 
-  const incomplete = addonItems.some(
-    (line) => line.amountMinor === null || line.addon.requiresRemoval,
+  const incomplete = generatedItems.some(
+    (line) => line.amountMinor === null || line.addon?.requiresRemoval,
   );
 
   const missingPrice =
@@ -469,18 +515,16 @@ export function QuotationComposer({
       ...(organizerId
         ? { expectedDraftRevision: preparation.draft?.revision ?? null }
         : {}),
+      expectedPricingRevision: preparation.expectedPricingRevision,
+      ...(modern ? { repriceItems } : {}),
       expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
       packageId: preparation.packageId,
       expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
       currentOffer: preparation.currentOffer,
-      ...(preparation.expectedScopeRevision
-        ? {
-            expectedScopeRevision: preparation.expectedScopeRevision,
-            terms: quoteTerms.trim() || null,
-          }
-        : {}),
+      expectedScopeRevision: preparation.expectedScopeRevision,
+      ...(preparation.scope ? { terms: quoteTerms.trim() || null } : {}),
       revisionReason: preparation.currentOffer ? reason.trim() || null : null,
-      items: manualItems.map((line) => ({ ...line, serviceId: null })),
+      items: adjustmentInputs,
     };
   }
 
@@ -512,6 +556,7 @@ export function QuotationComposer({
       if (isCurrent()) {
         setPreparation({ ...preparation, draft });
         setLocalManualItems(undefined);
+        setLocalRepriceItems(undefined);
         setTerms(undefined);
         setReason(undefined);
         notify("Private quotation draft saved.");
@@ -565,7 +610,9 @@ export function QuotationComposer({
             items: quotation.items,
             currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
             draft: null,
+            repriceItems: [],
           });
+          setLocalRepriceItems(undefined);
           setLocalManualItems(undefined);
           setTerms(undefined);
           setReason(undefined);
@@ -647,7 +694,7 @@ export function QuotationComposer({
     </section>
   );
 
-  const offerAddons = inquiryQuote && (
+  const offerAddons = inquiryQuote && preparation && !modern && (
     <BookingOfferAddons
       booking={inquiry ?? inquiryQuote.booking}
       organizer={inquiryQuote.organizer}
@@ -670,6 +717,7 @@ export function QuotationComposer({
   const sent = !!(
     preparation &&
     !preparation.draft &&
+    repriceItems.length === 0 &&
     !reason.trim() &&
     matchesSentQuotation(
       currentOffer,
@@ -724,12 +772,20 @@ export function QuotationComposer({
                   {preparation.draft.items.map((item) => (
                     <li key={item.id}>
                       {item.description} · {chargeAmount(item)}
-                      {item.eventDayId && (
+                      {(item.eventDayIds?.length || item.eventDayId) && (
                         <>
                           {" "}
                           ·{" "}
-                          {scope?.days.find((day) => day.id === item.eventDayId)
-                            ?.date ?? "Removed event day"}
+                          {(
+                            item.eventDayIds ??
+                            (item.eventDayId ? [item.eventDayId] : [])
+                          )
+                            .map(
+                              (id) =>
+                                scope?.days.find((day) => day.id === id)
+                                  ?.date ?? "Removed event day",
+                            )
+                            .join(", ")}
                         </>
                       )}
                     </li>
@@ -755,9 +811,11 @@ export function QuotationComposer({
                 disabled={dialogOpen || !!operation}
                 onClick={() => {
                   setLocalManualItems(undefined);
+                  setLocalRepriceItems(undefined);
                   setTerms(undefined);
                   setReason(undefined);
                   setDraftConflict(false);
+                  void loadPreparation(false, null);
                 }}
               >
                 Use saved draft
@@ -797,7 +855,19 @@ export function QuotationComposer({
             dayBlockers={preparation.dayBlockers}
             organizerSlug={inquiryQuote.organizer.slug}
             base={amounts.base}
-            addonItems={addonItems}
+            addonItems={generatedItems}
+            repriceItems={repriceItems}
+            repricableItemIds={preparation.repricableItemIds ?? []}
+            modern={modern}
+            onReprice={(id, selected) => {
+              const next = selected
+                ? [...repriceItems, id]
+                : repriceItems.filter((item) => item !== id);
+
+              void loadPreparation(false, next).then((prepared) => {
+                if (prepared) setLocalRepriceItems(prepared.repriceItems ?? []);
+              });
+            }}
             manualItems={manualItems}
             total={total}
             incomplete={incomplete}
@@ -817,7 +887,7 @@ export function QuotationComposer({
             actions={
               <>
                 {missingPrice && (
-                  <p>Add a priced fee or service to send the quote.</p>
+                  <p>Add a priced venue, service or fee to send the quote.</p>
                 )}
                 {sent && inquiryQuote.onOpenBooking && (
                   <Button
@@ -857,8 +927,8 @@ export function QuotationComposer({
               </>
             }
           >
-            {incomplete && (
-              <p role="status">Review the booking add-ons before sending.</p>
+            {incomplete && blockers.length === 0 && (
+              <p role="status">Complete the missing prices before sending.</p>
             )}
             {blockers.length > 0 && (
               <ul
@@ -886,7 +956,9 @@ export function QuotationComposer({
               </FormField>
             )}
             <details className="quote-options">
-              <summary>Quote terms and add-ons</summary>
+              <summary>
+                {modern ? "Quote terms" : "Quote terms and add-ons"}
+              </summary>
               <div className="quotation-stack">
                 <FormField label="Inclusions, exclusions or assumptions (optional)">
                   {(props) => (
@@ -955,7 +1027,7 @@ export function QuotationComposer({
           </Button>
         </div>
       )}
-      {inquiryQuote && (
+      {offerAddons && (
         <div className="inquiry-quote-services">
           {offerAddons}
           <p className="quotation-lede">
@@ -1031,21 +1103,42 @@ export function QuotationComposer({
               </div>
             )}
             {missingPrice && (
-              <p>Add a priced fee or service to send the quote.</p>
+              <p>Add a priced venue, service or fee to send the quote.</p>
             )}
-            {addonItems.map((line) => (
-              <div
-                key={`${line.addon.source.packageId}:${line.id}`}
-                className="quotation-charge-row"
-              >
+            {generatedItems.map((line) => (
+              <div key={line.id} className="quotation-charge-row">
                 <div className="quotation-charge-label">
                   <strong>{line.description}</strong>
                   <span>
-                    {bookingHoursLabel(line.addon.totalHours ?? null)}
+                    {line.addon
+                      ? bookingHoursLabel(line.addon.totalHours ?? null)
+                      : line.type === "service"
+                        ? quotationServicePricingLabel(line.pricing)
+                        : ""}
                   </span>
-                  {line.addon.requiresRemoval && (
+                  {preparation.repricableItemIds?.includes(line.id) && (
+                    <label>
+                      <Input
+                        variant="plain"
+                        type="checkbox"
+                        checked={repriceItems.includes(line.id)}
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...repriceItems, line.id]
+                            : repriceItems.filter((item) => item !== line.id);
+
+                          void loadPreparation(false, next).then((prepared) => {
+                            if (prepared)
+                              setLocalRepriceItems(prepared.repriceItems ?? []);
+                          });
+                        }}
+                      />{" "}
+                      Use current catalog price
+                    </label>
+                  )}
+                  {line.addon?.requiresRemoval && (
                     <span>
-                      {line.addon.requiresRemoval === "archived"
+                      {line.addon?.requiresRemoval === "archived"
                         ? "Service archived. Remove it from the booking to continue."
                         : "Now included in the package. Remove the add-on from the booking to continue."}
                     </span>
@@ -1132,6 +1225,7 @@ export function QuotationComposer({
                     description: "",
                     amountMinor: 0,
                     serviceId: null,
+                    eventDayIds: [],
                   });
                 }
               }}
