@@ -33,6 +33,17 @@ before(async () => {
     appType: "custom",
     server: { middlewareMode: true },
     esbuild: { jsx: "automatic" },
+    resolve: {
+      noExternal: ["@uiw/react-markdown-preview"],
+      external: ["@babel/runtime"],
+    },
+    ssr: {
+      noExternal: [
+        "@uiw/react-markdown-preview",
+        "@uiw/react-md-editor",
+        "@event-management/ui",
+      ],
+    },
     plugins: [
       {
         name: "quotation-boundary",

@@ -369,7 +369,10 @@ before(async () => {
           ? {
               confirmedAt: "2099-03-01T00:00:00Z",
               timeZone: "Asia/Manila",
-              day: { id: url.searchParams.get("eventDayId"), date: url.searchParams.get("eventDayId") },
+              day: {
+                id: url.searchParams.get("eventDayId"),
+                date: url.searchParams.get("eventDayId"),
+              },
               quotation: {
                 id: "00000000-0000-4000-8000-000000000001",
                 eventDayId: url.searchParams.get("eventDayId"),
@@ -689,28 +692,44 @@ test("Event details shows day details and request information with accessible ta
   reset();
   requestedDates = ["2099-03-01"];
   requestFields = {
-    eventDays: [eventDay("2099-03-01", {
-      guestCount: 30,
-      packageName: "Garden package",
-      venueName: "Garden Hall",
-      services: [{ serviceId: null, name: "Interpreter", hours: 2 }],
-    })],
+    eventDays: [
+      eventDay("2099-03-01", {
+        guestCount: 30,
+        packageName: "Garden package",
+        venueName: "Garden Hall",
+        services: [{ serviceId: null, name: "Interpreter", hours: 2 }],
+      }),
+    ],
   };
   await mount(inquiryId, "inquiries");
-  assert.match(container.querySelector(".organizer-inquiry-context").textContent, /Event days.*2099/);
+  assert.match(
+    container.querySelector(".organizer-inquiry-context").textContent,
+    /Event days.*2099/,
+  );
   const opener = find("button", "Event details");
   opener.focus();
   await click("button", "Event details");
   const dialog = container.querySelector("dialog");
   assert.equal(dialog.open, true);
-  assert.match(dialog.querySelector(".event-drawer-context").textContent, /Wedding.*Synthetic Customer/);
+  assert.match(
+    dialog.querySelector(".event-drawer-context").textContent,
+    /Wedding.*Synthetic Customer/,
+  );
   const tabList = dialog.querySelector("[role=tablist]");
-  assert.deepEqual([...tabList.querySelectorAll("button")].map((button) => button.textContent), ["Overview", "Planning"]);
+  assert.deepEqual(
+    [...tabList.querySelectorAll("button")].map((button) => button.textContent),
+    ["Overview", "Planning"],
+  );
   const overviewTab = tabList.querySelector("[aria-selected=true]");
-  const overview = document.getElementById(overviewTab.getAttribute("aria-controls"));
+  const overview = document.getElementById(
+    overviewTab.getAttribute("aria-controls"),
+  );
   assert.equal(overview.hidden, false);
   assert.equal(overview.getAttribute("aria-labelledby"), overviewTab.id);
-  assert.match(overview.textContent, /Event days.*Mar 1, 2099.*Guests30.*VenueGarden Hall.*PackageGarden package.*ServicesInterpreter/);
+  assert.match(
+    overview.textContent,
+    /Event days.*Mar 1, 2099.*Guests30.*VenueGarden Hall.*PackageGarden package.*ServicesInterpreter/,
+  );
   const original = overview.querySelector(".event-overview-record");
   assert.equal(original.open, false);
   assert.match(original.textContent, /Stated budgetFlexible.*Phone5551234567/);
@@ -719,15 +738,23 @@ test("Event details shows day details and request information with accessible ta
     assert.equal(button.getAttribute("aria-haspopup"), "dialog");
   }
   overviewTab.focus();
-  await act(async () => overviewTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+  await act(async () =>
+    overviewTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    ),
+  );
   const planningTab = tabList.querySelector("[aria-selected=true]");
   assert.equal(planningTab.textContent, "Planning");
   assert.equal(document.activeElement, planningTab);
   assert.equal(overview.hidden, true);
-  const planning = document.getElementById(planningTab.getAttribute("aria-controls"));
+  const planning = document.getElementById(
+    planningTab.getAttribute("aria-controls"),
+  );
   assert.equal(planning.hidden, false);
   assert.match(planning.textContent, /Garden Hall/);
-  await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+  await act(async () =>
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
   assert.equal(dialog.isConnected, false);
   assert.equal(document.activeElement, opener);
 });
@@ -744,7 +771,11 @@ test("a cancelled booking takes precedence over its historical confirmation", as
   await click('[role="tab"]', "Booking");
   const handoff = container.querySelector("dialog .inquiry-confirmation");
   assert.match(handoff.textContent, /Quote version 1.*1,000/);
-  assert.equal(requests.find(({ path }) => path.endsWith("/confirmation")).query.eventDayId, "2099-03-01");
+  assert.equal(
+    requests.find(({ path }) => path.endsWith("/confirmation")).query
+      .eventDayId,
+    "2099-03-01",
+  );
   assert.doesNotMatch(handoff.textContent, /Open preparation/);
 });
 
@@ -817,10 +848,21 @@ test("separate requested days appear in the summary even without a single resolv
 test("Overview keeps per-day details separate from the submitted budget", async () => {
   reset();
   requestFields = {
-    inquiryDetails: { budget: "PHP 120000", notes: "Keep the centerpieces low." },
+    inquiryDetails: {
+      budget: "PHP 120000",
+      notes: "Keep the centerpieces low.",
+    },
     eventDays: [
-      eventDay("2027-06-12", { guestCount: 50, packageName: "Garden package", services: [{ name: "Photo booth" }] }),
-      eventDay("2027-06-13", { guestCount: 20, venueName: "Second hall", services: [{ name: "Strings" }] }),
+      eventDay("2027-06-12", {
+        guestCount: 50,
+        packageName: "Garden package",
+        services: [{ name: "Photo booth" }],
+      }),
+      eventDay("2027-06-13", {
+        guestCount: 20,
+        venueName: "Second hall",
+        services: [{ name: "Strings" }],
+      }),
     ],
   };
   await mount(inquiryId, "inquiries");
@@ -828,11 +870,20 @@ test("Overview keeps per-day details separate from the submitted budget", async 
   const overview = container.querySelector(".event-overview-grid");
   const days = overview.querySelectorAll(".inquiry-overview-group");
   assert.equal(days.length, 2);
-  assert.match(days[0].textContent, /Jun 12, 2027.*Guests50.*Garden package.*Photo booth/);
+  assert.match(
+    days[0].textContent,
+    /Jun 12, 2027.*Guests50.*Garden package.*Photo booth/,
+  );
   assert.doesNotMatch(days[0].textContent, /Second hall|Strings/);
-  assert.match(days[1].textContent, /Jun 13, 2027.*Guests20.*Second hall.*Strings/);
+  assert.match(
+    days[1].textContent,
+    /Jun 13, 2027.*Guests20.*Second hall.*Strings/,
+  );
   assert.doesNotMatch(days[1].textContent, /Garden package|Photo booth/);
-  assert.match(overview.querySelector(".event-overview-record").textContent, /Stated budget₱120,000/);
+  assert.match(
+    overview.querySelector(".event-overview-record").textContent,
+    /Stated budget₱120,000/,
+  );
   assert.match(overview.textContent, /Keep the centerpieces low/);
 });
 
@@ -846,9 +897,18 @@ test("Overview shows empty day fields and hides edits for closed inquiries", asy
   await mount(inquiryId, "inquiries");
   await click("button", "Event details");
   const overview = container.querySelector(".event-overview-grid");
-  assert.match(overview.textContent, /GuestsNot provided.*VenueNot selected.*PackageNot selected.*ServicesNone selected/);
-  assert.doesNotMatch(overview.querySelector(".event-overview-record").textContent, /Stated budget/);
-  assert.doesNotMatch(overview.textContent, /Set follow-up|Add consultation|Close inquiry/);
+  assert.match(
+    overview.textContent,
+    /GuestsNot provided.*VenueNot selected.*PackageNot selected.*ServicesNone selected/,
+  );
+  assert.doesNotMatch(
+    overview.querySelector(".event-overview-record").textContent,
+    /Stated budget/,
+  );
+  assert.doesNotMatch(
+    overview.textContent,
+    /Set follow-up|Add consultation|Close inquiry/,
+  );
 });
 
 test("inquiry filters expose counts and open one conversation inside Messages", async () => {
@@ -879,7 +939,7 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
   assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.match(
     container.querySelector(".organizer-inquiry-context").textContent,
-    /Planned datesDate not provided/,
+    /Event daysNo active dates/,
   );
   assert.match(
     container.querySelector('[role="log"]').textContent,
