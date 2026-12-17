@@ -171,6 +171,7 @@ function mockApi() {
     expectedBookingUpdatedAt: booking.updatedAt,
     expectedPackageUpdatedAt: "package-1",
     expectedScopeRevision: "scope-1",
+    expectedPricingRevision: "pricing-1",
     currentOffer: null,
     items: [addon],
   };
@@ -316,8 +317,24 @@ async function adjustment(description, amount, options = {}) {
 
   assert.ok(dialog);
 
-  if (options.day !== undefined)
-    await change(field("Applies to", dialog), options.day);
+  if (options.days) {
+    const choices = [
+      ...dialog.querySelectorAll('fieldset input[type="checkbox"]'),
+    ];
+
+    for (const day of options.days)
+      assert.ok(
+        choices.some((input) => input.labels[0].textContent.includes(day)),
+      );
+
+    for (const input of choices) {
+      const selected = options.days.some((day) =>
+        input.labels[0].textContent.includes(day),
+      );
+
+      if (input.checked !== selected) await act(async () => input.click());
+    }
+  }
 
   if (options.type) await change(field("Item type", dialog), options.type);
 
@@ -398,7 +415,7 @@ test("day adjustments support keyboard dialogs, moving, saving, refreshing and r
     /Jul 9.*₱150.00/,
   );
   await click("Edit fee: Delivery");
-  await adjustment(undefined, undefined, { edit: true, day: "" });
+  await adjustment(undefined, undefined, { edit: true, days: [] });
   assert.ok(!layout.querySelector(".quote-day-totals"));
   assert.match(layout.querySelector(".quote-ledger").textContent, /Delivery/);
 
@@ -407,13 +424,13 @@ test("day adjustments support keyboard dialogs, moving, saving, refreshing and r
   await click("Save draft");
   assert.equal(changed, 1);
   assert.deepEqual(
-    preparation.draft.items.map(({ eventDayId, direction }) => [
-      eventDayId,
+    preparation.draft.items.map(({ eventDayIds, direction }) => [
+      eventDayIds,
       direction,
     ]),
     [
-      [null, "add"],
-      [firstDayId, "deduct"],
+      [[], "add"],
+      [[firstDayId], "deduct"],
     ],
   );
 
@@ -471,7 +488,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   await click("Send quote");
   const first = currentOffer;
   assert.ok(document.activeElement === control("Review booking"));
-  assert.equal(first.items[1].eventDayId, firstDayId);
+  assert.deepEqual(first.items[1].eventDayIds, [firstDayId]);
   assert.equal(first.totalAmountMinor, 365000);
   await click("Review booking");
   assert.equal(reviewed, 1);
@@ -482,7 +499,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   };
   await render(1);
   await click("Edit fee: Delivery");
-  await adjustment(undefined, undefined, { edit: true, day: nextDayId });
+  await adjustment(undefined, undefined, { edit: true, days: ["Jul 9"] });
   assert.equal(control("Send revised quote").disabled, true);
   await change(
     field("Reason for the revision"),
@@ -490,7 +507,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   );
   await click("Send revised quote");
   assert.equal(currentOffer.revisionReason, "Moved to the second event day");
-  assert.equal(currentOffer.items[1].eventDayId, nextDayId);
+  assert.deepEqual(currentOffer.items[1].eventDayIds, [nextDayId]);
 
   await click("View sent versions");
   const dialog = document.querySelector("dialog[open]");
