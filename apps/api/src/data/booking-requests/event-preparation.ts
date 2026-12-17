@@ -2,10 +2,10 @@ import { sql, type Kysely, type NotNull } from "kysely";
 import type { DB } from "../../db/types.js";
 
 export const eventPreparationEligible = sql<boolean>`(
-  b.status NOT IN ('cancelled', 'declined') AND (b.status = 'accepted' or exists (
-    select 1 from inquiry_event_briefs as brief
-    where brief.booking_request_id = b.id and brief.organizer_id = b.organizer_id
-  ))
+  b.status NOT IN ('cancelled', 'declined') AND EXISTS (
+    SELECT 1 FROM event_days AS scheduled_day
+    WHERE scheduled_day.booking_request_id = b.id AND scheduled_day.status = 'scheduled'
+  )
 )`;
 
 export type PreparationTarget = { organizerId: string; bookingId: string };
@@ -28,11 +28,7 @@ export function selectPreparationBooking(
   { organizerId, bookingId }: PreparationTarget,
 ) {
   return selectEligiblePreparationBooking(db)
-    .select(
-      sql<string | null>`b.inquiry_details #>> '{contact,name}'`.as(
-        "contactName",
-      ),
-    )
+    .select("b.contact_name as contactName")
     .where("b.organizer_id", "=", organizerId)
     .where("b.id", "=", bookingId);
 }
@@ -44,7 +40,7 @@ export function selectStaffTimelineDay(db: Kysely<DB>, token: string) {
     .where("day.status", "=", "scheduled")
     .select([
       "day.id",
-      sql<string>`day.day::text`.as("day"),
+      sql<string>`day.event_date::text`.as("day"),
       "day.starts_at",
       "day.ends_at",
     ])
@@ -70,7 +66,7 @@ export function selectPreparationDays(db: Kysely<DB>, bookingId: string) {
   return db
     .selectFrom("event_days")
     .where("booking_request_id", "=", bookingId)
-    .select(["id", sql<string>`day::text`.as("day"), "status"]);
+    .select(["id", sql<string>`event_date::text`.as("day"), "status"]);
 }
 
 export function selectStaffLinkDay(
@@ -144,7 +140,7 @@ export async function loadPreparationData(db: Kysely<DB>, bookingId: string) {
       sql<boolean>`staff_link_token is not null`.as("hasStaffLink"),
     ])
     .$narrowType<{ startsAt: NotNull; endsAt: NotNull }>()
-    .orderBy("day")
+    .orderBy("event_date")
     .orderBy("starts_at")
     .orderBy("id")
     .execute();
@@ -188,7 +184,7 @@ export async function loadPreparationData(db: Kysely<DB>, bookingId: string) {
       "item.event_day_id as eventDayId",
       "item.description",
     ])
-    .orderBy("day.day")
+    .orderBy("day.event_date")
     .orderBy("item.scheduled_at")
     .orderBy("item.id")
     .execute();

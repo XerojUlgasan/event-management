@@ -2041,3 +2041,206 @@ test("confirmed organizers can manage private booking lists and per-day preparat
     false,
   );
 });
+
+test("confirmation isolates each day, rejects pending and stale offers, and preserves retries", async () => {
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      slug: `daily-confirm-${randomUUID()}`,
+      name: "Daily confirmation",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const other = await db
+    .insertInto("organizers")
+    .values({
+      slug: `daily-other-${randomUUID()}`,
+      name: "Other organizer",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const [manager, outsider, customer] = await Promise.all([
+    account("admin", organizer.id),
+    account("admin", other.id),
+    account("customer"),
+  ]);
+  const booking = await db
+    .insertInto("booking_requests")
+    .values({
+      organizer_id: organizer.id,
+      customer_id: customer.id,
+      event_type: "Wedding",
+      time_zone: "Asia/Manila",
+      contact_name: "Customer",
+      phone_number: "09123456789",
+      submission_key: randomUUID(),
+      submitted_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("conversations")
+    .values({
+      organizer_id: organizer.id,
+      customer_id: customer.id,
+      booking_request_id: booking.id,
+    })
+    .execute();
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: organizer.id,
+      name: "Daily package",
+      slug: `daily-${randomUUID()}`,
+      max_guests: 100,
+      price: 1000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const days = await db
+    .insertInto("event_days")
+    .values([
+      {
+        booking_request_id: booking.id,
+        event_date: new Date("2099-03-06T00:00:00Z"),
+        starts_at: new Date("2099-03-06T15:00:00Z"),
+        ends_at: new Date("2099-03-06T18:00:00Z"),
+      },
+      {
+        booking_request_id: booking.id,
+        event_date: new Date("2099-03-07T00:00:00Z"),
+        starts_at: new Date("2099-03-07T02:00:00Z"),
+        ends_at: new Date("2099-03-07T05:00:00Z"),
+      },
+    ])
+    .returning("id")
+    .execute();
+  for (const day of days)
+    await db
+      .insertInto("event_days_package")
+      .values({
+        event_day_id: day.id,
+        package_id: pkg.id,
+        added_by: "customer",
+        notes: null,
+      })
+      .execute();
+  const quotes = [];
+  for (const day of days) {
+    const quote = await db
+      .insertInto("event_days_quotations")
+      .values({
+        event_day_id: day.id,
+        version: 1,
+        created_by: manager.id,
+        previous_quotation_id: null,
+        revision_reason: null,
+        terms: null,
+        sent_at: null,
+        superseded_at: null,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .updateTable("event_days_quotations")
+      .set({ status: "sent", sent_at: new Date() })
+      .where("id", "=", quote.id)
+      .execute();
+    quotes.push(quote);
+  }
+  const workflowPath = `/organizer-operations/inquiries/${booking.id}/workflow`;
+  for (const day of days) {
+    const workflow = await call(workflowPath, 200, manager);
+    await call(workflowPath, 200, manager, {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: {
+        kind: "record_check",
+        eventDayId: day.id,
+        group: "date_and_crew",
+        status: "works",
+        note: null,
+      },
+    });
+  }
+  await db
+    .insertInto("event_days_quotation_reviews")
+    .values({
+      quotation_id: quotes[1]!.id,
+      change_type: "schedule",
+      changed_by: customer.id,
+      previous_snapshot: JSON.stringify({}),
+      current_snapshot: JSON.stringify({}),
+      reviewed_at: null,
+      reviewed_by: null,
+    })
+    .execute();
+  const path = `/organizer-operations/inquiries/${booking.id}/confirmation`;
+  await call(`${path}?eventDayId=${days[0]!.id}`, 404, outsider);
+  await call(path, 409, manager, {
+    eventDayId: days[0]!.id,
+    quotationId: quotes[1]!.id,
+  });
+  await call(path, 409, manager, {
+    eventDayId: days[1]!.id,
+    quotationId: quotes[1]!.id,
+  });
+  const [first, retry] = await Promise.all([
+    call(path, 200, manager, {
+      eventDayId: days[0]!.id,
+      quotationId: quotes[0]!.id,
+    }),
+    call(path, 200, manager, {
+      eventDayId: days[0]!.id,
+      quotationId: quotes[0]!.id,
+    }),
+  ]);
+  assert.equal(first.brief.quotation.id, quotes[0]!.id);
+  assert.equal(retry.brief.quotation.id, quotes[0]!.id);
+  const persisted = await db
+    .selectFrom("event_days")
+    .select(["id", "status"])
+    .where("booking_request_id", "=", booking.id)
+    .execute();
+  assert.equal(
+    persisted.find((day) => day.id === days[0]!.id)?.status,
+    "scheduled",
+  );
+  assert.equal(
+    persisted.find((day) => day.id === days[1]!.id)?.status,
+    "requested",
+  );
+  const briefs = await db
+    .selectFrom("inquiry_event_briefs")
+    .select(["event_day_id", "quotation_id"])
+    .where("booking_request_id", "=", booking.id)
+    .execute();
+  assert.deepEqual(briefs, [
+    { event_day_id: days[0]!.id, quotation_id: quotes[0]!.id },
+  ]);
+  const preparationPath = `/organizer-operations/inquiries/${booking.id}/preparation`;
+  const preparation = await call(preparationPath, 200, manager);
+  assert.deepEqual(
+    preparation.days.map((day: { id: string }) => day.id),
+    [days[0]!.id],
+  );
+  await call(preparationPath, 404, outsider);
+  await call(
+    `${preparationPath}/days/${days[1]!.id}/staff-link`,
+    404,
+    manager,
+    { action: "create" },
+  );
+  const agenda = await call(
+    `/organizer-operations/schedule?month=2099-03-01`,
+    200,
+    manager,
+  );
+  assert.ok(
+    agenda.eventDays.some((day: { id: string }) => day.id === days[0]!.id),
+  );
+  assert.ok(
+    !agenda.eventDays.some((day: { id: string }) => day.id === days[1]!.id),
+  );
+});
