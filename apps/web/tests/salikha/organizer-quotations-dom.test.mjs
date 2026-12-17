@@ -238,9 +238,15 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   await act(async () => resolveDelayed());
   const drawer = document.querySelector("dialog");
   assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
+  const dayToggle = drawer.querySelector(".quote-day-toggle");
+
+  assert.equal(dayToggle.querySelector("strong").textContent, "Day 1");
+  await act(async () => dayToggle.click());
+  assert.equal(dayToggle.getAttribute("aria-expanded"), "true");
   assert.match(
-    drawer.querySelector(".organizer-quote-items").textContent,
-    /Early planning discount.*Day 1 · Jul 8, 2099.*−₱125.50/,
+    document.getElementById(dayToggle.getAttribute("aria-controls"))
+      .textContent,
+    /Jul 8, 2099.*Early planning discount.*Day 1.*−₱125.50/,
   );
   assert.match(drawer.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
   assert.equal(

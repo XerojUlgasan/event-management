@@ -1,7 +1,7 @@
 import { InquirySelections } from "../booking-requests/InquirySelections";
 import { BookingOfferAddons } from "../booking-requests/BookingOfferAddons";
 import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
-import { QuotationEventScope } from "./QuotationEventScope";
+import { QuotationEventScope, QuotationItemDay } from "./QuotationEventScope";
 import { InquiryQuoteLayout } from "./InquiryQuoteLayout";
 import {
   Fragment,
@@ -45,7 +45,6 @@ import {
 import {
   adjustmentForEditing,
   matchesSentQuotation,
-  quotationServicePricingLabel,
   type QuoteAdjustment,
 } from "../../lib/data/quotations/quote-arrangements";
 import { ApiError } from "../../lib/http/request";
@@ -244,7 +243,6 @@ export function QuotationComposer({
   const [preparedPlanningRevision, setPreparedPlanningRevision] =
     useState(planningRevision);
   const [localManualItems, setLocalManualItems] = useState<QuoteAdjustment[]>();
-  const [localRepriceItems, setLocalRepriceItems] = useState<string[]>();
   const [editing, setEditing] = useState<QuoteAdjustment | null>(null);
   const [applyAttempted, setApplyAttempted] = useState(false);
   const [terms, setTerms] = useState<string>();
@@ -291,10 +289,7 @@ export function QuotationComposer({
     onBusyChange(false);
   }
 
-  async function loadPreparation(
-    refresh = false,
-    selectedReprices: string[] | null | undefined = localRepriceItems,
-  ) {
+  async function loadPreparation(refresh = false) {
     const isCurrent = begin("prepare");
 
     if (!isCurrent) return;
@@ -308,7 +303,7 @@ export function QuotationComposer({
       if (!isCurrent()) return;
 
       const [{ preparation: next }, { bookingRequest }] = await Promise.all([
-        prepareQuotation(bookingId, organizerId, selectedReprices ?? undefined),
+        prepareQuotation(bookingId, organizerId),
         organizerId
           ? getOrganizerInquiry(organizerId, bookingId)
           : getAdminBookingRequest(bookingId),
@@ -325,7 +320,6 @@ export function QuotationComposer({
         preparation && next.draft?.revision !== preparation.draft?.revision;
       const hasLocalEdits =
         localManualItems !== undefined ||
-        localRepriceItems !== undefined ||
         terms !== undefined ||
         localReason !== undefined ||
         dialogOpen;
@@ -366,8 +360,6 @@ export function QuotationComposer({
               : "Review the refreshed arrangements and charges before sending.",
         );
       }
-
-      return next;
     } catch (cause) {
       if (isCurrent()) {
         const message = notifyError(cause, "Unable to prepare the quotation.");
@@ -433,7 +425,6 @@ export function QuotationComposer({
       ),
     );
 
-  const repriceItems = preparation?.repriceItems ?? [];
   const modern = !!preparation?.expectedPricingRevision;
 
   const adjustmentInputs = manualItems.map((line) =>
@@ -516,7 +507,6 @@ export function QuotationComposer({
         ? { expectedDraftRevision: preparation.draft?.revision ?? null }
         : {}),
       expectedPricingRevision: preparation.expectedPricingRevision,
-      ...(modern ? { repriceItems } : {}),
       expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
       packageId: preparation.packageId,
       expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
@@ -556,7 +546,6 @@ export function QuotationComposer({
       if (isCurrent()) {
         setPreparation({ ...preparation, draft });
         setLocalManualItems(undefined);
-        setLocalRepriceItems(undefined);
         setTerms(undefined);
         setReason(undefined);
         notify("Private quotation draft saved.");
@@ -610,9 +599,7 @@ export function QuotationComposer({
             items: quotation.items,
             currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
             draft: null,
-            repriceItems: [],
           });
-          setLocalRepriceItems(undefined);
           setLocalManualItems(undefined);
           setTerms(undefined);
           setReason(undefined);
@@ -717,7 +704,6 @@ export function QuotationComposer({
   const sent = !!(
     preparation &&
     !preparation.draft &&
-    repriceItems.length === 0 &&
     !reason.trim() &&
     matchesSentQuotation(
       currentOffer,
@@ -772,22 +758,12 @@ export function QuotationComposer({
                   {preparation.draft.items.map((item) => (
                     <li key={item.id}>
                       {item.description} · {chargeAmount(item)}
-                      {(item.eventDayIds?.length || item.eventDayId) && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          {(
-                            item.eventDayIds ??
-                            (item.eventDayId ? [item.eventDayId] : [])
-                          )
-                            .map(
-                              (id) =>
-                                scope?.days.find((day) => day.id === id)
-                                  ?.date ?? "Removed event day",
-                            )
-                            .join(", ")}
-                        </>
-                      )}
+                      <QuotationItemDay
+                        scope={scope}
+                        eventDayId={item.eventDayId}
+                        eventDayIds={item.eventDayIds}
+                        organizer
+                      />
                     </li>
                   ))}
                   {preparation.draft.items.length === 0 && (
@@ -811,11 +787,10 @@ export function QuotationComposer({
                 disabled={dialogOpen || !!operation}
                 onClick={() => {
                   setLocalManualItems(undefined);
-                  setLocalRepriceItems(undefined);
                   setTerms(undefined);
                   setReason(undefined);
                   setDraftConflict(false);
-                  void loadPreparation(false, null);
+                  void loadPreparation();
                 }}
               >
                 Use saved draft
@@ -853,21 +828,9 @@ export function QuotationComposer({
           <InquiryQuoteLayout
             scope={scope}
             dayBlockers={preparation.dayBlockers}
-            organizerSlug={inquiryQuote.organizer.slug}
             base={amounts.base}
             addonItems={generatedItems}
-            repriceItems={repriceItems}
-            repricableItemIds={preparation.repricableItemIds ?? []}
             modern={modern}
-            onReprice={(id, selected) => {
-              const next = selected
-                ? [...repriceItems, id]
-                : repriceItems.filter((item) => item !== id);
-
-              void loadPreparation(false, next).then((prepared) => {
-                if (prepared) setLocalRepriceItems(prepared.repriceItems ?? []);
-              });
-            }}
             manualItems={manualItems}
             total={total}
             incomplete={incomplete}
@@ -1055,6 +1018,7 @@ export function QuotationComposer({
             <>
               <QuotationEventScope
                 scope={{ ...preparation.scope, terms: null }}
+                organizer
               />
               <FormField label="Inclusions, exclusions or assumptions (optional)">
                 {(props) => (
@@ -1113,29 +1077,15 @@ export function QuotationComposer({
                     {line.addon
                       ? bookingHoursLabel(line.addon.totalHours ?? null)
                       : line.type === "service"
-                        ? quotationServicePricingLabel(line.pricing)
+                        ? bookingHoursLabel(line.pricing.totalHours)
                         : ""}
                   </span>
-                  {preparation.repricableItemIds?.includes(line.id) && (
-                    <label>
-                      <Input
-                        variant="plain"
-                        type="checkbox"
-                        checked={repriceItems.includes(line.id)}
-                        onChange={(event) => {
-                          const next = event.target.checked
-                            ? [...repriceItems, line.id]
-                            : repriceItems.filter((item) => item !== line.id);
-
-                          void loadPreparation(false, next).then((prepared) => {
-                            if (prepared)
-                              setLocalRepriceItems(prepared.repriceItems ?? []);
-                          });
-                        }}
-                      />{" "}
-                      Use current catalog price
-                    </label>
-                  )}
+                  <QuotationItemDay
+                    scope={preparation.scope}
+                    eventDayId={line.eventDayId}
+                    eventDayIds={line.eventDayIds}
+                    organizer
+                  />
                   {line.addon?.requiresRemoval && (
                     <span>
                       {line.addon?.requiresRemoval === "archived"
@@ -1160,6 +1110,11 @@ export function QuotationComposer({
                           ? "Discount"
                           : "Manual fee"}
                       </span>
+                      <QuotationItemDay
+                        scope={preparation.scope}
+                        eventDayIds={line.eventDayIds}
+                        organizer
+                      />
                     </div>
                     <strong>{chargeAmount(line)}</strong>
                     <div className="quotation-charge-actions">

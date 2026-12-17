@@ -165,26 +165,9 @@ export const quotationReviewItemSchema = z.union([
   }),
 ]);
 
-const repriceItems = uniqueIds
-  .refine((ids) => ids.length <= MAX_QUOTATION_ITEMS)
-  .optional();
-
-export const prepareQuery = z.object({
-  repriceItem: z
-    .union([z.string(), z.array(z.string())])
-    .transform((value) => {
-      if (value === "") return [];
-
-      return typeof value === "string" ? [value] : value;
-    })
-    .pipe(repriceItems.unwrap())
-    .optional(),
-});
-
 const sourceFields = {
   expectedScopeRevision: z.string().regex(/^[a-f0-9]{64}$/),
   expectedPricingRevision: z.string().regex(/^[a-f0-9]{64}$/),
-  repriceItems,
   expectedBookingUpdatedAt: revision,
   packageId: z.string().uuid().nullable(),
   expectedPackageUpdatedAt: revision.nullable(),
@@ -207,8 +190,10 @@ export const sendBody = z.strictObject({
   items: quotationInputItemsSchema,
 });
 
+// Stored drafts may contain retired fields; never expose or apply them.
 export const privateDraftSchema = sendBody
-  .pick({ items: true, terms: true, revisionReason: true, repriceItems: true })
+  .pick({ items: true, terms: true, revisionReason: true })
+  .strip()
   .extend({
     revision: z.uuid(),
     terms: z.string().nullable(),
@@ -219,7 +204,6 @@ export const saveDraftBody = sendBody.omit({ requestId: true }).extend({
 });
 
 export const preparationSchema = z.object({
-  repricableItemIds: z.array(z.uuid()).optional(),
   dayBlockers: z.record(z.string().uuid(), z.string()).optional(),
   blockers: z.array(z.string()).optional(),
   draft: privateDraftSchema.nullable().optional(),

@@ -62,7 +62,7 @@ import {
   QuotationItemDay,
 } from "../../../quotations/QuotationEventScope";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
-import { quotationServicePricingLabel } from "../../../../lib/data/quotations/quote-arrangements";
+import { quotationDirectDayId } from "../../../../lib/data/quotations/quote-arrangements";
 import type {
   ChatConversation,
   ChatThread,
@@ -86,6 +86,7 @@ import {
   organizerWorkspaceHref,
 } from "../../../../lib/navigation/salikha-routes";
 import {
+  bookingHoursLabel,
   formatPesosFromMinor,
   formatSignedPesosFromMinor,
 } from "../../../../lib/utils/formatting/money";
@@ -1424,115 +1425,139 @@ function QuotationDetail({
     >
       <div className="organizer-quote-detail">
         <OperationResult operation={operation}>
-          {(quote) => (
-            <>
-              <div className="organizer-quote-context">
-                <h3>{quote.eventType || "Event inquiry"}</h3>
-                <p>{quote.contactName || "Customer name unavailable"}</p>
-                <div className="organizer-quote-status">
-                  <QuotationStatus status={quote.status} />
-                  {quote.sentAt ? (
-                    <span>
-                      Sent{" "}
-                      <time dateTime={quote.sentAt}>
-                        {quotationDateTime.format(new Date(quote.sentAt))}
-                      </time>{" "}
-                      (PHT)
-                    </span>
-                  ) : (
-                    <span>No sent date recorded</span>
-                  )}
-                </div>
-              </div>
-              {quote.scope && <QuotationEventScope scope={quote.scope} />}
-              <dl className="organizer-quote-amounts">
-                {quote.baseAmountMinor > 0 && (
-                  <div>
-                    <dt>Package base</dt>
-                    <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>Quoted total</dt>
-                  <dd>
-                    <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
-                  </dd>
-                </div>
-              </dl>
-              <section>
-                <h3>Line items</h3>
-                {quote.items.length ? (
-                  <ul className="organizer-quote-items" role="list">
-                    {quote.items.map((item) => (
-                      <li key={item.id}>
-                        <span>
-                          {item.description}
-                          {item.type === "service" && (
-                            <span className="quotation-item-note">
-                              {quotationServicePricingLabel(item.pricing)}
-                            </span>
-                          )}
-                          <QuotationItemDay
-                            scope={quote.scope}
-                            eventDayId={item.eventDayId}
-                            eventDayIds={item.eventDayIds}
-                          />
-                        </span>
-                        <strong>
-                          {item.amountMinor === null
-                            ? "Unpriced"
-                            : formatSignedPesosFromMinor(
-                                item.direction === "deduct"
-                                  ? -item.amountMinor
-                                  : item.amountMinor,
-                              )}
-                        </strong>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No line items were saved for this version.</p>
-                )}
-              </section>
-              {(quote.previousVersion !== null ||
-                quote.revisionReason ||
-                quote.supersededAt) && (
-                <section className="organizer-quote-context">
-                  <h3>Revision history</h3>
-                  {quote.previousVersion !== null && (
-                    <p>Revision of version {quote.previousVersion}</p>
-                  )}
-                  {quote.revisionReason && <p>{quote.revisionReason}</p>}
-                  {quote.supersededAt && (
-                    <p>
-                      Superseded{" "}
-                      <time dateTime={quote.supersededAt}>
-                        {quotationDateTime.format(new Date(quote.supersededAt))}
-                      </time>{" "}
-                      (PHT)
-                    </p>
-                  )}
-                </section>
-              )}
-              <div className="organizer-quote-actions">
-                <ActionLink
-                  href={organizerBookingHref(workspaceHref, quote.inquiryId)}
-                >
-                  View inquiry
-                </ActionLink>
-                {quote.conversationId && (
-                  <ActionLink
-                    href={organizerConversationHref(
-                      workspaceHref,
-                      quote.conversationId,
+          {(quote) => {
+            const sharedItems = quote.items.filter(
+              (item) =>
+                !quote.scope?.days.some(
+                  (day) => day.id === quotationDirectDayId(item),
+                ),
+            );
+
+            return (
+              <>
+                <div className="organizer-quote-context">
+                  <h3>{quote.eventType || "Event inquiry"}</h3>
+                  <p>{quote.contactName || "Customer name unavailable"}</p>
+                  <div className="organizer-quote-status">
+                    <QuotationStatus status={quote.status} />
+                    {quote.sentAt ? (
+                      <span>
+                        Sent{" "}
+                        <time dateTime={quote.sentAt}>
+                          {quotationDateTime.format(new Date(quote.sentAt))}
+                        </time>{" "}
+                        (PHT)
+                      </span>
+                    ) : (
+                      <span>No sent date recorded</span>
                     )}
-                  >
-                    Open conversation
-                  </ActionLink>
+                  </div>
+                </div>
+                {quote.scope && (
+                  <QuotationEventScope
+                    scope={quote.scope}
+                    items={quote.items}
+                    organizer
+                  />
                 )}
-              </div>
-            </>
-          )}
+                <dl className="organizer-quote-amounts">
+                  {quote.baseAmountMinor > 0 && (
+                    <div>
+                      <dt>Package base</dt>
+                      <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Quoted total</dt>
+                    <dd>
+                      <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
+                    </dd>
+                  </div>
+                </dl>
+                {(sharedItems.length > 0 || quote.items.length === 0) && (
+                  <section>
+                    <h3>
+                      {sharedItems.length < quote.items.length
+                        ? "Whole booking"
+                        : "Line items"}
+                    </h3>
+                    {sharedItems.length ? (
+                      <ul className="organizer-quote-items" role="list">
+                        {sharedItems.map((item) => (
+                          <li key={item.id}>
+                            <span>
+                              {item.description}
+                              {item.type === "service" && (
+                                <span className="quotation-item-note">
+                                  {bookingHoursLabel(item.pricing.totalHours)}
+                                </span>
+                              )}
+                              <QuotationItemDay
+                                scope={quote.scope}
+                                eventDayId={item.eventDayId}
+                                eventDayIds={item.eventDayIds}
+                                organizer
+                              />
+                            </span>
+                            <strong>
+                              {item.amountMinor === null
+                                ? "Unpriced"
+                                : formatSignedPesosFromMinor(
+                                    item.direction === "deduct"
+                                      ? -item.amountMinor
+                                      : item.amountMinor,
+                                  )}
+                            </strong>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>No line items were saved for this version.</p>
+                    )}
+                  </section>
+                )}
+                {(quote.previousVersion !== null ||
+                  quote.revisionReason ||
+                  quote.supersededAt) && (
+                  <section className="organizer-quote-context">
+                    <h3>Revision history</h3>
+                    {quote.previousVersion !== null && (
+                      <p>Revision of version {quote.previousVersion}</p>
+                    )}
+                    {quote.revisionReason && <p>{quote.revisionReason}</p>}
+                    {quote.supersededAt && (
+                      <p>
+                        Superseded{" "}
+                        <time dateTime={quote.supersededAt}>
+                          {quotationDateTime.format(
+                            new Date(quote.supersededAt),
+                          )}
+                        </time>{" "}
+                        (PHT)
+                      </p>
+                    )}
+                  </section>
+                )}
+                <div className="organizer-quote-actions">
+                  <ActionLink
+                    href={organizerBookingHref(workspaceHref, quote.inquiryId)}
+                  >
+                    View inquiry
+                  </ActionLink>
+                  {quote.conversationId && (
+                    <ActionLink
+                      href={organizerConversationHref(
+                        workspaceHref,
+                        quote.conversationId,
+                      )}
+                    >
+                      Open conversation
+                    </ActionLink>
+                  )}
+                </div>
+              </>
+            );
+          }}
         </OperationResult>
       </div>
     </Drawer>

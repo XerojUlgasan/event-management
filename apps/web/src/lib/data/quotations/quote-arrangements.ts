@@ -10,6 +10,7 @@ import type {
   QuotationPreparation,
   QuotationServicePricing,
 } from "@event-management/contracts/quotations";
+import { quotationItemDayIds } from "@event-management/contracts/quotations";
 import {
   bookingHoursLabel,
   formatBudget,
@@ -71,8 +72,13 @@ export function adjustmentForEditing(
   };
 }
 
-export function quoteDayItems(items: QuoteAdjustment[], dayId: string) {
-  return items.filter((item) => item.eventDayIds.includes(dayId));
+export function quotationDirectDayId(
+  item: Pick<QuotationItem, "type" | "eventDayIds" | "eventDayId">,
+) {
+  const dayIds = quotationItemDayIds(item);
+
+  // The package is a booking-wide charge, even for a one-day booking.
+  return item.type !== "package" && dayIds.length === 1 ? dayIds[0] : null;
 }
 
 export function quoteBudget(budget: string | null | undefined, total: number) {

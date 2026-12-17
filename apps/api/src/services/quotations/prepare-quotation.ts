@@ -35,7 +35,6 @@ export async function prepareQuotationService(
   db: Kysely<DB>,
   bookingId: string,
   organizerDesk = false,
-  selectedRepricing?: string[],
 ) {
   return db
     .transaction()
@@ -88,7 +87,6 @@ export async function prepareQuotationService(
         pkg,
         scope,
         offer,
-        selectedRepricing ?? draft?.repriceItems ?? [],
         false,
       );
       const preferences = organizerDesk
@@ -134,8 +132,6 @@ export async function prepareQuotationService(
           : null,
         baseAmountMinor: 0,
         expectedPricingRevision: pricing.expectedPricingRevision,
-        repriceItems: pricing.repriceItems,
-        repricableItemIds: pricing.repricableItemIds,
         items: [...pricing.items, ...previousItems.flatMap(manualAdjustment)],
       } satisfies QuotationPreparation;
     });

@@ -862,7 +862,6 @@ test("storefront retries keep service notes and original dates while quotes free
       expectedPackageUpdatedAt: current.expectedPackageUpdatedAt,
       expectedScopeRevision: current.expectedScopeRevision,
       expectedPricingRevision: current.expectedPricingRevision,
-      repriceItems: current.repriceItems,
       expectedDraftRevision: null,
       packageId: current.packageId,
       currentOffer: current.currentOffer,

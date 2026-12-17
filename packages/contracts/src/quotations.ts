@@ -107,7 +107,9 @@ export type QuotationReviewItem =
 export type QuotationItemInput =
   (ManualQuotationItem & { serviceId: null }) | QuotationAdjustment;
 
-export function quotationItemDayIds(item: QuotationItem): string[] {
+export function quotationItemDayIds(
+  item: Pick<QuotationItem, "eventDayIds" | "eventDayId">,
+): string[] {
   return item.eventDayIds ?? (item.eventDayId ? [item.eventDayId] : []);
 }
 
@@ -116,7 +118,6 @@ type QuotationOfferRevision = { id: string; updatedAt: string };
 type QuotationSource = {
   expectedScopeRevision: string;
   expectedPricingRevision: string;
-  repriceItems?: string[];
   expectedBookingUpdatedAt: string;
   packageId: string | null;
   expectedPackageUpdatedAt: string | null;
@@ -130,7 +131,6 @@ export function hasPricedQuotationItem(items: readonly QuotationItem[]) {
 }
 
 export type QuotationPreparation = QuotationSource & {
-  repricableItemIds?: string[];
   dayBlockers?: Record<string, string>;
   blockers?: string[];
   draft?: QuotationDraft | null;
@@ -153,7 +153,6 @@ export type QuotationDraft = {
   items: QuotationItemInput[];
   terms: string | null;
   revisionReason: string | null;
-  repriceItems?: string[];
 };
 
 export type Quotation = {

@@ -181,14 +181,10 @@ export async function sendQuotationService(
         pkg,
         scope,
         offer,
-        input.repriceItems ?? [],
         true,
       );
 
-      if (
-        input.expectedPricingRevision !== pricing.expectedPricingRevision ||
-        (input.repriceItems?.length ?? 0) !== pricing.repriceItems.length
-      )
+      if (input.expectedPricingRevision !== pricing.expectedPricingRevision)
         return failure(
           "The quotation prices changed. Refresh the quotation and review it again",
           409,

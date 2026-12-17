@@ -1,9 +1,8 @@
-import { QuotationEventScope, QuotationItemDay } from "./QuotationEventScope";
+import { QuotationEventScope, QuotationLineItems } from "./QuotationEventScope";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
   Quotation,
-  QuotationItem,
   QuotationStatus,
 } from "@event-management/contracts/quotations";
 import { useEffect, useId, useRef, useState } from "react";
@@ -22,17 +21,13 @@ import {
 } from "../../lib/navigation/salikha-routes";
 import { usePagination } from "../../lib/pagination/use-pagination";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
-import {
-  formatPesosFromMinor,
-  formatSignedPesosFromMinor,
-  bookingHoursLabel,
-} from "../../lib/utils/formatting/money";
+import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
 import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
 import {
   getQuotation,
   getQuotations,
 } from "../../lib/data/quotations/quotations";
-import { quotationServicePricingLabel } from "../../lib/data/quotations/quote-arrangements";
+import { quotationDirectDayId } from "../../lib/data/quotations/quote-arrangements";
 import {
   getAdminBookingRequest,
   type BookingRequest,
@@ -44,18 +39,6 @@ import {
   type InquiryQuoteContext,
 } from "./InquiryQuoteSummary";
 import { QuotationComposer } from "./QuotationComposer";
-
-type AddonItem = Extract<QuotationItem, { addon: object }>;
-
-function addonDescription(line: AddonItem) {
-  if (line.addon.requiresRemoval === "included")
-    return "Now included in package · remove this add-on";
-
-  if (line.addon.requiresRemoval === "archived")
-    return "Service archived · remove this add-on";
-
-  return bookingHoursLabel(line.addon.totalHours ?? null);
-}
 
 const formatWhen = (value: string) => formatEnPhDateTime(new Date(value));
 
@@ -92,11 +75,13 @@ function readingIntro(quotation: Quotation) {
 export function QuotationSummaryRead({
   quotation,
   current = false,
+  organizer = false,
   inquiryQuote,
   revise,
 }: {
   quotation: Quotation;
   current?: boolean;
+  organizer?: boolean;
   inquiryQuote?: InquiryQuoteContext;
   revise?: React.ReactNode;
 }) {
@@ -114,63 +99,33 @@ export function QuotationSummaryRead({
     <QuotationStatusBadge status={quotation.status} />
   );
 
+  const sharedItems = quotation.items.filter(
+    (item) =>
+      !quotation.scope?.days.some(
+        (day) => day.id === quotationDirectDayId(item),
+      ),
+  );
+
   const details = (
     <>
-      {quotation.scope && <QuotationEventScope scope={quotation.scope} />}
+      {quotation.scope && (
+        <QuotationEventScope
+          scope={quotation.scope}
+          items={quotation.items}
+          organizer={organizer}
+        />
+      )}
       {quotation.revisionReason && (
         <p className="quotation-meta">
           Revision note: {quotation.revisionReason}
         </p>
       )}
-      <div className="quotation-summary-lines">
-        {quotation.baseAmountMinor > 0 && (
-          <div className="quotation-summary-line">
-            <div>
-              <b>Package base</b>
-              <span className="quotation-item-note">Included</span>
-            </div>
-            <b>{formatPesosFromMinor(quotation.baseAmountMinor)}</b>
-          </div>
-        )}
-        {quotation.items.map((line) => (
-          <div className="quotation-summary-line" key={line.id}>
-            <div>
-              <b>{line.description || "Untitled adjustment"}</b>
-              <span className="quotation-item-note">
-                {line.addon
-                  ? addonDescription(line)
-                  : line.type === "service"
-                    ? quotationServicePricingLabel(line.pricing)
-                    : line.type && line.type !== "adjustment"
-                      ? line.type.charAt(0).toUpperCase() + line.type.slice(1)
-                      : line.direction === "deduct"
-                        ? "Takes off the total"
-                        : "Adds to the total"}
-              </span>
-              <QuotationItemDay
-                scope={quotation.scope}
-                eventDayId={line.eventDayId}
-                eventDayIds={line.eventDayIds}
-              />
-            </div>
-            <b
-              className={
-                line.direction === "deduct"
-                  ? "quotation-amount-deduct"
-                  : undefined
-              }
-            >
-              {line.amountMinor === null
-                ? "Incomplete"
-                : formatSignedPesosFromMinor(
-                    line.direction === "deduct"
-                      ? -line.amountMinor
-                      : line.amountMinor,
-                  )}
-            </b>
-          </div>
-        ))}
-      </div>
+      <QuotationLineItems
+        items={sharedItems}
+        baseAmountMinor={quotation.baseAmountMinor}
+        scope={quotation.scope}
+        organizer={organizer}
+      />
     </>
   );
 
@@ -519,6 +474,7 @@ function QuotationsView({
           !composing && (
             <QuotationSummaryRead
               quotation={currentOffer}
+              organizer={admin}
               current
               inquiryQuote={inquiryQuote}
               revise={
@@ -540,6 +496,7 @@ function QuotationsView({
             <div className="quotation-stack">
               <QuotationSummaryRead
                 quotation={currentOffer}
+                organizer={admin}
                 current={!quotationId}
               />
               {!admin && (
@@ -633,7 +590,11 @@ function QuotationsView({
               pending={loading}
               label="Quotation versions"
             />
-            <QuotationSummaryRead quotation={version} />
+            <QuotationSummaryRead
+              key={version.id}
+              quotation={version}
+              organizer={admin}
+            />
           </div>
         </Dialog>
       )}
@@ -671,7 +632,10 @@ function QuotationsView({
                   </Button>
                   {expanded && (
                     <div className="quotation-history-body">
-                      <QuotationSummaryRead quotation={quotation} />
+                      <QuotationSummaryRead
+                        quotation={quotation}
+                        organizer={admin}
+                      />
                     </div>
                   )}
                 </div>

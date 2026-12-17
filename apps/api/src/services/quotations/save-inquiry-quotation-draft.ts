@@ -104,14 +104,10 @@ export function saveInquiryQuotationDraft(
       pkg,
       scope,
       quote,
-      input.repriceItems ?? [],
       true,
     );
 
-    if (
-      input.expectedPricingRevision !== pricing.expectedPricingRevision ||
-      (input.repriceItems?.length ?? 0) !== pricing.repriceItems.length
-    )
+    if (input.expectedPricingRevision !== pricing.expectedPricingRevision)
       return failure(
         "The quotation prices changed. Refresh the quotation and review it again",
         409,
@@ -122,7 +118,6 @@ export function saveInquiryQuotationDraft(
       items: adjustments,
       revisionReason: input.revisionReason,
       terms: input.terms ?? null,
-      repriceItems: pricing.repriceItems,
     };
     await trx
       .insertInto("inquiry_workflows")

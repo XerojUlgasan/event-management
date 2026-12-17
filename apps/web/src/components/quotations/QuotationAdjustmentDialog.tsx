@@ -121,7 +121,7 @@ export function QuotationAdjustmentDialog({
                   )
                 }
               />{" "}
-              {quoteDayLabel(day, index)}
+              {quoteDayLabel(index)}
             </label>
           ))}
         </fieldset>

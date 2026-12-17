@@ -1863,7 +1863,15 @@ test("quotation preparation keeps the original intake separate from current day 
   const scope = container.querySelector(".quotation-event-scope").textContent;
   assert.match(brief, /Guest count22/);
   assert.doesNotMatch(brief, /2099|Guest count30/);
-  assert.match(scope, /Mar 21, 2099.*Time not provided.*Guests30/);
+  assert.match(scope, /Guests30/);
+  const day = container.querySelector(".quote-day-toggle");
+  assert.match(day.textContent, /Day 1.*Time not provided/);
+  assert.doesNotMatch(day.textContent, /Mar 21, 2099/);
+  await act(async () => day.click());
+  const panel = document.getElementById(day.getAttribute("aria-controls"));
+
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.querySelector("time").dateTime, "2099-03-21");
   assert.equal(button("Send").disabled, false);
   assert.equal(writes().length, 0);
 });
@@ -1935,9 +1943,11 @@ test("organizer can save a draft while alternatives block send and refresh after
   assert.equal(writes().length, 1);
   await act(async () => releasePreparation());
 
-  const scope = container.querySelector(".quote-days").textContent;
-  assert.match(scope, /Mar 22, 2099/);
-  assert.doesNotMatch(scope, /Mar 21, 2099/);
+  const dayToggles = container.querySelectorAll(".quote-day-toggle");
+
+  assert.equal(dayToggles.length, 1);
+  assert.equal(dayToggles[0].querySelector("strong").textContent, "Day 1");
+  assert.doesNotMatch(dayToggles[0].textContent, /Mar 2[12], 2099/);
   assert.doesNotMatch(
     container.textContent,
     /Resolve alternative dates in Planning/,

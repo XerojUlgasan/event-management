@@ -81,7 +81,6 @@ export async function quotationPricing(
   pkg: Selectable<Packages> | undefined,
   scope: EventScope,
   offer: Selectable<Quotations> | undefined,
-  selectedRepricing: string[],
   lock: boolean,
 ) {
   const prior = offer ? quotationItems(offer.items) : [];
@@ -98,21 +97,6 @@ export async function quotationPricing(
 
   const items: CalculatedQuotationItem[] = [];
   const blockers: string[] = [];
-  const repriceItems: string[] = [];
-  const repricableItemIds: string[] = [];
-  const repricing = new Set(selectedRepricing);
-
-  function keepsRate(id: string, previous: boolean) {
-    if (!previous) return false;
-
-    repricableItemIds.push(id);
-
-    if (!repricing.has(id)) return true;
-
-    repriceItems.push(id);
-
-    return false;
-  }
 
   if (pkg) {
     const id = lineId("package", pkg.id);
@@ -123,9 +107,7 @@ export async function quotationPricing(
         : null;
     const oldAmount =
       previous?.type === "package" ? previous.amountMinor : legacyBase;
-    const amountMinor = keepsRate(id, oldAmount !== null)
-      ? oldAmount
-      : basePrice(pkg.price);
+    const amountMinor = oldAmount != null ? oldAmount : basePrice(pkg.price);
 
     if (amountMinor === null)
       blockers.push(`Set a supported price for ${pkg.name}.`);
@@ -178,7 +160,7 @@ export async function quotationPricing(
     const previous = priorLines.get(id);
     const previousAmount =
       previous?.type === "venue" ? previous.amountMinor : null;
-    const keepRate = keepsRate(id, previousAmount !== null);
+    const keepRate = previousAmount !== null;
     const description = day.venueName ?? venue?.name ?? "Venue";
     const active = venue && !venue.archived_at;
     const amountMinor = active
@@ -220,20 +202,18 @@ export async function quotationPricing(
     const id = lineId("service", serviceId);
     const service = byService.get(serviceId);
     const previous = priorRates.get(serviceId);
-    const keepRate = keepsRate(id, previous !== undefined);
     const description = service?.name ?? days[0]!.name;
-    const rates: ServiceRates =
-      previous && keepRate
-        ? {
-            fixedPriceMinor: previous.fixedPriceMinor,
-            includedHours: previous.includedHours,
-            hourlyRateMinor: previous.hourlyRateMinor,
-          }
-        : {
-            fixedPriceMinor: catalogRate(service?.fixed_price_pesos),
-            includedHours: service?.included_hours ?? null,
-            hourlyRateMinor: catalogRate(service?.hourly_rate_pesos),
-          };
+    const rates: ServiceRates = previous
+      ? {
+          fixedPriceMinor: previous.fixedPriceMinor,
+          includedHours: previous.includedHours,
+          hourlyRateMinor: previous.hourlyRateMinor,
+        }
+      : {
+          fixedPriceMinor: catalogRate(service?.fixed_price_pesos),
+          includedHours: service?.included_hours ?? null,
+          hourlyRateMinor: catalogRate(service?.hourly_rate_pesos),
+        };
     const totalHours = plannedHours(days);
     const billableHours =
       totalHours === null
@@ -272,15 +252,13 @@ export async function quotationPricing(
   }
 
   const expectedPricingRevision = createHash("sha256")
-    .update(JSON.stringify({ scope: scope.days, items, repriceItems }))
+    .update(JSON.stringify({ scope: scope.days, items }))
     .digest("hex");
 
   return {
     items,
     blockers,
     expectedPricingRevision,
-    repriceItems,
-    repricableItemIds,
   };
 }
 

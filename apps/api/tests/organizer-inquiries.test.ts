@@ -1618,7 +1618,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
       expectedBookingUpdatedAt: beforeOffer.expectedBookingUpdatedAt,
       expectedScopeRevision: beforeOffer.expectedScopeRevision,
       expectedPricingRevision: beforeOffer.expectedPricingRevision,
-      repriceItems: beforeOffer.repriceItems,
       expectedPackageUpdatedAt: null,
       packageId: null,
       currentOffer: null,
@@ -1700,7 +1699,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
     expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
     expectedScopeRevision: preparation.expectedScopeRevision,
     expectedPricingRevision: preparation.expectedPricingRevision,
-    repriceItems: preparation.repriceItems,
     expectedPackageUpdatedAt: null,
     packageId: null,
     currentOffer: null,
@@ -1771,7 +1769,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     expectedDraftRevision: null,
     expectedScopeRevision: next.expectedScopeRevision,
     expectedPricingRevision: next.expectedPricingRevision,
-    repriceItems: next.repriceItems,
+
     revisionReason: "Customer asked about pricing for 120 guests",
     items: [
       venueFee,
@@ -2135,7 +2133,6 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
       expectedScopeRevision: preparation.expectedScopeRevision,
       expectedPricingRevision: preparation.expectedPricingRevision,
-      repriceItems: preparation.repriceItems,
       expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
       packageId: preparation.packageId,
       currentOffer: preparation.currentOffer,
@@ -2210,7 +2207,6 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
       expectedScopeRevision: revision.expectedScopeRevision,
       expectedPricingRevision: revision.expectedPricingRevision,
-      repriceItems: revision.repriceItems,
       expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
       packageId: revision.packageId,
       currentOffer: revision.currentOffer,
@@ -2395,7 +2391,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     expectedPackageUpdatedAt: p.expectedPackageUpdatedAt,
     expectedScopeRevision: p.expectedScopeRevision,
     expectedPricingRevision: p.expectedPricingRevision,
-    repriceItems: p.repriceItems,
     packageId: p.packageId,
     currentOffer: null,
     revisionReason: null,
@@ -2493,7 +2488,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     currentOffer: revision.currentOffer,
     expectedScopeRevision: revision.expectedScopeRevision,
     expectedPricingRevision: revision.expectedPricingRevision,
-    repriceItems: revision.repriceItems,
+
     revisionReason: "Confirmed guest count",
     expectedDraftRevision: null,
   };
@@ -2547,7 +2542,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     expectedDraftRevision: draft.revision,
     expectedScopeRevision: p.expectedScopeRevision,
     expectedPricingRevision: p.expectedPricingRevision,
-    repriceItems: p.repriceItems,
   });
   assert.match(stale.error, /event scope changed/i);
   const afterRejection = (await call("/quotations/prepare", 200)).preparation;
@@ -2571,7 +2565,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
     expectedScopeRevision: revision.expectedScopeRevision,
     expectedPricingRevision: revision.expectedPricingRevision,
-    repriceItems: revision.repriceItems,
     expectedDraftRevision: draft.revision,
     requestId: randomUUID(),
     currentOffer: revision.currentOffer,

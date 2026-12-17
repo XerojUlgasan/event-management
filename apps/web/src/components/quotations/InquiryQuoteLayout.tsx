@@ -1,24 +1,15 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { EventScope } from "@event-management/contracts/inquiry-confirmation";
 import {
   MAX_QUOTATION_AMOUNT_MINOR,
   MAX_QUOTATION_ITEMS,
   type QuotationItem,
 } from "@event-management/contracts/quotations";
+import { Button } from "@event-management/ui";
 import {
-  Badge,
-  Button,
-  CatalogThumbnail,
-  Icon,
-  Input,
-} from "@event-management/ui";
-import { catalogMediaSrc } from "../../lib/data/catalog/media";
-import { listAdminOrganizerCatalog } from "../../lib/data/catalog/organizer-catalog";
-import {
+  quotationDirectDayId,
   quotationItemAmount,
-  quotationServicePricingLabel,
   quoteBudget,
-  quoteDayItems,
   type QuoteAdjustment,
 } from "../../lib/data/quotations/quote-arrangements";
 import {
@@ -26,7 +17,7 @@ import {
   formatPesosFromMinor,
   formatSignedPesosFromMinor,
 } from "../../lib/utils/formatting/money";
-import { bookingDate } from "../booking-requests/BookingRequestDisplay";
+import { QuotationDay } from "./QuotationDay";
 import { QuotationAdjustmentDialog } from "./QuotationAdjustmentDialog";
 import {
   QuotationItemDay,
@@ -37,7 +28,6 @@ import {
 export function InquiryQuoteLayout({
   scope,
   dayBlockers,
-  organizerSlug,
   base,
   addonItems,
   manualItems,
@@ -50,14 +40,10 @@ export function InquiryQuoteLayout({
   onEditDay,
   onEditing,
   onAdjustments,
-  repriceItems,
-  repricableItemIds,
   modern,
-  onReprice,
 }: {
   scope: EventScope;
   dayBlockers?: Record<string, string>;
-  organizerSlug: string;
   base: number;
   addonItems: QuotationItem[];
   manualItems: QuoteAdjustment[];
@@ -70,10 +56,7 @@ export function InquiryQuoteLayout({
   onEditDay?: (dayId?: string) => void;
   onEditing: (editing: boolean) => void;
   onAdjustments: (items: QuoteAdjustment[]) => void;
-  repriceItems: string[];
-  repricableItemIds: string[];
   modern: boolean;
-  onReprice: (id: string, selected: boolean) => void;
 }) {
   const { days } = scope;
   const id = useId();
@@ -83,9 +66,6 @@ export function InquiryQuoteLayout({
   );
 
   const [editing, setEditing] = useState<QuoteAdjustment>();
-  const [photos, setPhotos] = useState<ReadonlyMap<string, string>>();
-
-  const hasVenues = days.some((day) => day.venueId);
 
   const allExpanded = days.every((day) => expanded.has(day.id));
 
@@ -104,51 +84,6 @@ export function InquiryQuoteLayout({
   );
 
   const canAdd = manualItems.length + addonItems.length < MAX_QUOTATION_ITEMS;
-
-  const dayTotals = days.flatMap((day) => {
-    const items = quoteDayItems(manualItems, day.id).filter(
-      (item) => item.eventDayIds.length === 1,
-    );
-
-    return items.length
-      ? [
-          {
-            day,
-            amount: items.reduce(
-              (sum, item) => sum + quotationItemAmount(item),
-              0,
-            ),
-          },
-        ]
-      : [];
-  });
-
-  useEffect(() => {
-    if (!hasVenues) return;
-
-    let active = true;
-
-    void listAdminOrganizerCatalog(organizerSlug)
-      .then(({ items }) => {
-        if (active)
-          setPhotos(
-            new Map(
-              items.flatMap((item) =>
-                item.collection === "venues" && item.imageUrl
-                  ? [[item.id, catalogMediaSrc(item.imageUrl)]]
-                  : [],
-              ),
-            ),
-          );
-      })
-      .catch(() => {
-        // A missing catalog picture does not prevent reviewing the arrangements.
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [hasVenues, organizerSlug]);
 
   function open(item: QuoteAdjustment) {
     setEditing(item);
@@ -227,7 +162,11 @@ export function InquiryQuoteLayout({
           {item.description}
           {item.eventDayIds.length > 1 && <small>Charged once</small>}
           {item.eventDayIds.length > 1 && (
-            <QuotationItemDay scope={scope} eventDayIds={item.eventDayIds} />
+            <QuotationItemDay
+              scope={scope}
+              eventDayIds={item.eventDayIds}
+              organizer
+            />
           )}
         </span>
         <strong
@@ -248,6 +187,48 @@ export function InquiryQuoteLayout({
             onClick={() => open(item)}
           />
         )}
+      </div>
+    );
+  }
+
+  function charge(item: QuotationItem, shared = false) {
+    const hours =
+      item.type === "service"
+        ? item.pricing.totalHours
+        : item.addon?.totalHours;
+    const needsRemoval = item.addon?.requiresRemoval;
+
+    return (
+      <div className="quote-line" key={item.id}>
+        <span>
+          {item.description}
+          {item.type === "package" && scope.services.length > 0 && (
+            <small>Includes {scope.services.join(", ")}</small>
+          )}
+          {(item.type === "service" || item.addon) && (
+            <small>{bookingHoursLabel(hours ?? null)}</small>
+          )}
+          {shared && (
+            <QuotationItemDay
+              scope={scope}
+              eventDayId={item.eventDayId}
+              eventDayIds={item.eventDayIds ?? []}
+              organizer
+            />
+          )}
+          {needsRemoval && (
+            <small>
+              {needsRemoval === "archived"
+                ? "Archived service · remove from booking"
+                : "Included in the package · remove from booking"}
+            </small>
+          )}
+        </span>
+        <strong>
+          {item.amountMinor === null || needsRemoval
+            ? "Incomplete"
+            : formatPesosFromMinor(item.amountMinor)}
+        </strong>
       </div>
     );
   }
@@ -278,20 +259,17 @@ export function InquiryQuoteLayout({
           </>
         )}
         {days.map((day, index) => {
-          const open = expanded.has(day.id);
-          const label = quoteDayLabel(day, index);
+          const label = quoteDayLabel(index);
 
-          const items = quoteDayItems(manualItems, day.id).filter(
-            (item) => item.eventDayIds.length === 1,
+          const charges = addonItems.filter(
+            (item) => quotationDirectDayId(item) === day.id,
           );
 
-          const subtotal = dayTotals.find(
-            (entry) => entry.day.id === day.id,
-          )?.amount;
+          const adjustments = manualItems.filter(
+            (item) =>
+              item.eventDayIds.length === 1 && item.eventDayIds[0] === day.id,
+          );
 
-          const detailsId = `${id}-day-${day.id}`;
-          const photo = day.venueId && photos?.get(day.venueId);
-          const venue = day.venueName || day.venueDetails;
           const missingDetails =
             dayBlockers?.[day.id] ??
             (!dayBlockers && (!day.startsAt || !day.endsAt)
@@ -299,90 +277,59 @@ export function InquiryQuoteLayout({
               : null);
 
           return (
-            <section className="quote-day" key={day.id}>
-              <h3>
-                <Button
-                  variant="plain"
-                  className="quote-day-toggle"
-                  aria-expanded={open}
-                  aria-controls={detailsId}
-                  onClick={() => {
-                    const next = new Set(expanded);
+            <QuotationDay
+              key={day.id}
+              label={label}
+              time={quotationDayTime(day, scope.timeZone)}
+              items={[...charges, ...adjustments]}
+              incomplete={!!missingDetails}
+              expanded={expanded.has(day.id)}
+              onToggle={() => {
+                setExpanded((current) => {
+                  const next = new Set(current);
 
-                    if (open) next.delete(day.id);
-                    else next.add(day.id);
+                  if (current.has(day.id)) next.delete(day.id);
+                  else next.add(day.id);
 
-                    setExpanded(next);
-                  }}
-                >
-                  <Icon name="chevron" size={16} />
-                  <span>
-                    <strong>{label}</strong>
-                    <small>{quotationDayTime(day, scope.timeZone)}</small>
-                  </span>
-                  {subtotal !== undefined && (!open || items.length > 1) ? (
-                    <small className="quote-day-amount">
-                      {formatSignedPesosFromMinor(subtotal)}
-                    </small>
-                  ) : (
-                    items.length === 0 &&
-                    missingDetails && (
-                      <Badge className="quote-day-status" tone="warning">
-                        Incomplete
-                      </Badge>
-                    )
+                  return next;
+                });
+              }}
+            >
+              {(day.services.length > 0 || day.setup) && (
+                <div className="quote-arrangement">
+                  {day.services.length > 0 && (
+                    <p>
+                      {day.services
+                        .map((service) =>
+                          service.hours == null
+                            ? service.name
+                            : `${service.name} · ${bookingHoursLabel(service.hours)}`,
+                        )
+                        .join(", ")}
+                    </p>
                   )}
-                </Button>
-              </h3>
-              <div className="quote-day-details" id={detailsId} hidden={!open}>
-                {(venue || photo || day.services.length > 0 || day.setup) && (
-                  <div className="quote-arrangement">
-                    {photo ? (
-                      <CatalogThumbnail src={photo} />
-                    ) : (
-                      <span className="quote-arrangement-placeholder">
-                        <Icon name="calendar" size={20} />
-                      </span>
-                    )}
-                    <div>
-                      {venue && <strong>{venue}</strong>}
-                      {day.venueName && day.venueDetails && (
-                        <p>{day.venueDetails}</p>
-                      )}
-                      {day.services.length > 0 && (
-                        <p>
-                          {day.services
-                            .map((service) =>
-                              service.hours == null
-                                ? service.name
-                                : `${service.name} · ${bookingHoursLabel(service.hours)}`,
-                            )
-                            .join(", ")}
-                        </p>
-                      )}
-                      {day.setup && <p>Setup: {day.setup}</p>}
-                    </div>
-                  </div>
-                )}
-                {items.map(adjustment)}
-                {editable && (
-                  <div className="quote-controls">
-                    {addButton(day.id, label)}
-                    {onEditDay && (
-                      <Button
-                        variant="plain"
-                        size="small"
-                        icon="edit"
-                        aria-label={`Edit day: ${label}`}
-                        onClick={() => onEditDay(day.id)}
-                      >
-                        Edit day
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </section>
+                  {day.setup && <p>Setup: {day.setup}</p>}
+                </div>
+              )}
+              {charges.map((item) => charge(item))}
+              {adjustments.map(adjustment)}
+              {editable && (
+                <div className="quote-controls">
+                  {addButton(day.id, label)}
+                  {onEditDay && (
+                    <Button
+                      variant="plain"
+                      size="small"
+                      icon="edit"
+                      aria-label={`Edit day: ${label}`}
+                      onClick={() => onEditDay(day.id)}
+                    >
+                      Edit day
+                    </Button>
+                  )}
+                </div>
+              )}
+            </QuotationDay>
           );
         })}
         {removed.length > 0 && (
@@ -438,66 +385,13 @@ export function InquiryQuoteLayout({
               <strong>{formatPesosFromMinor(base)}</strong>
             </div>
           )}
-          {addonItems.map((item) => (
-            <div className="quote-line" key={item.id}>
-              <span>
-                {item.description}
-                {item.type === "package" && scope.services.length > 0 && (
-                  <small>Includes {scope.services.join(", ")}</small>
-                )}
-                <small>
-                  {item.type === "service"
-                    ? quotationServicePricingLabel(item.pricing)
-                    : item.addon
-                      ? bookingHoursLabel(item.addon.totalHours ?? null)
-                      : null}
-                </small>
-                <QuotationItemDay
-                  scope={scope}
-                  eventDayIds={item.eventDayIds ?? []}
-                />
-                {item.addon?.requiresRemoval && (
-                  <small>
-                    {item.addon?.requiresRemoval === "archived"
-                      ? "Archived service · remove from booking"
-                      : "Included in the package · remove from booking"}
-                  </small>
-                )}
-                {editable && repricableItemIds.includes(item.id) && (
-                  <label>
-                    <Input
-                      variant="plain"
-                      type="checkbox"
-                      checked={repriceItems.includes(item.id)}
-                      onChange={(event) =>
-                        onReprice(item.id, event.target.checked)
-                      }
-                    />{" "}
-                    Use current catalog price
-                  </label>
-                )}
-              </span>
-              <strong>
-                {item.amountMinor === null || item.addon?.requiresRemoval
-                  ? "Incomplete"
-                  : formatPesosFromMinor(item.amountMinor)}
-              </strong>
-            </div>
-          ))}
+          {addonItems
+            .filter((item) => !dayIds.has(quotationDirectDayId(item) ?? ""))
+            .map((item) => charge(item, true))}
           {whole.map(adjustment)}
           {shared.map(adjustment)}
         </div>
         {editable && addButton(null, "Whole booking")}
-        {dayTotals.length > 0 && (
-          <div className="quote-ledger quote-day-totals">
-            {dayTotals.map(({ day, amount }) => (
-              <div className="quote-line" key={day.id}>
-                <span>{bookingDate(day.date)} adjustments</span>
-                <strong>{formatSignedPesosFromMinor(amount)}</strong>
-              </div>
-            ))}
-          </div>
-        )}
         <div className="quote-balance">
           <div className="quote-line quote-total">
             <strong>Quote total</strong>

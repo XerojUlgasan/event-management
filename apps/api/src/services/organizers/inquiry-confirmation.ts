@@ -203,7 +203,6 @@ export async function inquiryQuotationBlocker(
       ))) ||
     (draftQuote &&
       (!draftQuote.success ||
-        Boolean(draftQuote.data.repriceItems?.length) ||
         (draftQuote.data.terms?.trim() || null) !==
           (snapshot.terms?.trim() || null) ||
         !isDeepStrictEqual(

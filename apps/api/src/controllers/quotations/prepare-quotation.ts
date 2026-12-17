@@ -5,14 +5,14 @@ import type { AppRouteHandler } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { errors } from "../booking-requests/http.js";
 import { preparationResult } from "./responses.js";
-import { idParams, prepareQuery } from "./schemas.js";
+import { idParams } from "./schemas.js";
 
 export const prepareQuotationRoute = createRoute({
   method: "get",
   path: "/admin/booking-requests/{id}/quotations/prepare",
   middleware: [authorizeManagedBooking] as const,
   tags: ["Quotations"],
-  request: { params: idParams, query: prepareQuery },
+  request: { params: idParams },
   responses: { 200: preparationResult, ...errors },
 });
 
@@ -23,7 +23,6 @@ export const prepareQuotationRouteHandler: AppRouteHandler<
     c.get("db"),
     c.req.valid("param").id,
     Boolean(c.get("organizer")),
-    c.req.valid("query").repriceItem,
   );
 
   return "message" in result

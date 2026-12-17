@@ -222,7 +222,6 @@ function sendInput(
     revisionReason,
     expectedScopeRevision: prepared.expectedScopeRevision,
     expectedPricingRevision: prepared.expectedPricingRevision,
-    repriceItems: prepared.repriceItems,
     items,
   };
 }
@@ -1038,7 +1037,6 @@ test("preparation is admin-only, repeatable, and creates no records", async () =
   assert.equal(prepared.baseAmountMinor, 0);
   assert.ok(prepared.expectedScopeRevision);
   assert.ok(prepared.expectedPricingRevision);
-  assert.deepEqual(prepared.repriceItems, []);
   assert.equal(prepared.items.length, 1);
   assert.equal(prepared.items[0].type, "package");
   assert.equal(prepared.items[0].amountMinor, 100000);
@@ -1743,7 +1741,7 @@ test("an issued legacy offer retains its rates and requires a revision after an 
   assert.equal((await inquiry("/confirmation", 200)).currentQuote, null);
 });
 
-test("multi-day fixed service bills only excess hours and repricing is explicit", async () => {
+test("existing service prices survive obsolete repricing flags and legacy drafts", async () => {
   const { b, fixed, hourly } = await quotationAddonsFixture();
   await db
     .updateTable("services")
@@ -1811,42 +1809,51 @@ test("multi-day fixed service bills only excess hours and repricing is explicit"
     held.items.find((item) => item.id === line.id)?.amountMinor,
     2850000,
   );
-  assert.ok(held.repricableItemIds?.includes(line.id));
+  assert.equal("repriceItems" in held, false);
+  assert.equal("repricableItemIds" in held, false);
   await read(
     await sendRequest(b.id, { ...sendInput(held), repriceItems: [line.id] }),
-    409,
+    400,
   );
-  const repriced = (
+  const flagged = (
     await read(
       await call(`${quotationPath(b.id)}/prepare?repriceItem=${line.id}`),
       200,
     )
   ).preparation as QuotationPreparation;
-  assert.deepEqual(repriced.repriceItems, [line.id]);
+  assert.equal(flagged.expectedPricingRevision, held.expectedPricingRevision);
+  assert.equal(
+    flagged.items.find((item) => item.id === line.id)?.amountMinor,
+    line.amountMinor,
+  );
   const inquiry = organizerInquiry(b.id);
+  await inquiry("/quotations/draft", 400, {
+    ...organizerQuoteInput(flagged, []),
+    repriceItems: [line.id],
+  });
   const { draft } = await inquiry(
     "/quotations/draft",
     200,
-    organizerQuoteInput(repriced, []),
+    organizerQuoteInput(flagged, []),
+  );
+  await pool.query(
+    "UPDATE inquiry_workflows SET details = jsonb_set(details, '{quotationDraft,repriceItems}', $2::jsonb) WHERE booking_request_id = $1",
+    [b.id, JSON.stringify([line.id])],
   );
   const { preparation: reopened } = await inquiry("/quotations/prepare", 200);
   assert.equal(reopened.draft.revision, draft.revision);
-  assert.deepEqual(reopened.repriceItems, [line.id]);
-  const { preparation: cleared } = await inquiry(
-    "/quotations/prepare?repriceItem=",
-    200,
-  );
-  assert.deepEqual(cleared.repriceItems, []);
+  assert.equal("repriceItems" in reopened.draft, false);
   assert.equal(
-    cleared.items.find((item: { id: string }) => item.id === line.id)
+    reopened.items.find((item: { id: string }) => item.id === line.id)
       .amountMinor,
     line.amountMinor,
   );
+  assert.equal((await inquiry("/confirmation", 200)).currentQuote.id, first.id);
   const { quotation: second } = await inquiry("/quotations/send", 200, {
     ...organizerQuoteInput(reopened, []),
     requestId: randomUUID(),
   });
-  assert.equal(second.totalAmountMinor, 3650000);
+  assert.equal(second.totalAmountMinor, 2950000);
   assert.equal(second.previousQuotationId, first.id);
   const historical = (
     await read(
