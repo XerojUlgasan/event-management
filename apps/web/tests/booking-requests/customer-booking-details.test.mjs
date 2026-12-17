@@ -317,7 +317,7 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.match(popup.textContent, /Quote sent/);
     // A delayed quote must not swap the action under a focused chat button.
     assert.match(popup.textContent, /Checking for a quotation/);
-    assert.equal(popup.querySelector(".booking-details-next button"), null);
+    assert.ok(!popup.querySelector(".booking-details-next button"));
     await act(async () => offer.resolve());
     assert.match(dialog.textContent, /8:00 PM to Jan 17, 2027, 1:00 AM/);
     assert.match(dialog.textContent, /Planned schedule/);
@@ -362,9 +362,8 @@ test("My events shows public day arrangements and restores focus after viewing d
     await act(async () =>
       popup.querySelector(".booking-details-next button").click(),
     );
-    assert.equal(
-      document.activeElement,
-      popup.querySelector('[role="tabpanel"]'),
+    assert.ok(
+      document.activeElement === popup.querySelector('[role="tabpanel"]'),
     );
     assert.match(popup.textContent, /Quote total/);
 
@@ -393,7 +392,7 @@ test("My events shows public day arrangements and restores focus after viewing d
     await act(async () =>
       dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
     );
-    assert.equal(document.activeElement, opener);
+    assert.ok(document.activeElement === opener);
 
     const loadMore = document.querySelector(
       ".customer-events-load-more button",
@@ -430,23 +429,25 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.match(older.textContent, /Birthday/);
     assert.match(older.textContent, /January 16, 2027/);
     assert.match(older.textContent, /No quotation yet/);
-    assert.equal(older.querySelector(".booking-overview-date time"), null);
-    assert.equal(older.querySelector(".booking-overview-services"), null);
-    assert.equal(older.querySelector(".booking-overview-note"), null);
+    assert.equal(
+      older
+        .querySelector(".booking-overview-date time")
+        ?.getAttribute("datetime"),
+      linked.eventDays[0].date,
+    );
+    assert.ok(!older.querySelector(".booking-overview-services"));
+    assert.ok(!older.querySelector(".booking-overview-note"));
     assert.equal(
       older.querySelectorAll(".booking-overview-facts dd").length,
       2,
     );
-    assert.equal(
-      older.querySelector(".booking-details-next .button-primary"),
-      null,
-    );
+    assert.ok(!older.querySelector(".booking-details-next .button-primary"));
     const chat = older.querySelector(".booking-details-next .button-secondary");
     await act(async () => chat.click());
     assert.deepEqual(chats, [linked.id]);
     assert.ok(older.querySelector('button[aria-label^="Edit times"]'));
     await act(async () => older.querySelector(close).click());
-    assert.equal(document.querySelector("dialog[open]"), null);
+    assert.ok(!document.querySelector("dialog[open]"));
     assert.ok(document.activeElement === document.querySelector("h1"));
     assert.equal(
       window.location.search + window.location.hash,
@@ -459,7 +460,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       navigateWorkspace(customerBookingRequestPath(confirmed.id)),
     );
     const current = document.querySelector("dialog[open]");
-    assert.match(current.textContent, /Booking confirmed/);
+    assert.match(current.textContent, /Some days scheduled/);
     const schedule = current.querySelector('[aria-label="Current schedule"]');
     const days = [...schedule.querySelectorAll("article")];
     assert.deepEqual(
@@ -477,10 +478,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       current.querySelector(".booking-details-more details").textContent,
       /January (18|19|20|21)|Jan (18|19|20|21)/,
     );
-    assert.equal(
-      current.querySelector('button[aria-label^="Edit times"]'),
-      null,
-    );
+    assert.ok(!current.querySelector('button[aria-label^="Edit times"]'));
   } finally {
     await unmount?.();
     await server.close();
