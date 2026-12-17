@@ -423,12 +423,39 @@ test("an organizer quotes Planning and a customer can reopen the original issued
     }
 
     await openQuotes();
-    await expect(quotes.getByText("₱36,500.00", { exact: true })).toBeVisible();
+    const days = quotes.getByRole("region", { name: "Event days" });
+    const totals = quotes.getByRole("region", { name: "Whole booking" });
+    const dayOne = days.getByRole("button", { name: /^Day 1\b/ });
+    const dayTwo = days.getByRole("button", { name: /^Day 2\b/ });
+
+    await expect(totals.getByText("₱36,500.00", { exact: true })).toBeVisible();
+    await expect(totals.getByText("8 hours", { exact: true })).toBeVisible();
+    await expect(totals).not.toContainText("extra hours");
+    await expect(quotes.getByLabel("Use current catalog price")).toHaveCount(0);
+    await expect(days).not.toContainText(venue.name);
+    await expect(totals.getByText(venue.name, { exact: false })).toHaveCount(2);
+    await expect(dayOne.getByText("Day 1", { exact: true })).toBeVisible();
+    await expect(dayTwo.getByText("Day 2", { exact: true })).toBeVisible();
+
+    for (const [day, amount] of [
+      [dayOne, "₱7,500.00"],
+      [dayTwo, "₱7,000.00"],
+    ] as const) {
+      if ((await day.getAttribute("aria-expanded")) === "true")
+        await day.click();
+
+      await expect(day).toHaveAttribute("aria-expanded", "false");
+      await expect(day).toContainText(amount);
+    }
+
+    await capture(page, "02-organizer-days-collapsed");
+    await dayOne.click();
+    await expect(dayOne).toHaveAttribute("aria-expanded", "true");
+    await expect(dayTwo).toHaveAttribute("aria-expanded", "false");
     await expect(
-      quotes.getByText(/3 extra hours × ₱500\.00\/hour/),
+      days.getByText("Transport fee", { exact: true }),
     ).toBeVisible();
-    await quotes.getByRole("button", { name: "Expand all" }).click();
-    await capture(page, "02-organizer-two-days");
+    await capture(page, "03-organizer-day-expanded");
     await quotes
       .getByLabel("Reason for the revision")
       .fill("Added the second agreed day");
@@ -443,7 +470,7 @@ test("an organizer quotes Planning and a customer can reopen the original issued
       exact: true,
     });
     await expect(quoted.getByText("₱29,500.00", { exact: true })).toBeVisible();
-    await capture(customerPage, "03-customer-original");
+    await capture(customerPage, "04-customer-original");
     const history = await read<{ quotations: Quotation[] }>(
       await customerPage.request.get(
         buyerApi(`booking-requests/${inquiryId}/quotations`),
@@ -453,6 +480,26 @@ test("an organizer quotes Planning and a customer can reopen the original issued
       history.quotations.map(({ totalAmountMinor }) => totalAmountMinor),
     ).toEqual([3650000, 2950000]);
     expect(history.quotations[1]?.scope).toEqual(first.scope);
+
+    await customerPage.goto(
+      `/app/messages?conversation=${conversationId}&quotation=${second.id}`,
+    );
+    await expect(quoted.getByText("₱36,500.00", { exact: true })).toBeVisible();
+    const sentDays = quoted.getByRole("region", { name: "Event days" });
+    const sentFirstDay = sentDays.getByRole("button", { name: /^Day 1\b/ });
+    const sentSecondDay = sentDays.getByRole("button", { name: /^Day 2\b/ });
+    await expect(sentFirstDay).toHaveAttribute("aria-expanded", "false");
+    await expect(sentFirstDay).toContainText("₱7,500.00");
+    await expect(sentSecondDay).toHaveAttribute("aria-expanded", "false");
+    await expect(sentSecondDay).toContainText("₱7,000.00");
+    await capture(customerPage, "05-sent-quote-days-collapsed");
+    await sentSecondDay.click();
+    await expect(sentFirstDay).toHaveAttribute("aria-expanded", "false");
+    await expect(sentSecondDay).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      sentDays.getByText("Jul 9, 2099", { exact: true }),
+    ).toBeVisible();
+    await capture(customerPage, "06-sent-quote-day-expanded");
 
     await page.getByRole("tab", { name: "Booking", exact: true }).click();
     const booking = page.getByRole("tabpanel", { name: "Booking" });
@@ -477,7 +524,7 @@ test("an organizer quotes Planning and a customer can reopen the original issued
       await page.request.get(organizerApi(path + "/confirmation"), { headers }),
     );
     expect(confirmed.brief.quotation.id).toBe(second.id);
-    await capture(page, "04-organizer-confirmed");
+    await capture(page, "07-organizer-confirmed");
   } finally {
     await Promise.allSettled([
       customerPage.request.post(buyerApi("auth/logout")),

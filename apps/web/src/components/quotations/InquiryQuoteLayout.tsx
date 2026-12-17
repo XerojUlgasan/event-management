@@ -311,7 +311,9 @@ export function InquiryQuoteLayout({
                   {day.setup && <p>Setup: {day.setup}</p>}
                 </div>
               )}
-              {charges.map((item) => charge(item))}
+              {charges
+                .filter((item) => item.type !== "venue")
+                .map((item) => charge(item))}
               {adjustments.map(adjustment)}
               {editable && (
                 <div className="quote-controls">
@@ -386,7 +388,11 @@ export function InquiryQuoteLayout({
             </div>
           )}
           {addonItems
-            .filter((item) => !dayIds.has(quotationDirectDayId(item) ?? ""))
+            .filter(
+              (item) =>
+                item.type === "venue" ||
+                !dayIds.has(quotationDirectDayId(item) ?? ""),
+            )
             .map((item) => charge(item, true))}
           {whole.map(adjustment)}
           {shared.map(adjustment)}

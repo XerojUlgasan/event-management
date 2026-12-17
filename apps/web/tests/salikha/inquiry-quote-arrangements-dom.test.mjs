@@ -603,7 +603,7 @@ test("day headers total only direct charges in organizer drafts and sent version
   );
 
   assert.equal(control("Day 1").querySelector("strong").textContent, "Day 1");
-  assert.equal(dayPanel("Day 1").textContent.match(/Garden Hall/g).length, 1);
+  assert.doesNotMatch(dayPanel("Day 1").textContent, /Garden Hall/);
   assert.doesNotMatch(dayPanel("Day 1").textContent, /The venue location/);
   assert.equal(dayPanel("Day 1").querySelector("img"), null);
   await click("Add fee or discount to Day 1");
@@ -631,7 +631,11 @@ test("day headers total only direct charges in organizer drafts and sent version
     /Garden package.*₱15,000.00.*DJ.*8 hours.*Day 1, Day 2.*₱8,000.00/,
   );
   assert.match(bill.textContent, /Booking discount.*−₱1,000.00.*₱36,500.00/);
-  assert.doesNotMatch(bill.textContent, /extra hours|Transport|Garden Hall/);
+  assert.match(
+    bill.textContent,
+    /Garden Hall.*Day 1.*₱7,000.00.*Garden Hall.*Day 2.*₱7,000.00/,
+  );
+  assert.doesNotMatch(bill.textContent, /extra hours|Transport/);
   assert.doesNotMatch(document.body.textContent, /Use current catalog price/);
 
   await click("Save draft");
