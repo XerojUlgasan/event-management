@@ -156,7 +156,7 @@ export function feasibilityScope(
       scopeDetail("Package", resolvedDetails.packageName),
       scopeDetail(
         "Package price",
-        budgetPackage ? `₱${budgetPackage.price}` : null,
+        !budgetQuote && budgetPackage ? `₱${budgetPackage.price}` : null,
         budgetPackage?.id,
       ),
       ...(budgetQuote
@@ -185,7 +185,7 @@ export function feasibilityScope(
           ]
         : []),
       ...servicePreferences.flatMap(({ offer, serviceId, name }) => {
-        if (!offer || !assigned.has(serviceId)) return [];
+        if (budgetQuote || !offer || !assigned.has(serviceId)) return [];
 
         const price = [
           offer.fixedPricePesos != null &&

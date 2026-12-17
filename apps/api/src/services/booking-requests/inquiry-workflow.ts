@@ -647,7 +647,6 @@ export async function saveInquiryWorkflow(
         budgetQuote,
         pkg,
         loaded.quotationDraft,
-        true,
       );
 
       if (blocker)

@@ -2167,6 +2167,8 @@ async function deliverBookingFactQuotation(
   const response = await call(`${path}/send`, team.cookie, {
     requestId: randomUUID(),
     expectedBookingUpdatedAt,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
     packageId,
     expectedPackageUpdatedAt,
     currentOffer,
@@ -2342,12 +2344,18 @@ test("quotation follow-up gets the latest delivered version only and audits the 
     quotation: {
       version: latest.version,
       currency: "PHP",
-      baseAmountPesos: 1000,
+      baseAmountPesos: 0,
       totalAmountPesos: 1875.42,
       sentAt: latest.sentAt,
       items: [
         {
-          kind: "addition",
+          kind: "package",
+          direction: "add",
+          description: "Private package marker",
+          amountPesos: 1000,
+        },
+        {
+          kind: "adjustment",
           direction: "add",
           description: "Garden lighting",
           amountPesos: 875.42,

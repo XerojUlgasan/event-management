@@ -422,6 +422,8 @@ test("quotation delivery alerts the customer to each saved version once and skip
     return {
       requestId: randomUUID(),
       expectedBookingUpdatedAt,
+      expectedScopeRevision: preparation.expectedScopeRevision,
+      expectedPricingRevision: preparation.expectedPricingRevision,
       packageId,
       expectedPackageUpdatedAt,
       currentOffer,
@@ -511,6 +513,8 @@ test("quotation delivery alerts the customer to each saved version once and skip
     await call(`${failedBase}/send`, admin, "POST", {
       requestId,
       expectedBookingUpdatedAt,
+      expectedScopeRevision: preparation.expectedScopeRevision,
+      expectedPricingRevision: preparation.expectedPricingRevision,
       packageId,
       expectedPackageUpdatedAt,
       currentOffer,

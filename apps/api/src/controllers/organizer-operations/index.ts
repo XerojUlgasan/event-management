@@ -37,7 +37,10 @@ import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
 import { registerEventPreparationRoutes } from "./event-preparation.js";
 import { organizerReplyBodySchema } from "../messages/inquiry-reply.js";
 import { registerInquiryWorkflowRoutes } from "./inquiry-workflow.js";
-import { quotationSchema } from "../quotations/schemas.js";
+import {
+  quotationReviewItemSchema,
+  quotationSchema,
+} from "../quotations/schemas.js";
 
 import {
   readOrganizerSubscription,
@@ -277,15 +280,7 @@ routes.openapi(
           previousVersion: quotationSchema.shape.version.nullable(),
           revisionReason: quotationSchema.shape.revisionReason,
           supersededAt: z.iso.datetime().nullable(),
-          items: z.array(
-            z.object({
-              id: z.uuid(),
-              description: z.string(),
-              direction: z.enum(["add", "deduct"]),
-              amountMinor: z.number().int().nullable(),
-              eventDayId: z.uuid().nullable().optional(),
-            }),
-          ),
+          items: z.array(quotationReviewItemSchema),
         }),
         "Saved organizer quotation version",
       ),

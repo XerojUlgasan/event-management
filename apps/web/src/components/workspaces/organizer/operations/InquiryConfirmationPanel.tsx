@@ -1,3 +1,4 @@
+import { QuotationItemDay } from "../../../quotations/QuotationEventScope";
 import { useEffect, useId, useRef, useState } from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
@@ -297,6 +298,40 @@ function Confirmation({
               <dd>{quoteTotal(confirmedQuote)}</dd>
             </div>
           </dl>
+          <section
+            className="confirmation-handoff"
+            aria-label="Confirmed quotation items"
+          >
+            <h3>Confirmed quote</h3>
+            {confirmedQuote.baseMinor > 0 && (
+              <p>
+                Package base: {formatPesosFromMinor(confirmedQuote.baseMinor)}
+              </p>
+            )}
+            <ul>
+              {confirmedQuote.items.map((item, index) => (
+                <li key={`${item.description}-${index}`}>
+                  {item.description} ·{" "}
+                  {item.amountMinor === null
+                    ? "Unpriced"
+                    : formatPesosFromMinor(
+                        item.direction === "deduct"
+                          ? -item.amountMinor
+                          : item.amountMinor,
+                      )}
+                  <QuotationItemDay
+                    scope={confirmedQuote.scope}
+                    eventDayId={item.eventDayId}
+                    eventDayIds={
+                      "eventDayIds" in item
+                        ? (item.eventDayIds as string[])
+                        : undefined
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
           {brief.tasks.length > 0 && (
             <section className="confirmation-handoff">
               <h3>Handoff tasks</h3>

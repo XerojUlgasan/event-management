@@ -57,6 +57,8 @@ const issuedQuoteSchema = z.object({
       amountMinor: z.number().int().nullable(),
       direction: z.enum(["add", "deduct"]),
       eventDayId: z.uuid().nullable().optional(),
+      eventDayIds: z.array(z.uuid()).optional(),
+      type: z.enum(["package", "venue", "service", "adjustment"]).optional(),
     }),
   ),
   scope: eventScopeSchema.nullable(),

@@ -8,6 +8,9 @@ export type QuotationKind =
 export type QuotationStatus = "draft" | "sent" | "superseded";
 
 export type ManualQuotationItem = {
+  type?: never;
+  catalogItemId?: never;
+  eventDayIds?: never;
   id: string;
   direction: QuotationDirection;
   kind: QuotationKind;
@@ -35,6 +38,9 @@ export type QuotationAddonTerms = {
 };
 
 export type QuotationAddonItem = {
+  type?: never;
+  catalogItemId?: never;
+  eventDayIds?: never;
   id: string;
   direction: "add";
   kind: "addition";
@@ -50,14 +56,68 @@ export type QuotationAddonItem = {
   };
 };
 
-export type QuotationItem = ManualQuotationItem | QuotationAddonItem;
+type PlanningQuotationItem = {
+  id: string;
+  description: string;
+  eventDayIds: string[];
+  kind?: never;
+  serviceId?: never;
+  addon?: never;
+  eventDayId?: never;
+};
 
-export type QuotationItemInput = ManualQuotationItem & { serviceId: null };
+export type QuotationServicePricing = {
+  fixedPriceMinor: number | null;
+  includedHours: number | null;
+  hourlyRateMinor: number | null;
+  totalHours: number | null;
+  billableHours: number | null;
+};
+
+export type CalculatedQuotationItem = PlanningQuotationItem & {
+  catalogItemId: string;
+  direction: "add";
+  amountMinor: number | null;
+} & (
+    | { type: "package" | "venue" }
+    | { type: "service"; pricing: QuotationServicePricing }
+  );
+
+export type QuotationAdjustment = PlanningQuotationItem & {
+  type: "adjustment";
+  catalogItemId: null;
+  direction: QuotationDirection;
+  amountMinor: number;
+};
+
+export type QuotationItem =
+  | ManualQuotationItem
+  | QuotationAddonItem
+  | CalculatedQuotationItem
+  | QuotationAdjustment;
+
+export type QuotationReviewItem =
+  | CalculatedQuotationItem
+  | QuotationAdjustment
+  | (Pick<
+      QuotationItem,
+      "id" | "description" | "direction" | "amountMinor" | "eventDayId"
+    > & { type?: never; eventDayIds?: never });
+
+export type QuotationItemInput =
+  (ManualQuotationItem & { serviceId: null }) | QuotationAdjustment;
+
+export function quotationItemDayIds(
+  item: Pick<QuotationItem, "eventDayIds" | "eventDayId">,
+): string[] {
+  return item.eventDayIds ?? (item.eventDayId ? [item.eventDayId] : []);
+}
 
 type QuotationOfferRevision = { id: string; updatedAt: string };
 
 type QuotationSource = {
-  expectedScopeRevision?: string;
+  expectedScopeRevision: string;
+  expectedPricingRevision: string;
   expectedBookingUpdatedAt: string;
   packageId: string | null;
   expectedPackageUpdatedAt: string | null;

@@ -3308,6 +3308,8 @@ test("quotations do not retain removed package media or grant historical media a
         {
           requestId: randomUUID(),
           expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
+          expectedScopeRevision: preparation.expectedScopeRevision,
+          expectedPricingRevision: preparation.expectedPricingRevision,
           packageId: preparation.packageId,
           expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
           currentOffer: preparation.currentOffer,
@@ -4288,6 +4290,20 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await call("/admin/venues", "POST", draft, firstAdmin),
     201,
   );
+  assert.equal(created.fixedPricePesos, null);
+
+  for (const fixedPricePesos of [0, -1, 1.5, 2147483648]) {
+    await read(
+      await call(
+        "/admin/venues",
+        "POST",
+        { ...draft, fixedPricePesos },
+        firstAdmin,
+      ),
+      400,
+    );
+  }
+
   const detail = `${storefront(first.slug)}/venues/${created.slug}`;
   const adminDetail = `/admin/venues/${created.id}`;
 
@@ -4362,12 +4378,13 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await call(
       adminDetail,
       "PUT",
-      { ...edit, sections: sections(ownPhoto) },
+      { ...edit, fixedPricePesos: 12500, sections: sections(ownPhoto) },
       firstAdmin,
     ),
     200,
   );
   assert.equal(saved.imageUrl, ownPhoto.url);
+  assert.equal(saved.fixedPricePesos, 12500);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
   await read(
@@ -4406,7 +4423,9 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await call(adminDetail, "PUT", publishedChange, secondEditor),
     200,
   );
+  assert.equal(published.fixedPricePesos, 12500);
   const listed = await read(await call(detail), 200);
+  assert.equal(listed.pricePesos, 12500);
   assert.equal(listed.location, "Cavite");
   assert.equal(listed.maxGuests, 120);
   assert.equal(listed.sections[0].widgets[0].media.url, ownPhoto.url);
@@ -4421,6 +4440,12 @@ test("organizer venues isolate records and photos across draft, publish, and edi
 
   const firstCatalog = await read(await call(storefront(first.slug)), 200);
   assert.equal(firstCatalog.items[0].id, created.id);
+  assert.equal(firstCatalog.items[0].pricePesos, 12500);
+  const adminList = await read(
+    await call("/admin/venues", "GET", undefined, firstAdmin),
+    200,
+  );
+  assert.equal(adminList.venues[0].fixedPricePesos, 12500);
   const secondCatalog = await read(await call(storefront(second.slug)), 200);
   assert.deepEqual(secondCatalog.items, []);
   await read(
@@ -4435,12 +4460,13 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   assert.equal(adminCatalog.items.length, 1);
   assert.equal(adminCatalog.items[0].publishedAt, null);
 
-  await read(
+  const cleared = await read(
     await call(
       adminDetail,
       "PUT",
       {
         ...publishedChange,
+        fixedPricePesos: null,
         published: false,
         expectedUpdatedAt: published.updatedAt,
       },
@@ -4448,6 +4474,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     ),
     200,
   );
+  assert.equal(cleared.fixedPricePesos, null);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
 });

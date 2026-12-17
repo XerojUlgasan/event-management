@@ -279,6 +279,10 @@
   border-radius: var(--radius-control);
 }
 
+.inquiry-inline-service-hours {
+  grid-column: 2 / -1;
+}
+
 .inquiry-inline-checklist {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);

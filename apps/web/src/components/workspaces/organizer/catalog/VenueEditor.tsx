@@ -15,6 +15,7 @@ import type {
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { saveAdminVenue } from "../../../../lib/data/catalog/organizer-catalog";
+import { priceLabel } from "../../../../lib/utils/formatting/money";
 import { capacityLabel } from "../../../../lib/utils/catalog/organizer-catalog";
 import { CatalogCard } from "../../../catalog/CatalogCard";
 import { resolveSections } from "../../../catalog/CatalogContent";
@@ -28,6 +29,14 @@ function validateVenue(draft: VenueInput) {
   if (!draft.name.trim()) return "Enter a venue name.";
 
   if (!draft.description.trim()) return "Enter a description.";
+
+  if (
+    draft.fixedPricePesos != null &&
+    (!Number.isInteger(draft.fixedPricePesos) ||
+      draft.fixedPricePesos < 1 ||
+      draft.fixedPricePesos > 2147483647)
+  )
+    return "Price must be a positive whole peso amount within the allowed range.";
 
   if (
     draft.maxGuests !== null &&
@@ -86,6 +95,28 @@ function venueFields(draft: VenueInput, change: (draft: VenueInput) => void) {
           />
         )}
       </FormField>
+      <FormField
+        label="Fixed price (PHP)"
+        description="Whole pesos charged once per assigned event day."
+      >
+        {(field) => (
+          <Input
+            {...field}
+            type="number"
+            min={1}
+            max={2147483647}
+            step={1}
+            value={draft.fixedPricePesos ?? ""}
+            onChange={(event) =>
+              change({
+                ...draft,
+                fixedPricePesos:
+                  event.target.value === "" ? null : event.target.valueAsNumber,
+              })
+            }
+          />
+        )}
+      </FormField>
       <FormField className="full" label="Visibility">
         {(field) => (
           <Select
@@ -123,6 +154,7 @@ export function VenueEditor({
     description: venue?.description ?? "",
     location: venue?.location ?? null,
     maxGuests: venue?.maxGuests ?? null,
+    fixedPricePesos: venue?.fixedPricePesos ?? null,
     published: Boolean(venue?.publishedAt),
     sections: venue?.sections.length ? venue.sections : [newCatalogSection()],
   }));
@@ -178,6 +210,10 @@ export function VenueEditor({
       renderDetails={venueFields}
       renderPreview={(draft, mode) => {
         const capacity = capacityLabel(draft.maxGuests);
+        const price =
+          draft.fixedPricePesos != null
+            ? priceLabel({ amountMinor: draft.fixedPricePesos * 100 })
+            : undefined;
 
         const photo = draft.sections
           .flatMap(({ widgets }) => widgets)
@@ -194,6 +230,7 @@ export function VenueEditor({
                 ? [{ label: "Location", value: draft.location }]
                 : []),
               ...(capacity ? [{ label: "Capacity", value: capacity }] : []),
+              ...(price ? [{ label: "Price", value: price }] : []),
             ]}
           />
         ) : (
@@ -203,6 +240,7 @@ export function VenueEditor({
               <p>{draft.description}</p>
               {draft.location && <p>{draft.location}</p>}
               {capacity && <p>{capacity}</p>}
+              {price && <p>{price}</p>}
             </div>
             <CatalogSections sections={resolveSections(draft.sections)} />
           </CatalogCanvas>

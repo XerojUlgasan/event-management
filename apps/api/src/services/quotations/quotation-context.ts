@@ -1,10 +1,11 @@
 import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
 import {
   MAX_QUOTATION_AMOUNT_MINOR,
+  quotationItemDayIds,
   type Quotation,
   type QuotationAddonItem,
+  type QuotationAdjustment,
   type QuotationItem,
-  type QuotationItemInput,
 } from "@event-management/contracts/quotations";
 import { z } from "@hono/zod-openapi";
 import type { Selectable } from "kysely";
@@ -53,20 +54,39 @@ export function quotationItems(items: Quote["items"]): QuotationItem[] {
 }
 
 export function quotationDayLinkError(
-  items: QuotationItemInput[],
+  items: readonly QuotationItem[],
   requestedDays: { id: string }[],
 ) {
   const requestedIds = new Set(requestedDays.map((day) => day.id));
 
   if (
-    items.some(
-      ({ eventDayId }) => eventDayId != null && !requestedIds.has(eventDayId),
+    items.some((item) =>
+      quotationItemDayIds(item).some((id) => !requestedIds.has(id)),
     )
   )
     return failure(
       "Quotation items must link to requested days on this booking",
       400,
     );
+}
+
+export function manualAdjustment(item: QuotationItem): QuotationAdjustment[] {
+  if (item.type === "adjustment")
+    return [{ ...item, id: item.id.toLowerCase() }];
+
+  if (item.type || item.addon || item.serviceId) return [];
+
+  return [
+    {
+      id: item.id.toLowerCase(),
+      type: "adjustment",
+      catalogItemId: null,
+      description: item.description,
+      direction: item.direction,
+      amountMinor: item.amountMinor,
+      eventDayIds: quotationItemDayIds(item).map((id) => id.toLowerCase()),
+    },
+  ];
 }
 
 export function dto(row: Quote): Quotation {

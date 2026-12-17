@@ -98,10 +98,13 @@ const serviceCard = (
   includedHours: row.included_hours,
 });
 
-const venueCard = (row: CanvasListing): OrganizerCatalogItem => ({
+const venueCard = (
+  row: CanvasListing & Pick<Selectable<DB["venues"]>, "fixed_price_pesos">,
+): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "venues",
   ...noPrices,
+  pricePesos: row.fixed_price_pesos,
 });
 
 function showcaseCard(
@@ -186,7 +189,7 @@ export async function listOrganizerCatalog(
       .orderBy("id")
       .execute(),
     activeVenues(db, organizerId)
-      .select([...cardColumns, "location", "max_guests"])
+      .select([...cardColumns, "location", "max_guests", "fixed_price_pesos"])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )

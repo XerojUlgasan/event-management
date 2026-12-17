@@ -298,12 +298,11 @@ export function ConversationContext({
       )}
       {content?.kind === "quotation" &&
         (content.quotation ? (
-          <>
-            <p className="conversation-details-note">
-              Latest sent quotation · Version {content.quotation.version}
-            </p>
-            <QuotationSummaryRead quotation={content.quotation} current />
-          </>
+          <QuotationSummaryRead
+            quotation={content.quotation}
+            current
+            organizer={admin}
+          />
         ) : (
           <div className="conversation-context-empty">
             <Icon name="clipboard" size={28} />

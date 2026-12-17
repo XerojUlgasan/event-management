@@ -171,15 +171,16 @@ function mockApi() {
     expectedBookingUpdatedAt: booking.updatedAt,
     expectedPackageUpdatedAt: "package-1",
     expectedScopeRevision: "scope-1",
+    expectedPricingRevision: "pricing-1",
     currentOffer: null,
     items: [addon],
   };
 
   globalThis.fetch = async (url, options) => {
-    const { pathname } = new URL(url);
+    const { pathname, search } = new URL(url);
     const input = options.body ? JSON.parse(options.body) : null;
 
-    requestLog.push({ pathname, input });
+    requestLog.push({ pathname, search, input });
 
     switch (pathname) {
       case inquiryPath:
@@ -205,7 +206,12 @@ function mockApi() {
 
         return Response.json({ draft: preparation.draft });
       case inquiryPath + "/quotations/send": {
-        const items = [addon, ...input.items];
+        const items = [
+          ...preparation.items.filter(
+            (item) => item.addon || (item.type && item.type !== "adjustment"),
+          ),
+          ...input.items,
+        ];
 
         const quotation = {
           id: input.requestId,
@@ -273,6 +279,12 @@ function control(label, within = document) {
   return button;
 }
 
+function dayPanel(label, within = document) {
+  return document.getElementById(
+    control(label, within).getAttribute("aria-controls"),
+  );
+}
+
 async function click(label, within) {
   const button = control(label, within);
 
@@ -316,8 +328,24 @@ async function adjustment(description, amount, options = {}) {
 
   assert.ok(dialog);
 
-  if (options.day !== undefined)
-    await change(field("Applies to", dialog), options.day);
+  if (options.days) {
+    const choices = [
+      ...dialog.querySelectorAll('fieldset input[type="checkbox"]'),
+    ];
+
+    for (const day of options.days)
+      assert.ok(
+        choices.some((input) => input.labels[0].textContent.trim() === day),
+      );
+
+    for (const input of choices) {
+      const selected = options.days.some(
+        (day) => input.labels[0].textContent.trim() === day,
+      );
+
+      if (input.checked !== selected) await act(async () => input.click());
+    }
+  }
 
   if (options.type) await change(field("Item type", dialog), options.type);
 
@@ -393,13 +421,10 @@ test("day adjustments support keyboard dialogs, moving, saving, refreshing and r
 
   await click("Add fee or discount to Day 2");
   await adjustment("Delivery", "150");
-  assert.match(
-    layout.querySelector(".quote-day-totals").textContent,
-    /Jul 9.*₱150.00/,
-  );
+  assert.match(control("Day 2").textContent, /Day 2.*₱150.00/);
   await click("Edit fee: Delivery");
-  await adjustment(undefined, undefined, { edit: true, day: "" });
-  assert.ok(!layout.querySelector(".quote-day-totals"));
+  await adjustment(undefined, undefined, { edit: true, days: [] });
+  assert.doesNotMatch(control("Day 2").textContent, /₱150.00/);
   assert.match(layout.querySelector(".quote-ledger").textContent, /Delivery/);
 
   await click("Add fee or discount to Day 1");
@@ -407,13 +432,13 @@ test("day adjustments support keyboard dialogs, moving, saving, refreshing and r
   await click("Save draft");
   assert.equal(changed, 1);
   assert.deepEqual(
-    preparation.draft.items.map(({ eventDayId, direction }) => [
-      eventDayId,
+    preparation.draft.items.map(({ eventDayIds, direction }) => [
+      eventDayIds,
       direction,
     ]),
     [
-      [null, "add"],
-      [firstDayId, "deduct"],
+      [[], "add"],
+      [[firstDayId], "deduct"],
     ],
   );
 
@@ -471,7 +496,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   await click("Send quote");
   const first = currentOffer;
   assert.ok(document.activeElement === control("Review booking"));
-  assert.equal(first.items[1].eventDayId, firstDayId);
+  assert.deepEqual(first.items[1].eventDayIds, [firstDayId]);
   assert.equal(first.totalAmountMinor, 365000);
   await click("Review booking");
   assert.equal(reviewed, 1);
@@ -482,7 +507,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   };
   await render(1);
   await click("Edit fee: Delivery");
-  await adjustment(undefined, undefined, { edit: true, day: nextDayId });
+  await adjustment(undefined, undefined, { edit: true, days: ["Day 1"] });
   assert.equal(control("Send revised quote").disabled, true);
   await change(
     field("Reason for the revision"),
@@ -490,26 +515,209 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   );
   await click("Send revised quote");
   assert.equal(currentOffer.revisionReason, "Moved to the second event day");
-  assert.equal(currentOffer.items[1].eventDayId, nextDayId);
+  assert.deepEqual(currentOffer.items[1].eventDayIds, [nextDayId]);
 
   await click("View sent versions");
   const dialog = document.querySelector("dialog[open]");
   await change(field("Version", dialog), first.id);
-  assert.match(dialog.textContent, /Delivery.*Day 1 · Jul 8/);
+  assert.ok(dayPanel("Day 1", dialog).hidden);
+  await click("Day 1", dialog);
+  assert.match(
+    dayPanel("Day 1", dialog).textContent,
+    /Jul 8, 2099.*Delivery.*\+₱150.00/,
+  );
+  assert.doesNotMatch(dayPanel("Day 1", dialog).textContent, /Day 1 ·/);
 
   await act(async () =>
     renderQuote(Quotations, { admin: false, quotationId: first.id }),
   );
 
-  const line = [...document.querySelectorAll(".quotation-summary-line")].find(
-    (node) => node.textContent.includes("Delivery"),
-  );
+  assert.ok(dayPanel("Day 1").hidden);
+  await click("Day 1");
 
-  assert.match(line.textContent, /Day 1 · Jul 8/);
+  const line = [
+    ...dayPanel("Day 1").querySelectorAll(".quotation-summary-line"),
+  ].find((node) => node.textContent.includes("Delivery"));
+
+  assert.doesNotMatch(line.textContent, /Jul 8/);
+  assert.equal(dayPanel("Day 1").querySelector("time").dateTime, "2099-07-08");
   assert.ok(
     requestLog.some(
       ({ pathname }) => pathname === `/v1/quotations/${first.id}`,
     ),
+  );
+});
+
+test("day headers total only direct charges in organizer drafts and sent versions", async () => {
+  mockApi();
+  const eventDayIds = [firstDayId, nextDayId];
+  const venues = [
+    { id: "11a75712-f3bb-4ce8-943b-e17fb1f52f1b", name: "Garden Hall" },
+    { id: "f0f3450a-89f8-40da-801d-3cd04a6084a7", name: "Rooftop Hall" },
+  ];
+  preparation.baseAmountMinor = 0;
+  preparation.scope.days.forEach((day, index) => {
+    day.venueId = venues[index].id;
+    day.venueName = venues[index].name;
+    day.venueDetails = "The venue location";
+  });
+  preparation.items = [
+    {
+      id: "package-price",
+      type: "package",
+      catalogItemId: "package",
+      description: "Garden package",
+      direction: "add",
+      amountMinor: 1500000,
+      eventDayIds,
+    },
+    ...eventDayIds.map((id, index) => ({
+      id: `venue-${id}`,
+      type: "venue",
+      catalogItemId: venues[index].id,
+      description: venues[index].name,
+      direction: "add",
+      amountMinor: 700000,
+      eventDayIds: [id],
+    })),
+    {
+      id: "dj-price",
+      type: "service",
+      catalogItemId: serviceId,
+      description: "DJ",
+      direction: "add",
+      amountMinor: 800000,
+      eventDayIds,
+      pricing: {
+        totalHours: 8,
+        includedHours: 5,
+        fixedPriceMinor: 650000,
+        billableHours: 3,
+        hourlyRateMinor: 50000,
+      },
+    },
+  ];
+
+  await act(async () =>
+    renderQuote(InquiryQuotations, {
+      inquiry: booking,
+      organizer,
+      planningAvailable: true,
+      key: "subtotals",
+    }),
+  );
+
+  assert.equal(control("Day 1").querySelector("strong").textContent, "Day 1");
+
+  for (const [label, venue] of [
+    ["Day 1", "Garden Hall"],
+    ["Day 2", "Rooftop Hall"],
+  ]) {
+    const details = dayPanel(label);
+    assert.match(details.textContent, new RegExp(venue));
+    assert.doesNotMatch(
+      details.textContent,
+      /Garden package|DJ|₱15,000|₱8,000/,
+    );
+    assert.equal(
+      details.querySelector(".quotation-summary-line strong").textContent,
+      "₱7,000.00",
+    );
+  }
+
+  assert.doesNotMatch(dayPanel("Day 1").textContent, /Rooftop Hall|Setup:/);
+  assert.doesNotMatch(dayPanel("Day 2").textContent, /Garden Hall|Setup:/);
+  assert.doesNotMatch(dayPanel("Day 1").textContent, /The venue location/);
+  assert.equal(dayPanel("Day 1").querySelector("img"), null);
+  await click("Add fee or discount to Day 1");
+  await adjustment("Transport", "500");
+  await click("Add fee or discount to Whole booking");
+  await adjustment("Booking discount", "1000", { type: "deduct" });
+  await click("Day 1");
+
+  for (const [label, subtotal] of [
+    ["Day 1", "₱7,500.00"],
+    ["Day 2", "₱7,000.00"],
+  ]) {
+    const toggle = control(label);
+    assert.equal(
+      toggle.querySelector(".quote-day-amount").textContent,
+      subtotal,
+    );
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.ok(dayPanel(label).hidden);
+  }
+
+  const bill = document.querySelector(".quote-bill");
+  assert.match(
+    bill.textContent,
+    /One-time charges.*₱22,000.00.*Garden package.*₱15,000.00.*DJ.*8 hours.*₱8,000.00/,
+  );
+  assert.match(bill.textContent, /Booking discount.*−₱1,000.00.*₱36,500.00/);
+  assert.doesNotMatch(
+    bill.textContent,
+    /extra hours|Transport|Garden Hall|Rooftop Hall/,
+  );
+  assert.doesNotMatch(document.body.textContent, /Use current catalog price/);
+
+  await click("Save draft");
+  await click("Send quote");
+  assert.equal(currentOffer.totalAmountMinor, 3650000);
+  assert.ok(
+    requestLog.every(
+      ({ search, input }) => !search && (!input || !("repriceItems" in input)),
+    ),
+  );
+
+  await click("View sent quote");
+  const receipt = document.querySelector("dialog[open]");
+  assert.equal(
+    control("Day 1", receipt).querySelector(".quote-day-amount").textContent,
+    "₱7,500.00",
+  );
+  assert.equal(
+    control("Day 2", receipt).querySelector(".quote-day-amount").textContent,
+    "₱7,000.00",
+  );
+  await click("Day 1", receipt);
+  assert.match(
+    dayPanel("Day 1", receipt).textContent,
+    /Jul 8, 2099.*The venue location.*Transport/,
+  );
+  assert.deepEqual(
+    [
+      ...dayPanel("Day 1", receipt).querySelectorAll(
+        ".quotation-summary-line strong",
+      ),
+    ].map((line) => line.textContent),
+    ["₱7,000.00", "+₱500.00"],
+  );
+  assert.match(
+    receipt.querySelector(".quote-booking").textContent,
+    /One-time charges.*₱22,000.00/,
+  );
+  assert.doesNotMatch(
+    dayPanel("Day 1", receipt).textContent,
+    /Rooftop Hall|Booking discount|₱15,000|₱8,000/,
+  );
+  assert.match(receipt.textContent, /DJ.*8 hours.*₱8,000.00/);
+  assert.doesNotMatch(receipt.textContent, /extra hours/);
+
+  await act(async () =>
+    renderQuote(Quotations, { admin: false, quotationId: currentOffer.id }),
+  );
+  assert.match(document.body.textContent, /3 extra hours × ₱500.00\/hour/);
+  assert.match(
+    document.querySelector(".quote-booking").textContent,
+    /₱22,000.00/,
+  );
+  assert.equal(document.body.textContent.match(/₱8,000.00/g)?.length, 1);
+  assert.equal(document.body.textContent.match(/₱15,000.00/g)?.length, 1);
+  assert.deepEqual(
+    [
+      ...dayPanel("Day 2").querySelectorAll(".quotation-summary-line strong"),
+    ].map((line) => line.textContent),
+    ["₱7,000.00"],
   );
 });
 
@@ -597,7 +805,8 @@ test("a priced package-only quote shows the day without empty arrangements", asy
 
   const quoteDay = document.querySelector(".quote-day");
   assert.ok(quoteDay);
-  assert.match(quoteDay.textContent, /Jul 8.*10:15.*5:00/);
+  assert.match(quoteDay.textContent, /Day 1.*10:15.*5:00/);
+  assert.match(quoteDay.textContent, /Jul 8, 2099.*No separate charges/);
   assert.equal(quoteDay.querySelector(".quote-day-status"), null);
   assert.equal(control("Send quote").disabled, false);
   assert.equal(control("Save draft").disabled, false);

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import type { InquiryCatalogPreview } from "@event-management/contracts/inquiry-desk";
 import type { Quotation } from "@event-management/contracts/quotations";
 import { CatalogThumbnail, Icon } from "@event-management/ui";
@@ -104,7 +105,7 @@ export function InquiryQuoteSummary({
           )}
         </p>
       </header>
-      {scope && (
+      {scope && !context.arrangementEditor && (
         <section className="inquiry-quote-package">
           {photo && <CatalogThumbnail src={catalogMediaSrc(photo)} />}
           <div>
@@ -113,14 +114,18 @@ export function InquiryQuoteSummary({
           </div>
         </section>
       )}
-      <details className="inquiry-quote-details">
-        <summary>
-          <Icon name="clipboard" size={18} />
-          View quote details
-          <Icon name="chevron" size={16} />
-        </summary>
-        <div className="quotation-stack">{children}</div>
-      </details>
+      {context.arrangementEditor ? (
+        children
+      ) : (
+        <details className="inquiry-quote-details">
+          <summary>
+            <Icon name="clipboard" size={18} />
+            View quote details
+            <Icon name="chevron" size={16} />
+          </summary>
+          <div className="quotation-stack">{children}</div>
+        </details>
+      )}
       {requested.length > 0 && (
         <section className="inquiry-quote-extras">
           <h2>Requested services</h2>
@@ -147,10 +152,12 @@ export function InquiryQuoteSummary({
       )}
       <footer>
         {action}
-        <p>
-          <Icon name="info" size={16} />
-          This quote doesn’t reserve the event date.
-        </p>
+        {!inquiryTerminalState(booking) && (
+          <p>
+            <Icon name="info" size={16} />
+            This quote doesn’t reserve the event date.
+          </p>
+        )}
       </footer>
     </div>
   );

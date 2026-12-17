@@ -21,6 +21,57 @@ const quotationAmount = z.number().int().min(0).max(MAX_QUOTATION_AMOUNT_MINOR);
 
 const eventDayId = z.string().uuid();
 
+const uniqueIds = z
+  .array(eventDayId.toLowerCase())
+  .refine((ids) => new Set(ids).size === ids.length, "IDs must be unique");
+
+const canonicalItemFields = {
+  ...itemIdentity,
+  eventDayIds: uniqueIds,
+};
+
+const adjustmentItemSchema = z.strictObject({
+  ...canonicalItemFields,
+  type: z.literal("adjustment"),
+  catalogItemId: z.null(),
+  direction: z.enum(["add", "deduct"]),
+  amountMinor: quotationAmount.min(1),
+});
+
+const calculatedItemFields = {
+  ...canonicalItemFields,
+  catalogItemId: z.string().uuid(),
+  direction: z.literal("add"),
+  amountMinor: quotationAmount.nullable(),
+};
+
+const serviceRate = z.number().int().nonnegative().max(214748364700).nullable();
+
+const serviceHours = z.number().int().positive().max(MAX_QUOTATION_HOURS);
+
+const calculatedItemSchema = z.union([
+  z.strictObject({
+    ...calculatedItemFields,
+    type: z.enum(["package", "venue"]),
+  }),
+  z.strictObject({
+    ...calculatedItemFields,
+    type: z.literal("service"),
+    pricing: z.strictObject({
+      fixedPriceMinor: serviceRate,
+      includedHours: serviceHours.nullable(),
+      hourlyRateMinor: serviceRate,
+      totalHours: serviceHours.nullable(),
+      billableHours: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_QUOTATION_HOURS)
+        .nullable(),
+    }),
+  }),
+]);
+
 const manualItemSchema = z.strictObject({
   ...itemIdentity,
   direction: z.enum(["add", "deduct"]),
@@ -74,6 +125,8 @@ export const itemSchema = z.union([
       "Service-linked items cannot have an event day ID",
     ),
   addonItemSchema,
+  calculatedItemSchema,
+  adjustmentItemSchema,
 ]);
 
 const itemInputSchema = manualItemSchema.extend({
@@ -82,7 +135,7 @@ const itemInputSchema = manualItemSchema.extend({
 });
 
 export const quotationInputItemsSchema = z
-  .array(itemInputSchema)
+  .array(z.union([adjustmentItemSchema, itemInputSchema]))
   .max(MAX_QUOTATION_ITEMS)
   .refine(
     (items) =>
@@ -96,13 +149,25 @@ const itemResponseSchema = z.union([
     amountMinor: quotationAmount,
   }),
   addonItemSchema,
+  calculatedItemSchema,
+  adjustmentItemSchema,
+]);
+
+export const quotationReviewItemSchema = z.union([
+  calculatedItemSchema,
+  adjustmentItemSchema,
+  z.strictObject({
+    id: z.uuid(),
+    description: z.string(),
+    direction: z.enum(["add", "deduct"]),
+    amountMinor: quotationAmount.nullable(),
+    eventDayId: eventDayId.nullable().optional(),
+  }),
 ]);
 
 const sourceFields = {
-  expectedScopeRevision: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  expectedScopeRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedPricingRevision: z.string().regex(/^[a-f0-9]{64}$/),
   expectedBookingUpdatedAt: revision,
   packageId: z.string().uuid().nullable(),
   expectedPackageUpdatedAt: revision.nullable(),
@@ -125,8 +190,10 @@ export const sendBody = z.strictObject({
   items: quotationInputItemsSchema,
 });
 
+// Stored drafts may contain retired fields; never expose or apply them.
 export const privateDraftSchema = sendBody
   .pick({ items: true, terms: true, revisionReason: true })
+  .strip()
   .extend({
     revision: z.uuid(),
     terms: z.string().nullable(),
@@ -134,7 +201,6 @@ export const privateDraftSchema = sendBody
 
 export const saveDraftBody = sendBody.omit({ requestId: true }).extend({
   expectedDraftRevision: z.uuid().nullable(),
-  expectedScopeRevision: sourceFields.expectedScopeRevision.unwrap(),
 });
 
 export const preparationSchema = z.object({
