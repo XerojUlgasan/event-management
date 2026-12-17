@@ -108,10 +108,15 @@ export function organizerBookingHref(
   workspaceHref: string,
   id: string,
   panel?: "booking" | "planning",
+  eventDayId?: string,
 ) {
-  const href = `${workspaceHref}/messages?inquiry=${encodeURIComponent(id)}`;
+  const params = new URLSearchParams({ inquiry: id });
 
-  return panel ? `${href}&panel=${panel}` : href;
+  if (panel) params.set("panel", panel);
+
+  if (eventDayId) params.set("eventDayId", eventDayId);
+
+  return `${workspaceHref}/messages?${params}`;
 }
 
 export function organizerPreparationHref(

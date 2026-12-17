@@ -24,15 +24,11 @@ export type ChatConversation = {
   customerId: string | null;
   customerName: string;
   customerEmail: string | null;
-  packageId: string | null;
-  packageName: string | null;
   bookingRequestId: string | null;
-  bookingRequestReference: string | null;
   eventType: string | null;
   eventPreferredDate?: string | null;
   eventStartsAt: string | null;
   eventEndsAt: string | null;
-  guestCount: number | null;
   aiEnabled: boolean;
   aiReplyPending?: boolean;
   aiVersion: number;
@@ -104,12 +100,15 @@ export const createMyStorefrontConversation = (organizerSlug: string) =>
     organizerSlug,
   });
 
-export const getMyConversations = (cursor?: string, reference?: string) => {
+export const getMyConversations = (
+  cursor?: string,
+  bookingRequestId?: string,
+) => {
   const query = new URLSearchParams();
 
   if (cursor) query.set("cursor", cursor);
 
-  if (reference) query.set("reference", reference);
+  if (bookingRequestId) query.set("bookingRequestId", bookingRequestId);
 
   return request<{
     conversations: ChatConversation[];

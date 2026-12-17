@@ -1,5 +1,3 @@
-import { BookingIntake } from "../booking-requests/BookingIntake";
-import { InquirySelections } from "../booking-requests/InquirySelections";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Button,
@@ -7,27 +5,20 @@ import {
   Dialog,
   Icon,
   Markdown,
+  Select,
   useNotifications,
 } from "@event-management/ui";
-import type { CatalogPackage } from "@event-management/contracts/catalog";
-import type { Quotation } from "@event-management/contracts/quotations";
 import {
   getAdminBookingRequest,
   getMyBookingRequest,
   type BookingRequest,
 } from "../../lib/data/booking-requests/requests";
-import { getBookingPackage } from "../../lib/data/booking-requests/packages";
 import { getAdminConversationMemory } from "../../lib/data/messages/conversations";
 import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
-import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
-import {
-  AgreedDetails,
-  BookingEventDays,
-  requestedSummary,
-  BookingStatusBadge,
-} from "../booking-requests/BookingRequestDisplay";
-import { PackagePreview } from "../catalog/PackagePreview";
-import { QuotationSummaryRead } from "../quotations/Quotations";
+import { bookingDate, BookingStatusBadge } from "../booking-requests/BookingRequestDisplay";
+import { BookingOverview } from "../booking-requests/BookingOverview";
+import { BookingPackage } from "../booking-requests/BookingPackage";
+import { Quotations } from "../quotations/Quotations";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { adminBookingRequestPath } from "../app/routes";
 import { ConversationDetailsPanel } from "./ConversationDetailsPanel";
@@ -35,11 +26,6 @@ import { ConversationEventPreparation } from "./ConversationEventPreparation";
 import { useConversationPreparation } from "./use-conversation-preparation";
 
 export type ConversationContextView = "details" | "package" | "quotation";
-
-type Content =
-  | { kind: "details"; booking: BookingRequest }
-  | { kind: "package"; package: CatalogPackage | null }
-  | { kind: "quotation"; quotation: Quotation | null };
 
 function ConversationAiNotes({ conversationId }: { conversationId: string }) {
   const [notes, setNotes] = useState<
@@ -107,48 +93,10 @@ function EventDetails({
         />
       </div>
       <h3>{booking.eventType}</h3>
-      <AgreedDetails
-        booking={booking}
-        className="conversation-details-fields"
-      />
+      <BookingOverview item={booking} />
       {preparation}
-      <h4>Original request</h4>
-      <dl className="conversation-details-fields">
-        <InquirySelections details={booking.inquiryDetails} />
-        <div>
-          <dt>Contact person</dt>
-          <dd>{booking.inquiryDetails.contact.name}</dd>
-        </div>
-        <div>
-          <dt>Phone number</dt>
-          <dd>{booking.inquiryDetails.contact.phoneNumber}</dd>
-        </div>
-        <div>
-          <dt>Special requests</dt>
-          <dd>{booking.inquiryDetails.notes || "None provided"}</dd>
-        </div>
-      </dl>
       {admin && !scopedOrganizer && (
         <ConversationAiNotes conversationId={conversationId} />
-      )}
-      <BookingIntake
-        requestedServices={booking.requestedServices}
-        budget={booking.inquiryDetails.budget}
-      />
-      <h4>Event days</h4>
-      <p className="conversation-details-note">Times use {booking.timeZone}.</p>
-      {booking.eventDays.length ? (
-        <BookingEventDays
-          days={booking.eventDays}
-          timeZone={booking.timeZone}
-        />
-      ) : (
-        <p>{requestedSummary(booking)}</p>
-      )}
-      {booking.salesMilestone !== "booking_confirmed" && (
-        <p className="conversation-details-note">
-          An inquiry does not confirm a booking.
-        </p>
       )}
       {!scopedOrganizer && (
         <ActionLink
@@ -185,7 +133,8 @@ export function ConversationContext({
   organizerName?: string | null;
 }) {
   const { notifyError } = useNotifications();
-  const [content, setContent] = useState<Content | null>(null);
+  const [booking, setBooking] = useState<BookingRequest | null>(null);
+  const [eventDayId, setEventDayId] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -193,99 +142,58 @@ export function ConversationContext({
   const preparation = useConversationPreparation(
     showPreparation ? conversationId : null,
   );
+
   useEffect(() => {
     let active = true;
     setPending(true);
     setError("");
-    setContent(null);
-    async function load() {
-      try {
-        let result: Content;
+    setBooking(null);
+    const request = organizerId
+      ? getOrganizerInquiry(organizerId, bookingId)
+      : admin
+        ? getAdminBookingRequest(bookingId)
+        : getMyBookingRequest(bookingId);
 
-        if (view === "details") {
-          const response = await (organizerId
-            ? getOrganizerInquiry(organizerId, bookingId)
-            : admin
-              ? getAdminBookingRequest(bookingId)
-              : getMyBookingRequest(bookingId));
-          result = { kind: "details", booking: response.bookingRequest };
-        } else if (view === "package") {
-          const response = await getBookingPackage(bookingId, admin);
-          result = { kind: "package", package: response.package };
-        } else {
-          result = {
-            kind: "quotation",
-            quotation: await getLatestSentQuotation(bookingId, admin),
-          };
-        }
-
-        if (active) setContent(result);
-      } catch (cause) {
-        if (active)
-          setError(
-            notifyError(
-              cause,
-              `Unable to load ${view === "details" ? "event details" : view === "package" ? "the current package" : "the latest sent quotation"}.`,
-            ),
-          );
-      } finally {
+    void request
+      .then(({ bookingRequest }) => {
+        if (active) setBooking(bookingRequest);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(notifyError(cause, "Unable to load event details."));
+      })
+      .finally(() => {
         if (active) setPending(false);
-      }
-    }
-    void load();
+      });
 
     return () => {
       active = false;
     };
-  }, [bookingId, admin, view, attempt, notifyError, organizerId]);
+  }, [bookingId, admin, attempt, notifyError, organizerId]);
 
-  const retry = () => setAttempt((value) => value + 1);
-
-  if (view === "package" && content?.kind === "package" && !content.package)
-    return (
-      <Dialog title="Current package" onClose={onClose}>
-        <p>Package to be prepared. Amount to be discussed.</p>
-      </Dialog>
-    );
-
-  if (view === "package")
-    return (
-      <PackagePreview
-        organizerName={organizerName}
-        item={content?.kind === "package" ? content.package : null}
-        loading={pending}
-        error={error}
-        onRetry={retry}
-        onClose={onClose}
-        showBookingAction={false}
-      />
-    );
+  const day =
+    booking?.eventDays.find(({ id }) => id === eventDayId) ??
+    booking?.eventDays[0];
 
   const body = (
     <>
-      {pending && (
-        <p role="status">
-          Loading{" "}
-          {view === "details" ? "event details" : "the latest sent quotation"}…
-        </p>
-      )}
+      {pending && <p role="status">Loading event details…</p>}
       {error && (
         <div role="alert" className="conversation-context-error">
           <p>{error}</p>
-          <Button variant="secondary" onClick={retry}>
+          <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
             Try again
           </Button>
         </div>
       )}
-      {content?.kind === "details" && (
+      {booking && view === "details" && (
         <>
-          {(organizerName || content.booking.organizerName) && (
+          {(organizerName || booking.organizerName) && (
             <p className="conversation-details-organizer">
-              {organizerName || content.booking.organizerName}
+              {organizerName || booking.organizerName}
             </p>
           )}
           <EventDetails
-            booking={content.booking}
+            booking={booking}
             admin={admin}
             conversationId={conversationId}
             scopedOrganizer={!!organizerId}
@@ -297,24 +205,38 @@ export function ConversationContext({
           />
         </>
       )}
-      {content?.kind === "quotation" &&
-        (content.quotation ? (
-          <QuotationSummaryRead
-            quotation={content.quotation}
-            current
-            organizer={admin}
-          />
+      {booking && view !== "details" && (
+        day ? (
+          <>
+            <Select
+              aria-label="Event day"
+              value={day.id}
+              onChange={(event) => setEventDayId(event.target.value)}
+            >
+              {booking.eventDays.map(({ id, date }, index) => (
+                <option key={id} value={id}>
+                  Day {index + 1} · {bookingDate(date)}
+                </option>
+              ))}
+            </Select>
+            {view === "package" ? (
+              <BookingPackage key={day.id} id={bookingId} eventDayId={day.id} admin={admin} editable={false} />
+            ) : (
+              <Quotations
+                key={day.id}
+                bookingId={bookingId}
+                eventDayId={day.id}
+                eventDate={day.date}
+                admin={admin}
+                readOnly
+                organizerId={organizerId}
+              />
+            )}
+          </>
         ) : (
-          <div className="conversation-context-empty">
-            <Icon name="clipboard" size={28} />
-            <h3>No quotation has been sent yet</h3>
-            <p>
-              {admin
-                ? "Send an offer from the booking's quotations when it is ready."
-                : "The organizer will share your offer in this conversation when it is ready."}
-            </p>
-          </div>
-        ))}
+          <p>No event days are available.</p>
+        )
+      )}
     </>
   );
 
@@ -324,7 +246,7 @@ export function ConversationContext({
     </ConversationDetailsPanel>
   ) : (
     <Dialog
-      title="Latest sent quotation"
+      title={view === "package" ? "Current package" : "Quotations"}
       onClose={onClose}
       className="conversation-quotation-dialog"
     >

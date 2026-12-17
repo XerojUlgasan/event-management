@@ -53,11 +53,12 @@ import {
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ApiError } from "../../../../lib/http/request";
+import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { MessageImages } from "../../../messages/MessageImages";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import { QuotationBreakdown } from "../../../quotations/QuotationEventScope";
+import { QuotationItems } from "../../../quotations/QuotationItems";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -1406,8 +1407,6 @@ function QuotationStatus({ status }: Pick<OrganizerQuotation, "status">) {
       return <Badge tone="success">Sent</Badge>;
     case "superseded":
       return <Badge>Superseded</Badge>;
-    case "draft":
-      return <Badge tone="warning">Legacy unsent</Badge>;
     default:
       return <Badge>{status}</Badge>;
   }
@@ -1438,6 +1437,7 @@ function QuotationDetail({
                 <div className="organizer-quote-context">
                   <h3>{quote.eventType || "Event inquiry"}</h3>
                   <p>{quote.contactName || "Customer name unavailable"}</p>
+                  <p>Event day · {bookingDate(quote.eventDate)}</p>
                   <div className="organizer-quote-status">
                     <QuotationStatus status={quote.status} />
                     {quote.sentAt ? (
@@ -1453,15 +1453,7 @@ function QuotationDetail({
                     )}
                   </div>
                 </div>
-                <QuotationBreakdown
-                  scope={quote.scope}
-                  items={quote.items}
-                  baseAmountMinor={quote.baseAmountMinor}
-                  organizer
-                />
-                {!quote.items.length && !quote.baseAmountMinor && (
-                  <p>No line items were saved for this version.</p>
-                )}
+                <QuotationItems items={quote.items} />
                 <dl className="organizer-quote-amounts">
                   <div>
                     <dt>Quote total</dt>
@@ -1494,7 +1486,7 @@ function QuotationDetail({
                 )}
                 <div className="organizer-quote-actions">
                   <ActionLink
-                    href={organizerBookingHref(workspaceHref, quote.inquiryId)}
+                    href={organizerBookingHref(workspaceHref, quote.inquiryId, "planning", quote.eventDayId)}
                   >
                     View inquiry
                   </ActionLink>
@@ -1557,7 +1549,7 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                       </div>
                       <div className="organizer-quote-context">
                         <div className="organizer-quote-status">
-                          <span>Version {quote.version}</span>
+                          <span>Version {quote.version} · {bookingDate(quote.eventDate)}</span>
                           <QuotationStatus status={quote.status} />
                         </div>
                         {quote.sentAt && (
@@ -1594,6 +1586,8 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                           href={organizerBookingHref(
                             workspaceHref,
                             quote.inquiryId,
+                            "planning",
+                            quote.eventDayId,
                           )}
                         >
                           View inquiry

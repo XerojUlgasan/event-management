@@ -1,11 +1,10 @@
 import {
   inquiryPlanningScope,
   noInquiryPlanning,
+  type InquiryWorkflow,
+  type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import { hasRequestedInquiryVenue } from "@event-management/contracts/organizer-inquiry";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import { InquirySelections } from "../../../booking-requests/InquirySelections";
-import { BookingOfferAddons } from "../../../booking-requests/BookingOfferAddons";
 import { AdminBookingStatusHistory } from "./AdminBookingStatusHistory";
 import { BookingStatusEditor } from "./BookingStatusEditor";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,104 +12,188 @@ import {
   Button,
   Icon,
   PageHeader,
+  Select,
   Tabs,
   useNotifications,
 } from "@event-management/ui";
 import {
   getAdminBookingRequest,
   type BookingRequest,
+  type BookingEventDay,
 } from "../../../../lib/data/booking-requests/requests";
-import { getBookingPackage } from "../../../../lib/data/booking-requests/packages";
+import {
+  getInquiryWorkflow,
+  updateInquiryWorkflow,
+} from "../../../../lib/data/booking-requests/inquiry-workflow";
 import { ApiError } from "../../../../lib/http/request";
 import { useRequestGeneration } from "../../../../lib/pagination/use-request-generation";
 import {
-  AgreedDetails,
-  CurrentPackage,
-  bookingDateTime,
+  bookingDate,
   BookingStatusBadge,
 } from "../../../booking-requests/BookingRequestDisplay";
+import { BookingOverview } from "../../../booking-requests/BookingOverview";
+import { InquiryDayEditor } from "../../organizer/operations/InquiryDayEditor";
 import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
 import { AdminEventDays } from "../event-days/AdminEventDays";
 
 function BookingQuotations({
   booking,
+  day,
   readOnly,
   onBookingChanged,
 }: {
   booking: BookingRequest;
+  day: BookingEventDay;
   readOnly: boolean;
   onBookingChanged: (booking: BookingRequest) => void;
 }) {
-  const [state, setState] = useState<
-    "loading" | "ready" | "missing" | "archived" | "error"
-  >("loading");
-  const [attempt, setAttempt] = useState(0);
-  const bookingId = booking.id;
-  useEffect(() => {
-    let active = true;
-    setState("loading");
-    void getBookingPackage(bookingId, true)
-      .then((result) => {
-        if (active)
-          setState(
-            result.package?.archivedAt
-              ? "archived"
-              : result.package
-                ? "ready"
-                : "missing",
-          );
-      })
-      .catch(() => {
-        if (active) setState("error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [bookingId, attempt]);
-
-  if (state === "loading") return <p role="status">Checking package…</p>;
-
-  if (state === "error")
-    return (
-      <p role="alert">
-        Unable to load the current package.{" "}
-        <Button
-          variant="secondary"
-          onClick={() => setAttempt((value) => value + 1)}
-        >
-          Retry
-        </Button>
-      </p>
-    );
-
-  const planning = inquiryPlanningScope(
-    state === "ready" || state === "archived",
-    hasRequestedInquiryVenue(booking.inquiryDetails),
-    booking.requestedServices,
-    booking.eventDays.filter(({ status }) => status === "requested"),
-  );
+  const planning = inquiryPlanningScope(day);
 
   return (
     <>
       {!planning.available && (
         <div className="quotation-empty">
           <h2>{noInquiryPlanning}</h2>
-          <p>
-            Select a package, venue or service to start planning and quoting.
-          </p>
+          <p>Select a package, venue or service for this day in Planning.</p>
         </div>
       )}
       <Quotations
-        bookingId={bookingId}
+        bookingId={booking.id}
+        organizerId={booking.organizerId}
+        eventDayId={day.id}
+        eventDate={day.date}
         admin
         bookingStatus={booking.status}
-        readOnly={readOnly || !planning.available}
+        bookingRevision={booking.updatedAt}
+        readOnly={readOnly || day.status !== "requested" || !planning.available}
         onBookingChanged={onBookingChanged}
-        proposalAvailable={state !== "archived" && planning.available}
+        proposalAvailable={planning.available}
       />
     </>
+  );
+}
+
+function AdminDaySelection({
+  booking,
+  dayId,
+  onSaved,
+}: {
+  booking: BookingRequest;
+  dayId: string;
+  onSaved: () => void;
+}) {
+  const { notifyError } = useNotifications();
+  const generation = useRequestGeneration();
+  const saving = useRef(false);
+  const attempt = useRef<{ signature: string; id: string } | null>(null);
+  const [workflow, setWorkflow] = useState<InquiryWorkflow>();
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
+
+  useEffect(() => () => { generation.bump(); }, [generation]);
+
+  async function open() {
+    const ticket = generation.bump();
+    setBusy(true);
+    setError("");
+
+    try {
+      const next = await getInquiryWorkflow(booking.organizerId, booking.id);
+
+      if (!generation.isCurrent(ticket)) return;
+
+      setWorkflow(next);
+      setConflict(false);
+      setEditing(true);
+    } catch (cause) {
+      if (generation.isCurrent(ticket))
+        setError(notifyError(cause, "Unable to load day planning."));
+    } finally {
+      if (generation.isCurrent(ticket)) setBusy(false);
+    }
+  }
+
+  async function save(action: InquiryWorkflowAction) {
+    if (!workflow || busy || saving.current || conflict || action.kind !== "save_day" || action.eventDayId !== dayId)
+      return;
+
+    const ticket = generation.current();
+    const signature = JSON.stringify([workflow.revision, workflow.bookingRevision, action]);
+
+    if (attempt.current?.signature !== signature)
+      attempt.current = { signature, id: crypto.randomUUID() };
+
+    saving.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      await updateInquiryWorkflow(
+        booking.organizerId,
+        booking.id,
+        attempt.current.id,
+        workflow.revision,
+        workflow.bookingRevision,
+        action,
+      );
+
+      if (!generation.isCurrent(ticket)) return;
+
+      attempt.current = null;
+      setEditing(false);
+      onSaved();
+    } catch (cause) {
+      if (!generation.isCurrent(ticket)) return;
+
+      setConflict(cause instanceof ApiError && cause.status === 409);
+      setError(notifyError(cause, "Unable to save day selections."));
+    } finally {
+      saving.current = false;
+      if (generation.isCurrent(ticket)) setBusy(false);
+    }
+  }
+
+  const day = workflow?.days.find(({ id }) => id === dayId);
+  const editable = workflow?.canManageDays && day?.status === "requested";
+
+  return (
+    <section aria-label="Day selections">
+      {!editing && (
+        <Button variant="secondary" pending={busy} onClick={() => void open()}>
+          Edit day selections
+        </Button>
+      )}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          {conflict && (
+            <Button variant="link" pending={busy} onClick={() => void open()}>
+              Load latest day
+            </Button>
+          )}
+        </p>
+      )}
+      {editing && workflow && editable && (
+        <InquiryDayEditor
+          organizerId={booking.organizerId}
+          inquiryId={booking.id}
+          day={day}
+          move={false}
+          state={workflow}
+          pending={busy}
+          feedback={null}
+          onCancel={() => {
+            setEditing(false);
+            setError("");
+          }}
+          onSave={(action) => void save(action)}
+        />
+      )}
+      {editing && !editable && <p>This day is read-only.</p>}
+    </section>
   );
 }
 
@@ -131,11 +214,13 @@ export function BookingRequestPage({
   const changeStatusButton = useRef<HTMLButtonElement>(null);
   const historySummary = useRef<HTMLElement>(null);
   const [pageTab, setPageTab] = useState("details");
+  const [eventDayId, setEventDayId] = useState("");
   const detailsPanelId = "booking-request-details-panel";
   const packagePanelId = "booking-request-package-panel";
   const quotationPanelId = "booking-request-quotation-panel";
   const generation = useRequestGeneration();
   const readOnly = !!item && !!inquiryTerminalState(item);
+  const day = item?.eventDays.find(({ id }) => id === eventDayId) ?? item?.eventDays[0];
   const canChangeStatus = pageTab === "details" && item && !readOnly;
 
   const refresh = useCallback(async () => {
@@ -248,7 +333,7 @@ export function BookingRequestPage({
           <div className="booking-request-heading">
             <PageHeader
               title={`${item.eventType} booking request`}
-              description={item.packageName ?? "No catalog package selected"}
+
             />
             <div className="booking-request-status-row">
               <BookingStatusBadge
@@ -356,49 +441,8 @@ export function BookingRequestPage({
                 aria-labelledby="request-overview-title"
                 aria-busy={savingStatus || refreshing}
               >
-                <h2 id="request-overview-title">Original request</h2>
-                <div className="booking-request-info">
-                  <dl>
-                    <div>
-                      <dt>Event type</dt>
-                      <dd>{item.eventType}</dd>
-                    </div>
-                    <InquirySelections details={item.inquiryDetails} />
-                  </dl>
-                  <dl>
-                    <div>
-                      <dt>Contact person</dt>
-                      <dd>{item.inquiryDetails.contact.name}</dd>
-                    </div>
-                    <div>
-                      <dt>Phone number</dt>
-                      <dd>{item.inquiryDetails.contact.phoneNumber}</dd>
-                    </div>
-                    <div>
-                      <dt>Special requests</dt>
-                      <dd>{item.inquiryDetails.notes || "None"}</dd>
-                    </div>
-                    {item.inquiryDetails.budget && (
-                      <div>
-                        <dt>Budget</dt>
-                        <dd>{item.inquiryDetails.budget}</dd>
-                      </div>
-                    )}
-                    <div>
-                      <dt>Requested</dt>
-                      <dd>
-                        {bookingDateTime(item.submittedAt, item.timeZone)}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-                <AgreedDetails booking={item} />
-                <CurrentPackage booking={item} />
-                <BookingOfferAddons
-                  booking={item}
-                  disabled={refreshing || savingStatus}
-                  onChanged={setItem}
-                />
+                <h2 id="request-overview-title">Request details</h2>
+                <BookingOverview item={item} />
                 {!readOnly && (
                   <p className="booking-request-overview-note">
                     Requested dates alone are not reserved. Processing does not
@@ -409,6 +453,19 @@ export function BookingRequestPage({
               <AdminEventDays key={item.id} booking={item} />
             </div>
           )}
+          {pageTab !== "details" && day && (
+            <Select
+              aria-label="Event day"
+              value={day.id}
+              onChange={(event) => setEventDayId(event.target.value)}
+            >
+              {item.eventDays.map(({ id, date }, index) => (
+                <option key={id} value={id}>
+                  Day {index + 1} · {bookingDate(date)}
+                </option>
+              ))}
+            </Select>
+          )}
           {pageTab === "package" && (
             <div
               id={packagePanelId}
@@ -416,16 +473,33 @@ export function BookingRequestPage({
               tabIndex={0}
               aria-labelledby="booking-tab-package"
             >
-              <BookingPackage
-                id={item.id}
-                admin
-                refreshBooking={refresh}
-                editable={!readOnly}
-                onChanged={() => {
-                  setProposalRevision((value) => value + 1);
-                  refreshWithNotice("Unable to refresh the booking.");
-                }}
-              />
+              {day ? (
+                <>
+                  {!readOnly && day.status === "requested" && (
+                    <AdminDaySelection
+                      key={day.id}
+                      booking={item}
+                      dayId={day.id}
+                      onSaved={() => {
+                        setProposalRevision((value) => value + 1);
+                        refreshWithNotice("Unable to refresh the booking.");
+                      }}
+                    />
+                  )}
+                  <BookingPackage
+                    key={`${day.id}:${proposalRevision}`}
+                    id={item.id}
+                    eventDayId={day.id}
+                    admin
+                    refreshBooking={refresh}
+                    editable={!readOnly && day.status === "requested"}
+                    onChanged={() => {
+                      setProposalRevision((value) => value + 1);
+                      refreshWithNotice("Unable to refresh the booking.");
+                    }}
+                  />
+                </>
+              ) : <p>No event days are available.</p>}
             </div>
           )}
           {pageTab === "quotation" && (
@@ -435,19 +509,22 @@ export function BookingRequestPage({
               tabIndex={0}
               aria-labelledby="booking-tab-quotation"
             >
-              <BookingQuotations
-                key={`${item.id}:${proposalRevision}`}
-                booking={item}
-                readOnly={readOnly}
-                onBookingChanged={(booking) => {
-                  setItem((current) =>
-                    current?.id === booking.id &&
-                    current.updatedAt < booking.updatedAt
-                      ? booking
-                      : current,
-                  );
-                }}
-              />
+              {day ? (
+                <BookingQuotations
+                  key={`${day.id}:${proposalRevision}`}
+                  booking={item}
+                  day={day}
+                  readOnly={readOnly}
+                  onBookingChanged={(booking) => {
+                    setItem((current) =>
+                      current?.id === booking.id &&
+                      current.updatedAt < booking.updatedAt
+                        ? booking
+                        : current,
+                    );
+                  }}
+                />
+              ) : <p>No event days are available.</p>}
             </div>
           )}
         </>
