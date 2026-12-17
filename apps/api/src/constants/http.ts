@@ -37,6 +37,7 @@ export function inquiryBodyLimit(path: string) {
     return QUOTATION_JSON_BODY_LIMIT_BYTES;
 
   if (path.endsWith("/workflow")) return INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES;
+
   if (path.endsWith("/custom-package")) return CATALOG_JSON_BODY_LIMIT_BYTES;
 
   return SMALL_JSON_BODY_LIMIT_BYTES;

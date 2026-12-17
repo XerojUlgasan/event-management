@@ -11,6 +11,7 @@ import { serviceError } from "../../utils/service-result.js";
 import { quotationDto } from "./review-quotation.js";
 
 const positionSchema = z.object({ version: z.number().int().positive() });
+
 export async function listQuotationService(
   db: Kysely<DB>,
   bookingId: string,
@@ -36,8 +37,10 @@ export async function listQuotationService(
         .where("b.id", "=", bookingId)
         .where("b.submitted_at", "is not", null)
         .executeTakeFirst();
+
       if (!day || (customer && day.customer_id !== actor))
         return serviceError("Event day not found", 404);
+
       const scope = JSON.stringify([
         "quotation-history",
         bookingId,
@@ -51,21 +54,28 @@ export async function listQuotationService(
         .select(["id", "version"])
         .where("event_day_id", "=", input.eventDayId)
         .where("status", "!=", "draft");
+
       if (input.quotationId) query = query.where("id", "=", input.quotationId);
+
       if (position) query = query.where("version", "<", position.version);
+
       const rows = await query
         .orderBy("version", "desc")
         .limit(input.limit + 1)
         .execute();
+
       const page = createPage(rows, input.limit, (row) =>
         encodePageCursor(scope, { version: row.version }),
       );
+
       const quotations = await Promise.all(
         page.items.map(async (row) =>
           quotationDto((await findQuoteData(trx, row.id))!),
         ),
       );
+
       const offer = await findLatestSentQuotation(trx, input.eventDayId);
+
       return {
         eventDayId: input.eventDayId,
         quotations,

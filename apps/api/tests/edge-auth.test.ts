@@ -65,8 +65,10 @@ test("Edge OpenAPI loads every router including auth", async () => {
   assert.equal(document.paths[`${adminBooking}/addons/{addonId}`], undefined);
   assert.equal(document.paths[`${adminBooking}/package`].post, undefined);
   const daily = "/v1/organizer-operations/inquiries/{id}/quotations";
+
   for (const suffix of ["draft", "send", "keep"])
     assert.ok(document.paths[`${daily}/${suffix}`].post);
+
   for (const path of [
     daily,
     `${daily}/prepare`,
@@ -83,6 +85,7 @@ test("Edge OpenAPI loads every router including auth", async () => {
       path,
     );
   }
+
   assert.equal(
     document.paths[`${adminBooking}/custom-package/addons/{addonId}`],
     undefined,

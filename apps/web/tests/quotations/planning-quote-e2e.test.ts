@@ -75,6 +75,7 @@ function observeConversationSocket(page: Page, conversationId: string) {
       if (Buffer.isBuffer(data) && data[0] === 4 && data[4] === 1) {
         const topicEnd = 5 + data[1]!;
         const eventEnd = topicEnd + data[2]!;
+
         return {
           ref: undefined,
           topic: data.toString("utf8", 5, topicEnd),
@@ -88,6 +89,7 @@ function observeConversationSocket(page: Page, conversationId: string) {
           },
         };
       }
+
       const value: unknown = JSON.parse(data.toString());
 
       if (Array.isArray(value)) {
@@ -298,6 +300,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
           },
         }),
       );
+
       return read<{ id: string; name: string }>(
         await page.request.post(adminApi("admin/venues"), {
           headers: catalogHeaders,
@@ -720,8 +723,10 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       window.WebSocket = class extends Native {
         constructor(url: string | URL, protocols?: string | string[]) {
           super(url, protocols);
+
           if (new URL(this.url).pathname.endsWith("/realtime/v1/websocket")) {
             const disconnect = () => this.close(4000, "Test network loss");
+
             window.addEventListener("offline", disconnect, { once: true });
             this.addEventListener(
               "close",

@@ -237,10 +237,13 @@ export function bookingReviewBody(
   organizerName = resolved.organizer?.name,
 ) {
   const quote = quoteBookingChatText;
+
   const withOrganizer = (value: string) =>
     withOrganizerName(value, organizerName);
+
   const line = (label: string, value: string | number) =>
     `- **${quote(label)}** · ${quote(value)}`;
+
   const lines = [
     quote(withOrganizer(copy.introduction)),
     ...(resolved.organizer ? [`**${quote(resolved.organizer.name)}**`] : []),
@@ -254,14 +257,21 @@ export function bookingReviewBody(
       ? [line(copy.specialRequests, fields.specialRequests)]
       : []),
   ];
+
   for (const day of resolved.days) {
     lines.push("", `**${quote(copy.dates)} · ${quote(day.date)}**`);
+
     if (day.guestCount != null)
       lines.push(line(copy.guestCount, day.guestCount));
+
     if (day.startsAt) lines.push(line("Start", day.startsAt));
+
     if (day.endsAt) lines.push(line("End", day.endsAt));
+
     if (day.setup) lines.push(line("Setup", day.setup));
+
     if (day.notes) lines.push(line(copy.specialRequests, day.notes));
+
     if (day.selectedVenue)
       lines.push(
         line(
@@ -269,6 +279,7 @@ export function bookingReviewBody(
           `${day.selectedVenue.name} · ${day.selectedVenue.location}`,
         ),
       );
+
     const pkg = day.selectedPackage;
     lines.push(
       line(
@@ -278,10 +289,13 @@ export function bookingReviewBody(
           : copy.noPackage,
       ),
     );
+
     if (day.selectedServices.length) {
       lines.push(`**${quote(copy.services)}**`);
+
       for (const service of day.selectedServices) {
         const details = [service.name];
+
         if (service.requestedHours != null) {
           const label =
             service.requestedHours === 1 ? copy.oneHour : copy.multipleHours;
@@ -289,10 +303,13 @@ export function bookingReviewBody(
             label.replace("[[hours]]", String(service.requestedHours)),
           );
         }
+
         if (service.notes) details.push(service.notes);
+
         lines.push(`- ${details.map(quote).join(" · ")}`);
       }
     }
+
     if (
       day.selectedPackage &&
       day.guestCount &&
@@ -307,6 +324,7 @@ export function bookingReviewBody(
         ),
       );
   }
+
   lines.push(
     "",
     ...(guest
@@ -316,5 +334,6 @@ export function bookingReviewBody(
           quote(withOrganizer(copy.confirmation)),
         ]),
   );
+
   return lines.join("\n");
 }

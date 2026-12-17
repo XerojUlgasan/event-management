@@ -39,6 +39,7 @@ test("both intake contracts fit a dated plan larger than the old manual cap", ()
     serviceId: randomUUID(),
     notes: "音".repeat(230) + index,
   }));
+
   const input = {
     contactName: "Test Customer",
     phoneNumber: "09171234567",
@@ -74,10 +75,13 @@ test("Node and Edge path policies accept the cap and reject the first extra byte
     ] as const) {
       const path = prefix + route;
       const maxSize = capFor(path);
+
       const app = new Hono().post(path, bodyLimit({ maxSize }), async (c) => {
         await c.req.json();
+
         return c.body(null, 204);
       });
+
       const request = (bytes: number) =>
         app.request(path, {
           method: "POST",

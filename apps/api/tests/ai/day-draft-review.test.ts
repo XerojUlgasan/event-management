@@ -31,18 +31,23 @@ test("day correction retains identity and distinct selections for review", () =>
       { date: "2099-07-11", guestCount: 80 },
     ],
   });
+
   const day = initial.requestedDays!.find(
     ({ guestCount }) => guestCount === 40,
   )!;
+
   const edited = applyBookingDraftPatch(initial, {
     upsertDays: [{ eventDayId: day.eventDayId, date: "2099-07-13" }],
   });
+
   const retained = edited.requestedDays!.find(
     ({ eventDayId }) => eventDayId === day.eventDayId,
   )!;
+
   assert.equal(retained.date, "2099-07-13");
   assert.equal(retained.guestCount, 40);
   assert.equal(retained.services?.[0]?.serviceId, serviceId);
+
   const resolved = {
     organizer: undefined,
     catalogFingerprint: "fixture",
@@ -63,6 +68,7 @@ test("day correction retains identity and distinct selections for review", () =>
       })),
     })),
   };
+
   const body = bookingReviewBody(
     edited,
     resolved,

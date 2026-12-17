@@ -86,6 +86,7 @@ async function unreadQuotation(
           bookingRequestId === latestBooking.id
             ? latestBooking
             : (await getMyBookingRequest(bookingRequestId)).bookingRequest;
+
         const day = booking.eventDays.find(({ id }) => id === eventDayId);
 
         if (!day || !isOpenRequest(booking)) continue;

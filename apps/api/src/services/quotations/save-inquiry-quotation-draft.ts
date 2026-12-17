@@ -26,13 +26,20 @@ export async function saveInquiryQuotationDraft(
       .where("submitted_at", "is not", null)
       .forUpdate()
       .executeTakeFirst();
+
     if (!booking) return serviceError("Inquiry not found", 404);
+
     if (!(await hasActiveQuotationManager(trx, organizerId, actor)))
       return serviceError("Organizer management access required", 403);
+
     const basis = await dailyBasis(trx, bookingId, input.eventDayId, true);
+
     if (!basis) return serviceError("Event day not found", 404);
+
     const error = validateBasis(basis, input);
+
     if (error) return error;
+
     const saved = await writeDraft(trx, basis, actor, input);
     const rows = await trx
       .selectFrom("event_days_quotations_items")
@@ -41,6 +48,7 @@ export async function saveInquiryQuotationDraft(
       .orderBy("sort_order")
       .orderBy("id")
       .execute();
+
     return {
       draft: {
         eventDayId: input.eventDayId,

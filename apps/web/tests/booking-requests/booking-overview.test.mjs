@@ -19,6 +19,7 @@ test("the booking overview keeps selections and attendance on their own days", a
     },
     logLevel: "silent",
   });
+
   try {
     const [
       { BookingOverview },
@@ -35,6 +36,7 @@ test("the booking overview keeps selections and attendance on their own days", a
       import("react"),
       import("react-dom/server"),
     ]);
+
     const service = (name, requestedHours) => ({
       serviceId: name,
       name,
@@ -42,6 +44,7 @@ test("the booking overview keeps selections and attendance on their own days", a
       notes: null,
       included: false,
     });
+
     const item = {
       inquiryDetails: { budget: "50000", notes: "Welcome guests" },
       eventDays: [
@@ -74,6 +77,7 @@ test("the booking overview keeps selections and attendance on their own days", a
     );
     assert.match(markup, /Welcome guests/);
     assert.equal(requestedSummary(item), "Feb 1, 2027 + 1 more");
+
     const capacityMarkup = renderToStaticMarkup(
       React.createElement(CapacityNotice, {
         booking: {
@@ -85,6 +89,7 @@ test("the booking overview keeps selections and attendance on their own days", a
         },
       }),
     );
+
     assert.match(capacityMarkup, /Feb 1, 2027.*capacity of 30/);
     assert.doesNotMatch(capacityMarkup, /Feb 2, 2027/);
   } finally {

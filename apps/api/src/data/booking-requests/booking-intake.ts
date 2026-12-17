@@ -179,6 +179,7 @@ export async function writeBookingIntakeData(
         .deleteFrom("event_days_venue")
         .where("event_day_id", "=", id)
         .execute();
+
     if (old?.packageId && old.packageId !== day.packageId)
       await trx
         .deleteFrom("event_days_package")
@@ -188,10 +189,13 @@ export async function writeBookingIntakeData(
     const previousServices = new Map(
       old?.services?.map((service) => [service.serviceId, service]),
     );
+
     const selected = new Set(day.services?.map((service) => service.serviceId));
+
     const removedServices = [...previousServices.keys()].filter(
       (serviceId) => !selected.has(serviceId),
     );
+
     if (removedServices.length)
       await trx
         .deleteFrom("event_days_services")
@@ -223,12 +227,14 @@ export async function writeBookingIntakeData(
 
     for (const service of day.services ?? []) {
       const previous = previousServices.get(service.serviceId);
+
       if (
         !previous ||
         (service.requestedHours === previous.requestedHours &&
           service.notes === previous.notes)
       )
         continue;
+
       await trx
         .updateTable("event_days_services")
         .set({
@@ -240,9 +246,11 @@ export async function writeBookingIntakeData(
         .where("service_id", "=", service.serviceId)
         .execute();
     }
+
     const additions = day.services?.filter(
       (service) => !previousServices.has(service.serviceId),
     );
+
     if (additions?.length)
       await trx
         .insertInto("event_days_services")

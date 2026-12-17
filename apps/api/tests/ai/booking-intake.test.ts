@@ -33,6 +33,7 @@ test("only draft details accept partial contact and retired booking-wide details
     notes: null,
     budget: null,
   };
+
   for (const malformed of [
     { contact: draft.contact },
     { contact: { name: "Test", phoneNumber: "123" } },
@@ -104,6 +105,7 @@ test("reviews show each dated day's own guest count", () => {
     createInput: null,
     inquiryInput: null,
   };
+
   const body = bookingReviewBody(
     {
       ...contact,
@@ -119,6 +121,7 @@ test("reviews show each dated day's own guest count", () => {
     false,
     bookingReviewPresets.en,
   );
+
   assert.match(
     body,
     /2099\\-07\\-11[\s\S]*Guest count\*\* · 25[\s\S]*2099\\-07\\-13[\s\S]*Guest count\*\* · 70/,
@@ -140,6 +143,7 @@ test("storefront requires dated days and unique catalog services within each day
     }).success,
     true,
   );
+
   for (const requestedDays of [
     [],
     [{ services: [] }],
@@ -156,6 +160,7 @@ test("storefront requires dated days and unique catalog services within each day
       organizerInquirySchema.safeParse({ ...input, requestedDays }).success,
       false,
     );
+
   assert.equal(
     organizerInquirySchema.safeParse({
       ...input,

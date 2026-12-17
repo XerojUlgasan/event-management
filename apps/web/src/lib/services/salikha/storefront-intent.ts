@@ -20,15 +20,18 @@ import {
 } from "../../utils/booking-requests/booking-dates";
 
 type ListingIntent = { collection: StorefrontCollection; slug: string };
+
 export type StorefrontIntent = {
   organizerSlug: string;
   listing?: ListingIntent;
 };
+
 export type StorefrontInquiryContext = StorefrontIntent & {
   organizerId: string;
   organizerName: string;
   conversationId?: string;
 };
+
 export const inquiryFieldLimits = {
   eventType: MAX_EVENT_TYPE_LENGTH,
   contactName: MAX_CONTACT_NAME_LENGTH,
@@ -36,15 +39,19 @@ export const inquiryFieldLimits = {
   budget: MAX_EVENT_TYPE_LENGTH,
   details: MAX_SPECIAL_REQUESTS_LENGTH,
 };
+
 export type InquiryFields = {
   [Field in keyof typeof inquiryFieldLimits]: string;
 } & { timeZone: string };
+
 export type InquirySelection = { id: string; name: string };
+
 export type InquirySelections = {
   package?: InquirySelection;
   venue?: InquirySelection;
   services: (InquirySelection & { requestedHours?: string; notes?: string })[];
 };
+
 export type InquiryDay = {
   id: string;
   date: string;
@@ -52,58 +59,74 @@ export type InquiryDay = {
   notes: string;
   selections: InquirySelections;
 };
+
 export type InquiryDraft = {
   fields: InquiryFields;
   days: InquiryDay[];
   attempt?: { submissionKey: string; customerId: string };
   rejection?: string;
 };
+
 export type InquiryValidationErrors = Partial<Record<string, string>>;
+
 export const inquiryCollections = ["packages", "venues", "services"] as const;
+
 export type InquiryCollection = (typeof inquiryCollections)[number];
+
 export const maxInquiryGuests = 2147483647;
+
 export function isInquiryCollection(
   collection: string,
 ): collection is InquiryCollection {
   return inquiryCollections.some((value) => value === collection);
 }
+
 export function inquiryChoices(
   selections: InquirySelections,
   collection: InquiryCollection,
 ) {
   const single =
     collection === "packages" ? selections.package : selections.venue;
+
   return collection === "services"
     ? selections.services
     : single
       ? [single]
       : [];
 }
+
 export function selectInquiryListing(
   selections: InquirySelections,
   { collection, id, name }: StorefrontListing,
 ): InquirySelections {
   const item = { id, name };
+
   if (collection === "packages") return { ...selections, package: item };
+
   if (collection === "venues") return { ...selections, venue: item };
+
   if (
     collection !== "services" ||
     selections.services.some((service) => service.id === id) ||
     selections.services.length >= MAX_BOOKING_ADDON_SERVICES
   )
     return selections;
+
   return { ...selections, services: [...selections.services, item] };
 }
+
 function validSlug(value: string | null): value is string {
   return (
     !!value && value.length <= 200 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
   );
 }
+
 export function parseStorefrontIntent(search: string): StorefrontIntent | null {
   const params = new URLSearchParams(search);
   const organizerSlug = params.get("storefront");
   const collection = params.get("collection");
   const listing = params.get("listing");
+
   if (
     ["storefront", "collection", "listing"].some(
       (key) => params.getAll(key).length > 1,
@@ -111,48 +134,60 @@ export function parseStorefrontIntent(search: string): StorefrontIntent | null {
     !validSlug(organizerSlug)
   )
     return null;
+
   if (collection === null && listing === null) return { organizerSlug };
+
   if (
     !collection ||
     !Object.hasOwn(catalogCollections, collection) ||
     !validSlug(listing)
   )
     return null;
+
   return {
     organizerSlug,
     listing: { collection: collection as StorefrontCollection, slug: listing },
   };
 }
+
 export function storefrontHref(organizerSlug: string, listing?: ListingIntent) {
   const base = `/o/${encodeURIComponent(organizerSlug)}`;
+
   return listing
     ? `${base}/${listing.collection}/${encodeURIComponent(listing.slug)}`
     : base;
 }
+
 export function storefrontIntentHref({
   organizerSlug,
   listing,
 }: StorefrontIntent) {
   const params = new URLSearchParams({ storefront: organizerSlug });
+
   if (listing) {
     params.set("collection", listing.collection);
     params.set("listing", listing.slug);
   }
+
   return `/login?${params}`;
 }
+
 export function storefrontResumeHref({
   organizerSlug,
   listing,
 }: StorefrontIntent) {
   return `${storefrontHref(organizerSlug, listing)}?inquiry=resume`;
 }
+
 const pathKey = (context: StorefrontIntent) =>
   `salikha.storefront-inquiry.path:${storefrontHref(context.organizerSlug, context.listing)}`;
+
 const storageKey = ({
   organizerId,
   conversationId,
 }: StorefrontInquiryContext) =>
   `salikha.storefront-inquiry.v4:${organizerId}${conversationId ? `:${conversationId}` : ""}`;
+
 export function newInquiryDay(): InquiryDay {
   return {
     id: crypto.randomUUID(),
@@ -162,64 +197,85 @@ export function newInquiryDay(): InquiryDay {
     selections: { services: [] },
   };
 }
+
 export function inquiryFieldErrors(
   fields: InquiryFields,
   days: InquiryDay[],
   now = new Date(),
 ) {
   const errors: InquiryValidationErrors = {};
+
   if (!fields.eventType.trim()) errors.eventType = "Enter an event type.";
+
   if (!fields.contactName.trim()) errors.contactName = "Enter a contact name.";
+
   if (!isValidPhoneNumber(fields.phoneNumber))
     errors.phoneNumber = "Enter a phone number with 7 to 15 digits.";
+
   for (const [key, max] of Object.entries(inquiryFieldLimits)) {
     const value = fields[key as keyof typeof inquiryFieldLimits];
+
     if (value.length > max || value.includes("\0"))
       errors[key] = `Use ${max} characters or fewer.`;
   }
+
   if (!days.length || days.length > maxInquiryDates)
     errors.days = `Choose between 1 and ${maxInquiryDates} event days.`;
+
   const dates = days.map((day) => day.date);
+
   const earliest = earliestSelectableEventDate(now);
   days.forEach((day, index) => {
     const error = dateError(day.date, index, dates, earliest);
+
     if (error) errors[`date-${day.id}`] = error;
+
     const guests = Number(day.guestCount);
+
     if (
       day.guestCount &&
       (!Number.isInteger(guests) || guests < 1 || guests > maxInquiryGuests)
     )
       errors[`guestCount-${day.id}`] =
         `Enter a whole number from 1 to ${maxInquiryGuests}.`;
+
     if (
       day.notes.includes("\0") ||
       day.notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH
     )
       errors[`notes-${day.id}`] =
         `Use ${MAX_SPECIAL_REQUESTS_LENGTH} characters or fewer.`;
+
     for (const [key, value] of Object.entries(
       inquirySelectionErrors(day.selections),
     ))
       errors[`${key}-${day.id}`] = value;
   });
+
   return errors;
 }
+
 export function inquirySelectionErrors({ services }: InquirySelections) {
   const errors: InquiryValidationErrors = {};
   const ids = new Set<string>();
+
   if (services.length > MAX_BOOKING_ADDON_SERVICES)
     errors.services = `Choose at most ${MAX_BOOKING_ADDON_SERVICES} services.`;
+
   for (const { id, requestedHours, notes } of services) {
     if (ids.has(id.toLowerCase()))
       errors[`service-${id}`] = "Choose each service only once per day.";
+
     ids.add(id.toLowerCase());
     const hours = Number(requestedHours);
+
     if (
       requestedHours &&
       (!Number.isInteger(hours) || hours < 1 || hours > MAX_BOOKING_ADDON_HOURS)
     )
       errors[`requestedHours-${id}`] =
         `Enter a whole number from 1 to ${MAX_BOOKING_ADDON_HOURS}.`;
+
     if (
       notes &&
       (notes.includes("\0") ||
@@ -227,8 +283,10 @@ export function inquirySelectionErrors({ services }: InquirySelections) {
     )
       errors[`serviceNotes-${id}`] = "Check the service notes.";
   }
+
   return errors;
 }
+
 export function inquiryPayload(
   { fields, days }: InquiryDraft,
   attempt: NonNullable<InquiryDraft["attempt"]>,
@@ -259,6 +317,7 @@ export function inquiryPayload(
     })),
   };
 }
+
 export function saveStorefrontInquiryDraft(
   context: StorefrontInquiryContext,
   draft: InquiryDraft,
@@ -266,19 +325,24 @@ export function saveStorefrontInquiryDraft(
   try {
     const key = storageKey(context);
     window.sessionStorage.setItem(key, JSON.stringify({ context, draft }));
+
     if (!context.conversationId)
       window.sessionStorage.setItem(pathKey(context), key);
+
     return true;
   } catch {
     return false;
   }
 }
+
 function readStoredDraft(
   key: string | null,
 ): { context: StorefrontInquiryContext; draft: InquiryDraft } | null {
   if (!key?.startsWith("salikha.storefront-inquiry.v4:")) return null;
+
   const saved = JSON.parse(window.sessionStorage.getItem(key) ?? "null");
   const { context, draft } = saved ?? {};
+
   if (
     !context ||
     typeof context.organizerId !== "string" ||
@@ -295,7 +359,9 @@ function readStoredDraft(
     draft.days.length > maxInquiryDates
   )
     return null;
+
   const ids = new Set<string>();
+
   for (const day of draft.days) {
     if (
       !day ||
@@ -312,13 +378,16 @@ function readStoredDraft(
       day.selections.services.length > MAX_BOOKING_ADDON_SERVICES
     )
       return null;
+
     ids.add(day.id);
+
     if (
       day.selections.services.some(
         (item: unknown) => !item || typeof item !== "object",
       )
     )
       return null;
+
     for (const item of [
       day.selections.package,
       day.selections.venue,
@@ -335,23 +404,28 @@ function readStoredDraft(
       )
         return null;
   }
+
   if (
     draft.attempt &&
     (typeof draft.attempt.customerId !== "string" ||
       typeof draft.attempt.submissionKey !== "string")
   )
     return null;
+
   return saved;
 }
+
 export function readStorefrontInquiryDraft(
   intent: StorefrontIntent,
   current?: StorefrontInquiryContext,
 ) {
   try {
     if (current) return readStoredDraft(storageKey(current));
+
     const saved = readStoredDraft(
       window.sessionStorage.getItem(pathKey(intent)),
     );
+
     return saved &&
       !saved.context.conversationId &&
       saved.context.organizerSlug === intent.organizerSlug
@@ -361,12 +435,15 @@ export function readStorefrontInquiryDraft(
     return null;
   }
 }
+
 export function hasStorefrontInquiryDraft(intent: StorefrontIntent) {
   return readStorefrontInquiryDraft(intent) !== null;
 }
+
 export function clearStorefrontInquiryDraft(context: StorefrontInquiryContext) {
   try {
     window.sessionStorage.removeItem(storageKey(context));
+
     if (!context.conversationId)
       window.sessionStorage.removeItem(pathKey(context));
   } catch {

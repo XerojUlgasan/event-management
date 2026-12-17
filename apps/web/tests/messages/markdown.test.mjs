@@ -561,6 +561,7 @@ test("customer event cards show public milestones with an ordinary status fallba
   const confirmed = render("booking_confirmed");
   assert.match(confirmed, /Booking confirmed/);
   assert.match(confirmed, /Scheduled/);
+
   const postponed = renderToStaticMarkup(
     createElement(CustomerEventTimeline, {
       items: [
@@ -574,6 +575,7 @@ test("customer event cards show public milestones with an ordinary status fallba
       onDetails() {},
     }),
   );
+
   assert.match(postponed, /No days currently scheduled/);
   assert.doesNotMatch(postponed, /Booking confirmed/);
   assert.match(render("quote_sent"), /Quote sent/);

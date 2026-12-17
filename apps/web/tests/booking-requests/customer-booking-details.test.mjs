@@ -68,6 +68,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       notes,
       included,
     });
+
     const eventDay = {
       id: "requested-day",
       date: "2027-01-16",

@@ -17,6 +17,7 @@ export function StorefrontInquiryFields({
   function update(field: keyof typeof inquiryFieldLimits, value: string) {
     onChange({ ...fields, [field]: value });
   }
+
   return (
     <>
       <FormField label="Event type" error={errors.eventType}>

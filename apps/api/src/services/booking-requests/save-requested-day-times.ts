@@ -28,6 +28,7 @@ export async function saveRequestedDayTimesService(
       .where("booking_request_id", "=", id)
       .where("organizer_id", "=", row.organizer_id)
       .executeTakeFirst();
+
     if (
       row.status === "cancelled" ||
       row.status === "declined" ||
@@ -52,7 +53,9 @@ export async function saveRequestedDayTimesService(
       .where("status", "=", "requested")
       .forUpdate()
       .executeTakeFirst();
+
     if (!lockedDay) return error("Requested day not found", 404);
+
     const { date } = lockedDay;
 
     const invalid = requestedDayTimesError(
@@ -74,6 +77,7 @@ export async function saveRequestedDayTimesService(
       startsAt: new Date(input.startsAt).toISOString(),
       endsAt: new Date(input.endsAt).toISOString(),
     };
+
     if (
       previous.startsAt === current.startsAt &&
       previous.endsAt === current.endsAt

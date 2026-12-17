@@ -44,9 +44,12 @@ async function findBooking(db: Database, viewer: Viewer, lock: boolean) {
     )
     .$if(lock, (query) => query.forUpdate())
     .executeTakeFirst();
+
   if (!booking) return serviceError("Inquiry not found", 404);
+
   if (viewer.inquiryOnly)
     return serviceError("Organizer management access required", 403);
+
   const manager = await db
     .selectFrom("organizer_memberships")
     .select("role")
@@ -55,6 +58,7 @@ async function findBooking(db: Database, viewer: Viewer, lock: boolean) {
     .where(activeOrganizerManager("organizer_memberships"))
     .$if(lock, (query) => query.forShare())
     .executeTakeFirst();
+
   return manager
     ? booking
     : serviceError("Organizer management access required", 403);
@@ -70,9 +74,13 @@ async function loadReview(
     bookingId: viewer.bookingId,
     storefrontOnly: false,
   });
+
   if ("error" in workflow) return serviceError(workflow.error, workflow.status);
+
   const day = workflow.days.find((candidate) => candidate.id === eventDayId);
+
   if (!day) return serviceError("Event day not found", 404);
+
   const brief = await trx
     .selectFrom("inquiry_event_briefs")
     .select(["confirmed_at", "quotation_id", "tasks"])
@@ -84,7 +92,9 @@ async function loadReview(
   const confirmedQuote = brief
     ? await findQuoteData(trx, brief.quotation_id)
     : null;
+
   if (brief && !confirmedQuote) throw new Error("Confirmed quotation missing");
+
   const readOnly = Boolean(
     brief ||
     workflow.closedAt ||
@@ -96,18 +106,22 @@ async function loadReview(
     kind: "day" | "planning" | "quote" | "review";
     message: string;
   }> = [];
+
   if (!readOnly) {
     if (!inquiryPlanningScope(day).available)
       blockers.push({ kind: "planning", message: noInquiryPlanning });
+
     for (const group of applicableInquiryDayChecks(day)) {
       const reason = requestedDayReadinessError(
         day,
         workflow.bookingTimeZone,
         group,
       );
+
       const check = workflow.checks.find(
         (item) => item.eventDayId === day.id && item.group === group,
       );
+
       if (
         reason ||
         !check ||
@@ -123,6 +137,7 @@ async function loadReview(
             "Complete the current day checks.",
         });
     }
+
     if (!quote)
       blockers.push({ kind: "quote", message: "Send the itemized quote." });
     else if (await hasPendingQuotationReviews(trx, quote.id))
@@ -131,6 +146,7 @@ async function loadReview(
         message: "Review the changes to this quotation.",
       });
   }
+
   const currentQuote = quote ? quotationDto(quote) : null;
   const state = confirmationStateSchema.parse({
     eventDayId,
@@ -156,6 +172,7 @@ async function loadReview(
           }
         : null,
   });
+
   return { state, brief, workflow, day };
 }
 
@@ -170,8 +187,11 @@ export function getInquiryConfirmation(
     .setAccessMode("read only")
     .execute(async (trx) => {
       const booking = await findBooking(trx, viewer, false);
+
       if ("message" in booking) return booking;
+
       const review = await loadReview(trx, viewer, eventDayId);
+
       return "message" in review ? review : review.state;
     });
 }
@@ -183,7 +203,9 @@ export function confirmInquiry(
 ) {
   return db.transaction().execute(async (trx) => {
     const booking = await findBooking(trx, viewer, true);
+
     if ("message" in booking) return booking;
+
     const day = await trx
       .selectFrom("event_days")
       .select("id")
@@ -191,14 +213,19 @@ export function confirmInquiry(
       .where("id", "=", input.eventDayId)
       .forUpdate()
       .executeTakeFirst();
+
     if (!day) return serviceError("Event day not found", 404);
+
     const review = await loadReview(trx, viewer, input.eventDayId);
+
     if ("message" in review) return review;
+
     if (review.brief) {
       return review.brief.quotation_id === input.quotationId
         ? review.state
         : serviceError("This day already has a confirmed event brief", 409);
     }
+
     if (
       !review.state.currentQuote ||
       review.state.currentQuote.id !== input.quotationId
@@ -207,12 +234,14 @@ export function confirmInquiry(
         "Issue and review a current quotation before confirming.",
         409,
       );
+
     if (!review.state.canConfirm)
       return serviceError(
         review.state.blockers.map(({ message }) => message).join(" ") ||
           "Only an open day can be confirmed",
         409,
       );
+
     const updated = await trx
       .updateTable("event_days")
       .set({ status: "scheduled", updated_at: sql<Date>`clock_timestamp()` })
@@ -220,8 +249,10 @@ export function confirmInquiry(
       .where("booking_request_id", "=", booking.id)
       .where("status", "=", "requested")
       .executeTakeFirst();
+
     if (updated.numUpdatedRows !== 1n)
       throw new Error("Confirmation could not schedule the selected day");
+
     const followUp = review.workflow.followUp;
     await trx
       .insertInto("inquiry_event_briefs")
@@ -257,6 +288,7 @@ export function confirmInquiry(
       body: `Event day confirmed for quotation version ${review.state.currentQuote.version}.`,
     });
     const saved = await loadReview(trx, viewer, input.eventDayId);
+
     return "message" in saved ? saved : saved.state;
   });
 }

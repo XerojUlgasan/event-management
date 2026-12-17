@@ -167,8 +167,10 @@ test("booking details show daily requested services and budget", () => {
     inquiryDetails: { budget: "PHP 50,000", notes: null },
   };
   const html = renderToStaticMarkup(createElement(BookingOverview, { item }));
+
   for (const value of ["Bilingual host", "3 h", "If possible", "50,000"])
     assert.ok(html.includes(value));
+
   const empty = renderToStaticMarkup(
     createElement(BookingOverview, {
       item: { eventDays: [], inquiryDetails: { budget: null, notes: null } },

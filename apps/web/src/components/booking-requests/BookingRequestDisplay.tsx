@@ -245,7 +245,9 @@ export function CapacityNotice({ booking }: { booking: BookingRequest }) {
       day.packageMaxGuests != null &&
       day.guestCount > day.packageMaxGuests,
   );
+
   if (!overCapacity.length) return null;
+
   return (
     <>
       {overCapacity.map((day) => (

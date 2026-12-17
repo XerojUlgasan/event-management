@@ -95,6 +95,7 @@ async function booking(
     .values({ booking_request_id: booking.id, event_date: "2099-01-01" })
     .returning("id")
     .executeTakeFirstOrThrow();
+
   if (selected)
     await db
       .insertInto("event_days_package")
@@ -105,6 +106,7 @@ async function booking(
         notes: null,
       })
       .execute();
+
   return booking.id;
 }
 
@@ -450,6 +452,7 @@ test("booking facts omit private service notes and read each day's saved quotati
       .where("id", "=", quote.id)
       .execute();
   }
+
   await db
     .updateTable("services")
     .set({ name: "New music", fixed_price_pesos: 7500 })

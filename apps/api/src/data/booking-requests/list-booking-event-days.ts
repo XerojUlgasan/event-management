@@ -102,9 +102,11 @@ export async function listBookingEventDaysData(
   for (const row of days) {
     const snapshot = confirmedSelectionsSchema.safeParse(row.rule_snapshot);
     const selections = snapshot.success ? snapshot.data.selections : undefined;
+
     const confirmedServices = new Map(
       selections?.services.map((service) => [service.serviceId, service]),
     );
+
     const included = row.canvas
       ? canvasServiceIds(storedSectionsSchema.parse(row.canvas))
       : new Set<string>();

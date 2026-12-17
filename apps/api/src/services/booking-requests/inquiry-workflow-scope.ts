@@ -39,10 +39,12 @@ type ScopeContext = { days: BookingEventDay[]; timeZone: string };
 
 function localClock(value: string | null, timeZone: string) {
   if (!value) return null;
+
   const parts = zonedPartValues(
     zonedFormat(timeZone, "minute"),
     new Date(value),
   );
+
   return `${parts.hour}:${parts.minute}`;
 }
 
@@ -52,7 +54,9 @@ export function feasibilityScope(
   eventDayId: string,
 ): WorkflowScopeDetail[] {
   const day = context.days.find(({ id }) => id === eventDayId);
+
   if (!day) throw new Error("Check requires a day in this booking");
+
   const schedule = [
     scopeDetail("Date", day.date),
     scopeDetail(
@@ -70,7 +74,9 @@ export function feasibilityScope(
       : []),
     scopeDetail("Time zone", context.timeZone),
   ];
+
   if (group === "date_and_crew") return schedule;
+
   if (group === "venue_and_setup")
     return [
       ...schedule,
@@ -78,6 +84,7 @@ export function feasibilityScope(
       scopeDetail("Setup", day.setup),
       scopeDetail("Guests", day.guestCount),
     ];
+
   return [
     ...schedule,
     ...day.services.flatMap(({ serviceId, name, requestedHours, notes }) => [
@@ -97,17 +104,20 @@ export function visibleWorkflowChecks(
 ) {
   return checks.flatMap((check) => {
     const day = context.days.find(({ id }) => id === check.eventDayId);
+
     if (
       !day ||
       !inquiryPlanningScope(day).available ||
       !applicableInquiryDayChecks(day).includes(check.group)
     )
       return [];
+
     const blockedReason = requestedDayReadinessError(
       day,
       context.timeZone,
       check.group,
     );
+
     return [{ ...check, ...(blockedReason && { blockedReason }) }];
   });
 }
@@ -119,9 +129,11 @@ export function workflowChecks(
   return context.days.flatMap((day) =>
     inquiryDayCheckGroups.map((group) => {
       const scope = feasibilityScope(context, group, day.id);
+
       const saved = savedChecks.find(
         (entry) => entry.group === group && entry.eventDayId === day.id,
       );
+
       if (!saved)
         return {
           eventDayId: day.id,
@@ -133,9 +145,12 @@ export function workflowChecks(
           note: null,
           stale: false,
         };
+
       if (saved.status === "unchecked")
         return { ...saved, scope, stale: false };
+
       const stale = saved.stale || !isDeepStrictEqual(saved.scope, scope);
+
       return { ...saved, stale, ...(stale && { currentScope: scope }) };
     }),
   );

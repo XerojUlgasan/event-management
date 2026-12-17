@@ -73,6 +73,7 @@ test("latest offer rejects a different day", async () => {
 
 test("does not select a superseded quote when there is no current offer", async () => {
   const previous = quotation(1, "superseded", "2090-02-01T00:00:00.000Z");
+
   const actual = await getLatestSentQuotation(
     "booking-1",
     false,

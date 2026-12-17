@@ -274,12 +274,14 @@ async function fillRequired() {
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
 }
+
 async function clickWithin(scope, label) {
   const button = [...scope.querySelectorAll("button")].find(
     (item) =>
       item.textContent.trim() === label ||
       item.getAttribute("aria-label") === label,
   );
+
   assert.ok(button, `Missing ${label}`);
   await act(async () => button.click());
 }
@@ -304,7 +306,9 @@ test("two independent days retain IDs and selections across restore and submit",
   await enter(`[name="serviceNotes-${serviceItem.id}"]`, "Use blue flowers");
   const saved = service.readStorefrontInquiryDraft(context);
   assert.equal(saved.draft.days.length, 2);
+
   const ids = saved.draft.days.map((day) => day.id);
+
   await mount(true);
   assert.deepEqual(
     service.readStorefrontInquiryDraft(context).draft.days.map((day) => day.id),

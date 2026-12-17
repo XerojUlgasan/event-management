@@ -33,5 +33,6 @@ export async function getInquiryTerminalState(
       .where("booking_request_id", "=", booking.id)
       .execute(),
   ]);
+
   return workflowTerminalState(booking.status, workflow, days);
 }

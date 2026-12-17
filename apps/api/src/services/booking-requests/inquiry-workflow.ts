@@ -90,8 +90,10 @@ async function loadWorkflowForBooking(
   storefrontOnly = false,
 ) {
   const target = { organizerId: booking.organizer_id, bookingId: booking.id };
+
   if (!booking.time_zone)
     throw new Error("Submitted inquiry requires a time zone");
+
   const [row, profile, savedChecks, consultations, daysByBooking] =
     await Promise.all([
       selectInquiryWorkflow(db, booking.id)
@@ -140,6 +142,7 @@ async function loadWorkflowForBooking(
     history: [],
     historyNextCursor: null,
   };
+
   return { state };
 }
 
@@ -243,12 +246,15 @@ export async function loadInquiryWorkflow(
   target: InquiryTarget,
 ) {
   const booking = await scopedInquiry(trx, target).executeTakeFirst();
+
   if (!booking) return notFound;
+
   const loaded = await loadWorkflowForBooking(
     trx,
     booking,
     target.storefrontOnly,
   );
+
   return loadHistory(trx, target, loaded);
 }
 
@@ -291,19 +297,26 @@ function applyAction(
   switch (action.kind) {
     case "record_check": {
       const day = state.days.find(({ id }) => id === action.eventDayId);
+
       if (!day) return { error: "Event day not found", status: 404 } as const;
+
       if (day.status !== "requested")
         return conflict("Only requested days can be checked");
+
       if (!inquiryPlanningScope(day).available)
         return conflict(noInquiryPlanning);
+
       if (!applicableInquiryDayChecks(day).includes(action.group))
         return conflict("This check does not apply to the event day.");
+
       const error = requestedDayReadinessError(
         day,
         state.bookingTimeZone,
         action.group,
       );
+
       if (error) return conflict(error);
+
       const scope = feasibilityScope(
         { ...state, timeZone: state.bookingTimeZone },
         action.group,
@@ -323,6 +336,7 @@ function applyAction(
             }
           : check,
       );
+
       return {
         summary: [
           day?.date,
@@ -496,6 +510,7 @@ export async function saveInquiryWorkflow(
         .where("id", "=", action.eventDayId)
         .forUpdate()
         .executeTakeFirst();
+
       if (!day) return { error: "Event day not found", status: 404 } as const;
     }
 

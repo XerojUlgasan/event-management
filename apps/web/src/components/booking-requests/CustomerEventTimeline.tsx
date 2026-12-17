@@ -40,9 +40,11 @@ export function CustomerEventTimeline({
         );
 
         const terminal = inquiryTerminalState(item);
+
         const showQuotation =
           item.salesMilestone === "quote_sent" ||
           item.eventDays.some(({ status }) => status === "scheduled");
+
         const showChat =
           !terminal && item.status === "needs_details" && onOpenChat;
         const selections = [day?.packageName, day?.venueName]

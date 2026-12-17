@@ -118,6 +118,7 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.get("organizer").id,
         c.req.valid("query").eventDayId,
       );
+
       return result && "status" in result
         ? jsonError(c, result.message, result.status)
         : c.json(result, 200);
@@ -146,7 +147,9 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.get("session").user.id,
         c.req.valid("json"),
       );
+
       if (!result) return jsonError(c, "Quotation not found", 404);
+
       return "status" in result
         ? jsonError(c, result.message, result.status)
         : c.json(result, 200);

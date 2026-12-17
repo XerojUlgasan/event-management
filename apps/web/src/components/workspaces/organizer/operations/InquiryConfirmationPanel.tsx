@@ -48,6 +48,7 @@ function Confirmation({
     getInquiryConfirmation(organizerId, inquiryId, eventDayId).then(
       (result) => {
         if (!active) return;
+
         if (
           result.eventDayId !== eventDayId ||
           (result.currentQuote &&
@@ -61,10 +62,12 @@ function Confirmation({
         } else {
           setData(result);
         }
+
         setLoading(false);
       },
       (cause: unknown) => {
         if (!active) return;
+
         setData(undefined);
         setError(
           cause instanceof Error
@@ -74,6 +77,7 @@ function Confirmation({
         setLoading(false);
       },
     );
+
     return () => {
       active = false;
     };
@@ -91,11 +95,13 @@ function Confirmation({
     submitting.current = true;
     setPending(true);
     setError("");
+
     try {
       const result = await confirmInquiry(organizerId, inquiryId, {
         eventDayId,
         quotationId: data.currentQuote.id,
       });
+
       if (
         result.eventDayId !== eventDayId ||
         !result.brief ||
@@ -106,6 +112,7 @@ function Confirmation({
         throw new Error(
           "Confirmation response does not match this day and quote.",
         );
+
       setData(result);
       onChange(true);
     } catch (cause) {

@@ -42,11 +42,15 @@ type Fields = {
   included: string;
   hours: string;
 };
+
 type Editable = { item: QuotationItemInput; fields: Fields };
+
 const moneyText = (amount: number | null) =>
   amount === null ? "" : (amount / 100).toFixed(2);
+
 const integerText = (amount: number | null) =>
   amount === null ? "" : String(amount);
+
 const editItem = (item: QuotationItemInput): Editable => ({
   item,
   fields: {
@@ -56,24 +60,33 @@ const editItem = (item: QuotationItemInput): Editable => ({
     hours: integerText(item.totalHours),
   },
 });
+
 function amount(value: string, label: string): number | null {
   if (!value.trim()) return null;
+
   if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))
     throw new Error(
       `${label}: enter a non-negative amount with at most two decimal places.`,
     );
+
   const [whole, fraction = ""] = value.trim().split(".");
   const result = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+
   if (!Number.isSafeInteger(result))
     throw new Error(`${label}: amount is too large.`);
+
   return result;
 }
+
 function hours(value: string, label: string): number | null {
   if (!value.trim()) return null;
+
   if (!/^\d+$/.test(value.trim()) || Number(value) > 2147483647)
     throw new Error(`${label}: enter a valid non-negative whole number.`);
+
   return Number(value);
 }
+
 function toInput({ item, fields }: Editable): QuotationItemInput {
   return {
     ...item,
@@ -83,25 +96,35 @@ function toInput({ item, fields }: Editable): QuotationItemInput {
     totalHours: hours(fields.hours, `${item.name} total hours`),
   };
 }
+
 function snapshot(value: Record<string, unknown>) {
   return JSON.stringify(value, null, 2);
 }
+
 function venuePriceDelta(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
 ) {
   const toMinor = (value: unknown) => {
     if (typeof value !== "number" && typeof value !== "string") return null;
+
     const text = String(value);
+
     if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+
     const [whole, fraction = ""] = text.split(".");
     const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+
     return Number.isSafeInteger(minor) ? minor : null;
   };
+
   const oldPrice = toMinor(before.fixedPricePesos);
   const newPrice = toMinor(after.fixedPricePesos);
+
   if (oldPrice === null || newPrice === null) return null;
+
   const difference = newPrice - oldPrice;
+
   return `${difference < 0 ? "−" : difference > 0 ? "+" : ""}${formatPesosFromMinor(Math.abs(difference))}`;
 }
 
@@ -161,20 +184,25 @@ function Composer({
 
   async function load(refresh = false) {
     if (flight.current) return;
+
     const ticket = ++sequence.current;
     flight.current = true;
     setBusy(true);
     onBusyChange(true);
     setError("");
+
     try {
       if (refresh) await onRefresh();
+
       const [{ preparation: next }, reviews] = await Promise.all([
         prepareQuotation(bookingId, eventDayId, organizerId),
         organizerId
           ? getQuotationComparison(organizerId, bookingId, eventDayId)
           : Promise.resolve(null),
       ]);
+
       if (ticket !== sequence.current) return;
+
       if (
         next.eventDayId !== eventDayId ||
         (currentOffer && currentOffer.eventDayId !== eventDayId) ||
@@ -193,6 +221,7 @@ function Composer({
         throw new Error(
           "Quotation data does not match this event day. Refresh and try again.",
         );
+
       setPreparation(next);
       setComparison(reviews);
       setItems(
@@ -222,6 +251,7 @@ function Composer({
   }
   useEffect(() => {
     void load();
+
     return () => {
       sequence.current++;
       flight.current = false;
@@ -230,8 +260,10 @@ function Composer({
   useEffect(() => {
     if (preparation && source.current !== currentSource) setStale(true);
   }, [currentSource, preparation]);
+
   const pendingReviews =
     comparison?.reviews.filter((review) => review.status === "pending") ?? [];
+
   const comparisonMatches =
     !comparison ||
     (comparison.eventDayId === eventDayId &&
@@ -239,6 +271,7 @@ function Composer({
       comparison.quotation.updatedAt === preparation?.currentOffer?.updatedAt);
   function payload(): SaveQuotationDraftInput {
     if (!preparation) throw new Error("Prepare this quotation first.");
+
     return {
       eventDayId,
       expectedScopeRevision: preparation.expectedScopeRevision,
@@ -253,20 +286,24 @@ function Composer({
   }
   async function run(kind: "draft" | "send" | "keep") {
     if (flight.current || !preparation || stale || !comparisonMatches) return;
+
     flight.current = true;
     setBusy(true);
     onBusyChange(true);
     setError("");
     setMessage("");
+
     try {
       if (kind === "keep") {
         if (!organizerId || !comparison || !pendingReviews.length) return;
+
         const result = await keepQuotation(organizerId, bookingId, {
           eventDayId,
           quotationId: comparison.quotation.id,
           expectedQuotationUpdatedAt: comparison.quotation.updatedAt,
           expectedPendingReviewIds: pendingReviews.map(({ id }) => id),
         });
+
         if (
           result.eventDayId !== eventDayId ||
           result.quotation.id !== comparison.quotation.id ||
@@ -277,20 +314,25 @@ function Composer({
           throw new Error(
             "Review response does not match this day and quotation.",
           );
+
         setComparison(result);
         setMessage("Current quote kept. Changes reviewed.");
         onOfferChanged();
       } else {
         const body = payload();
+
         if (kind === "draft") {
           if (!organizerId) return;
+
           const { draft } = await saveQuotationDraft(
             bookingId,
             body,
             organizerId,
           );
+
           if (draft.eventDayId !== eventDayId)
             throw new Error("Draft response belongs to another event day.");
+
           setPreparation((previous) =>
             previous ? { ...previous, draft } : previous,
           );
@@ -301,16 +343,21 @@ function Composer({
             ...body,
             expectedPendingReviewIds: pendingReviews.map(({ id }) => id),
           };
+
           const contents = JSON.stringify(input);
+
           if (attempt.current?.contents !== contents)
             attempt.current = { contents, requestId: crypto.randomUUID() };
+
           const { quotation } = await sendQuotation(
             bookingId,
             { ...input, requestId: attempt.current.requestId },
             organizerId,
           );
+
           if (quotation.eventDayId !== eventDayId)
             throw new Error("Sent quotation belongs to another event day.");
+
           attempt.current = null;
           onSent(quotation);
         }
@@ -319,6 +366,7 @@ function Composer({
       setError(
         cause instanceof Error ? cause.message : "Unable to save quotation.",
       );
+
       if (cause instanceof ApiError && cause.status === 409) setStale(true);
     } finally {
       flight.current = false;
@@ -352,6 +400,7 @@ function Composer({
     ]);
     setChanged(true);
   }
+
   return (
     <section className="quotation-stack" aria-label="Quotation composer">
       <h2>Prepare quotation</h2>

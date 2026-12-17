@@ -26,13 +26,16 @@ export async function getOwnedBookingPlan({
   conversationId: string;
 }) {
   const conversation = await findConversationData(db, conversationId);
+
   if (
     !conversation ||
     conversation.customer_id !== customerId ||
     conversation.guest_identity_id
   )
     throw new BookingFactAccessDenied();
+
   if (!conversation.booking_request_id) return null;
+
   const booking = await db
     .selectFrom("booking_requests")
     .select([
@@ -49,9 +52,12 @@ export async function getOwnedBookingPlan({
     .where("organizer_id", "=", conversation.organizer_id!)
     .where("submitted_at", "is not", null)
     .executeTakeFirst();
+
   if (!booking) throw new BookingFactAccessDenied();
+
   const days =
     (await listBookingEventDaysData(db, [booking.id])).get(booking.id) ?? [];
+
   return { booking, days };
 }
 
@@ -76,11 +82,15 @@ export async function getLatestQuotationService({
         customerId,
         conversationId,
       });
+
       if (!plan) return { status: "no_linked_request" as const };
+
       const quotations = [];
+
       for (const day of plan.days) {
         const quote = await findLatestSentQuotation(trx, day.id);
         abortSignal?.throwIfAborted();
+
         if (
           quote &&
           quote.booking_request_id === plan.booking.id &&
@@ -105,6 +115,7 @@ export async function getLatestQuotationService({
           });
         }
       }
+
       return quotations.length
         ? { status: "found" as const, quotations }
         : { status: "no_sent_quotation" as const };
@@ -132,9 +143,12 @@ export async function getBookingDetailsService({
         customerId,
         conversationId,
       });
+
       if (!plan) return { status: "no_linked_request" as const };
+
       const latest = await latestStatusHistoryData(trx, plan.booking.id);
       abortSignal?.throwIfAborted();
+
       return {
         status: "found" as const,
         bookingRequest: {
@@ -180,9 +194,11 @@ export async function getBookingDetailsService({
       };
     });
 }
+
 export type LatestQuotationResult = Awaited<
   ReturnType<typeof getLatestQuotationService>
 >;
+
 export type BookingDetailsResult = Awaited<
   ReturnType<typeof getBookingDetailsService>
 >;

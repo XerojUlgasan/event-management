@@ -271,6 +271,7 @@ async function flush() {
 async function render(Component, props, reset = true) {
   if (Component === Quotations || Component === BookingPackage)
     props = { eventDayId: "day-1", ...props };
+
   if (reset) {
     requests = [];
     container = document.createElement("div");
@@ -860,7 +861,9 @@ test("package editing closes when this day's booking becomes read-only", async (
     admin: true,
     editable: true,
   });
+
   const read = requests.find(({ path }) => path.endsWith("/package"));
+
   assert.equal(new URLSearchParams(read.search).get("eventDayId"), "day-1");
   await click("Create custom package");
   assert.ok(document.querySelector("dialog[open]"));
@@ -1019,6 +1022,7 @@ test("manual request requires distinct dates and submits each selected day", asy
             displayName: "Ana Reyes",
           }),
         );
+
       if (path === "/v1/booking-requests")
         return Promise.resolve(json({ bookingRequest: { id: "saved" } }));
     },
@@ -1109,9 +1113,11 @@ for (const sendResult of ["pending", "stale"]) {
               },
             }),
           );
+
         if (path.endsWith("/quotations/send") && method === "POST") {
           if (sendResult === "stale")
             return Promise.resolve(json({ error: "Quote changed" }, 409));
+
           return new Promise((resolve) => {
             release = () => resolve(json({ quotation: quotation() }));
           });
@@ -1134,6 +1140,7 @@ for (const sendResult of ["pending", "stale"]) {
       ),
     );
     assert.equal(writes().length, 1);
+
     if (sendResult === "pending") {
       await act(async () => release());
       await flush();

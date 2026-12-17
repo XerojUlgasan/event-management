@@ -5,8 +5,11 @@ import { Window } from "happy-dom";
 import { createServer } from "vite";
 
 let server, window, React, act, createRoot, Composer, root, container, scenario;
+
 const calls = [];
+
 const originalFetch = globalThis.fetch;
+
 const item = {
   id: "item-1",
   type: "service",
@@ -21,6 +24,7 @@ const item = {
   totalHours: 3,
   sortOrder: 0,
 };
+
 const offer = {
   id: "quote-1",
   eventDayId: "day-1",
@@ -28,6 +32,7 @@ const offer = {
   updatedAt: "revision",
   status: "sent",
 };
+
 const review = {
   id: "review-1",
   quotationId: "quote-1",
@@ -36,7 +41,9 @@ const review = {
   currentSnapshot: { name: "Hall B", fixedPricePesos: 25000 },
   status: "pending",
 };
+
 const comparison = { eventDayId: "day-1", quotation: offer, reviews: [review] };
+
 const preparation = {
   eventDayId: "day-1",
   bookingRequestId: "inquiry-1",
@@ -48,14 +55,17 @@ const preparation = {
   items: [{ item, amountMinor: null, blockers: ["Price required"] }],
   blockers: ["Ready planning first"],
 };
+
 function response(value, status = 200) {
   return new Response(JSON.stringify(value), {
     status,
     headers: { "content-type": "application/json" },
   });
 }
+
 before(async () => {
   window = new Window({ url: "http://localhost/" });
+
   for (const name of [
     "window",
     "document",
@@ -72,15 +82,18 @@ before(async () => {
       configurable: true,
       writable: true,
     });
+
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.fetch = async (url, options) => {
     calls.push({ url: String(url), ...options });
+
     if (options.method === "GET")
       return response(
         String(url).includes("comparison")
           ? comparison
           : { preparation: scenario.preparation ?? preparation },
       );
+
     if (String(url).endsWith("/draft"))
       return (
         scenario.draftResponse ??
@@ -94,12 +107,15 @@ before(async () => {
           },
         })
       );
+
     if (String(url).endsWith("/keep"))
       return response({
         ...comparison,
         reviews: [{ ...review, status: "no_revision_needed" }],
       });
+
     if (String(url).endsWith("/send")) return scenario.sendResponse();
+
     throw new Error(`Unexpected request ${url}`);
   };
   React = await import("react");
@@ -130,6 +146,7 @@ before(async () => {
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
+
   root = null;
   container?.remove();
   calls.length = 0;
@@ -139,6 +156,7 @@ after(async () => {
   await server.close();
   window.close();
 });
+
 async function render(config = {}) {
   scenario = config;
   container = document.createElement("div");
@@ -160,20 +178,24 @@ async function render(config = {}) {
     ),
   );
 }
+
 async function click(text) {
   const button = [...container.querySelectorAll("button")].find(
     (el) => el.textContent.trim() === text,
   );
+
   assert.ok(button, `missing ${text}`);
   assert.equal(button.disabled, false);
   await act(async () =>
     button.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
   );
 }
+
 async function change(label, value) {
   const node = [...container.querySelectorAll("label")].find(
     (el) => el.textContent.trim() === label,
   );
+
   assert.ok(node);
   const input = document.getElementById(node.htmlFor);
   const setter = Object.getOwnPropertyDescriptor(
@@ -185,6 +207,7 @@ async function change(label, value) {
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
 }
+
 test("draft saves despite readiness blocker and preserves null unknown price on rejection", async () => {
   await render();
   scenario.draftResponse = response({ error: "DJ: fixed price required" }, 400);

@@ -35,7 +35,9 @@ const liveGatewayKey = process.env.AI_GATEWAY_API_KEY;
 const database = `em_review_test_${randomUUID().replaceAll("-", "")}`;
 
 const duo = randomUUID();
+
 const requestedDates = ["2099-07-11", "2099-07-13"];
+
 const fields = {
   eventType: "Anniversary",
   upsertDays: [
@@ -913,9 +915,11 @@ test("an unavailable package choice preserves the old choice and saves unrelated
   );
   await saveDraft(edit, { upsertDays: [{ eventDayId, guestCount: 105 }] });
   const changed = await readBookingDraftData(db, conversation.id);
+
   const resolved = await db
     .transaction()
     .execute((trx) => resolveBookingDraft(trx, changed!.fields));
+
   assert.equal(resolved.days[0].selectedPackage?.id, pkg.id);
   assert.equal(resolved.days[0].guestCount, 105);
   assert.match((await review(edit)).body, /100/);
@@ -1602,9 +1606,11 @@ test("daily draft review promotes the same days once and denies another customer
   });
   const original = await readBookingDraftData(db, chat.id);
   assert.ok(original);
+
   const changed = original.fields.requestedDays!.find(
     (day) => day.guestCount === 40,
   )!;
+
   await saveDraft(scope, {
     upsertDays: [{ eventDayId: changed.eventDayId, date: "2099-07-14" }],
   });
@@ -1695,9 +1701,11 @@ test("guest claim retains day identities and requires a new signed-in review", a
   });
   const draft = await readBookingDraftData(db, chat.id);
   assert.ok(draft);
+
   const ids = draft.fields
     .requestedDays!.map(({ eventDayId }) => eventDayId)
     .sort();
+
   const summary = await review(guestScope);
   const customer = await session("customer");
   const claimed = {

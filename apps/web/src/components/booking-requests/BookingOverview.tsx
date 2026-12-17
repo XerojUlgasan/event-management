@@ -98,13 +98,16 @@ export function BookingOverview({
 }) {
   const budget = item.inquiryDetails.budget?.trim();
   const note = item.inquiryDetails.notes?.trim();
+
   const days = [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date));
 
   return (
     <>
       {days.map((day) => {
         const included = day.services.filter((service) => service.included);
+
         const requested = day.services.filter((service) => !service.included);
+
         return (
           <section key={day.id}>
             <h3>{formatEnPhDate(new Date(`${day.date}T00:00:00Z`), "UTC")}</h3>

@@ -146,6 +146,7 @@ export function BookingPackage({
 
   async function createProposal(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (
       !organizerId ||
       !loaded ||
@@ -199,6 +200,7 @@ export function BookingPackage({
       setError(notifyError(cause, "Unable to create the private proposal."));
     } finally {
       creatingRequest.current = false;
+
       if (generation.isCurrent(ticket)) setBusy(false);
     }
   }

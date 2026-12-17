@@ -31,6 +31,7 @@ export async function recordDayQuotationReviews(
   const changes = input.changes.filter(
     ({ previous, current }) => !isDeepStrictEqual(previous, current),
   );
+
   if (!changes.length) return;
 
   const quote = await trx
@@ -41,6 +42,7 @@ export async function recordDayQuotationReviews(
     .where("day.id", "=", input.eventDayId)
     .where("quote.status", "=", "sent")
     .executeTakeFirst();
+
   if (!quote) return;
 
   await trx

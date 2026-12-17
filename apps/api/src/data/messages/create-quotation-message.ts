@@ -40,6 +40,7 @@ export async function createQuotationMessageData(
     .where("quotation_id", "=", quotationId)
     .where("conversation_id", "=", conversation.id)
     .executeTakeFirst();
+
   if (existing) return conversation.id;
 
   const message = await trx

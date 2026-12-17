@@ -8,6 +8,7 @@ import {
 } from "./get-my-booking-facts.js";
 
 export const getMyPackageInputSchema = z.strictObject({});
+
 export class ProposalAccessDenied extends Error {
   constructor() {
     super("Proposal is unavailable");
@@ -31,6 +32,7 @@ export async function getMyPackageService({
     .execute(async (trx) => {
       abortSignal?.throwIfAborted();
       let plan: Awaited<ReturnType<typeof getOwnedBookingPlan>>;
+
       try {
         plan = await getOwnedBookingPlan({
           db: trx,
@@ -40,9 +42,12 @@ export async function getMyPackageService({
       } catch (error) {
         if (error instanceof BookingFactAccessDenied)
           throw new ProposalAccessDenied();
+
         throw error;
       }
+
       if (!plan) return { status: "no_linked_request" as const, proposals: [] };
+
       const rows = await trx
         .selectFrom("event_days_package as dp")
         .innerJoin("event_days as d", "d.id", "dp.event_day_id")
@@ -58,10 +63,14 @@ export async function getMyPackageService({
           ]),
         )
         .execute();
+
       const proposals = [];
+
       for (const row of rows) {
         const day = plan.days.find(({ id }) => id === row.event_day_id);
+
         if (!day) throw new ProposalAccessDenied();
+
         const pkg = await packageDto(trx, row);
         proposals.push({
           date: day.date,
@@ -76,10 +85,13 @@ export async function getMyPackageService({
           },
         });
       }
+
       abortSignal?.throwIfAborted();
+
       return proposals.length
         ? { status: "found" as const, proposals }
         : { status: "proposal_not_prepared" as const, proposals: [] };
     });
 }
+
 export type MyPackageResult = Awaited<ReturnType<typeof getMyPackageService>>;

@@ -57,6 +57,7 @@ export async function submitFixtureWithPackage(
         created_at: submittedAt,
       })
       .execute();
+
     return booking;
   });
 }

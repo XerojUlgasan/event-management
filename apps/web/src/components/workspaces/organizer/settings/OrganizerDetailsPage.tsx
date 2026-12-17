@@ -424,9 +424,11 @@ export function OrganizerDetailsPage({
       disabled={socialLinks.length >= limits.socialLinks}
       onClick={() => {
         const name = `socialLinks.${socialLinks.length}.platform`;
+
         const platform = socialPlatforms.find(
           (item) => !usedPlatforms.has(item),
         );
+
         const link = platform
           ? { platform, label: organizerSocialPlatforms[platform], url: "" }
           : { label: "", url: "" };

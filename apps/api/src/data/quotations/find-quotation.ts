@@ -10,15 +10,20 @@ import type { Database } from "./quotation-revision.js";
 /** Convert PostgreSQL bigint/numeric values only when exactly representable. */
 function safeInteger(value: string | number | bigint | null): number | null {
   if (value === null) return null;
+
   const converted = Number(value);
+
   if (!Number.isSafeInteger(converted) || converted < 0)
     throw new Error("Stored quotation value is outside the supported range");
+
   return converted;
 }
 
 export function quotationItemAmount(item: QuotationItemInput): number | null {
   const fixed = item.fixedPriceMinor;
+
   if (fixed === null) return null;
+
   if (item.type !== "service") {
     if (
       item.includedHours !== null ||
@@ -26,13 +31,16 @@ export function quotationItemAmount(item: QuotationItemInput): number | null {
       item.totalHours !== null
     )
       return null;
+
     return fixed;
   }
+
   if (
     (item.hourlyRateMinor !== null || item.includedHours !== null) &&
     item.totalHours === null
   )
     return null;
+
   if (
     item.includedHours !== null &&
     item.hourlyRateMinor === null &&
@@ -40,9 +48,11 @@ export function quotationItemAmount(item: QuotationItemInput): number | null {
     item.totalHours > item.includedHours
   )
     return null;
+
   const extra = Math.max(0, (item.totalHours ?? 0) - (item.includedHours ?? 0));
   const total =
     BigInt(fixed) + BigInt(extra) * BigInt(item.hourlyRateMinor ?? 0);
+
   return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
 }
 
@@ -64,8 +74,10 @@ export function mapQuotationItem(
     sortOrder: row.sort_order,
   } as QuotationItemInput;
   const amountMinor = quotationItemAmount(item);
+
   if (amountMinor === null)
     throw new Error("Stored quotation item has invalid pricing");
+
   return {
     ...item,
     fixedPriceMinor: item.fixedPriceMinor!,
@@ -85,7 +97,9 @@ export async function findQuoteData(db: Database, id: string) {
     .where("q.id", "=", id)
     .where("q.status", "in", ["sent", "superseded"])
     .executeTakeFirst();
+
   if (!row) return undefined;
+
   const itemRows = await db
     .selectFrom("event_days_quotations_items")
     .selectAll()
@@ -94,13 +108,16 @@ export async function findQuoteData(db: Database, id: string) {
     .orderBy("id")
     .execute();
   const items = itemRows.map(mapQuotationItem);
+
   const total = items.reduce(
     (sum, item) =>
       sum + BigInt(item.amountMinor) * (item.type === "discount" ? -1n : 1n),
     0n,
   );
+
   if (total < 0n || total > BigInt(Number.MAX_SAFE_INTEGER))
     throw new Error("Stored quotation total is outside the supported range");
+
   return { ...row, items, total_amount_minor: Number(total) };
 }
 
@@ -114,6 +131,7 @@ export async function findLatestSentQuotation(
     .where("event_day_id", "=", eventDayId)
     .where("status", "=", "sent")
     .executeTakeFirst();
+
   return row ? findQuoteData(db, row.id) : undefined;
 }
 

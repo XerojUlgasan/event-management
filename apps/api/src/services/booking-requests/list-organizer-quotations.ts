@@ -14,6 +14,7 @@ const positionSchema = z.object({
   createdAt: postgresTimestampSchema,
   id: z.uuid(),
 });
+
 function query(db: Kysely<DB>, organizerId: string) {
   return db
     .selectFrom("event_days_quotations as q")
@@ -35,6 +36,7 @@ function query(db: Kysely<DB>, organizerId: string) {
     .where("b.submitted_at", "is not", null)
     .where("q.status", "!=", "draft");
 }
+
 export async function listOrganizerQuotationsService(
   db: Kysely<DB>,
   organizerId: string,
@@ -45,6 +47,7 @@ export async function listOrganizerQuotationsService(
   let q = query(db, organizerId).select(
     utcTimestampSql("q.created_at").as("cursor_created_at"),
   );
+
   if (position)
     q = q.where(
       keysetPredicate(
@@ -55,18 +58,23 @@ export async function listOrganizerQuotationsService(
         "<",
       ),
     );
+
   const rows = await q
     .orderBy("q.created_at", "desc")
     .orderBy("q.id", "desc")
     .limit(input.limit + 1)
     .execute();
+
   const page = createPage(rows, input.limit, (row) =>
     encodePageCursor(scope, { createdAt: row.cursor_created_at, id: row.id }),
   );
+
   const quotations = await Promise.all(
     page.items.map(async ({ cursor_created_at: _, sentAt, ...row }) => {
       const quote = await findQuoteData(db, row.id);
+
       if (!quote) throw new Error("Quotation not found while listing");
+
       return {
         ...row,
         amountMinor: quote.total_amount_minor,
@@ -74,8 +82,10 @@ export async function listOrganizerQuotationsService(
       };
     }),
   );
+
   return { quotations, nextCursor: page.nextCursor };
 }
+
 export async function getOrganizerQuotationService(
   db: Kysely<DB>,
   organizerId: string,
@@ -84,9 +94,13 @@ export async function getOrganizerQuotationService(
   const row = await query(db, organizerId)
     .where("q.id", "=", id)
     .executeTakeFirst();
+
   if (!row) return null;
+
   const quote = await findQuoteData(db, id);
+
   if (!quote) return null;
+
   const previous = quote.previous_quotation_id
     ? await db
         .selectFrom("event_days_quotations")
@@ -99,6 +113,7 @@ export async function getOrganizerQuotationService(
     .select("conversation_id")
     .where("quotation_id", "=", id)
     .executeTakeFirst();
+
   return {
     ...row,
     sentAt: row.sentAt?.toISOString() ?? null,

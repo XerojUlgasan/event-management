@@ -18,6 +18,7 @@ export async function draftService(
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+
   return id;
 }
 
@@ -33,6 +34,7 @@ export async function eventDayForChat(db: Kysely<DB>, conversationId: string) {
     .where("c.id", "=", conversationId)
     .orderBy("d.event_date")
     .executeTakeFirstOrThrow();
+
   return day.id;
 }
 

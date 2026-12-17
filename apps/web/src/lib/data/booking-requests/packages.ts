@@ -93,6 +93,7 @@ export const getBookingPackageHistory = (
   organizerId?: string,
 ) => {
   const query = new URLSearchParams({ eventDayId });
+
   if (cursor) query.set("cursor", cursor);
 
   const path = `/package-history?${query}`;

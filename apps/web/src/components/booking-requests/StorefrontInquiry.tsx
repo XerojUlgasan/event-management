@@ -61,10 +61,13 @@ const bookLabels = {
   venues: "Book a venue",
   showcases: "Plan a custom event",
 };
+
 function newDraft(listing?: StorefrontListing): InquiryDraft {
   const day = newInquiryDay();
+
   if (listing && isInquiryCollection(listing.collection))
     day.selections = selectInquiryListing(day.selections, listing);
+
   return {
     fields: {
       eventType: "",
@@ -136,10 +139,14 @@ export function StorefrontInquiry({
   );
   function openInquiry(restore = false) {
     if (!intent) return;
+
     const saved = readStorefrontInquiryDraft(intent, current);
     const nextContext = current ?? saved?.context;
+
     if (!nextContext || (unavailableIntent && !saved)) return;
+
     let next = saved?.draft ?? newDraft(listing);
+
     if (
       !restore &&
       saved &&
@@ -161,6 +168,7 @@ export function StorefrontInquiry({
         ),
       };
     }
+
     setInquiry({ context: nextContext, draft: next });
     setHasSaved(saveStorefrontInquiryDraft(nextContext, next));
     setErrors({});
@@ -169,16 +177,21 @@ export function StorefrontInquiry({
   }
   useEffect(() => {
     if (!intent) return;
+
     const saved = readStorefrontInquiryDraft(intent, current);
     setHasSaved(Boolean(saved));
+
     if (resume && saved) openInquiry(true);
     else if (autoOpen && current) openInquiry();
   }, [resume, autoOpen]);
   function save(next: InquiryDraft) {
     if (!context) return false;
+
     setInquiry({ context, draft: next });
     const saved = saveStorefrontInquiryDraft(context, next);
+
     if (saved) setHasSaved(true);
+
     return saved;
   }
   function updateDay(id: string, change: Partial<InquiryDay>) {
@@ -192,7 +205,9 @@ export function StorefrontInquiry({
   }
   function select(day: InquiryDay, item: StorefrontListing) {
     if (!isInquiryCollection(item.collection)) return;
+
     const selections = day.selections;
+
     if (
       item.collection === "services" &&
       selections.services.some((service) => service.id === item.id)
@@ -217,8 +232,10 @@ export function StorefrontInquiry({
   }
   function review() {
     if (!draft) return;
+
     const nextErrors = inquiryFieldErrors(draft.fields, draft.days);
     setErrors(nextErrors);
+
     if (Object.keys(nextErrors).length) {
       setError("Check the highlighted fields.");
       window.requestAnimationFrame(() =>
@@ -226,8 +243,10 @@ export function StorefrontInquiry({
           .querySelector<HTMLElement>('.salikha-inquiry [aria-invalid="true"]')
           ?.focus(),
       );
+
       return;
     }
+
     setError("");
     setStage("review");
   }
@@ -237,9 +256,11 @@ export function StorefrontInquiry({
         await signOut();
       } catch (cause) {
         setError(notifyError(cause, "Unable to sign out."));
+
         return;
       }
     }
+
     setSignInOpen(true);
   }
   async function send() {
@@ -252,14 +273,17 @@ export function StorefrontInquiry({
       busy.current
     )
       return;
+
     if (
       !draft.attempt &&
       Object.keys(inquiryFieldErrors(draft.fields, draft.days)).length
     ) {
       setStage("details");
       review();
+
       return;
     }
+
     busy.current = true;
     setPending(true);
     setError("");
@@ -267,8 +291,10 @@ export function StorefrontInquiry({
       submissionKey: crypto.randomUUID(),
       customerId: profile.id,
     };
+
     try {
       const currentProfile = await refreshSession(true);
+
       if (
         !currentProfile ||
         currentProfile.id !== profile.id ||
@@ -277,25 +303,32 @@ export function StorefrontInquiry({
         setError(
           "Your session changed. Review your inquiry again before sending.",
         );
+
         return;
       }
+
       const payload = {
         ...inquiryPayload(draft, attempt),
         ...(context.conversationId
           ? { conversationId: context.conversationId }
           : {}),
       };
+
       if (!organizerInquirySchema.safeParse(payload).success) {
         setError("Check the event days and selections before sending.");
         setStage("details");
+
         return;
       }
+
       if (!saveStorefrontInquiryDraft(context, { ...draft, attempt })) {
         setError(
           "This tab couldn’t save your inquiry for retry. Check that browser storage is available.",
         );
+
         return;
       }
+
       setInquiry({ context, draft: { ...draft, attempt } });
       const result = await sendStorefrontInquiry(context.organizerId, payload);
       setReceipt(result);
@@ -331,7 +364,9 @@ export function StorefrontInquiry({
       setPending(false);
     }
   }
+
   if ((!current || unavailableIntent) && !hasSaved && !stage) return null;
+
   return (
     <>
       {!conversation && (current || hasSaved) && (
@@ -364,6 +399,7 @@ export function StorefrontInquiry({
           }
           onClose={() => {
             if (busy.current) return;
+
             setStage(null);
             setReceipt(null);
             setError("");

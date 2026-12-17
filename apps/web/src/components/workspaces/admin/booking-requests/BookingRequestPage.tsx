@@ -168,11 +168,13 @@ function AdminDaySelection({
       setError(notifyError(cause, "Unable to save day selections."));
     } finally {
       saving.current = false;
+
       if (generation.isCurrent(ticket)) setBusy(false);
     }
   }
 
   const day = workflow?.days.find(({ id }) => id === dayId);
+
   const editable = workflow?.canManageDays && day?.status === "requested";
 
   return (
@@ -236,8 +238,10 @@ export function BookingRequestPage({
   const quotationPanelId = "booking-request-quotation-panel";
   const generation = useRequestGeneration();
   const readOnly = !!item && !!inquiryTerminalState(item);
+
   const day =
     item?.eventDays.find(({ id }) => id === eventDayId) ?? item?.eventDays[0];
+
   const canChangeStatus = pageTab === "details" && item && !readOnly;
 
   const refresh = useCallback(async () => {

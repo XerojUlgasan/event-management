@@ -252,9 +252,12 @@ export async function buildAssistantContext({
   const details = bookingRequestId
     ? await getBookingDetailsService({ db, customerId, conversationId })
     : null;
+
   if (bookingRequestId && details?.status !== "found")
     throw new Error("Booking request not found");
+
   const booking = details?.status === "found" ? details.bookingRequest : null;
+
   return {
     currentDateTime: new Date().toISOString(),
     timeZone: booking?.timeZone ?? "Asia/Manila",

@@ -33,12 +33,14 @@ test("feasibility is day scoped, stale only for affected checks, and has no budg
     date: "2099-12-06",
   };
   const context = { days: [first, second], timeZone: "Asia/Manila" };
+
   const reviewed = workflowChecks(context, []).map((check) => ({
     ...check,
     status: "works" as const,
     checkedBy: first.id,
     checkedAt: first.updatedAt,
   }));
+
   const updated = { ...context, days: [{ ...first, guestCount: 50 }, second] };
   const result = workflowChecks(updated, reviewed);
   assert.ok(result.every((check) => check.group !== ("budget" as string)));

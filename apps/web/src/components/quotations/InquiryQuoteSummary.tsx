@@ -35,7 +35,9 @@ export function InquiryQuoteSummary({
 }) {
   const { booking } = context;
   const { items, sentAt, version } = quotation;
+
   const day = booking.eventDays.find(({ id }) => id === quotation.eventDayId);
+
   const quotedPackage = items.find(({ type }) => type === "package");
 
   return (

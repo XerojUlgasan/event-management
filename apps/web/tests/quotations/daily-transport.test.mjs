@@ -5,7 +5,9 @@ import { createServer } from "vite";
 
 let server, quotations, confirmation, latest;
 const originalFetch = globalThis.fetch;
+
 const calls = [];
+
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../../", import.meta.url)),
@@ -23,6 +25,7 @@ before(async () => {
   );
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), ...init });
+
     return new Response(JSON.stringify({ ok: true }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -32,15 +35,18 @@ before(async () => {
 
 test("latest offer never returns another day", async () => {
   let options;
+
   const result = await latest.getLatestSentQuotation(
     "booking",
     false,
     "day-2",
     async (_id, _admin, input) => {
       options = input;
+
       return { currentOffer: { eventDayId: "day-1" } };
     },
   );
+
   assert.deepEqual(options, { eventDayId: "day-2" });
   assert.equal(result, null);
 });
@@ -68,11 +74,13 @@ test("daily read routes carry the selected day and organizer scope", async () =>
       "/v1/organizer-operations/inquiries/inquiry%2F1/confirmation",
     ],
   );
+
   for (const call of calls) {
     assert.equal(new URL(call.url).searchParams.get("eventDayId"), "day-2");
     assert.equal(call.method, "GET");
     assert.equal(call.headers["X-Organizer-Id"], "org-1");
   }
+
   assert.equal(new URL(calls[0].url).searchParams.get("cursor"), "next");
 });
 

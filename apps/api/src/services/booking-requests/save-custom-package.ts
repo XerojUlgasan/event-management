@@ -149,6 +149,7 @@ export async function saveCustomPackageService(
       .executeTakeFirst();
 
     if (!day) return error("Event day not found", 404);
+
     if (day.status !== "requested")
       return error("Only requested days can customize a package", 409);
 
@@ -244,11 +245,13 @@ export async function saveCustomPackageService(
         .orderBy("day.id")
         .forUpdate("day")
         .execute();
+
       const currentDay = affectedDays.find(
         (item) => item.id === input.eventDayId,
       );
 
       if (!currentDay) return error("Event day not found", 404);
+
       if (currentDay.status !== "requested")
         return error("Only requested days can customize a package", 409);
 
@@ -334,6 +337,7 @@ export async function saveCustomPackageService(
           "imageUrl",
           "eventType",
         ] as const;
+
         const changed = fields.filter(
           (field) => !isDeepStrictEqual(before[field], result.package[field]),
         );
@@ -342,11 +346,14 @@ export async function saveCustomPackageService(
           const previous = Object.fromEntries(
             changed.map((field) => [field, before[field]]),
           );
+
           const current = Object.fromEntries(
             changed.map((field) => [field, result.package[field]]),
           );
+
           for (const day of affectedDays) {
             if (day.package_id !== saved.id) continue;
+
             await recordDayQuotationReviews(trx, {
               bookingId: id,
               eventDayId: day.id,
@@ -360,6 +367,7 @@ export async function saveCustomPackageService(
               ],
             });
           }
+
           await refreshInquiryCheckStaleness(trx, id);
         }
       }

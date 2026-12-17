@@ -9,6 +9,7 @@ export function latestCustomerEvent(
 ) {
   const terminal = inquiryTerminalState(current);
   const nextTerminal = inquiryTerminalState(updated);
+
   if (current.updatedAt !== updated.updatedAt)
     return current.updatedAt > updated.updatedAt ? current : updated;
 

@@ -1242,11 +1242,13 @@ test("an invalid package selection does not produce a misleading review", async 
 
 async function longServices(count: number) {
   const services = [];
+
   for (let i = 0; i < count; i++)
     services.push({
       serviceId: await draftService(db, `Service ${count}-${i}`),
       notes: "x".repeat(3000),
     });
+
   return services;
 }
 
@@ -2153,6 +2155,7 @@ function turnContext(callIndex: number) {
 
 async function booking(ownerId: string, marker: string) {
   const submittedAt = new Date();
+
   return db.transaction().execute(async (trx) => {
     const { id } = await trx
       .insertInto("booking_requests")
@@ -2168,6 +2171,7 @@ async function booking(ownerId: string, marker: string) {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+
     const days = await trx
       .insertInto("event_days")
       .values(
@@ -2179,6 +2183,7 @@ async function booking(ownerId: string, marker: string) {
       )
       .returning(["id", "event_date"])
       .execute();
+
     await trx
       .insertInto("event_days_package")
       .values({
@@ -2198,6 +2203,7 @@ async function booking(ownerId: string, marker: string) {
         created_at: submittedAt,
       })
       .execute();
+
     return id;
   });
 }
@@ -2219,6 +2225,7 @@ async function selectPrivatePackage(bookingId: string) {
 
 async function addLightingAndHost(bookingId: string) {
   const day = await bookingDay(db, bookingId);
+
   for (const name of ["Lighting", "Host"]) {
     const serviceId = await draftService(db, name);
     await db
@@ -2265,6 +2272,7 @@ async function deliverBookingFactQuotation(
     expectedScopeRevision,
     expectedPricingRevision,
   } = preparation;
+
   const response = await call(`${path}/send`, team.cookie, {
     eventDayId,
     requestId: randomUUID(),
@@ -2294,6 +2302,7 @@ async function deliverBookingFactQuotation(
       },
     ],
   });
+
   assert.equal(response.status, 200, await response.clone().text());
   const { quotation }: { quotation: Quotation } = await response.json();
 

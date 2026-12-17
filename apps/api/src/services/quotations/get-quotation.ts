@@ -15,16 +15,20 @@ export async function getQuotationService(
     .setAccessMode("read only")
     .execute(async (trx) => {
       const row = await findQuoteData(trx, id);
+
       if (!row || row.status === "draft" || !row.sent_at)
         return serviceError("Quotation not found", 404);
+
       const booking = await trx
         .selectFrom("booking_requests")
         .select("customer_id")
         .where("id", "=", row.booking_request_id)
         .where("submitted_at", "is not", null)
         .executeTakeFirst();
+
       if (!booking || booking.customer_id !== actor)
         return serviceError("Quotation not found", 404);
+
       return quotationDto(row);
     });
 }

@@ -41,7 +41,9 @@ export async function prepareQuotationService(
     .setAccessMode("read only")
     .execute(async (trx) => {
       const basis = await dailyBasis(trx, bookingId, eventDayId);
+
       if (!basis) return serviceError("Event day not found", 404);
+
       const draftRows = basis.draft
         ? await trx
             .selectFrom("event_days_quotations_items")
@@ -51,28 +53,33 @@ export async function prepareQuotationService(
             .orderBy("id")
             .execute()
         : [];
+
       const items = basis.items.map((item) => {
         const validHours =
           item.totalHours === null ||
           (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
         const safeItem = validHours ? item : { ...item, totalHours: null };
         const amount = validHours ? quotationItemAmount(safeItem) : null;
+
         const inactive =
           (item.type === "package" && basis.pkg?.archived_at) ||
           (item.type === "venue" && basis.venue?.archived_at) ||
           (item.type === "service" &&
             basis.services.find((s) => s.id === item.serviceId)?.archived_at);
+
         const blockers = inactive
           ? [`${item.name} is unavailable`]
           : amount === null
             ? [`Set valid pricing and whole hours for ${item.name}`]
             : [];
+
         return {
           item: safeItem,
           amountMinor: inactive ? null : amount,
           blockers,
         };
       });
+
       return {
         bookingRequestId: bookingId,
         eventDayId,

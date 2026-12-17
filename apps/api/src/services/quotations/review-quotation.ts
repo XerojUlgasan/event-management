@@ -35,7 +35,9 @@ export function quotationDto(row: Quote) {
 
 async function comparison(db: Database, eventDayId: string) {
   const quote = await findLatestSentQuotation(db, eventDayId);
+
   if (!quote) return null;
+
   const rows = await db
     .selectFrom("event_days_quotation_reviews")
     .selectAll()
@@ -43,6 +45,7 @@ async function comparison(db: Database, eventDayId: string) {
     .orderBy("created_at")
     .orderBy("id")
     .execute();
+
   return organizerQuotationComparisonSchema.parse({
     eventDayId,
     quotation: quotationDto(quote),
@@ -81,7 +84,9 @@ export async function getQuotationComparison(
         .where("b.organizer_id", "=", organizerId)
         .where("b.submitted_at", "is not", null)
         .executeTakeFirst();
+
       if (!day) return serviceError("Event day not found", 404);
+
       return comparison(trx, eventDayId);
     });
 }
@@ -102,7 +107,9 @@ export async function keepQuotation(
       .where("submitted_at", "is not", null)
       .forUpdate()
       .executeTakeFirst();
+
     if (!booking) return serviceError("Inquiry not found", 404);
+
     const day = await trx
       .selectFrom("event_days")
       .select("id")
@@ -110,8 +117,11 @@ export async function keepQuotation(
       .where("booking_request_id", "=", bookingId)
       .forUpdate()
       .executeTakeFirst();
+
     if (!day) return serviceError("Event day not found", 404);
+
     const quote = await findLatestSentQuotation(trx, day.id);
+
     if (
       !quote ||
       quote.id !== input.quotationId ||
@@ -121,6 +131,7 @@ export async function keepQuotation(
         "The quotation changed. Refresh before keeping it",
         409,
       );
+
     const pending = await trx
       .selectFrom("event_days_quotation_reviews")
       .select("id")
@@ -128,13 +139,17 @@ export async function keepQuotation(
       .where("status", "=", "pending")
       .orderBy("id")
       .execute();
+
     const actual = pending.map(({ id }) => id).sort();
+
     const expected = [...input.expectedPendingReviewIds].sort();
+
     if (JSON.stringify(actual) !== JSON.stringify(expected))
       return serviceError(
         "The quotation reviews changed. Refresh before keeping it",
         409,
       );
+
     if (actual.length)
       await trx
         .updateTable("event_days_quotation_reviews")
@@ -147,6 +162,7 @@ export async function keepQuotation(
         .where("quotation_id", "=", quote.id)
         .where("status", "=", "pending")
         .execute();
+
     return comparison(trx, day.id);
   });
 }

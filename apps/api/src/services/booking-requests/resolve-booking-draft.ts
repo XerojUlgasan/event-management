@@ -32,11 +32,15 @@ export async function resolveBookingDraft(
   for (const day of fields.requestedDays ?? []) {
     const pkg = day.packageId ? catalog.packages.get(day.packageId) : undefined;
     const venue = day.venueId ? catalog.venues.get(day.venueId) : undefined;
+
     if (day.packageId && !pkg) unavailableListingIds.add(day.packageId);
+
     if (day.venueId && !venue) unavailableListingIds.add(day.venueId);
+
     for (const service of day.services ?? [])
       if (!catalog.services.has(service.serviceId))
         unavailableListingIds.add(service.serviceId);
+
     days.push({
       ...day,
       selectedPackage: pkg
@@ -51,6 +55,7 @@ export async function resolveBookingDraft(
       selectedVenue: venue ?? null,
       selectedServices: (day.services ?? []).flatMap((selection) => {
         const service = catalog.services.get(selection.serviceId);
+
         return service
           ? [
               {
@@ -69,6 +74,7 @@ export async function resolveBookingDraft(
     missingFields.add("storefront");
     warnings.push("This organizer is unavailable for new inquiries.");
   }
+
   if (unavailableListingIds.size) {
     missingFields.add("selections");
     warnings.push(
@@ -102,23 +108,29 @@ export async function resolveBookingDraft(
       })
     : undefined;
   const result = createResult ?? inquiryResult;
+
   if (result && !result.success) {
     for (const issue of result.error.issues) {
       const field = issue.path[0];
+
       if (typeof field === "string")
         missingFields.add(field === "notes" ? "specialRequests" : field);
     }
   }
+
   const today = fields.timeZone
     ? calendarDateInTimeZone(new Date(), fields.timeZone)
     : null;
+
   if (today && fields.requestedDays?.some(({ date }) => date < today)) {
     missingFields.add("requestedDays");
     warnings.push("Please choose today or future dates in the event timezone.");
   }
+
   const catalogFingerprint = createHash("sha256")
     .update(JSON.stringify({ organizer, days }))
     .digest("hex");
+
   return {
     days,
     organizer,

@@ -151,7 +151,9 @@ async function current(id: string) {
 
 async function saveTime(id: string, date: string) {
   const row = await current(id);
+
   const day = row.eventDays.find((day: { date: string }) => day.date === date);
+
   assert.ok(day);
 
   return (

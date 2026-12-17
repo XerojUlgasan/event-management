@@ -1570,6 +1570,7 @@ async function currentQuoteInput(
     200,
   );
   const basis = quotationPreparationSchema.parse(raw);
+
   return {
     eventDayId,
     expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
@@ -1589,6 +1590,7 @@ async function changeDayWorkflow(
   status = 200,
 ) {
   const workflow = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+
   return call("/workflow", status, {
     requestId: randomUUID(),
     expectedRevision: workflow.revision,
@@ -1620,6 +1622,7 @@ async function pendingReviews(quotationId: string) {
     "select id from event_days_quotation_reviews where quotation_id = $1 and status = 'pending' order by id",
     [quotationId],
   );
+
   return result.rows.map(({ id }) => id);
 }
 
@@ -1685,6 +1688,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   assert.equal(preparation.items.length, 1);
   assert.equal(preparation.items[0]?.amountMinor, 450000);
   assert.equal(preparation.items[0]?.item.serviceId, service.id);
+
   const fee = (name: string, amountMinor: number, sortOrder: number) => ({
     id: randomUUID(),
     type: "fee" as const,
@@ -1699,6 +1703,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     hourlyRateMinor: null,
     totalHours: null,
   });
+
   const basis = await currentQuoteInput(call, day.id);
   const venueFee = fee("Venue fee", 250000, 1);
   const draftInput = { ...basis, items: [...basis.items, venueFee] };
@@ -1797,11 +1802,13 @@ test("organizers can quote and revise package-free storefront inquiries within t
     })),
   );
   const quotePath = "/v1/organizer-operations/quotations";
+
   const review = (
     id: string,
     cookie: string,
     headers: Record<string, string>,
   ) => app.request(`${quotePath}/${id}`, { headers: { cookie, ...headers } });
+
   const current = review(update.id, betaAdmin, { "X-Organizer-Slug": "beta" });
   const updatedReview = await expectDeskResponse(current);
   assert.equal(
@@ -1832,6 +1839,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
      select $1, user_id, 'admin' from sessions where token_hash = $2 returning user_id`,
     [alphaId, hashSessionToken(betaAdmin.slice("em_session=".length))],
   );
+
   try {
     const list = async (organizerId: string) =>
       expectDeskResponse(
@@ -1839,6 +1847,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
           headers: { cookie: betaAdmin, "X-Organizer-Id": organizerId },
         }),
       );
+
     assert.ok(
       (await list(betaId)).quotations.some(
         ({ id }: { id: string }) => id === update.id,
@@ -1862,6 +1871,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
       [alphaId, membership.rows[0].user_id],
     );
   }
+
   const earlier = (
     await expectDeskResponse(request(`/quotations/${original.id}`, buyer))
   ).quotation;
@@ -1936,6 +1946,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   const siblingDate = "2099-07-12";
   const packageId: string = pkg.rows[0].id;
   const venueId: string = venue.rows[0].id;
+
   const intake = {
     ...submission(),
     requestedDays: [date, siblingDate].map((date) => ({
@@ -1946,6 +1957,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       services: [{ serviceId, requestedHours: 3 }],
     })),
   };
+
   const { inquiryId } = await expectDeskResponse(
     request(`/organizers/${betaId}/inquiries`, buyer, intake),
     201,
@@ -1963,20 +1975,25 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       },
     ],
   });
+
   const days = bookingRequest.eventDays.map((day: unknown) =>
     bookingEventDaySchema.parse(day),
   ) as BookingEventDay[];
+
   const [first, sibling] = days;
+
   for (const day of days) {
     assert.equal(day.venueId, venueId);
     assert.equal(day.services[0]?.requestedHours, 3);
     assert.equal(day.services[0]?.included, true);
   }
+
   const originalInput = await currentQuoteInput(call, first.id);
   assert.deepEqual(
     originalInput.items.map(({ type }) => type),
     ["package", "venue"],
   );
+
   const send = async (
     input: Awaited<ReturnType<typeof currentQuoteInput>>,
     expectedPendingReviewIds: string[] = [],
@@ -1990,6 +2007,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
         })
       ).quotation,
     );
+
   const firstQuote = await send(originalInput);
   assert.equal(firstQuote.totalAmountMinor, 1100000);
   assert.equal(firstQuote.eventDayId, first.id);
@@ -2034,7 +2052,9 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       },
     }),
   );
+
   const additional = expanded.days.find(({ date }) => date === additionalDate)!;
+
   assert.equal(additional.venueId, venueId);
   assert.equal(additional.packageId, null);
   assert.deepEqual(additional.services, []);
@@ -2053,9 +2073,11 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     ["package"],
   );
   const firstHistory = await call(`/quotations?eventDayId=${first.id}`, 200);
+
   const old = firstHistory.quotations.find(
     ({ id }: { id: string }) => id === firstQuote.id,
   );
+
   assert.deepEqual(old.items, firstQuote.items);
   assert.equal(old.status, "superseded");
   assert.equal(
@@ -2100,9 +2122,11 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   const proposal = await call(query, 200);
   assert.equal(proposal.customPackage.id, replacement.id);
   assert.notEqual(proposal.package?.id, replacement.id);
+
   const freshDay = inquiryWorkflowSchema
     .parse(await call("/workflow", 200))
     .days.find(({ id }) => id === first.id)!;
+
   await changeDayWorkflow(call, {
     kind: "save_day",
     eventDayId: first.id,
@@ -2151,6 +2175,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     ],
   );
   const dates = ["2099-07-08", "2099-07-09"];
+
   const { inquiryId, conversationId } = await expectDeskResponse(
     request(`/organizers/${organizer}/inquiries`, buyer, {
       ...submission(),
@@ -2162,6 +2187,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     }),
     201,
   );
+
   const path = `/v1/organizer-operations/inquiries/${inquiryId}`;
   const call = inquiryCaller(inquiryId, organizer, alphaAdmin);
   const manager = inquiryCaller(inquiryId, organizer, memberSystemAdmin);
@@ -2200,6 +2226,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     },
   ];
   let bookingRevision = initialWorkflow.bookingRevision;
+
   for (const [index, day] of initialWorkflow.days.entries()) {
     const response = await expectDeskResponse(
       request(
@@ -2210,9 +2237,11 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
       ),
     );
     bookingRevision = response.bookingRequest.updatedAt;
+
     const readback = response.bookingRequest.eventDays.find(
       ({ id }: { id: string }) => id === day.id,
     );
+
     assert.equal(readback.startsAt, times[index]!.startsAt);
     assert.equal(readback.endsAt, times[index]!.endsAt);
   }
@@ -2249,7 +2278,9 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     1_800_000,
   );
   const plan = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+
   const kept = plan.days.find(({ id }) => id === eventDayId)!;
+
   await changeDayWorkflow(call, {
     kind: "save_day",
     eventDayId,
@@ -2296,9 +2327,11 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   assert.equal(second.version, 2);
   assert.equal(second.previousQuotationId, first.id);
   assert.equal(second.totalAmountMinor, 1_800_000);
+
   const sentDay = inquiryWorkflowSchema
     .parse(await call("/workflow", 200))
     .days.find(({ id }) => id === eventDayId)!;
+
   for (const group of applicableInquiryDayChecks(sentDay))
     await changeDayWorkflow(call, {
       kind: "record_check",
@@ -2307,6 +2340,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
       status: "works",
       note: null,
     });
+
   const consultation = inquiryWorkflowSchema.parse(
     await changeDayWorkflow(call, {
       kind: "schedule_consultation",
@@ -2354,6 +2388,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     [organizer],
   );
   assert.equal(inactiveOwner.rowCount, 1);
+
   try {
     for (const { cookie, status, workspace } of [
       { cookie: buyer, status: 403, workspace: organizer },
@@ -2732,6 +2767,7 @@ test("inbox attention follows the last observed customer message across staff ro
      values ($1, 'Attention venue', 'attention-venue', 1500, now()) returning id`,
     [alphaId],
   );
+
   const updated = inquiryWorkflowSchema
     .parse(
       await changeDayWorkflow(call, {
@@ -2746,6 +2782,7 @@ test("inbox attention follows the last observed customer message across staff ro
       }),
     )
     .days.find(({ id }) => id === day.id)!;
+
   for (const group of applicableInquiryDayChecks(updated))
     await changeDayWorkflow(call, {
       kind: "record_check",
@@ -2754,6 +2791,7 @@ test("inbox attention follows the last observed customer message across staff ro
       status: "works",
       note: null,
     });
+
   const quote = quotationSchema.parse(
     (
       await call("/quotations/send", 200, {

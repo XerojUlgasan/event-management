@@ -73,14 +73,18 @@ export function updateBookingDraftData({
     // Reject the entire patch when it introduces an unavailable selection.
     // Existing archived choices remain visible so they can be removed.
     const unavailable = new Set(invalidSelections);
+
     const previousDays = new Map(
       (fields.requestedDays ?? []).map((day) => [day.eventDayId, day]),
     );
+
     const introducedInvalid = next.requestedDays?.some((day) => {
       const prior = previousDays.get(day.eventDayId);
+
       const priorServices = new Set(
         prior?.services?.map(({ serviceId }) => serviceId),
       );
+
       return Boolean(
         (day.packageId &&
           unavailable.has(day.packageId) &&
@@ -94,6 +98,7 @@ export function updateBookingDraftData({
         ),
       );
     });
+
     if (introducedInvalid) {
       const output = {
         status: "unchanged" as const,
@@ -106,6 +111,7 @@ export function updateBookingDraftData({
         output,
       });
       abortSignal?.throwIfAborted();
+
       return {
         ...output,
         missingFields: resolved.missingFields,

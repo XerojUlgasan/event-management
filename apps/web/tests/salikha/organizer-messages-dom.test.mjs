@@ -733,10 +733,12 @@ test("Event details shows day details and request information with accessible ta
   const original = overview.querySelector(".event-overview-record");
   assert.equal(original.open, false);
   assert.match(original.textContent, /Stated budgetFlexible.*Phone5551234567/);
+
   for (const action of ["Set follow-up", "Add consultation"]) {
     const button = find("button", action);
     assert.equal(button.getAttribute("aria-haspopup"), "dialog");
   }
+
   overviewTab.focus();
   await act(async () =>
     overviewTab.dispatchEvent(

@@ -29,12 +29,15 @@ export function InquiryQuotations({
   onOpenBooking?: () => void;
 }) {
   const [managePackage, setManagePackage] = useState(false);
+
   const day = inquiry.eventDays.find((entry) => entry.id === eventDayId);
+
   const closed =
     readOnly ||
     !!inquiryTerminalState(inquiry) ||
     !day ||
     (day.status !== "requested" && day.status !== "postponed");
+
   return (
     <section
       id={inquiryQuotationsId}

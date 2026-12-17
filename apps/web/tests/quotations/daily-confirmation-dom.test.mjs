@@ -6,10 +6,14 @@ import { createServer } from "vite";
 
 let server, window, React, act, createRoot, Panel;
 let payload, confirmationResponse;
+
 const requests = [];
+
 const originalFetch = globalThis.fetch;
+
 before(async () => {
   window = new Window({ url: "http://localhost/" });
+
   for (const name of [
     "window",
     "document",
@@ -27,9 +31,11 @@ before(async () => {
       writable: true,
     });
   }
+
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.fetch = async (url, options) => {
     requests.push({ url: String(url), ...options });
+
     return new Response(
       JSON.stringify(
         options.method === "POST" ? confirmationResponse : payload,
@@ -104,9 +110,11 @@ test("confirmation submits and displays the selected sent version", async () => 
       }),
     );
   });
+
   const button = [...container.querySelectorAll("button")].find(
     (item) => item.textContent === "Confirm day",
   );
+
   assert.ok(button);
   await act(async () => {
     button.click();

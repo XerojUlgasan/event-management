@@ -68,14 +68,17 @@ export function BookingDetails({
   requestActions: ReactNode;
 }) {
   const [pageTab, setPageTab] = useState<string>(initialSection);
+
   const [selectedDayId, setSelectedDayId] = useState(
     () =>
       [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
       "",
   );
+
   const selectedDay =
     item.eventDays.find((day) => day.id === selectedDayId) ??
     [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0];
+
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
@@ -96,10 +99,13 @@ export function BookingDetails({
 
   useEffect(() => {
     let active = true;
+
     if (!selectedDay) {
       setQuoteState("missing");
+
       return;
     }
+
     setQuoteState("loading");
     void getLatestSentQuotation(item.id, false, selectedDay.id).then(
       (quote) => {

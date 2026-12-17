@@ -11,7 +11,9 @@ const quotationHoursMigration = "20261122020100_quotation_booking_addon_hours";
 
 // Pin the intake validator to the contract tested by these migrations.
 const id = z.string().uuid().toLowerCase();
+
 const positiveWholeNumber = z.number().int().positive().max(2147483647);
+
 const servicePricingSchema = z
   .strictObject({
     hourlyRatePesos: positiveWholeNumber,
@@ -23,6 +25,7 @@ const servicePricingSchema = z
       (value.fixedPricePesos === null) === (value.includedHours === null),
     { message: "Fixed price and included hours must be provided together" },
   );
+
 const reviewedServiceSchema = z
   .strictObject({
     id: id.optional(),

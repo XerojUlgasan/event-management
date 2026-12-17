@@ -19,10 +19,13 @@ import { serviceError } from "../../utils/service-result.js";
 
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
 export function draftRevision(id: string, updatedAt: string) {
   const digest = hash([id, updatedAt]);
+
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
+
 const money = (value: number | null) =>
   value === null ? null : pesosToCentavos(value);
 
@@ -67,9 +70,13 @@ export async function dailyBasis(
     .where("d.id", "=", dayId)
     .where("b.id", "=", bookingId)
     .where("b.submitted_at", "is not", null);
+
   if (lock) dayQuery = dayQuery.forUpdate("d");
+
   const day = await dayQuery.executeTakeFirst();
+
   if (!day) return undefined;
+
   let pkgQuery = db
     .selectFrom("event_days_package as sel")
     .innerJoin("packages as p", "p.id", "sel.package_id")
@@ -96,11 +103,13 @@ export async function dailyBasis(
     .where("sel.event_day_id", "=", dayId)
     .where("s.organizer_id", "=", day.organizer_id)
     .orderBy("s.id");
+
   if (lock) {
     pkgQuery = pkgQuery.forShare("p");
     venueQuery = venueQuery.forShare("v");
     serviceQuery = serviceQuery.forShare("s");
   }
+
   const pkg = await pkgQuery.executeTakeFirst();
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
@@ -116,6 +125,7 @@ export async function dailyBasis(
     hourlyRateMinor: null,
     totalHours: null,
   };
+
   if (pkg)
     items.push({
       ...empty,
@@ -127,6 +137,7 @@ export async function dailyBasis(
       fixedPriceMinor: money(pkg.price),
       sortOrder: items.length,
     });
+
   if (venue)
     items.push({
       ...empty,
@@ -138,8 +149,10 @@ export async function dailyBasis(
       fixedPriceMinor: money(venue.fixed_price_pesos),
       sortOrder: items.length,
     });
+
   for (const service of services) {
     if (included.has(service.id)) continue;
+
     const hours =
       service.requested_hours === null ? null : Number(service.requested_hours);
     items.push({
@@ -159,6 +172,7 @@ export async function dailyBasis(
       sortOrder: items.length,
     });
   }
+
   const scope = {
     bookingRevision: day.booking_revision,
     day: {
@@ -180,6 +194,7 @@ export async function dailyBasis(
       s.selection_notes,
     ]),
   };
+
   const pricing = {
     package: pkg && [
       pkg.id,
@@ -203,7 +218,9 @@ export async function dailyBasis(
       s.archived_at,
     ]),
   };
+
   const offer = await findLatestSentQuotation(db, dayId);
+
   const draft = await db
     .selectFrom("event_days_quotations")
     .selectAll()
@@ -213,6 +230,7 @@ export async function dailyBasis(
     .$if(Boolean(offer), (q) => q.where("version", ">", offer!.version))
     .orderBy("version", "desc")
     .executeTakeFirst();
+
   return {
     day,
     pkg,
@@ -238,6 +256,7 @@ export function validateBasis(
     ["cancelled", "moved", "scheduled"].includes(basis.day.status)
   )
     return serviceError("This event day is closed for quotation", 409);
+
   if (
     basis.day.revision !== input.expectedDayUpdatedAt ||
     basis.scopeRevision !== input.expectedScopeRevision ||
@@ -253,24 +272,30 @@ export function validateBasis(
       "The event day, quotation or draft changed. Refresh before continuing",
       409,
     );
+
   if (
     basis.pkg?.archived_at ||
     basis.venue?.archived_at ||
     basis.services.some((s) => s.archived_at)
   )
     return serviceError("A selected catalog item is unavailable", 409);
+
   const key = (i: QuotationItemInput) =>
     `${i.type}:${i.packageId ?? i.venueId ?? i.serviceId ?? ""}`;
+
   const selected = basis.items.map(key).sort();
+
   const supplied = input.items
     .filter((i) => i.type !== "fee" && i.type !== "discount")
     .map(key)
     .sort();
+
   if (JSON.stringify(selected) !== JSON.stringify(supplied))
     return serviceError(
       "Quotation items must match the selected event day",
       400,
     );
+
   for (const item of input.items) {
     if (
       item.type === "service" &&
@@ -278,20 +303,24 @@ export function validateBasis(
       item.totalHours <= 0
     )
       return serviceError(`Enter positive whole hours for ${item.name}`, 400);
+
     if (item.fixedPriceMinor === null)
       return serviceError(
         `Set a fixed price for ${item.name} before saving`,
         400,
       );
+
     const original = basis.items.find(
       (selected) => key(selected) === key(item),
     );
+
     if (
       original?.fixedPriceMinor === null &&
       item.fixedPriceMinor === 0 &&
       item.hourlyRateMinor === null
     )
       return serviceError(`Set a price for ${item.name} before saving`, 400);
+
     if (
       item.type !== "service" &&
       (item.includedHours !== null ||
@@ -300,6 +329,7 @@ export function validateBasis(
     )
       return serviceError(`Invalid pricing for ${item.name}`, 400);
   }
+
   return null;
 }
 
@@ -318,6 +348,7 @@ export async function writeDraft(
         .where("quotation_id", "=", id)
         .execute()
     : [];
+
   if (basis.draft) {
     await trx
       .updateTable("event_days_quotations")
@@ -358,12 +389,14 @@ export async function writeDraft(
       })
       .execute();
   }
+
   const canonical = new Map(
     basis.items.map((item) => [
       `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
       item,
     ]),
   );
+
   if (input.items.length)
     await trx
       .insertInto("event_days_quotations_items")
@@ -372,6 +405,7 @@ export async function writeDraft(
           const original = canonical.get(
             `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
           );
+
           const existing = oldItems.find(
             (row) =>
               row.id === item.id &&
@@ -380,6 +414,7 @@ export async function writeDraft(
               row.venue_id === item.venueId &&
               row.service_id === item.serviceId,
           );
+
           return {
             id: existing?.id ?? randomUUID(),
             quotation_id: id,
@@ -403,11 +438,13 @@ export async function writeDraft(
         }),
       )
       .execute();
+
   const saved = await trx
     .selectFrom("event_days_quotations")
     .select(utcTimestampSql("updated_at").as("revision_timestamp"))
     .where("id", "=", id)
     .executeTakeFirstOrThrow();
+
   return {
     id,
     version: version!,
@@ -417,14 +454,20 @@ export async function writeDraft(
 
 export function validateSendItems(items: QuotationItemInput[]) {
   let total = 0n;
+
   if (!items.length) return "Add at least one item to the quotation";
+
   for (const item of items) {
     const amount = quotationItemAmount(item);
+
     if (amount === null)
       return `Set valid pricing and whole hours for ${item.name}`;
+
     total += BigInt(amount) * (item.type === "discount" ? -1n : 1n);
   }
+
   if (total < 0n || total > BigInt(Number.MAX_SAFE_INTEGER))
     return "Quotation total is outside the supported range";
+
   return null;
 }

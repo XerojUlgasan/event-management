@@ -991,6 +991,7 @@ test("old general threads stay available", async () => {
   ]) {
     assert.equal(thread.conversation[field], null);
   }
+
   for (const field of ["packageId", "packageName", "guestCount"]) {
     assert.equal(field in thread.conversation, false);
   }
@@ -1082,9 +1083,11 @@ test("multi-day booking appears once in the organizer inbox", async () => {
     await call("/messages/conversations", "GET", undefined, chatCustomerCookie),
     200,
   );
+
   const linked = customerList.conversations.find(
     (row: any) => row.bookingRequestId === booking.id,
   );
+
   assert.ok(linked);
   assert.equal(linked.eventPreferredDate, "2099-02-01");
   await read(

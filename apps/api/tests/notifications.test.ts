@@ -166,6 +166,7 @@ async function createBooking(customer: Account, packageId?: string) {
     }),
     201,
   );
+
   const { bookingRequest } = (await result.json()) as {
     bookingRequest: { id: string };
   };
@@ -413,6 +414,7 @@ test("daily quotation notifications correlate historical versions and exclude fo
     "insert into conversations (id, organizer_id, customer_id, booking_request_id) values ($1, $2, $3, $4)",
     [conversationId, testOrganizerId, customer.id, bookingId],
   );
+
   for (let i = 0; i < 2; i++)
     await pool.query(
       "insert into event_days (id, booking_request_id, event_date) values ($1, $2, $3)",
@@ -442,12 +444,14 @@ test("daily quotation notifications correlate historical versions and exclude fo
       price: 150000,
     },
   ];
+
   for (const quote of specs) {
     if (quote.version === 2)
       await pool.query(
         "update event_days_quotations set status = 'superseded', superseded_at = now() where id = $1",
         [quoteIds[0]],
       );
+
     await pool.query(
       "insert into event_days_quotations (id, event_day_id, version, created_by, previous_quotation_id, revision_reason) values ($1, $2, $3, $4, $5, $6)",
       [
@@ -502,6 +506,7 @@ test("daily quotation notifications correlate historical versions and exclude fo
       );
     });
   }
+
   await db
     .updateTable("packages")
     .set({ name: "Renamed package", price: 9999 })
@@ -511,20 +516,25 @@ test("daily quotation notifications correlate historical versions and exclude fo
     "select quotation_id, name, sum(fixed_price_minor)::integer as total from event_days_quotations_items where quotation_id = any($1::uuid[]) group by quotation_id, name",
     [quoteIds],
   );
+
   for (const quote of specs) {
     const item = items.rows.find((row) => row.quotation_id === quote.id);
+
     assert.equal(item?.name, "Original package");
     assert.equal(item?.total, quote.price);
   }
+
   for (const runtime of [app, edge]) {
     const page = await notifications(customer, undefined, runtime);
     assert.equal(page.unreadCount, 3);
+
     for (const quote of specs) {
       const notice = page.notifications.find(
         (item) =>
           item.type === "quotation_sent" &&
           item.payload.quotationId === quote.id,
       );
+
       assert.ok(notice && notice.type === "quotation_sent");
       assert.deepEqual(notice.payload, {
         bookingRequestId: bookingId,
@@ -538,18 +548,23 @@ test("daily quotation notifications correlate historical versions and exclude fo
         preferredDate: quote.date,
       });
     }
+
     assert.equal(
       (await notifications(foreign, undefined, runtime)).unreadCount,
       0,
     );
   }
+
   const original = await notifications(customer);
+
   const target = original.notifications.find(
     (item) =>
       item.type === "quotation_sent" &&
       item.payload.quotationId === quoteIds[0],
   );
+
   assert.ok(target && target.type === "quotation_sent");
+
   for (const mismatch of [
     { bookingRequestId: randomUUID() },
     { eventDayId: dayIds[1] },
@@ -566,6 +581,7 @@ test("daily quotation notifications correlate historical versions and exclude fo
     assert.equal(page.unreadCount, 2);
     assert.ok(!page.notifications.some((item) => item.id === target.id));
   }
+
   await db
     .updateTable("notifications")
     .set({ payload: target.payload })

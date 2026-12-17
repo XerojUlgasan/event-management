@@ -16,6 +16,7 @@ import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import { testOrganizerId } from "./helpers/test-organizer.js";
 
 const database = `em_quote_test_${randomUUID().replaceAll("-", "")}`;
+
 let app: typeof import("../src/app.js").app;
 let db: typeof import("../src/db/client.js").db;
 let adminPool: Pool;
@@ -46,12 +47,14 @@ before(async () => {
   await adminPool.query(`CREATE DATABASE "${database}"`);
   pool = new Pool({ ...connection, database });
   const root = new URL("../prisma/migrations/", import.meta.url);
+
   for (const entry of (await readdir(root, { withFileTypes: true }))
     .filter((e) => e.isDirectory())
     .sort((a, b) => a.name.localeCompare(b.name)))
     await pool.query(
       await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
     );
+
   await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
@@ -67,7 +70,9 @@ before(async () => {
       "insert into sessions (user_id, token_hash, expires_at) values ($1,$2,now() + interval '1 hour')",
       [id, hashSessionToken(token)],
     );
+
     if (role === "admin") await grantLegacyAdmin(pool, id);
+
     return { id, cookie: `em_session=${token}` };
   }
   const admin = await session("admin");
@@ -101,6 +106,7 @@ before(async () => {
 after(async () => {
   await db?.destroy();
   await pool?.end();
+
   if (adminPool) {
     try {
       await adminPool.query(`DROP DATABASE IF EXISTS "${database}"`);
@@ -127,10 +133,13 @@ function call(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
+
 async function read(response: Response, status: number): Promise<any> {
   assert.equal(response.status, status, await response.clone().text());
+
   return response.json();
 }
+
 async function fixture(withConversation = true) {
   const bookingId = randomUUID(),
     friday = randomUUID(),
@@ -147,13 +156,16 @@ async function fixture(withConversation = true) {
     "insert into event_days_services (event_day_id, service_id, requested_hours, added_by) values ($1,$3,6,'customer'),($2,$3,3,'customer')",
     [friday, saturday, serviceId],
   );
+
   if (withConversation)
     await pool.query(
       "insert into conversations (organizer_id, booking_request_id, customer_id) values ($1,$2,$3)",
       [testOrganizerId, bookingId, customerId],
     );
+
   return { bookingId, friday, saturday };
 }
+
 async function prepare(
   bookingId: string,
   dayId: string,
@@ -167,6 +179,7 @@ async function prepare(
     )
   ).preparation;
 }
+
 function sendInput(preparation: QuotationPreparation) {
   return {
     eventDayId: preparation.eventDayId,
@@ -322,6 +335,7 @@ test("failed delivery rolls back the header, items, notification and audit", asy
     ),
     409,
   );
+
   for (const [table, column] of [
     ["event_days_quotations", "id"],
     ["event_days_quotations_items", "quotation_id"],
@@ -341,6 +355,7 @@ test("simultaneous sends cannot both replace the same day", async () => {
   const { bookingId, friday } = await fixture();
   const preparation = await prepare(bookingId, friday);
   const requests = [sendInput(preparation), sendInput(preparation)];
+
   const responses = await Promise.all(
     requests.map((input) =>
       call(
@@ -350,6 +365,7 @@ test("simultaneous sends cannot both replace the same day", async () => {
       ),
     ),
   );
+
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
   const result = await pool.query(
     "select count(*)::int as n from event_days_quotations where event_day_id=$1 and status='sent'",
@@ -366,11 +382,13 @@ test("editing a saved draft retains its quote ID and first delivery stays at ver
   const first = (
     await read(await call(`${prefix}/draft`, "POST", draftInput), 200)
   ).draft;
+
   const headers = () =>
     pool.query<{ id: string; version: number; status: string }>(
       "select id, version, status from event_days_quotations where event_day_id=$1",
       [friday],
     );
+
   const {
     rows: [original],
   } = await headers();
@@ -466,11 +484,13 @@ test("drafts leave reviews pending and stale keep cannot clear a later review", 
     expectedPendingReviewIds: _expected,
     ...draftInput
   } = draft;
+
   const unpriced = {
     ...draftInput,
     revisionReason: "Venue changed",
     items: draftInput.items.map((item) => ({ ...item, fixedPriceMinor: null })),
   };
+
   await read(await call(`${prefix}/draft`, "POST", unpriced), 400);
   assert.equal(
     (
@@ -502,7 +522,9 @@ test("drafts leave reviews pending and stale keep cannot clear a later review", 
   const workflow = inquiryWorkflowSchema.parse(
     await read(await call(workflowPath), 200),
   );
+
   const day = workflow.days.find(({ id }) => id === friday);
+
   assert.ok(day);
   await read(
     await call(workflowPath, "POST", {
@@ -595,6 +617,7 @@ test("failed revision delivery preserves the sent quote and pending review until
   await pool.query(
     "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on messages for each row execute function quote_test_fail_delivery()",
   );
+
   try {
     const failed = await call(
       `/organizer-operations/inquiries/${bookingId}/quotations/send`,
@@ -607,6 +630,7 @@ test("failed revision delivery preserves the sent quote and pending review until
       "drop trigger quote_test_fail_delivery on messages; drop function quote_test_fail_delivery()",
     );
   }
+
   assert.equal(
     (
       await pool.query("select status from event_days_quotations where id=$1", [

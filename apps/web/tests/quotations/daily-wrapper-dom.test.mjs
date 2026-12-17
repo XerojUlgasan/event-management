@@ -5,8 +5,10 @@ import { Window } from "happy-dom";
 import { createServer } from "vite";
 
 let window, server, React, act, createRoot, InquiryQuotations;
+
 before(async () => {
   window = new Window({ url: "http://localhost/" });
+
   for (const name of [
     "window",
     "document",
@@ -23,6 +25,7 @@ before(async () => {
       configurable: true,
       writable: true,
     });
+
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   React = await import("react");
   ({ act } = React);
@@ -69,6 +72,7 @@ after(async () => {
   window.close();
   delete globalThis.quotationBoundaryProps;
 });
+
 const inquiry = {
   id: "inquiry",
   status: "accepted",
@@ -78,6 +82,7 @@ const inquiry = {
     { id: "day-2", status: "requested" },
   ],
 };
+
 async function render(day) {
   globalThis.quotationBoundaryProps = undefined;
   const container = document.createElement("div");
@@ -92,8 +97,10 @@ async function render(day) {
       }),
     ),
   );
+
   return { container, root };
 }
+
 test("only selected requested day is editable", async () => {
   let view = await render("day-2");
   assert.equal(globalThis.quotationBoundaryProps.eventDayId, "day-2");

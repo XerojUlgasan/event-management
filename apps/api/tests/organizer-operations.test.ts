@@ -181,6 +181,7 @@ async function historicalDraft(
     ])
     .returning("id")
     .execute();
+
   return { ...quote, lineIds: lines.map(({ id }) => id) };
 }
 
@@ -196,6 +197,7 @@ async function deliverHistoricalQuote(
         .set({ status: "superseded", superseded_at: sentAt })
         .where("id", "=", previousId)
         .execute();
+
     await trx
       .updateTable("event_days_quotations")
       .set({ status: "sent", sent_at: sentAt })
@@ -569,6 +571,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   await call(next, 400, firstAdmin);
   assert.deepEqual((await call(quotePath, 200, firstAdmin)).quotations, []);
   const currentPath = `${quotePath}/${sent.id}`;
+
   const packageItem = (id: string, price: number) => ({
     id,
     type: "package",
@@ -584,6 +587,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     sortOrder: 0,
     amountMinor: price,
   });
+
   const currentDetail = {
     ...summary,
     conversationId,
@@ -952,11 +956,13 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       (await call(`${desk}/quotations/prepare?eventDayId=${dayId}`, 200, admin))
         .preparation,
     );
+
   async function price(
     revisionReason: string | null = null,
     expectedPendingReviewIds: string[] = [],
   ) {
     const current = await prepare();
+
     return {
       requestId: randomUUID(),
       eventDayId: dayId,
@@ -1038,10 +1044,12 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     "guest_count",
     "service",
   ]);
+
   const revision = await price(
     "Revised headcount and service hours",
     pending.map(({ id }) => id),
   );
+
   const threadPath = `/messages/conversations/${receipt.conversationId}`;
   const beforeMessages = (await call(threadPath, 200, customer)).messages;
   const originalQuote = (await call(`/quotations/${first.id}`, 200, customer))
@@ -1052,6 +1060,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     CREATE TRIGGER reject_test_milestone BEFORE INSERT ON messages
       FOR EACH ROW WHEN (NEW.quotation_id IS NOT NULL) EXECUTE FUNCTION reject_test_milestone();
   `);
+
   try {
     await call(sendPath, 500, admin, revision);
     assert.deepEqual(
@@ -1156,6 +1165,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
     .returning("id")
     .execute();
   await recordSubmissionAudit(pool, booking.id);
+
   const eventDay = (
     bookingId: string,
     date: string,
@@ -1167,6 +1177,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
     starts_at: status === "requested" ? null : `${date}T02:00:00.000Z`,
     ends_at: status === "requested" ? null : `${date}T05:00:00.000Z`,
   });
+
   const [second, first, cancelled, requested, foreignDay, , legacyDay] =
     await db
       .insertInto("event_days")
@@ -2231,6 +2242,7 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     ])
     .returning("id")
     .execute();
+
   for (const day of days)
     await db
       .insertInto("event_days_package")
@@ -2241,7 +2253,9 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
         notes: null,
       })
       .execute();
+
   const quotes = [];
+
   for (const day of days) {
     const quote = await db
       .insertInto("event_days_quotations")
@@ -2264,7 +2278,9 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       .execute();
     quotes.push(quote);
   }
+
   const workflowPath = `/organizer-operations/inquiries/${booking.id}/workflow`;
+
   for (const day of days) {
     const workflow = await call(workflowPath, 200, manager);
     await call(workflowPath, 200, manager, {
@@ -2280,6 +2296,7 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       },
     });
   }
+
   await db
     .insertInto("event_days_quotation_reviews")
     .values({
@@ -2374,9 +2391,11 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     .where("id", "=", pkg.id)
     .execute();
   const workflow = await call(workflowPath, 200, manager);
+
   const confirmedDay = workflow.days.find(
     (day: { id: string }) => day.id === days[0]!.id,
   );
+
   assert.equal(confirmedDay.packageName, "Daily package");
   assert.equal(
     workflow.days.find((day: { id: string }) => day.id === days[1]!.id)
@@ -2391,13 +2410,16 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     { action: "create" },
   );
   const originalToken = new URL(beforeMove.url).hash.slice(1);
+
   const openTimeline = async (token: string, status: number) => {
     const response = await app.request("/v1/staff-timeline", {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(response.status, status, await response.clone().text());
+
     return response.json();
   };
+
   await openTimeline(originalToken, 200);
 
   const moved = await call(workflowPath, 200, manager, {
@@ -2421,12 +2443,15 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       checks: { date_and_crew: { status: "works", note: null } },
     },
   });
+
   const original = moved.days.find(
     (day: { id: string }) => day.id === confirmedDay.id,
   );
+
   const replacement = moved.days.find(
     (day: { id: string }) => day.id === original.replacementEventDayId,
   );
+
   assert.equal(original.status, "moved");
   assert.equal(replacement.status, "scheduled");
   assert.equal(replacement.packageId, confirmedDay.packageId);

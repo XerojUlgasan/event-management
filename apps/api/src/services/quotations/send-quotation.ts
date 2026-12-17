@@ -30,6 +30,7 @@ export async function sendQuotationService(
   const requestDigest = createHash("sha256")
     .update(JSON.stringify(input))
     .digest("hex");
+
   try {
     return await db.transaction().execute(async (trx) => {
       const booking = await trx
@@ -39,10 +40,14 @@ export async function sendQuotationService(
         .where("submitted_at", "is not", null)
         .forUpdate()
         .executeTakeFirst();
+
       if (!booking) return serviceError("Booking request not found", 404);
+
       if (!(await hasActiveQuotationManager(trx, booking.organizer_id, actor)))
         return serviceError("Organizer management access required", 403);
+
       const audit = await findQuoteSendAuditData(trx, input.requestId);
+
       if (audit) {
         if (
           audit.action === "quotation.sent" &&
@@ -59,6 +64,7 @@ export async function sendQuotationService(
           audit.metadata.eventDayId === input.eventDayId
         ) {
           const prior = await findQuoteData(trx, audit.entity_id);
+
           if (
             prior &&
             prior.booking_request_id === bookingId &&
@@ -66,20 +72,27 @@ export async function sendQuotationService(
           )
             return quotationDto(prior);
         }
+
         return serviceError(
           "Quotation send request ID has already been used",
           409,
         );
       }
+
       const basis = await dailyBasis(trx, bookingId, input.eventDayId, true);
+
       if (!basis) return serviceError("Event day not found", 404);
+
       const error = validateBasis(basis, input);
+
       if (error) return error;
+
       if (!booking.customer_id)
         return serviceError(
           "Customer account is required for quotation delivery",
           409,
         );
+
       if (
         (basis.offer && !input.revisionReason) ||
         (!basis.offer && input.revisionReason)
@@ -88,8 +101,11 @@ export async function sendQuotationService(
           "Revision reason must match the current offer",
           400,
         );
+
       const invalid = validateSendItems(input.items);
+
       if (invalid) return serviceError(invalid, 400);
+
       const pending = basis.offer
         ? await trx
             .selectFrom("event_days_quotation_reviews")
@@ -99,7 +115,9 @@ export async function sendQuotationService(
             .orderBy("id")
             .execute()
         : [];
+
       const ids = pending.map((row) => row.id).sort();
+
       if (
         JSON.stringify(ids) !==
         JSON.stringify([...input.expectedPendingReviewIds].sort())
@@ -108,6 +126,7 @@ export async function sendQuotationService(
           "The quotation reviews changed. Refresh before sending",
           409,
         );
+
       const { id: quotationId, version } = await writeDraft(
         trx,
         basis,
@@ -115,6 +134,7 @@ export async function sendQuotationService(
         input,
       );
       const now = new Date();
+
       if (basis.offer)
         await trx
           .updateTable("event_days_quotations")
@@ -122,6 +142,7 @@ export async function sendQuotationService(
           .where("id", "=", basis.offer.id)
           .where("status", "=", "sent")
           .executeTakeFirst();
+
       await trx
         .updateTable("event_days_quotations")
         .set({ status: "sent", sent_at: now, updated_at: now })
@@ -134,7 +155,9 @@ export async function sendQuotationService(
         actor,
         quotationId,
       );
+
       if (!conversationId) throw new MissingConversation();
+
       await createAuditEventData(trx, {
         id: input.requestId,
         organizer_id: booking.organizer_id,
@@ -166,6 +189,7 @@ export async function sendQuotationService(
           },
         },
       );
+
       if (ids.length)
         await trx
           .updateTable("event_days_quotation_reviews")
@@ -174,13 +198,17 @@ export async function sendQuotationService(
           .where("quotation_id", "=", basis.offer!.id)
           .where("status", "=", "pending")
           .execute();
+
       const sent = await findQuoteData(trx, quotationId);
+
       if (!sent) throw new Error("Saved quotation could not be read");
+
       return quotationDto(sent);
     });
   } catch (error) {
     if (error instanceof MissingConversation)
       return serviceError("Linked conversation not found", 409);
+
     if (
       error &&
       typeof error === "object" &&
@@ -193,6 +221,7 @@ export async function sendQuotationService(
         "Quotation send request ID has already been used",
         409,
       );
+
     throw error;
   }
 }
