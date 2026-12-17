@@ -8,11 +8,11 @@ import {
   Select,
   Textarea,
   useNotifications,
-  type FormFieldControlProps,
 } from "@event-management/ui";
+import type { CreateBookingRequestInput } from "@event-management/contracts/booking-requests";
 import {
-  MAX_EVENT_TYPE_LENGTH,
   MAX_CONTACT_NAME_LENGTH,
+  MAX_EVENT_TYPE_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
 import {
@@ -27,15 +27,9 @@ import {
   philippineMobileValidationMessage,
   sanitizePhilippineMobileDigitInput,
 } from "@event-management/contracts/philippine-mobile";
-import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  requestedDateFields,
-  requestedDateErrors,
-} from "../../lib/utils/booking-requests/booking-dates";
-import { InquiryDateFields, SavedDateNote } from "./InquiryDateFields";
 import { ApiError } from "../../lib/http/request";
-import { priceLabel } from "../../lib/utils/formatting/money";
 import { AuthProvider } from "../../lib/auth/AuthProvider";
 import { getMe, type Profile } from "../../lib/data/auth/session";
 import { createBookingRequest } from "../../lib/data/booking-requests/requests";
@@ -43,187 +37,83 @@ import {
   getPackage,
   type PublicPackage,
 } from "../../lib/data/catalog/packages";
+import { getService } from "../../lib/data/catalog/services";
+import { getPublicOrganizerDirectory } from "../../lib/data/catalog/public-discovery";
+import { getStorefrontCatalog } from "../../lib/data/salikha/storefront";
 import {
   clearBookingDraft,
   readBookingDraft,
   saveBookingDraft,
   type BookingDraftFields,
 } from "../../lib/services/booking-requests/booking-draft";
-
 import { canUseCustomerWorkspace } from "../app/routes";
 import { AuthDialog } from "../auth/AuthDialog";
-import {
-  BookingAddons,
-  includedServiceIds,
-  validAddonHours,
-} from "./BookingAddons";
+import { ManualBookingDays } from "./ManualBookingDays";
+import { manualDayError, newManualDay } from "./manual-booking-days";
 
 const OTHER = "__other__";
 
-const BOOKING_STEPS = [
-  { id: 1, label: "Event details" },
-  { id: 2, label: "Contact" },
-  { id: 3, label: "Add-ons" },
-  { id: 4, label: "Review" },
-] as const;
-
-type BookingFormStep = (typeof BOOKING_STEPS)[number]["id"];
-
-type ValidateScope = "event" | "contact" | "all";
-
-const COMMON_EVENT_TYPES: readonly string[] = [
-  "Birthday",
-  "Wedding",
-  "Corporate",
-];
+const EVENT_TYPES = ["Birthday", "Wedding", "Corporate"];
 
 type Fields = BookingDraftFields;
 
-type Errors = Partial<Record<keyof Fields, string>>;
-
-function validate(
-  fields: Fields,
-  requireName = true,
-  scope: ValidateScope = "all",
-): Errors {
-  const errors: Errors = {};
-  const checkEvent = scope === "event" || scope === "all";
-  const checkContact = scope === "contact" || scope === "all";
-
-  if (checkEvent) {
-    const eventType =
-      fields.eventType === OTHER
-        ? fields.customEventType.trim()
-        : fields.eventType.trim();
-
-    if (!fields.eventType) errors.eventType = "Choose an event type.";
-    else if (!eventType) errors.customEventType = "Enter your event type.";
-    else if (eventType.length > MAX_EVENT_TYPE_LENGTH)
-      errors[fields.eventType === OTHER ? "customEventType" : "eventType"] =
-        `Use ${MAX_EVENT_TYPE_LENGTH} characters or fewer.`;
-
-    if (Object.keys(requestedDateErrors(fields)).length)
-      errors.dates = "Check the dates below.";
-
-    if (fields.specialRequests.trim().length > MAX_SPECIAL_REQUESTS_LENGTH)
-      errors.specialRequests = `Use ${MAX_SPECIAL_REQUESTS_LENGTH} characters or fewer.`;
-  }
-
-  if (checkContact) {
-    if (requireName) {
-      const nameMessage = personNameValidationMessage(fields.contactName);
-
-      if (nameMessage) errors.contactName = nameMessage;
-      else if (fields.contactName.trim().length > MAX_CONTACT_NAME_LENGTH)
-        errors.contactName = `Use ${MAX_CONTACT_NAME_LENGTH} characters or fewer.`;
-    }
-
-    const phoneMessage = philippineMobileValidationMessage(fields.phoneNumber);
-
-    if (phoneMessage) errors.phoneNumber = phoneMessage;
-  }
-
-  return errors;
-}
-
-export function BookingRequestDialog({
-  item: initialItem,
-  organizerName,
-  resume = false,
-  onClose,
-  conversationId,
-  onSubmitted,
-}: {
+type Props = {
   item: PublicPackage | null;
   organizerName?: string | null;
   conversationId?: string;
   onSubmitted?: () => void;
   resume?: boolean;
   onClose: () => void;
-}) {
+};
+
+export function BookingRequestDialog({
+  item: initialItem,
+  organizerName,
+  conversationId,
+  onSubmitted,
+  resume = false,
+  onClose,
+}: Props) {
   const { notify, notifyError } = useNotifications();
   const saved = resume ? readBookingDraft() : null;
-  const [item, setItem] = useState(initialItem);
-  const [packageChanged, setPackageChanged] = useState(false);
 
   const [fields, setFields] = useState<Fields>(() => {
     const old = saved?.fields;
-    const oldType = typeof old?.eventType === "string" ? old.eventType : "";
-    const options = COMMON_EVENT_TYPES;
-    const custom =
-      oldType === OTHER ||
-      oldType === "Other" ||
-      (!!oldType && !options.includes(oldType));
 
     return {
-      eventType: oldType ? (custom ? OTHER : oldType) : "",
-      customEventType: custom
-        ? oldType === OTHER
-          ? typeof old?.customEventType === "string"
-            ? old.customEventType
-            : ""
-          : oldType === "Other"
-            ? ""
-            : oldType
-        : "",
-      savedDateNote: old?.savedDateNote,
-      dates:
-        Array.isArray(old?.dates) &&
-        old.dates.every((date) => typeof date === "string") &&
-        old.dates.length
-          ? old.dates
-          : [""],
-      contactName: typeof old?.contactName === "string" ? old.contactName : "",
-      phoneNumber: parsePhilippineMobileDigits(
-        typeof old?.phoneNumber === "string" ? old.phoneNumber : "",
-      ),
-      specialRequests:
-        typeof old?.specialRequests === "string" ? old.specialRequests : "",
+      eventType: old?.eventType ?? "",
+      customEventType: old?.customEventType ?? "",
+      contactName: old?.contactName ?? "",
+      phoneNumber: parsePhilippineMobileDigits(old?.phoneNumber ?? ""),
+      specialRequests: old?.specialRequests ?? "",
+      days: old?.days?.length ? old.days : [newManualDay(initialItem)],
+      budget: old?.budget ?? "",
+      timeZone:
+        old?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      submissionKey: old?.submissionKey ?? crypto.randomUUID(),
+      attemptCustomerId: old?.attemptCustomerId,
     };
   });
 
-  const timeZone =
-    saved?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-  const [addons, setAddons] = useState(() => saved?.addons ?? []);
-
-  const included = includedServiceIds(item);
-
-  const needsAddonReview = addons.some(
-    (row) =>
-      !validAddonHours(row) ||
-      row.needsReview ||
-      included.has(row.service.id.toLowerCase()),
-  );
-
-  const [step, setStep] = useState<BookingFormStep>(() => (saved ? 4 : 1));
-
-  const [touched, setTouched] = useState<
-    Partial<Record<keyof Fields, boolean>>
-  >({});
+  const timeZone = fields.timeZone;
+  const [step, setStep] = useState(saved ? 3 : 1);
   const [auth, setAuth] = useState<
     "loading" | "customer" | "signed-out" | "admin" | "error"
   >("loading");
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [busy, setBusy] = useState(false);
-  const [signInOpen, setSignInOpen] = useState(false);
-
-  const [noteOpen, setNoteOpen] = useState(() => !!fields.specialRequests);
-
-  const [error, setError] = useState(
-    saved && saved.timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone
-      ? "Your browser time zone changed. Your request still uses the saved time zone; please review your dates."
-      : "",
-  );
   const [submitted, setSubmitted] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null),
-    summary = useRef<HTMLDivElement>(null),
-    formError = useRef<HTMLParagraphElement>(null),
-    heading = useRef<HTMLHeadingElement>(null),
-    nameEdited = useRef(false);
-  const currentFields = useRef(fields);
-  currentFields.current = fields;
-  const titleId = useId(),
-    prefix = useId();
+  const [signInOpen, setSignInOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [venues, setVenues] = useState<{ id: string; name: string }[]>([]);
+  const [venueError, setVenueError] = useState("");
+  const [venueRetry, setVenueRetry] = useState(0);
+  const [venueReady, setVenueReady] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lock = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const title = useId();
+
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null;
     dialog.current?.showModal();
@@ -233,724 +123,632 @@ export function BookingRequestDialog({
       trigger?.focus();
     };
   }, []);
-
-  const applyProfile = (profile: Profile, afterSignIn = false) => {
-    const isCustomer = canUseCustomerWorkspace(profile);
-    setAuth(isCustomer ? "customer" : "admin");
-    const name =
-      currentFields.current.contactName.trim() ||
-      (!nameEdited.current ? profile.displayName?.trim() : "") ||
-      "";
-
-    if (name && !currentFields.current.contactName.trim())
-      setFields((current) => ({ ...current, contactName: name }));
-
-    if (!isCustomer) return;
-
-    if (name) {
-      if (afterSignIn) {
-        setError("");
-        setStep(4);
-      }
-
-      return;
-    }
-
-    if (!resume && !afterSignIn) return;
-
-    setStep(2);
-    setError("Please add a contact person before submitting your request.");
-    requestAnimationFrame(() =>
-      document.getElementById(`${prefix}-contactName`)?.focus(),
-    );
-  };
-
-  const checkAuth = () => {
+  function applyProfile(next: Profile) {
+    setProfile(next);
+    setAuth(canUseCustomerWorkspace(next) ? "customer" : "admin");
+    setFields((current) => ({
+      ...current,
+      contactName: current.contactName || next.displayName || "",
+    }));
+  }
+  function checkAuth() {
     setAuth("loading");
     getMe()
-      .then((profile) => applyProfile(profile))
-      .catch((cause) => {
+      .then(applyProfile)
+      .catch((cause) =>
         setAuth(
           cause instanceof ApiError && cause.status === 401
             ? "signed-out"
             : "error",
-        );
-
-        if (!(cause instanceof ApiError && cause.status === 401))
-          notifyError("Unable to check your session. Try again.");
-      });
-  };
-
+        ),
+      );
+  }
   useEffect(() => {
     checkAuth();
   }, []);
   useEffect(() => {
-    if (step === 4) heading.current?.focus();
+    let active = true;
+    setVenueError("");
+    setVenueReady(false);
+    void (async () => {
+      const directory = await getPublicOrganizerDirectory();
+
+      // Manual booking POST uses this fixed organizer ID on the server.
+      const organizer = directory.find(
+        (entry) => entry.id === "00000000-0000-4000-8000-000000000001",
+      );
+
+      if (!organizer) throw new Error("Organizer unavailable");
+
+      const catalog = await getStorefrontCatalog(organizer.slug);
+
+      if (active) {
+        setVenues(
+          catalog.items
+            .filter((item) => item.collection === "venues")
+            .map(({ id, name }) => ({ id, name })),
+        );
+        setVenueReady(true);
+      }
+    })().catch(() => {
+      if (active)
+        setVenueError(
+          "Venues are unavailable. You can retry or continue without one.",
+        );
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [venueRetry]);
+  useEffect(() => {
+    heading.current?.focus();
   }, [step]);
-  const errors = validate(
-    fields,
-    auth === "customer",
-    step === 1 ? "event" : "contact",
-  );
 
-  const change = (key: keyof Fields, value: string) => {
-    if (key === "contactName") nameEdited.current = true;
+  function update(changes: Partial<Fields>) {
+    setFields((current) => ({ ...current, ...changes }));
+  }
+  function persist(next: Fields) {
+    saveBookingDraft({ item: initialItem, fields: next });
 
-    setFields((current) => ({
-      ...current,
-      [key]:
-        key === "phoneNumber"
-          ? sanitizePhilippineMobileDigitInput(value)
-          : key === "contactName"
-            ? sanitizePersonNameInput(value)
-            : value,
-    }));
-  };
-
-  const cancel = () => {
-    clearBookingDraft();
-    onClose();
-  };
-
-  const refreshPackage = async () => {
-    if (!item) return;
-
-    setBusy(true);
+    return true;
+  }
+  useEffect(() => {
+    if (submitted) return;
 
     try {
-      setItem(await getPackage(item.id));
-      setPackageChanged(false);
+      persist(fields);
+    } catch {
       setError(
-        "Package details refreshed. Review your request before submitting.",
+        "This tab could not save your request. Check browser storage before continuing.",
       );
-    } catch (cause) {
-      setError(notifyError(cause, "Unable to refresh this package."));
-    } finally {
-      setBusy(false);
-      requestAnimationFrame(() => formError.current?.focus());
     }
-  };
+  }, [fields, submitted]);
+  function validate() {
+    const event =
+      fields.eventType === OTHER
+        ? fields.customEventType.trim()
+        : fields.eventType.trim();
 
-  const submit = async () => {
-    const found = validate(fields);
+    if (!event || event.length > MAX_EVENT_TYPE_LENGTH)
+      return "Enter an event type.";
 
-    if (Object.keys(found).length) {
-      setTouched(
-        Object.fromEntries(Object.keys(found).map((key) => [key, true])),
-      );
+    const dayError = manualDayError(fields.days);
 
-      if (found.contactName || found.phoneNumber) setStep(2);
-      else if (
-        found.eventType ||
-        found.customEventType ||
-        found.dates ||
-        found.specialRequests
+    if (dayError) return dayError;
+
+    if (
+      fields.days.some(
+        (day) =>
+          day.venue &&
+          (!venueReady || !venues.some((venue) => venue.id === day.venue?.id)),
       )
-        setStep(1);
-      else setStep(3);
+    )
+      return "A selected venue is unavailable. Retry the venue list or remove it.";
 
-      requestAnimationFrame(() => summary.current?.focus());
+    if (
+      personNameValidationMessage(fields.contactName) ||
+      fields.contactName.trim().length > MAX_CONTACT_NAME_LENGTH
+    )
+      return "Enter a valid contact name.";
+
+    if (philippineMobileValidationMessage(fields.phoneNumber))
+      return "Enter a valid Philippine mobile number.";
+
+    if (
+      fields.budget.trim().length > MAX_EVENT_TYPE_LENGTH ||
+      fields.specialRequests.trim().length > MAX_SPECIAL_REQUESTS_LENGTH
+    )
+      return "Check the budget and note lengths.";
+
+    return "";
+  }
+  function payload(): CreateBookingRequestInput {
+    return {
+      submissionKey: fields.submissionKey,
+      ...(conversationId ? { conversationId } : {}),
+      eventType: (fields.eventType === OTHER
+        ? fields.customEventType
+        : fields.eventType
+      ).trim(),
+      contactName: fields.contactName.trim(),
+      phoneNumber: formatPhilippineMobileStorage(fields.phoneNumber),
+      timeZone,
+      ...(fields.specialRequests.trim()
+        ? { specialRequests: fields.specialRequests.trim() }
+        : {}),
+      ...(fields.budget.trim() ? { budget: fields.budget.trim() } : {}),
+      requestedDays: fields.days.map((day) => ({
+        date: day.date,
+        guestCount: day.guestCount ? Number(day.guestCount) : null,
+        packageId: day.package?.id ?? null,
+        venueId: day.venue?.id ?? null,
+        services: day.services.map(({ service, hours }) => ({
+          serviceId: service.id,
+          ...(hours ? { requestedHours: Number(hours) } : {}),
+        })),
+      })),
+    };
+  }
+  async function submit() {
+    if (lock.current || !profile || auth !== "customer") return;
+
+    const invalid = validate();
+
+    if (invalid) {
+      setError(invalid);
+      setStep(1);
 
       return;
     }
 
-    if (needsAddonReview) {
-      setStep(3);
+    if (fields.attemptCustomerId && fields.attemptCustomerId !== profile.id) {
       setError(
-        "Check the hours, confirm changed services, and remove any services already included in the package.",
+        "The signed-in account changed. Reopen the request with the original account.",
       );
 
       return;
     }
 
+    lock.current = true;
     setBusy(true);
     setError("");
+    let sent = false;
 
     try {
-      await createBookingRequest({
-        ...(addons.length
-          ? {
-              requestedAddons: addons.map((row) => ({
-                serviceId: row.service.id,
-                serviceUpdatedAt: row.service.updatedAt,
-                hours: Number(row.hours),
-              })),
-            }
-          : {}),
-        packageId: item?.id ?? null,
-        ...(item ? { packageUpdatedAt: item.updatedAt } : {}),
-        ...(conversationId ? { conversationId } : {}),
-        eventType: (fields.eventType === OTHER
-          ? fields.customEventType
-          : fields.eventType
-        ).trim(),
-        ...requestedDateFields(fields),
-        timeZone,
-        contactName: fields.contactName.trim(),
-        phoneNumber: formatPhilippineMobileStorage(fields.phoneNumber),
-        ...(fields.specialRequests.trim()
-          ? { specialRequests: fields.specialRequests.trim() }
-          : {}),
-      });
+      const current = await getMe();
 
+      if (current.id !== profile.id || !canUseCustomerWorkspace(current)) {
+        setError("Your session changed. Sign in with the original account.");
+
+        return;
+      }
+
+      if (!fields.attemptCustomerId) {
+        for (const day of fields.days) {
+          if (
+            day.package &&
+            (await getPackage(day.package.id)).updatedAt !==
+              day.package.updatedAt
+          )
+            throw new Error(
+              `${day.package.name} changed. Remove and choose it again.`,
+            );
+
+          for (const { service } of day.services)
+            if ((await getService(service.id)).updatedAt !== service.updatedAt)
+              throw new Error(
+                `${service.name} changed. Remove and choose it again.`,
+              );
+        }
+      }
+
+      const next = { ...fields, attemptCustomerId: current.id };
+
+      if (!persist(next) && !conversationId) {
+        setError(
+          "Your request cannot be saved for a safe retry. Please try again later.",
+        );
+
+        return;
+      }
+
+      setFields(next);
+      sent = true;
+      await createBookingRequest(payload());
       clearBookingDraft();
       setSubmitted(true);
       onSubmitted?.();
-      notify(
-        "Booking request submitted. Your preferred dates are not reserved.",
-      );
+      notify("Booking request submitted. Your dates are not reserved.");
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) {
+      if (cause instanceof ApiError && cause.status === 401)
         setAuth("signed-out");
-        setStep(2);
-        setError(notifyError("Your session ended. Sign in to continue."));
-      } else if (
+
+      if (
+        sent &&
         cause instanceof ApiError &&
-        cause.code === "booking_package_changed"
+        [400, 422].includes(cause.status)
       ) {
-        setPackageChanged(true);
-        setStep(3);
-        setError(
-          "This package changed. Refresh it to review the current details.",
-        );
-        requestAnimationFrame(() => formError.current?.focus());
-      } else if (
-        cause instanceof ApiError &&
-        cause.status === 409 &&
-        cause.code === "requested_addon_conflict" &&
-        cause.resourceId
-      ) {
-        setAddons((current) =>
-          current.map((row) =>
-            row.service.id.toLowerCase() === cause.resourceId?.toLowerCase()
-              ? { ...row, needsReview: true, refreshed: false }
-              : row,
-          ),
-        );
-        setStep(3);
-        setError(
-          `${cause.message} Refresh and confirm the affected service, or remove it.`,
-        );
-        requestAnimationFrame(() => formError.current?.focus());
-      } else {
-        setError(notifyError(cause, "Unable to submit request."));
+        const next = {
+          ...fields,
+          submissionKey: crypto.randomUUID(),
+          attemptCustomerId: undefined,
+        };
+        persist(next);
+        setFields(next);
       }
-    } finally {
-      setBusy(false);
-    }
-  };
 
-  const stepScope = (current: BookingFormStep): ValidateScope =>
-    current === 1 ? "event" : current === 2 ? "contact" : "all";
-
-  const markTouchedForScope = (scope: ValidateScope) => {
-    if (scope === "event") {
-      setTouched((current) => ({
-        ...current,
-        eventType: true,
-        customEventType: true,
-        dates: true,
-        specialRequests: true,
-      }));
-    } else if (scope === "contact") {
-      setTouched((current) => ({
-        ...current,
-        contactName: true,
-        phoneNumber: true,
-      }));
-    } else {
-      setTouched(
-        Object.fromEntries(
-          (
-            [
-              "eventType",
-              "customEventType",
-              "dates",
-              "contactName",
-              "phoneNumber",
-              "specialRequests",
-            ] as const
-          ).map((key) => [key, true]),
+      setError(
+        notifyError(
+          cause,
+          "Unable to submit request. Retry with the same details.",
         ),
       );
+    } finally {
+      lock.current = false;
+      setBusy(false);
     }
-  };
+  }
+  function continueForm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const invalid = validate();
 
-  const continueFromStep = (event?: SubmitEvent<HTMLFormElement>) => {
-    event?.preventDefault();
-    const incompleteDate = event?.currentTarget.querySelector<HTMLInputElement>(
-      'input[type="date"]:invalid',
-    );
+    const eventName =
+      fields.eventType === OTHER
+        ? fields.customEventType.trim()
+        : fields.eventType.trim();
 
-    if (incompleteDate?.validity.badInput) {
-      incompleteDate.reportValidity();
+    if (step === 1 && (!eventName || manualDayError(fields.days))) {
+      setError(
+        !eventName ? "Enter an event type." : manualDayError(fields.days),
+      );
 
       return;
     }
 
-    const scope = step === 3 ? "all" : stepScope(step);
-    const found = validate(fields, auth === "customer", scope);
-
-    if (Object.keys(found).length) {
-      markTouchedForScope(scope);
-
-      if (step === 3) setStep(found.contactName || found.phoneNumber ? 2 : 1);
-
-      requestAnimationFrame(() => summary.current?.focus());
+    if (step === 2 && invalid) {
+      setError(invalid);
 
       return;
     }
 
-    if (step === 3) {
-      if (needsAddonReview) {
+    setError("");
+
+    if (step === 1) {
+      setStep(2);
+
+      return;
+    }
+
+    if (auth === "signed-out") {
+      if (!persist(fields) && !conversationId) {
         setError(
-          "Check the hours, confirm changed services, and remove any services already included in the package.",
+          "This request cannot be saved for sign-in. Please try again later.",
         );
-        requestAnimationFrame(() => formError.current?.focus());
 
         return;
       }
 
-      if (auth === "signed-out") {
-        if (conversationId) {
-          setError(
-            notifyError(
-              "Your session ended. Sign in again and reopen this conversation to submit your request.",
-            ),
-          );
-
-          return;
-        }
-
-        if (!item) return;
-
-        saveBookingDraft({ item, fields, timeZone, addons });
-        setSignInOpen(true);
-
-        return;
-      }
-
-      if (auth === "customer") setStep(4);
+      setSignInOpen(true);
 
       return;
     }
 
-    setStep((current) => (current + 1) as BookingFormStep);
-    setError("");
-  };
+    if (auth === "customer") setStep(3);
+  }
+  function cancel() {
+    if (!busy) {
+      if (!fields.attemptCustomerId) clearBookingDraft();
 
-  const backStep = () => {
-    setStep((current) =>
-      current > 1 ? ((current - 1) as BookingFormStep) : current,
-    );
-    setError("");
-  };
-
-  const field = (
-    key: keyof Fields,
-    label: string,
-    control: (fieldProps: FormFieldControlProps) => React.ReactNode,
-  ) => (
-    <FormField
-      label={label}
-      className={
-        key === "specialRequests" || key === "customEventType"
-          ? "booking-wide"
-          : undefined
-      }
-      htmlFor={`${prefix}-${key}`}
-      error={touched[key] ? errors[key] : undefined}
-    >
-      {control}
-    </FormField>
-  );
-
-  const props = (key: Exclude<keyof Fields, "dates" | "savedDateNote">) => ({
-    value: fields[key],
-    onChange: (
-      e: React.ChangeEvent<
-        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-      >,
-    ) => change(key, e.target.value),
-    onBlur: () => setTouched((current) => ({ ...current, [key]: true })),
-  });
-
-  const booking = createPortal(
-    <NativeDialog
-      ref={dialog}
-      className="booking-dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        cancel();
-      }}
-    >
-      <div className="booking-dialog-body">
-        {!submitted && (
-          <Button
-            size="icon"
-            variant="secondary"
-            type="button"
-            className="booking-close"
-            onClick={cancel}
-            aria-label="Close booking request"
-          >
-            <Icon name="close" size={24} strokeWidth={2.5} />
-          </Button>
-        )}
-        <span className="booking-eyebrow">
-          {organizerName ?? "SALIKHA"} / Booking request
-        </span>
-        <h2 id={titleId} ref={heading} tabIndex={-1}>
-          {submitted
-            ? "Your booking request has been submitted"
-            : step === 4
-              ? "Review your request"
-              : (BOOKING_STEPS.find((entry) => entry.id === step)?.label ??
-                "Let’s plan your event")}
-        </h2>
-        <p className="booking-intro">
-          {item
-            ? `${item.name} · ${priceLabel(item.price)}`
-            : "Package to be discussed"}
-        </p>
-        {submitted ? (
-          <>
-            <p>Our team will review your request and follow up in Messages.</p>
-            <div className="booking-actions">
-              <Button variant="secondary" type="button" onClick={cancel}>
-                Close
-              </Button>
-            </div>
-          </>
-        ) : step === 4 ? (
-          <>
-            <dl className="booking-review">
-              <div>
-                <dt>Event</dt>
-                <dd>
-                  {fields.eventType === OTHER
-                    ? fields.customEventType
-                    : fields.eventType}
-                </dd>
-              </div>
-              <div>
-                <dt>Requested dates</dt>
-                <dd>
-                  {fields.dates.filter(Boolean).sort().join(", ") ||
-                    "Date not provided"}
-                  <SavedDateNote note={fields.savedDateNote} />
-                </dd>
-              </div>
-              <div>
-                <dt>Time zone</dt>
-                <dd>{timeZone}</dd>
-              </div>
-              <div>
-                <dt>Contact</dt>
-                <dd>
-                  {fields.contactName} ·{" "}
-                  {formatPhilippineMobileStorage(fields.phoneNumber) ||
-                    PH_MOBILE_COUNTRY_CODE}
-                </dd>
-              </div>
-              <div>
-                <dt>Special requests</dt>
-                <dd>{fields.specialRequests || "None"}</dd>
-              </div>
-            </dl>
-            <BookingAddons
-              item={item}
-              rows={addons}
-              onChange={setAddons}
-              readOnly
-            />
-            <p>
-              Your preferred date is not reserved. An administrator will review
-              availability and the final price.
-            </p>
-            {error && <p role="alert">{error}</p>}
-            {auth === "admin" && (
-              <p role="alert">
-                Sign in with a customer account to submit a request.
-              </p>
-            )}
-            {auth === "error" && (
-              <p role="alert">
-                Unable to check your session.{" "}
-                <Button variant="secondary" type="button" onClick={checkAuth}>
-                  Try again
-                </Button>
-              </p>
-            )}
-            <div className="booking-actions">
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => setStep(1)}
-              >
-                Edit details
-              </Button>
-              <Button
-                variant="primary"
-                type="button"
-                disabled={busy || auth !== "customer"}
-                onClick={() => void submit()}
-              >
-                {busy
-                  ? "Submitting…"
-                  : auth === "loading"
-                    ? "Checking session…"
-                    : "Submit request"}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <form onSubmit={continueFromStep} noValidate>
-            <nav className="booking-steps" aria-label="Booking progress">
-              <ol>
-                {BOOKING_STEPS.map((entry) => (
-                  <li
-                    key={entry.id}
-                    data-active={entry.id === step}
-                    data-complete={entry.id < step}
-                  >
-                    <span>{entry.id}</span>
-                    {entry.label}
-                  </li>
-                ))}
-              </ol>
-            </nav>
-            {step < 3 &&
-              Object.keys(errors).some(
-                (key) => touched[key as keyof Fields],
-              ) && (
-                <div
-                  className="booking-field-error"
-                  ref={summary}
-                  tabIndex={-1}
-                  role="alert"
-                >
-                  Please check the highlighted fields below.
-                </div>
-              )}
-            {step === 1 && (
-              <div className="booking-fields">
-                {field("eventType", "Event type", (fieldProps) => (
-                  <Select {...fieldProps} {...props("eventType")}>
-                    <option value="">Select event type</option>
-                    {COMMON_EVENT_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
-                      </option>
-                    ))}
-                    <option value={OTHER}>Not on the list</option>
-                  </Select>
-                ))}
-                {fields.eventType === OTHER &&
-                  field("customEventType", "Your event type", (fieldProps) => (
-                    <Input
-                      {...fieldProps}
-                      {...props("customEventType")}
-                      maxLength={MAX_EVENT_TYPE_LENGTH}
-                    />
-                  ))}
-                <div className="booking-wide">
-                  <InquiryDateFields
-                    fields={fields}
-                    errors={touched.dates ? requestedDateErrors(fields) : {}}
-                    onChange={setFields}
-                  />
-                  <p className="booking-date-helper">
-                    Request your event at least 1 calendar day in advance
-                    (Philippine time).
-                  </p>
-                </div>
-                <details
-                  className="booking-note booking-wide"
-                  open={noteOpen}
-                  onToggle={(event) => setNoteOpen(event.currentTarget.open)}
-                >
-                  <summary>Add a note (optional)</summary>
-                  {field(
-                    "specialRequests",
-                    "Special requests or services",
-                    (fieldProps) => (
-                      <Textarea
-                        {...fieldProps}
-                        {...props("specialRequests")}
-                        maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-                      />
-                    ),
-                  )}
-                </details>
-                <p className="booking-wide booking-step-note">
-                  {!!requestedDateFields(fields).requestedDays.length &&
-                    "Enter times for each requested day after submitting. "}
-                  Your device time zone ({timeZone}) is saved with this request.
-                </p>
-              </div>
-            )}
-            {step === 2 && (
-              <div className="booking-fields">
-                <p className="booking-wide booking-step-lead">
-                  We will use this contact for updates about your request.
-                </p>
-                {field("contactName", "Contact person", (fieldProps) => (
-                  <Input
-                    {...fieldProps}
-                    {...props("contactName")}
-                    autoComplete="name"
-                    maxLength={MAX_CONTACT_NAME_LENGTH}
-                  />
-                ))}
-                {field("phoneNumber", "Mobile number", (fieldProps) => (
-                  <InputGroup
-                    leading={
-                      <span className="booking-phone-prefix" aria-hidden>
-                        {PH_MOBILE_COUNTRY_CODE}
-                      </span>
-                    }
-                  >
-                    <Input
-                      {...fieldProps}
-                      id={`${prefix}-phoneNumber`}
-                      variant="plain"
-                      type="tel"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      aria-describedby={[
-                        `${prefix}-phone-hint`,
-                        fieldProps["aria-describedby"],
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      value={formatPhilippineMobileDisplay(fields.phoneNumber)}
-                      onChange={(event) =>
-                        change("phoneNumber", event.target.value)
-                      }
-                      onBlur={() =>
-                        setTouched((current) => ({
-                          ...current,
-                          phoneNumber: true,
-                        }))
-                      }
-                      placeholder="9XX XXX XXXX"
-                    />
-                  </InputGroup>
-                ))}
-                <p
-                  id={`${prefix}-phone-hint`}
-                  className="booking-wide booking-date-helper"
-                >
-                  Philippine mobile only: 10 digits starting with 9 after +63.
-                </p>
-              </div>
-            )}
-            {step === 3 && (
-              <>
-                <p className="booking-step-lead">
-                  {item
-                    ? `${item.name} · ${priceLabel(item.price)}`
-                    : "Optional add-on services for team review."}
-                </p>
-                <BookingAddons item={item} rows={addons} onChange={setAddons} />
-                <p className="booking-step-note">
-                  Your preferred date is not reserved. An administrator will
-                  review availability and the final price.
-                </p>
-              </>
-            )}
-            {auth === "signed-out" && (
-              <p>
-                Sign in to continue. Your details will be saved for this
-                session, and you’ll review them before submitting.
-              </p>
-            )}
-            {auth === "admin" && (
-              <p role="alert">
-                Sign in with a customer account to submit a request.
-              </p>
-            )}
-            {auth === "error" && (
-              <p role="alert">
-                Unable to check your session.{" "}
-                <Button variant="secondary" type="button" onClick={checkAuth}>
-                  Try again
-                </Button>
-              </p>
-            )}
-            {error && (
-              <p ref={formError} role="alert" tabIndex={-1}>
-                {error}
-              </p>
-            )}
-            {packageChanged && (
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={busy}
-                onClick={() => void refreshPackage()}
-              >
-                Refresh package
-              </Button>
-            )}
-            <div className="booking-actions">
-              <Button variant="secondary" type="button" onClick={cancel}>
-                Cancel
-              </Button>
-              {step > 1 && (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={backStep}
-                  disabled={busy}
-                >
-                  Back
-                </Button>
-              )}
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={
-                  busy ||
-                  packageChanged ||
-                  auth === "loading" ||
-                  auth === "admin" ||
-                  auth === "error"
-                }
-              >
-                {busy
-                  ? "Submitting…"
-                  : auth === "loading"
-                    ? "Checking session…"
-                    : auth === "signed-out" && step === 3
-                      ? "Sign in to continue"
-                      : step === 3
-                        ? "Review request"
-                        : "Continue"}
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
-    </NativeDialog>,
-    document.body,
-  );
+      onClose();
+    }
+  }
+  const frozen = !!fields.attemptCustomerId;
 
   return (
     <>
-      {booking}
+      {createPortal(
+        <NativeDialog
+          ref={dialog}
+          className="booking-dialog"
+          aria-labelledby={title}
+          onCancel={(event) => {
+            event.preventDefault();
+            cancel();
+          }}
+        >
+          <div className="booking-dialog-body">
+            {!submitted && (
+              <Button
+                size="icon"
+                variant="secondary"
+                type="button"
+                className="booking-close"
+                onClick={cancel}
+                disabled={busy}
+                aria-label="Close booking request"
+              >
+                <Icon name="close" size={24} />
+              </Button>
+            )}
+            <span className="booking-eyebrow">
+              {organizerName ?? "SALIKHA"} / Booking request
+            </span>
+            <h2 id={title} ref={heading} tabIndex={-1}>
+              {submitted
+                ? "Your booking request has been submitted"
+                : step === 1
+                  ? "Event details"
+                  : step === 2
+                    ? "Contact"
+                    : "Review your request"}
+            </h2>
+            {submitted ? (
+              <>
+                <p>
+                  Our team will review your request and follow up in Messages.
+                </p>
+                <Button variant="secondary" onClick={cancel}>
+                  Close
+                </Button>
+              </>
+            ) : step === 3 ? (
+              <>
+                <dl className="booking-review">
+                  <div>
+                    <dt>Event</dt>
+                    <dd>
+                      {fields.eventType === OTHER
+                        ? fields.customEventType
+                        : fields.eventType}
+                    </dd>
+                  </div>
+                  {fields.days.map((day, index) => (
+                    <div key={day.key}>
+                      <dt>
+                        Day {index + 1} · {day.date}
+                      </dt>
+                      <dd>
+                        Guests: {day.guestCount || "Not provided"}; venue:{" "}
+                        {day.venue?.name || "None"}; package:{" "}
+                        {day.package?.name || "None"}; services:{" "}
+                        {day.services
+                          .map(
+                            ({ service, hours }) =>
+                              `${service.name}${hours ? ` (${hours} hours)` : ""}`,
+                          )
+                          .join(", ") || "None"}
+                      </dd>
+                    </div>
+                  ))}
+                  <div>
+                    <dt>Contact</dt>
+                    <dd>
+                      {fields.contactName} ·{" "}
+                      {formatPhilippineMobileStorage(fields.phoneNumber)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Time zone</dt>
+                    <dd>{timeZone}</dd>
+                  </div>
+                  <div>
+                    <dt>Budget</dt>
+                    <dd>{fields.budget || "Not provided"}</dd>
+                  </div>
+                  <div>
+                    <dt>Notes</dt>
+                    <dd>{fields.specialRequests || "None"}</dd>
+                  </div>
+                </dl>
+                <p>
+                  Dates are not reserved. An administrator will review
+                  availability and the final price.
+                </p>
+                {error && <p role="alert">{error}</p>}
+                {auth === "signed-out" && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setSignInOpen(true)}
+                  >
+                    Sign in again
+                  </Button>
+                )}
+                <div className="booking-actions">
+                  <Button
+                    variant="secondary"
+                    disabled={busy || frozen}
+                    onClick={() => setStep(1)}
+                  >
+                    Edit details
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={busy || auth !== "customer"}
+                    onClick={() => void submit()}
+                  >
+                    {busy ? "Submitting…" : "Submit request"}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={continueForm} noValidate>
+                <nav className="booking-steps" aria-label="Booking progress">
+                  <ol>
+                    {["Event details", "Contact", "Review"].map(
+                      (label, index) => (
+                        <li
+                          key={label}
+                          data-active={index + 1 === step}
+                          data-complete={index + 1 < step}
+                        >
+                          <span>{index + 1}</span>
+                          {label}
+                        </li>
+                      ),
+                    )}
+                  </ol>
+                </nav>
+                {step === 1 ? (
+                  <div className="booking-fields">
+                    <FormField label="Event type">
+                      {(props) => (
+                        <Select
+                          {...props}
+                          value={fields.eventType}
+                          onChange={(event) =>
+                            update({ eventType: event.target.value })
+                          }
+                        >
+                          <option value="">Select event type</option>
+                          {EVENT_TYPES.map((type) => (
+                            <option key={type}>{type}</option>
+                          ))}
+                          <option value={OTHER}>Not on the list</option>
+                        </Select>
+                      )}
+                    </FormField>
+                    {fields.eventType === OTHER && (
+                      <FormField label="Your event type">
+                        {(props) => (
+                          <Input
+                            {...props}
+                            value={fields.customEventType}
+                            maxLength={MAX_EVENT_TYPE_LENGTH}
+                            onChange={(event) =>
+                              update({ customEventType: event.target.value })
+                            }
+                          />
+                        )}
+                      </FormField>
+                    )}
+                    <ManualBookingDays
+                      days={fields.days}
+                      onChange={(days) => update({ days })}
+                      venues={venues}
+                      venueError={venueError}
+                    />
+                    {venueError && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setVenueRetry((value) => value + 1)}
+                      >
+                        Retry venues
+                      </Button>
+                    )}
+                    <FormField label="Budget (optional)">
+                      {(props) => (
+                        <Input
+                          {...props}
+                          value={fields.budget}
+                          maxLength={MAX_EVENT_TYPE_LENGTH}
+                          onChange={(event) =>
+                            update({ budget: event.target.value })
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField
+                      label="Special requests (optional)"
+                      className="booking-wide"
+                    >
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          value={fields.specialRequests}
+                          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                          onChange={(event) =>
+                            update({ specialRequests: event.target.value })
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <p className="booking-wide">
+                      Your device time zone ({timeZone}) is saved with this
+                      request.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="booking-fields">
+                    <FormField label="Contact person">
+                      {(props) => (
+                        <Input
+                          {...props}
+                          autoComplete="name"
+                          value={fields.contactName}
+                          maxLength={MAX_CONTACT_NAME_LENGTH}
+                          onChange={(event) =>
+                            update({
+                              contactName: sanitizePersonNameInput(
+                                event.target.value,
+                              ),
+                            })
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Mobile number">
+                      {(props) => (
+                        <InputGroup
+                          leading={
+                            <span aria-hidden>{PH_MOBILE_COUNTRY_CODE}</span>
+                          }
+                        >
+                          <Input
+                            {...props}
+                            variant="plain"
+                            type="tel"
+                            inputMode="numeric"
+                            autoComplete="tel-national"
+                            value={formatPhilippineMobileDisplay(
+                              fields.phoneNumber,
+                            )}
+                            onChange={(event) =>
+                              update({
+                                phoneNumber: sanitizePhilippineMobileDigitInput(
+                                  event.target.value,
+                                ),
+                              })
+                            }
+                          />
+                        </InputGroup>
+                      )}
+                    </FormField>
+                  </div>
+                )}
+                {auth === "admin" && (
+                  <p role="alert">
+                    Sign in with a customer account to submit a request.
+                  </p>
+                )}
+                {auth === "error" && (
+                  <p role="alert">
+                    Unable to check your session.{" "}
+                    <Button variant="secondary" onClick={checkAuth}>
+                      Try again
+                    </Button>
+                  </p>
+                )}
+                {error && <p role="alert">{error}</p>}
+                <div className="booking-actions">
+                  <Button variant="secondary" onClick={cancel}>
+                    Cancel
+                  </Button>
+                  {step > 1 && (
+                    <Button variant="secondary" onClick={() => setStep(1)}>
+                      Back
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    disabled={
+                      auth === "loading" || auth === "admin" || auth === "error"
+                    }
+                  >
+                    {auth === "signed-out" && step === 2
+                      ? "Sign in to continue"
+                      : "Continue"}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </NativeDialog>,
+        document.body,
+      )}
       {signInOpen && (
         <AuthProvider>
           <AuthDialog
             title="Continue your booking request"
             intro="Sign in with a customer account to review your request."
             onClose={() => setSignInOpen(false)}
-            onAuthenticated={(profile) => {
+            onAuthenticated={(next) => {
               setSignInOpen(false);
-              applyProfile(profile, true);
+              applyProfile(next);
+
+              if (canUseCustomerWorkspace(next)) setStep(3);
             }}
           />
         </AuthProvider>
