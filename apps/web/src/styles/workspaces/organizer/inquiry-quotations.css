@@ -8,6 +8,10 @@
   flex-direction: column;
   overflow-wrap: anywhere;
 }
+.quotation-review-snapshots pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .inquiry-quotes > .quotation-builder {
   display: flex;
   flex-direction: column;
