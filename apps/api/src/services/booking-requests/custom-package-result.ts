@@ -11,13 +11,14 @@ export async function customPackageResult(
   trx: Transaction<DB>,
   input: {
     bookingId: string;
+    eventDayId: string;
     actorId: string;
     create: boolean;
     before: CatalogPackage | null;
     saved: Selectable<Packages>;
   },
 ) {
-  const { bookingId, actorId, create, before, saved } = input;
+  const { bookingId, eventDayId, actorId, create, before, saved } = input;
 
   await touchBookingRevisionData(trx, bookingId);
   const updatedBooking = await findBookingRequestData(trx, bookingId);
@@ -34,6 +35,7 @@ export async function customPackageResult(
     entity_type: "booking_request",
     entity_id: bookingId,
     metadata: JSON.stringify({
+      eventDayId,
       previousPackageId: before?.id ?? null,
       packageId: saved.id,
       before,

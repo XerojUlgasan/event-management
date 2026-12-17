@@ -11,6 +11,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
+import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import {
   findLatestSentQuotation,
@@ -37,7 +38,9 @@ async function findBooking(db: Database, viewer: Viewer, lock: boolean) {
     .where("id", "=", viewer.bookingId)
     .where("organizer_id", "=", viewer.organizerId)
     .$if(viewer.inquiryOnly, (query) =>
-      query.where("submission_key", "is not", null),
+      query
+        .where("customer_id", "=", viewer.actorId)
+        .where(hasBookingSubmissionSource("booking_requests", "storefront")),
     )
     .$if(lock, (query) => query.forUpdate())
     .executeTakeFirst();

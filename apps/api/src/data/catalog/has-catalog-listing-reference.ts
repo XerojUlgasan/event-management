@@ -8,29 +8,33 @@ export async function hasCatalogListingReferenceData(
   const field = listing.kind === "package" ? "packageId" : "serviceId";
   const ref = sql<boolean>`canvas @> jsonb_build_array(jsonb_build_object('widgets', jsonb_build_array(jsonb_build_object(${sql.lit(field)}, ${listing.id}::text))))`;
 
-  const [packageRef, serviceRef, bookingRef] = await Promise.all([
+  const [packageRef, serviceRef, dayRef, quoteRef] = await Promise.all([
     db.selectFrom("packages").select("id").where(ref).executeTakeFirst(),
     db.selectFrom("services").select("id").where(ref).executeTakeFirst(),
     listing.kind === "service"
       ? db
-          .selectFrom("event_services")
-          .innerJoin(
-            "booking_requests as b",
-            "b.id",
-            "event_services.booking_request_id",
-          )
-          .select("event_services.id")
+          .selectFrom("event_days_services")
+          .select("event_day_id")
           .where("service_id", "=", listing.id)
-          .where((eb) =>
-            eb.or([
-              eb("offer", "is not", null),
-              eb("event_day_id", "is not", null),
-              eb("b.submitted_at", "is", null),
-            ]),
-          )
+          .limit(1)
           .executeTakeFirst()
-      : Promise.resolve(undefined),
+      : db
+          .selectFrom("event_days_package")
+          .select("event_day_id")
+          .where("package_id", "=", listing.id)
+          .limit(1)
+          .executeTakeFirst(),
+    db
+      .selectFrom("event_days_quotations_items")
+      .select("id")
+      .where(
+        listing.kind === "package" ? "package_id" : "service_id",
+        "=",
+        listing.id,
+      )
+      .limit(1)
+      .executeTakeFirst(),
   ]);
 
-  return Boolean(packageRef || serviceRef || bookingRef);
+  return Boolean(packageRef || serviceRef || dayRef || quoteRef);
 }

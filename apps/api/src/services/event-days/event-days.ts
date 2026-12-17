@@ -77,11 +77,10 @@ export async function lockExisting(
 
   const booking = await lockBookingRequestData(trx, ref.booking_request_id);
 
-  if (!booking || (requireAccepted && booking.status !== "accepted"))
-    return fail("Booking request must be accepted", 409);
+  if (!booking) return fail("Event day not found", 404);
 
-  if (booking.submission_key)
-    return fail("Manage confirmed event days in the organizer workspace", 409);
+  if (requireAccepted && booking.status !== "accepted")
+    return fail("Booking request must be accepted", 409);
 
   const day = await lockEventDayData(trx, id);
 

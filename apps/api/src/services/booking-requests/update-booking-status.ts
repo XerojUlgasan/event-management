@@ -49,7 +49,6 @@ export async function updateBookingStatusService(
           type: "booking_status_updated",
           payload: {
             bookingRequestId: id,
-            bookingReference: row.reference,
             status,
           },
         },

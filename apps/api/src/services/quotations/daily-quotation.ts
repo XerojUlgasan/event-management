@@ -5,7 +5,8 @@ import type {
   SaveQuotationDraftInput,
 } from "@event-management/contracts/quotations";
 import { sql, type Transaction } from "kysely";
-import { packageServiceIds } from "../../data/booking-requests/package-day-services.js";
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import {
   findLatestSentQuotation,
   quotationItemAmount,
@@ -78,7 +79,9 @@ export async function dailyBasis(
   const pkg = await pkgQuery.executeTakeFirst();
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
-  const included = packageServiceIds(pkg?.canvas);
+  const included = pkg
+    ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
+    : new Set<string>();
   const items: QuotationItemInput[] = [];
   const empty = {
     packageId: null,
