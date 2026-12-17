@@ -54,7 +54,7 @@ export const saveBookingPackage = (
     ? organizerInquiryRequest<{
         package: CatalogPackage;
         bookingRequest: BookingRequest;
-      }>(organizerId, id, "/custom-package", body, method)
+      }>(organizerId, id, "/custom-package", body, "PATCH")
     : request<{ package: CatalogPackage; bookingRequest: BookingRequest }>(
         `/admin/booking-requests/${encodeURIComponent(id)}/custom-package`,
         body,
