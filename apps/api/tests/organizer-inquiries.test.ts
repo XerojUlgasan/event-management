@@ -3,7 +3,20 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { organizerConversationInboxSchema } from "@event-management/contracts/inquiry-desk";
-import { inquiryDayCheckGroups } from "@event-management/contracts/inquiry-workflow";
+import {
+  applicableInquiryDayChecks,
+  inquiryWorkflowSchema,
+  type InquiryWorkflowAction,
+} from "@event-management/contracts/inquiry-workflow";
+import {
+  bookingEventDaySchema,
+  type BookingEventDay,
+} from "@event-management/contracts/booking-requests";
+import {
+  quotationPreparationSchema,
+  quotationSchema,
+} from "@event-management/contracts/quotations";
+import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
 import { jwtVerify } from "jose";
 import { sql } from "kysely";
 import { Pool } from "pg";
@@ -1541,382 +1554,305 @@ test("closed storefront replay, atomic recovery, and member inbox notification r
   );
 });
 
+type InquiryCall = (
+  suffix: string,
+  status: number,
+  body?: unknown,
+) => ReturnType<typeof expectDeskResponse>;
+
+async function currentQuoteInput(
+  call: InquiryCall,
+  eventDayId: string,
+  revisionReason: string | null = null,
+) {
+  const { preparation: raw } = await call(
+    `/quotations/prepare?eventDayId=${eventDayId}`,
+    200,
+  );
+  const basis = quotationPreparationSchema.parse(raw);
+  return {
+    eventDayId,
+    expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+    expectedDraftRevision: basis.draft?.revision ?? null,
+    expectedPricingRevision: basis.expectedPricingRevision,
+    expectedScopeRevision: basis.expectedScopeRevision,
+    currentOffer: basis.currentOffer,
+    revisionReason,
+    terms: null,
+    items: basis.items.map(({ item }) => item),
+  };
+}
+
+async function changeDayWorkflow(
+  call: InquiryCall,
+  action: InquiryWorkflowAction,
+  status = 200,
+) {
+  const workflow = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+  return call("/workflow", status, {
+    requestId: randomUUID(),
+    expectedRevision: workflow.revision,
+    expectedBookingRevision: workflow.bookingRevision,
+    action,
+  });
+}
+
+function eventDayPlan(day: BookingEventDay) {
+  return {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: day.guestCount,
+    setup: day.setup,
+    notes: day.notes,
+    packageId: day.packageId,
+    venueId: day.venueId,
+    services: day.services.map(({ serviceId, requestedHours, notes }) => ({
+      serviceId,
+      ...(requestedHours !== null && { requestedHours }),
+      ...(notes !== null && { notes }),
+    })),
+  };
+}
+
+async function pendingReviews(quotationId: string) {
+  const result = await pool.query<{ id: string }>(
+    "select id from event_days_quotation_reviews where quotation_id = $1 and status = 'pending' order by id",
+    [quotationId],
+  );
+  return result.rows.map(({ id }) => id);
+}
+
+const inquiryCaller =
+  (id: string, organizerId: string, actor: string): InquiryCall =>
+  (suffix, status, body) =>
+    expectDeskResponse(
+      desk(`/inquiries/${id}${suffix}`, body, organizerId, actor),
+      status,
+    );
+
 test("organizers can quote and revise package-free storefront inquiries within their own workspace", async () => {
-  const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 1500) returning id",
+  const {
+    rows: [service],
+  } = await pool.query(
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, published_at) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 1500, now()) returning id",
     [betaId],
   );
-  const serviceId = service.rows[0].id;
-  const created = await request("/organizers/" + betaId + "/inquiries", buyer, {
-    ...submission(),
-    requestedDays: [],
-    dateFlexible: true,
-    datePreference: "Any Saturday",
-    venueMode: "outside",
-    venueDetails: "Customer garden",
-    guestCount: 100,
-    services: [{ serviceId, requestedHours: 3 }],
-  });
-  assert.equal(created.status, 201, await created.clone().text());
-  const { inquiryId, conversationId } = await created.json();
-  const path = "/organizer-operations/inquiries/" + inquiryId;
-
-  function scoped(
-    segment: string,
-    cookie = betaAdmin,
-    organizer = betaId,
-    body?: unknown,
-    method = body ? "POST" : "GET",
-  ) {
-    return app.request("/v1" + path + segment, {
-      method,
-      headers: {
-        cookie,
-        "X-Organizer-Id": organizer,
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-  }
-
-  async function read(response: Response | Promise<Response>, status = 200) {
-    const result = await response;
-    assert.equal(result.status, status, await result.clone().text());
-
-    return result.json();
-  }
-
-  const { bookingRequest } = await read(scoped(""));
-  assert.equal(bookingRequest.packageId, null);
-  assert.equal(bookingRequest.inquiryDetails.guestCount, 100);
-  assert.equal(bookingRequest.inquiryDetails.dateFlexible, true);
-  assert.equal(
-    bookingRequest.inquiryDetails.venuePreference,
-    "Customer garden",
-  );
-  assert.equal(bookingRequest.requestedServices[0].hours, 3);
-  const { preparation: beforeOffer } = await read(
-    scoped("/quotations/prepare"),
-  );
-  assert.equal(beforeOffer.packageId, null);
-  assert.equal(beforeOffer.expectedPackageUpdatedAt, null);
-  assert.equal(beforeOffer.baseAmountMinor, 0);
-  assert.equal(beforeOffer.scope.requestedVenue, "Customer garden");
-  assert.deepEqual(beforeOffer.scope.requestedServices, [
-    { serviceId, name: "Beta Styling", hours: 3 },
-  ]);
-  assert.deepEqual(beforeOffer.items, []);
-  const unpriced = await read(
-    scoped("/quotations/send", betaAdmin, betaId, {
-      requestId: randomUUID(),
-      expectedBookingUpdatedAt: beforeOffer.expectedBookingUpdatedAt,
-      expectedScopeRevision: beforeOffer.expectedScopeRevision,
-      expectedPricingRevision: beforeOffer.expectedPricingRevision,
-      expectedPackageUpdatedAt: null,
-      packageId: null,
-      currentOffer: null,
-      revisionReason: null,
-      items: [],
-    }),
-    400,
-  );
-  assert.match(unpriced.error, /priced venue, service or fee/);
-  await read(scoped("/quotations", alphaAdmin, alphaId), 404);
-  await read(scoped("/quotations/prepare", alphaAdmin), 403);
-  await read(scoped("/quotations", buyer), 403);
-
-  const addon = {
-    expectedBookingUpdatedAt: bookingRequest.updatedAt,
-    serviceId,
-    totalHours: 3,
-    pricing: {
-      hourlyRatePesos: 1500,
-      fixedPricePesos: null,
-      includedHours: null,
-    },
-  };
-  await read(
-    scoped("/addons", betaAdmin, betaId, {
-      ...addon,
-      serviceId: alphaServiceId,
-    }),
-    409,
-  );
-  await read(scoped("/addons", betaAdmin, betaId, addon));
-  const { preparation: unassigned } = await read(scoped("/quotations/prepare"));
-  assert.deepEqual(unassigned.items, []);
-  const workflow = await read(scoped("/workflow"));
-  await read(
-    scoped("/workflow", betaAdmin, betaId, {
-      requestId: randomUUID(),
-      expectedRevision: workflow.revision,
-      expectedBookingRevision: workflow.bookingRevision,
-      action: {
-        kind: "save_day",
-        dayId: null,
-        day: {
+  const created = await expectDeskResponse(
+    request(`/organizers/${betaId}/inquiries`, buyer, {
+      ...submission(),
+      requestedDays: [
+        {
           date: "2099-07-11",
-          startsAt: null,
-          endsAt: null,
-          venueId: null,
-          venueName: "Customer garden",
-          venueDetails: null,
-          setup: null,
-          services: [
-            {
-              serviceId,
-              preferenceId: workflow.servicePreferences[0].id,
-              name: "Beta Styling",
-              hours: 3,
-              notes: null,
-            },
-          ],
+          guestCount: 100,
+          notes: "Customer garden",
+          services: [{ serviceId: service.id, requestedHours: 3 }],
         },
+      ],
+    }),
+    201,
+  );
+  const { inquiryId, conversationId } = created;
+  const call = inquiryCaller(inquiryId, betaId, betaAdmin);
+  const { bookingRequest } = await call("", 200);
+  const day = bookingEventDaySchema.parse(bookingRequest.eventDays[0]);
+  assert.equal(day.packageId, null);
+  assert.equal(day.guestCount, 100);
+  assert.equal(day.notes, "Customer garden");
+  assert.equal(day.services[0]?.requestedHours, 3);
+  const preparePath = `/quotations/prepare?eventDayId=${day.id}`;
+  const historyPath = `/quotations?eventDayId=${day.id}`;
+  await inquiryCaller(inquiryId, alphaId, alphaAdmin)(historyPath, 404);
+  await inquiryCaller(inquiryId, betaId, alphaAdmin)(preparePath, 403);
+  await inquiryCaller(inquiryId, betaId, buyer)(historyPath, 403);
+  await changeDayWorkflow(
+    call,
+    {
+      kind: "save_day",
+      eventDayId: day.id,
+      day: {
+        ...eventDayPlan(day),
+        services: [{ serviceId: alphaServiceId, requestedHours: 3 }],
       },
-    }),
+    },
+    404,
   );
-  const { preparation } = await read(scoped("/quotations/prepare"));
+
+  const preparation = quotationPreparationSchema.parse(
+    (await call(preparePath, 200)).preparation,
+  );
+  assert.equal(preparation.eventDayId, day.id);
   assert.equal(preparation.items.length, 1);
-  assert.equal(preparation.items[0].amountMinor, 450000);
-  assert.equal(preparation.items[0].type, "service");
-  assert.equal(preparation.items[0].catalogItemId, serviceId);
-
-  const venueFee = {
+  assert.equal(preparation.items[0]?.amountMinor, 450000);
+  assert.equal(preparation.items[0]?.item.serviceId, service.id);
+  const fee = (name: string, amountMinor: number, sortOrder: number) => ({
     id: randomUUID(),
-    direction: "add",
-    kind: "addition",
-    description: "Venue fee",
-    amountMinor: 250000,
-    serviceId: null,
-  };
-  const draftInput = {
-    expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
-    expectedScopeRevision: preparation.expectedScopeRevision,
-    expectedPricingRevision: preparation.expectedPricingRevision,
-    expectedPackageUpdatedAt: null,
+    type: "fee" as const,
+    name,
+    description: null,
+    fixedPriceMinor: amountMinor,
+    sortOrder,
     packageId: null,
-    currentOffer: null,
-    revisionReason: null,
-    items: [venueFee],
-  };
-  await read(
-    scoped("/quotations/draft", betaAdmin, betaId, {
-      ...draftInput,
-      expectedScopeRevision: undefined,
-      expectedDraftRevision: null,
-    }),
-    400,
-  );
-  await read(
-    scoped("/quotations/draft", betaAdmin, betaId, {
-      ...draftInput,
-      expectedScopeRevision: "0".repeat(64),
-      expectedDraftRevision: null,
-    }),
-    409,
-  );
-  const { draft } = await read(
-    scoped("/quotations/draft", betaAdmin, betaId, {
-      ...draftInput,
-      expectedDraftRevision: null,
-    }),
-  );
-  await read(
-    scoped("/quotations/send", betaAdmin, betaId, {
-      ...draftInput,
-      requestId: randomUUID(),
-    }),
-    409,
-  );
-
+    venueId: null,
+    serviceId: null,
+    includedHours: null,
+    hourlyRateMinor: null,
+    totalHours: null,
+  });
+  const basis = await currentQuoteInput(call, day.id);
+  const venueFee = fee("Venue fee", 250000, 1);
+  const draftInput = { ...basis, items: [...basis.items, venueFee] };
+  await call("/quotations/send", 400, {
+    ...basis,
+    requestId: randomUUID(),
+    items: [],
+    expectedPendingReviewIds: [],
+  });
+  await call("/quotations/draft", 400, {
+    ...draftInput,
+    expectedScopeRevision: undefined,
+  });
+  await call("/quotations/draft", 409, {
+    ...draftInput,
+    expectedScopeRevision: "0".repeat(64),
+  });
+  const { draft } = await call("/quotations/draft", 200, draftInput);
   const input = {
     ...draftInput,
     requestId: randomUUID(),
-    expectedDraftRevision: draft.revision,
+    expectedPendingReviewIds: [],
   };
-  await read(scoped("/quotations/send", alphaAdmin, alphaId, input), 404);
-  const { quotation: original } = await read(
-    scoped("/quotations/send", betaAdmin, betaId, input),
+  await call("/quotations/send", 409, input);
+  input.expectedDraftRevision = draft.revision;
+  await inquiryCaller(inquiryId, alphaId, alphaAdmin)(
+    "/quotations/send",
+    404,
+    input,
   );
+  const original = quotationSchema.parse(
+    (await call("/quotations/send", 200, input)).quotation,
+  );
+  assert.equal(original.version, 1);
   assert.equal(original.totalAmountMinor, 700000);
-  assert.equal(original.offeredPackageId, null);
-  assert.equal(original.baseAmountMinor, 0);
+  assert.deepEqual(
+    original.items.map(({ type }) => type),
+    ["service", "fee"],
+  );
   const { app: edge } = await import("../src/edge/server.js");
-  const replay = await read(
-    edge.request("/v1" + path + "/quotations/send", {
-      method: "POST",
-      headers: {
-        cookie: betaAdmin,
-        "X-Organizer-Id": betaId,
-        "Content-Type": "application/json",
+  const replay = await expectDeskResponse(
+    edge.request(
+      `/v1/organizer-operations/inquiries/${inquiryId}/quotations/send`,
+      {
+        method: "POST",
+        headers: {
+          cookie: betaAdmin,
+          "X-Organizer-Id": betaId,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
       },
-      body: JSON.stringify(input),
-    }),
+    ),
   );
   assert.deepEqual(replay.quotation, original);
 
-  const { preparation: next } = await read(scoped("/quotations/prepare"));
-  const revised = {
-    ...input,
-    requestId: randomUUID(),
-    currentOffer: next.currentOffer,
-    expectedDraftRevision: null,
-    expectedScopeRevision: next.expectedScopeRevision,
-    expectedPricingRevision: next.expectedPricingRevision,
-
-    revisionReason: "Customer asked about pricing for 120 guests",
-    items: [
-      venueFee,
-      {
-        id: randomUUID(),
-        direction: "add",
-        kind: "addition",
-        description: "20 additional guests",
-        eventDayId: next.scope.days[0].id,
-        amountMinor: 100000,
-        serviceId: null,
-      },
-    ],
-  };
-  await read(
-    scoped("/quotations/send", betaAdmin, betaId, {
-      ...revised,
-      expectedBookingUpdatedAt: "stale",
-    }),
-    409,
+  await changeDayWorkflow(call, {
+    kind: "save_day",
+    eventDayId: day.id,
+    day: { ...eventDayPlan(day), guestCount: 120 },
+  });
+  const next = await currentQuoteInput(
+    call,
+    day.id,
+    "Customer asked about pricing for 120 guests",
   );
-  const current = await read(scoped("/quotations"));
-  assert.equal(current.currentOffer.id, original.id);
-  const { quotation: update } = await read(
-    scoped("/quotations/send", betaAdmin, betaId, revised),
+  const revised = {
+    ...next,
+    requestId: randomUUID(),
+    expectedPendingReviewIds: await pendingReviews(original.id),
+    items: [...next.items, venueFee, fee("20 additional guests", 100000, 2)],
+  };
+  assert.equal(revised.expectedPendingReviewIds.length, 1);
+  await call("/quotations/send", 409, {
+    ...revised,
+    expectedScopeRevision: basis.expectedScopeRevision,
+  });
+  assert.equal((await call(historyPath, 200)).currentOffer.id, original.id);
+  const update = quotationSchema.parse(
+    (await call("/quotations/send", 200, revised)).quotation,
   );
   assert.equal(update.version, 2);
   assert.equal(update.totalAmountMinor, 800000);
 
-  const readAudits = async () =>
-    (
-      await pool.query(
-        `select action, organizer_id from audit_events
-         where (entity_type = 'booking_request' and entity_id = $1
-                and action in ('booking.custom_package_created', 'booking.addon_changed'))
-            or (entity_type = 'quotation' and entity_id in ($2, $3)
-                and action = 'quotation.sent')
-         order by action`,
-        [inquiryId, original.id, update.id],
-      )
-    ).rows;
-
-  const expectedAudits = [
-    "booking.addon_changed",
-    "quotation.sent",
-    "quotation.sent",
-  ].map((action) => ({ action, organizer_id: betaId }));
-
-  assert.deepEqual(await readAudits(), expectedAudits);
-
-  // Reproduce audit rows written before organizers were passed to the writers.
-  await pool.query(
-    "update audit_events set organizer_id = $1 where entity_id in ($2, $3) and inquiry_workflow_booking_id is null",
-    [alphaId, inquiryId, original.id],
-  );
-  const unrelated = await pool.query(
-    `insert into audit_events (organizer_id, action, entity_type, entity_id)
-     values ($1, 'fixture.unrelated', 'booking_request', $2) returning id`,
-    [alphaId, inquiryId],
-  );
-  await pool.query(
-    await readFile(
-      new URL(
-        "../prisma/migrations/20261206084520_repair_booking_audit_ownership/migration.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
-  assert.deepEqual(await readAudits(), expectedAudits);
-  assert.deepEqual(
-    (
-      await pool.query("select organizer_id from audit_events where id = $1", [
-        unrelated.rows[0].id,
-      ])
-    ).rows,
-    [{ organizer_id: alphaId }],
-  );
-  const { quotation: repairedReplay } = await read(
-    scoped("/quotations/send", betaAdmin, betaId, input),
-  );
-  assert.equal(repairedReplay.id, original.id);
-  assert.equal(repairedReplay.totalAmountMinor, original.totalAmountMinor);
-  assert.deepEqual(await readAudits(), expectedAudits);
-
-  const quotationPath = "/v1/organizer-operations/quotations";
-  const quoteDetail = quotationPath + "/" + original.id;
-  const betaResponse = await app.request(quoteDetail, {
-    headers: { cookie: betaAdmin, "X-Organizer-Slug": "beta" },
-  });
-  assert.equal(betaResponse.headers.get("Cache-Control"), "private, no-store");
-  const betaReview = await read(betaResponse);
-  assert.equal(betaReview.id, original.id);
-  assert.deepEqual(betaReview.scope, original.scope);
-  assert.equal(betaReview.amountMinor, 700000);
-  const updatedReview = await read(
-    app.request(quotationPath + "/" + update.id, {
-      headers: { cookie: betaAdmin, "X-Organizer-Slug": "beta" },
-    }),
+  const audit = await pool.query(
+    `select action, organizer_id, entity_id from audit_events
+       where action = 'quotation.sent' and id = any($1::uuid[]) order by entity_id`,
+    [[input.requestId, revised.requestId]],
   );
   assert.deepEqual(
-    updatedReview.items.find(
-      (item: { id: string }) => item.id === revised.items[1].id,
-    )?.eventDayIds,
-    [next.scope.days[0].id],
+    audit.rows,
+    [original.id, update.id].sort().map((id) => ({
+      action: "quotation.sent",
+      organizer_id: betaId,
+      entity_id: id,
+    })),
   );
-
-  const { quotations: ownQuotes } = await read(
-    app.request(quotationPath, {
-      headers: { cookie: betaAdmin, "X-Organizer-Id": betaId },
-    }),
+  const quotePath = "/v1/organizer-operations/quotations";
+  const review = (
+    id: string,
+    cookie: string,
+    headers: Record<string, string>,
+  ) => app.request(`${quotePath}/${id}`, { headers: { cookie, ...headers } });
+  const current = review(update.id, betaAdmin, { "X-Organizer-Slug": "beta" });
+  const updatedReview = await expectDeskResponse(current);
+  assert.equal(
+    (await current).headers.get("Cache-Control"),
+    "private, no-store",
   );
-  assert.ok(ownQuotes.some(({ id }: { id: string }) => id === update.id));
-
-  await read(
-    app.request(quoteDetail, {
-      headers: { cookie: alphaAdmin, "X-Organizer-Id": alphaId },
-    }),
+  assert.equal(updatedReview.eventDayId, day.id);
+  assert.equal(updatedReview.eventDate, day.date);
+  assert.deepEqual(updatedReview.items, update.items);
+  const olderReview = await expectDeskResponse(
+    review(original.id, betaAdmin, { "X-Organizer-Id": betaId }),
+  );
+  assert.equal(olderReview.amountMinor, 700000);
+  await expectDeskResponse(
+    review(original.id, alphaAdmin, { "X-Organizer-Id": alphaId }),
     404,
   );
-  await read(
-    app.request(quoteDetail, {
-      headers: { cookie: alphaAdmin, "X-Organizer-Slug": "beta" },
-    }),
+  await expectDeskResponse(
+    review(original.id, alphaAdmin, { "X-Organizer-Slug": "beta" }),
     403,
   );
-  await read(
-    app.request(quotationPath, { headers: { cookie: betaAdmin } }),
+  await expectDeskResponse(
+    app.request(quotePath, { headers: { cookie: betaAdmin } }),
     403,
   );
-
   const membership = await pool.query(
     `insert into organizer_memberships (organizer_id, user_id, role)
      select $1, user_id, 'admin' from sessions where token_hash = $2 returning user_id`,
     [alphaId, hashSessionToken(betaAdmin.slice("em_session=".length))],
   );
-
   try {
-    const { quotations: otherQuotes } = await read(
-      app.request(quotationPath, {
-        headers: { cookie: betaAdmin, "X-Organizer-Id": alphaId },
-      }),
+    const list = async (organizerId: string) =>
+      expectDeskResponse(
+        app.request(quotePath, {
+          headers: { cookie: betaAdmin, "X-Organizer-Id": organizerId },
+        }),
+      );
+    assert.ok(
+      (await list(betaId)).quotations.some(
+        ({ id }: { id: string }) => id === update.id,
+      ),
     );
     assert.ok(
-      !otherQuotes.some(({ id }: { id: string }) => id === original.id),
+      !(await list(alphaId)).quotations.some(
+        ({ id }: { id: string }) => id === original.id,
+      ),
     );
-    await read(
-      app.request(quoteDetail, {
-        headers: {
-          cookie: betaAdmin,
-          "X-Organizer-Id": alphaId,
-          "X-Organizer-Slug": "beta",
-        },
+    await expectDeskResponse(
+      review(original.id, betaAdmin, {
+        "X-Organizer-Id": alphaId,
+        "X-Organizer-Slug": "beta",
       }),
       403,
     );
@@ -1926,12 +1862,17 @@ test("organizers can quote and revise package-free storefront inquiries within t
       [alphaId, membership.rows[0].user_id],
     );
   }
-
-  const older = await read(request("/quotations/" + original.id, buyer));
-  assert.equal(older.quotation.totalAmountMinor, 700000);
-  const latest = await read(request("/quotations/" + update.id, buyer));
-  assert.equal(latest.quotation.totalAmountMinor, 800000);
-  await read(request("/quotations/" + update.id, stranger), 404);
+  const earlier = (
+    await expectDeskResponse(request(`/quotations/${original.id}`, buyer))
+  ).quotation;
+  assert.equal(earlier.status, "superseded");
+  assert.deepEqual(earlier.items, original.items);
+  assert.equal(
+    (await expectDeskResponse(request(`/quotations/${update.id}`, buyer)))
+      .quotation.totalAmountMinor,
+    800000,
+  );
+  await expectDeskResponse(request(`/quotations/${update.id}`, stranger), 404);
   const messages = await pool.query(
     "select quotation_id from messages where conversation_id = $1 and quotation_id is not null order by created_at",
     [conversationId],
@@ -1952,12 +1893,12 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     [betaId],
   );
   const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, thumbnail_media_id) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 1200, $2) returning id",
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, thumbnail_media_id, published_at) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 1200, $2, now()) returning id",
     [betaId, thumbnail.id],
   );
   const serviceId = service.rows[0].id;
   const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, canvas, thumbnail_media_id) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $2::jsonb, $3) returning id",
+    "insert into packages (organizer_id, name, slug, max_guests, price, canvas, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $2::jsonb, $3, now()) returning id",
     [
       betaId,
       JSON.stringify([
@@ -1991,44 +1932,26 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     [betaId],
   );
 
-  const submitted = await request(
-    "/organizers/" + betaId + "/inquiries",
-    buyer,
-    {
-      ...submission(),
-      packageId: pkg.rows[0].id,
-      requestedDays: [{ date: "2099-07-11" }, { date: "2099-07-12" }],
-      venueId: venue.rows[0].id,
-      venueMode: "catalog",
+  const date = "2099-07-11";
+  const siblingDate = "2099-07-12";
+  const packageId: string = pkg.rows[0].id;
+  const venueId: string = venue.rows[0].id;
+  const intake = {
+    ...submission(),
+    requestedDays: [date, siblingDate].map((date) => ({
+      date,
+      guestCount: 40,
+      packageId,
+      venueId,
       services: [{ serviceId, requestedHours: 3 }],
-    },
+    })),
+  };
+  const { inquiryId } = await expectDeskResponse(
+    request(`/organizers/${betaId}/inquiries`, buyer, intake),
+    201,
   );
-  assert.equal(submitted.status, 201, await submitted.clone().text());
-  const { inquiryId } = await submitted.json();
-
-  async function scoped(
-    segment: string,
-    body: unknown | undefined,
-    status: number,
-  ) {
-    const response = await app.request(
-      "/v1/organizer-operations/inquiries/" + inquiryId + segment,
-      {
-        method: body ? "POST" : "GET",
-        headers: {
-          cookie: betaAdmin,
-          "X-Organizer-Id": betaId,
-          "Content-Type": "application/json",
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      },
-    );
-    assert.equal(response.status, status, await response.clone().text());
-
-    return response.json();
-  }
-
-  const { bookingRequest, catalogPreview } = await scoped("", undefined, 200);
+  const call = inquiryCaller(inquiryId, betaId, betaAdmin);
+  const { bookingRequest, catalogPreview } = await call("", 200);
   assert.deepEqual(catalogPreview, {
     packagePhotoUrl: `/v1/catalog-media/${cover.id}`,
     services: [
@@ -2040,220 +1963,164 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       },
     ],
   });
-  assert.equal(bookingRequest.inquiryDetails.venue.id, venue.rows[0].id);
-  assert.equal(bookingRequest.requestedServices[0].hours, 3);
-  assert.equal(bookingRequest.requestedServices[0].included, true);
-  assert.equal(bookingRequest.requestedServices[0].offer, undefined);
-  const conflict = await scoped(
-    "/addons",
-    {
-      expectedBookingUpdatedAt: bookingRequest.updatedAt,
-      serviceId,
-      totalHours: 3,
-      pricing: {
-        hourlyRatePesos: 1200,
-        fixedPricePesos: null,
-        includedHours: null,
-      },
-    },
-    409,
-  );
-  assert.match(conflict.error, /already included/);
-
-  const workflow = await scoped("/workflow", undefined, 200);
-  assert.deepEqual(
-    workflow.days.map((day: { services: { serviceId: string }[] }) =>
-      day.services.map((service) => service.serviceId),
-    ),
-    [[serviceId], [serviceId]],
-  );
-  const day = {
-    date: workflow.days[0].date,
-    startsAt: null,
-    endsAt: null,
-    venueId: null,
-    venueName: null,
-    venueDetails: null,
-    setup: null,
-    services: [],
-  };
-  const amended = await scoped(
-    "/workflow",
-    {
-      requestId: randomUUID(),
-      expectedRevision: workflow.revision,
-      expectedBookingRevision: workflow.bookingRevision,
-      action: { kind: "save_day", dayId: workflow.days[0].id, day },
-    },
-    200,
-  );
-  await scoped(
-    "/workflow",
-    {
-      requestId: randomUUID(),
-      expectedRevision: amended.revision,
-      expectedBookingRevision: amended.bookingRevision,
-      action: {
-        kind: "save_day",
-        dayId: null,
-        day: {
-          ...day,
-          date: "2099-07-13",
-          venueId: venue.rows[0].id,
-          services: undefined,
-        },
-      },
-    },
-    200,
-  );
-  const saved = await scoped("/workflow", undefined, 200);
-  assert.deepEqual(
-    saved.days.map((day: { services: { serviceId: string }[] }) =>
-      day.services.map((service) => service.serviceId),
-    ),
-    [[], [serviceId], [serviceId]],
-  );
-  const { preparation } = await scoped("/quotations/prepare", undefined, 200);
-  assert.equal(
-    preparation.items.filter(
-      (item: { type: string }) => item.type === "package",
-    ).length,
-    1,
-  );
-  const { quotation } = await scoped(
-    "/quotations/send",
-    {
-      requestId: randomUUID(),
-      expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
-      expectedScopeRevision: preparation.expectedScopeRevision,
-      expectedPricingRevision: preparation.expectedPricingRevision,
-      expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
-      packageId: preparation.packageId,
-      currentOffer: preparation.currentOffer,
-      revisionReason: null,
-      items: [],
-    },
-    200,
-  );
-  assert.equal(
-    quotation.totalAmountMinor,
-    1000000 +
-      quotation.items.filter((item: { type: string }) => item.type === "venue")
-        .length *
-        100000,
-  );
-  assert.ok(
-    quotation.scope.days.some(
-      ({ venueId }: { venueId: string | null }) => venueId === venue.rows[0].id,
-    ),
-  );
-
-  // A saved empty services list overrides the package inclusions on that day.
-  let cleared = saved;
-
-  for (const planned of saved.days) {
-    cleared = await scoped(
-      "/workflow",
-      {
-        requestId: randomUUID(),
-        expectedRevision: cleared.revision,
-        expectedBookingRevision: cleared.bookingRevision,
-        action: {
-          kind: "save_day",
-          dayId: planned.id,
-          day: {
-            ...day,
-            date: planned.date,
-            startsAt: `${planned.date}T01:00:00Z`,
-            endsAt: `${planned.date}T10:00:00Z`,
-          },
-        },
-      },
-      200,
-    );
+  const days = bookingRequest.eventDays.map((day: unknown) =>
+    bookingEventDaySchema.parse(day),
+  ) as BookingEventDay[];
+  const [first, sibling] = days;
+  for (const day of days) {
+    assert.equal(day.venueId, venueId);
+    assert.equal(day.services[0]?.requestedHours, 3);
+    assert.equal(day.services[0]?.included, true);
   }
-
-  const reloaded = await scoped("/workflow", undefined, 200);
-  assert.deepEqual(reloaded.submittedScope, workflow.submittedScope);
-  assert.match(reloaded.submittedScope.venue, /Social hall/);
-  assert.match(reloaded.submittedScope.services, /Beta Coordination/);
+  const originalInput = await currentQuoteInput(call, first.id);
   assert.deepEqual(
-    reloaded.checks.map(({ group }: { group: string }) => group),
-    ["date_and_crew", "date_and_crew", "date_and_crew", "budget"],
+    originalInput.items.map(({ type }) => type),
+    ["package", "venue"],
   );
-  assert.ok(
-    reloaded.days.every(
-      ({ services }: { services: unknown[] }) => !services.length,
-    ),
+  const send = async (
+    input: Awaited<ReturnType<typeof currentQuoteInput>>,
+    expectedPendingReviewIds: string[] = [],
+  ) =>
+    quotationSchema.parse(
+      (
+        await call("/quotations/send", 200, {
+          ...input,
+          requestId: randomUUID(),
+          expectedPendingReviewIds,
+        })
+      ).quotation,
+    );
+  const firstQuote = await send(originalInput);
+  assert.equal(firstQuote.totalAmountMinor, 1100000);
+  assert.equal(firstQuote.eventDayId, first.id);
+  assert.deepEqual(
+    firstQuote.items.map(({ type }) => type),
+    ["package", "venue"],
   );
 
-  const { preparation: revision } = await scoped(
-    "/quotations/prepare",
-    undefined,
-    200,
+  const afterClear = inquiryWorkflowSchema.parse(
+    await changeDayWorkflow(call, {
+      kind: "save_day",
+      eventDayId: first.id,
+      day: {
+        ...eventDayPlan(first),
+        venueId: null,
+        services: [],
+        startsAt: `${date}T01:00:00Z`,
+        endsAt: `${date}T10:00:00Z`,
+      },
+    }),
   );
-  assert.deepEqual(revision.dayBlockers, {});
-  assert.deepEqual(revision.blockers, []);
-  const { quotation: revised } = await scoped(
-    "/quotations/send",
-    {
-      requestId: randomUUID(),
-      expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
-      expectedScopeRevision: revision.expectedScopeRevision,
-      expectedPricingRevision: revision.expectedPricingRevision,
-      expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
-      packageId: revision.packageId,
-      currentOffer: revision.currentOffer,
-      revisionReason: "Remove day venue and services",
-      items: [],
-    },
-    200,
+  assert.equal(
+    afterClear.days.find(({ id }) => id === first.id)?.services.length,
+    0,
   );
+  assert.deepEqual(
+    afterClear.days.find(({ id }) => id === sibling.id),
+    sibling,
+  );
+  const additionalDate = "2099-07-13";
+  const expanded = inquiryWorkflowSchema.parse(
+    await changeDayWorkflow(call, {
+      kind: "save_day",
+      eventDayId: null,
+      day: {
+        ...eventDayPlan(first),
+        date: additionalDate,
+        startsAt: null,
+        endsAt: null,
+        packageId: null,
+        services: [],
+      },
+    }),
+  );
+  const additional = expanded.days.find(({ date }) => date === additionalDate)!;
+  assert.equal(additional.venueId, venueId);
+  assert.equal(additional.packageId, null);
+  assert.deepEqual(additional.services, []);
+
+  const changedInput = await currentQuoteInput(
+    call,
+    first.id,
+    "Remove day venue and services",
+  );
+  const reviews = await pendingReviews(firstQuote.id);
+  assert.equal(reviews.length, 2);
+  const revised = await send(changedInput, reviews);
   assert.equal(revised.totalAmountMinor, 1000000);
-  assert.ok(
-    revised.scope.days.every(
-      ({
-        venueId,
-        services,
-      }: {
-        venueId: string | null;
-        services: unknown[];
-      }) => venueId === null && services.length === 0,
-    ),
-  );
-  const { quotations } = await scoped("/quotations", undefined, 200);
   assert.deepEqual(
-    quotations.find(({ id }: { id: string }) => id === quotation.id).scope,
-    quotation.scope,
+    revised.items.map(({ type }) => type),
+    ["package"],
+  );
+  const firstHistory = await call(`/quotations?eventDayId=${first.id}`, 200);
+  const old = firstHistory.quotations.find(
+    ({ id }: { id: string }) => id === firstQuote.id,
+  );
+  assert.deepEqual(old.items, firstQuote.items);
+  assert.equal(old.status, "superseded");
+  assert.equal(
+    (await call(`/quotations?eventDayId=${sibling.id}`, 200)).currentOffer,
+    null,
   );
 
   await pool.query("update packages set archived_at = now() where id = $1", [
-    pkg.rows[0].id,
+    packageId,
   ]);
-  const archived = await scoped("", undefined, 200);
+  const archived = await call("", 200);
   assert.equal(archived.catalogPreview.packagePhotoUrl, null);
-  assert.equal(archived.catalogPreview.services[0].included, false);
-  await scoped("/quotations/prepare", undefined, 409);
-  const { package: replacement } = await scoped(
-    "/custom-package",
-    {
-      expectedBookingUpdatedAt: cleared.bookingRevision,
-      name: "Replacement proposal",
-      maxGuests: 100,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 900000 },
-    },
-    200,
+  const archivedBasis = quotationPreparationSchema.parse(
+    (await call(`/quotations/prepare?eventDayId=${first.id}`, 200)).preparation,
   );
-  const next = await scoped("/quotations/prepare", undefined, 200);
-  const savedProposal = await pool.query(
-    "select organizer_id, published_at from packages where id = $1",
-    [replacement.id],
+  assert.ok(
+    archivedBasis.blockers.some((blocker) => blocker.includes("unavailable")),
   );
-  assert.deepEqual(savedProposal.rows, [
-    { organizer_id: betaId, published_at: null },
-  ]);
-  assert.equal(next.preparation.packageId, replacement.id);
-  assert.equal(next.preparation.currentOffer.id, revised.id);
+  await call("/quotations/send", 409, {
+    ...(await currentQuoteInput(call, first.id, "Archived package")),
+    requestId: randomUUID(),
+    expectedPendingReviewIds: [],
+  });
+  const latest = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+  const { package: replacement } = await call("/custom-package", 200, {
+    eventDayId: first.id,
+    expectedBookingUpdatedAt: latest.bookingRevision,
+    name: "Replacement proposal",
+    maxGuests: 100,
+    price: { kind: "fixed", currency: "PHP", amountMinor: 900000 },
+  });
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select organizer_id, published_at from packages where id = $1",
+        [replacement.id],
+      )
+    ).rows,
+    [{ organizer_id: betaId, published_at: null }],
+  );
+  const query = `/package?eventDayId=${first.id}`;
+  const proposal = await call(query, 200);
+  assert.equal(proposal.customPackage.id, replacement.id);
+  assert.notEqual(proposal.package?.id, replacement.id);
+  const freshDay = inquiryWorkflowSchema
+    .parse(await call("/workflow", 200))
+    .days.find(({ id }) => id === first.id)!;
+  await changeDayWorkflow(call, {
+    kind: "save_day",
+    eventDayId: first.id,
+    day: { ...eventDayPlan(freshDay), packageId: replacement.id },
+  });
+  const next = await currentQuoteInput(
+    call,
+    first.id,
+    "Replace archived catalog package",
+  );
+  assert.equal(next.items[0]?.packageId, replacement.id);
+  assert.equal(next.currentOffer?.id, revised.id);
+  const replaced = await send(next, await pendingReviews(revised.id));
+  assert.equal(replaced.totalAmountMinor, 900000);
+  assert.equal(
+    (await call(`/package?eventDayId=${sibling.id}`, 200)).customPackage.id,
+    replacement.id,
+  );
 });
 
 test("an authorized admin can confirm despite an old owner-only rule, pinning one private handoff on retry", async () => {
@@ -2283,53 +2150,36 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
       ),
     ],
   );
-  const inquiry = await request(`/organizers/${organizer}/inquiries`, buyer, {
-    ...submission(),
-    requestedDays: [{ date: "2099-07-08" }, { date: "2099-07-09" }],
-    dateFlexible: false,
-    guestCount: 80,
-    packageId: offerPackage,
-  });
-  assert.equal(inquiry.status, 201, await inquiry.clone().text());
-  const { inquiryId, conversationId } = await inquiry.json();
-  const path = "/v1/organizer-operations/inquiries/" + inquiryId;
-  async function call(
-    suffix: string,
-    status: number,
-    body?: unknown,
-    cookie = alphaAdmin,
-    organizerId = organizer,
-  ) {
-    const res = await app.request(path + suffix, {
-      headers: {
-        "X-Organizer-Id": organizerId,
-        cookie,
-        "Content-Type": "application/json",
-      },
-      method: body === undefined ? "GET" : "POST",
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    assert.equal(res.status, status, await res.clone().text());
-
-    return res.json();
-  }
-  const initial = await call("/confirmation", 200);
-  assert.deepEqual(Object.keys(initial).sort(), [
-    "blockers",
-    "brief",
-    "budget",
-    "canConfirm",
-    "currentQuote",
-    "dayCount",
-    "readOnly",
-  ]);
-  assert.equal(initial.dayCount, 2);
+  const dates = ["2099-07-08", "2099-07-09"];
+  const { inquiryId, conversationId } = await expectDeskResponse(
+    request(`/organizers/${organizer}/inquiries`, buyer, {
+      ...submission(),
+      requestedDays: dates.map((date) => ({
+        date,
+        guestCount: 80,
+        packageId: offerPackage,
+      })),
+    }),
+    201,
+  );
+  const path = `/v1/organizer-operations/inquiries/${inquiryId}`;
+  const call = inquiryCaller(inquiryId, organizer, alphaAdmin);
+  const manager = inquiryCaller(inquiryId, organizer, memberSystemAdmin);
+  const initialWorkflow = inquiryWorkflowSchema.parse(
+    await call("/workflow", 200),
+  );
+  const [sibling, originalDay] = initialWorkflow.days;
+  const eventDayId = originalDay.id;
+  const confirmationPath = `/confirmation?eventDayId=${eventDayId}`;
+  const initial = confirmationStateSchema.parse(
+    await call(confirmationPath, 200),
+  );
+  assert.equal(initial.eventDayId, eventDayId);
   assert.equal(initial.readOnly, false);
   assert.equal(initial.canConfirm, false);
   assert.equal(initial.brief, null);
   assert.equal(initial.currentQuote, null);
-  assert.equal(initial.budget.agreed, "15000 PHP");
-  assert.equal(initial.budget.reviewed, false);
+  assert.ok(initial.blockers.length > 0);
 
   await pool.query(
     `update organizers set confirmation_rule=jsonb_build_object(
@@ -2339,329 +2189,160 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
       where organizers.id=$1 and m.organizer_id=organizers.id and m.role='owner'`,
     [organizer],
   );
-  const savedDays = [
+  const times = [
     {
-      date: "2099-07-08",
-      startTime: "2099-07-08T02:00:00.000Z",
-      endTime: "2099-07-08T05:00:00.000Z",
+      startsAt: "2099-07-08T02:00:00.000Z",
+      endsAt: "2099-07-08T05:00:00.000Z",
     },
     {
-      date: "2099-07-09",
-      startTime: "2099-07-09T09:30:00.000Z",
-      endTime: "2099-07-09T16:30:00.000Z",
+      startsAt: "2099-07-09T09:30:00.000Z",
+      endsAt: "2099-07-09T16:30:00.000Z",
     },
   ];
-
-  const summarizeDays = (
-    days: { date: string; startsAt: string; endsAt: string }[],
-  ) =>
-    days.map(({ date, startsAt, endsAt }) => ({
-      date,
-      startTime: startsAt,
-      endTime: endsAt,
-    }));
-
-  let bookingRevision = (await call("", 200)).bookingRequest.updatedAt;
-
-  for (const day of savedDays) {
-    const response = await request(
-      `/booking-requests/${inquiryId}/requested-days/${day.date}/times`,
-      buyer,
-      {
-        expectedUpdatedAt: bookingRevision,
-        startsAt: day.startTime,
-        endsAt: day.endTime,
-      },
-      "PATCH",
+  let bookingRevision = initialWorkflow.bookingRevision;
+  for (const [index, day] of initialWorkflow.days.entries()) {
+    const response = await expectDeskResponse(
+      request(
+        `/booking-requests/${inquiryId}/requested-days/${day.id}/times`,
+        buyer,
+        { ...times[index], expectedUpdatedAt: bookingRevision },
+        "PATCH",
+      ),
     );
-    assert.equal(response.status, 200, await response.clone().text());
-    bookingRevision = (await response.json()).bookingRequest.updatedAt;
+    bookingRevision = response.bookingRequest.updatedAt;
+    const readback = response.bookingRequest.eventDays.find(
+      ({ id }: { id: string }) => id === day.id,
+    );
+    assert.equal(readback.startsAt, times[index]!.startsAt);
+    assert.equal(readback.endsAt, times[index]!.endsAt);
   }
 
-  const { preparation: p } = await call("/quotations/prepare", 200);
-  assert.deepEqual(summarizeDays(p.scope.days), savedDays);
-  const base = {
-    expectedBookingUpdatedAt: p.expectedBookingUpdatedAt,
-    expectedPackageUpdatedAt: p.expectedPackageUpdatedAt,
-    expectedScopeRevision: p.expectedScopeRevision,
-    expectedPricingRevision: p.expectedPricingRevision,
-    packageId: p.packageId,
-    currentOffer: null,
-    revisionReason: null,
-    requestId: randomUUID(),
-    items: [],
-    terms: "Includes linens. Venue rental excluded.",
-  };
-  const { quotation: first } = await call("/quotations/send", 200, base);
-  assert.equal(first.scope.guestCount, 80);
-  assert.deepEqual(summarizeDays(first.scope.days), savedDays);
-  const firstIssued = await call(
-    "/confirmation",
-    200,
-    undefined,
-    memberSystemAdmin,
+  const terms = "Includes linens. Venue rental excluded.";
+  const quoteInput = await currentQuoteInput(call, eventDayId);
+  const first = quotationSchema.parse(
+    (
+      await call("/quotations/send", 200, {
+        ...quoteInput,
+        terms,
+        requestId: randomUUID(),
+        expectedPendingReviewIds: [],
+      })
+    ).quotation,
   );
-  assert.equal(firstIssued.currentQuote.id, first.id);
-  const firstConfirmation = {
-    quotationId: first.id,
-    budgetRevision: firstIssued.budget.revision,
-  };
-  await call("/confirmation", 409, firstConfirmation, memberSystemAdmin);
-  const firstReviewed = await call("/confirmation/budget", 200, {
-    ...firstConfirmation,
-    reviewed: true,
-  });
-  assert.equal(firstReviewed.budget.reviewed, true);
-  assert.equal(firstReviewed.canConfirm, false);
+  const firstConfirmation = { eventDayId, quotationId: first.id };
+  assert.equal(first.totalAmountMinor, 1_500_000);
+  assert.equal(
+    (await manager(confirmationPath, 200)).currentQuote.id,
+    first.id,
+  );
+  await manager("/confirmation", 409, firstConfirmation);
 
   await pool.query("update packages set price = 18000 where id = $1", [
     offerPackage,
   ]);
-  const repriced = await call("/confirmation", 200);
-  assert.equal(repriced.currentQuote.totalMinor, first.totalAmountMinor);
-  assert.deepEqual(repriced.budget, firstReviewed.budget);
-  await call("/confirmation/budget", 200, {
-    ...firstConfirmation,
-    reviewed: true,
-  });
-
-  const { bookingRequest: beforeAgreement } = await call("", 200);
-  const workflow = await call("/workflow", 200);
-  await call("/workflow", 200, {
-    requestId: randomUUID(),
-    expectedRevision: workflow.revision,
-    expectedBookingRevision: beforeAgreement.updatedAt,
-    action: {
-      kind: "record_agreement",
-      scope: {
-        guestCount: 100,
-        budget: "20000 PHP",
-        commitments: "Stage before doors open",
-      },
-    },
-  });
-  async function saveWorkflow(action: object) {
-    const current = await call("/workflow", 200);
-
-    return call("/workflow", 200, {
-      requestId: randomUUID(),
-      expectedRevision: current.revision,
-      expectedBookingRevision: current.bookingRevision,
-      action,
-    });
-  }
-  const currentDays = (await call("/workflow", 200)).days;
-  await saveWorkflow({ kind: "remove_day", dayId: currentDays[0].id });
-  const keptDay = currentDays[1];
-  await saveWorkflow({
+  assert.equal(
+    (await call(confirmationPath, 200)).currentQuote.totalAmountMinor,
+    first.totalAmountMinor,
+  );
+  assert.equal(
+    (await currentQuoteInput(call, sibling.id)).items[0]?.fixedPriceMinor,
+    1_800_000,
+  );
+  const plan = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+  const kept = plan.days.find(({ id }) => id === eventDayId)!;
+  await changeDayWorkflow(call, {
     kind: "save_day",
-    dayId: keptDay.id,
+    eventDayId,
     day: {
-      date: keptDay.date,
+      ...eventDayPlan(kept),
       startsAt: "2099-07-09T10:30:00.000Z",
-      endsAt: keptDay.endsAt,
-      venueId: null,
-      venueName: "Garden",
-      venueDetails: null,
+      guestCount: 100,
       setup: "2–3 pm",
-      services: [
-        { serviceId: null, name: "Stage setup", hours: 2, notes: null },
-      ],
     },
   });
-  const { preparation: revision } = await call("/quotations/prepare", 200);
-  const changedPlan = await call("/confirmation", 200);
-  assert.equal(changedPlan.currentQuote, null);
-  assert.equal(changedPlan.budget.agreed, "20000 PHP");
-  assert.equal(changedPlan.budget.reviewed, false);
-  assert.notEqual(changedPlan.budget.revision, repriced.budget.revision);
-  const draftInput = {
-    ...base,
-    expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
-    expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
-    currentOffer: revision.currentOffer,
-    expectedScopeRevision: revision.expectedScopeRevision,
-    expectedPricingRevision: revision.expectedPricingRevision,
-
-    revisionReason: "Confirmed guest count",
-    expectedDraftRevision: null,
-  };
-  const { requestId: _requestId, ...draftBody } = draftInput;
-  const { draft } = await call("/quotations/draft", 200, draftBody);
-  await call("/quotations/draft", 409, draftBody);
-  await call("/quotations/draft", 403, draftBody, buyer);
-
-  for (const step of [
-    {
+  assert.equal((await call(confirmationPath, 200)).canConfirm, false);
+  const revisedBasis = await currentQuoteInput(
+    call,
+    eventDayId,
+    "Confirmed guest count",
+  );
+  const draftInput = { ...revisedBasis, terms };
+  const { draft } = await call("/quotations/draft", 200, draftInput);
+  await call("/quotations/draft", 409, draftInput);
+  await inquiryCaller(inquiryId, organizer, buyer)(
+    "/quotations/draft",
+    403,
+    draftInput,
+  );
+  assert.equal((await call(confirmationPath, 200)).currentQuote.id, first.id);
+  const readyDraft = await currentQuoteInput(
+    call,
+    eventDayId,
+    "Confirmed guest count",
+  );
+  assert.equal(readyDraft.expectedDraftRevision, draft.revision);
+  const reviews = await pendingReviews(first.id);
+  assert.equal(reviews.length, 3);
+  const second = quotationSchema.parse(
+    (
+      await call("/quotations/send", 200, {
+        ...readyDraft,
+        terms,
+        requestId: randomUUID(),
+        expectedPendingReviewIds: reviews,
+      })
+    ).quotation,
+  );
+  assert.equal(second.version, 2);
+  assert.equal(second.previousQuotationId, first.id);
+  assert.equal(second.totalAmountMinor, 1_800_000);
+  const sentDay = inquiryWorkflowSchema
+    .parse(await call("/workflow", 200))
+    .days.find(({ id }) => id === eventDayId)!;
+  for (const group of applicableInquiryDayChecks(sentDay))
+    await changeDayWorkflow(call, {
+      kind: "record_check",
+      eventDayId,
+      group,
+      status: "works",
+      note: null,
+    });
+  const consultation = inquiryWorkflowSchema.parse(
+    await changeDayWorkflow(call, {
       kind: "schedule_consultation",
       type: "visit",
       date: "2099-07-03",
       time: "10:00",
       location: "Venue entrance",
-    },
-    {
-      kind: "record_consultation_outcome",
-      decisions: "Review the loading bay.",
-      nextAction: "Confirm venue access",
-      dueOn: null,
-    },
-  ]) {
-    const before = await call("/workflow", 200);
-    await call("/workflow", 200, {
-      expectedRevision: before.revision,
-      expectedBookingRevision: before.bookingRevision,
-      requestId: randomUUID(),
-      action:
-        step.kind === "record_consultation_outcome"
-          ? { ...step, consultationId: before.consultations[0].id }
-          : step,
-    });
-  }
-
-  const reloadedDraft = await call("/quotations/prepare", 200);
-  assert.equal(reloadedDraft.preparation.draft.revision, draft.revision);
-  assert.equal((await call("/quotations", 200)).currentOffer.version, 1);
-  assert.equal(
-    (
-      await pool.query(
-        "select count(*)::int as n from messages where conversation_id=$1 and quotation_id is not null",
-        [conversationId],
-      )
-    ).rows[0].n,
-    1,
-  );
-  const stale = await call("/quotations/send", 409, {
-    ...draftBody,
-    requestId: randomUUID(),
-    expectedDraftRevision: draft.revision,
-    expectedScopeRevision: p.expectedScopeRevision,
-    expectedPricingRevision: p.expectedPricingRevision,
+    }),
+  ).consultations[0]!;
+  await changeDayWorkflow(call, {
+    kind: "record_consultation_outcome",
+    consultationId: consultation.id,
+    decisions: "Review the loading bay.",
+    nextAction: "Confirm venue access",
+    dueOn: null,
   });
-  assert.match(stale.error, /event scope changed/i);
-  const afterRejection = (await call("/quotations/prepare", 200)).preparation;
-  assert.deepEqual(afterRejection.currentOffer, revision.currentOffer);
-  assert.equal(afterRejection.draft.revision, draft.revision);
-  const afterHistory = await call("/quotations", 200);
-  assert.deepEqual(afterHistory.quotations, [first]);
-  assert.deepEqual(
-    (
-      await pool.query(
-        "select quotation_id from messages where conversation_id=$1 and quotation_id is not null",
-        [conversationId],
-      )
-    ).rows,
-    [{ quotation_id: first.id }],
-  );
-
-  const { quotation: second } = await call("/quotations/send", 200, {
-    ...base,
-    expectedBookingUpdatedAt: revision.expectedBookingUpdatedAt,
-    expectedPackageUpdatedAt: revision.expectedPackageUpdatedAt,
-    expectedScopeRevision: revision.expectedScopeRevision,
-    expectedPricingRevision: revision.expectedPricingRevision,
-    expectedDraftRevision: draft.revision,
-    requestId: randomUUID(),
-    currentOffer: revision.currentOffer,
-    revisionReason: "Confirmed guest count",
-  });
-  assert.equal(
-    (await call("/quotations/prepare", 200)).preparation.draft,
-    null,
-  );
-  assert.equal(second.scope.guestCount, 100);
-  assert.equal(second.totalAmountMinor, first.totalAmountMinor);
-  assert.deepEqual(summarizeDays(second.scope.days), [
-    { ...savedDays[1], startTime: "2099-07-09T10:30:00.000Z" },
-  ]);
-  assert.equal(second.scope.days[0].setup, "2–3 pm");
-  await call("/confirmation", 409, firstConfirmation);
-
-  const undated = await call("/workflow", 200);
-  assert.equal(undated.followUp.action, "Confirm venue access");
-  assert.equal(undated.followUp.dueOn, null);
-  assert.equal((await call("", 200)).attention.followUpDue, false);
-
-  const newQuote = await call("/confirmation", 200);
-  assert.equal(newQuote.currentQuote.id, second.id);
-  assert.equal(newQuote.budget.reviewed, false);
-  const confirmation = {
-    quotationId: second.id,
-    budgetRevision: newQuote.budget.revision,
-  };
-  const staleBudget = {
-    ...confirmation,
-    budgetRevision: firstConfirmation.budgetRevision,
-  };
-  const staleQuote = { ...confirmation, quotationId: first.id };
-
-  for (const stale of [staleBudget, staleQuote]) {
-    await call("/confirmation", 409, stale);
-    await call("/confirmation/budget", 409, { ...stale, reviewed: true });
-  }
-
-  const review = { ...confirmation, reviewed: true };
-  assert.equal(
-    (await call("/confirmation/budget", 200, review, memberSystemAdmin))
-      .canConfirm,
-    false,
-  );
-
-  for (const group of inquiryDayCheckGroups) {
-    const before = await call("/confirmation", 200);
-    assert.equal(before.canConfirm, false);
-    assert.ok(
-      before.blockers.some(
-        ({ kind, dayId }: { kind: string; dayId?: string }) =>
-          kind === "day" && dayId === keptDay.id,
-      ),
-    );
-    await saveWorkflow({
-      kind: "record_check",
-      group,
-      status: "works",
-      note: null,
-      dayId: keptDay.id,
-    });
-  }
-
-  const ready = await call("/confirmation", 200);
-  assert.equal(ready.canConfirm, true);
-  assert.deepEqual(ready.blockers, []);
-  const cleared = await call("/confirmation/budget", 200, {
-    ...review,
-    reviewed: false,
-  });
-  assert.equal(cleared.budget.reviewed, false);
-  assert.equal(cleared.canConfirm, false);
-  await call("/confirmation", 409, confirmation);
-  assert.equal(
-    (await call("/confirmation/budget", 200, review)).canConfirm,
-    true,
-  );
-
+  assert.equal((await manager(confirmationPath, 200)).canConfirm, true);
+  const confirmation = { eventDayId, quotationId: second.id };
+  await manager("/confirmation", 409, firstConfirmation);
   await call("/confirmation", 400, { quotationId: second.id });
+
   const { SMALL_JSON_BODY_LIMIT_BYTES } =
     await import("../src/constants/http.js");
-
-  for (const [suffix, body] of [
-    ["/confirmation", confirmation],
-    ["/confirmation/budget", review],
-  ] as const) {
-    const json = JSON.stringify(body);
-    const oversized = await app.request(path + suffix, {
-      method: "POST",
-      headers: {
-        cookie: alphaAdmin,
-        "X-Organizer-Id": organizer,
-        "Content-Type": "application/json",
-      },
-      body:
-        json +
-        " ".repeat(SMALL_JSON_BODY_LIMIT_BYTES + 1 - Buffer.byteLength(json)),
-    });
-    assert.equal(oversized.status, 413);
-  }
-
+  const json = JSON.stringify(confirmation);
+  const oversized = await app.request(path + "/confirmation", {
+    method: "POST",
+    headers: {
+      cookie: alphaAdmin,
+      "X-Organizer-Id": organizer,
+      "Content-Type": "application/json",
+    },
+    body:
+      json +
+      " ".repeat(SMALL_JSON_BODY_LIMIT_BYTES + 1 - Buffer.byteLength(json)),
+  });
+  assert.equal(oversized.status, 413);
   const guest = await request("/guest/conversation", undefined, {
     organizerSlug: "confirmation-events",
   });
@@ -2673,20 +2354,18 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     [organizer],
   );
   assert.equal(inactiveOwner.rowCount, 1);
-
   try {
-    for (const denial of [
-      { cookie: buyer, status: 403 },
-      { cookie: systemAdmin, status: 403 },
-      { cookie: platformAdmin, status: 403 },
-      { cookie: alphaAdmin, status: 403 },
+    for (const { cookie, status, workspace } of [
+      { cookie: buyer, status: 403, workspace: organizer },
+      { cookie: systemAdmin, status: 403, workspace: organizer },
+      { cookie: platformAdmin, status: 403, workspace: organizer },
+      { cookie: alphaAdmin, status: 403, workspace: organizer },
       { cookie: betaAdmin, status: 404, workspace: betaId },
-      { cookie: guestCookie, status: 401 },
+      { cookie: guestCookie, status: 401, workspace: organizer },
     ]) {
-      const { cookie, status, workspace } = denial;
-      await call("/confirmation", status, undefined, cookie, workspace);
-      await call("/confirmation", status, confirmation, cookie, workspace);
-      await call("/confirmation/budget", status, review, cookie, workspace);
+      const denied = inquiryCaller(inquiryId, workspace, cookie);
+      await denied(confirmationPath, status);
+      await denied("/confirmation", status, confirmation);
     }
   } finally {
     await pool.query(
@@ -2696,34 +2375,36 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   }
 
   const results = await Promise.all([
-    call("/confirmation", 200, confirmation, memberSystemAdmin),
-    call("/confirmation", 200, confirmation, memberSystemAdmin),
+    manager("/confirmation", 200, confirmation),
+    manager("/confirmation", 200, confirmation),
   ]);
+  const pinned = confirmationStateSchema.parse(results[0]);
   assert.deepEqual(results[0].brief, results[1].brief);
-  assert.deepEqual(results[0].brief.quotation.scope, second.scope);
-  assert.equal(results[0].brief.quotation.scope.terms, base.terms);
-  const readback = await call("/confirmation", 200);
-  assert.equal(readback.readOnly, true);
-  assert.equal(readback.canConfirm, false);
-  assert.equal(readback.currentQuote.id, second.id);
-  assert.deepEqual(readback.brief, results[0].brief);
-  assert.deepEqual(Object.keys(readback.brief).sort(), [
-    "confirmedAt",
-    "days",
-    "quotation",
-    "tasks",
-    "timeZone",
-  ]);
-  assert.equal(readback.brief.timeZone, "Asia/Manila");
-  assert.equal(readback.brief.days[0].id, keptDay.id);
-  assert.equal(readback.brief.days[0].status, "scheduled");
-  await call("/confirmation", 409, confirmation);
-  await call("/confirmation", 409, staleQuote, memberSystemAdmin);
-  await call("/confirmation", 409, staleBudget, memberSystemAdmin);
-  await call("/confirmation/budget", 409, review);
-  assert.deepEqual(results[0].brief.tasks, [
+  assert.deepEqual(pinned.brief?.quotation, second);
+  assert.equal(pinned.brief?.timeZone, "Asia/Manila");
+  assert.equal(pinned.brief?.day.id, eventDayId);
+  assert.equal(pinned.brief?.day.status, "scheduled");
+  assert.equal(pinned.brief?.quotation.terms, terms);
+  assert.deepEqual(pinned.brief?.tasks, [
     { action: "Confirm venue access", dueOn: null },
   ]);
+  assert.deepEqual(await call(confirmationPath, 200), pinned);
+  assert.equal(pinned.readOnly, true);
+  assert.equal(pinned.canConfirm, false);
+  assert.deepEqual(await call("/confirmation", 200, confirmation), pinned);
+  await manager("/confirmation", 409, firstConfirmation);
+  const siblings = inquiryWorkflowSchema.parse(
+    await call("/workflow", 200),
+  ).days;
+  assert.equal(
+    siblings.find(({ id }) => id === sibling.id)?.status,
+    "requested",
+  );
+  const siblingState = confirmationStateSchema.parse(
+    await call(`/confirmation?eventDayId=${sibling.id}`, 200),
+  );
+  assert.equal(siblingState.brief, null);
+  assert.equal(siblingState.readOnly, false);
   assert.equal(
     (
       await pool.query(
@@ -2736,52 +2417,46 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   assert.deepEqual(
     (
       await pool.query(
-        "select quotation_id, budget_revision, evidence from inquiry_event_briefs where booking_request_id=$1",
+        "select event_day_id, quotation_id, evidence from inquiry_event_briefs where booking_request_id=$1",
         [inquiryId],
       )
     ).rows,
-    [
-      {
-        quotation_id: second.id,
-        budget_revision: confirmation.budgetRevision,
-        evidence: null,
-      },
-    ],
+    [{ event_day_id: eventDayId, quotation_id: second.id, evidence: null }],
   );
-  const mine = await request(
-    "/messages/conversations/" + conversationId,
+  const thread = await request(
+    `/messages/conversations/${conversationId}`,
     buyer,
   );
-  assert.equal(mine.status, 200);
-  const visible = await mine.text();
-  assert.match(visible, /Booking confirmed for quotation version 2/);
+  assert.equal(thread.status, 200);
+  const visible = await thread.text();
+  assert.match(visible, /Event day confirmed for quotation version 2/);
   assert.doesNotMatch(
     visible,
     /Confirm venue access|Record the signed agreement reference/,
   );
-  const customerHistory = await request(
-    `/booking-requests/${inquiryId}/quotations`,
-    buyer,
+  const customerHistory = await expectDeskResponse(
+    request(
+      `/booking-requests/${inquiryId}/quotations?eventDayId=${eventDayId}`,
+      buyer,
+    ),
   );
-  assert.equal(customerHistory.status, 200);
-  const customerQuotes = await customerHistory.json();
   assert.deepEqual(
-    customerQuotes.quotations.map((quote: { scope: unknown }) => quote.scope),
-    [second.scope, first.scope],
+    customerHistory.quotations.map(({ items }: { items: unknown }) => items),
+    [second.items, first.items],
   );
   assert.doesNotMatch(
-    JSON.stringify(customerQuotes),
+    JSON.stringify(customerHistory),
     /Confirm venue access|Record the signed agreement reference/,
   );
-  const history = await call("/quotations", 200);
   assert.equal(
-    history.quotations.find((q: { version: number }) => q.version === 1).scope
-      .guestCount,
-    80,
+    (await call("", 200)).bookingRequest.salesMilestone,
+    "booking_confirmed",
   );
-  const detail = await call("", 200);
-  assert.equal(detail.bookingRequest.salesMilestone, "booking_confirmed");
-  await call("/quotations/prepare", 409);
+  await call(
+    "/quotations/draft",
+    409,
+    await currentQuoteInput(call, eventDayId, "After confirmation"),
+  );
 });
 
 function desk(
@@ -3047,17 +2722,51 @@ test("inbox attention follows the last observed customer message across staff ro
       ({ id }: { id: string }) => id === history.inquiryId,
     ),
   );
-  await pool.query(
-    `with quote as (
-       insert into quotations (booking_request_id, version, base_amount_minor, total_amount_minor, created_by, offered_package_id)
-       select id, 1, 100, 100, customer_id, $3 from booking_requests where id = $1
-       returning id
-     )
-     insert into inquiry_event_briefs (booking_request_id, organizer_id, quotation_id, confirmed_by, rule_snapshot, evidence)
-     select $1, $2, quote.id, booking_requests.customer_id, '{}'::jsonb, 'Test confirmation'
-     from quote join booking_requests on booking_requests.id = $1`,
-    [inquiryId, alphaId, alphaPackageId],
+  const call = inquiryCaller(inquiryId, alphaId, alphaAdmin);
+  const plan = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+  const day = plan.days[0]!;
+  const {
+    rows: [venue],
+  } = await pool.query(
+    `insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at)
+     values ($1, 'Attention venue', 'attention-venue', 1500, now()) returning id`,
+    [alphaId],
   );
+  const updated = inquiryWorkflowSchema
+    .parse(
+      await changeDayWorkflow(call, {
+        kind: "save_day",
+        eventDayId: day.id,
+        day: {
+          ...eventDayPlan(day),
+          venueId: venue.id,
+          startsAt: `${day.date}T02:00:00Z`,
+          endsAt: `${day.date}T05:00:00Z`,
+        },
+      }),
+    )
+    .days.find(({ id }) => id === day.id)!;
+  for (const group of applicableInquiryDayChecks(updated))
+    await changeDayWorkflow(call, {
+      kind: "record_check",
+      eventDayId: day.id,
+      group,
+      status: "works",
+      note: null,
+    });
+  const quote = quotationSchema.parse(
+    (
+      await call("/quotations/send", 200, {
+        ...(await currentQuoteInput(call, day.id)),
+        requestId: randomUUID(),
+        expectedPendingReviewIds: [],
+      })
+    ).quotation,
+  );
+  await call("/confirmation", 200, {
+    eventDayId: day.id,
+    quotationId: quote.id,
+  });
   await expectDeskResponse(
     request("/messages/conversation/messages", buyer, {
       ...next,
@@ -3376,7 +3085,8 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
   assert.equal(reads.mock.callCount(), allowedReads);
   await expectDeskResponse(request(customerPath, stranger), 404);
   assert.equal(
-    (await expectDeskResponse(desk(path))).bookingRequest.packageId,
+    (await expectDeskResponse(desk(path))).bookingRequest.eventDays[0]
+      .packageId,
     null,
   );
 });
@@ -3554,10 +3264,17 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
     rows: [draft],
   } = await pool.query(
     `insert into booking_requests
-       (organizer_id, customer_id, reference, event_type, submitted_at)
-       values ($1, $2, 'BR-MESSAGES-DRAFT', 'Old draft event', null)
-       returning id, reference`,
+       (organizer_id, customer_id, event_type, submitted_at)
+       values ($1, $2, 'Old draft event', null)
+       returning id`,
     [organizerId, customerId],
+  );
+  const {
+    rows: [draftDay],
+  } = await pool.query(
+    `insert into event_days (booking_request_id, event_date, guest_count, notes)
+     values ($1, '2099-07-08', 55, 'Earlier draft day request') returning id`,
+    [draft.id],
   );
   const {
     rows: [thread, otherThread],
@@ -3582,8 +3299,8 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
     [organizerId],
   );
   const { rows: services } = await pool.query(
-    `insert into services (organizer_id, name, slug, description)
-       values ($1, 'Music', 'music', 'Music'), ($1, 'Styling', 'styling', 'Styling')
+    `insert into services (organizer_id, name, slug, description, published_at)
+       values ($1, 'Music', 'music', 'Music', now()), ($1, 'Styling', 'styling', 'Styling', now())
        returning id, name`,
     [organizerId],
   );
@@ -3610,18 +3327,21 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
   ).json();
   assert.equal(catalog.organizer.id, conversation.organizerId);
   const path = `/organizers/${conversation.organizerId}/inquiries`;
+  const plannedDay = {
+    eventDayId: draftDay.id,
+    date: "2099-07-09",
+    guestCount: 55,
+    venueId: venue.id,
+    notes: "Keep the ramp clear",
+    services: [
+      { serviceId: services[0].id, requestedHours: 2, notes: "Evening" },
+      { serviceId: services[1].id },
+    ],
+  };
   const input = {
     ...submission(),
     conversationId: conversation.id,
-    requestedDays: [],
-    dateFlexible: true,
-    datePreference: "Any Saturday",
-    venueId: venue.id,
-    venueMode: "catalog",
-    services: [
-      { serviceId: services[0].id, requestedHours: 2 },
-      { serviceId: services[1].id },
-    ],
+    requestedDays: [plannedDay],
   };
 
   assert.equal((await request(path, stranger, input)).status, 409);
@@ -3634,7 +3354,7 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
     (
       await request(path, catalogCustomer, {
         ...input,
-        packageId: betaPackageId,
+        requestedDays: [{ ...plannedDay, packageId: betaPackageId }],
       })
     ).status,
     404,
@@ -3681,6 +3401,21 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
       "select event_type, submission_key, submitted_at from booking_requests where id = $1",
       [draft.id],
     );
+    assert.deepEqual(
+      (
+        await pool.query(
+          "select id, event_date::text as date, notes from event_days where booking_request_id=$1",
+          [draft.id],
+        )
+      ).rows,
+      [
+        {
+          id: draftDay.id,
+          date: "2099-07-08",
+          notes: "Earlier draft day request",
+        },
+      ],
+    );
     assert.deepEqual(saved.rows, [
       {
         event_type: "Old draft event",
@@ -3699,7 +3434,6 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
   const receipt = await result.json();
   assert.deepEqual(receipt, {
     inquiryId: draft.id,
-    reference: draft.reference,
     conversationId: thread.id,
   });
 
@@ -3723,10 +3457,24 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
 
   assert.equal(saved.status, "under_review");
   assert.equal(saved.eventType, input.eventType);
-  assert.equal(saved.inquiryDetails.venue.id, venue.id);
+  const day = bookingEventDaySchema.parse(saved.eventDays[0]);
+  assert.equal(day.id, draftDay.id);
+  assert.equal(day.date, plannedDay.date);
+  assert.equal(day.venueId, venue.id);
+  assert.equal(day.notes, null);
   assert.deepEqual(
-    saved.requestedServices.map(({ hours }: { hours: number | null }) => hours),
-    [2, null],
+    new Map(
+      day.services.map(({ serviceId, requestedHours, notes }) => [
+        serviceId,
+        { requestedHours, notes },
+      ]),
+    ),
+    new Map(
+      plannedDay.services.map(({ serviceId, requestedHours }) => [
+        serviceId,
+        { requestedHours: requestedHours ?? null, notes: null },
+      ]),
+    ),
   );
   const desk = await app.request(
     `/v1/organizer-operations/inquiries/${draft.id}`,
@@ -3735,9 +3483,14 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
     },
   );
   assert.equal(desk.status, 200);
-  assert.deepEqual(
-    (await desk.json()).bookingRequest.inquiryDetails,
-    saved.inquiryDetails,
+  const managed = (await desk.json()).bookingRequest;
+  assert.deepEqual(managed.inquiryDetails, saved.inquiryDetails);
+  assert.equal(managed.eventDays[0].notes, plannedDay.notes);
+  assert.equal(
+    managed.eventDays[0].services.find(
+      ({ serviceId }: { serviceId: string }) => serviceId === services[0].id,
+    ).notes,
+    "Evening",
   );
   assert.equal(
     (
@@ -3787,8 +3540,7 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
   const custom = {
     ...submission(),
     conversationId: otherThread.id,
-    requestedDays: [],
-    dateFlexible: true,
+    requestedDays: [{ date: "2099-07-10", guestCount: 40 }],
   };
   const responses = await Promise.all([
     request(path, catalogCustomer, custom),
