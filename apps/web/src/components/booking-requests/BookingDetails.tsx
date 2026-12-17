@@ -24,9 +24,7 @@ import {
   localInput,
   zonedInstant,
 } from "../../lib/utils/event-days/event-day-time";
-import { formatBudget } from "../../lib/utils/formatting/money";
 import { Quotations } from "../quotations/Quotations";
-import { BookingIntake } from "./BookingIntake";
 import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
@@ -40,7 +38,6 @@ import {
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
 import { BookingStatusHistory } from "./BookingStatusHistory";
-import { InquirySelections } from "./InquirySelections";
 
 const sections = [
   { value: "overview", label: "Overview" },
@@ -274,17 +271,10 @@ export function BookingDetails({
                     <h3>Intake answers</h3>
                     <div className="booking-details-intake">
                       <dl>
-                        <InquirySelections details={details} />
                         <Detail label="Special requests">
                           {details.notes || "None"}
                         </Detail>
                       </dl>
-                      <BookingIntake
-                        requestedServices={item.requestedServices}
-                        budget={
-                          details.budget ? formatBudget(details.budget) : null
-                        }
-                      />
                     </div>
                   </details>
                   <BookingStatusHistory

@@ -191,7 +191,9 @@ export function CustomerDashboard({
   );
 
   const [bookingResume, setBookingResume] = useState(
-    () => new URLSearchParams(search).get("booking") === "resume",
+    () =>
+      new URLSearchParams(search).get("booking") === "resume" &&
+      Boolean(readBookingDraft()),
   );
 
   const [bookingRevision, setBookingRevision] = useState(0);
@@ -218,8 +220,9 @@ export function CustomerDashboard({
     const resume = params.get("booking") === "resume";
 
     if (resume) {
-      setBookingItem(readBookingDraft()?.item ?? null);
-      setBookingResume(true);
+      const draft = readBookingDraft();
+      setBookingItem(draft?.item ?? null);
+      setBookingResume(Boolean(draft));
 
       return;
     }
@@ -1253,13 +1256,14 @@ export function CustomerDashboard({
         )}
       </main>
 
-      {bookingItem && (
+      {(bookingItem || bookingResume) && (
         <BookingRequestDialog
           item={bookingItem}
           resume={bookingResume}
           onSubmitted={() => setBookingRevision((revision) => revision + 1)}
           onClose={() => {
             setBookingItem(null);
+            setBookingResume(false);
             const url = new URL(window.location.href);
             url.searchParams.delete("book");
             url.searchParams.delete("booking");
