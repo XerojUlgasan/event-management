@@ -1,5 +1,4 @@
 import { testOrganizerId } from "../helpers/test-organizer.js";
-import { addBookingServices, inquiryFixture } from "./booking-fixtures.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -78,20 +77,35 @@ async function booking(
   customerId: string,
   selected: { id: string; name: string } | null,
 ) {
-  return (
+  const booking = await db
+    .insertInto("booking_requests")
+    .values({
+      organizer_id: testOrganizerId,
+      customer_id: customerId,
+      contact_name: "Customer",
+      phone_number: "09123456789",
+      event_type: "Wedding",
+      time_zone: "Asia/Manila",
+      submitted_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const day = await db
+    .insertInto("event_days")
+    .values({ booking_request_id: booking.id, event_date: "2099-01-01" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  if (selected)
     await db
-      .insertInto("booking_requests")
+      .insertInto("event_days_package")
       .values({
-        reference: `TEST-${randomUUID()}`,
-        customer_id: customerId,
-        package_id: selected?.id ?? null,
-        event_type: "Wedding",
-        time_zone: "Asia/Manila",
-        inquiry_details: inquiryFixture({ package: selected }),
+        event_day_id: day.id,
+        package_id: selected.id,
+        added_by: "customer",
+        notes: null,
       })
-      .returning("id")
-      .executeTakeFirstOrThrow()
-  ).id;
+      .execute();
+  return booking.id;
 }
 
 async function conversation(
@@ -151,8 +165,8 @@ test("proposal is scoped to the authenticated conversation and reads current pri
 
   if (original.status !== "found") throw new Error("Expected catalog proposal");
 
-  assert.equal(original.proposal.packageType, "catalog");
-  assert.equal(original.proposal.name, "Original catalog");
+  assert.equal(original.proposals[0]!.proposal.packageType, "catalog");
+  assert.equal(original.proposals[0]!.proposal.name, "Original catalog");
   const otherConversation = await conversation(customerId);
   const otherBooking = await booking(otherId, catalog);
   const foreignConversation = await conversation(otherId, otherBooking);
@@ -210,13 +224,31 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  const unselected = await getMyPackageService({
+    db,
+    customerId,
+    conversationId,
+  });
+  assert.equal(unselected.proposals[0]?.proposal.name, "Original catalog");
+  await db
+    .updateTable("event_days_package")
+    .set({ package_id: custom.id, added_by: "organizer" })
+    .where(
+      "event_day_id",
+      "in",
+      db
+        .selectFrom("event_days")
+        .select("id")
+        .where("booking_request_id", "=", bookingId),
+    )
+    .execute();
   const result = await getMyPackageService({ db, customerId, conversationId });
   assert.equal(result.status, "found");
 
   if (result.status !== "found") throw new Error("Expected proposal");
 
-  assert.equal(result.proposal.packageType, "custom");
-  assert.equal(result.proposal.name, "Private proposal");
+  assert.equal(result.proposals[0]!.proposal.packageType, "custom");
+  assert.equal(result.proposals[0]!.proposal.name, "Private proposal");
   const { getBookingDetailsService } =
     await import("../../src/services/ai/get-my-booking-facts.js");
   const details = await getBookingDetailsService({
@@ -228,36 +260,45 @@ test("proposal is scoped to the authenticated conversation and reads current pri
 
   if (details.status !== "found") throw new Error("Expected booking details");
 
-  assert.deepEqual(details.bookingRequest.selectedCatalogPackage, {
-    name: "Original catalog",
-    maxGuests: 100,
-    pricePesos: 1000,
-  });
-  assert.equal(result.proposal.description, "Prepared details");
-  assert.equal(result.proposal.maxGuests, 80);
-  assert.deepEqual(result.proposal.price, {
+  assert.equal(
+    details.bookingRequest.eventDays[0]?.packageName,
+    "Private proposal",
+  );
+  assert.equal(result.proposals[0]!.date, "2099-01-01");
+  assert.equal(result.proposals[0]!.proposal.description, "Prepared details");
+  assert.equal(result.proposals[0]!.proposal.maxGuests, 80);
+  assert.deepEqual(result.proposals[0]!.proposal.price, {
     kind: "fixed",
     currency: "PHP",
     amountMinor: 125000,
   });
-  assert.equal(result.proposal.updatedAt, updatedAt.toISOString());
-  assert.equal("addonServices" in result.proposal, false);
-  assert.deepEqual(result.proposal.sections[0].widgets[2].serviceTerms, {
-    includedHours: 4,
-    hourlyRatePesos: 75,
-  });
+  assert.equal(
+    result.proposals[0]!.proposal.updatedAt,
+    updatedAt.toISOString(),
+  );
+  assert.equal("addonServices" in result.proposals[0]!.proposal, false);
   assert.deepEqual(
-    result.proposal.sections,
+    result.proposals[0]!.proposal.sections[0].widgets[2].serviceTerms,
+    {
+      includedHours: 4,
+      hourlyRatePesos: 75,
+    },
+  );
+  assert.deepEqual(
+    result.proposals[0]!.proposal.sections,
     await readCatalogSectionsService(db, { kind: "package", id: custom.id }),
   );
-  assert.equal(result.proposal.sections[0].widgets[0].markdown, markdown);
+  assert.equal(
+    result.proposals[0]!.proposal.sections[0].widgets[0].markdown,
+    markdown,
+  );
   assert.deepEqual(
     await getMyPackageService({
       db,
       customerId,
       conversationId: otherConversation,
     }),
-    { status: "no_linked_request", proposal: null },
+    { status: "no_linked_request", proposals: [] },
   );
   await assert.rejects(
     getMyPackageService({
@@ -296,9 +337,9 @@ test("proposal is scoped to the authenticated conversation and reads current pri
   if (refreshed.status !== "found")
     throw new Error("Expected updated proposal");
 
-  assert.equal(refreshed.proposal.name, "Saved edit");
+  assert.equal(refreshed.proposals[0]!.proposal.name, "Saved edit");
   assert.equal(
-    refreshed.proposal.sections[0].widgets[0].markdown,
+    refreshed.proposals[0]!.proposal.sections[0].widgets[0].markdown,
     "Edited text",
   );
 });
@@ -309,7 +350,7 @@ test("unprepared inquiries and strict empty input are explicit", async () => {
   const conversationId = await conversation(customerId, bookingId);
   assert.deepEqual(
     await getMyPackageService({ db, customerId, conversationId }),
-    { status: "proposal_not_prepared", proposal: null },
+    { status: "proposal_not_prepared", proposals: [] },
   );
   assert.equal(getMyPackageInputSchema.safeParse({}).success, true);
 
@@ -333,54 +374,89 @@ test("unprepared inquiries and strict empty input are explicit", async () => {
   );
 });
 
-test("booking details return current service offers and unpriced requests for the owner", async () => {
+test("booking facts omit private service notes and read each day's saved quotation", async () => {
   const customerId = await user();
   const otherId = await user();
   const bookingId = await booking(customerId, null);
   const conversationId = await conversation(customerId, bookingId);
-  const requestedServices = [
-    {
-      name: "Lighting",
-      offer: {
-        totalHours: 4,
-        fixedPricePesos: 2000,
-        includedHours: 3,
-        hourlyRatePesos: 500,
-      },
-    },
-    {
-      name: "Photographer",
-      offer: {
-        totalHours: 4,
-        fixedPricePesos: null,
-        includedHours: null,
-        hourlyRatePesos: 750,
-      },
-    },
-    {
-      name: "Sound",
-      offer: {
-        totalHours: null,
-        fixedPricePesos: 1200,
-        includedHours: 2,
-        hourlyRatePesos: 300,
-      },
-    },
-    {
-      name: "Large offer",
-      offer: {
-        totalHours: 1,
-        fixedPricePesos: 2147483647,
-        includedHours: 1,
-        hourlyRatePesos: 300,
-      },
-    },
-    {
-      name: "Host",
-    },
-  ];
-  await addBookingServices(db, bookingId, requestedServices);
-  const { getBookingDetailsService } =
+  const first = await db
+    .selectFrom("event_days")
+    .select("id")
+    .where("booking_request_id", "=", bookingId)
+    .executeTakeFirstOrThrow();
+  const second = await db
+    .insertInto("event_days")
+    .values({
+      booking_request_id: bookingId,
+      event_date: "2099-01-02",
+      notes: "PRIVATE_DAY_NOTE",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const service = await db
+    .insertInto("services")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Music",
+      slug: `music-${randomUUID()}`,
+      description: "Music",
+      fixed_price_pesos: 5000,
+      included_hours: 4,
+      hourly_rate_pesos: 500,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  for (const [day, hours] of [
+    [first, 6],
+    [second, 3],
+  ] as const) {
+    await db
+      .insertInto("event_days_services")
+      .values({
+        event_day_id: day.id,
+        service_id: service.id,
+        requested_hours: hours,
+        added_by: "organizer",
+        notes: "PRIVATE_SERVICE_NOTE",
+      })
+      .execute();
+    const quote = await db
+      .insertInto("event_days_quotations")
+      .values({
+        event_day_id: day.id,
+        version: 1,
+        created_by: otherId,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("event_days_quotations_items")
+      .values({
+        quotation_id: quote.id,
+        item_type: "service",
+        service_id: service.id,
+        name: "Original music",
+        fixed_price_minor: 500000,
+        included_hours: 4,
+        hourly_rate_minor: 50000,
+        total_hours: hours,
+        sort_order: 0,
+      })
+      .execute();
+    await db
+      .updateTable("event_days_quotations")
+      .set({ status: "sent", sent_at: new Date() })
+      .where("id", "=", quote.id)
+      .execute();
+  }
+  await db
+    .updateTable("services")
+    .set({ name: "New music", fixed_price_pesos: 7500 })
+    .where("id", "=", service.id)
+    .execute();
+
+  const { getBookingDetailsService, getLatestQuotationService } =
     await import("../../src/services/ai/get-my-booking-facts.js");
   const result = await getBookingDetailsService({
     db,
@@ -388,59 +464,59 @@ test("booking details return current service offers and unpriced requests for th
     conversationId,
   });
   assert.equal(result.status, "found");
-
-  if (result.status !== "found") throw new Error("Expected booking details");
-
   assert.equal(result.latestChange, null);
-  assert.deepEqual(result.bookingRequest.requestedServices, [
-    {
-      name: "Lighting",
-      hours: null,
-      notes: null,
-      included: false,
-      offer: { ...requestedServices[0].offer, amountPesos: 2500 },
-    },
-    {
-      name: "Photographer",
-      hours: null,
-      notes: null,
-      included: false,
-      offer: { ...requestedServices[1].offer, amountPesos: 3000 },
-    },
-    {
-      name: "Sound",
-      hours: null,
-      notes: null,
-      included: false,
-      offer: { ...requestedServices[2].offer, amountPesos: null },
-    },
-    {
-      name: "Large offer",
-      hours: null,
-      notes: null,
-      included: false,
-      offer: { ...requestedServices[3].offer, amountPesos: null },
-    },
-    { name: "Host", hours: null, notes: null, included: false },
-  ]);
-  assert.equal(result.bookingRequest.selectedCatalogPackage, null);
-  assert.equal(result.bookingRequest.eventType, "Wedding");
-  assert.equal(result.bookingRequest.timeZone, "Asia/Manila");
-  assert.deepEqual(result.bookingRequest.eventDays, []);
-  assert.equal(result.bookingRequest.dateFlexible, false);
+  assert.deepEqual(
+    result.bookingRequest.eventDays.map(({ date, services }) => ({
+      date,
+      services,
+    })),
+    [
+      {
+        date: "2099-01-01",
+        services: [{ name: "New music", requestedHours: 6 }],
+      },
+      {
+        date: "2099-01-02",
+        services: [{ name: "New music", requestedHours: 3 }],
+      },
+    ],
+  );
   assert.doesNotMatch(
     JSON.stringify(result),
-    /contactName|phoneNumber|customerId|bookingRequestId/,
+    /PRIVATE_DAY_NOTE|PRIVATE_SERVICE_NOTE|contactName|phoneNumber|customerId|bookingRequestId/,
   );
+
+  const offers = await getLatestQuotationService({
+    db,
+    customerId,
+    conversationId,
+  });
+  assert.equal(offers.status, "found");
+  assert.deepEqual(
+    offers.quotations.map(({ date, quotation }) => [
+      date,
+      quotation.version,
+      quotation.totalAmountPesos,
+      quotation.items[0]?.name,
+    ]),
+    [
+      ["2099-01-01", 1, 6000, "Original music"],
+      ["2099-01-02", 1, 5000, "Original music"],
+    ],
+  );
+  const unlinked = await conversation(customerId);
   assert.deepEqual(
     await getBookingDetailsService({
       db,
       customerId,
-      conversationId: await conversation(customerId),
+      conversationId: unlinked,
     }),
     { status: "no_linked_request" },
   );
   await assert.rejects(
     getBookingDetailsService({ db, customerId: otherId, conversationId }),
+  );
+  await assert.rejects(
+    getLatestQuotationService({ db, customerId: otherId, conversationId }),
   );
 });

@@ -22,7 +22,7 @@ import {
 } from "../src/constants/http.js";
 import routes from "../src/controllers/ai/index.js";
 import organizerRoutes from "../src/controllers/organizers/index.js";
-import type { DB } from "../src/db/types.js";
+import type { DB, UserRole } from "../src/db/types.js";
 import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
 import type { HonoEnv } from "../src/types/hono.js";
@@ -65,7 +65,7 @@ function handbookPdf() {
   });
 }
 
-async function session(role: string, organizerId?: string) {
+async function session(role: UserRole, organizerId?: string) {
   const token = randomUUID();
   const user = await db
     .insertInto("users")

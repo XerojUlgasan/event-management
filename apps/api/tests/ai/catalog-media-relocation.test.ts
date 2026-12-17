@@ -15,7 +15,7 @@ import { setTestConfig } from "../helpers/set-test-config.js";
 test("filing preserves uploaded photo freshness across folders", () => {
   const media = {
     id: "media-id",
-    source: "upload",
+    source: "upload" as const,
     storage_key: "catalog-media/media-id",
     url: null,
     mime_type: "image/png",

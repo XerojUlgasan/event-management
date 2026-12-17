@@ -1,4 +1,4 @@
-import { inquiryFixture } from "./booking-fixtures.js";
+import { submitFixtureWithPackage } from "../helpers/submitted-inquiry.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -14,7 +14,7 @@ import { indexPendingCatalogKnowledgeService } from "../../src/services/ai/workf
 import { hashSessionToken } from "../../src/utils/session.js";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Pool, type PoolClient } from "pg";
-import type { DB } from "../../src/db/types.js";
+import type { DB, UserRole } from "../../src/db/types.js";
 import { listCatalogKnowledgeData } from "../../src/data/ai/list-catalog-knowledge.js";
 import { listCatalogKnowledgeOwnersData } from "../../src/data/ai/list-catalog-knowledge-owners.js";
 import type { CatalogKnowledgeOwner } from "../../src/data/ai/catalog-knowledge-types.js";
@@ -219,11 +219,7 @@ function section(title: string, widgets: unknown[]) {
   return { id: randomUUID(), title, widgets };
 }
 
-async function createPackageRow(options: {
-  name: string;
-  packageType?: string;
-  archived?: boolean;
-}) {
+async function createPackageRow(options: { name: string; archived?: boolean }) {
   const row = await getDb()
     .insertInto("packages")
     .values({
@@ -232,7 +228,7 @@ async function createPackageRow(options: {
       description: `Description for ${options.name}`,
       max_guests: 40,
       price: 15000,
-      package_type: options.packageType ?? "catalog",
+      package_type: "catalog",
       archived_at: options.archived ? new Date() : null,
     })
     .returning("id")
@@ -264,18 +260,11 @@ async function createCustomPackageRow(name: string) {
     name: `${name} source catalog package`,
   });
   const customerId = await createAdminId();
-  const bookingRequest = await getDb()
-    .insertInto("booking_requests")
-    .values({
-      reference: `fixture-${randomUUID()}`,
-      customer_id: customerId,
-      package_id: sourcePackageId,
-      event_type: "Wedding",
-      time_zone: "Asia/Manila",
-      inquiry_details: inquiryFixture({ guestCount: 40 }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const bookingRequest = await submitFixtureWithPackage(
+    getDb(),
+    customerId,
+    sourcePackageId,
+  );
 
   const row = await getDb()
     .insertInto("packages")
@@ -654,7 +643,7 @@ test("admin submits all pending owners without provider configuration and worker
     await next();
   });
   app.route("/v1", routes);
-  async function session(role: string) {
+  async function session(role: UserRole) {
     const token = randomUUID();
     const user = await getDb()
       .insertInto("users")
