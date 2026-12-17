@@ -3,7 +3,6 @@ import type {
   CustomerBookingOptions,
 } from "@event-management/contracts/booking-requests";
 import { managedBookingScope } from "../organizers/admin-organizer-access.js";
-import { selectBookingIntakeServices } from "./booking-intake.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -11,36 +10,7 @@ import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
-const savedPackageId = sql<
-  string | null
->`booking_requests.inquiry_details #>> '{package,id}'`;
-
-const savedVenueId = sql<
-  string | null
->`booking_requests.inquiry_details #>> '{venue,id}'`;
-
-function savedCatalogServices(db: Database) {
-  return selectBookingIntakeServices(db)
-    .where("booking_request_id", "=", sql.ref<string>("booking_requests.id"))
-    .where(
-      "organizer_id",
-      "=",
-      sql.ref<string>("booking_requests.organizer_id"),
-    )
-    .where("service_id", "is not", null);
-}
-
 export async function customerBookingOptions(db: Database, customerId: string) {
-  const history = selectSubmittedBookings(db)
-    .where("customer_id", "=", customerId)
-    .clearSelect()
-    .select(["id", "organizer_id", "submitted_at", "inquiry_details"]);
-  const services = savedCatalogServices(db).select([
-    "service_id",
-    "service_name",
-  ]);
-
-  // Keep the most recent saved label for each catalog identity.
   const { rows } = await sql<{
     kind: keyof CustomerBookingOptions;
     id: string;
@@ -48,19 +18,14 @@ export async function customerBookingOptions(db: Database, customerId: string) {
     organizerId: string;
     organizerSlug: string;
   }>`
-    select distinct on (choice.kind, choice.id)
-      choice.kind, choice.id, choice.name,
-      booking_requests.organizer_id as "organizerId", o.slug as "organizerSlug"
-    from (${history}) booking_requests
-    join organizers o on o.id = booking_requests.organizer_id
+    select distinct choice.kind, choice.id, choice.name, b.organizer_id as "organizerId", o.slug as "organizerSlug"
+    from booking_requests b join organizers o on o.id=b.organizer_id
     cross join lateral (
       select 'organizers' as kind, o.id::text as id, o.name
-      union all select 'packages', ${savedPackageId}, inquiry_details #>> '{package,name}'
-      union all select 'venues', ${savedVenueId}, inquiry_details #>> '{venue,name}'
-      union all select 'services', s.service_id::text, s.service_name from (${services}) s
-    ) choice
-    where choice.id is not null and choice.name is not null
-    order by choice.kind, choice.id, booking_requests.submitted_at desc, booking_requests.id desc
+      union select 'packages', p.id::text, p.name from event_days d join event_days_package dp on dp.event_day_id=d.id join packages p on p.id=dp.package_id where d.booking_request_id=b.id
+      union select 'venues', v.id::text, v.name from event_days d join event_days_venue dv on dv.event_day_id=d.id join venues v on v.id=dv.venue_id where d.booking_request_id=b.id
+      union select 'services', s.id::text, s.name from event_days d join event_days_services ds on ds.event_day_id=d.id join services s on s.id=ds.service_id where d.booking_request_id=b.id
+    ) choice where b.customer_id=${customerId} and b.submitted_at is not null
   `.execute(db);
   const options: CustomerBookingOptions = {
     organizers: [],
@@ -95,7 +60,7 @@ export async function customerBookingOptions(db: Database, customerId: string) {
 export const listAdminBookingRequestsPageData = (
   db: Database,
   input: {
-    status?: string;
+    status?: import("@event-management/contracts/booking-requests").BookingStatus;
     preferredDate?: string;
     filters?: CustomerBookingFilters;
     viewer:
@@ -129,22 +94,24 @@ export const listAdminBookingRequestsPageData = (
     query = query.where("organizer_id", "=", filters.organizerId);
 
   if (filters?.packageId)
-    query = query.where(savedPackageId, "=", filters.packageId);
+    query = query.where(sql<boolean>`exists (
+    select 1 from event_days d join event_days_package p on p.event_day_id=d.id
+    where d.booking_request_id=booking_requests.id and p.package_id=${filters.packageId}::uuid)`);
 
-  if (filters?.venueId) query = query.where(savedVenueId, "=", filters.venueId);
+  if (filters?.venueId)
+    query = query.where(sql<boolean>`exists (
+    select 1 from event_days d join event_days_venue v on v.event_day_id=d.id
+    where d.booking_request_id=booking_requests.id and v.venue_id=${filters.venueId}::uuid)`);
 
-  if (filters?.serviceId) {
-    const matchingServices = savedCatalogServices(db)
-      .select("id")
-      .where("service_id", "=", filters.serviceId);
-
-    query = query.where((eb) => eb.exists(matchingServices));
-  }
+  if (filters?.serviceId)
+    query = query.where(sql<boolean>`exists (
+    select 1 from event_days d join event_days_services s on s.event_day_id=d.id
+    where d.booking_request_id=booking_requests.id and s.service_id=${filters.serviceId}::uuid)`);
 
   if (input.preferredDate)
     query = query.where(sql<boolean>`exists (
       select 1 from event_days d where d.booking_request_id = booking_requests.id
-      and d.status in ('requested', 'scheduled') and d.day = ${input.preferredDate}::date
+      and d.status in ('requested', 'scheduled') and d.event_date = ${input.preferredDate}::date
     )`);
 
   if (input.position)

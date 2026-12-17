@@ -3033,3 +3033,66 @@ test("an unsubmitted request stays out of booking detail, management and calenda
   );
   assert.deepEqual(counts.dailyCounts, []);
 });
+
+test("manual submission retains separate daily attendance and retries once", async () => {
+  const input = {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    contactName: "Daily Customer",
+    phoneNumber: "+639171234567",
+    timeZone: "Asia/Manila",
+    requestedDays: [
+      { date: "2099-09-02", guestCount: 80 },
+      { date: "2099-09-01", guestCount: 30 },
+    ],
+  };
+  const first = await read(
+    await call("/booking-requests", "POST", input, customerCookie),
+    201,
+  );
+  const retry = await read(
+    await call("/booking-requests", "POST", input, customerCookie),
+    201,
+  );
+  assert.equal(retry.bookingRequest.id, first.bookingRequest.id);
+  const result = await read(
+    await call(
+      `/booking-requests/${first.bookingRequest.id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.deepEqual(
+    result.bookingRequest.eventDays.map(
+      ({ date, guestCount }: { date: string; guestCount: number }) => ({
+        date,
+        guestCount,
+      }),
+    ),
+    [
+      { date: "2099-09-01", guestCount: 30 },
+      { date: "2099-09-02", guestCount: 80 },
+    ],
+  );
+  const saved = await pool.query(
+    "select event_date::text as date, guest_count from event_days where booking_request_id=$1 order by event_date",
+    [first.bookingRequest.id],
+  );
+  assert.deepEqual(saved.rows, [
+    { date: "2099-09-01", guest_count: 30 },
+    { date: "2099-09-02", guest_count: 80 },
+  ]);
+  assert.equal(
+    (
+      await call(
+        `/booking-requests/${first.bookingRequest.id}`,
+        "GET",
+        undefined,
+        otherCustomerCookie,
+      )
+    ).status,
+    404,
+  );
+});

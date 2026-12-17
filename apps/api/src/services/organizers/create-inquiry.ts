@@ -1,9 +1,6 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { InquiryInput } from "../../controllers/organizers/schemas.js";
-import { readBookingDraftCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import {
   createBookingRequestInTransaction,
   lockBookingConversation,
@@ -72,7 +69,7 @@ export async function createOrganizerInquiryInTransaction(
         .onRef("c.organizer_id", "=", "b.organizer_id")
         .onRef("c.customer_id", "=", "b.customer_id"),
     )
-    .select(["b.id as inquiryId", "c.id as conversationId", "b.reference"])
+    .select(["b.id as inquiryId", "c.id as conversationId"])
     .where("b.submission_key", "=", input.submissionKey)
     .where("b.submitted_at", "is not", null)
     .where("b.organizer_id", "=", organizerId)
@@ -113,15 +110,13 @@ export async function createOrganizerInquiryInTransaction(
     if (!draft) return error("This conversation already has an inquiry", 409);
   }
 
-  const choices = input.services ?? [];
-
-  const { organizer, pkg, venue, services } = await readBookingDraftCatalog(
-    trx,
-    input.packageId,
-    choices.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
-    true,
-    { id: organizerId, venueId: input.venueId },
-  );
+  const organizer = await trx
+    .selectFrom("organizers")
+    .select("id")
+    .where("id", "=", organizerId)
+    .where("published_at", "is not", null)
+    .forShare()
+    .executeTakeFirst();
 
   if (!organizer)
     return {
@@ -129,64 +124,16 @@ export async function createOrganizerInquiryInTransaction(
       code: "storefront_closed",
     } as const;
 
-  const unavailable = (resourceId: string) => ({
-    message:
-      "A selected listing is no longer available. Choose another listing.",
-    code: "listing_unavailable" as const,
-    resourceId,
-  });
-
-  if (input.packageId && !pkg) return unavailable(input.packageId);
-
-  if (input.venueId && !venue) return unavailable(input.venueId);
-
-  const included = pkg
-    ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
-    : new Set<string>();
-  const requestedServices = [];
-
-  for (const choice of choices) {
-    const service = choice.serviceId
-      ? services.get(choice.serviceId)
-      : undefined;
-
-    if (choice.serviceId && !service) return unavailable(choice.serviceId);
-
-    requestedServices.push({
-      serviceId: service?.id ?? null,
-      name: service?.name ?? choice.customName!,
-      hours: choice.requestedHours ?? null,
-      notes: choice.notes ?? null,
-      included: !!service && included.has(service.id),
-      updatedAt: service?.revision ?? null,
-      catalogPricing: service?.catalogPricing,
-    });
-  }
-
   const row = await createBookingRequestInTransaction(
     trx,
     customerId,
     {
-      packageId: input.packageId,
-      eventType: input.eventType,
-      requestedDays: input.requestedDays ?? [],
-      dateFlexible: input.dateFlexible,
-      datePreference: input.datePreference,
-      timeZone: input.timeZone,
-      guestCount: input.guestCount,
-      contactName: input.contactName,
-      phoneNumber: input.phoneNumber,
-      preferredVenueLocation: input.venueDetails,
+      ...input,
       specialRequests: input.notes,
     },
+    { budget: input.budget },
     {
-      budget: input.budget,
-      venue: venue ? { id: venue.id, name: venue.name } : null,
-      venueMode: input.venueMode,
-      requestedServices,
-    },
-    {
-      organizerId: organizer.id,
+      organizerId,
       submissionKey: input.submissionKey,
       conversation: lockedThread,
       assistantDraft,
@@ -204,12 +151,6 @@ export async function createOrganizerInquiryInTransaction(
       .where("booking_request_id", "=", row.id)
       .executeTakeFirstOrThrow());
 
-  const names = [
-    pkg?.name,
-    venue?.name,
-    ...requestedServices.map((service) => service.name),
-  ].filter(Boolean);
-
   const opening = await trx
     .insertInto("messages")
     .values({
@@ -217,12 +158,7 @@ export async function createOrganizerInquiryInTransaction(
       sender_id: customerId,
       sender_role: "customer",
       created_at: sql`clock_timestamp()`,
-      body: [
-        input.notes || "I submitted an event inquiry.",
-        names.length ? `Listings: ${names.join(", ")}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
+      body: input.notes || "I submitted an event inquiry.",
     })
     .returning(["id", "created_at"])
     .executeTakeFirstOrThrow();
@@ -237,6 +173,5 @@ export async function createOrganizerInquiryInTransaction(
   return {
     inquiryId: row.id,
     conversationId: conversation.id,
-    reference: row.reference,
   };
 }
