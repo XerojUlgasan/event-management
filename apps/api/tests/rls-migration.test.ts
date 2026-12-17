@@ -7,7 +7,10 @@ import { Pool } from "pg";
 import { testBookingPlanningSchema } from "./rls/booking-planning.js";
 import { testCurrentEventDays } from "./rls/current-event-days.js";
 
-test("current event day schema preserves ownership and history", testCurrentEventDays);
+test(
+  "current event day schema preserves ownership and history",
+  testCurrentEventDays,
+);
 
 test(
   "booking planning preserves ownership, request history and private access",
