@@ -3,7 +3,6 @@ import { bookingStatusSchema } from "./booking-requests.js";
 
 const bookingPayload = {
   bookingRequestId: z.uuid(),
-  bookingReference: z.string().min(1),
 };
 
 const bookingRequestCreated = z.strictObject({
@@ -25,7 +24,9 @@ const bookingStatusUpdated = z.strictObject({
 const quotationSent = z.strictObject({
   type: z.literal("quotation_sent"),
   payload: z.strictObject({
+    ...bookingPayload,
     conversationId: z.uuid(),
+    eventDayId: z.uuid(),
     quotationId: z.uuid(),
     version: z.int().positive(),
   }),
