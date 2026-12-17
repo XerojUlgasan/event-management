@@ -227,7 +227,11 @@ export const quotationHistorySchema = z
   );
 
 // Only organizer endpoints may return change snapshots and reviewer identities.
-const snapshot = z.record(z.string(), z.json());
+// OpenAPI describes the object from the input schema. Runtime parsing also
+// checks that the values are JSON, including nested records and arrays.
+const snapshot = z
+  .record(z.string(), z.unknown())
+  .pipe(z.record(z.string(), z.json()));
 
 export const quotationReviewSchema = z
   .strictObject({

@@ -44,6 +44,7 @@ export type InquiryDayCheckGroup = (typeof inquiryDayCheckGroups)[number];
 export const noInquiryPlanning = "No planning and quotations";
 
 type PlanningDay = {
+  packageId: string | null;
   venueId: string | null;
   services: readonly unknown[];
 };
@@ -52,8 +53,15 @@ export function hasDayVenue(day: Pick<PlanningDay, "venueId">) {
   return day.venueId !== null;
 }
 
+export function inquiryPlanningScope(day: PlanningDay) {
+  return {
+    available:
+      day.packageId !== null || hasDayVenue(day) || day.services.length > 0,
+  };
+}
+
 export function applicableInquiryDayChecks(
-  day: PlanningDay,
+  day: Pick<PlanningDay, "venueId" | "services">,
 ): InquiryDayCheckGroup[] {
   return inquiryDayCheckGroups.filter(
     (group) =>
@@ -68,6 +76,7 @@ export const inquiryCheckGroupSchema = z.enum(inquiryDayCheckGroups);
 export const inquiryCheckStatusSchema = z.enum(["unchecked", "works", "issue"]);
 
 const dayFields = requestedDaySchema.shape;
+
 const eventDayId = z.uuid().toLowerCase();
 
 export const eventDayPlanSchema = z

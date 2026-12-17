@@ -18,6 +18,7 @@ import {
 } from "@event-management/contracts/inquiry-confirmation";
 import {
   applicableInquiryDayChecks,
+  inquiryPlanningScope,
   saveInquiryWorkflowSchema,
 } from "@event-management/contracts/inquiry-workflow";
 import {
@@ -32,6 +33,7 @@ import {
 } from "@event-management/contracts/quotations";
 import { notificationContentSchema } from "@event-management/contracts/notifications";
 import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
+import { OpenAPIHono } from "@hono/zod-openapi";
 
 const ids = {
   first: "11111111-1111-4111-8111-111111111111",
@@ -43,6 +45,7 @@ const ids = {
   review: "77777777-7777-4777-8777-777777777777",
   request: "88888888-8888-4888-8888-888888888888",
 };
+
 const days = [
   {
     eventDayId: ids.second,
@@ -61,6 +64,7 @@ const days = [
     services: [{ serviceId: ids.service, requestedHours: 4 }],
   },
 ];
+
 const inquiry = {
   submissionKey: ids.request,
   eventType: "Wedding",
@@ -118,6 +122,7 @@ test("submitted days reject missing, impossible, flexible, duplicate and legacy 
       JSON.stringify(invalid),
     );
   }
+
   for (const invalid of [
     { ...inquiry, requestedDays: undefined },
     { ...inquiry, dateFlexible: true },
@@ -172,6 +177,39 @@ test("draft day edits retain identity, selections, and sibling day", () => {
   );
 });
 
+test("draft adds use server-assigned IDs and reject edits to unknown days", () => {
+  const draft = applyBookingDraftPatch(
+    {},
+    {
+      upsertDays: [
+        { date: "2027-01-15", guestCount: 30 },
+        { date: "2027-01-16" },
+      ],
+    },
+  );
+  const [first, second] = draft.requestedDays ?? [];
+  assert.ok(first && second);
+  assert.notEqual(first.eventDayId, second.eventDayId);
+  assert.deepEqual(
+    applyBookingDraftPatch(draft, {
+      upsertDays: [{ eventDayId: first.eventDayId, date: "2027-01-17" }],
+    }).requestedDays,
+    [{ ...first, date: "2027-01-17" }, second],
+  );
+  assert.equal(
+    bookingDraftPatchSchema.safeParse({ upsertDays: [{ guestCount: 30 }] })
+      .success,
+    false,
+  );
+  assert.throws(
+    () =>
+      applyBookingDraftPatch(draft, {
+        upsertDays: [{ eventDayId: ids.first, date: "2027-01-18" }],
+      }),
+    /Choose a day on the current draft/,
+  );
+});
+
 const baseDay = {
   date: "2027-01-15",
   startsAt: null,
@@ -183,6 +221,7 @@ const baseDay = {
   notes: null,
   services: [],
 };
+
 const workflow = (action: unknown) =>
   saveInquiryWorkflowSchema.safeParse({
     requestId: ids.request,
@@ -269,6 +308,11 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
 });
 
 test("planning checks depend only on the selected day", () => {
+  assert.equal(inquiryPlanningScope(baseDay).available, false);
+  assert.equal(
+    inquiryPlanningScope({ ...baseDay, venueId: ids.venue }).available,
+    true,
+  );
   assert.deepEqual(applicableInquiryDayChecks(baseDay), ["date_and_crew"]);
   assert.deepEqual(
     applicableInquiryDayChecks({
@@ -311,6 +355,7 @@ const item = {
   totalHours: 6,
   sortOrder: 0,
 };
+
 const quoteDraft = {
   eventDayId: ids.first,
   expectedScopeRevision: "a".repeat(64),
@@ -372,6 +417,7 @@ test("send and keep require distinct pending review IDs; confirmation targets on
   );
   assert.equal(sendQuotationSchema.safeParse(send).success, true);
   assert.equal(keepQuotationSchema.safeParse(keep).success, true);
+
   for (const schemaAndInput of [
     [sendQuotationSchema, send],
     [keepQuotationSchema, keep],
@@ -395,6 +441,7 @@ test("send and keep require distinct pending review IDs; confirmation targets on
       false,
     );
   }
+
   assert.equal(
     confirmInquirySchema.safeParse({
       eventDayId: ids.first,
@@ -545,5 +592,36 @@ test("quotation notifications and Realtime messages carry the selected day", () 
       message: { ...event.message, eventDayId: undefined },
     }).success,
     false,
+  );
+});
+
+test("organizer quotation review snapshots render as an OpenAPI object", () => {
+  const app = new OpenAPIHono();
+  app.openAPIRegistry.registerPath({
+    method: "get",
+    path: "/quotation-comparison",
+    responses: {
+      200: {
+        description: "Quotation comparison",
+        content: {
+          "application/json": { schema: organizerQuotationComparisonSchema },
+        },
+      },
+    },
+  });
+  const document = app.getOpenAPIDocument({
+    openapi: "3.0.0",
+    info: { title: "Contract regression", version: "1" },
+  });
+  const response =
+    document.paths?.["/quotation-comparison"]?.get?.responses?.[200];
+  assert.ok(response && "content" in response);
+  assert.match(
+    JSON.stringify(response.content),
+    /"previousSnapshot":\{"type":"object"/,
+  );
+  assert.match(
+    JSON.stringify(response.content),
+    /"currentSnapshot":\{"type":"object"/,
   );
 });

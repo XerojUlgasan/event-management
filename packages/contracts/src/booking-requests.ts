@@ -25,7 +25,9 @@ export const eventDayStatusSchema = z.enum([
 export type EventDayStatus = z.infer<typeof eventDayStatusSchema>;
 
 const id = z.uuid();
+
 const date = z.iso.date();
+
 const instant = z.iso.datetime({ offset: true });
 
 export const selectionAddedBySchema = z.enum(["customer", "organizer"]);
@@ -49,6 +51,7 @@ export const bookingEventDaySchema = z.object({
   venueName: z.string().nullable(),
   packageId: id.nullable(),
   packageName: z.string().nullable(),
+  packageMaxGuests: z.int().positive().nullable(),
   setup: z.string().nullable(),
   notes: z.string().nullable(),
   services: z.array(bookingDayServiceSchema),

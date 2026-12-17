@@ -144,9 +144,12 @@ export const bookingDraftFieldsSchema = z
 
 export type BookingDraftFields = z.infer<typeof bookingDraftFieldsSchema>;
 
-const dayPatchSchema = bookingDraftDaySchema
+const dayPatchSchema = requestedDaySchema
   .partial()
-  .extend({ eventDayId: id });
+  .refine(({ eventDayId, date }) => Boolean(eventDayId || date), {
+    message: "A new day needs a specific date",
+    path: ["date"],
+  });
 
 export const bookingDraftPatchSchema = z
   .strictObject({
@@ -159,11 +162,13 @@ export const bookingDraftPatchSchema = z
     upsertDays: z
       .array(dayPatchSchema)
       .max(366)
-      .refine(
-        (days) =>
-          new Set(days.map((day) => day.eventDayId)).size === days.length,
-        "Choose each day only once",
-      ),
+      .refine((days) => {
+        const ids = days.flatMap(({ eventDayId }) =>
+          eventDayId ? [eventDayId] : [],
+        );
+
+        return new Set(ids).size === ids.length;
+      }, "Choose each day only once"),
     removeDayIds: z
       .array(id)
       .max(366)
@@ -177,7 +182,9 @@ export const bookingDraftPatchSchema = z
     ({ upsertDays, removeDayIds }) => {
       const removed = new Set(removeDayIds);
 
-      return !upsertDays?.some(({ eventDayId }) => removed.has(eventDayId));
+      return !upsertDays?.some(
+        ({ eventDayId }) => eventDayId && removed.has(eventDayId),
+      );
     },
     {
       message: "A day cannot be updated and removed together",
@@ -213,11 +220,18 @@ export function applyBookingDraftPatch(
   for (const dayId of removeDayIds) days.delete(dayId);
 
   for (const change of upsertDays) {
+    const eventDayId = change.eventDayId ?? crypto.randomUUID();
+    const previous = days.get(eventDayId);
+
+    if (change.eventDayId && !previous)
+      throw new Error("Choose a day on the current draft");
+
     days.set(
-      change.eventDayId,
+      eventDayId,
       bookingDraftDaySchema.parse({
-        ...days.get(change.eventDayId),
+        ...previous,
         ...change,
+        eventDayId,
       }),
     );
   }
