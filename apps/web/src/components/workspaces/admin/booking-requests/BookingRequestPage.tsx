@@ -93,7 +93,12 @@ function AdminDaySelection({
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
 
-  useEffect(() => () => { generation.bump(); }, [generation]);
+  useEffect(
+    () => () => {
+      generation.bump();
+    },
+    [generation],
+  );
 
   async function open() {
     const ticket = generation.bump();
@@ -117,11 +122,22 @@ function AdminDaySelection({
   }
 
   async function save(action: InquiryWorkflowAction) {
-    if (!workflow || busy || saving.current || conflict || action.kind !== "save_day" || action.eventDayId !== dayId)
+    if (
+      !workflow ||
+      busy ||
+      saving.current ||
+      conflict ||
+      action.kind !== "save_day" ||
+      action.eventDayId !== dayId
+    )
       return;
 
     const ticket = generation.current();
-    const signature = JSON.stringify([workflow.revision, workflow.bookingRevision, action]);
+    const signature = JSON.stringify([
+      workflow.revision,
+      workflow.bookingRevision,
+      action,
+    ]);
 
     if (attempt.current?.signature !== signature)
       attempt.current = { signature, id: crypto.randomUUID() };
@@ -220,7 +236,8 @@ export function BookingRequestPage({
   const quotationPanelId = "booking-request-quotation-panel";
   const generation = useRequestGeneration();
   const readOnly = !!item && !!inquiryTerminalState(item);
-  const day = item?.eventDays.find(({ id }) => id === eventDayId) ?? item?.eventDays[0];
+  const day =
+    item?.eventDays.find(({ id }) => id === eventDayId) ?? item?.eventDays[0];
   const canChangeStatus = pageTab === "details" && item && !readOnly;
 
   const refresh = useCallback(async () => {
@@ -331,14 +348,12 @@ export function BookingRequestPage({
       {item && !error && (
         <>
           <div className="booking-request-heading">
-            <PageHeader
-              title={`${item.eventType} booking request`}
-
-            />
+            <PageHeader title={`${item.eventType} booking request`} />
             <div className="booking-request-status-row">
               <BookingStatusBadge
                 status={item.status}
                 milestone={item.salesMilestone}
+                eventDays={item.eventDays}
               />
               {canChangeStatus && !editStatus && (
                 <Button
@@ -442,7 +457,7 @@ export function BookingRequestPage({
                 aria-busy={savingStatus || refreshing}
               >
                 <h2 id="request-overview-title">Request details</h2>
-                <BookingOverview item={item} />
+                <BookingOverview item={item} showPlanningNotes />
                 {!readOnly && (
                   <p className="booking-request-overview-note">
                     Requested dates alone are not reserved. Processing does not
@@ -499,7 +514,9 @@ export function BookingRequestPage({
                     }}
                   />
                 </>
-              ) : <p>No event days are available.</p>}
+              ) : (
+                <p>No event days are available.</p>
+              )}
             </div>
           )}
           {pageTab === "quotation" && (
@@ -524,7 +541,9 @@ export function BookingRequestPage({
                     );
                   }}
                 />
-              ) : <p>No event days are available.</p>}
+              ) : (
+                <p>No event days are available.</p>
+              )}
             </div>
           )}
         </>

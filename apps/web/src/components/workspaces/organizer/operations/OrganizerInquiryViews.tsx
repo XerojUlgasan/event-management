@@ -38,7 +38,13 @@ export function InquiryStatus({
   attention?: InquiryAttention | null;
 }) {
   if (inquiry?.status === "cancelled" || inquiry?.status === "declined")
-    return <BookingStatusBadge status={inquiry.status} />;
+    return (
+      <BookingStatusBadge
+        status={inquiry.status}
+        milestone={inquiry.salesMilestone}
+        eventDays={inquiry.eventDays}
+      />
+    );
 
   if (attention?.closed) return <Badge>Closed</Badge>;
 
@@ -64,7 +70,11 @@ export function InquiryStatus({
   const { status, salesMilestone } = inquiry;
 
   return Object.hasOwn(bookingStatusLabels, status) ? (
-    <BookingStatusBadge status={status} milestone={salesMilestone} />
+    <BookingStatusBadge
+      status={status}
+      milestone={salesMilestone}
+      eventDays={inquiry.eventDays}
+    />
   ) : (
     <Badge tone="neutral">Unknown status</Badge>
   );

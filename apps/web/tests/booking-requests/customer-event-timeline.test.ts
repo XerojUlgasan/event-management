@@ -15,8 +15,8 @@ test("groups by organizer identity, never by matching names", () => {
     makeRequest({ id: "a", organizerId: "one", organizerName: "Studio" }),
     makeRequest({ id: "b", organizerId: "two", organizerName: "Studio" }),
     makeRequest({ id: "c", organizerId: "one", organizerName: "Studio" }),
-    makeRequest({ id: "d", organizerName: "Studio" }),
-    makeRequest({ id: "e", organizerName: "Studio" }),
+    makeRequest({ id: "d", organizerId: "three", organizerName: "Studio" }),
+    makeRequest({ id: "e", organizerId: "four", organizerName: "Studio" }),
   ]);
   assert.deepEqual(
     groups.map((group) => group.items.map((item) => item.id)),
@@ -33,36 +33,19 @@ test("a public closure moves an inquiry to history even with an open legacy stat
 function makeRequest(overrides: Partial<BookingRequest> = {}): BookingRequest {
   return {
     id: "request-fixture",
-    reference: "REQ-FIXTURE-001",
+    organizerId: "organizer-fixture",
+    organizerName: "Sample Studio",
     customerId: "fixture-customer-id",
-    packageId: "fixture-package-id",
     eventType: "Birthday",
-    durationMode: "one_day",
-    requestedDays: null,
     eventDays: [requestedDay("2026-11-15")],
     timeZone: "Asia/Manila",
     inquiryDetails: {
       contact: { name: "Sample Customer", phoneNumber: "5551234567" },
-      dateFlexible: false,
-      datePreference: null,
-      guestCount: null,
       budget: null,
       notes: null,
-      venue: null,
-      venueMode: null,
-      venuePreference: null,
-      package: { id: "fixture-package-id", name: "Sample package" },
     },
-    agreedDetails: {},
-    resolvedDetails: {},
-    durationHours: null,
-    requestedDayCount: 1,
-    requestedServices: [],
-    packageName: "Sample package",
-    packagePrice: { kind: "fixed", currency: "PHP", amountMinor: 0 },
-    packageMaxGuests: 1,
+    salesMilestone: null,
     status: "under_review",
-    exceedsGuestCapacity: false,
     submittedAt: "2026-11-10T00:00:00.000Z",
     createdAt: "2026-11-10T00:00:00.000Z",
     updatedAt: "2026-11-10T00:00:00.000Z",
@@ -80,7 +63,12 @@ function requestedDay(date: string): BookingRequest["eventDays"][number] {
     status: "requested",
     venueId: null,
     venueName: null,
-    venueDetails: null,
+    guestCount: null,
+    packageName: null,
+    packageId: null,
+    packageMaxGuests: null,
+    notes: null,
+    updatedAt: "2026-11-10T00:00:00.000Z",
     setup: null,
     services: [],
     replacementEventDayId: null,
@@ -143,26 +131,26 @@ test("declined and cancelled requests stay in the closed group regardless of dat
   }
 });
 
-test("flexible and unknown dates remain undated, even when the preference mentions a date", () => {
-  for (const dateFlexible of [true, false]) {
-    const item = makeRequest({
-      eventDays: [],
-      requestedDayCount: null,
-      durationMode: null,
-      resolvedDetails: {},
-      inquiryDetails: {
-        ...makeRequest().inquiryDetails,
-        dateFlexible,
-        datePreference: dateFlexible ? "Around 2026-11-16" : null,
-      },
-    });
+test("a new postponement can change a previously scheduled single day", () => {
+  const scheduledDay = {
+    ...requestedDay("2026-11-15"),
+    status: "scheduled",
+  } as const;
+  const scheduled = makeRequest({
+    updatedAt: "2026-11-14T12:00:00.000Z",
+    eventDays: [scheduledDay],
+  });
+  const postponed = makeRequest({
+    updatedAt: "2026-11-14T12:00:01.000Z",
+    eventDays: [{ ...scheduledDay, status: "postponed" }],
+  });
 
-    assert.deepEqual(customerEventPosition(item, now), {
-      group: "undated",
-      date: null,
-      dayCount: 0,
-    });
-  }
+  assert.strictEqual(latestCustomerEvent(scheduled, postponed), postponed);
+  assert.deepEqual(customerEventPosition(postponed, now), {
+    group: "changed",
+    date: null,
+    dayCount: 0,
+  });
 });
 
 test("upcoming dates sort ascending and past dates sort descending", () => {
@@ -307,6 +295,7 @@ test("a current whole-booking cancellation replaces the confirmed snapshot", () 
   const confirmed = makeRequest({
     status: "accepted",
     salesMilestone: "booking_confirmed",
+    eventDays: [{ ...requestedDay("2026-11-15"), status: "scheduled" }],
     updatedAt: "2026-11-14T12:00:00.000Z",
   });
   const cancelled = makeRequest({
@@ -326,7 +315,14 @@ test("a delayed time save cannot reopen a confirmed booking or undo a closure", 
     "booking_confirmed",
     "inquiry_closed",
   ] as const) {
-    const terminal = { ...edited, salesMilestone };
+    const terminal = makeRequest({
+      ...edited,
+      salesMilestone,
+      eventDays:
+        salesMilestone === "booking_confirmed"
+          ? [{ ...requestedDay("2026-11-15"), status: "scheduled" }]
+          : edited.eventDays,
+    });
     assert.strictEqual(latestCustomerEvent(terminal, edited), terminal);
   }
 

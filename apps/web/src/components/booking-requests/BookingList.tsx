@@ -731,6 +731,7 @@ function AdminBookingList() {
                       <BookingStatusBadge
                         status={item.status}
                         milestone={item.salesMilestone}
+                        eventDays={item.eventDays}
                       />
                     </td>
                   </tr>

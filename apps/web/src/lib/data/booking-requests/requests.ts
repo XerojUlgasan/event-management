@@ -108,11 +108,11 @@ export const cancelMyBookingRequest = (id: string, reason: string) =>
 
 export const updateRequestedDayTimes = (
   id: string,
-  date: string,
+  eventDayId: string,
   body: { startsAt: string; endsAt: string; expectedUpdatedAt: string },
 ) =>
   request<{ bookingRequest: BookingRequest }>(
-    `/booking-requests/${encodeURIComponent(id)}/requested-days/${encodeURIComponent(date)}/times`,
+    `/booking-requests/${encodeURIComponent(id)}/requested-days/${encodeURIComponent(eventDayId)}/times`,
     body,
     undefined,
     "PATCH",

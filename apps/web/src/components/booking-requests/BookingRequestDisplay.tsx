@@ -58,11 +58,17 @@ export function bookingRequestLabel(
 export function BookingStatusBadge({
   status,
   milestone,
+  eventDays,
 }: {
   status: BookingStatus;
   milestone?: SalesMilestone | null;
+  eventDays?: readonly Pick<BookingEventDay, "status">[];
 }) {
-  const terminal = inquiryTerminalState({ status, salesMilestone: milestone });
+  const terminal = inquiryTerminalState({
+    status,
+    salesMilestone: milestone,
+    eventDays,
+  });
 
   if (terminal === "confirmed")
     return <Badge tone="success">Booking confirmed</Badge>;
@@ -71,6 +77,9 @@ export function BookingStatusBadge({
 
   if (terminal)
     return <Badge tone="danger">{bookingStatusLabels[terminal]}</Badge>;
+
+  if (eventDays?.some(({ status }) => status === "scheduled"))
+    return <Badge tone="info">Some days scheduled</Badge>;
 
   if (milestone === "quote_sent") return <Badge tone="info">Quote sent</Badge>;
 

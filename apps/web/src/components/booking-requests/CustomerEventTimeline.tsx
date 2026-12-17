@@ -109,6 +109,7 @@ export function CustomerEventTimeline({
                 <BookingStatusBadge
                   status={item.status}
                   milestone={item.salesMilestone}
+                  eventDays={item.eventDays}
                 />
               }
               actions={

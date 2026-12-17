@@ -1,5 +1,8 @@
+import { useState } from "react";
+import { Button } from "@event-management/ui";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import "../../../../styles/workspaces/organizer/inquiry-quotations.css";
+import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
 
@@ -25,6 +28,7 @@ export function InquiryQuotations({
   onOpenPlanning?: (dayId?: string) => void;
   onOpenBooking?: () => void;
 }) {
+  const [managePackage, setManagePackage] = useState(false);
   const day = inquiry.eventDays.find((entry) => entry.id === eventDayId);
   const closed =
     readOnly ||
@@ -37,6 +41,27 @@ export function InquiryQuotations({
       className="inquiry-quotes"
       aria-label="Inquiry quotes"
     >
+      {day && !closed && (
+        <div className="quotation-actions">
+          <Button
+            variant="secondary"
+            aria-expanded={managePackage}
+            onClick={() => setManagePackage(!managePackage)}
+          >
+            Manage private package
+          </Button>
+        </div>
+      )}
+      {day && !closed && managePackage && (
+        <BookingPackage
+          key={day.id}
+          id={inquiry.id}
+          eventDayId={day.id}
+          admin
+          organizerId={organizer.id}
+          onChanged={onChange}
+        />
+      )}
       {!day ? (
         <p role="alert">This event day is unavailable.</p>
       ) : (

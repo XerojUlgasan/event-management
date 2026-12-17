@@ -224,11 +224,15 @@ export function MessagesWorkspace({
     eventDayId: string;
   } | null>(null);
   const linkedQuotation = requestedQuotationId && requestedQuotationDayId;
-  const visibleQuotation = requestedQuotationId && requestedQuotationDayId
-    ? { quotationId: requestedQuotationId, eventDayId: requestedQuotationDayId }
-    : selectedQuotation?.conversationId === activeId
-      ? selectedQuotation
-      : null;
+  const visibleQuotation =
+    requestedQuotationId && requestedQuotationDayId
+      ? {
+          quotationId: requestedQuotationId,
+          eventDayId: requestedQuotationDayId,
+        }
+      : selectedQuotation?.conversationId === activeId
+        ? selectedQuotation
+        : null;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const newChatDraftKey = newChatOrganizer
     ? `new:${newChatOrganizer.slug}`
@@ -353,7 +357,7 @@ export function MessagesWorkspace({
   useEffect(() => {
     setSendError("");
     setContext(null);
-    setQuotationId(null);
+    setSelectedQuotation(null);
     setBookingConversationId(null);
     generation.bump();
 

@@ -40,8 +40,10 @@ function CatalogPhoto({
 function ServiceGroup({
   title,
   items,
+  showPlanningNotes,
 }: {
   title: string;
+  showPlanningNotes: boolean;
   items: {
     name: string;
     serviceId: string | null;
@@ -64,7 +66,7 @@ function ServiceGroup({
         <span>
           {name}
           {requestedHours != null && ` · ${requestedHours} h`}
-          {notes && ` · ${notes}`}
+          {showPlanningNotes && notes && ` · ${notes}`}
         </span>
       </li>
     ),
@@ -89,8 +91,10 @@ function ServiceGroup({
 
 export function BookingOverview({
   item,
+  showPlanningNotes = false,
 }: {
   item: Pick<BookingRequest, "eventDays" | "inquiryDetails">;
+  showPlanningNotes?: boolean;
 }) {
   const budget = item.inquiryDetails.budget?.trim();
   const note = item.inquiryDetails.notes?.trim();
@@ -121,7 +125,7 @@ export function BookingOverview({
               </div>
             </dl>
             {day.setup && <p>Setup: {day.setup}</p>}
-            {day.notes && <p>{day.notes}</p>}
+            {showPlanningNotes && day.notes && <p>{day.notes}</p>}
             {(day.packageName || day.services.length > 0) && (
               <div className="booking-overview-services">
                 {day.packageName && (
@@ -139,8 +143,16 @@ export function BookingOverview({
                     </div>
                   </div>
                 )}
-                <ServiceGroup title="Included services" items={included} />
-                <ServiceGroup title="Requested services" items={requested} />
+                <ServiceGroup
+                  title="Included services"
+                  items={included}
+                  showPlanningNotes={showPlanningNotes}
+                />
+                <ServiceGroup
+                  title="Requested services"
+                  items={requested}
+                  showPlanningNotes={showPlanningNotes}
+                />
               </div>
             )}
           </section>

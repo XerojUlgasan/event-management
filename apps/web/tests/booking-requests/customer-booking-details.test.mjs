@@ -55,52 +55,56 @@ test("My events shows public day arrangements and restores focus after viewing d
 
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-    const common = {
-      id: "inquiry",
-      reference: "EV-TEST",
-      organizerId: "organizer",
-      organizerName: "Test Events",
-      status: "under_review",
-      eventType: "Wedding",
-      inquiryDetails: {
-        contact: { name: "Demo Customer", phoneNumber: "5551234567" },
-        dateFlexible: false,
-        datePreference: null,
-        guestCount: null,
-        venueMode: null,
-        venue: null,
-        venuePreference: null,
-        package: null,
-        budget: null,
-        notes: null,
-      },
-      agreedDetails: {},
-      resolvedDetails: {},
-      requestedDayCount: null,
-      durationHours: null,
-      requestedDays: null,
-      eventDays: [],
-      requestedServices: [],
-      timeZone: "Asia/Manila",
-      submittedAt: "2026-12-11T00:00:00Z",
-      updatedAt: "2026-12-11T00:00:00Z",
-    };
-    const requestedDay = {
+    const service = (
+      serviceId,
+      name,
+      requestedHours,
+      included = false,
+      notes = null,
+    ) => ({
+      serviceId,
+      name,
+      requestedHours,
+      notes,
+      included,
+    });
+    const eventDay = {
       id: "requested-day",
       date: "2027-01-16",
       startsAt: "2027-01-16T12:00:00Z",
       endsAt: "2027-01-16T17:00:00Z",
-    };
-    const eventDay = {
-      ...requestedDay,
       endDate: "2027-01-17",
       status: "requested",
+      guestCount: null,
       venueId: null,
       venueName: null,
-      venueDetails: null,
+      packageId: null,
+      packageName: null,
+      packageMaxGuests: null,
+      notes: null,
       setup: null,
       services: [],
       replacementEventDayId: null,
+      updatedAt: "2026-12-11T00:00:00Z",
+    };
+    const common = {
+      id: "inquiry",
+      organizerId: "organizer",
+      organizerName: "Test Events",
+      customerId: "customer",
+      status: "under_review",
+      salesMilestone: null,
+      eventType: "Wedding",
+      inquiryDetails: {
+        contact: { name: "Demo Customer", phoneNumber: "5551234567" },
+        budget: null,
+        notes: null,
+      },
+      eventDays: [eventDay],
+      timeZone: "Asia/Manila",
+      submittedAt: "2026-12-11T00:00:00Z",
+      createdAt: "2026-12-11T00:00:00Z",
+      updatedAt: "2026-12-11T00:00:00Z",
     };
     const item = {
       ...common,
@@ -108,48 +112,62 @@ test("My events shows public day arrangements and restores focus after viewing d
       inquiryDetails: {
         ...common.inquiryDetails,
         budget: "68500",
-        guestCount: 120,
-        venuePreference: "Reception hall",
         notes: "Leave space for a guest book.",
-        package: { id: "garden", name: "Garden celebration" },
       },
-      agreedDetails: { guestCount: 135 },
-      resolvedDetails: { guestCount: 135 },
-      requestedDayCount: 1,
-      packageId: "current",
-      packageName: "Current celebration",
-      packagePrice: { amountMinor: 7000000 },
-      packageMaxGuests: 100,
-      exceedsGuestCapacity: true,
-      requestedServices: [
-        { serviceId: "florals", name: "Table florals", included: true },
-        { serviceId: "lights", name: "String lights", included: false },
-        { serviceId: "archived", name: "Photo booth", included: false },
+      eventDays: [
+        {
+          ...eventDay,
+          guestCount: 135,
+          venueId: "hall",
+          venueName: "Reception hall",
+          packageId: "garden",
+          packageName: "Garden celebration",
+          packageMaxGuests: 100,
+          services: [
+            service("florals", "Table florals", null, true),
+            service("lights", "String lights", null),
+            service("archived", "Photo booth", null),
+          ],
+        },
       ],
-      requestedDays: [requestedDay],
-      eventDays: [eventDay],
     };
 
     const earlier = {
       ...common,
       id: "earlier",
       eventType: "Reunion",
-      inquiryDetails: {
-        ...common.inquiryDetails,
-        budget: "Negotiable",
-        dateFlexible: true,
-        datePreference: "Any Saturday",
-        venueMode: "need_venue",
-      },
-      requestedServices: Array.from({ length: 5 }, (_, index) => ({
-        serviceId: `extra-${index}`,
-        name: `Extra ${index + 1}`,
-        included: false,
-      })),
+      inquiryDetails: { ...common.inquiryDetails, budget: "Negotiable" },
+      eventDays: [
+        {
+          ...eventDay,
+          id: "reunion-day",
+          date: "2027-02-01",
+          startsAt: null,
+          endsAt: null,
+          endDate: null,
+          services: Array.from({ length: 5 }, (_, index) =>
+            service(`extra-${index}`, `Extra ${index + 1}`, 2),
+          ),
+        },
+      ],
     };
 
     const previewRequests = [];
-    const linked = { ...common, id: "linked", eventType: "Birthday" };
+    const linked = {
+      ...common,
+      id: "linked",
+      eventType: "Birthday",
+      status: "needs_details",
+      eventDays: [
+        {
+          ...eventDay,
+          id: "birthday-day",
+          startsAt: null,
+          endsAt: null,
+          endDate: null,
+        },
+      ],
+    };
 
     const confirmed = {
       ...common,
@@ -157,45 +175,40 @@ test("My events shows public day arrangements and restores focus after viewing d
       status: "accepted",
       salesMilestone: "booking_confirmed",
       confirmation: { evidence: "PRIVATE_CONFIRMATION" },
-      eventDays: [
-        ...["moved", "postponed", "cancelled", "scheduled"].map(
-          (status, index) => {
-            const date = `2027-01-${18 + index}`;
+      eventDays: ["moved", "postponed", "cancelled", "scheduled"].map(
+        (status, index) => {
+          const date = `2027-01-${18 + index}`;
 
-            return {
-              ...eventDay,
-              date,
-              endDate: date,
-              id: status,
-              status,
-              startsAt: `${date}T02:00:00Z`,
-              endsAt: `${date}T06:00:00Z`,
-              replacementEventDayId: status === "moved" ? "scheduled" : null,
-            };
-          },
-        ),
-      ],
+          return {
+            ...eventDay,
+            date,
+            endDate: date,
+            id: status,
+            status,
+            startsAt: `${date}T02:00:00Z`,
+            endsAt: `${date}T06:00:00Z`,
+            replacementEventDayId: status === "moved" ? "scheduled" : null,
+          };
+        },
+      ),
     };
 
     Object.assign(confirmed.eventDays[3], {
       venueName: "Bay Pavilion",
-      venueDetails: "South entrance",
       setup: "Banquet setup",
       checks: [{ note: "PRIVATE_CHECK" }],
       notes: "PRIVATE_DAY_NOTE",
       services: [
-        {
-          serviceId: null,
-          name: "Photography",
-          hours: 4,
-          notes: "PRIVATE_SERVICE_NOTE",
-        },
+        service("photography", "Photography", 4, false, "PRIVATE_SERVICE_NOTE"),
       ],
     });
     const pages = [];
     const offer = Promise.withResolvers();
     globalThis.fetch = async (input) => {
       const url = new URL(input);
+
+      if (url.pathname === "/v1/services/photography")
+        return Response.json({ imageUrl: null });
 
       if (url.pathname.startsWith("/v1/services/extra-")) {
         previewRequests.push(url.pathname);
@@ -236,13 +249,14 @@ test("My events shows public day arrangements and restores focus after viewing d
           if (url.pathname.includes("/inquiry/")) await offer.promise;
 
           return Response.json({
+            eventDayId: url.searchParams.get("eventDayId"),
             quotations: [],
             currentOffer: url.pathname.includes("/inquiry/")
               ? {
                   id: "sent-quote",
+                  eventDayId: url.searchParams.get("eventDayId"),
                   version: 1,
                   items: [],
-                  baseAmountMinor: 6850000,
                   totalAmountMinor: 6850000,
                   status: "sent",
                 }
@@ -311,25 +325,14 @@ test("My events shows public day arrangements and restores focus after viewing d
       dialog.querySelector(".booking-details-next .button-primary").textContent,
       "View quotation",
     );
-    assert.match(
-      dialog.querySelector(".booking-details-more").textContent,
-      /₱68,500\.00/,
-    );
+    assert.match(dialog.textContent, /₱68,500\.00/);
     const rows = popup.querySelectorAll(".booking-details-more summary");
-    const tiles = popup.querySelectorAll(".booking-overview-date time");
-    assert.equal(tiles.length, 1);
-    assert.equal(tiles[0].getAttribute("datetime"), "2027-01-16");
     assert.match(popup.textContent, /Saturday, January 16, 2027/);
     const facts = popup.querySelector(".booking-overview-facts");
     assert.deepEqual(
       [...facts.querySelectorAll("dd")].map((row) => row.textContent),
-      ["Reception hall", "120", "₱68,500.00"],
+      ["Reception hall", "135"],
     );
-    assert.match(
-      popup.querySelector(".booking-agreement").textContent,
-      /Guest count135/,
-    );
-    assert.match(popup.textContent, /Current package · Current celebration/);
     assert.match(
       popup.textContent,
       /exceeds the selected package’s capacity of 100/,
@@ -348,7 +351,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       /guest book/,
     );
     assert.equal(rows.length, 2);
-    assert.match(rows[0].textContent, /Original request/);
+    assert.match(rows[0].textContent, /Request details/);
     assert.match(rows[1].textContent, /Request history/);
     assert.ok([...rows].every((row) => row.querySelector("svg")));
     assert.equal(rows[0].parentElement.open, false);
@@ -378,7 +381,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       });
 
     await previousTab();
-    assert.match(popup.textContent, /Package to be prepared/);
+    assert.match(popup.textContent, /No package selected for this day/);
     await previousTab();
     assert.equal(document.activeElement.textContent, "Overview");
     assert.equal(dialog.querySelectorAll('input[type="time"]').length, 0);
@@ -403,14 +406,10 @@ test("My events shows public day arrangements and restores focus after viewing d
     // Pointer activation can leave focus on a different card.
     opener.focus();
     await act(async () => earlierButton.click());
-    const flexible = document.querySelector("dialog[open]");
-    assert.match(flexible.textContent, /Flexible date/);
-    assert.match(flexible.textContent, /Any Saturday/);
-    assert.equal(flexible.querySelector(".booking-overview-date time"), null);
-    const flexibleFacts = flexible.querySelector(".booking-overview-facts");
-    assert.match(flexibleFacts.textContent, /Needs a venue/);
-    assert.match(flexibleFacts.textContent, /Negotiable/);
-    const more = flexible.querySelector(".booking-overview-services details");
+    const reunion = document.querySelector("dialog[open]");
+    assert.match(reunion.textContent, /February 1, 2027/);
+    assert.match(reunion.textContent, /Negotiable/);
+    const more = reunion.querySelector(".booking-overview-services details");
     assert.equal(more.open, false);
     assert.equal(previewRequests.length, 4);
     await act(async () => more.querySelector("summary").click());
@@ -429,7 +428,7 @@ test("My events shows public day arrangements and restores focus after viewing d
     const older = document.querySelector("dialog[open]");
     assert.ok(older);
     assert.match(older.textContent, /Birthday/);
-    assert.match(older.textContent, /Date not provided/);
+    assert.match(older.textContent, /January 16, 2027/);
     assert.match(older.textContent, /No quotation yet/);
     assert.equal(older.querySelector(".booking-overview-date time"), null);
     assert.equal(older.querySelector(".booking-overview-services"), null);
@@ -444,8 +443,8 @@ test("My events shows public day arrangements and restores focus after viewing d
     );
     const chat = older.querySelector(".booking-details-next .button-secondary");
     await act(async () => chat.click());
-    assert.deepEqual(chats, [linked.reference]);
-    assert.equal(older.querySelector('button[aria-label^="Edit times"]'), null);
+    assert.deepEqual(chats, [linked.id]);
+    assert.ok(older.querySelector('button[aria-label^="Edit times"]'));
     await act(async () => older.querySelector(close).click());
     assert.equal(document.querySelector("dialog[open]"), null);
     assert.ok(document.activeElement === document.querySelector("h1"));
@@ -467,7 +466,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       days.map((day) => day.querySelector(".badge").textContent),
       ["Scheduled", "Moved", "Postponed", "Cancelled"],
     );
-    assert.match(days[0].textContent, /Bay Pavilion · South entrance/);
+    assert.match(days[0].textContent, /Bay Pavilion/);
     assert.match(days[0].textContent, /Banquet setup/);
     assert.match(days[0].textContent, /Photography · 4 h/);
     assert.match(days[1].textContent, /Replacement date · Jan 21, 2027/);

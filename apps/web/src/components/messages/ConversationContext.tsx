@@ -15,7 +15,10 @@ import {
 } from "../../lib/data/booking-requests/requests";
 import { getAdminConversationMemory } from "../../lib/data/messages/conversations";
 import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
-import { bookingDate, BookingStatusBadge } from "../booking-requests/BookingRequestDisplay";
+import {
+  bookingDate,
+  BookingStatusBadge,
+} from "../booking-requests/BookingRequestDisplay";
 import { BookingOverview } from "../booking-requests/BookingOverview";
 import { BookingPackage } from "../booking-requests/BookingPackage";
 import { Quotations } from "../quotations/Quotations";
@@ -90,10 +93,11 @@ function EventDetails({
         <BookingStatusBadge
           status={booking.status}
           milestone={booking.salesMilestone}
+          eventDays={booking.eventDays}
         />
       </div>
       <h3>{booking.eventType}</h3>
-      <BookingOverview item={booking} />
+      <BookingOverview item={booking} showPlanningNotes={admin} />
       {preparation}
       {admin && !scopedOrganizer && (
         <ConversationAiNotes conversationId={conversationId} />
@@ -159,7 +163,8 @@ export function ConversationContext({
         if (active) setBooking(bookingRequest);
       })
       .catch((cause: unknown) => {
-        if (active) setError(notifyError(cause, "Unable to load event details."));
+        if (active)
+          setError(notifyError(cause, "Unable to load event details."));
       })
       .finally(() => {
         if (active) setPending(false);
@@ -180,7 +185,10 @@ export function ConversationContext({
       {error && (
         <div role="alert" className="conversation-context-error">
           <p>{error}</p>
-          <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
+          <Button
+            variant="secondary"
+            onClick={() => setAttempt((value) => value + 1)}
+          >
             Try again
           </Button>
         </div>
@@ -205,8 +213,9 @@ export function ConversationContext({
           />
         </>
       )}
-      {booking && view !== "details" && (
-        day ? (
+      {booking &&
+        view !== "details" &&
+        (day ? (
           <>
             <Select
               aria-label="Event day"
@@ -220,7 +229,13 @@ export function ConversationContext({
               ))}
             </Select>
             {view === "package" ? (
-              <BookingPackage key={day.id} id={bookingId} eventDayId={day.id} admin={admin} editable={false} />
+              <BookingPackage
+                key={day.id}
+                id={bookingId}
+                eventDayId={day.id}
+                admin={admin}
+                editable={false}
+              />
             ) : (
               <Quotations
                 key={day.id}
@@ -235,8 +250,7 @@ export function ConversationContext({
           </>
         ) : (
           <p>No event days are available.</p>
-        )
-      )}
+        ))}
     </>
   );
 

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
-import { Button } from "@event-management/ui";
+import { ActionLink, Button } from "@event-management/ui";
 import {
   confirmInquiry,
   getInquiryConfirmation,
@@ -12,7 +12,6 @@ type Scope = {
   organizerId: string;
   inquiryId: string;
   eventDayId: string;
-  accepted: boolean;
   refreshVersion?: number;
   preparationHref?: string;
   onOpenPlanning?: (dayId?: string) => void;
@@ -30,7 +29,7 @@ function Confirmation({
   organizerId,
   inquiryId,
   eventDayId,
-  accepted,
+  preparationHref,
   refreshVersion,
   onOpenPlanning,
   onOpenQuotes,
@@ -41,6 +40,7 @@ function Confirmation({
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const submitting = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -80,7 +80,15 @@ function Confirmation({
   }, [organizerId, inquiryId, eventDayId, refreshVersion, attempt]);
 
   async function confirm() {
-    if (!data?.currentQuote || !data.canConfirm || pending || !accepted) return;
+    if (
+      !data?.currentQuote ||
+      !data.canConfirm ||
+      loading ||
+      submitting.current
+    )
+      return;
+
+    submitting.current = true;
     setPending(true);
     setError("");
     try {
@@ -106,6 +114,7 @@ function Confirmation({
       );
       setAttempt((value) => value + 1);
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
@@ -130,6 +139,9 @@ function Confirmation({
       )}
       {!loading && data && (
         <>
+          {preparationHref && (
+            <ActionLink href={preparationHref}>Open preparation</ActionLink>
+          )}
           {data.brief ? (
             <div>
               <h3>Day confirmed</h3>
@@ -186,7 +198,7 @@ function Confirmation({
                   </Button>
                 )}
               <Button
-                disabled={!accepted || !data.canConfirm || pending}
+                disabled={!data.canConfirm || !data.currentQuote || pending}
                 pending={pending}
                 onClick={() => void confirm()}
               >

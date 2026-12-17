@@ -167,6 +167,7 @@ export function BookingDetails({
           <BookingStatusBadge
             status={item.status}
             milestone={item.salesMilestone}
+            eventDays={item.eventDays}
           />
         </div>
         <Tabs
@@ -285,7 +286,7 @@ export function BookingDetails({
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
                     <summary>
-                      <Icon name="clipboard" size={17} /> Original request{" "}
+                      <Icon name="clipboard" size={17} /> Request details{" "}
                       <Icon name="chevron" size={16} />
                     </summary>
                     <h3>Contact information</h3>
@@ -435,7 +436,7 @@ function EditRequestedDayTimes({
           "End time must be after start time. Select next day for an overnight event.",
         );
 
-      const result = await updateRequestedDayTimes(item.id, day.date, {
+      const result = await updateRequestedDayTimes(item.id, day.id, {
         startsAt,
         endsAt,
         expectedUpdatedAt: draftRevision,
