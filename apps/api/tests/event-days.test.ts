@@ -81,6 +81,7 @@ before(async () => {
         slug: "schedule-package",
         max_guests: 100,
         price: 1000,
+        published_at: new Date(),
       })
       .returning("id")
       .executeTakeFirstOrThrow()
@@ -125,11 +126,14 @@ async function booking(dates = ["2027-01-01", "2027-01-02"]) {
         "/booking-requests",
         "POST",
         {
-          packageId,
+          submissionKey: randomUUID(),
           eventType: "Wedding",
-          requestedDays: dates.map((date) => ({ date })),
+          requestedDays: dates.map((date) => ({
+            date,
+            packageId,
+            guestCount: 10,
+          })),
           timeZone: "Asia/Manila",
-          guestCount: 10,
           contactName: "Test customer",
           phoneNumber: "09170000000",
         },
@@ -238,80 +242,67 @@ test("Node and Edge expose catalog venues but no retired scheduling, staff or ch
     assert.equal((await call(path)).status, 404);
 });
 
-test("manual schedules for undated requests enforce admin access and retain cancellation history", async () => {
-  const dated = await booking(["2027-04-01"]);
-  await accept(dated.id);
-  const inquiry = await booking([]);
-  await accept(inquiry.id);
-  const input = {
-    bookingRequestId: inquiry.id,
-    day: "2027-04-01",
-    startsAt: "2027-04-01T01:00:00Z",
-    endsAt: "2027-04-01T02:00:00Z",
-  };
+test("missing dates are rejected and customers cannot schedule event days", async () => {
   await read(
-    await call("/admin/event-days", "POST", {
-      ...input,
-      bookingRequestId: dated.id,
-    }),
-    409,
-  );
-  await read(
-    await call("/admin/event-days", "POST", input, customerCookie),
-    403,
-  );
-  await read(
-    await call("/admin/event-days", "POST", { ...input, day: "2027-04-02" }),
-    400,
-  );
-
-  const [day, retry] = await Promise.all(
-    [0, 1].map(
-      async () =>
-        (await read(await call("/admin/event-days", "POST", input), 201))
-          .eventDay,
-    ),
-  );
-
-  assert.equal(retry.id, day.id);
-  assert.equal(day.status, "scheduled");
-  const cancelled = (
-    await read(await call(`/admin/event-days/${day.id}/cancel`, "POST"))
-  ).eventDay;
-  assert.equal(cancelled.status, "cancelled");
-  assert.equal(
-    (await read(await call(`/admin/event-days?bookingRequestId=${inquiry.id}`)))
-      .eventDays[0].status,
-    "cancelled",
-  );
-  await read(await call(`/admin/event-days/${day.id}/cancel`, "POST"), 409);
-});
-
-test("duration sums complete intervals only and never counts gaps, replacements or an unknown date", async () => {
-  const unknown = await booking([]);
-  assert.equal(unknown.requestedDayCount, null);
-  assert.equal(unknown.durationMode, null);
-  assert.equal(unknown.durationHours, null);
-  const dates = ["2099-04-02", "2099-05-06"];
-  const request = await booking(dates);
-  assert.equal(request.durationHours, null);
-  const first = await saveTime(request.id, dates[0]!);
-  assert.equal(first.durationHours, null);
-  const second = await read(
     await call(
-      `/booking-requests/${request.id}/requested-days/${dates[1]}/times`,
-      "PATCH",
+      "/booking-requests",
+      "POST",
       {
-        startsAt: "2099-05-06T23:30:00+08:00",
-        endsAt: "2099-05-07T01:00:00+08:00",
-        expectedUpdatedAt: first.updatedAt,
+        submissionKey: randomUUID(),
+        eventType: "Wedding",
+        requestedDays: [],
+        timeZone: "Asia/Manila",
+        contactName: "Test customer",
+        phoneNumber: "09170000000",
       },
       customerCookie,
     ),
+    400,
   );
-  assert.equal(second.bookingRequest.requestedDayCount, 2);
-  assert.equal(second.bookingRequest.durationHours, 2.5);
-  assert.equal((await current(request.id)).durationHours, 2.5);
+  const inquiry = await booking(["2099-04-01"]);
+  await read(
+    await call(
+      "/admin/event-days",
+      "POST",
+      {
+        bookingRequestId: inquiry.id,
+        day: "2099-04-01",
+        startsAt: "2099-04-01T01:00:00Z",
+        endsAt: "2099-04-01T02:00:00Z",
+      },
+      customerCookie,
+    ),
+    403,
+  );
+});
+
+test("overnight times persist on the selected day without changing its sibling", async () => {
+  const dates = ["2099-04-02", "2099-05-06"];
+  const request = await booking(dates);
+  const first = await saveTime(request.id, dates[0]!);
+  const second = (
+    await read(
+      await call(
+        `/booking-requests/${request.id}/requested-days/${dates[1]}/times`,
+        "PATCH",
+        {
+          startsAt: "2099-05-06T23:30:00+08:00",
+          endsAt: "2099-05-07T01:00:00+08:00",
+          expectedUpdatedAt: first.updatedAt,
+        },
+        customerCookie,
+      ),
+    )
+  ).bookingRequest;
+  assert.equal(second.eventDays.length, 2);
+  assert.equal(second.eventDays[0].id, first.eventDays[0].id);
+  assert.equal(second.eventDays[0].startsAt, first.eventDays[0].startsAt);
+  assert.equal(second.eventDays[0].endsAt, first.eventDays[0].endsAt);
+  assert.equal(second.eventDays[1].id, first.eventDays[1].id);
+  assert.equal(second.eventDays[1].startsAt, "2099-05-06T15:30:00.000Z");
+  assert.equal(second.eventDays[1].endsAt, "2099-05-06T17:00:00.000Z");
+  assert.equal(second.eventDays[1].endDate, "2099-05-07");
+  assert.deepEqual((await current(request.id)).eventDays, second.eventDays);
   assert.deepEqual(
     (await read(await call(`/admin/event-days?bookingRequestId=${request.id}`)))
       .eventDays,

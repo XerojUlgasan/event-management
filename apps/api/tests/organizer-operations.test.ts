@@ -1,4 +1,7 @@
-import { submittedInquiry } from "./helpers/submitted-inquiry.js";
+import {
+  recordSubmissionAudit,
+  submittedInquiry,
+} from "./helpers/submitted-inquiry.js";
 import {
   eventPreparationSchema,
   staffTimelineSchema,
@@ -2078,6 +2081,7 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await recordSubmissionAudit(pool, booking.id);
   await db
     .insertInto("conversations")
     .values({
@@ -2178,6 +2182,15 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     .execute();
   const path = `/organizer-operations/inquiries/${booking.id}/confirmation`;
   await call(`${path}?eventDayId=${days[0]!.id}`, 404, outsider);
+  const ready = await call(`${path}?eventDayId=${days[0]!.id}`, 200, manager);
+  const pending = await call(`${path}?eventDayId=${days[1]!.id}`, 200, manager);
+  assert.equal(ready.canConfirm, true);
+  assert.equal(pending.canConfirm, false);
+  assert.ok(
+    pending.blockers.some(
+      (blocker: { kind: string }) => blocker.kind === "review",
+    ),
+  );
   await call(path, 409, manager, {
     eventDayId: days[0]!.id,
     quotationId: quotes[1]!.id,

@@ -1,3 +1,4 @@
+import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -2534,6 +2535,7 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
      values ($1, $2, 'Wedding', 'Asia/Manila', 'Client', '+639171234567', now()) returning id`,
     [business, customerId],
   );
+  await recordSubmissionAudit(pool, booking!.id);
   const { rows: days } = await pool.query<{ id: string; event_date: Date }>(
     `insert into event_days (booking_request_id, event_date, guest_count)
      values ($1, '2099-12-05', 30), ($1, '2099-12-06', 60) returning id, event_date`,
