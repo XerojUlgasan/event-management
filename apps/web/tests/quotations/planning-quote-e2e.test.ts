@@ -5,11 +5,19 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
 import {
-  inquiryDayCheckGroups,
+  applicableInquiryDayChecks,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import type { Quotation } from "@event-management/contracts/quotations";
+import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
+import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
+import {
+  organizerQuotationComparisonSchema,
+  quotationHistorySchema,
+  quotationPreparationSchema,
+  quotationSchema,
+  type QuotationItemInput,
+} from "@event-management/contracts/quotations";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
 type Profile = {
@@ -80,6 +88,7 @@ function seedQuoteCatalog(
 
   const host = { id: randomUUID(), name: `Host ${suffix}` };
   const dj = { id: randomUUID(), name: `DJ ${suffix}` };
+  const unpriced = { id: randomUUID(), name: `Unpriced ${suffix}` };
   const pkg = { id: randomUUID(), name: `Reception ${suffix}` };
   const canvas = [
     {
@@ -106,7 +115,7 @@ function seedQuoteCatalog(
   ];
 
   // Global catalog writes are unavailable in the seeded multi-organizer room.
-  // Seed the three catalog parents locally and exercise the inquiry/quote API below.
+  // Seed catalog parents locally and exercise the inquiry/quote API below.
   execFileSync(
     "docker",
     [
@@ -125,6 +134,8 @@ function seedQuoteCatalog(
       `--set=host_name=${host.name}`,
       `--set=dj_id=${dj.id}`,
       `--set=dj_name=${dj.name}`,
+      `--set=unpriced_id=${unpriced.id}`,
+      `--set=unpriced_name=${unpriced.name}`,
       `--set=package_id=${pkg.id}`,
       `--set=package_name=${pkg.name}`,
       `--set=canvas=${JSON.stringify(canvas)}`,
@@ -136,7 +147,8 @@ INSERT INTO services
   (id, organizer_id, name, slug, description, fixed_price_pesos, hourly_rate_pesos, included_hours)
 VALUES
   (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 5000, 750, 2),
-  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 6500, 500, 5);
+  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 5000, 500, 4),
+  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', NULL, NULL, NULL);
 INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, canvas)
 VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 100, 15000, :'canvas'::jsonb);
 COMMIT;
@@ -144,165 +156,210 @@ COMMIT;
     },
   );
 
-  return { host, dj, pkg };
+  return { host, dj, pkg, unpriced };
 }
 
-test("an organizer quotes Planning and a customer can reopen the original issued version", async ({
+test("daily quotes preserve selections, prices, revisions and the confirmed version", async ({
   page,
   browser,
   baseURL,
-}, testInfo) => {
+}) => {
   test.slow();
-  const viewport = { width: 1440, height: 1120 };
-  await page.setViewportSize(viewport);
   page.setDefaultTimeout(15_000);
+  const admin = await login(page, fixtures.organizerAdminEmails.amac);
 
-  async function capture(target: Page, name: string) {
-    const path = testInfo.outputPath(`${name}.png`);
-    await target.screenshot({ path, animations: "disabled" });
-    await testInfo.attach(name, { path, contentType: "image/png" });
-  }
-
-  const organizerSession = await login(
-    page,
-    fixtures.organizerAdminEmails.amac,
-  );
-
-  const organizer = organizerSession.profile.organizerMemberships.find(
+  const organizer = admin.profile.organizerMemberships.find(
     ({ slug }) => slug === "styled-by-amac",
   );
 
   expect(organizer?.role).toBe("admin");
 
-  if (!organizer) throw new Error("Expected the AMAC organizer fixture");
+  if (!organizer || !baseURL)
+    throw new Error("AMAC and a local room are required");
 
-  const customerContext = await browser.newContext({ baseURL, viewport });
-  customerContext.setDefaultTimeout(15_000);
-  const customerPage = await customerContext.newPage();
-  const customerSession = await login(
-    customerPage,
-    fixtures.customerEmails[0]!,
-  );
-  expect(customerSession.profile.role).toBe("customer");
-
-  const suffix = randomUUID().slice(0, 8);
+  const customerContext = await browser.newContext({ baseURL });
+  const customer = await customerContext.newPage();
+  customer.setDefaultTimeout(15_000);
+  const buyer = await login(customer, fixtures.customerEmails[0]!);
+  expect(buyer.profile.role).toBe("customer");
   const headers = { "X-Organizer-Id": organizer.id };
   const catalogHeaders = { "X-Organizer-Slug": organizer.slug };
 
-  const organizerApi = (path: string) =>
-    new URL(path, organizerSession.api).href;
+  const adminApi = (path: string) => new URL(path, admin.api).href;
 
-  const buyerApi = (path: string) => new URL(path, customerSession.api).href;
+  const buyerApi = (path: string) => new URL(path, buyer.api).href;
 
-  const create = async (path: string, data: object) =>
-    read<{ id: string; name: string }>(
-      await page.request.post(organizerApi(path), {
-        headers: catalogHeaders,
-        data,
-      }),
-    );
+  const suffix = randomUUID().slice(0, 8);
 
   try {
     const image = await readFile(
       new URL("../../public/images/wedding.jpg", import.meta.url),
     );
-
-    async function photoSections() {
-      const media = await read<object>(
-        await page.request.post(organizerApi("admin/catalog-media"), {
+    const media = await read<object>(
+      await page.request.post(adminApi("admin/catalog-media"), {
+        headers: catalogHeaders,
+        multipart: {
+          file: { name: "wedding.jpg", mimeType: "image/jpeg", buffer: image },
+        },
+      }),
+    );
+    async function venue(name: string, price: number) {
+      return read<{ id: string; name: string }>(
+        await page.request.post(adminApi("admin/venues"), {
           headers: catalogHeaders,
-          multipart: {
-            file: {
-              name: "wedding.jpg",
-              mimeType: "image/jpeg",
-              buffer: image,
-            },
+          data: {
+            name: `${name} ${suffix}`,
+            description: "Daily quotation fixture",
+            location: "Davao",
+            maxGuests: 100,
+            fixedPricePesos: price,
+            published: true,
+            sections: [
+              {
+                id: randomUUID(),
+                title: "",
+                widgets: [
+                  {
+                    id: randomUUID(),
+                    type: "photo",
+                    x: 0,
+                    y: 0,
+                    w: 12,
+                    h: 6,
+                    markdown: "",
+                    media,
+                    alt: "Wedding fixture photo",
+                    caption: "",
+                  },
+                ],
+              },
+            ],
           },
         }),
       );
+    }
+    const oldVenue = await venue("Original hall", 15000);
+    const newVenue = await venue("Replacement hall", 25000);
+    const { host, dj, pkg, unpriced } = seedQuoteCatalog(
+      baseURL,
+      organizer.id,
+      suffix,
+    );
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const days = [
+      {
+        eventDayId: secondId,
+        date: "2099-07-09",
+        guestCount: 35,
+        venueId: oldVenue.id,
+        services: [{ serviceId: dj.id, requestedHours: 3 }],
+      },
+      {
+        eventDayId: firstId,
+        date: "2099-07-08",
+        guestCount: 55,
+        venueId: oldVenue.id,
+        packageId: pkg.id,
+        services: [
+          { serviceId: dj.id, requestedHours: 6 },
+          { serviceId: host.id, requestedHours: 6 },
+        ],
+      },
+    ];
+    const input = {
+      submissionKey: randomUUID(),
+      eventType: "Anniversary",
+      contactName: `Quote test ${suffix}`,
+      phoneNumber: "09171234567",
+      timeZone: "Asia/Manila",
+      requestedDays: days,
+    };
 
-      return [
-        {
-          id: randomUUID(),
-          title: "",
-          widgets: [
-            {
-              id: randomUUID(),
-              type: "photo",
-              x: 0,
-              y: 0,
-              w: 12,
-              h: 6,
-              markdown: "",
-              media,
-              alt: "Wedding fixture photo",
-              caption: "",
-            },
-          ],
-        },
-      ];
+    const create = (body: object) =>
+      customer.request.post(buyerApi("booking-requests"), { data: body });
+
+    for (const requestedDays of [
+      [],
+      [{ ...days[0], date: "" }],
+      [{ ...days[0], guestCount: 0 }],
+      [{ ...days[0], services: [days[0]!.services[0], days[0]!.services[0]] }],
+    ]) {
+      const invalid = await create({
+        ...input,
+        submissionKey: randomUUID(),
+        requestedDays,
+      });
+      expect(invalid.status()).toBe(400);
     }
 
-    const venue = await create("admin/venues", {
-      name: `Garden Hall ${suffix}`,
-      description: "Planning quotation test venue",
-      location: "Davao",
-      maxGuests: 100,
-      fixedPricePesos: 7000,
-      published: true,
-      sections: await photoSections(),
+    const foreign = await create({
+      ...input,
+      submissionKey: randomUUID(),
+      requestedDays: [{ ...days[0], venueId: randomUUID() }],
     });
+    expect([400, 404, 409]).toContain(foreign.status());
 
-    if (!baseURL)
-      throw new Error("Set PLAYWRIGHT_TEST_BASE_URL to the test room");
-
-    const { host, dj, pkg } = seedQuoteCatalog(baseURL, organizer.id, suffix);
-
-    const dates = ["2099-07-08", "2099-07-09"];
-    const { inquiryId, conversationId } = await read<{
-      inquiryId: string;
-      conversationId: string;
-    }>(
-      await customerPage.request.post(
-        buyerApi(`organizers/${organizer.id}/inquiries`),
+    const created = await read<{ bookingRequest: unknown }>(
+      await create(input),
+    );
+    const booking = bookingRequestSchema.parse(created.bookingRequest);
+    expect(booking.organizerId).toBe(organizer.id);
+    expect(booking.eventDays.map(({ id }) => id)).toEqual([firstId, secondId]);
+    expect(booking.eventDays.map(({ guestCount }) => guestCount)).toEqual([
+      55, 35,
+    ]);
+    expect(booking.eventDays[0]!.packageId).toBe(pkg.id);
+    expect(booking.eventDays[1]!.packageId).toBeNull();
+    expect(
+      booking.eventDays.map(
+        ({ services }) =>
+          services.find(({ serviceId }) => serviceId === dj.id)?.requestedHours,
+      ),
+    ).toEqual([6, 3]);
+    const retry = await read<{ bookingRequest: unknown }>(await create(input));
+    expect(bookingRequestSchema.parse(retry.bookingRequest).id).toBe(
+      booking.id,
+    );
+    const reloaded = await read<{ bookingRequest: unknown }>(
+      await customer.request.get(buyerApi(`booking-requests/${booking.id}`)),
+    );
+    expect(
+      bookingRequestSchema.parse(reloaded.bookingRequest).eventDays,
+    ).toEqual(booking.eventDays);
+    const accepted = await read<{ bookingRequest: unknown }>(
+      await page.request.patch(
+        adminApi(`admin/booking-requests/${booking.id}/status`),
         {
-          data: {
-            submissionKey: randomUUID(),
-            eventType: "Anniversary",
-            contactName: `Quote Test ${suffix}`,
-            phoneNumber: "09171234567",
-            timeZone: "Asia/Manila",
-            requestedDays: [{ date: dates[0] }],
-            guestCount: 55,
-            packageId: pkg.id,
-            venueMode: "catalog",
-            venueId: venue.id,
-          },
+          headers: catalogHeaders,
+          data: { status: "accepted" },
         },
       ),
     );
-    const path = `organizer-operations/inquiries/${inquiryId}`;
-    let workflow = await read<InquiryWorkflow>(
-      await page.request.get(organizerApi(path + "/workflow"), { headers }),
+    expect(bookingRequestSchema.parse(accepted.bookingRequest).status).toBe(
+      "accepted",
     );
 
-    const plan = (date: string, hours: number) => ({
-      date,
-      startsAt: `${date}T02:00:00Z`,
-      endsAt: `${date}T13:00:00Z`,
-      venueId: venue.id,
-      venueName: venue.name,
-      venueDetails: "Main Hall",
-      setup: "Indoor",
-      services: [
-        { serviceId: dj.id, name: dj.name, hours, notes: null },
-        { serviceId: host.id, name: host.name, hours: 9, notes: null },
-      ],
-    });
+    const conversations = await read<{
+      conversations: { id: string; bookingRequestId: string }[];
+    }>(
+      await customer.request.get(
+        buyerApi(`messages/conversations?bookingRequestId=${booking.id}`),
+      ),
+    );
 
-    async function updatePlanning(action: InquiryWorkflowAction) {
+    const conversation = conversations.conversations.find(
+      ({ bookingRequestId }) => bookingRequestId === booking.id,
+    );
+
+    expect(conversation).toBeTruthy();
+    const path = `organizer-operations/inquiries/${booking.id}`;
+    let workflow = await read<InquiryWorkflow>(
+      await page.request.get(adminApi(`${path}/workflow`), { headers }),
+    );
+    async function update(action: InquiryWorkflowAction) {
       workflow = await read<InquiryWorkflow>(
-        await page.request.post(organizerApi(path + "/workflow"), {
+        await page.request.post(adminApi(`${path}/workflow`), {
           headers,
           data: {
             requestId: randomUUID(),
@@ -314,241 +371,476 @@ test("an organizer quotes Planning and a customer can reopen the original issued
       );
     }
 
-    const firstDayId = workflow.days[0]!.id;
-    await updatePlanning({
+    const plan = (id: string, venueId: string) => {
+      const day = booking.eventDays.find((item) => item.id === id)!;
+
+      return {
+        date: day.date,
+        startsAt: `${day.date}T02:00:00Z`,
+        endsAt: `${day.date}T13:00:00Z`,
+        guestCount: day.guestCount,
+        venueId,
+        packageId: day.packageId,
+        setup: "Indoor",
+        notes: null,
+        services: day.services.map(({ serviceId, requestedHours, notes }) => ({
+          serviceId,
+          ...(requestedHours == null ? {} : { requestedHours }),
+          ...(notes == null ? {} : { notes }),
+        })),
+      };
+    };
+
+    await update({
       kind: "save_day",
-      dayId: firstDayId,
-      day: plan(dates[0]!, 8),
+      eventDayId: secondId,
+      day: {
+        ...plan(secondId, oldVenue.id),
+        date: "2099-07-10",
+        startsAt: "2099-07-10T02:00:00Z",
+        endsAt: "2099-07-10T13:00:00Z",
+      },
     });
-
-    async function openQuotes() {
-      await page.goto(
-        `/app/organizers/${organizer!.id}/messages?inquiry=${inquiryId}`,
-      );
-      await page
-        .getByRole("button", { name: "Event details", exact: true })
-        .click();
-      await page.getByRole("tab", { name: "Quotes", exact: true }).click();
-
-      return page.getByRole("tabpanel", { name: "Quotes" });
-    }
-
-    const quotes = await openQuotes();
-    async function adjustment(
-      buttonName: string | RegExp,
-      direction: "add" | "deduct",
-      description: string,
-      pesos: string,
-    ) {
-      await quotes.getByRole("button", { name: buttonName }).click();
-      const dialog = page.getByRole("dialog", { name: "Add fee or discount" });
-      await dialog.getByLabel("Item type").selectOption(direction);
-      await dialog.getByLabel("Description").fill(description);
-      await dialog.getByLabel("Amount (PHP)").fill(pesos);
-      await dialog
-        .getByRole("button", { name: "Add item", exact: true })
-        .click();
-    }
-    await adjustment(
-      /Add fee or discount to Day 1/,
-      "add",
-      "Transport fee",
-      "500",
+    const movedDate = bookingRequestSchema.parse(
+      (
+        await read<{ bookingRequest: unknown }>(
+          await customer.request.get(
+            buyerApi(`booking-requests/${booking.id}`),
+          ),
+        )
+      ).bookingRequest,
     );
-    await adjustment(
-      "Add fee or discount to Whole booking",
-      "deduct",
-      "Event discount",
-      "1000",
+    expect(movedDate.eventDays.find(({ id }) => id === secondId)?.date).toBe(
+      "2099-07-10",
     );
-    await expect(quotes.getByText("₱29,500.00", { exact: true })).toBeVisible();
-    await quotes
-      .getByRole("button", { name: "Save draft", exact: true })
-      .click();
-    await expect(
-      page.getByText("Private quotation draft saved.", { exact: true }),
-    ).toBeVisible();
-    await openQuotes();
-    await expect(quotes.getByText("₱29,500.00", { exact: true })).toBeVisible();
-    await capture(page, "01-organizer-one-day");
-
-    async function send(name: string) {
-      const sending = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          new URL(response.url()).pathname.endsWith("/quotations/send"),
-      );
-
-      await quotes.getByRole("button", { name, exact: true }).click();
-      const response = await sending;
-      expect(response.ok(), await response.text()).toBe(true);
-
-      return ((await response.json()) as { quotation: Quotation }).quotation;
-    }
-
-    const first = await send("Send quote");
-    expect(first.totalAmountMinor).toBe(2950000);
     expect(
-      first.scope?.days[0]?.services.find(
-        ({ serviceId }) => serviceId === host.id,
-      )?.hours,
-    ).toBe(9);
-    expect(
-      first.items.some(({ catalogItemId }) => catalogItemId === host.id),
-    ).toBe(false);
+      movedDate.eventDays.find(({ id }) => id === secondId)?.guestCount,
+    ).toBe(35);
 
-    workflow = await read<InquiryWorkflow>(
-      await page.request.get(organizerApi(path + "/workflow"), { headers }),
-    );
-    await updatePlanning({
-      kind: "save_day",
-      dayId: firstDayId,
-      day: plan(dates[0]!, 3),
-    });
-    await updatePlanning({
-      kind: "save_day",
-      dayId: null,
-      day: plan(dates[1]!, 5),
-    });
+    for (const day of booking.eventDays) {
+      await update({
+        kind: "save_day",
+        eventDayId: day.id,
+        day: plan(day.id, oldVenue.id),
+      });
 
-    for (const { id } of workflow.days) {
-      for (const group of inquiryDayCheckGroups)
-        await updatePlanning({
+      for (const group of applicableInquiryDayChecks(day))
+        await update({
           kind: "record_check",
-          dayId: id,
+          eventDayId: day.id,
           group,
           status: "works",
           note: null,
         });
     }
 
-    await openQuotes();
-    const days = quotes.getByRole("region", { name: "Event days" });
-    const totals = quotes.getByRole("region", { name: "One-time charges" });
-    const dayOne = days.getByRole("button", { name: /^Day 1\b/ });
-    const dayTwo = days.getByRole("button", { name: /^Day 2\b/ });
+    const quoteUrl = (operation: string) =>
+      adminApi(`${path}/quotations${operation}`);
 
-    await expect(quotes.getByText("₱36,500.00", { exact: true })).toBeVisible();
-    await expect(totals.getByText("8 hours", { exact: true })).toBeVisible();
-    await expect(totals).not.toContainText("extra hours");
-    await expect(quotes.getByLabel("Use current catalog price")).toHaveCount(0);
-    await expect(totals).not.toContainText(venue.name);
-    await expect(dayOne.getByText("Day 1", { exact: true })).toBeVisible();
-    await expect(dayTwo.getByText("Day 2", { exact: true })).toBeVisible();
+    const prepare = async (dayId: string) =>
+      quotationPreparationSchema.parse(
+        await read<unknown>(
+          await page.request.get(quoteUrl(`/prepare?eventDayId=${dayId}`), {
+            headers,
+          }),
+        ),
+      );
 
-    for (const [day, amount] of [
-      [dayOne, "₱7,500.00"],
-      [dayTwo, "₱7,000.00"],
+    const history = async (dayId: string) =>
+      quotationHistorySchema.parse(
+        await read<unknown>(
+          await customer.request.get(
+            buyerApi(
+              `booking-requests/${booking.id}/quotations?eventDayId=${dayId}`,
+            ),
+          ),
+        ),
+      );
+
+    const comparison = async (dayId: string) => {
+      const value = await read<unknown>(
+        await page.request.get(quoteUrl(`/comparison?eventDayId=${dayId}`), {
+          headers,
+        }),
+      );
+
+      return value === null
+        ? null
+        : organizerQuotationComparisonSchema.parse(value);
+    };
+
+    const missingId = randomUUID();
+    const missingBooking = bookingRequestSchema.parse(
+      (
+        await read<{ bookingRequest: unknown }>(
+          await create({
+            ...input,
+            submissionKey: randomUUID(),
+            requestedDays: [
+              {
+                eventDayId: missingId,
+                date: "2099-07-11",
+                guestCount: 20,
+                services: [{ serviceId: unpriced.id, requestedHours: 2 }],
+              },
+            ],
+          }),
+        )
+      ).bookingRequest,
+    );
+    const missingPath = adminApi(
+      `organizer-operations/inquiries/${missingBooking.id}/quotations`,
+    );
+    const missingPreparation = quotationPreparationSchema.parse(
+      await read<unknown>(
+        await page.request.get(
+          `${missingPath}/prepare?eventDayId=${missingId}`,
+          { headers },
+        ),
+      ),
+    );
+
+    const missingItem = missingPreparation.items.find(
+      ({ item }) => item.serviceId === unpriced.id,
+    );
+
+    expect(missingItem?.item.fixedPriceMinor).toBeNull();
+    expect(missingItem?.amountMinor).toBeNull();
+    expect(missingItem?.blockers.length).toBeGreaterThan(0);
+
+    const missingSend = await page.request.post(`${missingPath}/send`, {
+      headers,
+      data: {
+        eventDayId: missingId,
+        expectedScopeRevision: missingPreparation.expectedScopeRevision,
+        expectedPricingRevision: missingPreparation.expectedPricingRevision,
+        expectedDayUpdatedAt: missingPreparation.expectedDayUpdatedAt,
+        currentOffer: missingPreparation.currentOffer,
+        expectedDraftRevision: null,
+        terms: null,
+        revisionReason: null,
+        items: missingPreparation.items.map(({ item }) => item),
+        requestId: randomUUID(),
+        expectedPendingReviewIds: [],
+      },
+    });
+
+    expect(missingSend.status()).toBe(400);
+    const missingHistory = quotationHistorySchema.parse(
+      await read<unknown>(
+        await customer.request.get(
+          buyerApi(
+            `booking-requests/${missingBooking.id}/quotations?eventDayId=${missingId}`,
+          ),
+        ),
+      ),
+    );
+    expect(missingHistory.quotations).toEqual([]);
+
+    const fee = (
+      type: "fee" | "discount",
+      name: string,
+      amount: number,
+      sortOrder: number,
+    ): QuotationItemInput => ({
+      id: randomUUID(),
+      type,
+      name,
+      description: null,
+      fixedPriceMinor: amount,
+      includedHours: null,
+      hourlyRateMinor: null,
+      totalHours: null,
+      sortOrder,
+      packageId: null,
+      venueId: null,
+      serviceId: null,
+    });
+
+    async function send(
+      dayId: string,
+      extra: QuotationItemInput[] = [],
+      revisionReason: string | null = null,
+      pending: string[] = [],
+    ) {
+      const prepared = await prepare(dayId);
+      expect(prepared.eventDayId).toBe(dayId);
+      expect(prepared.blockers).toEqual([]);
+
+      const data = {
+        eventDayId: dayId,
+        expectedScopeRevision: prepared.expectedScopeRevision,
+        expectedPricingRevision: prepared.expectedPricingRevision,
+        expectedDayUpdatedAt: prepared.expectedDayUpdatedAt,
+        currentOffer: prepared.currentOffer,
+        expectedDraftRevision: prepared.draft?.revision ?? null,
+        terms: null,
+        revisionReason,
+        items: [
+          ...(prepared.draft?.items ?? prepared.items.map(({ item }) => item)),
+          ...extra,
+        ],
+        requestId: randomUUID(),
+        expectedPendingReviewIds: pending,
+      };
+
+      const response = await read<{ quotation: unknown }>(
+        await page.request.post(quoteUrl("/send"), { headers, data }),
+      );
+
+      return { quotation: quotationSchema.parse(response.quotation), data };
+    }
+    const firstPreparation = await prepare(firstId);
+
+    const draftItems = [
+      ...firstPreparation.items.map(({ item }) => item),
+      fee("fee", "Transport", 50000, 90),
+      fee("discount", "Discount", 100000, 91),
+    ];
+
+    const savedDraft = await read<{
+      draft: { revision: string; items: QuotationItemInput[] };
+    }>(
+      await page.request.post(quoteUrl("/draft"), {
+        headers,
+        data: {
+          eventDayId: firstId,
+          expectedScopeRevision: firstPreparation.expectedScopeRevision,
+          expectedPricingRevision: firstPreparation.expectedPricingRevision,
+          expectedDayUpdatedAt: firstPreparation.expectedDayUpdatedAt,
+          currentOffer: firstPreparation.currentOffer,
+          expectedDraftRevision: null,
+          terms: null,
+          revisionReason: null,
+          items: draftItems,
+        },
+      }),
+    );
+    expect((await prepare(firstId)).draft?.revision).toBe(
+      savedDraft.draft.revision,
+    );
+    expect((await prepare(firstId)).draft?.items).toEqual(
+      savedDraft.draft.items,
+    );
+    expect(await comparison(firstId)).toBeNull();
+    const first = await send(firstId);
+    const second = await send(secondId);
+
+    for (const [quotation, dayId, amount] of [
+      [first.quotation, firstId, 600000],
+      [second.quotation, secondId, 500000],
     ] as const) {
-      if ((await day.getAttribute("aria-expanded")) === "true")
-        await day.click();
-
-      await expect(day).toHaveAttribute("aria-expanded", "false");
-      await expect(day).toContainText(amount);
+      expect(quotation.eventDayId).toBe(dayId);
+      expect(quotation.version).toBe(1);
+      expect(
+        quotation.items.find((item) => item.serviceId === dj.id)?.amountMinor,
+      ).toBe(amount);
     }
 
-    await capture(page, "02-organizer-days-collapsed");
-    await dayOne.click();
-    await expect(dayOne).toHaveAttribute("aria-expanded", "true");
-    await expect(dayTwo).toHaveAttribute("aria-expanded", "false");
-    const firstDetails = page.locator(
-      `[id="${await dayOne.getAttribute("aria-controls")}"]`,
-    );
-    await expect(totals).toContainText(pkg.name);
-    await expect(totals).toContainText("₱22,000.00");
-    await expect(firstDetails).toContainText(venue.name);
-    await expect(totals).toContainText(dj.name);
-    await expect(firstDetails).not.toContainText(/₱15,000|₱8,000/);
-    await expect(
-      firstDetails.locator(
-        ".quotation-summary-line strong, .quote-adjustment strong",
-      ),
-    ).toHaveText(["₱7,000.00", "+₱500.00"]);
-    await expect(firstDetails).not.toContainText("Setup:");
-    await expect(
-      days.getByText("Transport fee", { exact: true }),
-    ).toBeVisible();
-    await capture(page, "03-organizer-day-expanded");
-    await quotes
-      .getByRole("button", { name: "Edit fee: Transport fee" })
-      .click();
-    const editor = page.getByRole("dialog", { name: "Edit fee or discount" });
-    await expect(editor.getByLabel("Day 1")).toBeChecked();
-    await editor.getByLabel("Day 2").check();
-    await expect(editor).toContainText(
-      "Applied once across the selected days.",
-    );
-    await expect(editor.getByRole("status")).toHaveText("₱36,500.00");
-    await capture(page, "03a-edit-fee");
-    await editor.getByRole("button", { name: "Whole booking" }).click();
-    await expect(editor.getByLabel("Day 1")).not.toBeChecked();
-    await expect(editor.getByLabel("Day 2")).not.toBeChecked();
-    await page.keyboard.press("Escape");
-    await expect(dayOne).toContainText("₱7,500.00");
-    await quotes
-      .getByLabel("Reason for the revision")
-      .fill("Added the second agreed day");
-    const second = await send("Send revised quote");
-    expect(second.totalAmountMinor).toBe(3650000);
-
-    await customerPage.goto(
-      `/app/messages?conversation=${conversationId}&quotation=${first.id}`,
-    );
-    const quoted = customerPage.getByRole("dialog", {
-      name: "Quotation",
-      exact: true,
-    });
-    await expect(quoted.getByText("₱29,500.00", { exact: true })).toBeVisible();
-    await capture(customerPage, "04-customer-original");
-    const history = await read<{ quotations: Quotation[] }>(
-      await customerPage.request.get(
-        buyerApi(`booking-requests/${inquiryId}/quotations`),
-      ),
-    );
     expect(
-      history.quotations.map(({ totalAmountMinor }) => totalAmountMinor),
-    ).toEqual([3650000, 2950000]);
-    expect(history.quotations[1]?.scope).toEqual(first.scope);
-
-    await customerPage.goto(
-      `/app/messages?conversation=${conversationId}&quotation=${second.id}`,
+      first.quotation.items.some((item) => item.serviceId === host.id),
+    ).toBe(false);
+    expect(
+      first.quotation.items.find((item) => item.name === "Transport")
+        ?.amountMinor,
+    ).toBe(50000);
+    expect(
+      first.quotation.items.find((item) => item.name === "Discount")
+        ?.amountMinor,
+    ).toBe(100000);
+    const replay = await read<{ quotation: unknown }>(
+      await page.request.post(quoteUrl("/send"), { headers, data: first.data }),
     );
-    await expect(quoted.getByText("₱36,500.00", { exact: true })).toBeVisible();
-    await expect(quoted).not.toContainText("Added the second agreed day");
-    await expect(quoted).not.toContainText(/Day [12] · Jul/);
-    const sentDays = quoted.getByRole("region", { name: "Event days" });
-    const sentFirstDay = sentDays.getByRole("button", { name: /^Day 1\b/ });
-    const sentSecondDay = sentDays.getByRole("button", { name: /^Day 2\b/ });
-    await expect(sentFirstDay).toHaveAttribute("aria-expanded", "false");
-    await expect(sentFirstDay).toContainText("₱7,500.00");
-    await expect(sentSecondDay).toHaveAttribute("aria-expanded", "false");
-    await expect(sentSecondDay).toContainText("₱7,000.00");
-    await capture(customerPage, "05-sent-quote-days-collapsed");
-    await sentSecondDay.click();
-    await expect(sentFirstDay).toHaveAttribute("aria-expanded", "false");
-    await expect(sentSecondDay).toHaveAttribute("aria-expanded", "true");
+    expect(quotationSchema.parse(replay.quotation).id).toBe(first.quotation.id);
+    const customerSend = await customer.request.post(quoteUrl("/send"), {
+      data: first.data,
+    });
+    expect([403, 404]).toContain(customerSend.status());
+    const stale = await page.request.post(quoteUrl("/send"), {
+      headers,
+      data: { ...first.data, requestId: randomUUID() },
+    });
+    expect(stale.status()).toBe(409);
+    expect((await history(firstId)).quotations.map(({ id }) => id)).toEqual([
+      first.quotation.id,
+    ]);
+    expect((await history(secondId)).quotations.map(({ id }) => id)).toEqual([
+      second.quotation.id,
+    ]);
+
+    await update({
+      kind: "save_day",
+      eventDayId: firstId,
+      day: plan(firstId, newVenue.id),
+    });
+    const changed = await comparison(firstId);
+    expect(changed?.quotation.id).toBe(first.quotation.id);
+
+    const pending = changed!.reviews.filter(
+      ({ status }) => status === "pending",
+    );
+
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.changeType).toBe("venue");
+    expect(JSON.stringify(pending[0]!.previousSnapshot)).toContain(
+      oldVenue.name,
+    );
+    expect(JSON.stringify(pending[0]!.currentSnapshot)).toContain(
+      newVenue.name,
+    );
+    await update({
+      kind: "save_day",
+      eventDayId: firstId,
+      day: plan(firstId, newVenue.id),
+    });
+    expect((await comparison(firstId))?.reviews).toEqual(changed!.reviews);
+    expect((await comparison(secondId))?.reviews ?? []).toEqual([]);
+    await update({
+      kind: "save_day",
+      eventDayId: secondId,
+      day: { ...plan(secondId, oldVenue.id), setup: "Outdoor" },
+    });
+    const secondChange = await comparison(secondId);
+
+    const secondPending = secondChange!.reviews.filter(
+      ({ status }) => status === "pending",
+    );
+
+    expect(secondPending).toHaveLength(1);
+
+    const kept = organizerQuotationComparisonSchema.parse(
+      await read<unknown>(
+        await page.request.post(quoteUrl("/keep"), {
+          headers,
+          data: {
+            eventDayId: secondId,
+            quotationId: second.quotation.id,
+            expectedQuotationUpdatedAt: second.quotation.updatedAt,
+            expectedPendingReviewIds: secondPending.map(({ id }) => id),
+          },
+        }),
+      ),
+    );
+
+    expect(kept.quotation.id).toBe(second.quotation.id);
+    expect(
+      kept.reviews.find(({ id }) => id === secondPending[0]!.id)?.status,
+    ).toBe("no_revision_needed");
+    const pendingConfirmation = confirmationStateSchema.parse(
+      await read<unknown>(
+        await page.request.get(
+          adminApi(`${path}/confirmation?eventDayId=${firstId}`),
+          { headers },
+        ),
+      ),
+    );
+    expect(pendingConfirmation.canConfirm).toBe(false);
+    expect(
+      pendingConfirmation.blockers.some(({ kind }) => kind === "review"),
+    ).toBe(true);
+    const blocked = await page.request.post(adminApi(`${path}/confirmation`), {
+      headers,
+      data: { eventDayId: firstId, quotationId: first.quotation.id },
+    });
+    expect([400, 409]).toContain(blocked.status());
+
+    for (const group of applicableInquiryDayChecks(
+      workflow.days.find(({ id }) => id === firstId)!,
+    ))
+      await update({
+        kind: "record_check",
+        eventDayId: firstId,
+        group,
+        status: "works",
+        note: null,
+      });
+
+    const revision = await send(
+      firstId,
+      [],
+      "Venue changed",
+      pending.map(({ id }) => id),
+    );
+
+    expect(revision.quotation.version).toBe(2);
+    expect(revision.quotation.previousQuotationId).toBe(first.quotation.id);
+    expect(
+      revision.quotation.items.find((item) => item.venueId === newVenue.id)
+        ?.amountMinor,
+    ).toBe(2500000);
+    expect(
+      revision.quotation.items.find((item) => item.venueId === newVenue.id)!
+        .amountMinor -
+        first.quotation.items.find((item) => item.venueId === oldVenue.id)!
+          .amountMinor,
+    ).toBe(1000000);
+    const listing = await read<{
+      name: string;
+      description: string;
+      location: string | null;
+      maxGuests: number | null;
+      sections: unknown[];
+      updatedAt: string;
+    }>(
+      await page.request.get(adminApi(`admin/venues/${oldVenue.id}`), {
+        headers: catalogHeaders,
+      }),
+    );
+    await read<unknown>(
+      await page.request.put(adminApi(`admin/venues/${oldVenue.id}`), {
+        headers: catalogHeaders,
+        data: {
+          name: `${listing.name} renamed`,
+          description: listing.description,
+          location: listing.location,
+          maxGuests: listing.maxGuests,
+          sections: listing.sections,
+          fixedPricePesos: 30000,
+          published: true,
+          expectedUpdatedAt: listing.updatedAt,
+        },
+      }),
+    );
+    const previous = await read<{ quotation: unknown }>(
+      await customer.request.get(buyerApi(`quotations/${first.quotation.id}`)),
+    );
+    expect(quotationSchema.parse(previous.quotation).items).toEqual(
+      first.quotation.items,
+    );
+    expect((await history(firstId)).quotations.map(({ id }) => id)).toEqual([
+      revision.quotation.id,
+      first.quotation.id,
+    ]);
+    expect((await history(secondId)).quotations.map(({ id }) => id)).toEqual([
+      second.quotation.id,
+    ]);
+    const outdated = await page.request.post(adminApi(`${path}/confirmation`), {
+      headers,
+      data: { eventDayId: firstId, quotationId: first.quotation.id },
+    });
+    expect([400, 409]).toContain(outdated.status());
+
+    await page.goto(
+      `/app/organizers/${organizer.id}/messages?inquiry=${booking.id}`,
+    );
+    await page
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    const selector = page.getByLabel("Event day");
+    await selector.selectOption(firstId);
+    await expect(selector).toHaveValue(firstId);
     await expect(
-      sentDays.getByText("Jul 9, 2099", { exact: true }),
+      page.getByText(newVenue.name, { exact: true }).first(),
     ).toBeVisible();
-    const secondDetails = customerPage.locator(
-      `[id="${await sentSecondDay.getAttribute("aria-controls")}"]`,
-    );
-    await expect(quoted.locator(".quote-booking")).toContainText(pkg.name);
-    await expect(quoted.locator(".quote-booking")).toContainText("₱22,000.00");
+    await selector.selectOption(secondId);
+    await expect(selector).toHaveValue(secondId);
     await expect(
-      secondDetails.locator(".quotation-summary-line strong"),
-    ).toHaveText(["₱7,000.00"]);
-    await expect(secondDetails).not.toContainText(/₱15,000|₱8,000/);
-    await expect(secondDetails).toContainText(venue.name);
-    await expect(secondDetails).toContainText(dj.name);
-    await expect(secondDetails).not.toContainText("Transport fee");
-    await capture(customerPage, "06-sent-quote-day-expanded");
-
+      page.getByText(oldVenue.name, { exact: true }).first(),
+    ).toBeVisible();
     await page.getByRole("tab", { name: "Booking", exact: true }).click();
-    const booking = page.getByRole("tabpanel", { name: "Booking" });
-    const budget = booking.getByRole("checkbox", { name: "Budget reviewed" });
-    await budget.click();
-    await expect(budget).toBeChecked();
+    const bookingPanel = page.getByRole("tabpanel", { name: "Booking" });
+    await bookingPanel.getByLabel("Event day").selectOption(firstId);
 
     const confirming = page.waitForResponse(
       (response) =>
@@ -556,22 +848,51 @@ test("an organizer quotes Planning and a customer can reopen the original issued
         new URL(response.url()).pathname.endsWith("/confirmation"),
     );
 
-    await booking
-      .getByRole("button", { name: "Confirm 2 days", exact: true })
+    await bookingPanel
+      .getByRole("button", { name: /^Confirm (?:1 )?day$/i })
       .click();
     expect((await confirming).ok()).toBe(true);
-    await expect(
-      booking.getByText("₱36,500.00", { exact: true }).first(),
-    ).toBeVisible();
-    const confirmed = await read<{ brief: { quotation: { id: string } } }>(
-      await page.request.get(organizerApi(path + "/confirmation"), { headers }),
+    const confirmed = confirmationStateSchema.parse(
+      await read<unknown>(
+        await page.request.get(
+          adminApi(`${path}/confirmation?eventDayId=${firstId}`),
+          { headers },
+        ),
+      ),
     );
-    expect(confirmed.brief.quotation.id).toBe(second.id);
-    await capture(page, "07-organizer-confirmed");
+    expect(confirmed.brief?.day.id).toBe(firstId);
+    expect(confirmed.brief?.quotation.id).toBe(revision.quotation.id);
+    const untouched = confirmationStateSchema.parse(
+      await read<unknown>(
+        await page.request.get(
+          adminApi(`${path}/confirmation?eventDayId=${secondId}`),
+          { headers },
+        ),
+      ),
+    );
+    expect(untouched.brief).toBeNull();
+
+    await customer.goto(
+      `/app/messages?conversation=${conversation!.id}&quotation=${first.quotation.id}&eventDayId=${firstId}`,
+    );
+    const dialog = customer.getByRole("dialog", {
+      name: "Quotation",
+      exact: true,
+    });
+    await expect(
+      dialog.getByText(oldVenue.name, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(dialog.getByText(newVenue.name, { exact: true })).toHaveCount(
+      0,
+    );
+    await customer.reload();
+    await expect(
+      dialog.getByText(oldVenue.name, { exact: true }).first(),
+    ).toBeVisible();
   } finally {
     await Promise.allSettled([
-      customerPage.request.post(buyerApi("auth/logout")),
-      page.request.post(organizerApi("auth/logout")),
+      customer.request.post(buyerApi("auth/logout")),
+      page.request.post(adminApi("auth/logout")),
     ]);
     await customerContext.close();
   }

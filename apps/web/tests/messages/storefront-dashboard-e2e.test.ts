@@ -425,8 +425,10 @@ test("a customer reopens the exact daily quotation and another customer is denie
     };
     let bookingConversation: (typeof conversations)[number] | undefined;
     let selected: ReturnType<typeof quotationSchema.parse> | undefined;
+
     for (const chat of conversations) {
       if (!chat.bookingRequestId) continue;
+
       const bookingResponse = await page.request.get(
         `/v1/booking-requests/${chat.bookingRequestId}`,
       );
@@ -434,6 +436,7 @@ test("a customer reopens the exact daily quotation and another customer is denie
       const { bookingRequest } = (await bookingResponse.json()) as {
         bookingRequest: { eventDays: { id: string }[] };
       };
+
       for (const day of bookingRequest.eventDays) {
         const response = await page.request.get(
           `/v1/booking-requests/${chat.bookingRequestId}/quotations?eventDayId=${day.id}`,
@@ -442,11 +445,15 @@ test("a customer reopens the exact daily quotation and another customer is denie
         const history = quotationHistorySchema.parse(await response.json());
         expect(history.eventDayId).toBe(day.id);
         selected = history.quotations[0];
+
         if (selected) break;
       }
+
       if (selected) bookingConversation = chat;
+
       if (selected) break;
     }
+
     expect(
       selected,
       "Seed a sent daily quotation for this booking",
@@ -469,10 +476,12 @@ test("a customer reopens the exact daily quotation and another customer is denie
     await expect(
       dialog.getByText(total, { exact: true }).first(),
     ).toBeVisible();
+
     for (const item of quotation.items)
       await expect(
         dialog.getByText(item.name, { exact: true }).first(),
       ).toBeVisible();
+
     await page.reload();
     await expect(
       dialog.getByText(total, { exact: true }).first(),
@@ -493,6 +502,7 @@ test("a customer reopens the exact daily quotation and another customer is denie
     expect(strangerProfile.role).toBe("customer");
     expect(strangerProfile.email).toBe(fixtures.customerEmails[1]);
     expect(strangerProfile.id).not.toBe(customerProfile.id);
+
     for (const path of [
       `/v1/quotations/${quotation.id}`,
       `/v1/booking-requests/${bookingId}/quotations?eventDayId=${quotation.eventDayId}`,
