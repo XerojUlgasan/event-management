@@ -2,8 +2,7 @@ import {
   notificationContentSchema,
   type NotificationContent,
 } from "@event-management/contracts/notifications";
-import { quotationEventScope } from "../../data/booking-requests/quotation-event-scope.js";
-import { basePrice } from "../../services/quotations/quotation-context.js";
+import { pesosToCentavos } from "@event-management/contracts/money";
 import {
   addUtcDays,
   insertIfNew,
@@ -43,7 +42,6 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   const idFor = (record: string) => scenarioId(`rollout:${record}:${id}`);
 
-  const reference = `SAL-${String(index + 1).padStart(3, "0")}`;
   const day = manilaInterval(addUtcDays(now, 14 + index * 7));
   const submittedAt = new Date(now.getTime() - (index + 2) * 86_400_000);
   const reviewedAt = new Date(submittedAt.getTime() + 3_600_000);
@@ -55,25 +53,12 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     id,
     organizer_id: organizerId,
     customer_id: customer.id,
-    reference,
-    package_id: pkg.id,
     event_type: catalog.eventType,
     time_zone: "Asia/Manila",
-    inquiry_details: JSON.stringify({
-      contact: {
-        name: customer.display_name ?? "Demo customer",
-        phoneNumber: `091700000${String(index + 1).padStart(2, "0")}`,
-      },
-      guestCount: Math.min(pkg.max_guests, 22 + index * 3),
-      budget: String(pkg.price),
-      venuePreference: catalog.venue,
-      venueMode: "outside",
-      venue: null,
-      package: { id: pkg.id, name: pkg.name },
-      notes: inquiryNotes[index],
-      dateFlexible: false,
-      datePreference: null,
-    }),
+    contact_name: customer.display_name ?? "Demo customer",
+    phone_number: `091700000${String(index + 1).padStart(2, "0")}`,
+    budget: String(pkg.price),
+    notes: inquiryNotes[index],
     status,
     submitted_at: submittedAt,
     created_at: submittedAt,
@@ -83,19 +68,60 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   // The inquiry and its children are created atomically. Preserve later user edits.
   if (!newInquiry) return;
 
-  await insertIfNew(db, "event_days", {
-    id: idFor("requested-day"),
-    booking_request_id: id,
-    day: day.day,
-    starts_at: day.startsAt,
-    ends_at: day.endsAt,
-    status: "requested",
-    venue_name: catalog.venue,
-    created_at: submittedAt,
-    updated_at: submittedAt,
-  });
+  const days = [
+    day,
+    ...(index === 0 ? [manilaInterval(addUtcDays(now, 15 + index * 7))] : []),
+  ];
+  const dayIds = days.map((_, position) =>
+    idFor(position === 0 ? "requested-day" : `requested-day:${position}`),
+  );
+  for (const [position, eventDay] of days.entries()) {
+    const eventDayId = dayIds[position];
+    await insertIfNew(db, "event_days", {
+      id: eventDayId,
+      booking_request_id: id,
+      event_date: eventDay.day,
+      starts_at: eventDay.startsAt,
+      ends_at: eventDay.endsAt,
+      guest_count: Math.min(pkg.max_guests, 22 + index * 3),
+      status: "requested",
+      created_at: submittedAt,
+      updated_at: submittedAt,
+    });
+    await db
+      .insertInto("event_days_package")
+      .values({
+        event_day_id: eventDayId,
+        package_id: pkg.id,
+        added_by: "customer",
+        created_at: submittedAt,
+        updated_at: submittedAt,
+      })
+      .execute();
+    await db
+      .insertInto("event_days_venue")
+      .values({
+        event_day_id: eventDayId,
+        venue_id: catalog.venue.id,
+        added_by: "customer",
+        created_at: submittedAt,
+        updated_at: submittedAt,
+      })
+      .execute();
+    for (const [serviceIndex, service] of catalog.services.entries()) {
+      await insertIfNew(db, "event_days_services", {
+        id: idFor(`day:${position}:service:${serviceIndex}`),
+        event_day_id: eventDayId,
+        service_id: service.id,
+        requested_hours: 4,
+        added_by: "customer",
+        created_at: submittedAt,
+        updated_at: submittedAt,
+      });
+    }
+  }
 
-  const bookingPayload = { bookingRequestId: id, bookingReference: reference };
+  const bookingPayload = { bookingRequestId: id };
   async function notify(
     userId: string,
     sourceId: string,
@@ -104,7 +130,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   ) {
     const { type, payload } = notificationContentSchema.parse(entry);
     await insertIfNew(db, "notifications", {
-      id: idFor(`notification:${type}`),
+      id: idFor(`notification:${type}:${sourceId}`),
       organizer_id: organizerId,
       recipient_user_id: userId,
       source_event_id: sourceId,
@@ -186,96 +212,194 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   if (status !== "accepted") return;
 
-  const quotationId = idFor("quotation");
-  const amount = basePrice(pkg.price);
+  function minor(pesos: number | null, label: string) {
+    if (pesos === null || !Number.isFinite(pesos) || pesos < 0)
+      throw new Error(`Invalid price for seeded ${label}`);
+    const amount = pesosToCentavos(pesos);
+    if (!Number.isSafeInteger(amount))
+      throw new Error(`Invalid price for seeded ${label}`);
+    return amount;
+  }
 
-  if (amount === null)
-    throw new Error(`Invalid price for seeded package ${pkg.id}`);
+  for (const [position, eventDayId] of dayIds.entries()) {
+    const quotationId = idFor(
+      position === 0 ? "quotation" : `quotation:${position}`,
+    );
+    for (const service of catalog.services) {
+      if (
+        !catalog.includedServiceIds.includes(service.id) &&
+        service.fixed_price_pesos === null &&
+        service.hourly_rate_pesos === null
+      )
+        throw new Error(`Missing price for seeded service ${service.id}`);
+    }
+    const quoteItems = [
+      {
+        item_type: "package" as const,
+        package_id: pkg.id,
+        venue_id: null,
+        service_id: null,
+        name: pkg.name,
+        description: pkg.description,
+        fixed_price_minor: minor(pkg.price, "package"),
+        included_hours: null,
+        hourly_rate_minor: null,
+        total_hours: null,
+      },
+      {
+        item_type: "venue" as const,
+        package_id: null,
+        venue_id: catalog.venue.id,
+        service_id: null,
+        name: catalog.venue.name,
+        description: catalog.venue.description,
+        fixed_price_minor: minor(catalog.venue.fixed_price_pesos, "venue"),
+        included_hours: null,
+        hourly_rate_minor: null,
+        total_hours: null,
+      },
+      ...catalog.services
+        .filter((service) => !catalog.includedServiceIds.includes(service.id))
+        .map((service) => ({
+          item_type: "service" as const,
+          package_id: null,
+          venue_id: null,
+          service_id: service.id,
+          name: service.name,
+          description: service.description,
+          fixed_price_minor: minor(service.fixed_price_pesos ?? 0, "service"),
+          included_hours: service.included_hours,
+          hourly_rate_minor:
+            service.hourly_rate_pesos === null
+              ? null
+              : minor(service.hourly_rate_pesos, "service hourly rate"),
+          total_hours: 4,
+        })),
+    ];
+    const total = quoteItems.reduce(
+      (sum, item) =>
+        sum +
+        item.fixed_price_minor +
+        (item.hourly_rate_minor ?? 0) *
+          Math.max(0, (item.total_hours ?? 0) - (item.included_hours ?? 0)),
+      0,
+    );
+    if (!Number.isSafeInteger(total))
+      throw new Error("Invalid seeded quotation total");
 
-  const booking = await db
-    .selectFrom("booking_requests")
-    .selectAll()
-    .where("id", "=", id)
-    .executeTakeFirstOrThrow();
-  const selectedPackage = await db
-    .selectFrom("packages")
-    .selectAll()
-    .where("id", "=", pkg.id)
-    .executeTakeFirstOrThrow();
-  await insertIfNew(db, "quotations", {
-    event_scope: JSON.stringify(
-      await quotationEventScope(db, booking, selectedPackage, null),
-    ),
-    id: quotationId,
-    booking_request_id: id,
-    version: 1,
-    currency: "PHP",
-    base_amount_minor: amount,
-    total_amount_minor: amount,
-    items: "[]",
-    status: "sent",
-    offered_package_id: pkg.id,
-    created_by: adminId,
-    created_at: sentAt,
-    updated_at: sentAt,
-    sent_at: sentAt,
-  });
-  await insertIfNew(db, "messages", {
-    id: idFor("quotation-message"),
-    conversation_id: conversationId,
-    sender_id: adminId,
-    sender_role: "admin",
-    body: "Here is the itemized quotation for your event.",
-    quotation_id: quotationId,
-    created_at: sentAt,
-  });
-  await notify(
-    customer.id,
-    quotationId,
-    {
-      type: "quotation_sent",
-      payload: { conversationId, quotationId, version: 1 },
-    },
-    sentAt,
-  );
-  await insertIfNew(db, "audit_events", {
-    id: idFor("quotation-audit"),
-    organizer_id: organizerId,
-    actor_id: adminId,
-    action: "quotation.sent",
-    entity_type: "quotation",
-    entity_id: quotationId,
-    metadata: JSON.stringify({ bookingRequestId: id, version: 1 }),
-    created_at: sentAt,
-  });
-  await db
-    .insertInto("inquiry_event_briefs")
-    .values({
-      booking_request_id: id,
-      organizer_id: organizerId,
+    await insertIfNew(db, "event_days_quotations", {
+      id: quotationId,
+      event_day_id: eventDayId,
+      version: 1,
+      currency: "PHP",
+      status: "draft",
+      created_by: adminId,
+      created_at: sentAt,
+      updated_at: sentAt,
+    });
+    for (const [sortOrder, item] of quoteItems.entries())
+      await insertIfNew(db, "event_days_quotations_items", {
+        ...item,
+        id: idFor(`quotation:${position}:item:${sortOrder}`),
+        quotation_id: quotationId,
+        sort_order: sortOrder,
+        created_at: sentAt,
+        updated_at: sentAt,
+      });
+    await db
+      .updateTable("event_days_quotations")
+      .set({ status: "sent", sent_at: sentAt, updated_at: sentAt })
+      .where("id", "=", quotationId)
+      .execute();
+    await insertIfNew(db, "messages", {
+      id: idFor(`quotation-message:${position}`),
+      conversation_id: conversationId,
+      sender_id: adminId,
+      sender_role: "admin",
+      body: "Here is the itemized quotation for your event day.",
       quotation_id: quotationId,
-      confirmed_by: adminId,
-      confirmed_at: sentAt,
-      evidence: "Customer agreed to the quotation in Messages.",
-      rule_snapshot: JSON.stringify({
-        authority: "owner_or_admin",
-        evidencePrompt: "Record the customer's agreement.",
-        revision: idFor("confirmation-rule"),
+      created_at: sentAt,
+    });
+    await notify(
+      customer.id,
+      quotationId,
+      {
+        type: "quotation_sent",
+        payload: {
+          ...bookingPayload,
+          conversationId,
+          eventDayId,
+          quotationId,
+          version: 1,
+        },
+      },
+      sentAt,
+    );
+    await insertIfNew(db, "audit_events", {
+      id: idFor(`quotation-audit:${position}`),
+      organizer_id: organizerId,
+      actor_id: adminId,
+      action: "quotation.sent",
+      entity_type: "quotation",
+      entity_id: quotationId,
+      metadata: JSON.stringify({
+        bookingRequestId: id,
+        eventDayId,
+        version: 1,
       }),
-    })
-    .execute();
-  await insertIfNew(db, "messages", {
-    id: idFor("booking-confirmed-message"),
-    conversation_id: conversationId,
-    sender_id: adminId,
-    sender_role: "admin",
-    body: "Booking confirmed for quotation version 1.",
-    inquiry_milestone: "booking_confirmed",
-    created_at: sentAt,
-  });
-  await db
-    .updateTable("event_days")
-    .set({ status: "scheduled", updated_at: sentAt })
-    .where("id", "=", idFor("requested-day"))
-    .execute();
+      created_at: sentAt,
+    });
+
+    if (position > 0) {
+      const originalCount = Math.min(pkg.max_guests, 22 + index * 3);
+      await db
+        .updateTable("event_days")
+        .set({ guest_count: originalCount + 5, updated_at: sentAt })
+        .where("id", "=", eventDayId)
+        .execute();
+      await insertIfNew(db, "event_days_quotation_reviews", {
+        id: idFor(`quotation-review:${position}`),
+        quotation_id: quotationId,
+        change_type: "guest_count",
+        previous_snapshot: JSON.stringify({ guestCount: originalCount }),
+        current_snapshot: JSON.stringify({ guestCount: originalCount + 5 }),
+        status: "pending",
+        changed_by: customer.id,
+        created_at: sentAt,
+      });
+      continue;
+    }
+
+    await db
+      .updateTable("event_days")
+      .set({ status: "scheduled", updated_at: sentAt })
+      .where("id", "=", eventDayId)
+      .execute();
+    await db
+      .insertInto("inquiry_event_briefs")
+      .values({
+        event_day_id: eventDayId,
+        booking_request_id: id,
+        organizer_id: organizerId,
+        quotation_id: quotationId,
+        confirmed_by: adminId,
+        confirmed_at: sentAt,
+        evidence: "Customer agreed to the quotation in Messages.",
+        rule_snapshot: JSON.stringify({
+          authority: "owner_or_admin",
+          evidencePrompt: "Record the customer's agreement.",
+          revision: idFor("confirmation-rule"),
+        }),
+      })
+      .execute();
+    await insertIfNew(db, "messages", {
+      id: idFor("booking-confirmed-message"),
+      conversation_id: conversationId,
+      sender_id: adminId,
+      sender_role: "admin",
+      body: "Event day confirmed for quotation version 1.",
+      inquiry_milestone: "booking_confirmed",
+      created_at: sentAt,
+    });
+  }
 }

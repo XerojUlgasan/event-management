@@ -142,7 +142,14 @@ export async function seedVenue(
     .returning("id")
     .executeTakeFirst();
 
-  if (!row) return;
+  if (!row) {
+    return db
+      .selectFrom("venues")
+      .selectAll()
+      .where("id", "=", id)
+      .where("organizer_id", "=", organizerId)
+      .executeTakeFirstOrThrow();
+  }
 
   const mediaIds: string[] = [];
 
@@ -179,4 +186,11 @@ export async function seedVenue(
     .where("id", "=", row.id)
     .where("organizer_id", "=", organizerId)
     .execute();
+
+  return db
+    .selectFrom("venues")
+    .selectAll()
+    .where("id", "=", id)
+    .where("organizer_id", "=", organizerId)
+    .executeTakeFirstOrThrow();
 }
