@@ -1745,17 +1745,20 @@ textarea.ui-control {
   color: inherit;
   text-decoration: none;
 }
-a.ui-listing-card-main:hover {
+a.ui-listing-card-main:hover,
+.ui-listing-card-main:has(.ui-listing-card-selection:hover) {
   background: var(--surface-subtle);
 }
 .ui-listing-card > a.ui-listing-card-main:focus-visible {
   outline: 3px solid var(--accent-strong);
   outline-offset: -3px;
 }
-.ui-listing-card-main:has(.ui-listing-card-preview) {
+.ui-listing-card-main:has(
+  :is(.ui-listing-card-preview, .ui-listing-card-selection)
+) {
   position: relative;
 }
-.ui-listing-card-preview {
+:is(.ui-listing-card-preview, .ui-listing-card-selection) {
   max-width: 100%;
   padding: 0;
   border: 0;
@@ -1767,7 +1770,7 @@ a.ui-listing-card-main:hover {
   text-wrap: inherit;
   cursor: pointer;
 }
-.ui-listing-card-preview::after {
+:is(.ui-listing-card-preview, .ui-listing-card-selection)::after {
   /* The native button keeps its heading and covers the card hit area. */
   position: absolute;
   z-index: 1;
@@ -1775,10 +1778,10 @@ a.ui-listing-card-main:hover {
   border-radius: var(--radius-dialog);
   content: "";
 }
-.ui-listing-card-preview:focus-visible {
+:is(.ui-listing-card-preview, .ui-listing-card-selection):focus-visible {
   outline: none;
 }
-.ui-listing-card-preview:focus-visible::after {
+:is(.ui-listing-card-preview, .ui-listing-card-selection):focus-visible::after {
   outline: 3px solid var(--accent-strong);
   outline-offset: -3px;
 }

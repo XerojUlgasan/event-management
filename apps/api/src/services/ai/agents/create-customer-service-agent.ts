@@ -34,14 +34,16 @@ const maxStepTokens = 800;
 const maxMultiPhotoReplyTokens = 1_600;
 
 const suggestedReplyInstructions = `## Suggested customer replies
-- Use native tools for actions and lookups, then return a single JSON object with "message" for the complete AMAC message and "suggested_replies" for one to ${MAX_SUGGESTED_REPLIES} distinct customer messages. Write JSON only for the final answer.
+- Use native tools for actions and lookups, then return a single JSON object with "message" for the complete assistant reply and "suggested_replies" for one to ${MAX_SUGGESTED_REPLIES} distinct customer messages. Write JSON only for the final answer.
 - Every message needs useful replies the customer can send verbatim. Match the conversation language, including code-switching. Use one line and at most 120 characters per choice. Offer the actual choices from any either/or question, useful follow-up questions, or the next step.
 - When asking for numbers, dates, times, or personal details, offer uncertainty or requests for clarification. Never guess an answer.
-- Never offer permission to submit or change a booking. The customer can type their own answer. Keep the AMAC message complete on its own.`;
+- Never offer permission to submit or change a booking. The customer can type their own answer. Keep the assistant reply complete on its own.`;
 
 const structuredReply = Output.object({
   schema: z.object({
-    message: z.string().describe("The complete customer-facing AMAC reply."),
+    message: z
+      .string()
+      .describe("The complete customer-facing assistant reply."),
     // The suggestions are validated separately so malformed metadata cannot
     // invalidate a valid customer-facing message.
     suggested_replies: z.unknown().optional(),
@@ -112,6 +114,7 @@ const replyOutput = {
 
 export function createCustomerServiceAgent({
   settings,
+  isSalikha,
   answerOnlyAfter,
   onCatalogBrowseAttached,
   onRecommendationsAttached,
@@ -121,6 +124,7 @@ export function createCustomerServiceAgent({
   ...options
 }: AssistantToolContext & {
   settings: AgentSettings;
+  isSalikha: boolean;
   answerOnlyAfter: number;
   history: Parameters<typeof bookingLanguageSamples>[0];
   copyDeadline: AbortSignal;
@@ -137,7 +141,8 @@ export function createCustomerServiceAgent({
   const instructions = `${buildCustomerServicePrompt(settings, {
     catalogAttachments: true,
     organizer: options.organizerCatalog,
-  })}\n\n${options.organizerCatalog ? suggestedReplyInstructions.replaceAll("AMAC ", "") : suggestedReplyInstructions}`;
+    isSalikha,
+  })}\n\n${suggestedReplyInstructions}`;
 
   const toolContext = {
     ...options,

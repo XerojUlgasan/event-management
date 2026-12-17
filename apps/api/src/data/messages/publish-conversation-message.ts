@@ -18,6 +18,7 @@ export async function publishConversationMessageData(
       "conversation.id",
       "m.conversation_id",
     )
+    .select("conversation.kind as conversation_kind")
     .where((eb) =>
       eb.or([
         eb("conversation.customer_id", "is not", null),
@@ -39,7 +40,7 @@ export async function publishConversationMessageData(
     type: CONVERSATION_MESSAGE_ADDED,
     delivery: "inline",
     conversationId,
-    message: messageDto(row),
+    message: messageDto(row, row.conversation_kind),
   });
 
   if (!parsed.success) {

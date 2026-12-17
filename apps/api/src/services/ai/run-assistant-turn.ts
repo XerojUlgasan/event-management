@@ -135,7 +135,7 @@ export async function runAssistantTurnService({
     .where("m.reply_to_message_id", "=", customerMessageId)
     .executeTakeFirst();
 
-  if (previousReply) return messageDto(previousReply);
+  if (previousReply) return messageDto(previousReply, conversation.kind);
 
   if (!conversation.ai_enabled || conversation.ai_version !== aiVersion)
     return null;
@@ -167,16 +167,16 @@ export async function runAssistantTurnService({
     organizerCatalog = { id, name, slug };
   }
 
-  const settings =
-    conversation.kind === "salikha"
-      ? {
-          ...defaultAgentSettings,
-          displayName: "SALIKHA",
-          allowBusinessInformation: false,
-        }
-      : organizerCatalog
-        ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
-        : (await getAgentSettingsService(db)).settings;
+  const isSalikha = conversation.kind === "salikha";
+  const settings = isSalikha
+    ? {
+        ...defaultAgentSettings,
+        displayName: "SALIKHA",
+        allowBusinessInformation: false,
+      }
+    : organizerCatalog
+      ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
+      : (await getAgentSettingsService(db)).settings;
   const catalogPhotos = new Map<string, SavedMessageImage>();
 
   if (settings.allowPublicCatalog) {
@@ -342,7 +342,7 @@ export async function runAssistantTurnService({
       role: message.sender_role === "customer" ? "user" : "assistant",
       content:
         message.sender_role === "admin"
-          ? `${organizerCatalog ? "Organizer" : "AMAC"} team: ${body}`
+          ? `${organizerCatalog ? "Organizer" : isSalikha ? "SALIKHA" : "AMAC"} team: ${body}`
           : message.sender_role === "assistant"
             ? `Previous assistant reply (unverified historical claims): ${body}`
             : body,
@@ -676,6 +676,7 @@ export async function runAssistantTurnService({
 
   const agent = createCustomerServiceAgent({
     settings,
+    isSalikha,
     history,
     copyDeadline,
     readCatalogPhoto: async (id, toolSignal = signal) => {
@@ -930,7 +931,7 @@ export async function runAssistantTurnService({
 
   if (!saved) return null;
 
-  const message = messageDto(saved);
+  const message = messageDto(saved, conversation.kind);
   console.info("assistant-turn", {
     messageId: customerMessageId,
     modelRole: "text",

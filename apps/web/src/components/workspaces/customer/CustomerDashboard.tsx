@@ -43,6 +43,7 @@ import {
   useThreadVisible,
 } from "../../../lib/services/messages/use-realtime-thread";
 import { MessagesWorkspace } from "../../messages/MessagesWorkspace";
+import { NewChatOrganizerPicker } from "../../messages/NewChatOrganizerPicker";
 import {
   addSentMessages,
   addSentMessagesToConversation,
@@ -59,6 +60,7 @@ import {
   createMyStorefrontConversation,
   getMyConversations,
   getMyConversationById,
+  getMyStorefrontDefaultConversation,
   sendMyMessage,
   retryMyMessageProcessing,
   type ChatMessage,
@@ -69,7 +71,6 @@ import {
 import { customerPaths, customerTab, type CustomerTab } from "../../app/routes";
 
 export function CustomerDashboard({
-  storefrontName,
   path,
   search,
   onPublic,
@@ -79,7 +80,6 @@ export function CustomerDashboard({
   userEmail,
   onSignOut,
 }: {
-  storefrontName: string;
   path: string;
   search: string;
   onPublic: () => void;
@@ -199,6 +199,10 @@ export function CustomerDashboard({
   const [threadError, setThreadError] = useState("");
   const [newChatBusy, setNewChatBusy] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
+  const [draftRecipient, setDraftRecipient] = useState<{
+    organizer: { name: string; slug: string } | null;
+    storefrontSlug: string;
+  } | null>(null);
   const startingRequest = useRef(false);
   const [threadRevision, setThreadRevision] = useState(0);
   const referenceSelection = useRef(0);
@@ -245,33 +249,91 @@ export function CustomerDashboard({
     };
   }, [search, notifyError]);
 
-  const firstConversation = storefrontSlug
-    ? messageConversations.find(
-        (conversation) =>
-          conversation.kind === "storefront_direct" &&
-          conversation.organizerSlug === storefrontSlug,
-      )
-    : messageConversations[0];
+  const firstConversationId = storefrontSlug
+    ? undefined
+    : messageConversations[0]?.id;
 
   useEffect(() => {
-    if (tab !== "Messages") return;
-
-    if (pendingBookingReference) return;
-
     if (
-      !requestedConversation &&
-      !startingChat &&
-      !selectedConversationId &&
-      firstConversation
+      tab !== "Messages" ||
+      pendingBookingReference ||
+      requestedConversation ||
+      startingChat ||
+      selectedConversationId
     )
-      setSelectedConversationId(firstConversation.id);
+      return;
+
+    if (!storefrontSlug) {
+      if (firstConversationId) setSelectedConversationId(firstConversationId);
+
+      return;
+    }
+
+    let active = true;
+    let retryTimer: number | undefined;
+    const selection = referenceSelection.current;
+    const { pathname } = window.location;
+
+    const isCurrent = () => {
+      const { search: currentSearch } = window.location;
+      const currentParams = new URLSearchParams(currentSearch);
+
+      return (
+        active &&
+        selection === referenceSelection.current &&
+        window.location.pathname === pathname &&
+        parseStorefrontIntent(currentSearch)?.organizerSlug ===
+          storefrontSlug &&
+        !currentParams.get("conversation") &&
+        !currentParams.get("request")
+      );
+    };
+
+    const loadDefault = async (slug: string, allowRetry: boolean) => {
+      if (!isCurrent()) return;
+
+      try {
+        const { conversationId } =
+          await getMyStorefrontDefaultConversation(slug);
+
+        if (conversationId && isCurrent())
+          setSelectedConversationId(conversationId);
+      } catch (cause) {
+        if (!isCurrent()) return;
+
+        const transient =
+          cause instanceof TypeError ||
+          (cause instanceof ApiError &&
+            (cause.status === 429 || cause.status >= 500));
+
+        if (allowRetry && transient) {
+          retryTimer = window.setTimeout(
+            () => void loadDefault(slug, false),
+            1000,
+          );
+
+          return;
+        }
+
+        notifyError(cause, "Unable to open the storefront conversation.");
+      }
+    };
+
+    void loadDefault(storefrontSlug, true);
+
+    return () => {
+      active = false;
+      window.clearTimeout(retryTimer);
+    };
   }, [
     tab,
+    storefrontSlug,
     pendingBookingReference,
     requestedConversation,
     startingChat,
     selectedConversationId,
-    firstConversation,
+    firstConversationId,
+    notifyError,
   ]);
 
   useEffect(() => {
@@ -337,6 +399,13 @@ export function CustomerDashboard({
         !messagesLoading &&
         !messagesError &&
         messageConversations.length === 0));
+  const newChatRecipient =
+    newConversation && draftRecipient?.storefrontSlug === storefrontSlug
+      ? draftRecipient
+      : null;
+  const newChatOrganizer = newChatRecipient?.organizer;
+  const pickerStorefrontSlug =
+    newConversation && !newChatRecipient ? storefrontSlug : undefined;
   const conversationOpen =
     newConversation ||
     (mobilePane ? mobilePane === "thread" : singleConversation);
@@ -725,6 +794,7 @@ export function CustomerDashboard({
     }
 
     setSelectedConversationId(null);
+    setDraftRecipient(null);
     setStartingChat(true);
     setMobilePane("thread");
     setThreadError("");
@@ -732,7 +802,7 @@ export function CustomerDashboard({
   };
 
   const sendNewConversation = async (body: string, files: File[]) => {
-    if (startingRequest.current) return false;
+    if (startingRequest.current || pickerStorefrontSlug) return false;
 
     const selection = ++referenceSelection.current;
     const { href } = window.location;
@@ -740,8 +810,8 @@ export function CustomerDashboard({
     setNewChatBusy(true);
 
     try {
-      const thread = storefrontSlug
-        ? await createMyStorefrontConversation(storefrontSlug)
+      const thread = newChatOrganizer
+        ? await createMyStorefrontConversation(newChatOrganizer.slug)
         : await createMyConversation("salikha");
       void inbox.refresh();
 
@@ -771,6 +841,20 @@ export function CustomerDashboard({
       startingRequest.current = false;
       setNewChatBusy(false);
     }
+  };
+
+  const backFromChat = () => {
+    referenceSelection.current++;
+
+    if (requestedConversation || pendingBookingReference)
+      navigateWorkspace(messagesHref, true);
+
+    if (storefrontSlug && newConversation) {
+      setDraftRecipient(null);
+      setStartingChat(false);
+    }
+
+    setMobilePane("inbox");
   };
 
   const selectConversation = (id: string) => {
@@ -966,10 +1050,23 @@ export function CustomerDashboard({
               viewerRole="customer"
               modernWorkspace
               newConversation={newConversation}
-              newChatOrganizer={
-                storefrontSlug
-                  ? { slug: storefrontSlug, name: storefrontName }
-                  : undefined
+              newChatOrganizer={newChatOrganizer ?? undefined}
+              newChatOrganizerPicker={
+                pickerStorefrontSlug && (
+                  <NewChatOrganizerPicker
+                    key={pickerStorefrontSlug}
+                    storefrontSlug={pickerStorefrontSlug}
+                    onSelect={(organizer) =>
+                      setDraftRecipient({
+                        organizer,
+                        storefrontSlug: pickerStorefrontSlug,
+                      })
+                    }
+                  />
+                )
+              }
+              onChangeNewChatRecipient={
+                newChatRecipient ? () => setDraftRecipient(null) : undefined
               }
               newChatRequested={startingChat}
               onSendNewConversation={sendNewConversation}
@@ -1138,14 +1235,7 @@ export function CustomerDashboard({
                 if (item && conversation?.id === item.conversationId)
                   void deliverMessage(conversation, item.message);
               }}
-              onBack={() => {
-                referenceSelection.current++;
-
-                if (requestedConversation || pendingBookingReference)
-                  navigateWorkspace(messagesHref, true);
-
-                setMobilePane("inbox");
-              }}
+              onBack={backFromChat}
               conversationOpen={conversationOpen}
               onNewChat={startNewChat}
               newChatBusy={newChatBusy}

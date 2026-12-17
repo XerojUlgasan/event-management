@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect as playwrightExpect, test, type Page } from "@playwright/test";
+import type { DirectoryOrganizer } from "../../src/lib/data/catalog/public-discovery";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
 const organizerSlug = "dapithapon-coastal-events";
@@ -50,11 +51,10 @@ async function openNewChat(page: Page) {
   });
   await expect(newChat.or(showConversations).first()).toBeVisible();
 
-  if (await showConversations.isVisible())
-    await showConversations.press("Enter");
+  if (await showConversations.isVisible()) await showConversations.click();
 
   await expect(newChat).toBeVisible();
-  await newChat.press("Enter");
+  await newChat.click();
 }
 
 async function openedConversation(page: Page, storefront: string | null) {
@@ -73,15 +73,22 @@ async function openedConversation(page: Page, storefront: string | null) {
   return (await response.json()).conversation;
 }
 
-async function sendStorefrontDraft(page: Page, body: string) {
+async function sendStorefrontDraft(
+  page: Page,
+  body: string,
+  name = organizerName,
+  choice = `Chat with ${name}`,
+) {
   const thread = page.getByRole("region", {
     name: "Conversation",
     exact: true,
   });
+  await thread.getByRole("button", { name: choice, exact: true }).click();
   await expect(
-    thread.getByText(`Ask ${organizerName} about dates or your event.`),
+    thread.getByText(`Ask ${name} about dates or your event.`),
   ).toBeVisible();
   const composer = thread.getByRole("textbox", { name: "Write a message" });
+  await expect(composer).toBeEnabled();
   await expect(composer).toHaveValue("");
 
   const delivered = page.waitForResponse(
@@ -182,6 +189,28 @@ test("dashboard New chat keeps the storefront after switching catalog categories
     );
     await expect(page).toHaveTitle("SALIKHA");
     await openNewChat(page);
+    const picker = page.getByRole("region", { name: "Choose an organizer" });
+    const directoryResponse = await page.request.get("/v1/organizer-directory");
+    expect(directoryResponse.ok()).toBe(true);
+    const { organizers }: { organizers: DirectoryOrganizer[] } =
+      await directoryResponse.json();
+
+    const otherOrganizers = organizers
+      .filter(({ slug }) => slug !== organizerSlug)
+      .slice(0, 2);
+
+    expect(otherOrganizers.length).toBeGreaterThan(0);
+    await expect(picker.getByRole("heading", { level: 3 })).toHaveText([
+      organizerName,
+      ...otherOrganizers.map(({ name }) => name),
+      "Not decided yet",
+    ]);
+    await expect(
+      page.getByRole("heading", { name: "What are you planning?" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("textbox", { name: "Write a message" }),
+    ).toBeDisabled();
     const firstMessage = `First storefront message ${randomUUID()}`;
     const first = await sendStorefrontDraft(page, firstMessage);
     expect(first.organizerSlug).toBe(organizerSlug);
@@ -204,6 +233,164 @@ test("dashboard New chat keeps the storefront after switching catalog categories
         exact: true,
       }),
     ).toBeVisible();
+
+    await openNewChat(page);
+    const [alternate] = otherOrganizers;
+    const alternateChat = await sendStorefrontDraft(
+      page,
+      `Message for another organizer ${randomUUID()}`,
+      alternate.name,
+    );
+    expect(alternateChat.organizerId).toBe(alternate.id);
+    expect(alternateChat.organizerSlug).toBe(alternate.slug);
+
+    await openNewChat(page);
+    const planningChat = await sendStorefrontDraft(
+      page,
+      `Still deciding on an organizer ${randomUUID()}`,
+      "SALIKHA",
+      "Not decided yet, chat with SALIKHA",
+    );
+    expect(planningChat.kind).toBe("salikha");
+    expect(planningChat.organizerId).toBeNull();
+    expect(planningChat.organizerSlug).toBeNull();
+  } finally {
+    await page.request.post("/v1/auth/logout");
+  }
+});
+
+test("storefront Messages prefers saved history beyond the first inbox page", async ({
+  page,
+}) => {
+  await registerCustomer(page);
+
+  async function startThread() {
+    const response = await page.request.post("/v1/messages/conversations", {
+      data: { kind: "storefront_direct", organizerSlug },
+    });
+    expect(response.ok()).toBe(true);
+
+    return (await response.json()).conversation.id as string;
+  }
+
+  try {
+    const savedId = await startThread();
+    const body = `Saved storefront history ${randomUUID()}`;
+    const message = await page.request.post(
+      "/v1/messages/conversation/messages",
+      {
+        data: { conversationId: savedId, requestId: randomUUID(), body },
+      },
+    );
+    expect(message.ok()).toBe(true);
+    const emptyId = await startThread();
+
+    await page.route("**/v1/messages/conversations", async (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.set("limit", "1");
+      await route.continue({ url: url.href });
+    });
+
+    let lookupAttempts = 0;
+    await page.route(
+      "**/v1/messages/storefront-default-conversation?*",
+      async (route) => {
+        lookupAttempts++;
+
+        if (lookupAttempts === 1) {
+          await route.fulfill({ status: 503, json: { error: "Try again" } });
+
+          return;
+        }
+
+        await page.evaluate(() => {
+          window.location.hash = "messages";
+        });
+        await route.continue();
+      },
+    );
+
+    const firstPage = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+
+      return (
+        url.pathname === "/v1/messages/conversations" &&
+        url.searchParams.get("limit") === "1"
+      );
+    });
+
+    await page.goto(`/app/messages?storefront=${organizerSlug}`);
+    const { conversations, nextCursor } = await (await firstPage).json();
+    expect(conversations.map(({ id }: { id: string }) => id)).toEqual([
+      emptyId,
+    ]);
+    expect(nextCursor).toBeTruthy();
+    const thread = page.getByRole("region", {
+      name: "Conversation",
+      exact: true,
+    });
+    await expect(thread.getByText(body, { exact: true })).toBeVisible();
+    expect(lookupAttempts).toBe(2);
+
+    await page.goto(
+      `/app/messages?storefront=${organizerSlug}&conversation=${emptyId}`,
+    );
+    await expect(thread.getByText("Say hello", { exact: true })).toBeVisible();
+    await expect(thread.getByText(body, { exact: true })).toHaveCount(0);
+  } finally {
+    await page.request.post("/v1/auth/logout");
+  }
+});
+
+test("a mobile booking conversation keeps the organizer name above the controls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await signIn(page, fixtures.customerEmails[0]!);
+  await page.waitForURL((url) => url.pathname.startsWith("/app/"));
+
+  try {
+    const response = await page.request.get("/v1/messages/conversations");
+    expect(response.ok()).toBe(true);
+    const { conversations } = await response.json();
+
+    const booking = conversations.find(
+      (chat: {
+        bookingRequestId: string | null;
+        organizerName: string | null;
+      }) => chat.bookingRequestId && chat.organizerName,
+    );
+
+    expect(booking).toBeTruthy();
+    await page.goto(`/app/messages?conversation=${booking.id}`);
+
+    const thread = page.getByRole("region", {
+      name: "Conversation",
+      exact: true,
+    });
+    const organizer = thread.getByRole("heading", {
+      name: booking.organizerName,
+      exact: true,
+    });
+    const eventDetails = thread.getByRole("button", {
+      name: "Event details",
+      exact: true,
+    });
+
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(eventDetails).toBeVisible();
+      await expect(organizer).toBeVisible();
+      expect((await organizer.boundingBox())!.y).toBeLessThan(
+        (await eventDetails.boundingBox())!.y,
+      );
+    }
+
+    await eventDetails.click();
+    await expect(
+      thread.getByRole("button", { name: "Event details" }),
+    ).toHaveAttribute("aria-expanded", "true");
   } finally {
     await page.request.post("/v1/auth/logout");
   }
@@ -315,6 +502,9 @@ test("the first message from general New chat stays with SALIKHA", async ({
       page.getByText("Ask SALIKHA about dates or your event."),
     ).toBeVisible();
     await openNewChat(page);
+    await expect(
+      page.getByRole("heading", { name: "Choose an organizer" }),
+    ).toHaveCount(0);
 
     const created = page.waitForResponse(
       (response) =>

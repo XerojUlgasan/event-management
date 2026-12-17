@@ -100,6 +100,11 @@ export async function getMyStorefrontConversation(organizerSlug: string) {
   return thread;
 }
 
+export const getMyStorefrontDefaultConversation = (organizerSlug: string) =>
+  request<{ conversationId: string | null }>(
+    `/messages/storefront-default-conversation?organizerSlug=${encodeURIComponent(organizerSlug)}`,
+  );
+
 export const createMyConversation = (kind?: "salikha") =>
   request<ChatThread>("/messages/conversations", { kind });
 

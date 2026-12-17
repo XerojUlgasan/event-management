@@ -30,6 +30,42 @@ export async function createStorefrontDirectConversationData(
     .executeTakeFirstOrThrow();
 }
 
+function preferredStorefrontDirectConversation(
+  db: Kysely<DB>,
+  customerId: string,
+) {
+  return db
+    .selectFrom("conversations as c")
+    .select("c.id")
+    .where("c.customer_id", "=", customerId)
+    .where("c.kind", "=", "storefront_direct")
+    .orderBy(
+      (eb) =>
+        eb.exists(
+          eb
+            .selectFrom("messages")
+            .select("messages.id")
+            .whereRef("messages.conversation_id", "=", "c.id")
+            .where("messages.sender_role", "=", "customer"),
+        ),
+      "desc",
+    )
+    .orderBy("c.updated_at", "desc")
+    .orderBy("c.id", "desc")
+    .limit(1);
+}
+
+export function findPreferredStorefrontDirectConversationData(
+  db: Kysely<DB>,
+  customerId: string,
+  organizerSlug: string,
+) {
+  return preferredStorefrontDirectConversation(db, customerId)
+    .innerJoin("organizers as o", "o.id", "c.organizer_id")
+    .where("o.slug", "=", organizerSlug)
+    .executeTakeFirst();
+}
+
 export function ensureStorefrontDirectConversationData(
   db: Kysely<DB>,
   customerId: string,
@@ -42,22 +78,15 @@ export function ensureStorefrontDirectConversationData(
     );
 
     const existing = await selectConversationColumnsData(trx)
-      .where("c.customer_id", "=", customerId)
-      .where("c.organizer_id", "=", organizerId)
-      .where("c.kind", "=", "storefront_direct")
-      .orderBy(
-        (eb) =>
-          eb.exists(
-            eb
-              .selectFrom("messages")
-              .select("messages.id")
-              .whereRef("messages.conversation_id", "=", "c.id")
-              .where("messages.sender_role", "=", "customer"),
-          ),
-        "desc",
+      .where(
+        "c.id",
+        "=",
+        preferredStorefrontDirectConversation(trx, customerId).where(
+          "c.organizer_id",
+          "=",
+          organizerId,
+        ),
       )
-      .orderBy("c.updated_at", "desc")
-      .orderBy("c.id", "desc")
       .executeTakeFirst();
 
     if (existing) return existing;

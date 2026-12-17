@@ -4216,7 +4216,19 @@ test("customers can start a fresh chat with a published storefront", async () =>
   const path = "/messages/conversations";
   const resumePath =
     "/messages/conversation?organizerSlug=alpha&kind=storefront_direct";
+  const defaultPath = "/messages/storefront-default-conversation";
+  const alphaDefault = defaultPath + "?organizerSlug=alpha";
   const input = { kind: "storefront_direct", organizerSlug: "alpha" };
+
+  await readChatResponse(request(alphaDefault, ""), 401);
+  await readChatResponse(request(defaultPath, customer), 400);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: null,
+  });
+  assert.deepEqual(
+    (await readChatResponse(request(path, customer))).conversations,
+    [],
+  );
 
   await readChatResponse(
     request(path, customer, { kind: "storefront_direct" }),
@@ -4228,6 +4240,9 @@ test("customers can start a fresh chat with a published storefront", async () =>
   );
 
   const original = await readChatResponse(request(path, customer, input), 201);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: original.conversation.id,
+  });
   const sent = await readChatResponse(
     request("/messages/conversation/messages", customer, {
       conversationId: original.conversation.id,
@@ -4244,6 +4259,28 @@ test("customers can start a fresh chat with a published storefront", async () =>
   assert.equal(fresh.conversation.organizerId, alphaId);
   assert.equal(fresh.conversation.kind, "storefront_direct");
   assert.deepEqual(fresh.messages, []);
+  const firstPage = await readChatResponse(
+    request(path + "?limit=1", customer),
+  );
+  assert.equal(firstPage.conversations[0].id, id);
+  assert(firstPage.nextCursor);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: original.conversation.id,
+  });
+  assert.deepEqual(
+    await readChatResponse(
+      request(defaultPath + "?organizerSlug=beta", customer),
+    ),
+    { conversationId: null },
+  );
+  const otherCustomer = await session("Other-default-storefront-chat-customer");
+  assert.deepEqual(
+    await readChatResponse(request(alphaDefault, otherCustomer)),
+    {
+      conversationId: null,
+    },
+  );
+
   await readChatResponse(
     organizerChat(`/conversations/${id}`, alphaAdmin),
     404,
@@ -4268,6 +4305,9 @@ test("customers can start a fresh chat with a published storefront", async () =>
   await readChatResponse(organizerChat(`/conversations/${id}`, alphaAdmin));
   const latest = await readChatResponse(request(resumePath, customer));
   assert.equal(latest.conversation.id, id);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: id,
+  });
   await readChatResponse(
     organizerChat(`/conversations/${id}`, betaAdmin, betaId),
     404,

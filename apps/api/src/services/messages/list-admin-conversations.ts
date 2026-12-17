@@ -48,7 +48,7 @@ export async function listAdminConversationsService(
 
       return conversationDto(
         row,
-        latest ? messageDto(latest) : null,
+        latest ? messageDto(latest, row.kind) : null,
         unread.get(row.id) ?? 0,
         role,
       );

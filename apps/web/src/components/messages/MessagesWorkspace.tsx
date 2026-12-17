@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   AssistantTyping,
@@ -134,6 +135,8 @@ export function MessagesWorkspace({
   newChatBusy = false,
   newConversation = false,
   newChatOrganizer,
+  newChatOrganizerPicker,
+  onChangeNewChatRecipient,
   newChatRequested = false,
   onSendNewConversation,
   sendDisabled = false,
@@ -196,6 +199,8 @@ export function MessagesWorkspace({
   newChatBusy?: boolean;
   newConversation?: boolean;
   newChatOrganizer?: { slug: string; name: string };
+  newChatOrganizerPicker?: ReactNode;
+  onChangeNewChatRecipient?: () => void;
   newChatRequested?: boolean;
   onSendNewConversation?: (body: string, files: File[]) => Promise<boolean>;
   sendDisabled?: boolean;
@@ -209,6 +214,7 @@ export function MessagesWorkspace({
 }) {
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
+  const organizerInstructionId = useId();
   const detailsPanelId = useId();
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
@@ -216,7 +222,13 @@ export function MessagesWorkspace({
   const newChatDraftKey = newChatOrganizer
     ? `new:${newChatOrganizer.slug}`
     : "";
-  const draftKey = newConversation ? newChatDraftKey : activeId;
+  const showOrganizerPicker = Boolean(newChatOrganizerPicker);
+  const canChangeRecipient = Boolean(onChangeNewChatRecipient);
+  const draftKey = newConversation
+    ? showOrganizerPicker
+      ? null
+      : newChatDraftKey
+    : activeId;
   const draft = draftKey === null ? "" : (drafts[draftKey] ?? "");
   const reviewPins = useRef<Record<string, string | null | undefined>>({});
   const respondedToSuggestion = useRef<Record<string, string>>({});
@@ -294,7 +306,7 @@ export function MessagesWorkspace({
   const detailsOpen =
     context?.conversationId === active?.id && context?.view === "details";
   const composerDisabled = newConversation
-    ? !onSendNewConversation
+    ? showOrganizerPicker || !onSendNewConversation
     : !activeId || (!isTeam && sending) || sendDisabled;
   const suggestedMessage =
     isTeam && active && !composerDisabled && !aiReplyPending
@@ -477,11 +489,13 @@ export function MessagesWorkspace({
   useLayoutEffect(() => {
     if (!newChatRequested) return;
 
-    const focus = window.matchMedia(messagesNarrowQuery).matches
-      ? welcomeHeading.current
-      : composer.current;
+    const focus =
+      showOrganizerPicker ||
+      (!canChangeRecipient && window.matchMedia(messagesNarrowQuery).matches)
+        ? welcomeHeading.current
+        : composer.current;
     focus?.focus({ preventScroll: true });
-  }, [newChatRequested]);
+  }, [newChatRequested, showOrganizerPicker, canChangeRecipient]);
 
   useLayoutEffect(() => {
     if (newConversation || welcomeComposerPosition.current === null) return;
@@ -513,7 +527,8 @@ export function MessagesWorkspace({
     const sentFiles = suggestion ? [] : files;
 
     if (newConversation && onSendNewConversation) {
-      if ((!body && !sentFiles.length) || newChatBusy) return;
+      if (composerDisabled || (!body && !sentFiles.length) || newChatBusy)
+        return;
 
       setSendError("");
       welcomeComposerPosition.current =
@@ -1210,16 +1225,41 @@ export function MessagesWorkspace({
             }
           >
             {newConversation && (
-              <div>
+              <div className="messages-welcome-intro">
+                {(showOrganizerPicker || canChangeRecipient) && (
+                  <MessageBack onClick={onBack} />
+                )}
                 <h2 ref={welcomeHeading} tabIndex={-1}>
                   What are you planning?
                 </h2>
-                <p>
-                  Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or your
-                  event.
-                </p>
+                {showOrganizerPicker ? (
+                  <p id={organizerInstructionId}>
+                    Choose an organizer to start.
+                  </p>
+                ) : (
+                  <p>
+                    <span>
+                      Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or
+                      your event.
+                    </span>
+                    {onChangeNewChatRecipient && (
+                      <Button
+                        variant="plain"
+                        size="small"
+                        onClick={() => {
+                          setSendError("");
+                          onChangeNewChatRecipient();
+                        }}
+                        disabled={newChatBusy}
+                      >
+                        Change recipient
+                      </Button>
+                    )}
+                  </p>
+                )}
               </div>
             )}
+            {newChatOrganizerPicker}
             {sendError && (
               <p className="messages-send-error" role="alert">
                 {sendError}
@@ -1252,7 +1292,11 @@ export function MessagesWorkspace({
                   ref={composer}
                   rows={1}
                   aria-label="Write a message"
-                  aria-describedby={composerShortcutId}
+                  aria-describedby={
+                    showOrganizerPicker
+                      ? organizerInstructionId
+                      : composerShortcutId
+                  }
                   placeholder={newConversation ? "Ask a question…" : "Message…"}
                   value={draft}
                   disabled={composerDisabled}

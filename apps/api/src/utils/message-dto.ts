@@ -7,11 +7,15 @@ import {
   catalogRecommendationsSchema,
   chatMessageSchema,
   type ChatMessage,
+  type ConversationKind,
 } from "@event-management/contracts/messages";
 import type { MessageWithSender } from "../data/messages/types.js";
 import { inquiryCatalogItemSchema } from "@event-management/contracts/inquiry-desk";
 
-export function messageDto(row: MessageWithSender): ChatMessage {
+export function messageDto(
+  row: MessageWithSender,
+  conversationKind?: ConversationKind,
+): ChatMessage {
   const role: ChatMessage["senderRole"] =
     row.sender_role === "assistant"
       ? "assistant"
@@ -28,6 +32,7 @@ export function messageDto(row: MessageWithSender): ChatMessage {
   const sharedCatalog = inquiryCatalogItemSchema.safeParse(row.shared_catalog);
 
   const destination = row.shared_catalog_destination;
+  const assistantName = conversationKind === "salikha" ? "SALIKHA" : "AMAC AI";
 
   return {
     id: row.id,
@@ -87,7 +92,7 @@ export function messageDto(row: MessageWithSender): ChatMessage {
     senderRole: role,
     senderName:
       role === "assistant"
-        ? "AMAC AI"
+        ? assistantName
         : (row.sender_display_name ??
           row.sender_email ??
           (role === "customer" ? "Guest" : "Clemora team")),

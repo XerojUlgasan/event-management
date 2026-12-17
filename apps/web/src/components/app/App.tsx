@@ -383,7 +383,6 @@ function Workspace({
       publicDetailLayout={customerTab(path) === "Catalogs"}
     >
       <CustomerDashboard
-        storefrontName={brandName}
         path={path}
         search={search}
         onPublic={() => {

@@ -2821,7 +2821,36 @@ test("SALIKHA and direct chats keep the existing assistant within their conversa
     "What could I plan for a wedding?",
   );
   assert.ok(salikhaReply.assistantMessage);
+  assert.equal(salikhaReply.assistantMessage.senderName, "SALIKHA");
   const salikhaTurn = model.doGenerateCalls[0]!;
+
+  const salikhaSystem = salikhaTurn.prompt.find(
+    (message) => message.role === "system",
+  );
+
+  assert.match(
+    salikhaSystem?.content ?? "",
+    /You are SALIKHA’s automated event-planning assistant/,
+  );
+  assert.doesNotMatch(JSON.stringify(salikhaTurn), /\bAMAC\b/i);
+
+  const historyResponse = await call(
+    `/messages/conversations/${salikha.id}`,
+    customer.cookie,
+  );
+  assert.equal(historyResponse.status, 200);
+  const history = threadSchema.parse(await historyResponse.json());
+  assert.equal(history.messages.at(-1)?.senderName, "SALIKHA");
+  assert.equal(history.conversation.lastMessage?.senderName, "SALIKHA");
+
+  const inbox = conversationsSchema.parse(
+    await (await call("/messages/conversations", customer.cookie)).json(),
+  );
+  assert.equal(
+    inbox.conversations.find(({ id }) => id === salikha.id)?.lastMessage
+      ?.senderName,
+    "SALIKHA",
+  );
 
   const salikhaTools = salikhaTurn.tools?.map(({ name }) => name) ?? [];
 
