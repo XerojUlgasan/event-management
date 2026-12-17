@@ -6,7 +6,7 @@ import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 import { selectConversationColumnsData } from "./select-conversation-columns.js";
 
 export type ConversationViewer =
-  | { customerId: string; reference?: string }
+  | { customerId: string; bookingRequestId?: string }
   | { organizerId: string; storefrontOnly?: boolean }
   | { adminUserId: string };
 
@@ -23,8 +23,8 @@ export async function listConversationsData(
   if ("customerId" in viewer) {
     query = query.where("c.customer_id", "=", viewer.customerId);
 
-    if (viewer.reference)
-      query = query.where("br.reference", "=", viewer.reference);
+    if (viewer.bookingRequestId)
+      query = query.where("br.id", "=", viewer.bookingRequestId);
   } else if ("organizerId" in viewer) {
     query = query
       .where("c.organizer_id", "=", viewer.organizerId)

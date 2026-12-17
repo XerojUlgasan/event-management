@@ -133,13 +133,33 @@ export async function getInquiryDeskDetail(
       const [bookingRequest] = await bookingRequestDtos(trx, [row]);
       const booking = bookingRequest!;
 
-      const services = booking.requestedServices.filter((item) => !item.origin);
+      const selections = await trx
+        .selectFrom("event_days as day")
+        .leftJoin(
+          "event_days_package as package",
+          "package.event_day_id",
+          "day.id",
+        )
+        .leftJoin(
+          "event_days_services as service",
+          "service.event_day_id",
+          "day.id",
+        )
+        .select(["package.package_id", "service.service_id"])
+        .where("day.booking_request_id", "=", id)
+        .orderBy("day.event_date")
+        .orderBy("day.created_at")
+        .orderBy("day.id")
+        .execute();
 
       const catalogPreview = await getInquiryCatalogPreview(
         trx,
         scope.organizerId,
-        booking.inquiryDetails.package?.id ?? booking.packageId,
-        services.flatMap(({ serviceId }) => (serviceId ? [serviceId] : [])),
+        selections.find((selection) => selection.package_id)?.package_id ??
+          null,
+        selections.flatMap(({ service_id }) =>
+          service_id ? [service_id] : [],
+        ),
       );
 
       return {

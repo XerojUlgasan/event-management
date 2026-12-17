@@ -1061,11 +1061,10 @@ test("old booking conversations remain available", async () => {
           "/booking-requests",
           "POST",
           {
-            packageId,
+            submissionKey: randomUUID(),
             eventType: "Wedding",
-            requestedDays: [{ date: "2099-01-02" }],
+            requestedDays: [{ date: "2099-01-02", packageId, guestCount: 80 }],
             timeZone: "Asia/Manila",
-            guestCount: 80,
             contactName: "Customer",
             phoneNumber: "09123456789",
           },
@@ -1089,19 +1088,19 @@ test("old booking conversations remain available", async () => {
 
     assert.ok(linked);
     assert.equal(linked.eventPreferredDate, "2099-01-02");
-    const byReference = await read(
+    const byBooking = await read(
       await call(
-        `/messages/conversations?reference=${encodeURIComponent(booking.reference)}`,
+        `/messages/conversations?bookingRequestId=${booking.id}`,
         "GET",
         undefined,
         chatCustomerCookie,
       ),
       200,
     );
-    assert.equal(byReference.conversations[0]?.id, linked.id);
+    assert.equal(byBooking.conversations[0]?.id, linked.id);
     const otherLookup = await read(
       await call(
-        `/messages/conversations?reference=${encodeURIComponent(booking.reference)}`,
+        `/messages/conversations?bookingRequestId=${booking.id}`,
         "GET",
         undefined,
         otherCustomerCookie,
@@ -1109,6 +1108,17 @@ test("old booking conversations remain available", async () => {
       200,
     );
     assert.equal(otherLookup.conversations.length, 0);
+    assert.equal(
+      (
+        await call(
+          "/messages/conversations?bookingRequestId=invalid",
+          "GET",
+          undefined,
+          chatCustomerCookie,
+        )
+      ).status,
+      400,
+    );
     const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
     await db
       .updateTable("conversations")
@@ -1121,7 +1131,7 @@ test("old booking conversations remain available", async () => {
       await db
         .updateTable("event_days")
         .set({
-          day: new Intl.DateTimeFormat("en-CA", {
+          event_date: new Intl.DateTimeFormat("en-CA", {
             timeZone: booking.timeZone,
           }).format(start),
           starts_at: start,

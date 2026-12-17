@@ -1,5 +1,8 @@
 import { messageProcessingSelection } from "./message-processing.js";
-import { handoffAcknowledgementSelection } from "./select-message-columns.js";
+import {
+  deliveredQuotationSelection,
+  handoffAcknowledgementSelection,
+} from "./select-message-columns.js";
 import { messageImagesSelection } from "./message-images.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -29,7 +32,7 @@ export async function listLastMessagesData(
       "m.sender_id",
       "m.sender_role",
       "m.body",
-      "m.quotation_id",
+      deliveredQuotationSelection,
       "m.shared_catalog",
       "m.catalog_browse",
       "m.catalog_recommendations",

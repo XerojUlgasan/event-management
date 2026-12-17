@@ -37,7 +37,20 @@ export function customerMessages(
 
 const closed = sql<boolean>`workflow.closed_at is not null or booking_requests.status in ('declined', 'cancelled')`;
 
-const confirmed = sql<boolean>`brief.confirmed_at is not null`;
+const confirmed = sql<boolean>`exists (
+  select 1 from event_days d
+  where d.booking_request_id = booking_requests.id
+    and d.status = 'scheduled'
+) and not exists (
+  select 1 from event_days d
+  where d.booking_request_id = booking_requests.id
+    and (d.status in ('requested', 'postponed') or (d.status = 'scheduled' and not exists (
+      select 1 from inquiry_event_briefs brief
+      where brief.event_day_id = d.id
+        and brief.booking_request_id = booking_requests.id
+        and brief.organizer_id = booking_requests.organizer_id
+    )))
+)`;
 
 export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
   const rows = submittedInquiries(db, scope)
@@ -45,11 +58,6 @@ export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
       join
         .onRef("workflow.booking_request_id", "=", "booking_requests.id")
         .onRef("workflow.organizer_id", "=", "booking_requests.organizer_id"),
-    )
-    .leftJoin("inquiry_event_briefs as brief", (join) =>
-      join
-        .onRef("brief.booking_request_id", "=", "booking_requests.id")
-        .onRef("brief.organizer_id", "=", "booking_requests.organizer_id"),
     )
     .leftJoin("conversations as thread", (join) =>
       join
