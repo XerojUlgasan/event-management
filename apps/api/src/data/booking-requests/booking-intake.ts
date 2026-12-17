@@ -174,20 +174,32 @@ export async function writeBookingIntakeData(
         .values({ id, booking_request_id: booking.id, ...values })
         .execute();
 
-    await trx
-      .deleteFrom("event_days_venue")
-      .where("event_day_id", "=", id)
-      .execute();
-    await trx
-      .deleteFrom("event_days_package")
-      .where("event_day_id", "=", id)
-      .execute();
-    await trx
-      .deleteFrom("event_days_services")
-      .where("event_day_id", "=", id)
-      .execute();
+    if (old?.venueId && old.venueId !== day.venueId)
+      await trx
+        .deleteFrom("event_days_venue")
+        .where("event_day_id", "=", id)
+        .execute();
+    if (old?.packageId && old.packageId !== day.packageId)
+      await trx
+        .deleteFrom("event_days_package")
+        .where("event_day_id", "=", id)
+        .execute();
 
-    if (day.venueId)
+    const previousServices = new Map(
+      old?.services?.map((service) => [service.serviceId, service]),
+    );
+    const selected = new Set(day.services?.map((service) => service.serviceId));
+    const removedServices = [...previousServices.keys()].filter(
+      (serviceId) => !selected.has(serviceId),
+    );
+    if (removedServices.length)
+      await trx
+        .deleteFrom("event_days_services")
+        .where("event_day_id", "=", id)
+        .where("service_id", "in", removedServices)
+        .execute();
+
+    if (day.venueId && old?.venueId !== day.venueId)
       await trx
         .insertInto("event_days_venue")
         .values({
@@ -198,7 +210,7 @@ export async function writeBookingIntakeData(
         })
         .execute();
 
-    if (day.packageId)
+    if (day.packageId && old?.packageId !== day.packageId)
       await trx
         .insertInto("event_days_package")
         .values({
@@ -209,11 +221,33 @@ export async function writeBookingIntakeData(
         })
         .execute();
 
-    if (day.services?.length)
+    for (const service of day.services ?? []) {
+      const previous = previousServices.get(service.serviceId);
+      if (
+        !previous ||
+        (service.requestedHours === previous.requestedHours &&
+          service.notes === previous.notes)
+      )
+        continue;
+      await trx
+        .updateTable("event_days_services")
+        .set({
+          requested_hours: service.requestedHours?.toString() ?? null,
+          notes: service.notes ?? null,
+          updated_at: sql<Date>`clock_timestamp()`,
+        })
+        .where("event_day_id", "=", id)
+        .where("service_id", "=", service.serviceId)
+        .execute();
+    }
+    const additions = day.services?.filter(
+      (service) => !previousServices.has(service.serviceId),
+    );
+    if (additions?.length)
       await trx
         .insertInto("event_days_services")
         .values(
-          day.services.map((service) => ({
+          additions.map((service) => ({
             event_day_id: id,
             service_id: service.serviceId,
             requested_hours: service.requestedHours?.toString() ?? null,
