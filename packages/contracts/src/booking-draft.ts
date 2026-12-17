@@ -6,7 +6,6 @@ import {
   MAX_CONTACT_NAME_LENGTH,
   MAX_EVENT_TYPE_LENGTH,
   MAX_PHONE_NUMBER_LENGTH,
-  MAX_PREFERRED_VENUE_LOCATION_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_TIME_ZONE_LENGTH,
 } from "./limits/booking-requests.js";
@@ -22,14 +21,6 @@ const text = (max: number) =>
 const id = z.string().uuid().toLowerCase();
 
 const guestCount = z.number().int().positive().max(2147483647);
-
-const requestedDates = z
-  .array(z.iso.date().refine((date) => !date.startsWith("0000-")))
-  .max(366)
-  .refine(
-    (dates) => new Set(dates).size === dates.length,
-    "Choose distinct requested dates",
-  );
 
 const timeZone = text(MAX_TIME_ZONE_LENGTH).refine((zone) => {
   try {
@@ -60,122 +51,127 @@ export const phoneNumberSchema = text(MAX_PHONE_NUMBER_LENGTH).refine(
   "Enter a valid phone number.",
 );
 
-const serviceFields = {
-  serviceId: id.optional(),
-  customName: text(MAX_EVENT_TYPE_LENGTH).optional(),
-  hours: z.number().positive().max(2147483647).optional(),
+const date = z.iso
+  .date()
+  .refine((value) => !value.startsWith("0000-"), "Invalid date");
+
+const timestamp = z.iso.datetime({ offset: true });
+
+export const requestedDayServiceSchema = z.strictObject({
+  serviceId: id,
+  requestedHours: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_BOOKING_ADDON_HOURS)
+    .optional(),
   notes: text(MAX_SPECIAL_REQUESTS_LENGTH).optional(),
-};
+});
 
-const hasServiceIdentity = (item: {
-  serviceId?: string;
-  customName?: string;
-}) => Boolean(item.serviceId) !== Boolean(item.customName);
+const dayServices = z
+  .array(requestedDayServiceSchema)
+  .max(MAX_BOOKING_ADDON_SERVICES)
+  .refine(
+    (items) =>
+      new Set(items.map((item) => item.serviceId)).size === items.length,
+    "Choose each service only once per day",
+  );
 
-const serviceIdentityError =
-  "Supply a catalog service ID or a custom service name";
+export const requestedDaySchema = z.strictObject({
+  eventDayId: id.optional(),
+  date,
+  startsAt: timestamp.nullable().optional(),
+  endsAt: timestamp.nullable().optional(),
+  guestCount: guestCount.nullable().optional(),
+  setup: text(300).nullable().optional(),
+  notes: text(MAX_SPECIAL_REQUESTS_LENGTH).nullable().optional(),
+  venueId: id.nullable().optional(),
+  packageId: id.nullable().optional(),
+  services: dayServices.optional(),
+});
 
-const serviceSchema = z
-  .strictObject(serviceFields)
-  .refine(hasServiceIdentity, serviceIdentityError);
+function uniqueDays(days: { date: string; eventDayId?: string }[]) {
+  const ids = days.flatMap((day) => (day.eventDayId ? [day.eventDayId] : []));
 
-const servicePatchSchema = z
-  .strictObject({
-    ...serviceFields,
-    hours: serviceFields.hours.nullable(),
-    notes: serviceFields.notes.nullable(),
-  })
-  .refine(hasServiceIdentity, serviceIdentityError);
-
-function uniqueServices(items: { serviceId?: string; customName?: string }[]) {
   return (
-    new Set(
-      items.map(
-        (item) => item.serviceId ?? `custom:${item.customName?.toLowerCase()}`,
-      ),
-    ).size === items.length
+    new Set(days.map((day) => day.date)).size === days.length &&
+    new Set(ids).size === ids.length
   );
 }
 
-const serviceList = z
-  .array(serviceSchema)
-  .max(MAX_BOOKING_ADDON_SERVICES)
-  .refine(uniqueServices, "Choose each service only once");
+export const requestedDaysSchema = z
+  .array(requestedDaySchema)
+  .min(1)
+  .max(366)
+  .refine(uniqueDays, "Choose distinct dates and day IDs");
 
-export const bookingVenueModeSchema = z.enum([
-  "catalog",
-  "outside",
-  "need_venue",
-]);
+export const bookingDraftDaySchema = requestedDaySchema.extend({
+  eventDayId: id,
+});
 
-const preferenceFields = {
-  dateIntent: z.enum(["one_day", "multi_day"]),
-  dateFlexible: z.boolean(),
-  datePreference: text(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
-  venueMode: bookingVenueModeSchema,
-};
+const draftDays = z
+  .array(bookingDraftDaySchema)
+  .max(366)
+  .refine(uniqueDays, "Choose distinct dates and day IDs");
 
 const scalarFields = {
-  ...preferenceFields,
-  venueId: id,
   eventType: text(MAX_EVENT_TYPE_LENGTH),
-  requestedDates,
   timeZone,
-  guestCount,
   contactName: text(MAX_CONTACT_NAME_LENGTH),
   phoneNumber: text(MAX_PHONE_NUMBER_LENGTH),
-  preferredVenueLocation: text(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
   specialRequests: text(MAX_SPECIAL_REQUESTS_LENGTH),
-  packageId: id,
   budget: text(MAX_EVENT_TYPE_LENGTH),
 };
 
 export const assistantDraftDetailsSchema = z
   .strictObject({
-    ...preferenceFields,
     contact: z
       .strictObject({
         name: scalarFields.contactName,
         phoneNumber: phoneNumberSchema,
       })
       .partial(),
-    guestCount,
-    venuePreference: scalarFields.preferredVenueLocation,
     notes: scalarFields.specialRequests,
     budget: scalarFields.budget,
   })
   .partial();
 
 export const bookingDraftFieldsSchema = z
-  .strictObject({ ...scalarFields, requestedServices: serviceList })
+  .strictObject({
+    ...scalarFields,
+    requestedDays: draftDays,
+  })
   .partial();
 
 export type BookingDraftFields = z.infer<typeof bookingDraftFieldsSchema>;
 
+const dayPatchSchema = bookingDraftDaySchema
+  .partial()
+  .extend({ eventDayId: id });
+
 export const bookingDraftPatchSchema = z
   .strictObject({
     eventType: scalarFields.eventType.nullable(),
-    dateIntent: scalarFields.dateIntent.nullable(),
-    dateFlexible: scalarFields.dateFlexible.nullable(),
-    datePreference: scalarFields.datePreference.nullable(),
-    venueMode: scalarFields.venueMode.nullable(),
-    venueId: scalarFields.venueId.nullable(),
-    requestedDates: requestedDates.nullable(),
     timeZone: timeZone.nullable(),
-    guestCount: guestCount.nullable(),
     contactName: scalarFields.contactName.nullable(),
     phoneNumber: phoneNumberSchema.nullable(),
-    preferredVenueLocation: scalarFields.preferredVenueLocation.nullable(),
     specialRequests: scalarFields.specialRequests.nullable(),
-    packageId: id.nullable(),
     budget: scalarFields.budget.nullable(),
-    upsertServices: z
-      .array(servicePatchSchema)
-      .max(MAX_BOOKING_ADDON_SERVICES)
-      .refine(uniqueServices, "Choose each service only once"),
-    removeServices: z
-      .array(text(MAX_EVENT_TYPE_LENGTH))
-      .max(MAX_BOOKING_ADDON_SERVICES),
+    upsertDays: z
+      .array(dayPatchSchema)
+      .max(366)
+      .refine(
+        (days) =>
+          new Set(days.map((day) => day.eventDayId)).size === days.length,
+        "Choose each day only once",
+      ),
+    removeDayIds: z
+      .array(id)
+      .max(366)
+      .refine(
+        (ids) => new Set(ids).size === ids.length,
+        "Choose each day only once",
+      ),
   })
   .partial();
 
@@ -185,67 +181,39 @@ export function applyBookingDraftPatch(
   fields: BookingDraftFields,
   patch: BookingDraftPatch,
 ): BookingDraftFields {
+  const current = bookingDraftFieldsSchema.parse(fields);
   const {
-    upsertServices = [],
-    removeServices = [],
+    upsertDays = [],
+    removeDayIds = [],
     ...changes
   } = bookingDraftPatchSchema.parse(patch);
 
   const next = bookingDraftFieldsSchema.parse(
     Object.fromEntries(
-      Object.entries({ ...fields, ...changes }).filter(
+      Object.entries({ ...current, ...changes }).filter(
         ([, value]) => value != null,
       ),
     ),
   );
 
-  if (patch.dateFlexible === true) delete next.requestedDates;
-  else if (patch.requestedDates?.length && fields.dateFlexible) {
-    next.dateFlexible = false;
-
-    if (patch.datePreference === undefined) delete next.datePreference;
-  }
-
-  if (next.requestedDates) next.requestedDates.sort();
-
-  // Only an unfinished date selection needs an intent. The dates themselves
-  // determine the length of a completed request.
-  if (
-    patch.dateFlexible === true ||
-    (next.dateIntent === "one_day" && next.requestedDates?.length === 1) ||
-    (next.dateIntent === "multi_day" && (next.requestedDates?.length ?? 0) >= 2)
-  )
-    delete next.dateIntent;
-
-  const key = (
-    service: Pick<z.infer<typeof serviceSchema>, "serviceId" | "customName">,
-  ) => service.serviceId ?? `custom:${service.customName?.toLowerCase()}`;
-
-  const services = new Map(
-    (fields.requestedServices ?? []).map((item) => [key(item), item]),
+  const days = new Map(
+    (current.requestedDays ?? []).map((day) => [day.eventDayId, day]),
   );
 
-  for (const name of removeServices) {
-    const normalized = name.toLowerCase();
+  for (const dayId of removeDayIds) days.delete(dayId);
 
-    if (!services.delete(normalized)) services.delete(`custom:${normalized}`);
-  }
-
-  for (const change of upsertServices) {
-    const itemKey = key(change);
-    const merged = { ...services.get(itemKey), ...change };
-    services.set(
-      itemKey,
-      serviceSchema.parse({
-        ...merged,
-        hours: merged.hours ?? undefined,
-        notes: merged.notes ?? undefined,
+  for (const change of upsertDays) {
+    days.set(
+      change.eventDayId,
+      bookingDraftDaySchema.parse({
+        ...days.get(change.eventDayId),
+        ...change,
       }),
     );
   }
 
-  if (services.size || fields.requestedServices || upsertServices.length)
-    next.requestedServices = serviceList.parse([...services.values()]);
+  if (current.requestedDays || upsertDays.length || removeDayIds.length)
+    next.requestedDays = draftDays.parse([...days.values()]);
 
   return next;
 }
