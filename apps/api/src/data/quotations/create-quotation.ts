@@ -1,14 +1,12 @@
-import { type Insertable, type Transaction } from "kysely";
-import type { DB, Quotations } from "../../db/types.js";
-import { quoteRevision } from "./quotation-revision.js";
+import type { Insertable, Transaction } from "kysely";
+import type { DB, EventDaysQuotations } from "../../db/types.js";
 
 export const createQuotationData = (
   db: Transaction<DB>,
-  values: Insertable<Quotations>,
+  values: Insertable<EventDaysQuotations>,
 ) =>
   db
-    .insertInto("quotations")
+    .insertInto("event_days_quotations")
     .values(values)
     .returningAll()
-    .returning(quoteRevision.as("revision"))
     .executeTakeFirstOrThrow();

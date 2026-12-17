@@ -776,8 +776,8 @@ test("a guest turn waiting on claim cannot read a customer's new draft", async (
       [id, customer.id],
     );
     const draft = await client.query(
-      "INSERT INTO booking_requests (customer_id, event_type, submitted_at, reference) VALUES ($1, $2, NULL, $3) RETURNING id",
-      [customer.id, marker, `BR-${randomUUID()}`],
+      "INSERT INTO booking_requests (customer_id, event_type, submitted_at) VALUES ($1, $2, NULL) RETURNING id",
+      [customer.id, marker],
     );
     await client.query(
       "UPDATE conversations SET booking_request_id = $2 WHERE id = $1",

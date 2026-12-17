@@ -12,11 +12,13 @@ export async function listRequestedDaySchedulesData(
       "booking_request_id",
       "starts_at",
       "ends_at",
-      sql<string>`day::text`.as("day"),
+      sql<string>`event_date::text`.as("day"),
     ])
     .where("booking_request_id", "in", bookingIds)
     .where("status", "=", "requested")
-    .orderBy("day")
+    .orderBy("event_date")
+    .orderBy("created_at")
+    .orderBy("id")
     .execute();
 
   type RequestedDay = {

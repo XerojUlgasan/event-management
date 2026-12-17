@@ -4,6 +4,7 @@ import { bookingSchema } from "./schemas.js";
 import { errors, json } from "./http.js";
 
 export const saveSchema = contentSchema.extend({
+  eventDayId: z.uuid().toLowerCase(),
   expectedBookingUpdatedAt: z.string(),
   expectedUpdatedAt: z.string().datetime().optional(),
   sourcePackageId: z.string().uuid().optional(),

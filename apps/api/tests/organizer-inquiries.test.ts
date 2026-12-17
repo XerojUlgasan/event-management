@@ -56,7 +56,7 @@ async function session(
   if (membership)
     await pool.query(
       `insert into organizer_memberships (organizer_id, user_id, role, activated_at)
-       values ($1, $2, $3, case when $3 = 'owner' then now() end)`,
+       values ($1, $2, $3::organizer_membership_role, case when $3::organizer_membership_role = 'owner' then now() end)`,
       [membership.id, user.id, membership.role],
     );
 
@@ -4487,4 +4487,170 @@ test("unscoped customer chat requests start or resume private SALIKHA threads", 
     404,
   );
   await assertRealtimeAccess(alphaAdmin, id, false);
+});
+
+test("daily inquiry selections persist by date and invalid catalog choices roll back", async () => {
+  const path = `/organizers/${alphaId}/inquiries`;
+  const input = {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    contactName: "Daily Customer",
+    phoneNumber: "+639171234567",
+    timeZone: "Asia/Manila",
+    requestedDays: [
+      {
+        date: "2099-08-02",
+        guestCount: 25,
+        packageId: alphaPackageId,
+        services: [{ serviceId: alphaServiceId, requestedHours: 3 }],
+      },
+      {
+        date: "2099-08-01",
+        guestCount: 12,
+        services: [{ serviceId: alphaServiceId, requestedHours: 2 }],
+      },
+    ],
+  };
+  assert.equal((await request(path, platformAdmin, input)).status, 403);
+  const invalidKey = randomUUID();
+  const invalid = await request(path, buyer, {
+    ...input,
+    submissionKey: invalidKey,
+    requestedDays: [{ ...input.requestedDays[0], packageId: betaPackageId }],
+  });
+  assert.equal(invalid.status, 404, await invalid.clone().text());
+  assert.equal(
+    Number(
+      (
+        await pool.query(
+          "select count(*) from booking_requests where submission_key=$1",
+          [invalidKey],
+        )
+      ).rows[0].count,
+    ),
+    0,
+  );
+  const first = await request(path, buyer, input);
+  assert.equal(first.status, 201, await first.clone().text());
+  const receipt = await first.json();
+  const retry = await request(path, buyer, input);
+  assert.equal(retry.status, 201, await retry.clone().text());
+  assert.deepEqual(await retry.json(), receipt);
+  const rows = await pool.query(
+    `select d.id, d.event_date::text as date, d.guest_count, p.package_id,
+    s.service_id, s.requested_hours::text as hours from event_days d
+    left join event_days_package p on p.event_day_id=d.id
+    left join event_days_services s on s.event_day_id=d.id
+    where d.booking_request_id=$1 order by d.event_date`,
+    [receipt.inquiryId],
+  );
+  assert.deepEqual(
+    rows.rows.map(({ date, guest_count, package_id, service_id, hours }) => ({
+      date,
+      guest_count,
+      package_id,
+      service_id,
+      hours,
+    })),
+    [
+      {
+        date: "2099-08-01",
+        guest_count: 12,
+        package_id: null,
+        service_id: alphaServiceId,
+        hours: "2",
+      },
+      {
+        date: "2099-08-02",
+        guest_count: 25,
+        package_id: alphaPackageId,
+        service_id: alphaServiceId,
+        hours: "3",
+      },
+    ],
+  );
+  assert.equal(new Set(rows.rows.map((row) => row.id)).size, 2);
+});
+
+test("submission evidence fixes source across retries and scopes inquiry-only access", async () => {
+  const base = {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    contactName: "Evidence Buyer",
+    phoneNumber: "+639171234567",
+    timeZone: "Asia/Manila",
+    requestedDays: [{ date: "2099-09-03", guestCount: 25 }],
+  };
+  const storefrontPath = `/organizers/${alphaId}/inquiries`;
+  const first = await request(storefrontPath, buyer, base);
+  assert.equal(first.status, 201, await first.clone().text());
+  const inquiry = await first.json();
+  const retry = await request(storefrontPath, buyer, base);
+  assert.equal(retry.status, 201, await retry.clone().text());
+  assert.deepEqual(await retry.json(), inquiry);
+  assert.equal((await request("/booking-requests", buyer, base)).status, 409);
+
+  const evidence = await pool.query(
+    `select a.action, a.organizer_id = b.organizer_id as organizer_matches,
+      a.actor_id = b.customer_id as customer_matches,
+      a.created_at = b.submitted_at as timestamp_matches
+     from audit_events a join booking_requests b on b.id = a.entity_id
+     where a.entity_type = 'booking_request' and b.id = $1
+       and a.action like 'booking_request.submitted_%'`,
+    [inquiry.inquiryId],
+  );
+  assert.deepEqual(evidence.rows, [
+    {
+      action: "booking_request.submitted_storefront",
+      organizer_matches: true,
+      customer_matches: true,
+      timestamp_matches: true,
+    },
+  ]);
+
+  const inquiryPath = `/organizer-workspaces/alpha/inquiries/${inquiry.inquiryId}`;
+  const conversationPath = `/organizer-workspaces/alpha/conversations/${inquiry.conversationId}`;
+  assert.equal((await request(inquiryPath, buyer)).status, 200);
+  assert.equal((await request(conversationPath, buyer)).status, 200);
+  assert.equal(
+    (await request(`/admin/booking-requests/${inquiry.inquiryId}`, alphaAdmin))
+      .status,
+    403,
+  );
+
+  // A one-microsecond mismatch must fail even though JavaScript Date loses it.
+  await pool.query(
+    `update audit_events set created_at = created_at + interval '1 microsecond'
+     where entity_type = 'booking_request' and entity_id = $1
+       and action = 'booking_request.submitted_storefront'`,
+    [inquiry.inquiryId],
+  );
+  assert.equal((await request(inquiryPath, buyer)).status, 404);
+  assert.equal((await request(conversationPath, buyer)).status, 404);
+  assert.equal((await request(inquiryPath, alphaAdmin)).status, 200);
+  assert.equal((await request(storefrontPath, buyer, base)).status, 409);
+
+  const manualInput = { ...base, submissionKey: randomUUID() };
+  const manualResponse = await request("/booking-requests", buyer, manualInput);
+  assert.equal(manualResponse.status, 201, await manualResponse.clone().text());
+  const { bookingRequest: manual } = await manualResponse.json();
+  assert.equal(
+    (await request(`/organizer-workspaces/alpha/inquiries/${manual.id}`, buyer))
+      .status,
+    404,
+  );
+  assert.equal(
+    (
+      await request(
+        `/organizer-workspaces/alpha/inquiries/${manual.id}`,
+        alphaAdmin,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await request(`/admin/booking-requests/${manual.id}`, alphaAdmin)).status,
+    403,
+  );
+  assert.equal((await request(storefrontPath, buyer, manualInput)).status, 409);
 });

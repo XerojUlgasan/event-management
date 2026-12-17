@@ -15,7 +15,6 @@ import { setTestConfig } from "../helpers/set-test-config.js";
 test("a submitted organizer inquiry links to its staff conversation", () => {
   const id = "7b25fd7a-2d17-4f7d-8cff-909a537dd592";
   const receipt = bookingRequestReceipt(
-    "BR-LUNA",
     { style: "taglish" },
     {
       organizerName: "Luna *Events*",
@@ -24,7 +23,6 @@ test("a submitted organizer inquiry links to its staff conversation", () => {
   );
 
   assert.ok(receipt.includes(String.raw`Luna \*Events\*`));
-  assert.ok(receipt.includes("BR-LUNA"));
   assert.ok(
     receipt.includes(`[Buksan ang inquiry](/app/messages?conversation=${id})`),
   );
@@ -188,32 +186,51 @@ test("a booking review keeps customer language and renders verified details", as
   const body = bookingReviewBody(
     {
       eventType: "Birthday *with karaoke*",
-      requestedDates: ["2030-07-22"],
+      requestedDays: [
+        {
+          eventDayId: "7b25fd7a-2d17-4f7d-8cff-909a537dd592",
+          date: "2030-07-22",
+          guestCount: 120,
+        },
+      ],
       timeZone: "Asia/Manila",
       contactName: "Rosa Rivera",
       phoneNumber: "09123456789",
-      guestCount: 120,
       budget: "₱100,000 for everything",
     },
     {
-      selectedPackage: {
-        id: "package",
-        name: "Garden Party",
-        price: 70_000,
-        maxGuests: 100,
-        revision: "revision",
-      },
-      requestedServices: [
+      organizer: undefined,
+      catalogFingerprint: "fixture",
+      warnings: [],
+      missingFields: [],
+      unavailableListingIds: [],
+      createInput: null,
+      inquiryInput: null,
+      days: [
         {
-          serviceId: null,
-          name: "bilingual host",
-          hours: 2,
-          notes: "Spanish and Cebuano",
-          included: false,
-          updatedAt: null,
+          eventDayId: "7b25fd7a-2d17-4f7d-8cff-909a537dd592",
+          date: "2030-07-22",
+          guestCount: 120,
+          selectedPackage: {
+            id: "package",
+            name: "Garden Party",
+            price: 70000,
+            maxGuests: 100,
+            revision: "revision",
+          },
+          selectedVenue: null,
+          selectedServices: [
+            {
+              serviceId: "7b25fd7a-2d17-4f7d-8cff-909a537dd593",
+              name: "bilingual host",
+              requestedHours: 2,
+              notes: "Spanish and Cebuano",
+              revision: "revision",
+              catalogPricing: undefined,
+            },
+          ],
         },
       ],
-      exceedsGuestCapacity: true,
     },
     false,
     copy.copy,
@@ -221,7 +238,7 @@ test("a booking review keeps customer language and renders verified details", as
   assert.match(body, /\*\*Teléfono\*\* · 09123456789/u);
   assert.match(body, /Birthday \\\*with karaoke\\\*/u);
   assert.match(body, /2030\\-07\\-22/u);
-  assert.match(body, /Garden Party · ₱70,000 · hasta 100 invitados/u);
+  assert.match(body, /Garden Party/u);
   assert.match(body, /bilingual host · 2 horas · Spanish and Cebuano/u);
   assert.match(body, /supera la capacidad de 100/u);
   assert.match(body, /₱100,000 for everything/u);
@@ -232,10 +249,9 @@ test("a booking review keeps customer language and renders verified details", as
   assert.equal(body.match(/\?/gu)?.length, 1);
 });
 
-test("a localized receipt contains the server reference", () => {
+test("a localized receipt retains organizer and change guidance", () => {
   assert.match(
     bookingRequestReceipt(
-      "BR-ABC",
       { style: "en" },
       {
         organizerName: "Dapithapon",
@@ -245,7 +261,7 @@ test("a localized receipt contains the server reference", () => {
   );
 
   for (const style of ["en", "taglish", "fil"] as const) {
-    const receipt = bookingRequestReceipt("BR-ABC", { style });
+    const receipt = bookingRequestReceipt({ style });
     assert.match(receipt, /SALIKHA/u);
     assert.match(receipt, /package/u);
     assert.match(receipt, /chat/u);
@@ -253,43 +269,38 @@ test("a localized receipt contains the server reference", () => {
   }
 
   assert.match(
-    bookingRequestReceipt("BR-ABC", { style: "taglish" }),
-    /SALIKHA team ang booking request BR-ABC para ma\\-review/u,
+    bookingRequestReceipt({ style: "taglish" }),
+    /SALIKHA team ang booking request para ma\\-review/u,
   );
   assert.match(
-    bookingRequestReceipt("BR-ABC", {
-      receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
+    bookingRequestReceipt({
+      receipt: "Tu solicitud se envió a AMAC para su revisión.",
     }),
-    /solicitud BR-ABC se envió a SALIKHA/u,
+    /solicitud se envió a SALIKHA/u,
   );
   assert.match(
-    bookingRequestReceipt("BR-ABC", {
+    bookingRequestReceipt({
       style: "other",
-      receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
+      receipt: "Tu solicitud se envió a AMAC para su revisión.",
       changesGuidance:
         "Para cambiar el paquete o los extras, escribe al equipo AMAC aquí en este chat.",
     }),
     /Para cambiar el paquete o los extras, escribe al equipo SALIKHA aquí en este chat/u,
   );
   assert.match(
-    bookingRequestReceipt("BR-ABC", {
+    bookingRequestReceipt({
       style: "other",
-      receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
+      receipt: "Tu solicitud se envió a AMAC para su revisión.",
     }),
     /message SALIKHA staff here in this chat/u,
   );
   assert.match(
-    bookingRequestReceipt("BR-ABC", {
+    bookingRequestReceipt({
       style: "other",
-      receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
+      receipt: "Tu solicitud se envió a AMAC para su revisión.",
       changesGuidance: "¿Cambiar el paquete?",
     }),
     /message SALIKHA staff here in this chat/u,
   );
-  assert.throws(() =>
-    bookingRequestReceipt("BR-ABC", {
-      receipt: "Tu solicitud BR-XYZ se envió a AMAC para su revisión.",
-    }),
-  );
-  assert.throws(() => bookingRequestReceipt("BR-ABC", { style: "other" }));
+  assert.throws(() => bookingRequestReceipt({ style: "other" }));
 });

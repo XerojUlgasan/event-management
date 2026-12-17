@@ -14,11 +14,11 @@ export function getAllowedWebOrigins() {
 
 export const AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES = 80 * 1024;
 export const SMALL_JSON_BODY_LIMIT_BYTES = 16 * 1024;
-export const BOOKING_CREATE_JSON_BODY_LIMIT_BYTES = 64 * 1024;
-
-// Storefront inquiries allow 100 services with 4,000 characters of notes
-// each. Escaped JSON may need six bytes per UTF-16 code unit.
-export const ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
+// A day can carry 100 service notes of up to 4,000 characters each.
+// JSON may use six bytes for each escaped UTF-16 code unit.
+export const BOOKING_CREATE_JSON_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
+export const ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES =
+  BOOKING_CREATE_JSON_BODY_LIMIT_BYTES;
 
 export const CATALOG_JSON_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
 export const XENDIT_WEBHOOK_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -26,17 +26,18 @@ export const XENDIT_WEBHOOK_BODY_LIMIT_BYTES = 1024 * 1024;
 // Bounded profile text and FAQs can exceed 1 MiB after JSON escaping.
 export const BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 
-// A full item list is up to 100 descriptions of 4,000 characters, plus JSON.
-export const QUOTATION_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
+// Each of 100 quotation items can carry a 4,000-character name and description.
+export const QUOTATION_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024;
 
-// A day can specify 100 services with separate name and note fields.
-export const INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES = 1024 * 1024;
+export const INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES =
+  BOOKING_CREATE_JSON_BODY_LIMIT_BYTES;
 
 export function inquiryBodyLimit(path: string) {
   if (path.endsWith("/quotations/send") || path.endsWith("/quotations/draft"))
     return QUOTATION_JSON_BODY_LIMIT_BYTES;
 
   if (path.endsWith("/workflow")) return INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES;
+  if (path.endsWith("/custom-package")) return CATALOG_JSON_BODY_LIMIT_BYTES;
 
   return SMALL_JSON_BODY_LIMIT_BYTES;
 }

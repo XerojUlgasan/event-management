@@ -1611,3 +1611,146 @@ test(
     }
   },
 );
+
+test("daily draft review promotes the same days once and denies another customer", async () => {
+  const customer = await session("customer");
+  const chat = await thread(customer.id);
+  const scope = await beginTurn(chat.id, customer.id, "Review my event days");
+  await saveDraft(scope, {
+    eventType: "Wedding",
+    timeZone: "Asia/Manila",
+    contactName: "Customer",
+    phoneNumber: "09123456789",
+    upsertDays: [
+      { date: "2099-07-13", guestCount: 40 },
+      { date: "2099-07-11", guestCount: 80 },
+    ],
+  });
+  const original = await readBookingDraftData(db, chat.id);
+  assert.ok(original);
+  const changed = original.fields.requestedDays!.find(
+    (day) => day.guestCount === 40,
+  )!;
+  await saveDraft(scope, {
+    upsertDays: [{ eventDayId: changed.eventDayId, date: "2099-07-14" }],
+  });
+  const saved = await readBookingDraftData(db, chat.id);
+  assert.ok(saved);
+  assert.equal(
+    saved.fields.requestedDays!.find(
+      (day) => day.eventDayId === changed.eventDayId,
+    )?.date,
+    "2099-07-14",
+  );
+  const rejected = await updateBookingDraftData({
+    ...(await toolCall(scope, "updateBookingDraft")),
+    patch: {
+      eventType: "Must not be saved",
+      upsertDays: [{ eventDayId: changed.eventDayId, venueId: randomUUID() }],
+    },
+  });
+  assert.equal(rejected.status, "unchanged");
+  assert.equal(
+    (await readBookingDraftData(db, chat.id))?.fields.eventType,
+    "Wedding",
+  );
+  const summary = await review(scope);
+  assert.match(summary.body, /40/);
+  assert.match(summary.body, /80/);
+  const approval = await beginTurn(chat.id, customer.id, "Send the request");
+  const denied = await confirm(approval, summary.id, "continue");
+  assert.equal(denied.status, "confirmation_required");
+  const submitted = await confirm(approval, summary.id);
+  assert.equal(submitted.status, "submitted");
+  const replay = await confirm(approval, summary.id);
+  assert.equal(replay.status, "submitted");
+  const row = await linkedBooking(chat.id);
+  assert.equal(row.id, original.id);
+  assert.ok(row.submitted_at);
+  const days = await db
+    .selectFrom("event_days")
+    .select(["id", "guest_count"])
+    .select(sql<string>`event_date::text`.as("date"))
+    .where("booking_request_id", "=", row.id)
+    .orderBy("event_date")
+    .execute();
+  assert.deepEqual(
+    days.map(({ date, guest_count }) => [date, guest_count]),
+    [
+      ["2099-07-11", 80],
+      ["2099-07-14", 40],
+    ],
+  );
+  assert.equal(
+    days.find(({ date }) => date === "2099-07-14")?.id,
+    changed.eventDayId,
+  );
+  assert.equal(
+    (await call(`/booking-requests/${row.id}`, customer)).status,
+    200,
+  );
+  assert.equal((await call(`/booking-requests/${row.id}`, other)).status, 404);
+});
+
+test("guest claim retains day identities and requires a new signed-in review", async () => {
+  const token = randomUUID();
+  const guest = await db
+    .insertInto("guest_chat_identities")
+    .values({
+      organizer_id: testOrganizerId,
+      token_hash: hashSessionToken(token),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const chat = await thread(null, guest.id);
+  const guestScope = await beginTurn(
+    chat.id,
+    null,
+    "Review these days",
+    guest.id,
+  );
+  await saveDraft(guestScope, {
+    eventType: "Wedding",
+    timeZone: "Asia/Manila",
+    contactName: "Customer",
+    phoneNumber: "09123456789",
+    upsertDays: [
+      { date: "2099-07-13", guestCount: 40 },
+      { date: "2099-07-11", guestCount: 80 },
+    ],
+  });
+  const draft = await readBookingDraftData(db, chat.id);
+  assert.ok(draft);
+  const ids = draft.fields
+    .requestedDays!.map(({ eventDayId }) => eventDayId)
+    .sort();
+  const summary = await review(guestScope);
+  const customer = await session("customer");
+  const claimed = {
+    ...customer,
+    cookie: `${customer.cookie}; em_guest=${token}`,
+  };
+  await read(
+    await call(`/guest/conversations/${chat.id}/claim`, claimed, {}),
+    200,
+  );
+  const claimedDraft = await readBookingDraftData(db, chat.id);
+  assert.ok(claimedDraft);
+  assert.equal(claimedDraft.id, draft.id);
+  assert.deepEqual(
+    claimedDraft.fields
+      .requestedDays!.map(({ eventDayId }) => eventDayId)
+      .sort(),
+    ids,
+  );
+  const stale = await beginTurn(chat.id, customer.id, "Send it");
+  assert.equal((await confirm(stale, summary.id)).status, "review_changed");
+  const renewed = await beginTurn(chat.id, customer.id, "Review again");
+  const signedInSummary = await review(renewed);
+  const approval = await beginTurn(chat.id, customer.id, "Send it");
+  assert.equal(
+    (await confirm(approval, signedInSummary.id)).status,
+    "submitted",
+  );
+  assert.equal((await linkedBooking(chat.id)).id, draft.id);
+});

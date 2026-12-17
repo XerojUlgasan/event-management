@@ -8,13 +8,13 @@ export async function listCustomerConversationsService(
   customerId: string,
   limit: number,
   cursor?: string,
-  reference?: string,
+  bookingRequestId?: string,
   includeLatestBookingDraft = false,
 ) {
   const result = await listAdminConversationsService(
     db,
     limit,
-    { customerId, reference },
+    { customerId, bookingRequestId },
     cursor,
   );
 

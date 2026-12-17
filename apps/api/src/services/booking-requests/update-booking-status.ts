@@ -49,12 +49,11 @@ export async function updateBookingStatusService(
           type: "booking_status_updated",
           payload: {
             bookingRequestId: id,
-            bookingReference: row.reference,
             status,
           },
         },
       );
 
-    return (await bookingRequestDtos(trx, [updated]))[0]!;
+    return (await bookingRequestDtos(trx, [updated], true))[0]!;
   });
 }

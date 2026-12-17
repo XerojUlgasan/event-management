@@ -16,7 +16,6 @@ export const createOrganizerInquiryRoute = createRoute({
       z.object({
         inquiryId: z.string().uuid(),
         conversationId: z.string().uuid(),
-        reference: z.string(),
       }),
       "Inquiry submitted",
     ),

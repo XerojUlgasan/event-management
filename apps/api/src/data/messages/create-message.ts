@@ -251,7 +251,7 @@ export async function createMessageData(
         ...(requestId ? { id: requestId } : {}),
         conversation_id: conversation.id,
         // Storefront replies must follow earlier inquiry milestones in thread order.
-        created_at: inquiry?.submission_key
+        created_at: inquiry?.is_storefront_inquiry
           ? sql<Date>`greatest(clock_timestamp(), (
               select max(m.created_at) + interval '1 microsecond'
               from messages m where m.conversation_id = ${conversation.id}::uuid

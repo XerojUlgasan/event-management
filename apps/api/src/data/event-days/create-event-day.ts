@@ -16,7 +16,7 @@ export async function createEventDayData(
     .values({
       booking_request_id: bookingId,
       status: "scheduled",
-      day: sql`${input.day}::date`,
+      event_date: sql`${input.day}::date`,
       starts_at: new Date(input.startsAt),
       ends_at: new Date(input.endsAt),
     })

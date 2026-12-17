@@ -3,25 +3,28 @@ import type { DB } from "../../db/types.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
-export async function resolveBookingPackageData(
+export function resolveBookingPackageData(
   db: Database,
-  booking: { id: string; package_id: string | null },
+  booking: { id: string; organizer_id: string },
+  eventDayId: string,
 ) {
-  const custom = await db
-    .selectFrom("packages")
-    .selectAll()
-    .where("package_type", "=", "custom")
-    .where("custom_for_booking_request_id", "=", booking.id)
-    .executeTakeFirst();
-
-  if (custom) return custom;
-
-  if (!booking.package_id) return undefined;
-
   return db
-    .selectFrom("packages")
-    .selectAll()
-    .where("id", "=", booking.package_id)
-    .where("package_type", "=", "catalog")
+    .selectFrom("event_days as day")
+    .innerJoin(
+      "event_days_package as selection",
+      "selection.event_day_id",
+      "day.id",
+    )
+    .innerJoin("packages as package", "package.id", "selection.package_id")
+    .selectAll("package")
+    .where("day.id", "=", eventDayId)
+    .where("day.booking_request_id", "=", booking.id)
+    .where("package.organizer_id", "=", booking.organizer_id)
+    .where((eb) =>
+      eb.or([
+        eb("package.package_type", "=", "catalog"),
+        eb("package.custom_for_booking_request_id", "=", booking.id),
+      ]),
+    )
     .executeTakeFirst();
 }

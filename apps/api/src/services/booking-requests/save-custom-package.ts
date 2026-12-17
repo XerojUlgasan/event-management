@@ -1,10 +1,13 @@
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
+import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
+import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { findCustomPackageData } from "../../data/booking-requests/find-custom-package.js";
 import { findAnyPackageData } from "../../data/booking-requests/find-any-package.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
@@ -26,11 +29,13 @@ import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalo
 import { readCatalogMediaService } from "../catalog-media/read-catalog-media.js";
 import { putCatalogMedia } from "../../utils/catalog-media-storage.js";
 import { serviceError } from "../../utils/service-result.js";
+import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 
 const error = (message: string, status: 400 | 404 | 409 | 502) =>
   serviceError(message, status);
 
 export type CustomPackageInput = Content & {
+  eventDayId: string;
   expectedBookingUpdatedAt: string;
   expectedUpdatedAt?: string;
   sourcePackageId?: string;
@@ -136,16 +141,31 @@ export async function saveCustomPackageService(
 
     if (!booking) return error("Booking request not found", 404);
 
+    const day = await db
+      .selectFrom("event_days")
+      .select("status")
+      .where("id", "=", input.eventDayId)
+      .where("booking_request_id", "=", id)
+      .executeTakeFirst();
+
+    if (!day) return error("Event day not found", 404);
+    if (day.status !== "requested")
+      return error("Only requested days can customize a package", 409);
+
     const custom = await findCustomPackageData(db, id);
+    const selected =
+      create && !input.sourcePackageId && !options.fromScratch
+        ? await resolveBookingPackageData(db, booking, input.eventDayId)
+        : undefined;
     const sourceId = create
-      ? (input.sourcePackageId ??
-        (options.fromScratch ? null : booking.package_id))
+      ? (input.sourcePackageId ?? selected?.id)
       : custom?.id;
     const source = sourceId
       ? await findAnyPackageData(db, sourceId)
       : undefined;
 
-    if (sourceId && !source) return error("Package not found", 404);
+    if (sourceId && (!source || source.organizer_id !== booking.organizer_id))
+      return error("Package not found", 404);
 
     if (!create && !source) return error("Package not found", 404);
 
@@ -198,13 +218,48 @@ export async function saveCustomPackageService(
 
       if (!currentBooking) return error("Booking request not found", 404);
 
+      // Hold affected day locks before reading offers or changing shared package content.
+      const affectedDays = await trx
+        .selectFrom("event_days as day")
+        .leftJoin(
+          "event_days_package as selection",
+          "selection.event_day_id",
+          "day.id",
+        )
+        .select(["day.id", "day.status", "selection.package_id"])
+        .where("day.booking_request_id", "=", id)
+        .where((eb) =>
+          eb.or([
+            eb("day.id", "=", input.eventDayId),
+            ...(!create && custom
+              ? [
+                  eb.and([
+                    eb("day.status", "=", "requested"),
+                    eb("selection.package_id", "=", custom.id),
+                  ]),
+                ]
+              : []),
+          ]),
+        )
+        .orderBy("day.id")
+        .forUpdate("day")
+        .execute();
+      const currentDay = affectedDays.find(
+        (item) => item.id === input.eventDayId,
+      );
+
+      if (!currentDay) return error("Event day not found", 404);
+      if (currentDay.status !== "requested")
+        return error("Only requested days can customize a package", 409);
+
       const current = source
         ? await lockAnyPackageData(trx, source.id)
         : undefined;
       const currentCustom = await findCustomPackageData(trx, id);
 
       if (
-        (source && !current) ||
+        (source &&
+          (!current || current.organizer_id !== currentBooking.organizer_id)) ||
         currentBooking.revision !== input.expectedBookingUpdatedAt ||
         (current &&
           current.updated_at.toISOString() !== input.expectedUpdatedAt)
@@ -260,13 +315,56 @@ export async function saveCustomPackageService(
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
 
-      return customPackageResult(trx, {
+      const result = await customPackageResult(trx, {
         bookingId: id,
+        eventDayId: input.eventDayId,
         actorId,
         create,
         before,
         saved,
       });
+
+      if (!create && before) {
+        const fields = [
+          "name",
+          "description",
+          "price",
+          "maxGuests",
+          "sections",
+          "imageUrl",
+          "eventType",
+        ] as const;
+        const changed = fields.filter(
+          (field) => !isDeepStrictEqual(before[field], result.package[field]),
+        );
+
+        if (changed.length) {
+          const previous = Object.fromEntries(
+            changed.map((field) => [field, before[field]]),
+          );
+          const current = Object.fromEntries(
+            changed.map((field) => [field, result.package[field]]),
+          );
+          for (const day of affectedDays) {
+            if (day.package_id !== saved.id) continue;
+            await recordDayQuotationReviews(trx, {
+              bookingId: id,
+              eventDayId: day.id,
+              actorId,
+              changes: [
+                {
+                  type: "package",
+                  previous: { packageId: saved.id, ...previous },
+                  current: { packageId: saved.id, ...current },
+                },
+              ],
+            });
+          }
+          await refreshInquiryCheckStaleness(trx, id);
+        }
+      }
+
+      return result;
     });
 
     if (!("status" in outcome))

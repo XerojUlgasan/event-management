@@ -268,6 +268,7 @@ export async function runAssistantTurnService({
           db,
           customerId: customerId!,
           bookingRequestId: conversation.booking_request_id,
+          conversationId,
         })),
     ...(previousCatalogSearch
       ? {

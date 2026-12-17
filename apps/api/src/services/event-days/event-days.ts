@@ -43,7 +43,6 @@ export function responses(db: Database, days: DayRow[]) {
   return days.map((day) => ({
     id: day.id,
     bookingRequestId: day.booking_request_id,
-    bookingReference: day.booking_reference,
     packageName: day.package_name,
     eventType: day.event_type,
     timezone: day.time_zone,
@@ -78,18 +77,10 @@ export async function lockExisting(
 
   const booking = await lockBookingRequestData(trx, ref.booking_request_id);
 
-  if (!booking || (requireAccepted && booking.status !== "accepted"))
-    return fail("Booking request must be accepted", 409);
+  if (!booking) return fail("Event day not found", 404);
 
-  if (
-    booking.submission_key ||
-    (await trx
-      .selectFrom("inquiry_event_briefs")
-      .select("booking_request_id")
-      .where("booking_request_id", "=", booking.id)
-      .executeTakeFirst())
-  )
-    return fail("Manage confirmed event days in the organizer workspace", 409);
+  if (requireAccepted && booking.status !== "accepted")
+    return fail("Booking request must be accepted", 409);
 
   const day = await lockEventDayData(trx, id);
 

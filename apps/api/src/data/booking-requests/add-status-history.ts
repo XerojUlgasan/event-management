@@ -1,10 +1,10 @@
 import { sql, type Transaction } from "kysely";
-import type { DB } from "../../db/types.js";
+import type { BookingStatus, DB } from "../../db/types.js";
 
 export const addStatusHistoryData = (
   db: Transaction<DB>,
   bookingRequestId: string,
-  status: string,
+  status: BookingStatus,
   changedBy: string,
   reason: string | null,
 ) =>

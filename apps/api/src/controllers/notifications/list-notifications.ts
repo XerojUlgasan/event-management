@@ -117,12 +117,20 @@ export const listNotificationsRouteHandler: AppRouteHandler<
 
         if (notification.type === "quotation_sent") {
           const quotation = quotations.get(sourceEventId);
-          const { quotationId, conversationId, version } = notification.payload;
+          const {
+            quotationId,
+            conversationId,
+            bookingRequestId,
+            eventDayId,
+            version,
+          } = notification.payload;
 
           if (
             !quotation ||
             quotation.id !== quotationId.toLowerCase() ||
             quotation.conversation_id !== conversationId.toLowerCase() ||
+            quotation.booking_request_id !== bookingRequestId.toLowerCase() ||
+            quotation.event_day_id !== eventDayId.toLowerCase() ||
             quotation.version !== version
           )
             return notification;

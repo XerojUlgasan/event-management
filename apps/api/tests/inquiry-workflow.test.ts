@@ -1,3 +1,4 @@
+import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -10,7 +11,6 @@ import {
   noInquiryPlanning,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import { getInquiryAgreedScope } from "../src/data/booking-requests/get-inquiry-agreed-scope.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
@@ -215,7 +215,6 @@ test("workflow actions retain private scope and history, serialize retries and d
     actionPayload(0, { kind: "complete_follow_up" }),
   );
   await call(customerThread, 404, otherCustomer);
-  assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {});
   assert.deepEqual(start.agreedDetails, {});
   assert.deepEqual(start.consultations, []);
   assert.equal(start.resolvedDetails.guestCount, 22);
@@ -291,9 +290,6 @@ test("workflow actions retain private scope and history, serialize retries and d
   assert.ok(
     agreement.history.some(({ note }) => note === "Saturday crew booked"),
   );
-  assert.deepEqual(await getInquiryAgreedScope(db, inquiryId), {
-    guestCount: 30,
-  });
   const reloaded = inquiryWorkflowSchema.parse(await call(path, 200, member));
   assert.deepEqual(reloaded.checks, agreement.checks);
   assert.deepEqual(reloaded.agreedDetails, agreement.agreedDetails);
@@ -2508,4 +2504,199 @@ test("flexible requests, alternative dates and incomplete times block confirmati
   assert.equal(persisted.rowCount, 2);
   assert.equal(persisted.rows[0].status, "scheduled");
   assert.deepEqual(persisted.rows[0], persisted.rows[1]);
+});
+
+test("daily planning keeps no-ops, reviews and selections scoped to their day", async () => {
+  const business = await organizer("Daily planning");
+  const foreignBusiness = await organizer("Foreign planning");
+  const manager = await account(business, "admin");
+  const customer = await account();
+  const userFor = async (headers: Record<string, string>) => {
+    const token = headers.Cookie!.slice("em_session=".length);
+    return (
+      await db
+        .selectFrom("sessions")
+        .select("user_id")
+        .where("token_hash", "=", hashSessionToken(token))
+        .executeTakeFirstOrThrow()
+    ).user_id;
+  };
+  const actor = await userFor(manager);
+  const customerId = await userFor(customer);
+  const {
+    rows: [booking],
+  } = await pool.query<{ id: string }>(
+    `insert into booking_requests (organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at)
+     values ($1, $2, 'Wedding', 'Asia/Manila', 'Client', '+639171234567', now()) returning id`,
+    [business, customerId],
+  );
+  await recordSubmissionAudit(pool, booking!.id);
+  const { rows: days } = await pool.query<{ id: string; event_date: Date }>(
+    `insert into event_days (booking_request_id, event_date, guest_count)
+     values ($1, '2099-12-05', 30), ($1, '2099-12-06', 60) returning id, event_date`,
+    [booking!.id],
+  );
+  const [first, second] = days;
+  await pool.query(
+    "update event_days set notes = 'PRIVATE_DAY_NOTE' where id = $1",
+    [first!.id],
+  );
+  const service = await db
+    .insertInto("services")
+    .values({
+      organizer_id: business,
+      slug: randomUUID(),
+      name: "DJ",
+      description: "Music",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("event_days_services")
+    .values({
+      event_day_id: first!.id,
+      service_id: service.id,
+      added_by: "customer",
+      notes: "PRIVATE_SERVICE_NOTE",
+      requested_hours: 4,
+    })
+    .execute();
+  const { rows: venues } = await pool.query<{ id: string; name: string }>(
+    `insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at)
+     values ($1, 'Garden', $3, 15000, now()), ($1, 'Ballroom', $4, 25000, now()), ($2, 'Foreign', $5, 5000, now()) returning id, name`,
+    [business, foreignBusiness, randomUUID(), randomUUID(), randomUUID()],
+  );
+  const [garden, ballroom, foreign] = venues;
+  await pool.query(
+    `insert into event_days_venue (event_day_id, venue_id, added_by) values ($1, $2, 'customer'), ($3, $2, 'customer')`,
+    [first!.id, garden!.id, second!.id],
+  );
+  const { rows: quotes } = await pool.query<{ id: string }>(
+    `insert into event_days_quotations (event_day_id, version, created_by)
+     values ($1, 1, $3), ($2, 1, $3) returning id`,
+    [first!.id, second!.id, actor],
+  );
+  await pool.query(
+    "update event_days_quotations set status = 'sent', sent_at = now() where id = $1",
+    [quotes[0]!.id],
+  );
+  const path = workflowPath(booking!.id);
+  let state = inquiryWorkflowSchema.parse(await call(path, 200, manager));
+  assert.equal(state.days[0]?.notes, "PRIVATE_DAY_NOTE");
+  assert.equal(state.days[0]?.services[0]?.notes, "PRIVATE_SERVICE_NOTE");
+  const ownerRead = await call(
+    `/booking-requests/${booking!.id}`,
+    200,
+    customer,
+  );
+  assert.equal(ownerRead.bookingRequest.eventDays[0].notes, null);
+  assert.equal(ownerRead.bookingRequest.eventDays[0].services[0].notes, null);
+  const customerList = await call("/booking-requests/mine", 200, customer);
+  assert.equal(customerList.bookingRequests[0].eventDays[0].notes, null);
+  assert.equal(
+    customerList.bookingRequests[0].eventDays[0].services[0].notes,
+    null,
+  );
+  const plan = (id: string, venueId: string) => {
+    const day = state.days.find((entry) => entry.id === id)!;
+    return {
+      date: day.date,
+      startsAt: day.startsAt,
+      endsAt: day.endsAt,
+      guestCount: day.guestCount,
+      venueId,
+      packageId: day.packageId,
+      setup: day.setup,
+      notes: day.notes,
+      services: day.services.map(({ serviceId, requestedHours, notes }) => ({
+        serviceId,
+        ...(requestedHours != null && { requestedHours }),
+        ...(notes != null && { notes }),
+      })),
+    };
+  };
+  const save = (id: string, venueId: string) =>
+    actionPayload(
+      state.revision,
+      { kind: "save_day", eventDayId: id, day: plan(id, venueId) },
+      state.bookingRevision,
+    );
+  const before = await pool.query(
+    `select updated_at from event_days where id = $1`,
+    [first!.id],
+  );
+  state = inquiryWorkflowSchema.parse(
+    await call(path, 200, manager, save(first!.id, garden!.id)),
+  );
+  assert.equal(state.revision, 0);
+  assert.deepEqual(
+    (
+      await pool.query(`select updated_at from event_days where id = $1`, [
+        first!.id,
+      ])
+    ).rows,
+    before.rows,
+  );
+  await call(path, 404, manager, save(first!.id, foreign!.id));
+  const siblingPlan = { ...plan(second!.id, garden!.id), guestCount: 61 };
+  state = inquiryWorkflowSchema.parse(
+    await call(
+      path,
+      200,
+      manager,
+      actionPayload(
+        state.revision,
+        { kind: "save_day", eventDayId: second!.id, day: siblingPlan },
+        state.bookingRevision,
+      ),
+    ),
+  );
+  const retainedOrigin = await pool.query(
+    `select added_by from event_days_venue where event_day_id = $1`,
+    [second!.id],
+  );
+  assert.equal(retainedOrigin.rows[0].added_by, "customer");
+  assert.equal(
+    (await pool.query(`select id from event_days_quotation_reviews`)).rowCount,
+    0,
+  );
+  state = inquiryWorkflowSchema.parse(
+    await call(path, 200, manager, save(first!.id, ballroom!.id)),
+  );
+  const reviews = await pool.query(
+    `select quotation_id, change_type, previous_snapshot, current_snapshot, status from event_days_quotation_reviews order by created_at`,
+  );
+  assert.deepEqual(reviews.rows, [
+    {
+      quotation_id: quotes[0]!.id,
+      change_type: "venue",
+      previous_snapshot: {
+        id: garden!.id,
+        name: "Garden",
+        fixedPricePesos: 15000,
+      },
+      current_snapshot: {
+        id: ballroom!.id,
+        name: "Ballroom",
+        fixedPricePesos: 25000,
+      },
+      status: "pending",
+    },
+  ]);
+  assert.equal(
+    state.days.find((day) => day.id === second!.id)?.venueId,
+    garden!.id,
+  );
+  state = inquiryWorkflowSchema.parse(
+    await call(path, 200, manager, save(second!.id, ballroom!.id)),
+  );
+  assert.equal(
+    (await pool.query(`select id from event_days_quotation_reviews`)).rowCount,
+    1,
+  );
+  const origin = await pool.query(
+    `select event_day_id, added_by from event_days_venue where event_day_id in ($1, $2) order by event_day_id`,
+    [first!.id, second!.id],
+  );
+  assert.ok(origin.rows.every((row) => row.added_by === "organizer"));
 });
