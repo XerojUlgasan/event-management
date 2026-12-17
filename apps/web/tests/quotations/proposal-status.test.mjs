@@ -462,7 +462,7 @@ for (const [status, salesMilestone, badge, editable] of [
     await render(BookingList, { requestedId: booking.id });
     const dialog = document.querySelector("dialog[open]");
     assert.equal(dialog.querySelector(".badge").textContent, badge);
-    assert.match(dialog.textContent, /Original request.*Ada Santos/);
+    assert.match(dialog.textContent, /Request details.*Ada Santos/);
     assert.match(dialog.textContent, /December 5, 2099.*Time to be arranged/);
     assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);

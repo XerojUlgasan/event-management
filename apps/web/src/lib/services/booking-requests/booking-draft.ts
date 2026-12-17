@@ -86,7 +86,7 @@ function validFields(fields: BookingDraftFields | undefined) {
       ids.has(day.key) ||
       typeof day.date !== "string" ||
       typeof day.guestCount !== "string" ||
-      (day.notes !== undefined && typeof day.notes !== "string") ||
+      typeof day.notes !== "string" ||
       !validPackage(day.package) ||
       !Array.isArray(day.services)
     )
@@ -105,7 +105,7 @@ function validFields(fields: BookingDraftFields | undefined) {
         typeof service?.id === "string" &&
         typeof service.name === "string" &&
         typeof hours === "string" &&
-        (notes === undefined || typeof notes === "string"),
+        typeof notes === "string",
     );
   });
 }
@@ -119,20 +119,7 @@ export function readBookingDraft(): BookingDraft | null {
     if (!draft || !validPackage(draft.item) || !validFields(draft.fields))
       return null;
 
-    return {
-      ...draft,
-      fields: {
-        ...draft.fields,
-        days: draft.fields.days.map((day) => ({
-          ...day,
-          notes: day.notes ?? "",
-          services: day.services.map((service) => ({
-            ...service,
-            notes: service.notes ?? "",
-          })),
-        })),
-      },
-    };
+    return draft;
   } catch {
     return null;
   }
