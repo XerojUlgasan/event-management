@@ -2,6 +2,10 @@ import type {
   Quotation,
   QuotationDraft,
   QuotationPreparation,
+  QuotationHistory,
+  OrganizerQuotationComparison,
+  KeepQuotationInput,
+  SaveQuotationDraftInput,
   SendQuotationInput,
 } from "@event-management/contracts/quotations";
 import { request } from "../../http/request";
@@ -17,28 +21,20 @@ const quote = (id: string) => `/quotations/${encodeURIComponent(id)}`;
 export const getQuotations = (
   id: string,
   admin: boolean,
-  options: { cursor?: string; quotationId?: string; organizerId?: string } = {},
+  options: { eventDayId: string; cursor?: string; organizerId?: string },
 ) => {
-  const query = new URLSearchParams();
+  const query = new URLSearchParams({ eventDayId: options.eventDayId });
 
   if (options.cursor) query.set("cursor", options.cursor);
 
-  if (options.quotationId) query.set("quotationId", options.quotationId);
-
-  type Result = {
-    quotations: Quotation[];
-    nextCursor: string | null;
-    currentOffer: Quotation | null;
-  };
-
   if (options.organizerId)
-    return organizerInquiryRequest<Result>(
+    return organizerInquiryRequest<QuotationHistory>(
       options.organizerId,
       id,
       "/quotations?" + query,
     );
 
-  return request<Result>(
+  return request<QuotationHistory>(
     `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/quotations?${query}`,
   );
 };
@@ -46,26 +42,53 @@ export const getQuotations = (
 export const getQuotation = (id: string) =>
   request<{ quotation: Quotation }>(quote(id));
 
-export const prepareQuotation = (id: string, organizerId?: string) =>
+export const prepareQuotation = (
+  id: string,
+  eventDayId: string,
+  organizerId?: string,
+) =>
   organizerId
     ? organizerInquiryRequest<{ preparation: QuotationPreparation }>(
         organizerId,
         id,
-        "/quotations/prepare",
+        `/quotations/prepare?${new URLSearchParams({ eventDayId })}`,
       )
     : request<{ preparation: QuotationPreparation }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/quotations/prepare`,
+        `/admin/booking-requests/${encodeURIComponent(id)}/quotations/prepare?${new URLSearchParams({ eventDayId })}`,
       );
 
 export const saveQuotationDraft = (
   id: string,
-  body: Omit<SendQuotationInput, "requestId">,
+  body: SaveQuotationDraftInput,
   organizerId: string,
 ) =>
   organizerInquiryRequest<{ draft: QuotationDraft }>(
     organizerId,
     id,
     "/quotations/draft",
+    body,
+  );
+
+export const getQuotationComparison = (
+  organizerId: string,
+  id: string,
+  eventDayId: string,
+) =>
+  organizerInquiryRequest<OrganizerQuotationComparison | null>(
+    organizerId,
+    id,
+    `/quotations/comparison?${new URLSearchParams({ eventDayId })}`,
+  );
+
+export const keepQuotation = (
+  organizerId: string,
+  id: string,
+  body: KeepQuotationInput,
+) =>
+  organizerInquiryRequest<OrganizerQuotationComparison>(
+    organizerId,
+    id,
+    "/quotations/keep",
     body,
   );
 
