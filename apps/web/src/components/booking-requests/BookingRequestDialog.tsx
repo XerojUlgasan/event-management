@@ -364,7 +364,7 @@ export function BookingRequestDialog({
       setBusy(false);
     }
   }
-  function continueForm(event: React.FormEvent<HTMLFormElement>) {
+  function continueForm(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const invalid = validate();
 

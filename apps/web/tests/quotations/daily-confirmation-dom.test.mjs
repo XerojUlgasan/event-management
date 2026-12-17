@@ -98,7 +98,6 @@ test("confirmation submits and displays the selected sent version", async () => 
         organizerId: "org",
         inquiryId: "inquiry",
         eventDayId: "day-2",
-        accepted: true,
         onChange(value) {
           confirmed = value;
         },
@@ -147,7 +146,6 @@ test("wrong-day confirmation never exposes its quote or confirmation action", as
         organizerId: "org",
         inquiryId: "inquiry",
         eventDayId: "day-2",
-        accepted: true,
         onChange() {},
       }),
     );

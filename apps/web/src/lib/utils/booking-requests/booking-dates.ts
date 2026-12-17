@@ -41,40 +41,8 @@ export function dateError(
 
 export const maxInquiryDates = 366;
 
-export type DateSelection = {
-  dates: string[];
-  savedDateNote?: string;
-};
-
-// The old checkbox hid selected dates without clearing them.
-export function restoreDraftDates<T extends DateSelection>({
-  dateFlexible,
-  datePreference,
-  savedDateNote,
-  ...fields
-}: T & { dateFlexible?: unknown; datePreference?: unknown }) {
-  const note = dateFlexible === true ? datePreference : savedDateNote;
-
-  return {
-    ...fields,
-    dates: dateFlexible === true ? [""] : fields.dates,
-    ...(typeof note === "string" && note.trim()
-      ? { savedDateNote: note.trim() }
-      : {}),
-  };
-}
-
-export function requestedDateFields({ dates }: DateSelection) {
-  return {
-    requestedDays: dates
-      .filter(Boolean)
-      .sort()
-      .map((date) => ({ date })),
-  };
-}
-
 export function requestedDateErrors(
-  { dates }: DateSelection,
+  { dates }: { dates: string[] },
   now = new Date(),
 ) {
   const errors: Record<string, string> = {};
