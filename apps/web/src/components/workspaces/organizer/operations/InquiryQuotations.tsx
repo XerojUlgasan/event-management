@@ -58,7 +58,7 @@ export function InquiryQuotations({
           id={inquiry.id}
           eventDayId={day.id}
           admin
-          organizerId={organizer.id}
+          organizer={organizer}
           onChanged={onChange}
         />
       )}

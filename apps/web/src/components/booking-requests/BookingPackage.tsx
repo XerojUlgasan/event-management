@@ -31,7 +31,7 @@ export function BookingPackage({
   id,
   eventDayId,
   admin,
-  organizerId,
+  organizer,
   onChanged,
   editable = true,
   refreshBooking,
@@ -39,12 +39,13 @@ export function BookingPackage({
   id: string;
   eventDayId: string;
   admin: boolean;
-  organizerId?: string;
+  organizer?: { id: string; slug: string };
   editable?: boolean;
   onChanged?: () => void;
   refreshBooking?: () => Promise<void>;
 }) {
   const { notifyError } = useNotifications();
+  const organizerId = organizer?.id;
   const generation = useRequestGeneration();
   const [loaded, setLoaded] = useState<BookingPackageResult | null>(null);
   const [history, setHistory] = useState<PackageHistoryEntry[]>([]);
@@ -380,6 +381,7 @@ export function BookingPackage({
       {loadedIdentity === identity && editing && canEdit && loaded && (
         <PackageEditor
           initial={customPackage ?? loaded.package}
+          organizerSlug={organizer?.slug}
           onClose={() => {
             setEditing(false);
             void load();

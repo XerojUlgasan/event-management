@@ -6,11 +6,14 @@ import {
 } from "../../data/catalog/media";
 import { validateImageFile } from "../../utils/catalog/media-validation";
 
-function discardUpload(id: string | null | undefined) {
-  if (id) void deleteCatalogMedia(id).catch(() => {});
+function discardUpload(id: string | null | undefined, organizerSlug?: string) {
+  if (id) void deleteCatalogMedia(id, organizerSlug).catch(() => {});
 }
 
-export function useThumbnail(initialPreviewUrl: string | null = null) {
+export function useThumbnail(
+  initialPreviewUrl: string | null = null,
+  organizerSlug?: string,
+) {
   // Undefined preserves the saved image. Null explicitly resets it to the default.
   const mediaIdRef = useRef<string | null | undefined>(undefined);
   const activeUpload = useRef<symbol | null>(null);
@@ -26,7 +29,7 @@ export function useThumbnail(initialPreviewUrl: string | null = null) {
   );
 
   const change = (id: string | null, url: string | null) => {
-    discardUpload(mediaIdRef.current);
+    discardUpload(mediaIdRef.current, organizerSlug);
     mediaIdRef.current = id;
     setPreviewUrl(url);
   };
@@ -44,13 +47,13 @@ export function useThumbnail(initialPreviewUrl: string | null = null) {
     setUploading(true);
 
     try {
-      const media = await uploadCatalogMedia(file);
+      const media = await uploadCatalogMedia(file, organizerSlug);
 
       if (!media.id) throw new Error("Upload returned no thumbnail ID.");
 
       if (activeUpload.current === current)
         change(media.id, catalogMediaSrc(media.url));
-      else discardUpload(media.id);
+      else discardUpload(media.id, organizerSlug);
     } catch {
       if (activeUpload.current === current)
         setError("Thumbnail upload failed. Try again.");
@@ -79,7 +82,7 @@ export function useThumbnail(initialPreviewUrl: string | null = null) {
   };
 
   const cancelAndCleanup = () => {
-    discardUpload(mediaIdRef.current);
+    discardUpload(mediaIdRef.current, organizerSlug);
     reset();
   };
 

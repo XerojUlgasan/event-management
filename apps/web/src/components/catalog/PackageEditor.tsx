@@ -58,8 +58,10 @@ export function PackageEditor({
   onClose,
   onSaved,
   saveCustom,
+  organizerSlug,
 }: {
   initial: AdminPackage | null;
+  organizerSlug?: string;
   onClose: () => void;
   onSaved: () => void;
   saveCustom?: (
@@ -74,6 +76,7 @@ export function PackageEditor({
   // Seed the preview URL from the existing imageUrl when editing.
   const thumbnail = useThumbnail(
     initial ? (packageImageSrc(initial.imageUrl ?? null) ?? null) : null,
+    organizerSlug,
   );
 
   const cancel = () => {
@@ -122,6 +125,7 @@ export function PackageEditor({
           : draft
       }
       entity="package"
+      organizerSlug={organizerSlug}
       privateProposal={!!saveCustom}
       saveLabel={saveCustom ? "Save private package" : undefined}
       onClose={cancel}
