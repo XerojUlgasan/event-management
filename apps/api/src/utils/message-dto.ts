@@ -62,7 +62,12 @@ export function messageDto(
       };
     }),
     body: row.body,
-    quotationId: row.quotation_id,
+    ...(row.quotation_id && row.quotation_event_day_id
+      ? {
+          quotationId: row.quotation_id,
+          eventDayId: row.quotation_event_day_id,
+        }
+      : { quotationId: null }),
     ...(role === "admin" && row.inquiry_milestone
       ? { inquiryMilestone: true as const }
       : {}),

@@ -267,15 +267,19 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     const image = await readFile(
       new URL("../../public/images/wedding.jpg", import.meta.url),
     );
-    const media = await read<object>(
-      await page.request.post(adminApi("admin/catalog-media"), {
-        headers: catalogHeaders,
-        multipart: {
-          file: { name: "wedding.jpg", mimeType: "image/jpeg", buffer: image },
-        },
-      }),
-    );
     async function venue(name: string, price: number) {
+      const media = await read<object>(
+        await page.request.post(adminApi("admin/catalog-media"), {
+          headers: catalogHeaders,
+          multipart: {
+            file: {
+              name: "wedding.jpg",
+              mimeType: "image/jpeg",
+              buffer: image,
+            },
+          },
+        }),
+      );
       return read<{ id: string; name: string }>(
         await page.request.post(adminApi("admin/venues"), {
           headers: catalogHeaders,
@@ -317,18 +321,14 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       organizer.id,
       suffix,
     );
-    const firstId = randomUUID();
-    const secondId = randomUUID();
     const days = [
       {
-        eventDayId: secondId,
         date: "2099-07-09",
         guestCount: 35,
         venueId: oldVenue.id,
         services: [{ serviceId: dj.id, requestedHours: 3 }],
       },
       {
-        eventDayId: firstId,
         date: "2099-07-08",
         guestCount: 55,
         venueId: oldVenue.id,
@@ -377,7 +377,13 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     );
     const booking = bookingRequestSchema.parse(created.bookingRequest);
     expect(booking.organizerId).toBe(organizer.id);
-    expect(booking.eventDays.map(({ id }) => id)).toEqual([firstId, secondId]);
+    expect(booking.eventDays.map(({ date }) => date)).toEqual([
+      "2099-07-08",
+      "2099-07-09",
+    ]);
+    const firstId = booking.eventDays[0]!.id;
+    const secondId = booking.eventDays[1]!.id;
+    expect(firstId).not.toBe(secondId);
     expect(booking.eventDays.map(({ guestCount }) => guestCount)).toEqual([
       55, 35,
     ]);
@@ -399,18 +405,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     expect(
       bookingRequestSchema.parse(reloaded.bookingRequest).eventDays,
     ).toEqual(booking.eventDays);
-    const accepted = await read<{ bookingRequest: unknown }>(
-      await page.request.patch(
-        adminApi(`admin/booking-requests/${booking.id}/status`),
-        {
-          headers: catalogHeaders,
-          data: { status: "accepted" },
-        },
-      ),
-    );
-    expect(bookingRequestSchema.parse(accepted.bookingRequest).status).toBe(
-      "accepted",
-    );
+    expect(booking.status).toBe("under_review");
 
     const conversations = await read<{
       conversations: { id: string; bookingRequestId: string }[];
@@ -513,11 +508,13 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
 
     const prepare = async (dayId: string) =>
       quotationPreparationSchema.parse(
-        await read<unknown>(
-          await page.request.get(quoteUrl(`/prepare?eventDayId=${dayId}`), {
-            headers,
-          }),
-        ),
+        (
+          await read<{ preparation: unknown }>(
+            await page.request.get(quoteUrl(`/prepare?eventDayId=${dayId}`), {
+              headers,
+            }),
+          )
+        ).preparation,
       );
 
     const history = async (dayId: string) =>
@@ -543,7 +540,6 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
         : organizerQuotationComparisonSchema.parse(value);
     };
 
-    const missingId = randomUUID();
     const missingBooking = bookingRequestSchema.parse(
       (
         await read<{ bookingRequest: unknown }>(
@@ -552,7 +548,6 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
             submissionKey: randomUUID(),
             requestedDays: [
               {
-                eventDayId: missingId,
                 date: "2099-07-11",
                 guestCount: 20,
                 services: [{ serviceId: unpriced.id, requestedHours: 2 }],
@@ -562,16 +557,19 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
         )
       ).bookingRequest,
     );
+    const missingId = missingBooking.eventDays[0]!.id;
     const missingPath = adminApi(
       `organizer-operations/inquiries/${missingBooking.id}/quotations`,
     );
     const missingPreparation = quotationPreparationSchema.parse(
-      await read<unknown>(
-        await page.request.get(
-          `${missingPath}/prepare?eventDayId=${missingId}`,
-          { headers },
-        ),
-      ),
+      (
+        await read<{ preparation: unknown }>(
+          await page.request.get(
+            `${missingPath}/prepare?eventDayId=${missingId}`,
+            { headers },
+          ),
+        )
+      ).preparation,
     );
 
     const missingItem = missingPreparation.items.find(
@@ -755,7 +753,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
         new URL(response.url()).pathname.endsWith("/quotations/send"),
     );
 
-    await page.getByRole("button", { name: "Send quote", exact: true }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     const sent = await delivery;
     expect(sent.ok()).toBe(true);
     const first = {

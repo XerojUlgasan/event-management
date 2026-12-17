@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { chatMessageSchema } from "@event-management/contracts/messages";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
@@ -225,6 +226,38 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
   assert.equal(otherDay.version, 1);
   assert.equal(sent.totalAmountMinor, 600000);
   assert.equal(otherDay.totalAmountMinor, 500000);
+  const { conversations } = await read(
+    await call(
+      `/messages/conversations?bookingRequestId=${bookingId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  const [thread] = conversations;
+  const latest = chatMessageSchema.parse(thread.lastMessage);
+  assert.equal(latest.quotationId, otherDay.id);
+  assert.equal(latest.eventDayId, saturday);
+  const { messages } = await read(
+    await call(
+      `/messages/conversations/${thread.id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.deepEqual(
+    chatMessageSchema
+      .array()
+      .parse(messages)
+      .map((m) => [m.quotationId, m.eventDayId]),
+    [
+      [sent.id, friday],
+      [otherDay.id, saturday],
+    ],
+  );
   const persisted = await pool.query(
     "select q.event_day_id, q.version, i.name, i.fixed_price_minor::text from event_days_quotations q join event_days_quotations_items i on i.quotation_id=q.id where q.id = $1",
     [sent.id],

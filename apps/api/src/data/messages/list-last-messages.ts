@@ -1,6 +1,6 @@
 import { messageProcessingSelection } from "./message-processing.js";
 import {
-  deliveredQuotationSelection,
+  deliveredQuotationDaySelection,
   handoffAcknowledgementSelection,
 } from "./select-message-columns.js";
 import { messageImagesSelection } from "./message-images.js";
@@ -32,7 +32,8 @@ export async function listLastMessagesData(
       "m.sender_id",
       "m.sender_role",
       "m.body",
-      deliveredQuotationSelection,
+      "m.quotation_id",
+      deliveredQuotationDaySelection,
       "m.shared_catalog",
       "m.catalog_browse",
       "m.catalog_recommendations",
