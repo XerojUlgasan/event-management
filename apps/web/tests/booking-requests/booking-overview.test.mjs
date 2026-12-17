@@ -20,14 +20,21 @@ test("the booking overview keeps selections and attendance on their own days", a
     logLevel: "silent",
   });
   try {
-    const [{ BookingOverview }, React, { renderToStaticMarkup }] =
-      await Promise.all([
-        server.ssrLoadModule(
-          "/src/components/booking-requests/BookingOverview.tsx",
-        ),
-        import("react"),
-        import("react-dom/server"),
-      ]);
+    const [
+      { BookingOverview },
+      { requestedSummary, CapacityNotice },
+      React,
+      { renderToStaticMarkup },
+    ] = await Promise.all([
+      server.ssrLoadModule(
+        "/src/components/booking-requests/BookingOverview.tsx",
+      ),
+      server.ssrLoadModule(
+        "/src/components/booking-requests/BookingRequestDisplay.tsx",
+      ),
+      import("react"),
+      import("react-dom/server"),
+    ]);
     const service = (name, requestedHours) => ({
       serviceId: name,
       name,
@@ -66,6 +73,20 @@ test("the booking overview keeps selections and attendance on their own days", a
       /Feb 1, 2027[\s\S]*Hall A[\s\S]*40[\s\S]*Food · 6 h[\s\S]*Feb 2, 2027[\s\S]*Hall B[\s\S]*80[\s\S]*Music · 3 h/,
     );
     assert.match(markup, /Welcome guests/);
+    assert.equal(requestedSummary(item), "Feb 1, 2027 + 1 more");
+    const capacityMarkup = renderToStaticMarkup(
+      React.createElement(CapacityNotice, {
+        booking: {
+          ...item,
+          eventDays: item.eventDays.map((day) => ({
+            ...day,
+            packageMaxGuests: day.id === "first" ? 30 : 100,
+          })),
+        },
+      }),
+    );
+    assert.match(capacityMarkup, /Feb 1, 2027.*capacity of 30/);
+    assert.doesNotMatch(capacityMarkup, /Feb 2, 2027/);
   } finally {
     await server.close();
   }

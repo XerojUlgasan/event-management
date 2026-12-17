@@ -1,11 +1,9 @@
 import {
   inquiryTerminalState,
+  type BookingEventDay,
+  type EventDayStatus,
   type SalesMilestone,
 } from "@event-management/contracts/booking-requests";
-import type {
-  BookingEventDay,
-  EventDayStatus,
-} from "@event-management/contracts/inquiry-workflow";
 import { Badge, type BadgeTone } from "@event-management/ui";
 import type { ReactNode } from "react";
 import {
@@ -15,7 +13,6 @@ import {
   formatEnPhDateTime,
 } from "../../lib/utils/formatting/dates";
 import { localInput } from "../../lib/utils/event-days/event-day-time";
-import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
 import type {
   BookingRequest,
   BookingStatus,
@@ -85,12 +82,9 @@ export function BookingStatusBadge({
 }
 
 export function requestedSummary(item: BookingRequest) {
-  const days = item.requestedDays;
+  const days = [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date));
 
-  if (!days?.length)
-    return item.inquiryDetails.dateFlexible
-      ? "Flexible date"
-      : "Date not provided";
+  if (!days.length) return "Date not provided";
 
   return `${bookingDate(days[0].date)}${days.length > 1 ? ` + ${days.length - 1} more` : ""}`;
 }
@@ -194,19 +188,12 @@ export function BookingEventDays({
             Replacement date · {bookingDate(replacement.date)}
           </p>
         )}
-        {(day.venueName ||
-          day.venueDetails ||
-          day.setup ||
-          day.services.length > 0) && (
+        {(day.venueName || day.setup || day.services.length > 0) && (
           <dl className="booking-day-arrangements">
-            {(day.venueName || day.venueDetails) && (
+            {day.venueName && (
               <div>
                 <dt>Venue</dt>
-                <dd>
-                  {[day.venueName, day.venueDetails]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </dd>
+                <dd>{day.venueName}</dd>
               </div>
             )}
             {day.setup && (
@@ -220,10 +207,10 @@ export function BookingEventDays({
                 <dt>Services</dt>
                 <dd>
                   <ul>
-                    {day.services.map(({ serviceId, name, hours }) => (
+                    {day.services.map(({ serviceId, name, requestedHours }) => (
                       <li key={serviceId ?? name}>
                         {name}
-                        {hours != null && ` · ${hours} h`}
+                        {requestedHours != null && ` · ${requestedHours} h`}
                       </li>
                     ))}
                   </ul>
@@ -239,94 +226,25 @@ export function BookingEventDays({
 }
 
 export function CurrentPackage({ booking }: { booking: BookingRequest }) {
-  return (
-    <>
-      {booking.packageName && booking.packagePrice && (
-        <p className="booking-details-note">
-          Current package · {booking.packageName} ·{" "}
-          {formatPesosFromMinor(booking.packagePrice.amountMinor)}
-          {booking.packageMaxGuests != null &&
-            ` · up to ${booking.packageMaxGuests} guests`}
-        </p>
-      )}
-      <CapacityNotice booking={booking} />
-    </>
-  );
+  return <CapacityNotice booking={booking} />;
 }
 
 export function CapacityNotice({ booking }: { booking: BookingRequest }) {
-  if (!booking.exceedsGuestCapacity) return null;
-
-  return (
-    <p className="booking-details-note">
-      The guest count exceeds the selected package’s capacity
-      {booking.packageMaxGuests != null && ` of ${booking.packageMaxGuests}`}.
-    </p>
+  const overCapacity = booking.eventDays.filter(
+    (day) =>
+      day.guestCount != null &&
+      day.packageMaxGuests != null &&
+      day.guestCount > day.packageMaxGuests,
   );
-}
-
-const agreementLabels = {
-  timeZone: "Time zone",
-  guestCount: "Guest count",
-  venue: "Venue",
-  commitments: "Commitments",
-  packageName: "Package",
-  services: "Services",
-  budget: "Budget",
-} satisfies Partial<Record<keyof BookingRequest["resolvedDetails"], string>>;
-
-export function ScopeFields({
-  scope,
-  servicesLabel = "Services",
-  requestedDates,
-}: {
-  servicesLabel?: string;
-  requestedDates?: string;
-  scope: BookingRequest["resolvedDetails"];
-}) {
+  if (!overCapacity.length) return null;
   return (
     <>
-      {requestedDates && (
-        <div>
-          <dt>Requested dates</dt>
-          <dd>{requestedDates}</dd>
-        </div>
-      )}
-      {(Object.keys(agreementLabels) as (keyof typeof agreementLabels)[]).map(
-        (key) => {
-          const value = scope[key];
-
-          if (value === undefined) return null;
-
-          return (
-            <div key={key}>
-              <dt>
-                {key === "services" ? servicesLabel : agreementLabels[key]}
-              </dt>
-              <dd>{value ?? "Not provided"}</dd>
-            </div>
-          );
-        },
-      )}
+      {overCapacity.map((day) => (
+        <p key={day.id} className="booking-details-note">
+          {bookingDate(day.date)}: guest count exceeds the selected package’s
+          capacity of {day.packageMaxGuests}.
+        </p>
+      ))}
     </>
-  );
-}
-
-export function AgreedDetails({
-  booking,
-  className,
-}: {
-  booking: BookingRequest;
-  className?: string;
-}) {
-  if (!Object.keys(booking.agreedDetails).length) return null;
-
-  return (
-    <section className="booking-agreement">
-      <h3>Agreed details</h3>
-      <dl className={className}>
-        <ScopeFields scope={booking.agreedDetails} />
-      </dl>
-    </section>
   );
 }

@@ -3,73 +3,21 @@ import type {
   BookingStatus,
   CustomerBookingFilters,
   CustomerBookingOptions,
-  SalesMilestone,
+  BookingRequest,
+  CreateBookingRequestInput,
 } from "@event-management/contracts/booking-requests";
-import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
-import type {
-  PackagePrice,
-  ServicePricing,
-} from "@event-management/contracts/catalog";
-import type {
-  BookingEventDay,
-  InquiryAgreedScope,
-  InquirySubmittedScope,
-} from "@event-management/contracts/inquiry-workflow";
+import type { ServicePricing } from "@event-management/contracts/catalog";
 import { request } from "../../http/request";
 import { organizerInquiryRequest } from "./organizer-operations";
 
-export type { BookingStatus } from "@event-management/contracts/booking-requests";
+export type {
+  BookingStatus,
+  BookingRequest,
+  BookingEventDay,
+  CreateBookingRequestInput,
+} from "@event-management/contracts/booking-requests";
 
 export type BookingService = ReviewedBookingService;
-
-export type BookingRequestInput = {
-  requestedAddons?: {
-    serviceId: string;
-    serviceUpdatedAt: string;
-    hours: number;
-  }[];
-  packageId?: string | null;
-  packageUpdatedAt?: string;
-  conversationId?: string;
-  eventType: string;
-  dateFlexible?: boolean;
-  datePreference?: string;
-  requestedDays: { date: string }[];
-  timeZone: string;
-  contactName: string;
-  phoneNumber: string;
-  specialRequests?: string;
-};
-
-export type BookingRequest = {
-  eventType: string;
-  timeZone: string;
-  inquiryDetails: InquiryDetails;
-  agreedDetails: InquiryAgreedScope;
-  resolvedDetails: InquirySubmittedScope;
-  eventDays: BookingEventDay[];
-  requestedDays:
-    Pick<BookingEventDay, "id" | "date" | "startsAt" | "endsAt">[] | null;
-  durationMode: "one_day" | "multi_day" | null;
-  requestedDayCount: number | null;
-  durationHours: number | null;
-  requestedServices: BookingService[];
-  id: string;
-  reference: string;
-  organizerId?: string;
-  salesMilestone?: SalesMilestone | null;
-  organizerName?: string | null;
-  customerId: string;
-  packageId: string | null;
-  packageName: string | null;
-  packagePrice: PackagePrice | null;
-  packageMaxGuests: number | null;
-  status: BookingStatus;
-  exceedsGuestCapacity: boolean;
-  submittedAt: string;
-  createdAt: string;
-  updatedAt: string;
-};
 
 export type BookingRequestFilters = {
   status?: BookingStatus;
@@ -78,7 +26,7 @@ export type BookingRequestFilters = {
   limit?: number;
 };
 
-export const createBookingRequest = (body: BookingRequestInput) =>
+export const createBookingRequest = (body: CreateBookingRequestInput) =>
   request<{ bookingRequest: BookingRequest }>("/booking-requests", body);
 
 export function getMyBookingRequests(

@@ -1,6 +1,6 @@
 import "../../styles/booking-requests/event-drawer.css";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import type { BookingEventDay } from "@event-management/contracts/inquiry-workflow";
+import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   Button,
   FormField,
@@ -30,7 +30,6 @@ import { BookingIntake } from "./BookingIntake";
 import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
-  AgreedDetails,
   BookingEventDate,
   BookingEventDays,
   CurrentPackage,
@@ -248,15 +247,10 @@ export function BookingDetails({
                     <BookingEventDate
                       date={null}
                       fallback={requestedSummary(item)}
-                    >
-                      {details.datePreference && (
-                        <p>{details.datePreference}</p>
-                      )}
-                    </BookingEventDate>
+                    ></BookingEventDate>
                   )}
                 </section>
                 <BookingOverview item={item} />
-                <AgreedDetails booking={item} />
                 <CurrentPackage booking={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
