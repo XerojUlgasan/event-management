@@ -197,7 +197,7 @@ test("calendar counts scheduled rows, filters by date, and uses scoped inquiry l
   );
   assert.equal(
     next.querySelector("a").getAttribute("href"),
-    `${workspaceHref}/messages?inquiry=wedding%2Finquiry`,
+    `${workspaceHref}/messages?inquiry=wedding%2Finquiry&panel=booking&eventDayId=overnight`,
   );
   assert.match(agenda.textContent, /Reception.*Asia\/Singapore/);
 
@@ -318,10 +318,13 @@ test("Schedule opens the selected day's timeline and preserves the inquiry link"
       undefined,
     ],
   );
-  assert.equal(
-    document.querySelectorAll(
-      `a[href="${workspaceHref}/messages?inquiry=${inquiryId}"]`,
-    ).length,
-    3,
+  assert.deepEqual(
+    cards.map((card) =>
+      card.querySelector('a[href*="/messages?"]').getAttribute("href"),
+    ),
+    [1, 2, 3].map(
+      (n) =>
+        `${workspaceHref}/messages?inquiry=${inquiryId}&panel=booking&eventDayId=day-${n}`,
+    ),
   );
 });
