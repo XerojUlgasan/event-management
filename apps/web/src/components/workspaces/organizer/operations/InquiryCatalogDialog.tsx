@@ -57,7 +57,7 @@ export function InquiryCatalogDialog({
   onClose: () => void;
 } & (
   | {
-      pickKind?: "venue" | "service";
+      pickKind?: "venue" | "service" | "package";
       onSelect: (item: InquiryCatalogItem) => void;
       daySelection?: never;
       dayLabel?: never;

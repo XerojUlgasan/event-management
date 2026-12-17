@@ -283,8 +283,15 @@ function InquiryDetails({
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
   const [planningRevision, setPlanningRevision] = useState(0);
-  const [confirmed, setConfirmed] = useState(false);
   const { bookingRequest, attention } = inquiry;
+  const [selectedDayId, setSelectedDayId] = useState(
+    bookingRequest.eventDays[0]?.id,
+  );
+
+  useEffect(() => {
+    if (!bookingRequest.eventDays.some(({ id }) => id === selectedDayId))
+      setSelectedDayId(bookingRequest.eventDays[0]?.id);
+  }, [bookingRequest.eventDays, selectedDayId]);
   const inquiryId = bookingRequest.id;
 
   const activeTab = panels.some(({ value }) => value === tab)
@@ -316,6 +323,8 @@ function InquiryDetails({
   }
 
   function openPlanning(dayId?: string) {
+    if (dayId) setSelectedDayId(dayId);
+
     setPlanningRequest({ dayId });
     openLinkedTab("planning");
   }
@@ -330,8 +339,8 @@ function InquiryDetails({
       organizerId={organizerId}
       inquiryId={inquiryId}
       eventType={bookingRequest.eventType?.trim() || "Event inquiry"}
-      datePreference={bookingRequest.inquiryDetails.datePreference}
-      dateFlexible={bookingRequest.inquiryDetails.dateFlexible}
+      selectedDayId={selectedDayId}
+      onSelectDay={setSelectedDayId}
       planningActive={activeTab === "planning"}
       planningRequest={planningRequest}
       refreshVersion={`${workflowVersion}:${inquiryTerminalState(bookingRequest)}`}
@@ -393,30 +402,36 @@ function InquiryDetails({
                 </div>
               )}
               {value === "planning" && visited.has(value) && planning}
-              {value === "quotes" && canQuote && visited.has(value) && (
-                <InquiryQuotations
-                  key={inquiryId}
-                  inquiry={bookingRequest}
-                  organizer={{ id: organizerId, slug: organizerSlug }}
-                  planningRevision={planningRevision}
-                  planningAvailable={planningAvailable}
-                  onChange={() => {
-                    setWorkflowVersion((version) => version + 1);
-                    refreshConfirmation();
-                  }}
-                  readOnly={
-                    confirmed || !!(attention?.closed || attention?.confirmed)
-                  }
-                  onOpenPlanning={openPlanning}
-                  onOpenBooking={() => openLinkedTab("booking")}
-                />
-              )}
-              {value === "booking" && visited.has(value) && (
+              {value === "quotes" &&
+                canQuote &&
+                selectedDayId &&
+                visited.has(value) && (
+                  <InquiryQuotations
+                    key={inquiryId}
+                    eventDayId={selectedDayId}
+                    inquiry={bookingRequest}
+                    organizer={{ id: organizerId, slug: organizerSlug }}
+                    planningRevision={planningRevision}
+                    planningAvailable={planningAvailable}
+                    onChange={() => {
+                      setWorkflowVersion((version) => version + 1);
+                      refreshConfirmation();
+                    }}
+                    readOnly={!!inquiryTerminalState(bookingRequest)}
+                    onOpenPlanning={openPlanning}
+                    onOpenBooking={() => openLinkedTab("booking")}
+                  />
+                )}
+              {value === "booking" && selectedDayId && visited.has(value) && (
                 <InquiryConfirmationPanel
                   key={inquiryId}
                   organizerId={organizerId}
                   inquiryId={inquiryId}
-                  accepted={bookingRequest.status === "accepted"}
+                  eventDayId={selectedDayId}
+                  accepted={bookingRequest.eventDays.some(
+                    (day) =>
+                      day.id === selectedDayId && day.status === "scheduled",
+                  )}
                   onOpenPlanning={openPlanning}
                   preparationHref={
                     canOpenPreparation
@@ -427,8 +442,6 @@ function InquiryDetails({
                       : undefined
                   }
                   onChange={(bookingConfirmed) => {
-                    if (bookingConfirmed) setConfirmed(true);
-
                     setWorkflowVersion((version) => version + 1);
 
                     if (!bookingConfirmed)
@@ -837,12 +850,8 @@ function OrganizerThreadContent({
   const attention = inquiry?.attention;
   const inquiryId = inquiry?.bookingRequest.id;
   const closed = attention?.closed;
-  const confirmed = attention?.confirmed;
   const canWorkInquiry =
-    !!inquiry &&
-    !closed &&
-    !confirmed &&
-    !inquiryTerminalState(inquiry.bookingRequest);
+    !!inquiry && !closed && !inquiryTerminalState(inquiry.bookingRequest);
 
   const [visible, setVisible] = useState(
     () =>
@@ -875,7 +884,10 @@ function OrganizerThreadContent({
   const [details, setDetails] = useState<InquiryDetailsTab | undefined>(
     inquiry ? initialDetailsTab : undefined,
   );
-  const [quotationId, setQuotationId] = useState<string | null>(null);
+  const [selectedQuotation, setSelectedQuotation] = useState<{
+    quotationId: string;
+    eventDayId: string;
+  } | null>(null);
   const [draft, setDraft] = useState("");
   const [waitForReply, setWaitForReply] = useState(false);
   const [replyOptionsOpen, setReplyOptionsOpen] = useState(false);
@@ -1200,11 +1212,17 @@ function OrganizerThreadContent({
                 )}
                 {canQuote &&
                   conversation.bookingRequestId &&
-                  message.quotationId && (
+                  message.quotationId &&
+                  message.eventDayId && (
                     <Button
                       variant="secondary"
                       size="small"
-                      onClick={() => setQuotationId(message.quotationId)}
+                      onClick={() =>
+                        setSelectedQuotation({
+                          quotationId: message.quotationId!,
+                          eventDayId: message.eventDayId!,
+                        })
+                      }
                     >
                       View quotation
                     </Button>
@@ -1376,11 +1394,12 @@ function OrganizerThreadContent({
           onClose={() => setDetails(undefined)}
         />
       )}
-      {canQuote && conversation.bookingRequestId && quotationId && (
-        <Dialog title="Quotation" onClose={() => setQuotationId(null)}>
+      {canQuote && conversation.bookingRequestId && selectedQuotation && (
+        <Dialog title="Quotation" onClose={() => setSelectedQuotation(null)}>
           <BookingQuotations
             bookingId={conversation.bookingRequestId}
-            quotationId={quotationId}
+            quotationId={selectedQuotation.quotationId}
+            eventDayId={selectedQuotation.eventDayId}
             organizerId={organizerId}
             admin
           />

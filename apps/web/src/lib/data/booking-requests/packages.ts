@@ -10,21 +10,28 @@ import { organizerInquiryRequest } from "./organizer-operations";
 export type BookingPackageResult = {
   package: CatalogPackage | null;
   bookingUpdatedAt: string;
+  customPackage?: CatalogPackage | null;
 };
 
 export const getBookingPackage = (
   id: string,
+  eventDayId: string,
   admin: boolean,
   organizerId?: string,
 ) =>
   organizerId
-    ? organizerInquiryRequest<BookingPackageResult>(organizerId, id, "/package")
+    ? organizerInquiryRequest<BookingPackageResult>(
+        organizerId,
+        id,
+        `/package?eventDayId=${encodeURIComponent(eventDayId)}`,
+      )
     : request<BookingPackageResult>(
-        `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/package`,
+        `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/package?eventDayId=${encodeURIComponent(eventDayId)}`,
       );
 
 export const saveBookingPackage = (
   id: string,
+  eventDayId: string,
   content: PackageContent,
   revisions: {
     expectedBookingUpdatedAt: string;
@@ -38,6 +45,7 @@ export const saveBookingPackage = (
     `/admin/booking-requests/${encodeURIComponent(id)}/custom-package`,
     {
       ...content,
+      eventDayId,
       ...revisions,
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },
@@ -48,6 +56,7 @@ export const saveBookingPackage = (
 export const createInquiryProposal = (
   organizerId: string,
   id: string,
+  eventDayId: string,
   content: Pick<PackageContent, "name" | "maxGuests" | "price"> & {
     expectedBookingUpdatedAt: string;
   },
@@ -55,7 +64,7 @@ export const createInquiryProposal = (
   organizerInquiryRequest<{
     package: CatalogPackage;
     bookingRequest: BookingRequest;
-  }>(organizerId, id, "/custom-package", content);
+  }>(organizerId, id, "/custom-package", { ...content, eventDayId });
 
 export type PackageHistoryEntry = {
   id: string;
@@ -67,20 +76,11 @@ export type PackageHistoryEntry = {
   createdAt: string;
 };
 
-export const getBookingPackageHistory = (id: string, cursor?: string) =>
-  request<{ history: PackageHistoryEntry[]; nextCursor: string | null }>(
-    `/admin/booking-requests/${encodeURIComponent(id)}/package-history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-  );
-
-export const assignBookingPackage = (
+export const getBookingPackageHistory = (
   id: string,
-  body: {
-    packageId: string;
-    expectedBookingUpdatedAt: string;
-    packageUpdatedAt?: string;
-  },
+  eventDayId: string,
+  cursor?: string,
 ) =>
-  request<{ bookingRequest: BookingRequest }>(
-    `/admin/booking-requests/${encodeURIComponent(id)}/package`,
-    body,
+  request<{ history: PackageHistoryEntry[]; nextCursor: string | null }>(
+    `/admin/booking-requests/${encodeURIComponent(id)}/package-history?eventDayId=${encodeURIComponent(eventDayId)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   );
