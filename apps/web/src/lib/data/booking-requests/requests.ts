@@ -1,4 +1,3 @@
-import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import type {
   BookingStatus,
   CustomerBookingFilters,
@@ -6,9 +5,7 @@ import type {
   BookingRequest,
   CreateBookingRequestInput,
 } from "@event-management/contracts/booking-requests";
-import type { ServicePricing } from "@event-management/contracts/catalog";
 import { request } from "../../http/request";
-import { organizerInquiryRequest } from "./organizer-operations";
 
 export type {
   BookingStatus,
@@ -16,8 +13,6 @@ export type {
   BookingEventDay,
   CreateBookingRequestInput,
 } from "@event-management/contracts/booking-requests";
-
-export type BookingService = ReviewedBookingService;
 
 export type BookingRequestFilters = {
   status?: BookingStatus;
@@ -154,68 +149,3 @@ export const getAdminBookingStatusHistory = (id: string, cursor?: string) => {
     `/admin/booking-requests/${encodeURIComponent(id)}/status-history?${query}`,
   );
 };
-
-export type BookingAddonInput = {
-  expectedBookingUpdatedAt: string;
-  totalHours: number | null;
-  pricing: ServicePricing;
-};
-
-export const addBookingAddon = (
-  id: string,
-  body: BookingAddonInput & { serviceId: string },
-  organizerId?: string,
-) =>
-  organizerId
-    ? organizerInquiryRequest<{ bookingRequest: BookingRequest }>(
-        organizerId,
-        id,
-        "/addons",
-        body,
-      )
-    : request<{ bookingRequest: BookingRequest }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/addons`,
-        body,
-      );
-
-export const updateBookingAddon = (
-  id: string,
-  addonId: string,
-  body: BookingAddonInput,
-  organizerId?: string,
-) =>
-  organizerId
-    ? organizerInquiryRequest<{ bookingRequest: BookingRequest }>(
-        organizerId,
-        id,
-        "/addons/" + encodeURIComponent(addonId),
-        body,
-        "PATCH",
-      )
-    : request<{ bookingRequest: BookingRequest }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/addons/${encodeURIComponent(addonId)}`,
-        body,
-        undefined,
-        "PATCH",
-      );
-
-export const removeBookingAddon = (
-  id: string,
-  addonId: string,
-  expectedBookingUpdatedAt: string,
-  organizerId?: string,
-) =>
-  organizerId
-    ? organizerInquiryRequest<{ bookingRequest: BookingRequest }>(
-        organizerId,
-        id,
-        "/addons/" + encodeURIComponent(addonId),
-        { expectedBookingUpdatedAt },
-        "DELETE",
-      )
-    : request<{ bookingRequest: BookingRequest }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/addons/${encodeURIComponent(addonId)}`,
-        { expectedBookingUpdatedAt },
-        undefined,
-        "DELETE",
-      );

@@ -8,6 +8,7 @@ import {
   Input,
   NativeDialog,
   notificationErrorMessage,
+  Select,
   Tabs,
   useNotifications,
 } from "@event-management/ui";
@@ -67,6 +68,14 @@ export function BookingDetails({
   requestActions: ReactNode;
 }) {
   const [pageTab, setPageTab] = useState<string>(initialSection);
+  const [selectedDayId, setSelectedDayId] = useState(
+    () =>
+      [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
+      "",
+  );
+  const selectedDay =
+    item.eventDays.find((day) => day.id === selectedDayId) ??
+    [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0];
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
@@ -87,7 +96,12 @@ export function BookingDetails({
 
   useEffect(() => {
     let active = true;
-    void getLatestSentQuotation(item.id, false).then(
+    if (!selectedDay) {
+      setQuoteState("missing");
+      return;
+    }
+    setQuoteState("loading");
+    void getLatestSentQuotation(item.id, false, selectedDay.id).then(
       (quote) => {
         if (active) setQuoteState(quote ? "available" : "missing");
       },
@@ -99,7 +113,7 @@ export function BookingDetails({
     return () => {
       active = false;
     };
-  }, [item.id]);
+  }, [item.id, selectedDay?.id]);
 
   useEffect(() => {
     if (pageTab === "quotation" && focusQuotation.current) {
@@ -164,6 +178,25 @@ export function BookingDetails({
           aria-label="Booking sections"
           items={sections}
         />
+        {item.eventDays.length > 0 && (
+          <FormField label="Event day">
+            {(props) => (
+              <Select
+                {...props}
+                value={selectedDay?.id ?? ""}
+                onChange={(event) => setSelectedDayId(event.target.value)}
+              >
+                {[...item.eventDays]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((day) => (
+                    <option key={day.id} value={day.id}>
+                      {bookingDate(day.date)}
+                    </option>
+                  ))}
+              </Select>
+            )}
+          </FormField>
+        )}
         <div
           key={section.value}
           ref={pageTab === "quotation" ? quotationPanel : undefined}
@@ -293,17 +326,25 @@ export function BookingDetails({
                 </div>
               </div>
               <p className="booking-details-record">
-                {item.reference} · Submitted{" "}
-                {bookingDateTime(item.submittedAt, item.timeZone)}
+                Submitted {bookingDateTime(item.submittedAt, item.timeZone)}
               </p>
               {requestActions}
             </>
           )}
-          {pageTab === "package" && (
-            <BookingPackage id={item.id} admin={false} />
+          {pageTab === "package" && selectedDay && (
+            <BookingPackage
+              id={item.id}
+              eventDayId={selectedDay.id}
+              admin={false}
+            />
           )}
-          {pageTab === "quotation" && (
-            <Quotations bookingId={item.id} admin={false} />
+          {pageTab === "quotation" && selectedDay && (
+            <Quotations
+              bookingId={item.id}
+              eventDayId={selectedDay.id}
+              eventDate={selectedDay.date}
+              admin={false}
+            />
           )}
         </div>
       </div>

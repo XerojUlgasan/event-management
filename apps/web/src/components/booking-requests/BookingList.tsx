@@ -707,7 +707,7 @@ function AdminBookingList() {
                           event.stopPropagation();
                           navigateWorkspace(adminBookingRequestPath(item.id));
                         }}
-                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.requestedDays?.[0]?.date ?? null)} · ${item.inquiryDetails.contact.name}`}
+                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.eventDays[0]?.date ?? null)} · ${item.inquiryDetails.contact.name}`}
                       >
                         {shortDate(item.submittedAt)}{" "}
                         <span aria-hidden="true">↗</span>
@@ -717,7 +717,13 @@ function AdminBookingList() {
                     <td>
                       {item.eventType}
                       <small>
-                        {item.packageName ?? "No catalog package selected"}
+                        {Array.from(
+                          new Set(
+                            item.eventDays.flatMap((day) =>
+                              day.packageName ? [day.packageName] : [],
+                            ),
+                          ),
+                        ).join(", ") || "No catalog package selected"}
                       </small>
                     </td>
                     <td>{item.inquiryDetails.contact.name}</td>
