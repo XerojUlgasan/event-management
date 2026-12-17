@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   inquiryCheckSchema,
   inquiryConsultationSchema,
@@ -8,10 +9,55 @@ import {
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
-import { sql, type Kysely, type Transaction } from "kysely";
-import type { DB } from "../../db/types.js";
+import { type Kysely, type Transaction } from "kysely";
+import type { DB, JsonObject, QuotationChangeType } from "../../db/types.js";
 
 type Target = { organizerId: string; bookingId: string };
+
+// The caller locks the booking and then its event day before changing either.
+export async function recordDayQuotationReviews(
+  trx: Transaction<DB>,
+  input: {
+    bookingId: string;
+    eventDayId: string;
+    actorId: string;
+    changes: Array<{
+      type: QuotationChangeType;
+      previous: JsonObject;
+      current: JsonObject;
+    }>;
+  },
+) {
+  const changes = input.changes.filter(
+    ({ previous, current }) => !isDeepStrictEqual(previous, current),
+  );
+  if (!changes.length) return;
+
+  const quote = await trx
+    .selectFrom("event_days_quotations as quote")
+    .innerJoin("event_days as day", "day.id", "quote.event_day_id")
+    .select("quote.id")
+    .where("day.booking_request_id", "=", input.bookingId)
+    .where("day.id", "=", input.eventDayId)
+    .where("quote.status", "=", "sent")
+    .executeTakeFirst();
+  if (!quote) return;
+
+  await trx
+    .insertInto("event_days_quotation_reviews")
+    .values(
+      changes.map(({ type, previous, current }) => ({
+        quotation_id: quote.id,
+        change_type: type,
+        previous_snapshot: JSON.stringify(previous),
+        current_snapshot: JSON.stringify(current),
+        changed_by: input.actorId,
+        reviewed_by: null,
+        reviewed_at: null,
+      })),
+    )
+    .execute();
+}
 
 export async function listInquiryChecks(db: Kysely<DB>, target: Target) {
   const rows = await db
@@ -33,7 +79,7 @@ export async function listInquiryChecks(db: Kysely<DB>, target: Target) {
   return rows.map((row) =>
     inquiryCheckSchema.parse({
       group: row.check_type,
-      dayId: row.event_day_id,
+      eventDayId: row.event_day_id,
       status: row.status,
       note: row.note,
       checkedBy: row.checked_by,
@@ -65,16 +111,11 @@ export async function recordInquiryCheck(
       booking_request_id: target.bookingId,
       organizer_id: target.organizerId,
       check_type: check.group,
-      event_day_id: check.dayId,
+      event_day_id: check.eventDayId,
       ...values,
     })
     .onConflict((oc) =>
-      check.dayId
-        ? oc.columns(["event_day_id", "check_type"]).doUpdateSet(values)
-        : oc
-            .column("booking_request_id")
-            .where("event_day_id", "is", sql.lit(null))
-            .doUpdateSet(values),
+      oc.columns(["event_day_id", "check_type"]).doUpdateSet(values),
     )
     .execute();
 }
@@ -95,9 +136,9 @@ export async function markStaleInquiryChecks(
     .where("booking_request_id", "=", target.bookingId)
     .where((eb) =>
       eb.or(
-        stale.map(({ dayId, group }) =>
+        stale.map(({ eventDayId, group }) =>
           eb.and([
-            eb("event_day_id", dayId ? "=" : "is", dayId),
+            eb("event_day_id", "=", eventDayId),
             eb("check_type", "=", group),
           ]),
         ),
