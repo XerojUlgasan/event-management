@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect as playwrightExpect, test, type Page } from "@playwright/test";
+import {
+  quotationHistorySchema,
+  quotationSchema,
+} from "@event-management/contracts/quotations";
 import type { DirectoryOrganizer } from "../../src/lib/data/catalog/public-discovery";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
@@ -392,6 +396,117 @@ test("a mobile booking conversation keeps the organizer name above the controls"
     ).toHaveAttribute("aria-expanded", "true");
   } finally {
     await page.request.post("/v1/auth/logout");
+  }
+});
+
+test("a customer reopens the exact daily quotation and another customer is denied", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.goto("/login");
+  await signIn(page, fixtures.customerEmails[0]!);
+  await page.waitForURL((url) => url.pathname.startsWith("/app/"));
+
+  const strangerContext = await browser.newContext({ baseURL });
+  const stranger = await strangerContext.newPage();
+
+  try {
+    const me = await page.request.get("/v1/me");
+    expect(me.ok()).toBe(true);
+    const customerProfile = await me.json();
+    expect(customerProfile.role).toBe("customer");
+    expect(customerProfile.email).toBe(fixtures.customerEmails[0]);
+
+    const inbox = await page.request.get("/v1/messages/conversations");
+    expect(inbox.ok()).toBe(true);
+    const { conversations } = (await inbox.json()) as {
+      conversations: { id: string; bookingRequestId: string | null }[];
+    };
+    let bookingConversation: (typeof conversations)[number] | undefined;
+    let selected: ReturnType<typeof quotationSchema.parse> | undefined;
+    for (const chat of conversations) {
+      if (!chat.bookingRequestId) continue;
+      const bookingResponse = await page.request.get(
+        `/v1/booking-requests/${chat.bookingRequestId}`,
+      );
+      expect(bookingResponse.ok()).toBe(true);
+      const { bookingRequest } = (await bookingResponse.json()) as {
+        bookingRequest: { eventDays: { id: string }[] };
+      };
+      for (const day of bookingRequest.eventDays) {
+        const response = await page.request.get(
+          `/v1/booking-requests/${chat.bookingRequestId}/quotations?eventDayId=${day.id}`,
+        );
+        expect(response.ok()).toBe(true);
+        const history = quotationHistorySchema.parse(await response.json());
+        expect(history.eventDayId).toBe(day.id);
+        selected = history.quotations[0];
+        if (selected) break;
+      }
+      if (selected) bookingConversation = chat;
+      if (selected) break;
+    }
+    expect(
+      selected,
+      "Seed a sent daily quotation for this booking",
+    ).toBeTruthy();
+    const quotation = selected!;
+    const bookingId = bookingConversation!.bookingRequestId!;
+    const detail = await page.request.get(`/v1/quotations/${quotation.id}`);
+    expect(detail.ok()).toBe(true);
+    expect(quotationSchema.parse((await detail.json()).quotation)).toEqual(
+      quotation,
+    );
+
+    const url = `/app/messages?conversation=${bookingConversation!.id}&quotation=${quotation.id}&eventDayId=${quotation.eventDayId}`;
+    await page.goto(url);
+    const dialog = page.getByRole("dialog", { name: "Quotation", exact: true });
+    const total = new Intl.NumberFormat("en-PH", {
+      style: "currency",
+      currency: "PHP",
+    }).format(quotation.totalAmountMinor / 100);
+    await expect(
+      dialog.getByText(total, { exact: true }).first(),
+    ).toBeVisible();
+    for (const item of quotation.items)
+      await expect(
+        dialog.getByText(item.name, { exact: true }).first(),
+      ).toBeVisible();
+    await page.reload();
+    await expect(
+      dialog.getByText(total, { exact: true }).first(),
+    ).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("quotation")).toBe(
+      quotation.id,
+    );
+    expect(new URL(page.url()).searchParams.get("eventDayId")).toBe(
+      quotation.eventDayId,
+    );
+
+    await stranger.goto("/login");
+    await signIn(stranger, fixtures.customerEmails[1]!);
+    await stranger.waitForURL((url) => url.pathname.startsWith("/app/"));
+    const strangerMe = await stranger.request.get("/v1/me");
+    expect(strangerMe.ok()).toBe(true);
+    const strangerProfile = await strangerMe.json();
+    expect(strangerProfile.role).toBe("customer");
+    expect(strangerProfile.email).toBe(fixtures.customerEmails[1]);
+    expect(strangerProfile.id).not.toBe(customerProfile.id);
+    for (const path of [
+      `/v1/quotations/${quotation.id}`,
+      `/v1/booking-requests/${bookingId}/quotations?eventDayId=${quotation.eventDayId}`,
+    ]) {
+      const denied = await stranger.request.get(path);
+      expect([403, 404]).toContain(denied.status());
+      expect(await denied.text()).not.toContain(quotation.id);
+    }
+  } finally {
+    await Promise.allSettled([
+      page.request.post("/v1/auth/logout"),
+      stranger.request.post("/v1/auth/logout"),
+    ]);
+    await strangerContext.close();
   }
 });
 
