@@ -85,11 +85,16 @@ export function QuotationAdjustmentDialog({
       className="quote-adjustment-dialog"
     >
       <form className="quotation-stack" onSubmit={submit}>
-        <fieldset>
+        <fieldset className="quote-coverage">
           <legend>Applies to</legend>
-          <p>
-            Choose event days, or leave all unchecked for the whole booking.
-          </p>
+          <Button
+            variant="secondary"
+            size="small"
+            aria-pressed={!eventDayIds.length}
+            onClick={() => setEventDayIds([])}
+          >
+            Whole booking
+          </Button>
           {eventDayIds
             .filter((id) => !days.some((day) => day.id === id))
             .map((id) => (
@@ -124,11 +129,17 @@ export function QuotationAdjustmentDialog({
               {quoteDayLabel(index)}
             </label>
           ))}
+          {eventDayIds.length > 1 && (
+            <p className="quotation-lede">
+              Applied once across the selected days.
+            </p>
+          )}
         </fieldset>
         <FormField label="Item type">
           {(props) => (
             <Select
               {...props}
+              name="direction"
               value={direction}
               onChange={(event) =>
                 setDirection(event.target.value === "deduct" ? "deduct" : "add")
@@ -144,6 +155,7 @@ export function QuotationAdjustmentDialog({
             <Input
               {...props}
               ref={descriptionInput}
+              name="description"
               required
               maxLength={MAX_QUOTATION_DESCRIPTION_LENGTH}
               value={description}
@@ -157,6 +169,7 @@ export function QuotationAdjustmentDialog({
               {...props}
               required
               type="number"
+              name="amount"
               inputMode="decimal"
               min="0.01"
               step="0.01"

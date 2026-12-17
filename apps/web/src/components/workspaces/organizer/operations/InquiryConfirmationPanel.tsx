@@ -321,7 +321,6 @@ function Confirmation({
                       )}
                   <QuotationItemDay
                     scope={confirmedQuote.scope}
-                    organizer
                     eventDayId={item.eventDayId}
                     eventDayIds={
                       "eventDayIds" in item

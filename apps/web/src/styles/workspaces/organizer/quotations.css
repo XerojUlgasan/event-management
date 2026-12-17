@@ -7,8 +7,7 @@
   padding: 0;
 }
 
-.organizer-quote-list > ul,
-.organizer-quote-items {
+.organizer-quote-list > ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -35,8 +34,7 @@
   overflow-wrap: anywhere;
 }
 
-.organizer-quote-row + .organizer-quote-row,
-.organizer-quote-items li + li {
+.organizer-quote-row + .organizer-quote-row {
   border-block-start: 1px solid var(--line);
 }
 
@@ -60,8 +58,7 @@
 }
 
 .organizer-quote-list-total,
-.organizer-quote-amounts dd,
-.organizer-quote-items strong {
+.organizer-quote-amounts dd {
   font-variant-numeric: tabular-nums;
 }
 
@@ -140,30 +137,12 @@
   background: var(--surface-subtle);
 }
 
-.organizer-quote-amounts > div,
-.organizer-quote-items > li {
+.organizer-quote-amounts > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 1rem;
   padding-block: 0.5rem;
   align-items: baseline;
-}
-
-.organizer-quote-amounts > div + div {
-  border-block-start: 1px solid var(--line);
-}
-
-.organizer-quote-items {
-  margin-block-start: 0.5rem;
-}
-
-.organizer-quote-items li {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 2.5rem;
-}
-
-.organizer-quote-items li > span {
-  white-space: pre-wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -246,9 +246,9 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   assert.match(
     document.getElementById(dayToggle.getAttribute("aria-controls"))
       .textContent,
-    /Jul 8, 2099.*Early planning discount.*Day 1.*−₱125.50/,
+    /Jul 8, 2099.*Early planning discount.*−₱125.50/,
   );
-  assert.match(drawer.textContent, /10:15 AM – 5:00 PM · Asia\/Manila/);
+  assert.match(drawer.textContent, /Asia\/Manila.*10:15 AM – 5:00 PM/);
   assert.equal(
     drawer.querySelector("a").getAttribute("href"),
     `${workspaceHref}/messages?inquiry=${inquiryId}`,

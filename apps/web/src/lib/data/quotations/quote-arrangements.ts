@@ -15,6 +15,7 @@ import {
   bookingHoursLabel,
   formatBudget,
   formatPesosFromMinor,
+  formatSignedPesosFromMinor,
   pesosToCentavos,
 } from "../../utils/formatting/money";
 
@@ -26,6 +27,15 @@ export function quotationServicePricingLabel(pricing: QuotationServicePricing) {
     billableHours,
     hourlyRateMinor,
   } = pricing;
+
+  if (
+    includedHours === null &&
+    hourlyRateMinor !== null &&
+    billableHours === totalHours &&
+    totalHours !== null
+  )
+    return `${bookingHoursLabel(totalHours)} × ${formatPesosFromMinor(hourlyRateMinor)}/hour`;
+
   const parts = [bookingHoursLabel(totalHours)];
 
   if (fixedPriceMinor !== null && includedHours !== null)
@@ -47,6 +57,26 @@ export function quotationItemAmount(
   const amount = item.amountMinor ?? 0;
 
   return item.direction === "deduct" ? -amount : amount;
+}
+
+type AmountLine = Pick<QuotationItem, "amountMinor" | "direction" | "addon">;
+
+export function quotationSubtotal(items: readonly AmountLine[], base = 0) {
+  if (
+    items.some(
+      (item) => item.amountMinor === null || item.addon?.requiresRemoval,
+    )
+  )
+    return null;
+
+  const subtotal = items.reduce(
+    (sum, item) => sum + quotationItemAmount(item),
+    base,
+  );
+
+  return subtotal < 0
+    ? formatSignedPesosFromMinor(subtotal)
+    : formatPesosFromMinor(subtotal);
 }
 
 export type QuoteAdjustment = Omit<
@@ -79,6 +109,21 @@ export function quotationDirectDayId(
 
   // The package is a booking-wide charge, even for a one-day booking.
   return item.type !== "package" && dayIds.length === 1 ? dayIds[0] : null;
+}
+
+export function quotationItemsForDay<
+  T extends Pick<QuotationItem, "type" | "eventDayIds" | "eventDayId">,
+>(items: readonly T[], dayId: string) {
+  return items.filter((item) => quotationDirectDayId(item) === dayId);
+}
+
+export function quotationBookingItems<
+  T extends Pick<QuotationItem, "type" | "eventDayIds" | "eventDayId">,
+>(items: readonly T[], scope?: EventScope | null) {
+  const days = new Set(scope?.days.map(({ id }) => id));
+
+  // Keep older items whose day is missing visible in the booking breakdown.
+  return items.filter((item) => !days.has(quotationDirectDayId(item) ?? ""));
 }
 
 export function quoteBudget(budget: string | null | undefined, total: number) {

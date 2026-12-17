@@ -57,12 +57,8 @@ import { MessageImages } from "../../../messages/MessageImages";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import {
-  QuotationEventScope,
-  QuotationItemDay,
-} from "../../../quotations/QuotationEventScope";
+import { QuotationBreakdown } from "../../../quotations/QuotationEventScope";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
-import { quotationDirectDayId } from "../../../../lib/data/quotations/quote-arrangements";
 import type {
   ChatConversation,
   ChatThread,
@@ -85,11 +81,7 @@ import {
   organizerPreparationHref,
   organizerWorkspaceHref,
 } from "../../../../lib/navigation/salikha-routes";
-import {
-  bookingHoursLabel,
-  formatPesosFromMinor,
-  formatSignedPesosFromMinor,
-} from "../../../../lib/utils/formatting/money";
+import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { useRealtimeThread } from "../../../../lib/services/messages/use-realtime-thread";
 import {
@@ -1426,13 +1418,6 @@ function QuotationDetail({
       <div className="organizer-quote-detail">
         <OperationResult operation={operation}>
           {(quote) => {
-            const sharedItems = quote.items.filter(
-              (item) =>
-                !quote.scope?.days.some(
-                  (day) => day.id === quotationDirectDayId(item),
-                ),
-            );
-
             return (
               <>
                 <div className="organizer-quote-context">
@@ -1453,69 +1438,23 @@ function QuotationDetail({
                     )}
                   </div>
                 </div>
-                {quote.scope && (
-                  <QuotationEventScope
-                    scope={quote.scope}
-                    items={quote.items}
-                    organizer
-                  />
+                <QuotationBreakdown
+                  scope={quote.scope}
+                  items={quote.items}
+                  baseAmountMinor={quote.baseAmountMinor}
+                  organizer
+                />
+                {!quote.items.length && !quote.baseAmountMinor && (
+                  <p>No line items were saved for this version.</p>
                 )}
                 <dl className="organizer-quote-amounts">
-                  {quote.baseAmountMinor > 0 && (
-                    <div>
-                      <dt>Package base</dt>
-                      <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
-                    </div>
-                  )}
                   <div>
-                    <dt>Quoted total</dt>
+                    <dt>Quote total</dt>
                     <dd>
                       <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
                     </dd>
                   </div>
                 </dl>
-                {(sharedItems.length > 0 || quote.items.length === 0) && (
-                  <section>
-                    <h3>
-                      {sharedItems.length < quote.items.length
-                        ? "Whole booking"
-                        : "Line items"}
-                    </h3>
-                    {sharedItems.length ? (
-                      <ul className="organizer-quote-items" role="list">
-                        {sharedItems.map((item) => (
-                          <li key={item.id}>
-                            <span>
-                              {item.description}
-                              {item.type === "service" && (
-                                <span className="quotation-item-note">
-                                  {bookingHoursLabel(item.pricing.totalHours)}
-                                </span>
-                              )}
-                              <QuotationItemDay
-                                scope={quote.scope}
-                                eventDayId={item.eventDayId}
-                                eventDayIds={item.eventDayIds}
-                                organizer
-                              />
-                            </span>
-                            <strong>
-                              {item.amountMinor === null
-                                ? "Unpriced"
-                                : formatSignedPesosFromMinor(
-                                    item.direction === "deduct"
-                                      ? -item.amountMinor
-                                      : item.amountMinor,
-                                  )}
-                            </strong>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>No line items were saved for this version.</p>
-                    )}
-                  </section>
-                )}
                 {(quote.previousVersion !== null ||
                   quote.revisionReason ||
                   quote.supersededAt) && (

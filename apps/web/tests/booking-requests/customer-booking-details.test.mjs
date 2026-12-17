@@ -363,7 +363,7 @@ test("My events shows public day arrangements and restores focus after viewing d
       document.activeElement,
       popup.querySelector('[role="tabpanel"]'),
     );
-    assert.match(popup.textContent, /Offer total/);
+    assert.match(popup.textContent, /Quote total/);
 
     const previousTab = () =>
       act(async () => {

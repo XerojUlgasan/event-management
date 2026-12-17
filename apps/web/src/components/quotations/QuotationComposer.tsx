@@ -762,7 +762,6 @@ export function QuotationComposer({
                         scope={scope}
                         eventDayId={item.eventDayId}
                         eventDayIds={item.eventDayIds}
-                        organizer
                       />
                     </li>
                   ))}
@@ -840,13 +839,38 @@ export function QuotationComposer({
                 <Badge tone="success">v{currentOffer?.version} sent</Badge>
               ) : (
                 <Badge tone={revising ? "warning" : "neutral"}>
-                  {revising ? "Revision needed" : "Draft"}
+                  {revising ? "Revised draft" : "Draft"}
                 </Badge>
               )
             }
             onEditing={setDialogOpen}
             onAdjustments={setLocalManualItems}
             onEditDay={inquiryQuote.onOpenPlanning}
+            options={
+              <>
+                <details className="quote-options">
+                  <summary>
+                    {modern ? "Quote terms" : "Quote terms and add-ons"}
+                  </summary>
+                  <div className="quotation-stack">
+                    <FormField label="Inclusions, exclusions or assumptions (optional)">
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          rows={2}
+                          disabled={!!operation}
+                          maxLength={4000}
+                          value={quoteTerms}
+                          onChange={(event) => setTerms(event.target.value)}
+                        />
+                      )}
+                    </FormField>
+                    {offerAddons}
+                  </div>
+                </details>
+                {!offerConflict && versionAction}
+              </>
+            }
             actions={
               <>
                 {missingPrice && (
@@ -886,7 +910,6 @@ export function QuotationComposer({
                     </Button>
                   </>
                 )}
-                {!offerConflict && versionAction}
               </>
             }
           >
@@ -904,7 +927,14 @@ export function QuotationComposer({
               </ul>
             )}
             {revising && (
-              <FormField label="Reason for the revision">
+              <FormField
+                label="Reason for the revision"
+                description={
+                  !reason.trim()
+                    ? "Required to send the revised quote."
+                    : undefined
+                }
+              >
                 {(props) => (
                   <Textarea
                     {...props}
@@ -918,26 +948,6 @@ export function QuotationComposer({
                 )}
               </FormField>
             )}
-            <details className="quote-options">
-              <summary>
-                {modern ? "Quote terms" : "Quote terms and add-ons"}
-              </summary>
-              <div className="quotation-stack">
-                <FormField label="Inclusions, exclusions or assumptions (optional)">
-                  {(props) => (
-                    <Textarea
-                      {...props}
-                      rows={2}
-                      disabled={!!operation}
-                      maxLength={4000}
-                      value={quoteTerms}
-                      onChange={(event) => setTerms(event.target.value)}
-                    />
-                  )}
-                </FormField>
-                {offerAddons}
-              </div>
-            </details>
           </InquiryQuoteLayout>
         )}
       </section>
@@ -1084,7 +1094,6 @@ export function QuotationComposer({
                     scope={preparation.scope}
                     eventDayId={line.eventDayId}
                     eventDayIds={line.eventDayIds}
-                    organizer
                   />
                   {line.addon?.requiresRemoval && (
                     <span>
@@ -1113,7 +1122,6 @@ export function QuotationComposer({
                       <QuotationItemDay
                         scope={preparation.scope}
                         eventDayIds={line.eventDayIds}
-                        organizer
                       />
                     </div>
                     <strong>{chargeAmount(line)}</strong>

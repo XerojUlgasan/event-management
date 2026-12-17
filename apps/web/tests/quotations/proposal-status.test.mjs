@@ -841,7 +841,7 @@ test("customer exact-version view uses the requested offer and has no admin writ
     quotationId: "quote-1",
   });
   assert.match(container.textContent, /Flowers/);
-  assert.match(container.textContent, /Discuss this offer in Messages/);
+  assert.doesNotMatch(container.textContent, /Discuss this .* in Messages/);
   assert.equal(button("Revise this offer"), undefined);
   assert.equal(button("Send"), undefined);
   assert.ok(requests.some(({ path }) => path === "/v1/quotations/quote-1"));
@@ -1313,7 +1313,7 @@ test("canceling a prepared revision keeps the prior offer and drops its local re
   await change("Reason for the revision", "Customer requested changes");
   assert.equal(button("Send").disabled, false);
   await click("Cancel");
-  assert.match(container.textContent, /Version 1 was sent/);
+  assert.match(container.textContent, /Quote total · Version 1/);
   assert.doesNotMatch(container.textContent, /Earlier versions/);
   assert.equal(writes().length, 0);
   await click("Revise this offer");
@@ -1330,7 +1330,7 @@ test("open quotation composer closes when its booking closes", async () => {
     { admin: true, bookingId: "booking-1", bookingStatus: "cancelled" },
     false,
   );
-  assert.match(container.textContent, /Version 1 was sent/);
+  assert.match(container.textContent, /Quote total · Version 1/);
   assert.equal(button("Send"), undefined);
   assert.equal(writes().length, 0);
 });
@@ -2020,7 +2020,9 @@ test("customer sees revised day assignments and opens the previous issued snapsh
   const history = container.querySelector(".quotation-history-item");
   assert.match(history.textContent, /Version 1 · Superseded/);
   await act(async () => history.click());
-  const saved = container.querySelector(".quotation-history .quotation-offer");
+  const saved = container.querySelector(
+    ".quotation-history .quotation-breakdown",
+  );
   assert.match(saved.textContent, /Bay Pavilion.*Setup: Banquet/);
   assert.doesNotMatch(saved.textContent, /Ballroom/);
   assert.equal(writes().length, 0);
@@ -2064,16 +2066,75 @@ test("customer history preserves itemized day and whole-booking charges", async 
     },
   };
   await render(Quotations, { admin: false, bookingId: "booking-1" });
-  const lines = container.querySelectorAll(".quotation-summary-line");
+
+  const lines = [
+    ...container.querySelectorAll(".quotation-summary-line"),
+  ].filter((line) => !line.closest("[hidden]"));
+
   assert.equal(lines.length, 2);
   assert.match(
     lines[0].textContent,
-    /Lighting.*4 hours.*₱100\.00 for 2 hours.*2 extra hours × ₱50\.00\/hour.*Day 1.*Day 2/,
+    /Lighting.*4 hours.*₱100\.00 for 2 hours.*2 extra hours × ₱50\.00\/hour/,
   );
-  assert.match(lines[1].textContent, /Discount.*Whole booking/);
+  assert.match(lines[1].textContent, /Discount.*−₱10.00/);
+  const dayDetails = container.querySelectorAll(".quote-day-details");
+  assert.equal(dayDetails.length, 2);
+
+  for (const details of dayDetails) {
+    assert.doesNotMatch(details.textContent, /Lighting|Discount|₱/);
+    assert.match(details.textContent, /No separate charges/);
+  }
+
   assert.match(
     container.querySelector(".quotation-hero-total").textContent,
     /₱190\.00/,
   );
+  assert.equal(writes().length, 0);
+});
+
+test("only selected days are listed on a shared charge and hourly pricing shows the hours once", async () => {
+  const days = ["2099-07-08", "2099-07-09", "2099-07-10"].map((date) =>
+    quotedDay(date),
+  );
+
+  const line = {
+    id: "lighting",
+    type: "service",
+    catalogItemId: "lighting",
+    description: "Lighting",
+    eventDayIds: [days[0].id, days[2].id],
+    direction: "add",
+    amountMinor: 20000,
+    pricing: {
+      fixedPriceMinor: null,
+      includedHours: null,
+      hourlyRateMinor: 5000,
+      totalHours: 4,
+      billableHours: 4,
+    },
+  };
+  scenario = {
+    quote: {
+      ...quotation(),
+      baseAmountMinor: 0,
+      totalAmountMinor: 25000,
+      items: [line, { ...item, eventDayId: days[1].id }],
+      scope: quoteScope({ days }),
+    },
+  };
+  await render(Quotations, { admin: false, bookingId: "booking-1" });
+  const shared = container.querySelector(".quote-booking");
+  assert.match(
+    shared.textContent,
+    /Lighting4 hours × ₱50.00\/hourDay 1, Day 3/,
+  );
+  assert.doesNotMatch(shared.textContent, /Day 2|Flowers/);
+  const direct = [...container.querySelectorAll(".quote-day-details")];
+  assert.equal(direct.length, 3);
+
+  for (const day of direct)
+    assert.doesNotMatch(day.textContent, /Lighting|₱200/);
+
+  assert.match(direct[1].textContent, /Flowers.*₱50/);
   assert.equal(writes().length, 0);
 });

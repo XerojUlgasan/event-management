@@ -1,11 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Badge, Button, Icon } from "@event-management/ui";
 import type { QuotationItem } from "@event-management/contracts/quotations";
-import { quotationItemAmount } from "../../lib/data/quotations/quote-arrangements";
-import {
-  formatPesosFromMinor,
-  formatSignedPesosFromMinor,
-} from "../../lib/utils/formatting/money";
+import { quotationSubtotal } from "../../lib/data/quotations/quote-arrangements";
 import "../../styles/quotations/quotations.css";
 
 export function QuotationDay({
@@ -29,14 +25,7 @@ export function QuotationDay({
   const [open, setOpen] = useState(false);
   const visible = expanded ?? open;
 
-  const unpriced = items.some(
-    (item) => item.amountMinor === null || item.addon?.requiresRemoval,
-  );
-
-  const subtotal = items.reduce(
-    (sum, item) => sum + quotationItemAmount(item),
-    0,
-  );
+  const subtotal = quotationSubtotal(items);
 
   return (
     <section className="quote-day">
@@ -53,18 +42,16 @@ export function QuotationDay({
             <strong>{label}</strong>
             <small>{time}</small>
           </span>
-          {items.length > 0 && !unpriced && (
-            <strong className="quote-day-amount">
-              {subtotal < 0
-                ? formatSignedPesosFromMinor(subtotal)
-                : formatPesosFromMinor(subtotal)}
-            </strong>
-          )}
-          {(incomplete || unpriced) && (
-            <Badge className="quote-day-status" tone="warning">
-              Incomplete
-            </Badge>
-          )}
+          <span className="quote-day-price">
+            {items.length > 0 && subtotal && (
+              <strong className="quote-day-amount">{subtotal}</strong>
+            )}
+            {(incomplete || !subtotal) && (
+              <Badge className="quote-day-status" tone="warning">
+                Incomplete
+              </Badge>
+            )}
+          </span>
         </Button>
       </h3>
       <div className="quote-day-details" id={detailsId} hidden={!visible}>

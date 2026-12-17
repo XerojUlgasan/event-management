@@ -424,16 +424,15 @@ test("an organizer quotes Planning and a customer can reopen the original issued
 
     await openQuotes();
     const days = quotes.getByRole("region", { name: "Event days" });
-    const totals = quotes.getByRole("region", { name: "Whole booking" });
+    const totals = quotes.getByRole("region", { name: "One-time charges" });
     const dayOne = days.getByRole("button", { name: /^Day 1\b/ });
     const dayTwo = days.getByRole("button", { name: /^Day 2\b/ });
 
-    await expect(totals.getByText("₱36,500.00", { exact: true })).toBeVisible();
+    await expect(quotes.getByText("₱36,500.00", { exact: true })).toBeVisible();
     await expect(totals.getByText("8 hours", { exact: true })).toBeVisible();
     await expect(totals).not.toContainText("extra hours");
     await expect(quotes.getByLabel("Use current catalog price")).toHaveCount(0);
-    await expect(days).not.toContainText(venue.name);
-    await expect(totals.getByText(venue.name, { exact: false })).toHaveCount(2);
+    await expect(totals).not.toContainText(venue.name);
     await expect(dayOne.getByText("Day 1", { exact: true })).toBeVisible();
     await expect(dayTwo.getByText("Day 2", { exact: true })).toBeVisible();
 
@@ -452,10 +451,40 @@ test("an organizer quotes Planning and a customer can reopen the original issued
     await dayOne.click();
     await expect(dayOne).toHaveAttribute("aria-expanded", "true");
     await expect(dayTwo).toHaveAttribute("aria-expanded", "false");
+    const firstDetails = page.locator(
+      `[id="${await dayOne.getAttribute("aria-controls")}"]`,
+    );
+    await expect(totals).toContainText(pkg.name);
+    await expect(totals).toContainText("₱22,000.00");
+    await expect(firstDetails).toContainText(venue.name);
+    await expect(totals).toContainText(dj.name);
+    await expect(firstDetails).not.toContainText(/₱15,000|₱8,000/);
+    await expect(
+      firstDetails.locator(
+        ".quotation-summary-line strong, .quote-adjustment strong",
+      ),
+    ).toHaveText(["₱7,000.00", "+₱500.00"]);
+    await expect(firstDetails).not.toContainText("Setup:");
     await expect(
       days.getByText("Transport fee", { exact: true }),
     ).toBeVisible();
     await capture(page, "03-organizer-day-expanded");
+    await quotes
+      .getByRole("button", { name: "Edit fee: Transport fee" })
+      .click();
+    const editor = page.getByRole("dialog", { name: "Edit fee or discount" });
+    await expect(editor.getByLabel("Day 1")).toBeChecked();
+    await editor.getByLabel("Day 2").check();
+    await expect(editor).toContainText(
+      "Applied once across the selected days.",
+    );
+    await expect(editor.getByRole("status")).toHaveText("₱36,500.00");
+    await capture(page, "03a-edit-fee");
+    await editor.getByRole("button", { name: "Whole booking" }).click();
+    await expect(editor.getByLabel("Day 1")).not.toBeChecked();
+    await expect(editor.getByLabel("Day 2")).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(dayOne).toContainText("₱7,500.00");
     await quotes
       .getByLabel("Reason for the revision")
       .fill("Added the second agreed day");
@@ -485,6 +514,8 @@ test("an organizer quotes Planning and a customer can reopen the original issued
       `/app/messages?conversation=${conversationId}&quotation=${second.id}`,
     );
     await expect(quoted.getByText("₱36,500.00", { exact: true })).toBeVisible();
+    await expect(quoted).not.toContainText("Added the second agreed day");
+    await expect(quoted).not.toContainText(/Day [12] · Jul/);
     const sentDays = quoted.getByRole("region", { name: "Event days" });
     const sentFirstDay = sentDays.getByRole("button", { name: /^Day 1\b/ });
     const sentSecondDay = sentDays.getByRole("button", { name: /^Day 2\b/ });
@@ -499,6 +530,18 @@ test("an organizer quotes Planning and a customer can reopen the original issued
     await expect(
       sentDays.getByText("Jul 9, 2099", { exact: true }),
     ).toBeVisible();
+    const secondDetails = customerPage.locator(
+      `[id="${await sentSecondDay.getAttribute("aria-controls")}"]`,
+    );
+    await expect(quoted.locator(".quote-booking")).toContainText(pkg.name);
+    await expect(quoted.locator(".quote-booking")).toContainText("₱22,000.00");
+    await expect(
+      secondDetails.locator(".quotation-summary-line strong"),
+    ).toHaveText(["₱7,000.00"]);
+    await expect(secondDetails).not.toContainText(/₱15,000|₱8,000/);
+    await expect(secondDetails).toContainText(venue.name);
+    await expect(secondDetails).toContainText(dj.name);
+    await expect(secondDetails).not.toContainText("Transport fee");
     await capture(customerPage, "06-sent-quote-day-expanded");
 
     await page.getByRole("tab", { name: "Booking", exact: true }).click();

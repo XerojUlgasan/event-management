@@ -524,7 +524,7 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
   await click("Day 1", dialog);
   assert.match(
     dayPanel("Day 1", dialog).textContent,
-    /Jul 8, 2099.*Delivery.*Day 1/,
+    /Jul 8, 2099.*Delivery.*\+₱150.00/,
   );
   assert.doesNotMatch(dayPanel("Day 1", dialog).textContent, /Day 1 ·/);
 
@@ -539,7 +539,8 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
     ...dayPanel("Day 1").querySelectorAll(".quotation-summary-line"),
   ].find((node) => node.textContent.includes("Delivery"));
 
-  assert.match(line.textContent, /Day 1 · Jul 8/);
+  assert.doesNotMatch(line.textContent, /Jul 8/);
+  assert.equal(dayPanel("Day 1").querySelector("time").dateTime, "2099-07-08");
   assert.ok(
     requestLog.some(
       ({ pathname }) => pathname === `/v1/quotations/${first.id}`,
@@ -550,10 +551,14 @@ test("send and revise preserve the day shown in the customer’s exact sent vers
 test("day headers total only direct charges in organizer drafts and sent versions", async () => {
   mockApi();
   const eventDayIds = [firstDayId, nextDayId];
-  const venueId = "11a75712-f3bb-4ce8-943b-e17fb1f52f1b";
+  const venues = [
+    { id: "11a75712-f3bb-4ce8-943b-e17fb1f52f1b", name: "Garden Hall" },
+    { id: "f0f3450a-89f8-40da-801d-3cd04a6084a7", name: "Rooftop Hall" },
+  ];
   preparation.baseAmountMinor = 0;
-  preparation.scope.days.forEach((day) => {
-    day.venueId = venueId;
+  preparation.scope.days.forEach((day, index) => {
+    day.venueId = venues[index].id;
+    day.venueName = venues[index].name;
     day.venueDetails = "The venue location";
   });
   preparation.items = [
@@ -566,11 +571,11 @@ test("day headers total only direct charges in organizer drafts and sent version
       amountMinor: 1500000,
       eventDayIds,
     },
-    ...eventDayIds.map((id) => ({
+    ...eventDayIds.map((id, index) => ({
       id: `venue-${id}`,
       type: "venue",
-      catalogItemId: venueId,
-      description: "Garden Hall",
+      catalogItemId: venues[index].id,
+      description: venues[index].name,
       direction: "add",
       amountMinor: 700000,
       eventDayIds: [id],
@@ -603,7 +608,25 @@ test("day headers total only direct charges in organizer drafts and sent version
   );
 
   assert.equal(control("Day 1").querySelector("strong").textContent, "Day 1");
-  assert.doesNotMatch(dayPanel("Day 1").textContent, /Garden Hall/);
+
+  for (const [label, venue] of [
+    ["Day 1", "Garden Hall"],
+    ["Day 2", "Rooftop Hall"],
+  ]) {
+    const details = dayPanel(label);
+    assert.match(details.textContent, new RegExp(venue));
+    assert.doesNotMatch(
+      details.textContent,
+      /Garden package|DJ|₱15,000|₱8,000/,
+    );
+    assert.equal(
+      details.querySelector(".quotation-summary-line strong").textContent,
+      "₱7,000.00",
+    );
+  }
+
+  assert.doesNotMatch(dayPanel("Day 1").textContent, /Rooftop Hall|Setup:/);
+  assert.doesNotMatch(dayPanel("Day 2").textContent, /Garden Hall|Setup:/);
   assert.doesNotMatch(dayPanel("Day 1").textContent, /The venue location/);
   assert.equal(dayPanel("Day 1").querySelector("img"), null);
   await click("Add fee or discount to Day 1");
@@ -628,14 +651,13 @@ test("day headers total only direct charges in organizer drafts and sent version
   const bill = document.querySelector(".quote-bill");
   assert.match(
     bill.textContent,
-    /Garden package.*₱15,000.00.*DJ.*8 hours.*Day 1, Day 2.*₱8,000.00/,
+    /One-time charges.*₱22,000.00.*Garden package.*₱15,000.00.*DJ.*8 hours.*₱8,000.00/,
   );
   assert.match(bill.textContent, /Booking discount.*−₱1,000.00.*₱36,500.00/);
-  assert.match(
+  assert.doesNotMatch(
     bill.textContent,
-    /Garden Hall.*Day 1.*₱7,000.00.*Garden Hall.*Day 2.*₱7,000.00/,
+    /extra hours|Transport|Garden Hall|Rooftop Hall/,
   );
-  assert.doesNotMatch(bill.textContent, /extra hours|Transport/);
   assert.doesNotMatch(document.body.textContent, /Use current catalog price/);
 
   await click("Save draft");
@@ -662,9 +684,21 @@ test("day headers total only direct charges in organizer drafts and sent version
     dayPanel("Day 1", receipt).textContent,
     /Jul 8, 2099.*The venue location.*Transport/,
   );
+  assert.deepEqual(
+    [
+      ...dayPanel("Day 1", receipt).querySelectorAll(
+        ".quotation-summary-line strong",
+      ),
+    ].map((line) => line.textContent),
+    ["₱7,000.00", "+₱500.00"],
+  );
+  assert.match(
+    receipt.querySelector(".quote-booking").textContent,
+    /One-time charges.*₱22,000.00/,
+  );
   assert.doesNotMatch(
     dayPanel("Day 1", receipt).textContent,
-    /Garden package|Booking discount|DJ/,
+    /Rooftop Hall|Booking discount|₱15,000|₱8,000/,
   );
   assert.match(receipt.textContent, /DJ.*8 hours.*₱8,000.00/);
   assert.doesNotMatch(receipt.textContent, /extra hours/);
@@ -673,6 +707,18 @@ test("day headers total only direct charges in organizer drafts and sent version
     renderQuote(Quotations, { admin: false, quotationId: currentOffer.id }),
   );
   assert.match(document.body.textContent, /3 extra hours × ₱500.00\/hour/);
+  assert.match(
+    document.querySelector(".quote-booking").textContent,
+    /₱22,000.00/,
+  );
+  assert.equal(document.body.textContent.match(/₱8,000.00/g)?.length, 1);
+  assert.equal(document.body.textContent.match(/₱15,000.00/g)?.length, 1);
+  assert.deepEqual(
+    [
+      ...dayPanel("Day 2").querySelectorAll(".quotation-summary-line strong"),
+    ].map((line) => line.textContent),
+    ["₱7,000.00"],
+  );
 });
 
 test("a concurrent organizer's saved draft requires a choice before saving", async () => {
@@ -760,7 +806,7 @@ test("a priced package-only quote shows the day without empty arrangements", asy
   const quoteDay = document.querySelector(".quote-day");
   assert.ok(quoteDay);
   assert.match(quoteDay.textContent, /Day 1.*10:15.*5:00/);
-  assert.doesNotMatch(quoteDay.textContent, /Jul 8/);
+  assert.match(quoteDay.textContent, /Jul 8, 2099.*No separate charges/);
   assert.equal(quoteDay.querySelector(".quote-day-status"), null);
   assert.equal(control("Send quote").disabled, false);
   assert.equal(control("Save draft").disabled, false);

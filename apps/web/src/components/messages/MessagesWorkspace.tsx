@@ -1108,6 +1108,7 @@ export function MessagesWorkspace({
       {visibleQuotationId && (
         <Dialog
           title="Quotation"
+          className="message-quote-dialog"
           onClose={() => {
             setQuotationId(null);
 

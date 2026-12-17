@@ -1,4 +1,4 @@
-import { QuotationEventScope, QuotationLineItems } from "./QuotationEventScope";
+import { QuotationBreakdown } from "./QuotationEventScope";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
@@ -27,7 +27,6 @@ import {
   getQuotation,
   getQuotations,
 } from "../../lib/data/quotations/quotations";
-import { quotationDirectDayId } from "../../lib/data/quotations/quote-arrangements";
 import {
   getAdminBookingRequest,
   type BookingRequest,
@@ -58,32 +57,20 @@ function QuotationStatusBadge({ status }: { status: QuotationStatus }) {
   return <Badge tone={statusTone[status]}>{statusLabel[status]}</Badge>;
 }
 
-function readingIntro(quotation: Quotation) {
-  if (quotation.status === "sent" && quotation.sentAt) {
-    return `Version ${quotation.version} was sent on ${formatWhen(quotation.sentAt)}.`;
-  }
-
-  if (quotation.status === "superseded" && quotation.supersededAt) {
-    return quotation.sentAt
-      ? `Sent on ${formatWhen(quotation.sentAt)}. Replaced by a newer version.`
-      : "Draft replaced by a newer version.";
-  }
-
-  return `Version ${quotation.version}.`;
-}
-
 export function QuotationSummaryRead({
   quotation,
   current = false,
   organizer = false,
   inquiryQuote,
   revise,
+  versionSelected = false,
 }: {
   quotation: Quotation;
   current?: boolean;
   organizer?: boolean;
   inquiryQuote?: InquiryQuoteContext;
   revise?: React.ReactNode;
+  versionSelected?: boolean;
 }) {
   const currentFallback = current && quotation.status === "superseded";
 
@@ -99,34 +86,13 @@ export function QuotationSummaryRead({
     <QuotationStatusBadge status={quotation.status} />
   );
 
-  const sharedItems = quotation.items.filter(
-    (item) =>
-      !quotation.scope?.days.some(
-        (day) => day.id === quotationDirectDayId(item),
-      ),
-  );
-
   const details = (
-    <>
-      {quotation.scope && (
-        <QuotationEventScope
-          scope={quotation.scope}
-          items={quotation.items}
-          organizer={organizer}
-        />
-      )}
-      {quotation.revisionReason && (
-        <p className="quotation-meta">
-          Revision note: {quotation.revisionReason}
-        </p>
-      )}
-      <QuotationLineItems
-        items={sharedItems}
-        baseAmountMinor={quotation.baseAmountMinor}
-        scope={quotation.scope}
-        organizer={organizer}
-      />
-    </>
+    <QuotationBreakdown
+      scope={quotation.scope}
+      items={quotation.items}
+      baseAmountMinor={quotation.baseAmountMinor}
+      organizer={organizer}
+    />
   );
 
   if (inquiryQuote)
@@ -145,23 +111,29 @@ export function QuotationSummaryRead({
   return (
     <div className="quotation-offer">
       <div className="quotation-offer-hero">
-        <div>
-          <p className="quotation-lede">
-            Offer total · Version {quotation.version}
-          </p>
-          <strong className="quotation-hero-total">{total}</strong>
-        </div>
+        <p className="quotation-lede">
+          {versionSelected
+            ? "Quote total"
+            : `Quote total · Version ${quotation.version}`}
+          {quotation.sentAt && (
+            <>
+              {" "}
+              ·{" "}
+              <time dateTime={quotation.sentAt}>
+                {formatWhen(quotation.sentAt)}
+              </time>
+            </>
+          )}
+        </p>
+        <strong className="quotation-hero-total">{total}</strong>
         {badge}
       </div>
-      <p className="quotation-lede">
-        {currentFallback && quotation.sentAt
-          ? `Version ${quotation.version} was sent on ${formatWhen(quotation.sentAt)}.`
-          : readingIntro(quotation)}
-      </p>
       {details}
-      <p className="quotation-fine">
-        This offer does not confirm the booking or reserve the date.
-      </p>
+      {!organizer && (
+        <p className="quotation-fine">
+          A quote alone doesn’t reserve your dates.
+        </p>
+      )}
     </div>
   );
 }
@@ -357,6 +329,9 @@ function QuotationsView({
     ? [currentOffer, ...earlierVersions]
     : earlierVersions;
 
+  const hasMorePages = pagination.page > 1 || !!nextCursor;
+  const showVersionPicker = versions.length > 1 || hasMorePages;
+
   const version =
     versions.find(({ id }) => id === selectedVersion) ?? currentOffer;
 
@@ -499,9 +474,9 @@ function QuotationsView({
                 organizer={admin}
                 current={!quotationId}
               />
-              {!admin && (
+              {!admin && !quotationId && (
                 <p className="quotation-lede">
-                  Discuss this offer in Messages.
+                  Discuss this quote in Messages.
                 </p>
               )}
             </div>
@@ -565,33 +540,37 @@ function QuotationsView({
           onClose={() => setShowVersions(false)}
         >
           <div className="quotation-stack">
-            <FormField label="Version">
-              {(props) => (
-                <Select
-                  {...props}
-                  value={version.id}
-                  onChange={(event) => setSelectedVersion(event.target.value)}
-                >
-                  {versions.map((quote) => (
-                    <option value={quote.id} key={quote.id}>
-                      v{quote.version} ·{" "}
-                      {formatPesosFromMinor(quote.totalAmountMinor)}
-                      {quote.id === currentOffer?.id ? " · Latest" : ""}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
-            <Pagination
-              page={pagination.page}
-              hasNextPage={!!nextCursor}
-              onPrevious={pagination.previous}
-              onNext={() => pagination.next(nextCursor)}
-              pending={loading}
-              label="Quotation versions"
-            />
+            {showVersionPicker && (
+              <FormField label="Version">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={version.id}
+                    onChange={(event) => setSelectedVersion(event.target.value)}
+                  >
+                    {versions.map((quote) => (
+                      <option value={quote.id} key={quote.id}>
+                        Version {quote.version}
+                        {quote.id === currentOffer?.id ? " · Latest" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </FormField>
+            )}
+            {hasMorePages && (
+              <Pagination
+                page={pagination.page}
+                hasNextPage={!!nextCursor}
+                onPrevious={pagination.previous}
+                onNext={() => pagination.next(nextCursor)}
+                pending={loading}
+                label="Quotation versions"
+              />
+            )}
             <QuotationSummaryRead
               key={version.id}
+              versionSelected={showVersionPicker}
               quotation={version}
               organizer={admin}
             />
@@ -632,8 +611,10 @@ function QuotationsView({
                   </Button>
                   {expanded && (
                     <div className="quotation-history-body">
-                      <QuotationSummaryRead
-                        quotation={quotation}
+                      <QuotationBreakdown
+                        scope={quotation.scope}
+                        items={quotation.items}
+                        baseAmountMinor={quotation.baseAmountMinor}
                         organizer={admin}
                       />
                     </div>
@@ -641,14 +622,16 @@ function QuotationsView({
                 </div>
               );
             })}
-            <Pagination
-              page={pagination.page}
-              hasNextPage={!!nextCursor}
-              onPrevious={pagination.previous}
-              onNext={() => pagination.next(nextCursor)}
-              pending={loading || composerBusy}
-              label="Quotation history"
-            />
+            {hasMorePages && (
+              <Pagination
+                page={pagination.page}
+                hasNextPage={!!nextCursor}
+                onPrevious={pagination.previous}
+                onNext={() => pagination.next(nextCursor)}
+                pending={loading || composerBusy}
+                label="Quotation history"
+              />
+            )}
           </section>
         )}
     </section>

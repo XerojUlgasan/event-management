@@ -11,8 +11,10 @@ import {
   formatSignedPesosFromMinor,
 } from "../../lib/utils/formatting/money";
 import {
-  quotationDirectDayId,
+  quotationBookingItems,
+  quotationSubtotal,
   quotationItemAmount,
+  quotationItemsForDay,
   quotationServicePricingLabel,
 } from "../../lib/data/quotations/quote-arrangements";
 import { QuotationDay } from "./QuotationDay";
@@ -27,12 +29,10 @@ export function QuotationItemDay({
   scope,
   eventDayId,
   eventDayIds,
-  organizer = false,
 }: {
   scope?: EventScope | null;
   eventDayId?: string | null;
   eventDayIds?: string[];
-  organizer?: boolean;
 }) {
   if (!scope) return null;
 
@@ -51,9 +51,7 @@ export function QuotationItemDay({
 
           if (index < 0) return "Removed event day";
 
-          return organizer
-            ? quoteDayLabel(index)
-            : `${quoteDayLabel(index)} · ${bookingDate(scope.days[index].date)}`;
+          return quoteDayLabel(index);
         })
         .join(", ")}
     </span>
@@ -74,13 +72,12 @@ function eventTime(value: string | null, zone: string) {
 export function quotationDayTime(
   { startsAt, endsAt, date, endDate }: EventScope["days"][number],
   zone: string,
-  showDate = false,
 ) {
   const start = eventTime(startsAt, zone);
   let end = eventTime(endsAt, zone);
 
   if (end && endDate && endDate !== date)
-    end = `${end} (${showDate ? bookingDate(endDate) : "next day"})`;
+    end = `${end} (${bookingDate(endDate)})`;
 
   const time =
     start && end
@@ -91,16 +88,20 @@ export function quotationDayTime(
           ? `Ends ${end}`
           : null;
 
-  return time ? `${time} · ${zone}` : "Time not provided";
+  return time ?? "Time not provided";
 }
 
-function itemNote(line: QuotationLine, organizer: boolean) {
+function itemNote(
+  line: QuotationLine,
+  organizer: boolean,
+  scope?: EventScope | null,
+) {
   if ("addon" in line && line.addon) {
     if (line.addon.requiresRemoval === "included")
-      return "Now included in package · remove this add-on";
+      return "Remove this add-on. The package now includes it.";
 
     if (line.addon.requiresRemoval === "archived")
-      return "Service archived · remove this add-on";
+      return "Remove this archived add-on.";
 
     return bookingHoursLabel(line.addon.totalHours ?? null);
   }
@@ -110,12 +111,12 @@ function itemNote(line: QuotationLine, organizer: boolean) {
       ? bookingHoursLabel(line.pricing.totalHours)
       : quotationServicePricingLabel(line.pricing);
 
-  if (line.type && line.type !== "adjustment")
-    return line.type.charAt(0).toUpperCase() + line.type.slice(1);
+  if (line.type === "package")
+    return scope?.services.length
+      ? `Includes ${scope.services.join(", ")}`
+      : "Package";
 
-  return line.direction === "deduct"
-    ? "Takes off the total"
-    : "Adds to the total";
+  return null;
 }
 
 export function QuotationLineItems({
@@ -123,11 +124,13 @@ export function QuotationLineItems({
   baseAmountMinor = 0,
   scope,
   organizer = false,
+  booking = false,
 }: {
   items: QuotationLine[];
   baseAmountMinor?: number;
   scope?: EventScope | null;
   organizer?: boolean;
+  booking?: boolean;
 }) {
   if (!items.length && baseAmountMinor === 0) return null;
 
@@ -135,40 +138,104 @@ export function QuotationLineItems({
     <div className="quotation-summary-lines">
       {baseAmountMinor > 0 && (
         <div className="quotation-summary-line">
-          <div>
-            <b>Package base</b>
-            <span className="quotation-item-note">Included</span>
-          </div>
-          <b>{formatPesosFromMinor(baseAmountMinor)}</b>
+          <div>{scope?.packageName ?? "Package base"}</div>
+          <strong>{formatPesosFromMinor(baseAmountMinor)}</strong>
         </div>
       )}
-      {items.map((item) => (
-        <div className="quotation-summary-line" key={item.id}>
-          <div>
-            <b>{item.description || "Untitled adjustment"}</b>
-            <span className="quotation-item-note">
-              {itemNote(item, organizer)}
-            </span>
-            <QuotationItemDay
-              scope={scope}
-              eventDayId={item.eventDayId}
-              eventDayIds={item.eventDayIds}
-              organizer={organizer}
-            />
+      {items.map((item) => {
+        const note = itemNote(item, organizer, scope);
+        const priced =
+          item.amountMinor !== null &&
+          !("addon" in item && item.addon?.requiresRemoval);
+        const calculated = item.type && item.type !== "adjustment";
+
+        return (
+          <div className="quotation-summary-line" key={item.id}>
+            <div>
+              {item.description || "Untitled adjustment"}
+              {note && <span className="quotation-item-note">{note}</span>}
+              {booking && <BookingCoverage scope={scope} item={item} />}
+            </div>
+            <strong
+              className={
+                item.direction === "deduct"
+                  ? "quotation-amount-deduct"
+                  : undefined
+              }
+            >
+              {!priced
+                ? "Incomplete"
+                : calculated
+                  ? formatPesosFromMinor(quotationItemAmount(item))
+                  : formatSignedPesosFromMinor(quotationItemAmount(item))}
+            </strong>
           </div>
-          <b
-            className={
-              item.direction === "deduct"
-                ? "quotation-amount-deduct"
-                : undefined
-            }
-          >
-            {item.amountMinor === null
-              ? "Incomplete"
-              : formatSignedPesosFromMinor(quotationItemAmount(item))}
-          </b>
-        </div>
-      ))}
+        );
+      })}
+    </div>
+  );
+}
+
+export function BookingCoverage({
+  scope,
+  item,
+}: {
+  scope?: EventScope | null;
+  item: { eventDayId?: string | null; eventDayIds?: string[] };
+}) {
+  const ids = item.eventDayIds ?? (item.eventDayId ? [item.eventDayId] : []);
+
+  if (
+    !ids.length ||
+    (scope?.days.every((day) => ids.includes(day.id)) &&
+      ids.length === scope.days.length)
+  )
+    return null;
+
+  return <QuotationItemDay scope={scope} eventDayIds={ids} />;
+}
+
+export function QuotationBreakdown({
+  scope,
+  items,
+  baseAmountMinor,
+  organizer = false,
+}: {
+  scope?: EventScope | null;
+  items: QuotationLine[];
+  baseAmountMinor: number;
+  organizer?: boolean;
+}) {
+  const bookingItems = quotationBookingItems(items, scope);
+  const subtotal = quotationSubtotal(bookingItems, baseAmountMinor);
+
+  return (
+    <div className="quotation-breakdown">
+      {scope && (
+        <QuotationEventScope
+          scope={scope}
+          items={items}
+          organizer={organizer}
+          baseAmountMinor={baseAmountMinor}
+        />
+      )}
+      {(bookingItems.length > 0 || baseAmountMinor > 0) && (
+        <section className="quote-booking">
+          <header className="quote-section-heading">
+            <h3>One-time charges</h3>
+            {bookingItems.length < items.length && (
+              <strong>{subtotal ?? "Incomplete"}</strong>
+            )}
+          </header>
+          <QuotationLineItems
+            items={bookingItems}
+            baseAmountMinor={baseAmountMinor}
+            scope={scope}
+            organizer={organizer}
+            booking
+          />
+        </section>
+      )}
     </div>
   );
 }
@@ -177,14 +244,22 @@ export function QuotationEventScope({
   scope,
   items = [],
   organizer = false,
+  baseAmountMinor = 0,
 }: {
   scope: EventScope;
   items?: QuotationLine[];
   organizer?: boolean;
+  baseAmountMinor?: number;
 }) {
+  const packageLine = items.find((item) => item.type === "package");
+
   const rows = [
-    ["Guests", scope.guestCount?.toLocaleString()],
-    ["Package", scope.packageName],
+    [
+      "Package",
+      baseAmountMinor || packageLine?.description === scope.packageName
+        ? null
+        : scope.packageName,
+    ],
     [
       "Agreed package",
       scope.agreedPackageName !== scope.packageName
@@ -192,7 +267,7 @@ export function QuotationEventScope({
         : null,
     ],
     ["Budget", scope.budget],
-    ["Included services", scope.services.join(", ")],
+    ["Included services", packageLine ? null : scope.services.join(", ")],
     ["Requested venue", scope.requestedVenue],
     [
       "Requested services",
@@ -205,9 +280,24 @@ export function QuotationEventScope({
   return (
     <>
       <dl className="quotation-event-scope">
-        <div>
+        <div className="quote-event-facts">
           <dt>Event</dt>
           <dd>{scope.eventType}</dd>
+          {scope.guestCount != null && (
+            <>
+              <dt>Guests</dt>
+              <dd>
+                {scope.guestCount.toLocaleString("en-PH")}{" "}
+                {scope.guestCount === 1 ? "guest" : "guests"}
+              </dd>
+            </>
+          )}
+          {scope.days.length > 0 && (
+            <>
+              <dt>Time zone</dt>
+              <dd>{scope.timeZone}</dd>
+            </>
+          )}
         </div>
         {scope.days.length === 0 && (
           <div>
@@ -227,8 +317,26 @@ export function QuotationEventScope({
       {scope.days.length > 0 && (
         <section className="quote-days" aria-label="Event days">
           {scope.days.map((day, index) => {
-            const dayItems = items.filter(
-              (item) => quotationDirectDayId(item) === day.id,
+            const dayItems = quotationItemsForDay(items, day.id);
+
+            const venueBilled = dayItems.some(
+              (item) =>
+                item.type === "venue" && item.description === day.venueName,
+            );
+
+            const venue = [!venueBilled && day.venueName, day.venueDetails]
+              .filter(Boolean)
+              .join(" · ");
+
+            const scheduled = day.services.filter(
+              (service) =>
+                !dayItems.some(
+                  (item) =>
+                    item.type === "service" &&
+                    item.catalogItemId === service.serviceId &&
+                    item.description === service.name &&
+                    item.pricing.totalHours === service.hours,
+                ),
             );
 
             return (
@@ -240,21 +348,11 @@ export function QuotationEventScope({
               >
                 <div className="quotation-event-day">
                   <time dateTime={day.date}>{bookingDate(day.date)}</time>
-                  {day.endDate && day.endDate !== day.date && (
-                    <span>{quotationDayTime(day, scope.timeZone, true)}</span>
-                  )}
-                  {(day.venueName || day.venueDetails) && (
-                    <span>
-                      {[day.venueName, day.venueDetails]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
+                  {venue && <span>{venue}</span>}
                   {day.setup && <span>Setup: {day.setup}</span>}
-                  {day.services.length > 0 && (
-                    <span>
-                      Services:{" "}
-                      {day.services
+                  {scheduled.length > 0 && (
+                    <span className="quote-scheduled">
+                      {scheduled
                         .map(({ name, hours }) =>
                           hours === null ? name : `${name} (${hours} h)`,
                         )
@@ -262,11 +360,12 @@ export function QuotationEventScope({
                     </span>
                   )}
                 </div>
-                <QuotationLineItems
-                  items={dayItems}
-                  scope={scope}
-                  organizer={organizer}
-                />
+                <QuotationLineItems items={dayItems} organizer={organizer} />
+                {!dayItems.length && items.length > 0 && (
+                  <p className="quotation-lede">
+                    No separate charges for this day.
+                  </p>
+                )}
               </QuotationDay>
             );
           })}
