@@ -13,10 +13,7 @@ import {
 } from "@event-management/contracts/limits/booking-requests";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  getPackages,
-  type PublicPackage,
-} from "../../lib/data/catalog/packages";
+import { getPackages } from "../../lib/data/catalog/packages";
 import {
   earliestSelectableEventDate,
   maxInquiryDates,

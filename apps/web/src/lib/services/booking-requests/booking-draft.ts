@@ -1,13 +1,6 @@
 import type { PublicPackage } from "../../data/catalog/packages";
 import type { PublicService } from "../../data/catalog/services";
 
-export type BookingAddon = {
-  service: PublicService;
-  hours: string;
-  needsReview?: boolean;
-  refreshed?: boolean;
-};
-
 export type BookingDraftDay = {
   key: string;
   date: string;
