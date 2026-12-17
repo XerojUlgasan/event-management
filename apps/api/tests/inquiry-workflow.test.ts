@@ -215,6 +215,7 @@ async function catalogService(organizerId: string) {
       fixed_price_pesos: 5000,
       included_hours: 4,
       hourly_rate_pesos: 500,
+      published_at: new Date(),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
