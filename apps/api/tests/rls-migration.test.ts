@@ -188,7 +188,7 @@ test("RLS migration preserves server access and closes direct client table acces
     );
   } finally {
     await pool?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });

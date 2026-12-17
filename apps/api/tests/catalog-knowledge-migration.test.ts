@@ -276,7 +276,7 @@ for (const extensionSchema of ["public", "extensions"]) {
         );
     } finally {
       await pool?.end();
-      await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+      await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
       await admin.end();
     }
   });

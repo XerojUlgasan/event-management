@@ -58,9 +58,7 @@ after(async () => {
   await pool?.end();
 
   if (maintenance) {
-    await maintenance.query(
-      `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`,
-    );
+    await maintenance.query(`DROP DATABASE IF EXISTS "${database}"`);
     await maintenance.end();
   }
 });

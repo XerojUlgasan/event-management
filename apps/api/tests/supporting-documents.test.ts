@@ -192,7 +192,7 @@ after(async () => {
   await db?.destroy();
 
   if (adminPool) {
-    await adminPool.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await adminPool.query(`DROP DATABASE IF EXISTS "${database}"`);
     await adminPool.end();
   }
 });

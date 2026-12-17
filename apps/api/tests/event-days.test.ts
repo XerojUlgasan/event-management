@@ -91,18 +91,7 @@ after(async () => {
   await pool?.end();
 
   if (admin) {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const remaining = await admin.query(
-        "SELECT 1 FROM pg_stat_activity WHERE datname = $1",
-        [database],
-      );
-
-      if (remaining.rowCount === 0) break;
-
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });

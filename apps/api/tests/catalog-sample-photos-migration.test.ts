@@ -93,7 +93,7 @@ test("expanded sample photo allowlist preserves media and rejects untrusted sour
   } finally {
     await pool?.end();
 
-    if (created) await admin.query(`DROP DATABASE "${database}" WITH (FORCE)`);
+    if (created) await admin.query(`DROP DATABASE "${database}"`);
 
     await admin.end();
   }

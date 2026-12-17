@@ -75,22 +75,7 @@ after(async () => {
   await pool?.end();
 
   if (admin) {
-    // Pool shutdown can resolve before PostgreSQL has finished disconnecting.
-    // Wait for those connections to leave before forcibly dropping the test DB.
-    if (created) {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        const remaining = await admin.query(
-          "SELECT 1 FROM pg_stat_activity WHERE datname = $1",
-          [database],
-        );
-
-        if (remaining.rowCount === 0) break;
-
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    }
-
-    if (created) await admin.query(`DROP DATABASE "${database}" WITH (FORCE)`);
+    if (created) await admin.query(`DROP DATABASE "${database}"`);
 
     await admin.end();
   }
@@ -755,6 +740,6 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     assert.equal(storage.writes, afterFirstWrites);
   } finally {
     await rolloutPool.end();
-    await admin.query(`DROP DATABASE "${rolloutDatabase}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE "${rolloutDatabase}"`);
   }
 });

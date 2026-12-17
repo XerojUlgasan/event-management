@@ -648,7 +648,7 @@ export async function testBookingPlanningSchema(t: TestContext) {
     );
   } finally {
     await db.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 }
