@@ -24,13 +24,6 @@ export function findRealtimeConversationData(
       or([
         and([
           organizerReadableConversation("conversations"),
-          or([
-            eb("conversations.kind", "=", "storefront_direct"),
-            and([
-              eb("conversations.customer_id", "is not", null),
-              eb("conversations.guest_identity_id", "is", null),
-            ]),
-          ]),
           canAdminAccessOrganizer(
             sql.ref("conversations.organizer_id"),
             session.user.id,

@@ -115,6 +115,8 @@ const replyOutput = {
 export function createCustomerServiceAgent({
   settings,
   isSalikha,
+  usesAmacAssistant,
+  includeSupportingDocuments,
   answerOnlyAfter,
   onCatalogBrowseAttached,
   onRecommendationsAttached,
@@ -125,6 +127,8 @@ export function createCustomerServiceAgent({
 }: AssistantToolContext & {
   settings: AgentSettings;
   isSalikha: boolean;
+  usesAmacAssistant: boolean;
+  includeSupportingDocuments: boolean;
   answerOnlyAfter: number;
   history: Parameters<typeof bookingLanguageSamples>[0];
   copyDeadline: AbortSignal;
@@ -140,8 +144,9 @@ export function createCustomerServiceAgent({
   let resultCharactersRemaining = options.resultCharacterBudget ?? 200_000;
   const instructions = `${buildCustomerServicePrompt(settings, {
     catalogAttachments: true,
-    organizer: options.organizerCatalog,
+    organizer: usesAmacAssistant ? undefined : options.organizerCatalog,
     isSalikha,
+    includeSupportingDocuments,
   })}\n\n${suggestedReplyInstructions}`;
 
   const toolContext = {
@@ -167,7 +172,7 @@ export function createCustomerServiceAgent({
     instructions,
     output: replyOutput,
     tools: {
-      ...(!options.organizerCatalog &&
+      ...(includeSupportingDocuments &&
         options.organizerId && {
           searchSupportingDocuments: createSearchSupportingDocumentsTool({
             ...toolContext,
@@ -189,9 +194,7 @@ export function createCustomerServiceAgent({
             }),
           }
         : {}),
-      ...(settings.allowBusinessInformation &&
-      !options.organizerCatalog &&
-      options.organizerId
+      ...(settings.allowBusinessInformation && usesAmacAssistant
         ? {
             getBusinessInformation:
               createGetBusinessInformationTool(toolContext),
@@ -199,7 +202,7 @@ export function createCustomerServiceAgent({
         : {}),
       ...(settings.allowPublicCatalog
         ? {
-            ...(options.organizerCatalog
+            ...(options.organizerCatalog && !usesAmacAssistant
               ? {
                   listOrganizerVenues: createListOrganizerVenuesTool(
                     toolContext,

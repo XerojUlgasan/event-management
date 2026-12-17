@@ -14,11 +14,10 @@ export function ConversationInquiryAction({
   onClick: () => void;
 }) {
   if (
-    conversation.kind === "salikha" ||
-    conversation.kind === "storefront_direct" ||
-    (conversation.organizerId &&
-      conversation.organizerSlug &&
-      (!conversation.customerId || conversation.isOrganizerAssistant))
+    !conversation.organizerId ||
+    !conversation.organizerSlug ||
+    !conversation.customerId ||
+    conversation.isOrganizerAssistant
   )
     return null;
 

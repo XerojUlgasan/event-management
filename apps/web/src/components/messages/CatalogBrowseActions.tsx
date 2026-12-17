@@ -1,5 +1,5 @@
 import type { CatalogKind } from "@event-management/contracts/catalog-filters";
-import { Button } from "@event-management/ui";
+import { ActionLink, Button } from "@event-management/ui";
 import { useState, type RefObject } from "react";
 import { ChatCatalogDialog } from "../catalog/ChatCatalogDialog";
 import type { ChatMessage } from "../../lib/data/messages/conversations";
@@ -9,9 +9,11 @@ const browseKinds = ["packages", "services"] as const;
 
 export function CatalogBrowseActions({
   message,
+  organizerSlug,
   threadRef,
 }: {
   message: ChatMessage;
+  organizerSlug?: string | null;
   threadRef: RefObject<HTMLElement | null>;
 }) {
   const [open, setOpen] = useState<{
@@ -30,24 +32,34 @@ export function CatalogBrowseActions({
   return (
     <>
       <div className="message-catalog-browse">
-        {kinds.map((kind) => (
-          <Button
-            key={kind}
-            variant="secondary"
-            size="small"
-            className="message-catalog-browse-action"
-            aria-haspopup="dialog"
-            onClick={(event) =>
-              setOpen({
-                kind,
-                opener: event.currentTarget,
-                chatScroll: threadRef.current,
-              })
-            }
-          >
-            View {kind} <span aria-hidden="true">↗</span>
-          </Button>
-        ))}
+        {kinds.map((kind) =>
+          organizerSlug ? (
+            <ActionLink
+              key={kind}
+              className="message-catalog-browse-action"
+              href={`/o/${encodeURIComponent(organizerSlug)}/${kind}`}
+            >
+              View {kind}
+            </ActionLink>
+          ) : (
+            <Button
+              key={kind}
+              variant="secondary"
+              size="small"
+              className="message-catalog-browse-action"
+              aria-haspopup="dialog"
+              onClick={(event) =>
+                setOpen({
+                  kind,
+                  opener: event.currentTarget,
+                  chatScroll: threadRef.current,
+                })
+              }
+            >
+              View {kind} <span aria-hidden="true">↗</span>
+            </Button>
+          ),
+        )}
       </div>
       {open && (
         <ChatCatalogDialog

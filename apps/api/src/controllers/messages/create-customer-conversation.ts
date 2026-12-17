@@ -42,13 +42,7 @@ export const createCustomerConversationRoute = createRoute({
   request: {
     body: {
       content: json(
-        z.union([
-          z.object({
-            kind: z.literal("storefront_direct"),
-            organizerSlug: organizerSlugSchema,
-          }),
-          z.strictObject({ kind: z.literal("salikha").optional() }),
-        ]),
+        z.strictObject({ organizerSlug: organizerSlugSchema.optional() }),
       ),
     },
   },
@@ -67,14 +61,11 @@ export const createCustomerConversationRoute = createRoute({
 export const createCustomerConversationRouteHandler: AppRouteHandler<
   typeof createCustomerConversationRoute
 > = async (c) => {
-  const body = c.req.valid("json");
+  const organizerSlug = c.req.valid("json")?.organizerSlug;
 
-  if (body?.kind !== "storefront_direct") return startConversation(c);
+  if (!organizerSlug) return startConversation(c);
 
-  const organizer = await findStorefrontOrganizer(
-    c.get("db"),
-    body.organizerSlug,
-  );
+  const organizer = await findStorefrontOrganizer(c.get("db"), organizerSlug);
 
   if (!organizer) return c.json({ error: "Storefront not found" }, 404);
 

@@ -11,7 +11,6 @@ export async function createConversationData(
     .insertInto("conversations")
     .values({
       customer_id: customerId,
-      kind: "salikha",
       organizer_id: null,
     })
     .returning("id")

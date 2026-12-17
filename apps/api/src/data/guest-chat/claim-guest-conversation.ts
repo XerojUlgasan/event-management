@@ -1,10 +1,6 @@
 import { sql } from "kysely";
 import { nextBookingRevision } from "../booking-requests/booking-revision.js";
 import { withConversationActivity } from "./activity.js";
-import {
-  isOrganizerAssistantHandoff,
-  organizerAssistantPredicate,
-} from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import {
   assertGuestActive,
@@ -47,12 +43,9 @@ export function claimGuestConversationData(
 
     if (!identity) throw new GuestChatError(404, "Conversation not found");
 
-    const storefront =
-      conversation.kind === "storefront_direct" ||
-      isOrganizerAssistantHandoff(conversation.ai_handoff);
     const claimed = {
       conversationId: id,
-      ...(storefront && { organizerSlug: conversation.organizer_slug }),
+      organizerSlug: conversation.organizer_slug,
     };
 
     if (conversation.customer_id) {
@@ -72,7 +65,7 @@ export function claimGuestConversationData(
         customer_id: customerId,
         claimed_guest_identity_id: identity.id,
         guest_identity_id: null,
-        updated_at: sql<Date>`case when kind = 'storefront_direct' or ${organizerAssistantPredicate("ai_handoff")} then clock_timestamp() else updated_at end`,
+        updated_at: sql<Date>`clock_timestamp()`,
       })
       .where("id", "=", id)
       .execute();

@@ -5,14 +5,12 @@ import { getGuestChatService } from "./get-conversation.js";
 export async function bootstrapGuestChatService(
   db: GuestDatabase,
   token: string,
-  organizerId?: string,
-  kind?: "storefront_direct",
+  organizerId: string,
 ) {
   const conversation = await bootstrapGuestConversationData(
     db,
     token,
     organizerId,
-    kind,
   );
 
   return getGuestChatService(db, conversation.id, token);

@@ -60,9 +60,11 @@ import { latestSuggestedReplyMessage } from "../../../lib/services/messages/sugg
 
 export default function PublicChat({
   organizerSlug,
+  organizerId,
   organizerName,
 }: {
   organizerSlug: string;
+  organizerId: string;
   organizerName: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -162,7 +164,7 @@ export default function PublicChat({
 
       setAdmin(false);
 
-      const result = await openStorefrontGuestChat(organizerSlug);
+      const result = await openStorefrontGuestChat(organizerSlug, organizerId);
 
       if (
         threadRef.current &&
@@ -835,6 +837,7 @@ export default function PublicChat({
                             recommendations={message.catalogRecommendations}
                           />
                           <CatalogBrowseActions
+                            organizerSlug={organizerSlug}
                             message={message}
                             threadRef={messageList}
                           />

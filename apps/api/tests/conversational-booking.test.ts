@@ -4,6 +4,7 @@ import {
 } from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { testOrganizerId } from "./helpers/test-organizer.js";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
@@ -130,6 +131,7 @@ async function thread(customerId: string | null, guestIdentityId?: string) {
   return db
     .insertInto("conversations")
     .values({
+      organizer_id: testOrganizerId,
       customer_id: customerId,
       guest_identity_id: guestIdentityId ?? null,
     })

@@ -15,7 +15,7 @@ export async function ensureConversationData(db: Database, customerId: string) {
 
     const existing = await selectConversationColumnsData(trx)
       .where("c.customer_id", "=", customerId)
-      .where("c.kind", "=", "salikha")
+      .where("c.organizer_id", "is", null)
       .orderBy("c.created_at", "desc")
       .orderBy("c.id", "desc")
       .executeTakeFirst();

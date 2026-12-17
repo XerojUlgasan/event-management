@@ -1,3 +1,4 @@
+import { testOrganizerId } from "../helpers/test-organizer.js";
 import { addBookingServices, inquiryFixture } from "./booking-fixtures.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
@@ -100,7 +101,11 @@ async function conversation(
   return (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customerId, booking_request_id: bookingRequestId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customerId,
+        booking_request_id: bookingRequestId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;

@@ -206,6 +206,7 @@ function OrganizerStorefrontContent({
               </a>
               {inquiry}
               <PublicChat
+                organizerId={organizer.id}
                 organizerSlug={organizer.slug}
                 organizerName={organizer.name}
               />

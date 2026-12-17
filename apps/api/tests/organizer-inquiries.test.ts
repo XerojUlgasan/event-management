@@ -3900,39 +3900,37 @@ test("signed-in storefront chats resume per customer and organizer and open the 
       role: "customer",
     },
   );
-  const scopedPath = "/messages/conversation?organizerSlug=alpha";
-  const legacy = await readChatResponse(request(scopedPath, customer));
-  assert.equal(legacy.conversation.isOrganizerAssistant, true);
-  await pool.query(
-    "update conversations set ai_enabled = false where id = $1",
-    [legacy.conversation.id],
+  const directPath = "/messages/conversation?organizerSlug=alpha";
+  const {
+    rows: [privateThread],
+  } = await pool.query(
+    `insert into conversations (organizer_id, customer_id, ai_enabled, ai_handoff)
+       select $1, user_id, false, '{"visibility":"customer_only"}'::jsonb
+       from sessions where token_hash = $2 returning id`,
+    [alphaId, hashSessionToken(customer.slice("em_session=".length))],
   );
   const privateMessage = await readChatResponse(
     request("/messages/conversation/messages", customer, {
-      conversationId: legacy.conversation.id,
+      conversationId: privateThread.id,
       body: "Keep this in the private organizer assistant history",
     }),
     201,
   );
 
-  const directPath = scopedPath + "&kind=storefront_direct";
   const [direct, resumed, otherOrganizer, otherCustomer] = await Promise.all([
     readChatResponse(request(directPath, customer)),
     readChatResponse(request(directPath, customer)),
     readChatResponse(
-      request(
-        "/messages/conversation?organizerSlug=beta&kind=storefront_direct",
-        customer,
-      ),
+      request("/messages/conversation?organizerSlug=beta", customer),
     ),
     readChatResponse(request(directPath, inquiryMember)),
   ]);
-  const { id, kind, organizerId } = direct.conversation;
-  assert.equal(kind, "storefront_direct");
+  const { id, organizerId } = direct.conversation;
+  assert.equal(direct.conversation.isOrganizerAssistant, false);
   assert.equal(organizerId, alphaId);
   assert.deepEqual(direct.messages, []);
   assert.equal(resumed.conversation.id, id);
-  assert.notEqual(id, legacy.conversation.id);
+  assert.notEqual(id, privateThread.id);
   assert.notEqual(id, otherOrganizer.conversation.id);
   assert.notEqual(id, otherCustomer.conversation.id);
   await pool.query(
@@ -3998,7 +3996,7 @@ test("signed-in storefront chats resume per customer and organizer and open the 
     assert.equal(entry?.lastMessageId, sent.message.id);
     assert.equal(entry?.inquiryId, null);
     const thread = await readChatResponse(organizerChat(threadPath, manager));
-    assert.equal(thread.conversation.kind, "storefront_direct");
+    assert.equal(thread.conversation.organizerId, alphaId);
     assert.equal(thread.messages[0].body, send.body);
   }
 
@@ -4118,26 +4116,89 @@ test("signed-in storefront chats resume per customer and organizer and open the 
   const reread = await readChatResponse(request(directPath, customer));
   assert.equal(reread.messages.at(-1).id, response.message.id);
   assert.equal(reread.messages.at(-1).body, reply.body);
-  const privateHistory = await readChatResponse(request(scopedPath, customer));
-  assert.equal(privateHistory.conversation.id, legacy.conversation.id);
+  const privateHistory = await readChatResponse(
+    request(`/messages/conversations/${privateThread.id}`, customer),
+  );
+  assert.equal(privateHistory.conversation.id, privateThread.id);
   assert.equal(privateHistory.messages.length, 1);
   assert.equal(privateHistory.messages[0].id, privateMessage.message.id);
   await readChatResponse(
-    organizerChat(`/conversations/${legacy.conversation.id}`, alphaAdmin),
+    organizerChat(`/conversations/${privateThread.id}`, alphaAdmin),
     404,
   );
+});
+
+test("returning storefront guests can resume and claim private chat history", async () => {
+  const bootstrap = "/guest/conversation";
+  const started = await request(bootstrap, undefined, {
+    organizerSlug: "alpha",
+  });
+  const guestCookie = started.headers.get("set-cookie")?.split(";")[0];
+  const { conversation: empty } = await readChatResponse(started);
+  assert.ok(guestCookie);
+  assert.equal(empty.isOrganizerAssistant, false);
+  const {
+    rows: [conversation],
+  } = await pool.query(
+    `insert into conversations (organizer_id, guest_identity_id, ai_enabled, ai_handoff)
+       select organizer_id, guest_identity_id, false, '{"visibility":"customer_only"}'::jsonb
+       from conversations where id = $1 returning id`,
+    [empty.id],
+  );
+  const direct = { organizerSlug: "alpha" };
+  const guestPath = `/guest/conversations/${conversation.id}`;
+  const sent = await readChatResponse(
+    request(guestPath + "/messages", guestCookie, {
+      requestId: randomUUID(),
+      body: "Keep my earlier storefront question",
+    }),
+    201,
+  );
+  await pool.query(
+    "update conversations set created_at = clock_timestamp() where id = $1",
+    [empty.id],
+  );
+
+  const resumed = await readChatResponse(
+    request(bootstrap, guestCookie, direct),
+  );
+  assert.equal(resumed.conversation.id, conversation.id);
+  assert.equal(resumed.conversation.isOrganizerAssistant, true);
+  assert.deepEqual(
+    resumed.messages.map(({ id }: { id: string }) => id),
+    [sent.message.id],
+  );
+  await readChatResponse(
+    organizerChat(`/conversations/${conversation.id}`, alphaAdmin),
+    404,
+  );
+  await assertRealtimeAccess(alphaAdmin, conversation.id, false);
+  await readChatResponse(request(guestPath), 404);
+  const otherStorefront = await readChatResponse(
+    request(bootstrap, guestCookie, { ...direct, organizerSlug: "beta" }),
+  );
+  assert.equal(otherStorefront.conversation.organizerId, betaId);
+  assert.equal(otherStorefront.conversation.isOrganizerAssistant, false);
+  assert.deepEqual(otherStorefront.messages, []);
+
+  const customer = await session("Returning-guest-claimant");
+  assert.deepEqual(
+    await readChatResponse(
+      request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
+    ),
+    { conversationId: conversation.id, organizerSlug: "alpha" },
+  );
+  await readChatResponse(request(guestPath, guestCookie), 404);
 });
 
 test("a storefront guest chat reaches the manager after sending and keeps its history when claimed", async () => {
   const customer = await session("Direct-chat-claimant");
   const started = await request("/guest/conversation", undefined, {
     organizerSlug: "alpha",
-    kind: "storefront_direct",
   });
   const guestCookie = started.headers.get("set-cookie")?.split(";")[0];
   const { conversation } = await readChatResponse(started);
   assert.ok(guestCookie);
-  assert.equal(conversation.kind, "storefront_direct");
   assert.equal(conversation.organizerId, alphaId);
   const id = conversation.id;
   await pool.query(
@@ -4179,8 +4240,7 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
     }),
     201,
   );
-  const directPath =
-    "/messages/conversation?organizerSlug=alpha&kind=storefront_direct";
+  const directPath = "/messages/conversation?organizerSlug=alpha";
   const earlier = await readChatResponse(request(directPath, customer));
   assert.notEqual(earlier.conversation.id, id);
 
@@ -4196,7 +4256,6 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
   );
   const resumed = await readChatResponse(request(directPath, customer));
   assert.equal(resumed.conversation.id, id);
-  assert.equal(resumed.conversation.kind, "storefront_direct");
   assert.deepEqual(
     resumed.messages.map(({ id }: { id: string }) => id),
     [sent.message.id, reply.message.id],
@@ -4214,11 +4273,10 @@ test("a storefront guest chat reaches the manager after sending and keeps its hi
 test("customers can start a fresh chat with a published storefront", async () => {
   const customer = await session("Fresh-storefront-chat-customer");
   const path = "/messages/conversations";
-  const resumePath =
-    "/messages/conversation?organizerSlug=alpha&kind=storefront_direct";
+  const resumePath = "/messages/conversation?organizerSlug=alpha";
   const defaultPath = "/messages/storefront-default-conversation";
   const alphaDefault = defaultPath + "?organizerSlug=alpha";
-  const input = { kind: "storefront_direct", organizerSlug: "alpha" };
+  const input = { organizerSlug: "alpha" };
 
   await readChatResponse(request(alphaDefault, ""), 401);
   await readChatResponse(request(defaultPath, customer), 400);
@@ -4230,10 +4288,7 @@ test("customers can start a fresh chat with a published storefront", async () =>
     [],
   );
 
-  await readChatResponse(
-    request(path, customer, { kind: "storefront_direct" }),
-    400,
-  );
+  await readChatResponse(request(path, customer, { organizerSlug: "" }), 400);
   await readChatResponse(
     request(path, customer, { ...input, organizerSlug: "missing-storefront" }),
     404,
@@ -4257,7 +4312,6 @@ test("customers can start a fresh chat with a published storefront", async () =>
   assert.notEqual(id, original.conversation.id);
   assert.equal(fresh.conversation.customerId, original.conversation.customerId);
   assert.equal(fresh.conversation.organizerId, alphaId);
-  assert.equal(fresh.conversation.kind, "storefront_direct");
   assert.deepEqual(fresh.messages, []);
   const firstPage = await readChatResponse(
     request(path + "?limit=1", customer),
@@ -4321,12 +4375,10 @@ test("unscoped customer chat requests start or resume private SALIKHA threads", 
     readChatResponse(request("/messages/conversation", customer)),
   ]);
 
-  assert.equal(first.conversation.kind, "salikha");
   assert.equal(first.conversation.organizerId, null);
   assert.equal(concurrent.conversation.id, first.conversation.id);
 
   const requests = [
-    request("/messages/conversations", customer, { kind: "salikha" }),
     request("/messages/conversations", customer, {}),
     ...[false, true].map((json) => {
       const headers = new Headers({ cookie: customer });
@@ -4343,7 +4395,6 @@ test("unscoped customer chat requests start or resume private SALIKHA threads", 
   for (const response of requests) {
     const { conversation } = await readChatResponse(response, 201);
 
-    assert.equal(conversation.kind, "salikha");
     assert.equal(conversation.organizerId, null);
     assert.equal(conversation.organizerSlug, null);
     assert.equal(conversation.organizerName, null);

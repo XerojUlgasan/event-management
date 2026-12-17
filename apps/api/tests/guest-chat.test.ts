@@ -176,7 +176,7 @@ async function read(response: Response, status: number) {
   return value;
 }
 
-async function guest(cookie = "", organizerSlug?: string) {
+async function guest(cookie = "", organizerSlug = "test-organizer") {
   const response = await call("/guest/conversation", cookie, { organizerSlug });
   const value = await read(response, 200);
 
@@ -256,7 +256,9 @@ for (const operation of ["read", "bootstrap"] as const) {
       const pending =
         operation === "read"
           ? call(`/guest/conversations/${id}`, thread.cookie)
-          : call("/guest/conversation", thread.cookie, {});
+          : call("/guest/conversation", thread.cookie, {
+              organizerSlug: "test-organizer",
+            });
       const deadline = Date.now() + 5000;
       let blocked = false;
       const {
@@ -1038,7 +1040,7 @@ test("guest request IDs preserve historical reservations and reject global colli
 
   const customerConversation = await db
     .insertInto("conversations")
-    .values({ customer_id: customer.id })
+    .values({ organizer_id: testOrganizerId, customer_id: customer.id })
     .returning("id")
     .executeTakeFirstOrThrow();
   const signedId = randomUUID();
@@ -1145,6 +1147,16 @@ test("reads and AI preferences do not extend inactivity; messages from customer,
     200,
   );
   assert.equal(readThread.guest.expiresAt, early.toISOString());
+  await db
+    .insertInto("messages")
+    .values({
+      conversation_id: id,
+      sender_role: "customer",
+      guest_origin: true,
+      body: "Earlier guest message",
+      created_at: activity,
+    })
+    .execute();
   await read(
     await app.request(`/v1/admin/conversations/${id}/ai`, {
       method: "PATCH",
@@ -1736,7 +1748,7 @@ test("a guest conversation expiring before handoff commits receives no handoff m
   assert.equal(audit.assistant_message_id, null);
 });
 
-test("storefront chat resumes per organizer and customer, with private guest claim", async () => {
+test("storefront chat resumes per organizer and customer, with guest claim", async () => {
   const firstSlug = "test-organizer";
   const secondSlug = "second-chat-organizer";
   const privateSlug = "private-chat-organizer";
@@ -1769,7 +1781,7 @@ test("storefront chat resumes per organizer and customer, with private guest cla
   const defaultGuest = await guest(second.cookie);
   assert.equal(second.cookie, first.cookie);
   assert.notEqual(second.conversation.id, first.conversation.id);
-  assert.notEqual(defaultGuest.conversation.id, first.conversation.id);
+  assert.equal(defaultGuest.conversation.id, first.conversation.id);
   assert.equal(
     (await guest(second.cookie, firstSlug)).conversation.id,
     first.conversation.id,
@@ -1779,7 +1791,7 @@ test("storefront chat resumes per organizer and customer, with private guest cla
     second.conversation.id,
   );
   assert.equal(second.conversation.organizerName, "Second Organizer");
-  assert.equal(second.conversation.isOrganizerAssistant, true);
+  assert.equal(second.conversation.isOrganizerAssistant, false);
   await read(
     await call(
       `/guest/conversations/${first.conversation.id}`,
@@ -1852,7 +1864,7 @@ test("storefront chat resumes per organizer and customer, with private guest cla
       `/organizer-workspaces/${firstSlug}/conversations/${id}`,
       team.cookie,
     ),
-    404,
+    200,
   );
 });
 
@@ -1911,7 +1923,7 @@ test("validation, foreign cookie isolation, body caps, OpenAPI and Edge route re
   const response = await edge.request("/v1/guest/conversation", {
     method: "POST",
     headers: { Cookie: thread.cookie, "Content-Type": "application/json" },
-    body: "{}",
+    body: JSON.stringify({ organizerSlug: "test-organizer" }),
   });
   assert.equal(
     (await read(response, 200)).conversation.id,

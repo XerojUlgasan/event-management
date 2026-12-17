@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
 import { selectConversationColumnsData } from "./select-conversation-columns.js";
 
@@ -9,7 +10,6 @@ export function insertStorefrontDirectConversation(
 ) {
   return db.insertInto("conversations").values({
     ...owner,
-    kind: "storefront_direct",
     organizer_id: organizerId,
   });
 }
@@ -38,7 +38,8 @@ function preferredStorefrontDirectConversation(
     .selectFrom("conversations as c")
     .select("c.id")
     .where("c.customer_id", "=", customerId)
-    .where("c.kind", "=", "storefront_direct")
+    .where("c.booking_request_id", "is", null)
+    .where((eb) => eb.not(organizerAssistantPredicate("c.ai_handoff")))
     .orderBy(
       (eb) =>
         eb.exists(

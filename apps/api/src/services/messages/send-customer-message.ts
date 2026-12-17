@@ -134,7 +134,7 @@ async function sendCustomerMessageUnlocked(
     if (reply)
       return {
         message,
-        assistantMessage: messageDto(reply, conversation.kind),
+        assistantMessage: messageDto(reply, conversation.organizer_id),
         assistantError: null,
       };
   }
@@ -172,7 +172,7 @@ async function sendCustomerMessageUnlocked(
       if (reply)
         return {
           message,
-          assistantMessage: messageDto(reply, conversation.kind),
+          assistantMessage: messageDto(reply, conversation.organizer_id),
           assistantError: null,
         };
     }

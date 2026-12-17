@@ -59,7 +59,6 @@ export function lockBookingConversation(
     .where("id", "=", conversationId)
     .where("customer_id", "=", customerId)
     .where("organizer_id", "=", organizerId)
-    .where("kind", "=", "legacy")
     .where("guest_identity_id", "is", null)
     .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
     .forUpdate()

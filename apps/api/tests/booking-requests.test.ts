@@ -6,6 +6,7 @@ import { serviceById, submittedInquiry } from "./helpers/submitted-inquiry.js";
 import { grantLegacyAdmin } from "./helpers/legacy-admin-fixture.js";
 import {
   provisionTestOrganizer,
+  testOrganizerId,
   testOrganizerOptions,
 } from "./helpers/test-organizer.js";
 import "dotenv/config";
@@ -105,7 +106,7 @@ after(async () => {
   await pool?.end();
 
   if (admin) {
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });
@@ -2022,7 +2023,11 @@ test("general conversation can become one package-less request atomically", asyn
   };
   const thread = await db
     .insertInto("conversations")
-    .values({ customer_id: customerId, ai_enabled: false })
+    .values({
+      organizer_id: testOrganizerId,
+      customer_id: customerId,
+      ai_enabled: false,
+    })
     .returningAll()
     .executeTakeFirstOrThrow();
   await db
@@ -2124,7 +2129,7 @@ test("general conversation can become one package-less request atomically", asyn
   );
   const unbound = await db
     .insertInto("conversations")
-    .values({ customer_id: customerId })
+    .values({ organizer_id: testOrganizerId, customer_id: customerId })
     .returning("id")
     .executeTakeFirstOrThrow();
 
@@ -2168,6 +2173,7 @@ test("general conversation can become one package-less request atomically", asyn
   const guestThread = await db
     .insertInto("conversations")
     .values({
+      organizer_id: testOrganizerId,
       guest_identity_id: guest.id,
     })
     .returning("id")
@@ -2814,7 +2820,7 @@ test("a guest can resume a partial multi-day draft and correct dates without los
     .executeTakeFirstOrThrow();
   const thread = await db
     .insertInto("conversations")
-    .values({ guest_identity_id: guest.id })
+    .values({ organizer_id: testOrganizerId, guest_identity_id: guest.id })
     .returning(["id", "ai_version"])
     .executeTakeFirstOrThrow();
 
@@ -2963,6 +2969,7 @@ test("an unsubmitted request stays out of booking detail, management and calenda
   const chat = await db
     .insertInto("conversations")
     .values({
+      organizer_id: testOrganizerId,
       customer_id: customerId,
       booking_request_id: draft.id,
     })
@@ -2977,7 +2984,6 @@ test("an unsubmitted request stays out of booking detail, management and calenda
     await import("../src/data/messages/ensure-conversation.js");
   const general = await ensureConversationData(db, customerId);
   assert.notEqual(general.id, chat.id);
-  assert.equal(general.kind, "salikha");
   assert.equal(general.organizer_id, null);
   await read(
     await call(

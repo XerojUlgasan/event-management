@@ -5,8 +5,6 @@
 
 import type { ColumnType } from "kysely";
 
-export type ConversationKind = "legacy" | "salikha" | "storefront_direct";
-
 export type EventTimelineStatus = "completed" | "pending";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -148,8 +146,7 @@ export interface Conversations {
   guest_identity_id: string | null;
   id: Generated<string>;
   inquiry_attention: Json | null;
-  kind: Generated<ConversationKind>;
-  organizer_id: Generated<string | null>;
+  organizer_id: string | null;
   updated_at: Generated<Timestamp>;
 }
 

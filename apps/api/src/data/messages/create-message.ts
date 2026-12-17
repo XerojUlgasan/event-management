@@ -331,8 +331,7 @@ export async function createMessageData(
       .where("id", "=", senderId)
       .executeTakeFirstOrThrow();
 
-    if (conversation.customer_id || conversation.kind === "storefront_direct")
-      await publishConversationMessageData(trx, conversation.id, row.id);
+    await publishConversationMessageData(trx, conversation.id, row.id);
 
     return {
       aiEnabled,

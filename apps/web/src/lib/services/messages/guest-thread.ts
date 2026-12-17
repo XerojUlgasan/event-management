@@ -7,8 +7,11 @@ import { ApiError } from "../../http/request";
 import { mergeAiStateByVersion } from "./merge-thread";
 import type { ChatMessage } from "../../data/messages/conversations";
 
-export async function openStorefrontGuestChat(organizerSlug: string) {
-  const key = `clemora.guest.storefront_direct:${organizerSlug}`;
+export async function openStorefrontGuestChat(
+  organizerSlug: string,
+  organizerId: string,
+) {
+  const key = `clemora.guest.storefront:${organizerSlug}`;
   let savedId: string | null = null;
 
   try {
@@ -18,14 +21,15 @@ export async function openStorefrontGuestChat(organizerSlug: string) {
   }
 
   const matchesStorefront = ({ conversation }: GuestThread) =>
-    conversation.kind === "storefront_direct" &&
+    conversation.organizerId === organizerId &&
     conversation.organizerSlug === organizerSlug;
 
   if (savedId) {
     try {
       const saved = await getGuestChat(savedId);
 
-      if (matchesStorefront(saved)) return saved;
+      if (matchesStorefront(saved) && saved.guest.customerMessageCount > 0)
+        return saved;
     } catch (cause) {
       if (!(cause instanceof ApiError && [404, 410].includes(cause.status)))
         throw cause;
@@ -33,7 +37,7 @@ export async function openStorefrontGuestChat(organizerSlug: string) {
   }
 
   // Serialize first bootstraps so tabs can reuse the server-issued guest cookie.
-  const bootstrap = () => startGuestChat(organizerSlug, "storefront_direct");
+  const bootstrap = () => startGuestChat(organizerSlug);
 
   const thread = navigator.locks
     ? await navigator.locks.request("clemora-guest-bootstrap", bootstrap)

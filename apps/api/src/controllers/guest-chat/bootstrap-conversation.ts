@@ -18,8 +18,7 @@ export const bootstrapGuestConversationRoute = createRoute({
   request: {
     body: body(
       z.strictObject({
-        organizerSlug: organizerSlugSchema.optional(),
-        kind: z.literal("storefront_direct").optional(),
+        organizerSlug: organizerSlugSchema,
       }),
     ),
   },
@@ -36,28 +35,16 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
   typeof bootstrapGuestConversationRoute
 > = async (c) => {
   const db = c.get("db");
-  const { organizerSlug, kind } = c.req.valid("json");
+  const { organizerSlug } = c.req.valid("json");
+  const organizer = await findStorefrontOrganizer(db, organizerSlug);
 
-  if (kind && !organizerSlug)
-    return c.json({ error: "A storefront organizer is required" }, 400);
-
-  const organizer = organizerSlug
-    ? await findStorefrontOrganizer(db, organizerSlug)
-    : undefined;
-
-  if (organizerSlug && !organizer)
-    return c.json({ error: "Storefront not found" }, 404);
+  if (!organizer) return c.json({ error: "Storefront not found" }, 404);
 
   const presented = getCookie(c, GUEST_COOKIE);
   const token = (await resolveGuestTokenData(db, presented))
     ? presented!
     : createGuestToken();
-  const result = await bootstrapGuestChatService(
-    db,
-    token,
-    organizer?.id,
-    kind,
-  );
+  const result = await bootstrapGuestChatService(db, token, organizer.id);
   setGuestCookie(c, token);
 
   return c.json(result, 200);

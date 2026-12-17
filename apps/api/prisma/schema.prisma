@@ -105,18 +105,9 @@ model OrganizerMembership {
   @@map("organizer_memberships")
 }
 
-enum ConversationKind {
-  legacy
-  storefront_direct
-  salikha
-
-  @@map("conversation_kind")
-}
-
 model Conversation {
-  organizerId String? @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
+  organizerId String? @map("organizer_id") @db.Uuid
   organizer Organizer? @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  kind ConversationKind @default(legacy)
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   customerId      String?   @map("customer_id") @db.Uuid
   aiEnabled       Boolean   @default(true) @map("ai_enabled")

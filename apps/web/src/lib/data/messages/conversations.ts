@@ -1,9 +1,6 @@
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
 import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
-import type {
-  ChatMessage as PersistedChatMessage,
-  ConversationKind,
-} from "@event-management/contracts/messages";
+import type { ChatMessage as PersistedChatMessage } from "@event-management/contracts/messages";
 import { request } from "../../http/request";
 
 export type ChatMessage = Omit<
@@ -19,7 +16,6 @@ export type ChatMessage = Omit<
 
 export type ChatConversation = {
   id: string;
-  kind: ConversationKind;
   organizerId: string | null;
   organizerSlug: string | null;
   organizerName: string | null;
@@ -73,15 +69,10 @@ export function messagePayload(
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getMyConversation = (
-  organizerSlug?: string,
-  kind?: "storefront_direct",
-) => {
+export const getMyConversation = (organizerSlug?: string) => {
   const query = new URLSearchParams();
 
   if (organizerSlug) query.set("organizerSlug", organizerSlug);
-
-  if (kind) query.set("kind", kind);
 
   return request<ChatThread>(
     `/messages/conversation${query.size ? `?${query}` : ""}`,
@@ -89,10 +80,10 @@ export const getMyConversation = (
 };
 
 export async function getMyStorefrontConversation(organizerSlug: string) {
-  const thread = await getMyConversation(organizerSlug, "storefront_direct");
+  const thread = await getMyConversation(organizerSlug);
 
   if (
-    thread.conversation.kind !== "storefront_direct" ||
+    !thread.conversation.organizerId ||
     thread.conversation.organizerSlug !== organizerSlug
   )
     throw new Error("Unexpected storefront conversation.");
@@ -105,12 +96,11 @@ export const getMyStorefrontDefaultConversation = (organizerSlug: string) =>
     `/messages/storefront-default-conversation?organizerSlug=${encodeURIComponent(organizerSlug)}`,
   );
 
-export const createMyConversation = (kind?: "salikha") =>
-  request<ChatThread>("/messages/conversations", { kind });
+export const createMyConversation = () =>
+  request<ChatThread>("/messages/conversations", {});
 
 export const createMyStorefrontConversation = (organizerSlug: string) =>
   request<ChatThread>("/messages/conversations", {
-    kind: "storefront_direct",
     organizerSlug,
   });
 

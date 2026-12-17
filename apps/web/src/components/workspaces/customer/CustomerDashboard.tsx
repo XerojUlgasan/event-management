@@ -812,7 +812,7 @@ export function CustomerDashboard({
     try {
       const thread = newChatOrganizer
         ? await createMyStorefrontConversation(newChatOrganizer.slug)
-        : await createMyConversation("salikha");
+        : await createMyConversation();
       void inbox.refresh();
 
       if (

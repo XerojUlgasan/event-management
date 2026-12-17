@@ -1,3 +1,4 @@
+import { initialOrganizerId } from "../../constants/organizers.js";
 import {
   assertImageMessageJobLeaseData,
   type ImageMessageJobLease,
@@ -30,10 +31,7 @@ import {
   buildPreviousCatalogRecommendationsContext,
   previousPackageBudget,
 } from "./assistant-context.js";
-import {
-  getAgentSettingsService,
-  getOrganizerAssistantSettings,
-} from "../ai-agent-settings/get-agent-settings.js";
+import { getOrganizerAssistantSettings } from "../ai-agent-settings/get-agent-settings.js";
 import { createCustomerServiceAgent } from "./agents/create-customer-service-agent.js";
 import { containsRawToolProtocol } from "../messages/suggested-reply-copy.js";
 import { maxConversationMemoryCharacters } from "./tools/update-conversation-memory.js";
@@ -135,7 +133,8 @@ export async function runAssistantTurnService({
     .where("m.reply_to_message_id", "=", customerMessageId)
     .executeTakeFirst();
 
-  if (previousReply) return messageDto(previousReply, conversation.kind);
+  if (previousReply)
+    return messageDto(previousReply, conversation.organizer_id);
 
   if (!conversation.ai_enabled || conversation.ai_version !== aiVersion)
     return null;
@@ -149,12 +148,12 @@ export async function runAssistantTurnService({
   if (history.at(-1)?.id !== customerMessageId)
     throw new Error("Customer message not found");
 
+  const usesAmacAssistant =
+    conversation.organizer_id === initialOrganizerId &&
+    !conversation.is_organizer_assistant;
   let organizerCatalog: OrganizerCatalogScope | undefined;
 
-  if (
-    conversation.is_organizer_assistant ||
-    conversation.kind === "storefront_direct"
-  ) {
+  if (conversation.organizer_id) {
     const {
       organizer_id: id,
       organizer_name: name,
@@ -167,16 +166,14 @@ export async function runAssistantTurnService({
     organizerCatalog = { id, name, slug };
   }
 
-  const isSalikha = conversation.kind === "salikha";
-  const settings = isSalikha
-    ? {
+  const isSalikha = conversation.organizer_id === null;
+  const settings = organizerCatalog
+    ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
+    : {
         ...defaultAgentSettings,
         displayName: "SALIKHA",
         allowBusinessInformation: false,
-      }
-    : organizerCatalog
-      ? await getOrganizerAssistantSettings(db, organizerCatalog.id)
-      : (await getAgentSettingsService(db)).settings;
+      };
   const catalogPhotos = new Map<string, SavedMessageImage>();
 
   if (settings.allowPublicCatalog) {
@@ -342,7 +339,7 @@ export async function runAssistantTurnService({
       role: message.sender_role === "customer" ? "user" : "assistant",
       content:
         message.sender_role === "admin"
-          ? `${organizerCatalog ? "Organizer" : isSalikha ? "SALIKHA" : "AMAC"} team: ${body}`
+          ? `${usesAmacAssistant ? "AMAC" : isSalikha ? "SALIKHA" : "Organizer"} team: ${body}`
           : message.sender_role === "assistant"
             ? `Previous assistant reply (unverified historical claims): ${body}`
             : body,
@@ -538,7 +535,8 @@ export async function runAssistantTurnService({
         throw error;
       });
 
-      if (result.status === "submitted") return messageDto(result.message);
+      if (result.status === "submitted")
+        return messageDto(result.message, conversation.organizer_id);
 
       if (
         result.status === "storefront_closed" ||
@@ -677,6 +675,8 @@ export async function runAssistantTurnService({
   const agent = createCustomerServiceAgent({
     settings,
     isSalikha,
+    usesAmacAssistant,
+    includeSupportingDocuments: !conversation.is_organizer_assistant,
     history,
     copyDeadline,
     readCatalogPhoto: async (id, toolSignal = signal) => {
@@ -700,11 +700,11 @@ export async function runAssistantTurnService({
     turnId,
     organizerCatalog,
     organizerId: conversation.organizer_id,
-    ...(!organizerCatalog &&
-      conversation.organizer_id && { handoffScope: turnScope }),
-    ...(conversation.kind === "legacy" &&
-    memory &&
-    (!conversation.booking_request_id || draft)
+    ...(usesAmacAssistant && { handoffScope: turnScope }),
+    ...(memory &&
+    (draft ||
+      ((usesAmacAssistant || conversation.is_organizer_assistant) &&
+        !conversation.booking_request_id))
       ? {
           draftScope,
           carryForwardBudget,
@@ -782,7 +782,8 @@ export async function runAssistantTurnService({
       throw error;
     });
 
-  if (handoff.message) return messageDto(handoff.message);
+  if (handoff.message)
+    return messageDto(handoff.message, conversation.organizer_id);
 
   if (!generated) return null;
 
@@ -813,7 +814,8 @@ export async function runAssistantTurnService({
         throw error;
       });
 
-    if (handoff.message) return messageDto(handoff.message);
+    if (handoff.message)
+      return messageDto(handoff.message, conversation.organizer_id);
 
     if (!generated) return null;
 
@@ -862,7 +864,8 @@ export async function runAssistantTurnService({
       throw error;
     });
 
-    if (review.status === "review_ready") return messageDto(review.message);
+    if (review.status === "review_ready")
+      return messageDto(review.message, conversation.organizer_id);
   }
 
   const { output, usage, steps } = generated;
@@ -931,7 +934,7 @@ export async function runAssistantTurnService({
 
   if (!saved) return null;
 
-  const message = messageDto(saved, conversation.kind);
+  const message = messageDto(saved, conversation.organizer_id);
   console.info("assistant-turn", {
     messageId: customerMessageId,
     modelRole: "text",

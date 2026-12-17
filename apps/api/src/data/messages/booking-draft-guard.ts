@@ -1,3 +1,4 @@
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import {
   assistantDraftDetailsSchema,
@@ -32,7 +33,6 @@ export async function guardBookingDraftData(
       "booking_request_id",
       "guest_identity_id",
       "organizer_id",
-      "kind",
     ])
     .select(
       organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
@@ -48,7 +48,12 @@ export async function guardBookingDraftData(
     .forUpdate()
     .executeTakeFirst();
 
-  if (conversation?.kind !== "legacy" || !conversation.organizer_id)
+  if (
+    !conversation?.organizer_id ||
+    (conversation.organizer_id !== initialOrganizerId &&
+      !conversation.is_organizer_assistant &&
+      !conversation.booking_request_id)
+  )
     return null;
 
   // A guest capability must not inherit the customer's authority after claim.

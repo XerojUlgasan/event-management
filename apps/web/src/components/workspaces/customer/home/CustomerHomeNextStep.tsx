@@ -70,7 +70,7 @@ export function CustomerHomeNextStep({
       if (action.kind === "start") {
         const { conversation } = storefrontSlug
           ? await getMyStorefrontConversation(storefrontSlug)
-          : await createMyConversation("salikha");
+          : await createMyConversation();
         path = customerConversationPath(conversation.id);
       } else {
         const updated = await loadCustomerHomeStep();

@@ -1081,7 +1081,9 @@ function OrganizerThreadContent({
           initials={initialsFromName(customerName)}
           name={customerName}
           detail={
-            conversation.kind === "storefront_direct"
+            conversation.organizerId &&
+            !conversation.bookingRequestId &&
+            !conversation.isOrganizerAssistant
               ? "Storefront chat"
               : (conversation.eventType ?? "General conversation")
           }
@@ -1174,7 +1176,9 @@ function OrganizerThreadContent({
                 <div className="organizer-message-meta">
                   <strong>
                     {message.senderRole === "customer"
-                      ? conversation.kind === "storefront_direct"
+                      ? conversation.organizerId &&
+                        !conversation.bookingRequestId &&
+                        !conversation.isOrganizerAssistant
                         ? message.senderName
                         : conversation.customerName
                       : message.senderRole === "assistant"

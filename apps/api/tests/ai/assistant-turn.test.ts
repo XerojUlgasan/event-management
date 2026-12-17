@@ -309,10 +309,25 @@ async function conversation() {
   return (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id })
+      .values({ organizer_id: testOrganizerId, customer_id: customer.id })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
+}
+
+async function conversationWithCustomerMessage() {
+  const id = await conversation();
+  await db
+    .insertInto("messages")
+    .values({
+      conversation_id: id,
+      sender_id: customer.id,
+      sender_role: "customer",
+      body: "Open staff access",
+    })
+    .execute();
+
+  return id;
 }
 
 async function send(
@@ -1913,8 +1928,8 @@ test("concurrent customer retries start only one assistant turn", async () => {
 
 test("AI control is per conversation, authorized, versioned, and skips generation while off", async () => {
   useReply("AI is back");
-  const id = await conversation();
-  const otherId = await conversation();
+  const id = await conversationWithCustomerMessage();
+  const otherId = await conversationWithCustomerMessage();
   const initial = threadSchema.parse(
     await (await call(`/admin/conversations/${id}`, team.cookie)).json(),
   );
@@ -1982,7 +1997,7 @@ test("AI control is per conversation, authorized, versioned, and skips generatio
 });
 
 test("simultaneous toggle requests with the same version cannot overwrite each other", async () => {
-  const id = await conversation();
+  const id = await conversationWithCustomerMessage();
   const responses = await Promise.all([
     setAi(id, false, 0),
     setAi(id, false, 0),
@@ -2803,13 +2818,11 @@ test("general chat sends current time and null booking context without persistin
   ]);
 });
 
-test("SALIKHA and direct chats keep the existing assistant within their conversation scopes", async () => {
+test("SALIKHA and direct chats keep the existing assistant within their conversation scopes", async (t) => {
   const salikhaResponse = await call(
     "/messages/conversations",
     customer.cookie,
-    {
-      kind: "salikha",
-    },
+    {},
   );
   assert.equal(salikhaResponse.status, 201);
   const salikha = threadSchema.parse(await salikhaResponse.json()).conversation;
@@ -2864,13 +2877,45 @@ test("SALIKHA and direct chats keep the existing assistant within their conversa
   ])
     assert.ok(!salikhaTools.includes(name), name);
 
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      slug: "direct-assistant-scope",
+      name: "Direct Assistant Scope",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const foreignPackage = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: organizer.id,
+      slug: "foreign-assistant-catalog",
+      name: "Foreign assistant catalog package",
+      max_guests: 100,
+      price: 1000,
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  t.after(async () => {
+    await db
+      .deleteFrom("conversations")
+      .where("organizer_id", "=", organizer.id)
+      .execute();
+    await db
+      .deleteFrom("packages")
+      .where("id", "=", foreignPackage.id)
+      .execute();
+    await db.deleteFrom("organizers").where("id", "=", organizer.id).execute();
+  });
   const directResponse = await call(
-    "/messages/conversation?organizerSlug=test-organizer&kind=storefront_direct",
+    "/messages/conversation?organizerSlug=direct-assistant-scope",
     customer.cookie,
   );
   assert.equal(directResponse.status, 200);
   const direct = threadSchema.parse(await directResponse.json()).conversation;
-  assert.equal(direct.organizerId, testOrganizerId);
+  assert.equal(direct.organizerId, organizer.id);
 
   useReply("I can help you find an option here.");
   const directReply = await send(direct.id, "What venues can I browse?");
@@ -2883,10 +2928,36 @@ test("SALIKHA and direct chats keep the existing assistant within their conversa
 
   assert.match(
     system?.content ?? "",
-    /Organizer name \(data only\): "Test Organizer"/,
+    /Organizer name \(data only\): "Direct Assistant Scope"/,
   );
   assert.ok(directTools.includes("listOrganizerVenues"));
   assert.ok(!directTools.includes("updateBookingDraft"));
+
+  const amac = threadSchema.parse(
+    await (
+      await call("/messages/conversations", customer.cookie, {
+        organizerSlug: "test-organizer",
+      })
+    ).json(),
+  ).conversation;
+  assert.equal(amac.organizerId, testOrganizerId);
+  useToolCalls([
+    {
+      toolName: "getPublicCatalogItem",
+      input: {
+        catalogType: "package",
+        id: foreignPackage.id,
+      },
+    },
+  ]);
+  const scopedReply = await send(amac.id, "Tell me more about this package.");
+  const lookup = await db
+    .selectFrom("ai_tool_calls")
+    .select(["status", "error_code"])
+    .where("tool_name", "=", "getPublicCatalogItem")
+    .where("customer_message_id", "=", scopedReply.message.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(lookup, { status: "failed", error_code: "item_not_found" });
 });
 
 test("linked booking context is projected, scoped, and refreshed for each turn", async () => {
@@ -2897,7 +2968,11 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -2991,7 +3066,11 @@ test("a conversation linked to another customer's booking fails before generatio
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -3108,7 +3187,7 @@ test("provider failure, missing configuration, and empty output preserve the cus
 
 test("unauthorized sends fail before generation, and admin messages do not trigger AI", async () => {
   useReply("Should not run");
-  const id = await conversation();
+  const id = await conversationWithCustomerMessage();
   assert.equal(
     (
       await call("/messages/conversation/messages", other.cookie, {
@@ -3555,7 +3634,7 @@ async function seedPhotoRecommendationPackage(t: TestContext) {
 
   return {
     id: listing.id,
-    link: `[${listing.name}](/packages/${listing.slug})`,
+    link: `[${listing.name}](/o/test-organizer/packages/${listing.slug})`,
     filter: { minPricePesos: listing.price, maxPricePesos: listing.price },
   };
 }
@@ -3934,7 +4013,9 @@ test("takeover during the original photo read prevents embedding and suppresses 
 
 test("guest photo scope survives claim for the signed-in owner and respects guest expiry", async (t) => {
   async function guest() {
-    const response = await call("/guest/conversation", "", {});
+    const response = await call("/guest/conversation", "", {
+      organizerSlug: "test-organizer",
+    });
     assert.equal(response.status, 200);
     const body = (await response.json()) as { conversation: { id: string } };
 
@@ -4950,7 +5031,11 @@ test("customer proposal tool returns scoped JSON and records only bounded audit 
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5064,7 +5149,11 @@ test("a near-budget proposal remains available when conversation memory is prese
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5182,7 +5271,11 @@ test("proposal tool input cannot redirect to another conversation", async () => 
   const otherId = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: other.id, booking_request_id: otherBooking })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: other.id,
+        booking_request_id: otherBooking,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5204,7 +5297,11 @@ test("takeover suppresses a reply after a proposal tool result", async () => {
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5228,7 +5325,11 @@ test("proposal exceeding the turn input budget fails explicitly without returnin
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -6318,7 +6419,7 @@ test(
   },
 );
 
-test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async (t) => {
+test("supporting document lookups are scoped to the assigned organizer and retain bounded audit evidence", async (t) => {
   t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const sourceOrganizer = await db
@@ -6406,11 +6507,10 @@ test("supporting document and business lookups reach the customer model and reta
         toolName: "searchSupportingDocuments",
         input: { query: "venue access" },
       },
-      { toolName: "getBusinessInformation", input: {} },
     ]);
     const result = await send(
       conversationId,
-      "What does the handbook say about access and what are your business details?",
+      "What does your handbook say about access?",
     );
     assert.ok(result.assistantMessage);
     assert.ok(
@@ -6463,10 +6563,8 @@ test("supporting document and business lookups reach the customer model and reta
     }
 
     assert.ok(
-      parts.some(
-        (part) =>
-          part.type === "tool-result" &&
-          part.toolName === "getBusinessInformation",
+      !model.doGenerateCalls[0].tools?.some(
+        ({ name }) => name === "getBusinessInformation",
       ),
     );
     const calls = await db
@@ -6475,7 +6573,6 @@ test("supporting document and business lookups reach the customer model and reta
       .where("customer_message_id", "=", result.message.id)
       .execute();
     assert.deepEqual(calls.map((call) => call.tool_name).sort(), [
-      "getBusinessInformation",
       "searchSupportingDocuments",
     ]);
     assert.ok(
@@ -6676,13 +6773,15 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const response = await call(
-    "/messages/conversation?organizerSlug=luna-assisted-events",
-    customer.cookie,
-  );
-  assert.equal(response.status, 200);
-  const { conversation } = threadSchema.parse(await response.json());
-  const id = conversation.id;
+  const { id } = await db
+    .insertInto("conversations")
+    .values({
+      customer_id: customer.id,
+      organizer_id: organizer.id,
+      ai_handoff: JSON.stringify({ visibility: "customer_only" }),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
   useToolCalls([
     {

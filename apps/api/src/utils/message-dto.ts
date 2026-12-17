@@ -1,3 +1,4 @@
+import { initialOrganizerId } from "../constants/organizers.js";
 import {
   messageImageInterpretationSchema,
   type MessageImage,
@@ -7,14 +8,13 @@ import {
   catalogRecommendationsSchema,
   chatMessageSchema,
   type ChatMessage,
-  type ConversationKind,
 } from "@event-management/contracts/messages";
 import type { MessageWithSender } from "../data/messages/types.js";
 import { inquiryCatalogItemSchema } from "@event-management/contracts/inquiry-desk";
 
 export function messageDto(
   row: MessageWithSender,
-  conversationKind?: ConversationKind,
+  organizerId?: string | null,
 ): ChatMessage {
   const role: ChatMessage["senderRole"] =
     row.sender_role === "assistant"
@@ -32,7 +32,12 @@ export function messageDto(
   const sharedCatalog = inquiryCatalogItemSchema.safeParse(row.shared_catalog);
 
   const destination = row.shared_catalog_destination;
-  const assistantName = conversationKind === "salikha" ? "SALIKHA" : "AMAC AI";
+  const assistantName =
+    organizerId === null
+      ? "SALIKHA"
+      : organizerId === initialOrganizerId
+        ? "AMAC AI"
+        : "AI assistant";
 
   return {
     id: row.id,

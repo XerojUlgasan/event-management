@@ -95,7 +95,7 @@ function preview(conversation: ChatConversation) {
 }
 
 function conversationHost(conversation: ChatConversation | null) {
-  return conversation?.kind === "salikha"
+  return !conversation?.organizerId
     ? "SALIKHA"
     : (conversation?.organizerName ?? "Organizer");
 }
@@ -285,18 +285,19 @@ export function MessagesWorkspace({
     null;
 
   const agentProfile = useAgentProfile(
-    !active?.isOrganizerAssistant &&
-      active?.kind !== "salikha" &&
-      active?.kind !== "storefront_direct",
+    !!active?.organizerId &&
+      !!active.bookingRequestId &&
+      !active.isOrganizerAssistant,
   );
-  const assistantLabel =
-    active?.kind === "salikha"
-      ? "SALIKHA · AI assistant"
-      : active?.kind === "storefront_direct"
-        ? conversationHost(active)
-        : active?.isOrganizerAssistant
-          ? "AI assistant"
-          : agentProfile.senderLabel;
+  const assistantLabel = !active?.organizerId
+    ? "SALIKHA · AI assistant"
+    : active?.organizerId &&
+        !active.bookingRequestId &&
+        !active.isOrganizerAssistant
+      ? conversationHost(active)
+      : active?.isOrganizerAssistant
+        ? "AI assistant"
+        : agentProfile.senderLabel;
 
   const aiReplyPending =
     !!activeId &&
@@ -316,11 +317,13 @@ export function MessagesWorkspace({
     ? conversationHost(active)
     : (active?.customerName ?? "Messages");
   const activeDetail =
-    active?.kind === "storefront_direct"
+    active?.organizerId &&
+    !active.bookingRequestId &&
+    !active.isOrganizerAssistant
       ? "Storefront chat"
       : isTeam
         ? active?.eventType ||
-          (active?.kind === "salikha"
+          (!active?.organizerId
             ? "Event planning"
             : "Events and catering support")
         : [active?.eventType, active?.customerEmail]
@@ -674,8 +677,7 @@ export function MessagesWorkspace({
         const host = conversationHost(conversation);
         const name = isTeam
           ? conversation.eventType ||
-            ((conversation.kind === "storefront_direct" ||
-              conversation.kind === "salikha") &&
+            ((!conversation.organizerId || !conversation.bookingRequestId) &&
               host) ||
             (conversation.isOrganizerAssistant && conversation.organizerName) ||
             "General questions"
@@ -1121,6 +1123,7 @@ export function MessagesWorkspace({
                     />
                     {viewerRole === "customer" && (
                       <CatalogBrowseActions
+                        organizerSlug={active?.organizerSlug}
                         message={message}
                         threadRef={thread}
                       />

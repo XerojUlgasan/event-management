@@ -33,7 +33,6 @@ export function selectConversationColumnsData(db: Database) {
     .select((eb) => [
       "c.id",
       "c.organizer_id",
-      "c.kind",
       organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
       "o.name as organizer_name",
       "o.slug as organizer_slug",

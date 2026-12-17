@@ -18,7 +18,7 @@ export const claimGuestConversationRoute = createRoute({
       content: json(
         z.object({
           conversationId: z.string().uuid(),
-          organizerSlug: organizerSlugSchema.optional(),
+          organizerSlug: organizerSlugSchema,
         }),
       ),
       description: "Conversation claimed",

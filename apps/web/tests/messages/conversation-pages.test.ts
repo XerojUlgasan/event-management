@@ -26,7 +26,6 @@ const conversation = (
   body: string | null = null,
 ): ChatConversation => ({
   id,
-  kind: "legacy",
   organizerId: "organizer-1",
   organizerSlug: "organizer",
   organizerName: "Organizer",

@@ -226,7 +226,7 @@ test("dashboard New chat keeps the storefront after switching catalog categories
     );
     expect(conversation.id).not.toBe(first.id);
     expect(conversation.organizerSlug).toBe(organizerSlug);
-    expect(conversation.kind).toBe("storefront_direct");
+    expect(conversation.organizerId).toBeTruthy();
     await expect(
       page.getByRole("heading", {
         name: organizerName,
@@ -251,7 +251,6 @@ test("dashboard New chat keeps the storefront after switching catalog categories
       "SALIKHA",
       "Not decided yet, chat with SALIKHA",
     );
-    expect(planningChat.kind).toBe("salikha");
     expect(planningChat.organizerId).toBeNull();
     expect(planningChat.organizerSlug).toBeNull();
   } finally {
@@ -266,7 +265,7 @@ test("storefront Messages prefers saved history beyond the first inbox page", as
 
   async function startThread() {
     const response = await page.request.post("/v1/messages/conversations", {
-      data: { kind: "storefront_direct", organizerSlug },
+      data: { organizerSlug },
     });
     expect(response.ok()).toBe(true);
 
@@ -472,7 +471,7 @@ test("Start planning follows the storefront or SALIKHA dashboard", async ({
       .click();
     const storefront = await openedConversation(page, organizerSlug);
     expect(storefront.organizerSlug).toBe(organizerSlug);
-    expect(storefront.kind).toBe("storefront_direct");
+    expect(storefront.organizerId).toBeTruthy();
 
     await page.goto("/app/home");
 
@@ -480,7 +479,6 @@ test("Start planning follows the storefront or SALIKHA dashboard", async ({
       .getByRole("button", { name: "Start planning", exact: true })
       .click();
     const conversation = await openedConversation(page, null);
-    expect(conversation.kind).toBe("salikha");
     expect(conversation.organizerId).toBeNull();
   } finally {
     await page.request.post("/v1/auth/logout");
@@ -525,7 +523,6 @@ test("the first message from general New chat stays with SALIKHA", async ({
     const response = await created;
     expect(response.ok()).toBe(true);
     const { conversation } = await response.json();
-    expect(conversation.kind).toBe("salikha");
     expect(conversation.organizerId).toBeNull();
     const delivered = await sent;
     expect(delivered.ok()).toBe(true);

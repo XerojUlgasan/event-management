@@ -136,8 +136,7 @@ export async function saveGuestMessageData(
       })
       .execute();
 
-    if (conversation.kind === "storefront_direct")
-      await publishConversationMessageData(trx, id, message.id);
+    await publishConversationMessageData(trx, id, message.id);
 
     return {
       conversation: { ...updated, last_activity_at: message.created_at },
