@@ -1289,7 +1289,7 @@ test("day checks, quotation scope and confirmation remain independent across thr
     ],
     [2000000, 2000000, 2050000],
   );
-  await call(`${path}/confirmation`, 403, inquiryOnly, {
+  await call(`${path}/confirmation`, 404, inquiryOnly, {
     eventDayId: first.id,
     quotationId: friday.id,
   });
@@ -1759,19 +1759,17 @@ test("planning edits invalidate only affected checks and reject stale or foreign
       state.bookingRevision,
     ),
   );
-  await call(
-    path,
-    400,
-    admin,
-    actionPayload(
-      state.revision,
-      {
-        kind: "save_day",
-        eventDayId: first.id,
-        day: plannedDay(first, { endsAt: null }),
-      },
-      state.bookingRevision,
-    ),
+  state = await changeWorkflow(inquiryId, admin, state, {
+    kind: "save_day",
+    eventDayId: first.id,
+    day: plannedDay(first, { endsAt: null }),
+  });
+  assert.equal(state.days.find((day) => day.id === first.id)?.endsAt, null);
+  assert.ok(
+    state.checks.find(
+      (check) =>
+        check.eventDayId === first.id && check.group === "date_and_crew",
+    )?.blockedReason,
   );
   state = await changeWorkflow(inquiryId, admin, state, {
     kind: "save_day",
@@ -2020,14 +2018,20 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
   );
   assert.equal(retainedOrigin.rows[0].added_by, "customer");
   assert.equal(
-    (await pool.query(`select id from event_days_quotation_reviews`)).rowCount,
+    (
+      await pool.query(
+        `select id from event_days_quotation_reviews where quotation_id in ($1,$2)`,
+        [quotes[0]!.id, quotes[1]!.id],
+      )
+    ).rowCount,
     0,
   );
   state = inquiryWorkflowSchema.parse(
     await call(path, 200, manager, save(first!.id, ballroom!.id)),
   );
   const reviews = await pool.query(
-    `select quotation_id, change_type, previous_snapshot, current_snapshot, status from event_days_quotation_reviews order by created_at`,
+    `select quotation_id, change_type, previous_snapshot, current_snapshot, status from event_days_quotation_reviews where quotation_id in ($1,$2) order by created_at`,
+    [quotes[0]!.id, quotes[1]!.id],
   );
   assert.deepEqual(reviews.rows, [
     {
@@ -2054,7 +2058,12 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
     await call(path, 200, manager, save(second!.id, ballroom!.id)),
   );
   assert.equal(
-    (await pool.query(`select id from event_days_quotation_reviews`)).rowCount,
+    (
+      await pool.query(
+        `select id from event_days_quotation_reviews where quotation_id in ($1,$2)`,
+        [quotes[0]!.id, quotes[1]!.id],
+      )
+    ).rowCount,
     1,
   );
   const origin = await pool.query(
