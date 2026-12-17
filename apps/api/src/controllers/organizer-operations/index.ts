@@ -29,8 +29,8 @@ import {
 import {
   getOrganizerQuotationService,
   listOrganizerQuotationsService,
-  listOrganizerScheduleService,
-} from "../../services/booking-requests/list-organizer-operations.js";
+} from "../../services/booking-requests/list-organizer-quotations.js";
+import { listOrganizerScheduleService } from "../../services/booking-requests/list-organizer-operations.js";
 import { registerInquiryQuotationRoutes } from "./inquiry-quotations.js";
 import { requireOrganizerManagement } from "./access.js";
 import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
@@ -225,6 +225,8 @@ routes.openapi(
 const quotationSummarySchema = z.object({
   id: z.uuid(),
   inquiryId: z.uuid(),
+  eventDayId: z.uuid(),
+  eventDate: z.iso.date(),
   eventType: z.string().nullable(),
   contactName: z.string().nullable(),
   version: z.number(),
@@ -274,8 +276,6 @@ routes.openapi(
       ...errors,
       200: success(
         quotationSummarySchema.extend({
-          baseAmountMinor: quotationSchema.shape.baseAmountMinor,
-          scope: quotationSchema.shape.scope,
           conversationId: z.uuid().nullable(),
           previousVersion: quotationSchema.shape.version.nullable(),
           revisionReason: quotationSchema.shape.revisionReason,

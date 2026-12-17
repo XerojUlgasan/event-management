@@ -1,138 +1,98 @@
 import {
-  applicableInquiryDayChecks,
-  inquiryPlanningScope,
-  noInquiryPlanning,
-} from "@event-management/contracts/inquiry-workflow";
-import {
-  hasBookingPlanningScope,
-  hasBookingVenuePreference,
-} from "../../data/booking-requests/booking-planning-scope.js";
-import { privateDraftSchema } from "../../controllers/quotations/schemas.js";
-import {
-  alternativeDatesBlocker,
-  quotationEventScope,
-  quotationScopeRevision,
-} from "../../data/booking-requests/quotation-event-scope.js";
-import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
-import type { QuotationPreparation } from "@event-management/contracts/quotations";
-import { sql, type Kysely } from "kysely";
-import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
-import { findQuotationBookingData } from "../../data/quotations/find-quotation-booking.js";
-import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
-import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
-import type { DB } from "../../db/types.js";
-import { listEventServicesData } from "../../data/booking-requests/list-event-services.js";
-import { requestedDayReadinessError } from "../booking-requests/requested-day-times.js";
-import {
-  closed,
-  failure,
-  manualAdjustment,
-  quotationItems,
-} from "./quotation-context.js";
-import { quotationPricing } from "./quotation-pricing.js";
+  quotationItemInputSchema,
+  type QuotationItemInput,
+} from "@event-management/contracts/quotations";
+import type { Kysely } from "kysely";
+import { quotationItemAmount } from "../../data/quotations/find-quotation.js";
+import type { DB, EventDaysQuotationsItems } from "../../db/types.js";
+import type { Selectable } from "kysely";
+import { dailyBasis } from "./daily-quotation.js";
+import { serviceError } from "../../utils/service-result.js";
+
+export function draftItem(
+  row: Selectable<EventDaysQuotationsItems>,
+): QuotationItemInput {
+  return quotationItemInputSchema.parse({
+    id: row.id,
+    type: row.item_type,
+    packageId: row.package_id,
+    venueId: row.venue_id,
+    serviceId: row.service_id,
+    name: row.name,
+    description: row.description,
+    fixedPriceMinor: Number(row.fixed_price_minor),
+    includedHours:
+      row.included_hours === null ? null : Number(row.included_hours),
+    hourlyRateMinor:
+      row.hourly_rate_minor === null ? null : Number(row.hourly_rate_minor),
+    totalHours: row.total_hours === null ? null : Number(row.total_hours),
+    sortOrder: row.sort_order,
+  });
+}
 
 export async function prepareQuotationService(
   db: Kysely<DB>,
   bookingId: string,
-  organizerDesk = false,
+  eventDayId: string,
 ) {
   return db
     .transaction()
     .setIsolationLevel("repeatable read")
     .setAccessMode("read only")
     .execute(async (trx) => {
-      const booking = await findQuotationBookingData(trx, bookingId);
-
-      if (!booking) return failure("Booking request not found", 404);
-
-      const workflow = await selectInquiryWorkflow(trx, booking.id)
-        .select([
-          "brief.confirmed_at",
-          "workflow.closed_at",
-          sql<unknown>`workflow.details -> 'quotationDraft'`.as(
-            "quotation_draft",
-          ),
-        ])
-        .executeTakeFirst();
-
-      if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
-        return failure("This request is closed", 409);
-
-      const pkg = await resolveBookingPackageData(trx, booking);
-
-      if (!(await hasBookingPlanningScope(trx, booking, pkg)))
-        return failure(noInquiryPlanning, 409);
-
-      if (pkg?.archived_at)
-        return failure(
-          "Choose an available package before preparing a quotation",
-          409,
-        );
-
-      const offer = await latestDeliveredQuoteData(trx, booking.id);
-      const previousItems = offer ? quotationItems(offer.items) : [];
-      const draft = workflow?.quotation_draft
-        ? privateDraftSchema.parse(workflow.quotation_draft)
-        : null;
-      const priorScope = eventScopeSchema.safeParse(offer?.event_scope);
-      const scope = await quotationEventScope(
-        trx,
-        booking,
-        pkg,
-        priorScope.success ? priorScope.data.terms : null,
-      );
-      const pricing = await quotationPricing(
-        trx,
-        booking,
-        pkg,
-        scope,
-        offer,
-        false,
-      );
-      const preferences = organizerDesk
-        ? ((await listEventServicesData(trx, [booking.id])).get(booking.id) ??
-          [])
+      const basis = await dailyBasis(trx, bookingId, eventDayId);
+      if (!basis) return serviceError("Event day not found", 404);
+      const draftRows = basis.draft
+        ? await trx
+            .selectFrom("event_days_quotations_items")
+            .selectAll()
+            .where("quotation_id", "=", basis.draft.id)
+            .orderBy("sort_order")
+            .orderBy("id")
+            .execute()
         : [];
-      const availability = inquiryPlanningScope(
-        Boolean(pkg),
-        hasBookingVenuePreference(booking),
-        preferences,
-        scope.days,
-      );
-
+      const items = basis.items.map((item) => {
+        const validHours =
+          item.totalHours === null ||
+          (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
+        const safeItem = validHours ? item : { ...item, totalHours: null };
+        const amount = validHours ? quotationItemAmount(safeItem) : null;
+        const inactive =
+          (item.type === "package" && basis.pkg?.archived_at) ||
+          (item.type === "venue" && basis.venue?.archived_at) ||
+          (item.type === "service" &&
+            basis.services.find((s) => s.id === item.serviceId)?.archived_at);
+        const blockers = inactive
+          ? [`${item.name} is unavailable`]
+          : amount === null
+            ? [`Set valid pricing and whole hours for ${item.name}`]
+            : [];
+        return {
+          item: safeItem,
+          amountMinor: inactive ? null : amount,
+          blockers,
+        };
+      });
       return {
-        ...(organizerDesk
-          ? {
-              dayBlockers: Object.fromEntries(
-                scope.days.flatMap((day) => {
-                  const blocked = applicableInquiryDayChecks(availability, day)
-                    .map((group) =>
-                      requestedDayReadinessError(day, scope.timeZone, group),
-                    )
-                    .find(Boolean);
-
-                  return blocked ? [[day.id, blocked]] : [];
-                }),
-              ),
-              draft,
-            }
-          : {}),
-        blockers: [
-          ...(booking.dates_are_alternatives ? [alternativeDatesBlocker] : []),
-          ...pricing.blockers,
-        ],
-        scope,
-        expectedScopeRevision: quotationScopeRevision(scope),
-        bookingRequestId: booking.id,
-        expectedBookingUpdatedAt: booking.revision,
-        packageId: pkg?.id ?? null,
-        expectedPackageUpdatedAt: pkg?.updated_at.toISOString() ?? null,
-        currentOffer: offer
-          ? { id: offer.id, updatedAt: offer.revision }
+        bookingRequestId: bookingId,
+        eventDayId,
+        expectedScopeRevision: basis.scopeRevision,
+        expectedPricingRevision: basis.pricingRevision,
+        expectedDayUpdatedAt: basis.day.revision,
+        currentOffer: basis.offer
+          ? { id: basis.offer.id, updatedAt: basis.offer.revision }
           : null,
-        baseAmountMinor: 0,
-        expectedPricingRevision: pricing.expectedPricingRevision,
-        items: [...pricing.items, ...previousItems.flatMap(manualAdjustment)],
-      } satisfies QuotationPreparation;
+        blockers: items.flatMap((item) => item.blockers),
+        items,
+        draft: basis.draft
+          ? {
+              eventDayId,
+              revision: basis.draft.id,
+              terms: basis.draft.terms,
+              revisionReason: basis.draft.revision_reason,
+              items: draftRows.map(draftItem),
+            }
+          : null,
+      };
     });
 }
