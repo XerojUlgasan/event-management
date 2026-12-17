@@ -1581,19 +1581,19 @@ test("claimed guest conversation retains its history when a catalog request bind
   const created = await read(
     await call("/booking-requests", customer.cookie, {
       conversationId: id,
-      packageId,
+      submissionKey: randomUUID(),
       eventType: "Wedding",
-      requestedDays: [{ date: "2099-07-01" }],
+      requestedDays: [{ date: "2099-07-01", packageId }],
       timeZone: "Asia/Manila",
       contactName: "Customer",
       phoneNumber: "09123456789",
     }),
     201,
   );
-  assert.equal(created.bookingRequest.packageId, packageId);
+  assert.equal(created.bookingRequest.eventDays[0].packageId, packageId);
   assert.equal(created.bookingRequest.inquiryDetails.contact.name, "Customer");
-  assert.equal(created.bookingRequest.requestedDayCount, 1);
-  assert.equal(created.bookingRequest.requestedDays[0].date, "2099-07-01");
+  assert.equal(created.bookingRequest.eventDays.length, 1);
+  assert.equal(created.bookingRequest.eventDays[0].date, "2099-07-01");
   const row = await db
     .selectFrom("conversations")
     .selectAll()

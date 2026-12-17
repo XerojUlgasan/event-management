@@ -1,4 +1,4 @@
-import { inquiryFixture } from "./booking-fixtures.js";
+import { submitFixtureWithPackage } from "../helpers/submitted-inquiry.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -171,18 +171,7 @@ test("returns current public facts and ordered canvas references with visibility
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const booking = await db
-    .insertInto("booking_requests")
-    .values({
-      reference: `fixture-${randomUUID()}`,
-      customer_id: customer.id,
-      package_id: pkg.id,
-      event_type: "Wedding",
-      time_zone: "Asia/Manila",
-      inquiry_details: inquiryFixture({ guestCount: 40 }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const booking = await submitFixtureWithPackage(db, customer.id, pkg.id);
   const privatePackage = await db
     .insertInto("packages")
     .values({

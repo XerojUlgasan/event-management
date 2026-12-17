@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
-import type { DB } from "../../src/db/types.js";
+import type { DB, MediaAssets, UserRole } from "../../src/db/types.js";
 import type { HonoEnv } from "../../src/types/hono.js";
 import routes from "../../src/controllers/ai/index.js";
 import { hashSessionToken } from "../../src/utils/session.js";
@@ -134,8 +134,8 @@ test("photo coverage checks metadata and stored digest without fetching bytes", 
   const asset = {
     id: "photo-id",
     organizer_id: "00000000-0000-4000-8000-000000000001",
-    kind: "image",
-    source: "sample",
+    kind: "image" as MediaAssets["kind"],
+    source: "sample" as MediaAssets["source"],
     url: "/images/wedding.jpg",
     storage_key: null,
     mime_type: null,
@@ -217,7 +217,7 @@ before(async () => {
 
   await provisionTestOrganizer(pool);
 
-  async function session(role: string) {
+  async function session(role: UserRole) {
     const token = randomUUID();
     const user = await db!
       .insertInto("users")

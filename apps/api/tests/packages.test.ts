@@ -1210,7 +1210,7 @@ test("catalog validates widget sources, bounds, counts and paginates direct pack
     pool.query(
       "INSERT INTO media_assets(kind,source,url) VALUES('image','external','https://example.test/photo.jpg')",
     ),
-    /media_assets_source/,
+    { code: "22P02" },
   );
   const { MAX_CATALOG_WIDGET_ROWS, MAX_CATALOG_WIDGET_Y } =
     await import("@event-management/contracts/limits/catalog");
