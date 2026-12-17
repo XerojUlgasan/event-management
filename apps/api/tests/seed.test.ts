@@ -118,8 +118,14 @@ const tables = [
   "conversations",
   "messages",
   "event_days",
-  "event_services",
-  "quotations",
+  "event_days_venue",
+  "event_days_package",
+  "event_days_services",
+  "event_days_quotations",
+  "event_days_quotations_items",
+  "event_days_quotation_reviews",
+  "inquiry_event_briefs",
+  "notifications",
   "audit_events",
   "showcase_records",
 ] as const;
@@ -129,7 +135,7 @@ async function ids() {
 
   for (const table of tables) {
     const result = await pool.query<{ id: string }>(
-      `SELECT id FROM ${table} ORDER BY id`,
+      `SELECT ${table === "event_days_venue" || table === "event_days_package" || table === "inquiry_event_briefs" ? "event_day_id" : "id"} AS id FROM ${table} ORDER BY 1`,
     );
     snapshot[table] = result.rows.map((row) => row.id);
   }
@@ -565,61 +571,142 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       );
     }
 
-    assert.deepEqual(
-      (
-        await rolloutPool.query(`
+    const integrity = await rolloutPool.query(`
       SELECT
-        (SELECT count(*)::int FROM booking_requests) AS inquiries,
-        (SELECT count(*)::int FROM booking_requests b JOIN conversations c
-          ON c.booking_request_id = b.id AND c.organizer_id = b.organizer_id AND c.customer_id = b.customer_id) AS linked_threads,
-        (SELECT count(*)::int FROM messages m JOIN conversations c ON c.id = m.conversation_id
-          WHERE m.sender_role = 'customer' AND m.sender_id = c.customer_id
-             OR m.sender_role = 'admin' AND EXISTS (SELECT 1 FROM organizer_memberships a
-               WHERE a.organizer_id = c.organizer_id AND a.user_id = m.sender_id)) AS valid_messages,
+        (SELECT count(*)::int FROM booking_requests) AS bookings,
+        (SELECT count(*)::int FROM event_days_venue) AS venues,
+        (SELECT count(*)::int FROM event_days_package) AS packages,
+        (SELECT count(*)::int FROM event_days_services) AS services,
         (SELECT count(*)::int FROM booking_request_status_history) AS history,
-        (SELECT count(*)::int FROM quotations q JOIN booking_requests b ON b.id = q.booking_request_id
-          JOIN packages p ON p.id = q.offered_package_id AND p.organizer_id = b.organizer_id
-          JOIN messages m ON m.quotation_id = q.id AND m.sender_id = q.created_by
-          JOIN organizer_memberships a ON a.user_id = q.created_by AND a.organizer_id = b.organizer_id) AS quotes,
-        (SELECT count(*)::int FROM notifications n
-          LEFT JOIN booking_request_status_history h ON h.id = n.source_event_id
-          LEFT JOIN quotations q ON q.id = n.source_event_id
-          JOIN booking_requests b ON b.id = COALESCE(h.booking_request_id, q.booking_request_id, n.source_event_id)
-            AND b.organizer_id = n.organizer_id
-          WHERE n.type = 'booking_request_created' AND EXISTS (SELECT 1 FROM organizer_memberships a
-            WHERE a.organizer_id = b.organizer_id AND a.user_id = n.recipient_user_id)
-            OR n.type IN ('booking_status_updated', 'quotation_sent') AND n.recipient_user_id = b.customer_id) AS notifications,
+        (SELECT count(*)::int FROM inquiry_event_briefs) AS briefs,
         (SELECT count(*)::int FROM booking_requests b
-          WHERE b.inquiry_details #>> '{contact,name}' IS NOT NULL
-            AND b.inquiry_details #>> '{contact,phoneNumber}' IS NOT NULL
-            AND b.inquiry_details->>'guestCount' IS NOT NULL
-            AND b.inquiry_details->>'notes' IS NOT NULL
-            AND b.agreed_details = '{}'::jsonb
-            AND (SELECT count(*) FROM event_days r
-              WHERE r.booking_request_id = b.id AND r.status IN ('requested', 'scheduled')) = 1) AS complete_requests,
-        (SELECT count(*)::int FROM event_days) AS event_days,
-        (SELECT count(*)::int FROM event_days e
-          JOIN booking_requests b ON b.id = e.booking_request_id
-          JOIN inquiry_event_briefs brief ON brief.booking_request_id = b.id
-          JOIN quotations q ON q.id = brief.quotation_id
-          WHERE b.status = 'accepted' AND e.status = 'scheduled'
-            AND e.id::text = q.event_scope #>> '{days,0,id}') AS scheduled_days
-    `)
-      ).rows,
-      [
-        {
-          inquiries: 11,
-          linked_threads: 11,
-          valid_messages: 23,
-          history: 17,
-          quotes: 3,
-          notifications: 20,
-          complete_requests: 11,
-          event_days: 11,
-          scheduled_days: 3,
-        },
-      ],
-    );
+          JOIN conversations c ON c.booking_request_id = b.id
+            AND c.organizer_id = b.organizer_id AND c.customer_id = b.customer_id) AS linked_threads,
+        (SELECT count(*)::int FROM booking_requests b WHERE b.contact_name IS NULL
+          OR b.phone_number IS NULL OR b.notes IS NULL
+          OR NOT EXISTS (SELECT 1 FROM event_days d WHERE d.booking_request_id = b.id)) AS incomplete,
+        (SELECT count(*)::int FROM messages m JOIN conversations c ON c.id = m.conversation_id
+          WHERE NOT ((m.sender_role = 'customer' AND m.sender_id = c.customer_id)
+            OR (m.sender_role = 'admin' AND EXISTS (SELECT 1 FROM organizer_memberships a
+              WHERE a.organizer_id = c.organizer_id AND a.user_id = m.sender_id)))) AS invalid_messages,
+        (SELECT count(*)::int FROM event_days_venue s JOIN event_days d ON d.id = s.event_day_id
+          JOIN booking_requests b ON b.id = d.booking_request_id
+          LEFT JOIN venues v ON v.id = s.venue_id AND v.organizer_id = b.organizer_id WHERE v.id IS NULL)
+        + (SELECT count(*)::int FROM event_days_package s JOIN event_days d ON d.id = s.event_day_id
+          JOIN booking_requests b ON b.id = d.booking_request_id
+          LEFT JOIN packages p ON p.id = s.package_id AND p.organizer_id = b.organizer_id WHERE p.id IS NULL)
+        + (SELECT count(*)::int FROM event_days_services s JOIN event_days d ON d.id = s.event_day_id
+          JOIN booking_requests b ON b.id = d.booking_request_id
+          LEFT JOIN services v ON v.id = s.service_id AND v.organizer_id = b.organizer_id WHERE v.id IS NULL) AS foreign_selections,
+        (SELECT count(*)::int FROM event_days_quotations_items i
+          JOIN event_days_quotations q ON q.id = i.quotation_id
+          JOIN event_days d ON d.id = q.event_day_id
+          JOIN booking_requests b ON b.id = d.booking_request_id
+          LEFT JOIN packages p ON p.id = i.package_id AND p.organizer_id = b.organizer_id
+          LEFT JOIN venues v ON v.id = i.venue_id AND v.organizer_id = b.organizer_id
+          LEFT JOIN services s ON s.id = i.service_id AND s.organizer_id = b.organizer_id
+          WHERE (i.item_type = 'package' AND p.id IS NULL)
+             OR (i.item_type = 'venue' AND v.id IS NULL)
+             OR (i.item_type = 'service' AND s.id IS NULL)) AS foreign_items,
+        (SELECT count(*)::int FROM booking_request_status_history h
+          LEFT JOIN booking_requests b ON b.id = h.booking_request_id
+          WHERE b.id IS NULL) AS invalid_history,
+        (SELECT count(*)::int FROM inquiry_event_briefs brief
+          JOIN event_days d ON d.id = brief.event_day_id
+          JOIN booking_requests b ON b.id = d.booking_request_id
+          JOIN event_days_quotations q ON q.id = brief.quotation_id
+          WHERE brief.booking_request_id <> b.id OR brief.organizer_id <> b.organizer_id
+            OR q.event_day_id <> d.id OR q.status <> 'sent' OR d.status <> 'scheduled') AS invalid_briefs
+    `);
+    const summary = integrity.rows[0];
+    assert.ok(summary.bookings > 0);
+    assert.equal(summary.linked_threads, summary.bookings);
+    for (const key of ["venues", "packages", "services", "history", "briefs"])
+      assert.ok(summary[key] > 0, key);
+    for (const key of ["incomplete", "invalid_messages", "foreign_selections", "foreign_items", "invalid_history", "invalid_briefs"])
+      assert.equal(summary[key], 0, key);
+
+    const selectedQuoteItems = await rolloutPool.query(`
+      SELECT count(*)::int AS mismatches FROM (
+        SELECT b.event_day_id FROM inquiry_event_briefs b
+          JOIN event_days_package p ON p.event_day_id = b.event_day_id
+          WHERE NOT EXISTS (SELECT 1 FROM event_days_quotations_items i
+            WHERE i.quotation_id = b.quotation_id AND i.package_id = p.package_id AND i.item_type = 'package')
+        UNION ALL
+        SELECT b.event_day_id FROM inquiry_event_briefs b
+          JOIN event_days_venue v ON v.event_day_id = b.event_day_id
+          WHERE NOT EXISTS (SELECT 1 FROM event_days_quotations_items i
+            WHERE i.quotation_id = b.quotation_id AND i.venue_id = v.venue_id AND i.item_type = 'venue')
+      ) missing
+    `);
+    assert.equal(selectedQuoteItems.rows[0].mismatches, 0);
+
+    const deliveries = await rolloutPool.query(`
+      SELECT q.id, count(DISTINCT m.id)::int AS messages,
+        count(DISTINCT n.id)::int AS notifications, count(DISTINCT a.id)::int AS audits
+      FROM event_days_quotations q
+      JOIN event_days d ON d.id = q.event_day_id
+      JOIN booking_requests b ON b.id = d.booking_request_id
+      LEFT JOIN conversations c ON c.booking_request_id = b.id AND c.organizer_id = b.organizer_id
+      LEFT JOIN messages m ON m.quotation_id = q.id AND m.conversation_id = c.id AND m.sender_id = q.created_by
+      LEFT JOIN notifications n ON n.source_event_id = q.id AND n.type = 'quotation_sent'
+        AND n.organizer_id = b.organizer_id AND n.recipient_user_id = b.customer_id
+      LEFT JOIN audit_events a ON a.entity_id = q.id AND a.action = 'quotation.sent'
+        AND a.organizer_id = b.organizer_id AND a.actor_id = q.created_by
+      WHERE q.status = 'sent'
+      GROUP BY q.id
+    `);
+    assert.ok(deliveries.rows.length > 0);
+    for (const delivery of deliveries.rows) {
+      assert.equal(delivery.messages, 1, `quote ${delivery.id} messages`);
+      assert.equal(delivery.notifications, 1, `quote ${delivery.id} notifications`);
+      assert.equal(delivery.audits, 1, `quote ${delivery.id} audits`);
+    }
+
+    const amounts = await rolloutPool.query(`
+      SELECT q.id, count(i.id)::int AS item_count,
+        sum(CASE WHEN i.item_type = 'discount' THEN -1 ELSE 1 END *
+          (i.fixed_price_minor + CASE WHEN i.item_type = 'service' AND i.hourly_rate_minor IS NOT NULL
+            THEN greatest(0, i.total_hours - coalesce(i.included_hours, 0)) * i.hourly_rate_minor
+            ELSE 0 END))::text AS total_minor,
+        json_agg(json_build_object('type', i.item_type, 'fixed', i.fixed_price_minor::text,
+          'included', i.included_hours::text, 'hours', i.total_hours::text,
+          'rate', i.hourly_rate_minor::text)) AS items
+      FROM event_days_quotations q JOIN event_days_quotations_items i ON i.quotation_id = q.id
+      WHERE q.status = 'sent' GROUP BY q.id
+    `);
+    assert.equal(amounts.rowCount, deliveries.rowCount);
+    for (const quote of amounts.rows) {
+      assert.ok(quote.item_count > 0);
+      let total = 0n;
+      for (const item of quote.items) {
+        let line = BigInt(item.fixed);
+        if (item.type === "service" && item.rate !== null) {
+          assert.match(item.hours, /^\d+(?:\.0+)?$/);
+          assert.match(item.included ?? "0", /^\d+(?:\.0+)?$/);
+          const hours = BigInt(item.hours.split(".")[0]);
+          const included = BigInt((item.included ?? "0").split(".")[0]);
+          line += (hours > included ? hours - included : 0n) * BigInt(item.rate);
+        }
+        total += item.type === "discount" ? -line : line;
+      }
+      assert.ok(total > 0n);
+      assert.match(quote.total_minor, /^\d+(?:\.0+)?$/);
+      assert.equal(BigInt(quote.total_minor.split(".")[0]), total, quote.id);
+    }
+
+    const mixed = await rolloutPool.query(`
+      SELECT b.id FROM booking_requests b
+      JOIN event_days scheduled ON scheduled.booking_request_id = b.id AND scheduled.status = 'scheduled'
+      JOIN inquiry_event_briefs brief ON brief.event_day_id = scheduled.id
+      JOIN event_days_quotations confirmed ON confirmed.id = brief.quotation_id
+        AND confirmed.event_day_id = scheduled.id AND confirmed.status = 'sent'
+      JOIN event_days planning ON planning.booking_request_id = b.id AND planning.status = 'requested'
+      JOIN event_days_quotations pending_quote ON pending_quote.event_day_id = planning.id AND pending_quote.status = 'sent'
+      JOIN event_days_quotation_reviews review ON review.quotation_id = pending_quote.id AND review.status = 'pending'
+      LIMIT 1
+    `);
+    assert.equal(mixed.rowCount, 1, "one booking needs a confirmed day and a planning day with pending review");
 
     const snapshot = async (includeUsers = true) => {
       const rows = [];
@@ -629,7 +716,6 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         "organizers",
         "organizer_memberships",
         "business_information",
-        "notifications",
       ]) {
         if (table === "users" && !includeUsers) continue;
 
@@ -737,6 +823,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       "INSERT INTO users (email, firebase_uid) VALUES ('unrelated@example.test', 'unrelated-retry-test')",
     );
     await rolloutPool.query("UPDATE notifications SET read_at = now()");
+    await rolloutPool.query("UPDATE booking_requests SET notes = 'Edited booking fixture' WHERE id = (SELECT id FROM booking_requests ORDER BY id LIMIT 1)");
 
     const beforeRetry = await snapshot();
     await runSeed(rolloutDatabase);
