@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
 import {
   applicableInquiryDayChecks,
   type InquiryWorkflow,
@@ -11,6 +12,11 @@ import {
 } from "@event-management/contracts/inquiry-workflow";
 import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
 import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
+import {
+  customerEventPreparationSchema,
+  eventPreparationSchema,
+  staffTimelineSchema,
+} from "@event-management/contracts/event-preparation";
 import {
   organizerQuotationComparisonSchema,
   quotationHistorySchema,
@@ -21,6 +27,7 @@ import {
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
 type Profile = {
+  id: string;
   role: string;
   organizerMemberships: { id: string; slug: string; role: string }[];
 };
@@ -54,6 +61,71 @@ async function login(page: Page, email: string) {
       await page.request.get(new URL("me", api).href),
     ),
   };
+}
+
+function observeConversationSocket(page: Page, conversationId: string) {
+  const topic = `realtime:conversation:${conversationId}`;
+  const joins = new Set<string>();
+  const state = { joined: 0, closed: 0, broadcasts: [] as unknown[] };
+
+  const frame = (data: string | Buffer) => {
+    try {
+      const value: unknown = JSON.parse(data.toString());
+
+      if (Array.isArray(value)) {
+        const [, ref, topic, event, payload] = value;
+
+        return { ref, topic, event, payload } as {
+          ref?: string;
+          topic?: string;
+          event?: string;
+          payload?: { status?: string; event?: string; payload?: unknown };
+        };
+      }
+
+      return value as {
+        ref?: string;
+        topic?: string;
+        event?: string;
+        payload?: { status?: string; event?: string; payload?: unknown };
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const value = frame(payload);
+
+      if (value?.topic === topic && value.event === "phx_join" && value.ref)
+        joins.add(String(value.ref));
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const value = frame(payload);
+
+      if (value?.topic !== topic) return;
+
+      if (
+        value.event === "phx_reply" &&
+        value.ref &&
+        joins.has(String(value.ref)) &&
+        value.payload?.status === "ok"
+      ) {
+        joins.delete(String(value.ref));
+        state.joined++;
+      }
+
+      if (
+        value.event === "broadcast" &&
+        value.payload?.event === "conversation_message_added"
+      )
+        state.broadcasts.push(value.payload.payload);
+    });
+    socket.on("close", () => state.closed++);
+  });
+
+  return state;
 }
 
 function seedQuoteCatalog(
@@ -164,7 +236,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
   browser,
   baseURL,
 }) => {
-  test.slow();
+  test.setTimeout(240_000);
   page.setDefaultTimeout(15_000);
   const admin = await login(page, fixtures.organizerAdminEmails.amac);
 
@@ -376,8 +448,10 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
 
       return {
         date: day.date,
-        startsAt: `${day.date}T02:00:00Z`,
-        endsAt: `${day.date}T13:00:00Z`,
+        startsAt:
+          id === firstId ? `${day.date}T14:00:00Z` : `${day.date}T02:00:00Z`,
+        endsAt:
+          id === firstId ? `${day.date}T18:00:00Z` : `${day.date}T13:00:00Z`,
         guestCount: day.guestCount,
         venueId,
         packageId: day.packageId,
@@ -623,7 +697,136 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       savedDraft.draft.items,
     );
     expect(await comparison(firstId)).toBeNull();
-    const first = await send(firstId);
+    const socket = observeConversationSocket(customer, conversation!.id);
+    await customer.goto(`/app/messages?conversation=${conversation!.id}`);
+    const customerThread = customer.getByRole("region", {
+      name: "Conversation",
+      exact: true,
+    });
+    await expect(customerThread).toBeVisible();
+    await expect
+      .poll(() => socket.joined, {
+        timeout: 30_000,
+        message: "Customer must join the private conversation channel",
+      })
+      .toBeGreaterThan(0);
+
+    const excludedContext = await browser.newContext({ baseURL });
+    const excluded = await excludedContext.newPage();
+
+    try {
+      const excludedSession = await login(
+        excluded,
+        fixtures.customerEmails[1]!,
+      );
+      expect(excludedSession.profile.role).toBe("customer");
+      expect(excludedSession.profile.id).not.toBe(buyer.profile.id);
+      const denied = await excluded.request.post(
+        new URL("auth/realtime-token", excludedSession.api).href,
+        {
+          data: { conversationId: conversation!.id },
+        },
+      );
+      expect(denied.status()).toBe(404);
+      const deniedThread = await excluded.request.get(
+        new URL(
+          `messages/conversations/${conversation!.id}`,
+          excludedSession.api,
+        ).href,
+      );
+      expect([403, 404]).toContain(deniedThread.status());
+    } finally {
+      await excluded.request.post("/v1/auth/logout");
+      await excludedContext.close();
+    }
+
+    await page.goto(
+      `/app/organizers/${organizer.id}/messages?inquiry=${booking.id}`,
+    );
+    await page
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    await page.getByLabel("Event day").selectOption(firstId);
+
+    const delivery = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/quotations/send"),
+    );
+
+    await page.getByRole("button", { name: "Send quote", exact: true }).click();
+    const sent = await delivery;
+    expect(sent.ok()).toBe(true);
+    const first = {
+      quotation: quotationSchema.parse((await sent.json()).quotation),
+      data: sent.request().postDataJSON(),
+    };
+    await expect
+      .poll(
+        () =>
+          socket.broadcasts.some((value) => {
+            if (!value || typeof value !== "object") return false;
+
+            const canonical = Object.fromEntries(
+              Object.entries(value).filter(([key]) => key !== "id"),
+            );
+
+            const parsed = conversationMessageAddedSchema.safeParse(canonical);
+
+            return (
+              parsed.success &&
+              parsed.data.conversationId === conversation!.id &&
+              parsed.data.message.quotationId === first.quotation.id &&
+              parsed.data.message.eventDayId === firstId
+            );
+          }),
+        {
+          timeout: 15_000,
+          message: "The private broadcast must carry this quotation and day",
+        },
+      )
+      .toBe(true);
+    await expect(
+      customerThread.getByRole("button", { name: "View quotation" }).first(),
+    ).toBeVisible({ timeout: 10_000 });
+    const joinsBeforeOffline = socket.joined;
+    const closesBeforeOffline = socket.closed;
+    await customerContext.setOffline(true);
+    await expect
+      .poll(() => socket.closed, { timeout: 15_000 })
+      .toBeGreaterThan(closesBeforeOffline);
+    const missedMessage = `Reconnect check ${randomUUID()}`;
+    await page.goto(
+      `/app/organizers/${organizer.id}/messages?inquiry=${booking.id}`,
+    );
+    await page
+      .getByRole("textbox", { name: "Reply", exact: true })
+      .fill(missedMessage);
+
+    const reply = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/messages"),
+    );
+
+    await page.getByRole("button", { name: "Send reply", exact: true }).click();
+    expect((await reply).ok()).toBe(true);
+    await expect(page.getByText(missedMessage, { exact: true })).toBeVisible();
+    await customerContext.setOffline(false);
+    await expect
+      .poll(() => socket.joined, {
+        timeout: 45_000,
+        message: "Receiver must rejoin after reconnecting",
+      })
+      .toBeGreaterThan(joinsBeforeOffline);
+    await expect(
+      customerThread.getByText(missedMessage, { exact: true }),
+    ).toHaveCount(1, { timeout: 30_000 });
+    await customer.reload();
+    await expect(
+      customerThread.getByText(missedMessage, { exact: true }),
+    ).toHaveCount(1);
     const second = await send(secondId);
 
     for (const [quotation, dayId, amount] of [
@@ -872,6 +1075,174 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     );
     expect(untouched.brief).toBeNull();
 
+    const preparationPath = adminApi(`${path}/preparation`);
+    const preparation = eventPreparationSchema.parse(
+      await read<unknown>(await page.request.get(preparationPath, { headers })),
+    );
+    expect(preparation.days.map(({ id }) => id)).toContain(firstId);
+    expect(preparation.days.map(({ id }) => id)).not.toContain(secondId);
+    expect(confirmed.brief?.day.endDate).toBe("2099-07-09");
+    const activityName = `Overnight setup ${suffix}`;
+    const privateName = `Private preparation ${suffix}`;
+    const prepared = eventPreparationSchema.parse(
+      await read<unknown>(
+        await page.request.post(preparationPath, {
+          headers,
+          data: {
+            kind: "add_activity",
+            eventDayId: firstId,
+            activity: activityName,
+            description: null,
+            scheduledAt: "2099-07-08T15:00:00Z",
+            isCustomerVisible: true,
+          },
+        }),
+      ),
+    );
+    expect(
+      prepared.activities.find(({ activity }) => activity === activityName)
+        ?.eventDayId,
+    ).toBe(firstId);
+    await read<unknown>(
+      await page.request.post(preparationPath, {
+        headers,
+        data: {
+          kind: "add_task",
+          task: privateName,
+          notes: null,
+          dueAt: null,
+          isRequired: false,
+          isCustomerVisible: false,
+        },
+      }),
+    );
+    const customerPreparation = customerEventPreparationSchema.parse(
+      await read<unknown>(
+        await customer.request.get(
+          buyerApi(`messages/conversations/${conversation!.id}/preparation`),
+        ),
+      ),
+    );
+    expect(
+      customerPreparation.activities.find(
+        ({ activity }) => activity === activityName,
+      )?.eventDayId,
+    ).toBe(firstId);
+    expect(
+      customerPreparation.tasks.some(({ task }) => task === privateName),
+    ).toBe(false);
+
+    const linkPath = (dayId: string) =>
+      `${preparationPath}/days/${dayId}/staff-link`;
+
+    const link = await read<{ url: string | null }>(
+      await page.request.post(linkPath(firstId), {
+        headers,
+        data: { action: "create" },
+      }),
+    );
+    expect(link.url).toBeTruthy();
+    const linkUrl = new URL(link.url!);
+    expect(linkUrl.origin).toBe(new URL(baseURL).origin);
+    const token = linkUrl.hash.slice(1);
+    expect(token).toBeTruthy();
+    const staffContext = await browser.newContext({ baseURL });
+    const staff = await staffContext.newPage();
+
+    try {
+      const timeline = staffTimelineSchema.parse(
+        await read<unknown>(
+          await staff.request.get(buyerApi("staff-timeline"), {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ),
+      );
+      expect(timeline.day).toBe("2099-07-08");
+      expect(timeline.endsAt).toBe("2099-07-08T18:00:00.000Z");
+      expect(
+        timeline.activities.some(({ activity }) => activity === activityName),
+      ).toBe(true);
+      await staff.goto(link.url!);
+      await expect(staff.getByLabel(activityName)).toBeVisible();
+      await staff.getByLabel(activityName).check();
+      await staff.reload();
+      await expect(staff.getByLabel(activityName)).toBeChecked();
+
+      workflow = await read<InquiryWorkflow>(
+        await page.request.get(adminApi(`${path}/workflow`), { headers }),
+      );
+      await update({
+        kind: "move_day",
+        eventDayId: firstId,
+        day: {
+          ...plan(firstId, newVenue.id),
+          date: "2099-07-12",
+          startsAt: "2099-07-12T14:00:00Z",
+          endsAt: "2099-07-12T18:00:00Z",
+        },
+        checks: {
+          date_and_crew: { status: "works", note: null },
+          venue_and_setup: { status: "works", note: null },
+          services: { status: "works", note: null },
+        },
+      });
+
+      const oldDay = workflow.days.find(({ id }) => id === firstId);
+
+      expect(oldDay?.status).toBe("moved");
+      expect(oldDay?.replacementEventDayId).toBeTruthy();
+      const replacementId = oldDay!.replacementEventDayId!;
+      expect(replacementId).not.toBe(firstId);
+      const oldConfirmation = confirmationStateSchema.parse(
+        await read<unknown>(
+          await page.request.get(
+            adminApi(`${path}/confirmation?eventDayId=${firstId}`),
+            { headers },
+          ),
+        ),
+      );
+      expect(oldConfirmation.brief?.quotation.id).toBe(revision.quotation.id);
+      expect(
+        (
+          await staff.request.get(buyerApi("staff-timeline"), {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        ).status(),
+      ).toBe(404);
+      const replacementLink = await read<{ url: string | null }>(
+        await page.request.post(linkPath(replacementId), {
+          headers,
+          data: { action: "create" },
+        }),
+      );
+      expect(replacementLink.url).toBeTruthy();
+      const replacementToken = new URL(replacementLink.url!).hash.slice(1);
+      expect(replacementToken).not.toBe(token);
+      const replacementTimeline = staffTimelineSchema.parse(
+        await read<unknown>(
+          await staff.request.get(buyerApi("staff-timeline"), {
+            headers: { Authorization: `Bearer ${replacementToken}` },
+          }),
+        ),
+      );
+      expect(replacementTimeline.day).toBe("2099-07-12");
+      expect(
+        replacementTimeline.activities.some(
+          ({ activity }) => activity === activityName,
+        ),
+      ).toBe(false);
+      await update({ kind: "cancel_day", eventDayId: replacementId });
+      expect(
+        (
+          await staff.request.get(buyerApi("staff-timeline"), {
+            headers: { Authorization: `Bearer ${replacementToken}` },
+          })
+        ).status(),
+      ).toBe(404);
+    } finally {
+      await staffContext.close();
+    }
+
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${first.quotation.id}&eventDayId=${firstId}`,
     );
@@ -890,6 +1261,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       dialog.getByText(oldVenue.name, { exact: true }).first(),
     ).toBeVisible();
   } finally {
+    await customerContext.setOffline(false);
     await Promise.allSettled([
       customer.request.post(buyerApi("auth/logout")),
       page.request.post(adminApi("auth/logout")),

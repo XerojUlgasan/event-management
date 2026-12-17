@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect as playwrightExpect, test, type Page } from "@playwright/test";
 import {
   quotationHistorySchema,
@@ -11,6 +14,65 @@ const organizerSlug = "dapithapon-coastal-events";
 const organizerName = "Dapithapon Coastal Events";
 
 const expect = playwrightExpect.configure({ timeout: 15_000 });
+
+function markTestGuestCustomerOnly(
+  baseURL: string,
+  conversationId: string,
+  organizerId: string,
+) {
+  const checkout = resolve(
+    fileURLToPath(new URL("../../../../", import.meta.url)),
+  );
+  const { rooms } = JSON.parse(
+    execFileSync(process.execPath, ["scripts/room.mjs", "inventory"], {
+      cwd: checkout,
+      encoding: "utf8",
+    }),
+  ) as {
+    rooms: { state: string; web: string; path: string; project: string }[];
+  };
+
+  const room = rooms.find(
+    ({ state, web, path, project }) =>
+      state === "ready" &&
+      new URL(web).origin === new URL(baseURL).origin &&
+      path === checkout &&
+      /^room-[a-z0-9-]+$/.test(project),
+  );
+
+  if (!room)
+    throw new Error(
+      "Guest visibility fixture requires a ready local room serving this checkout",
+    );
+
+  const count = execFileSync(
+    "docker",
+    [
+      "exec",
+      "-i",
+      `supabase_db_${room.project}`,
+      "psql",
+      "--no-psqlrc",
+      "--username=postgres",
+      "--dbname=postgres",
+      "--set=ON_ERROR_STOP=1",
+      "--tuples-only",
+      "--no-align",
+      `--set=conversation=${conversationId}`,
+      `--set=organizer=${organizerId}`,
+    ],
+    {
+      encoding: "utf8",
+      input: `WITH changed AS (
+        UPDATE conversations SET ai_handoff = '{"visibility":"customer_only"}'::jsonb
+        WHERE id = :'conversation'::uuid AND organizer_id = :'organizer'::uuid
+          AND guest_identity_id IS NOT NULL AND booking_request_id IS NULL
+        RETURNING id
+      ) SELECT count(*) FROM changed;`,
+    },
+  ).trim();
+  expect(count).toBe("1");
+}
 
 function authResponse(page: Page, action: "login" | "register") {
   return page.waitForResponse(
@@ -517,6 +579,159 @@ test("a customer reopens the exact daily quotation and another customer is denie
       stranger.request.post("/v1/auth/logout"),
     ]);
     await strangerContext.close();
+  }
+});
+
+test("an admin receives guest messages through polling", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.slow();
+
+  if (!baseURL)
+    throw new Error("Set PLAYWRIGHT_TEST_BASE_URL to the test room");
+
+  const adminContext = await browser.newContext({ baseURL });
+  const admin = await adminContext.newPage();
+  const tokenConversationIds: string[] = [];
+  admin.on("request", (request) => {
+    if (new URL(request.url()).pathname !== "/v1/auth/realtime-token") return;
+
+    try {
+      const body = request.postDataJSON() as { conversationId?: string };
+
+      if (body.conversationId) tokenConversationIds.push(body.conversationId);
+    } catch {
+      // The request need not be conversation-scoped.
+    }
+  });
+
+  try {
+    await page.goto("/o/styled-by-amac");
+    const me = await page.request.get("/v1/me");
+    expect(me.status()).toBe(401);
+    const chat = page.getByRole("button", {
+      name: "Chat with us",
+      exact: true,
+    });
+    await expect(
+      chat.locator("xpath=ancestor::astro-island[1]"),
+    ).not.toHaveAttribute("ssr", "");
+
+    const opened = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/v1/guest/conversation",
+    );
+
+    await chat.click();
+    const bootstrap = await opened;
+    expect(bootstrap.ok()).toBe(true);
+    const { conversation } = (await bootstrap.json()) as {
+      conversation: { id: string };
+    };
+    const first = `Guest first ${randomUUID()}`;
+    await page.getByRole("textbox", { name: "Your message" }).fill(first);
+
+    const firstSent = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname ===
+          `/v1/guest/conversations/${conversation.id}/messages`,
+    );
+
+    await page
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    expect((await firstSent).ok()).toBe(true);
+
+    await admin.goto("/login");
+    await signIn(admin, fixtures.organizerAdminEmails.amac);
+    await admin.waitForURL((url) => url.pathname.startsWith("/app/"));
+    const adminMe = await admin.request.get("/v1/me");
+    expect(adminMe.ok()).toBe(true);
+    const profile = await adminMe.json();
+    expect(profile.role).toBe("admin");
+
+    const membership = profile.organizerMemberships.find(
+      ({ slug, role }: { slug: string; role: string }) =>
+        slug === "styled-by-amac" && role === "admin",
+    );
+
+    expect(membership).toBeTruthy();
+    await admin.goto(`/app/messages?conversation=${conversation.id}`);
+    const thread = admin.getByRole("region", {
+      name: "Conversation",
+      exact: true,
+    });
+    await expect(thread.getByText(first, { exact: true })).toBeVisible();
+
+    const next = `Guest polling ${randomUUID()}`;
+
+    const polled = admin.waitForResponse(
+      async (response) => {
+        if (
+          response.request().method() !== "GET" ||
+          new URL(response.url()).pathname !==
+            `/v1/admin/conversations/${conversation.id}` ||
+          !response.ok()
+        )
+          return false;
+
+        const body = (await response.json()) as {
+          messages: { body: string }[];
+        };
+
+        return body.messages.some((message) => message.body === next);
+      },
+      { timeout: 20_000 },
+    );
+
+    const posted = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname ===
+          `/v1/guest/conversations/${conversation.id}/messages`,
+    );
+
+    await page.getByRole("textbox", { name: "Your message" }).fill(next);
+    await page
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    expect((await posted).ok()).toBe(true);
+    expect((await polled).ok()).toBe(true);
+    await expect(thread.getByText(next, { exact: true })).toHaveCount(1);
+    expect(tokenConversationIds).not.toContain(conversation.id);
+    await admin.reload();
+    await expect(thread.getByText(next, { exact: true })).toHaveCount(1);
+
+    markTestGuestCustomerOnly(baseURL, conversation.id, membership.id);
+    const guestStillReads = await page.request.get(
+      `/v1/guest/conversations/${conversation.id}`,
+    );
+    expect(guestStillReads.ok()).toBe(true);
+    expect(
+      (await guestStillReads.json()).messages.some(
+        ({ body }: { body: string }) => body === next,
+      ),
+    ).toBe(true);
+    const excluded = await admin.request.get(
+      `/v1/admin/conversations/${conversation.id}`,
+    );
+    expect(excluded.status()).toBe(404);
+    const excludedToken = await admin.request.post("/v1/auth/realtime-token", {
+      data: { conversationId: conversation.id },
+    });
+    expect(excludedToken.status()).toBe(404);
+    const organizerThread = await admin.request.get(
+      `/v1/organizer-operations/conversations/${conversation.id}`,
+      { headers: { "X-Organizer-Id": membership.id } },
+    );
+    expect(organizerThread.status()).toBe(404);
+  } finally {
+    await admin.request.post("/v1/auth/logout");
+    await adminContext.close();
   }
 });
 
