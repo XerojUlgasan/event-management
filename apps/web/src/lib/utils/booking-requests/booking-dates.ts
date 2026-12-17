@@ -79,8 +79,6 @@ export function requestedDateErrors(
 ) {
   const errors: Record<string, string> = {};
 
-  if (dates.length === 1 && !dates[0]) return errors;
-
   if (!dates.length || dates.length > maxInquiryDates) {
     errors.dates = `Choose between 1 and ${maxInquiryDates} event dates.`;
 

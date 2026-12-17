@@ -80,9 +80,11 @@ before(async () => {
     "document",
     "navigator",
     "HTMLElement",
+    "HTMLDialogElement",
     "Element",
     "Node",
     "Event",
+    "MutationObserver",
   ]) {
     Object.defineProperty(globalThis, name, {
       value: browser[name],
@@ -295,6 +297,7 @@ test("an organizer can open the exact sent version from a chat message", async (
   const message = {
     id: "quote-message",
     quotationId: replaced.id,
+    eventDayId: "day-1",
     senderRole: "admin",
     body: "A quotation is ready for your review.",
     createdAt: sentAt,
@@ -351,20 +354,27 @@ test("an organizer can open the exact sent version from a chat message", async (
       case inquiryPath:
         return Response.json({ bookingRequest: { status: "under_review" } });
       case `${inquiryPath}/quotations`:
-        assert.equal(searchParams.get("quotationId"), replaced.id);
+        assert.equal(searchParams.get("eventDayId"), "day-1");
+        assert.equal(searchParams.get("quotationId"), null);
 
         return Response.json({
+          eventDayId: "day-1",
+          currentOffer: null,
           quotations: [
             detail(replaced, {
+              eventDayId: "day-1",
               scope,
               totalAmountMinor: replaced.amountMinor,
               supersededAt: sentAt,
               items: [
                 {
                   id: "commercial-photography",
-                  direction: "add",
+                  type: "service",
+                  name: "Photography",
                   description: "Photography offer",
                   serviceId: service.serviceId,
+                  totalHours: 4,
+                  sortOrder: 0,
                   amountMinor: 75000,
                 },
               ],
@@ -399,21 +409,12 @@ test("an organizer can open the exact sent version from a chat message", async (
 
   assert.match(dialog.textContent, /Version 2/);
   assert.match(dialog.textContent, /₱874.50/);
-  const days = [...dialog.querySelectorAll(".quotation-event-day")];
-  assert.equal(days.length, 2);
-  assert.match(
-    days[0].textContent,
-    /Garden Hall.*Setup: Indoor.*Photography \(4 h\)/,
-  );
-  assert.match(
-    days[1].textContent,
-    /Bay Pavilion.*Setup: Banquet.*Photography \(3 h\)/,
-  );
-  assert.equal(dialog.querySelectorAll(".quotation-summary-line").length, 2);
-  assert.equal(dialog.textContent.match(/\+₱750\.00/g)?.length, 1);
+  assert.equal(dialog.querySelectorAll(".quotation-summary-line").length, 1);
+  assert.match(dialog.textContent, /Photography.*4 hours.*Photography offer/);
+  assert.match(dialog.textContent, /₱750\.00/);
   assert.equal(
     dialog.querySelector("a").getAttribute("href"),
-    `${workspaceHref}/messages?inquiry=${inquiryId}`,
+    `${workspaceHref}/messages?inquiry=${inquiryId}&panel=planning&eventDayId=day-1`,
   );
 });
 

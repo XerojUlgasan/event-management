@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 let server,
   cacheDir,
-  BookingIntake,
+  BookingOverview,
   displayedReviewForReply,
   reviewForComposition,
   reviewForSend,
@@ -24,7 +24,7 @@ before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../../", import.meta.url)),
     cacheDir,
-    BookingIntake,
+    BookingOverview,
     configFile: false,
     appType: "custom",
     server: { middlewareMode: true },
@@ -35,8 +35,8 @@ before(async () => {
     },
     logLevel: "silent",
   });
-  ({ BookingIntake } = await server.ssrLoadModule(
-    "/src/components/booking-requests/BookingIntake.tsx",
+  ({ BookingOverview } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingOverview.tsx",
   ));
   ({
     displayedReviewForReply,
@@ -144,37 +144,37 @@ test("only a displayed latest assistant message is attached to text and payload 
   );
 });
 
-test("booking details show requested services and budget", () => {
-  const html = renderToStaticMarkup(
-    createElement(BookingIntake, {
-      requestedServices: [
-        {
-          serviceId: null,
-          name: "Bilingual host",
-          hours: 3,
-          notes: "If possible",
-          included: false,
-          updatedAt: null,
-        },
-      ],
-      budget: "PHP 50,000",
+test("booking details show daily requested services and budget", () => {
+  const item = {
+    eventDays: [
+      {
+        id: "day-1",
+        date: "2027-06-12",
+        venueName: null,
+        guestCount: null,
+        packageName: null,
+        services: [
+          {
+            serviceId: null,
+            name: "Bilingual host",
+            requestedHours: 3,
+            notes: "If possible",
+            included: false,
+          },
+        ],
+      },
+    ],
+    inquiryDetails: { budget: "PHP 50,000", notes: null },
+  };
+  const html = renderToStaticMarkup(createElement(BookingOverview, { item }));
+  for (const value of ["Bilingual host", "3 h", "If possible", "50,000"])
+    assert.ok(html.includes(value));
+  const empty = renderToStaticMarkup(
+    createElement(BookingOverview, {
+      item: { eventDays: [], inquiryDetails: { budget: null, notes: null } },
     }),
   );
-
-  for (const value of [
-    "Bilingual host",
-    "3 hours",
-    "If possible",
-    "PHP 50,000",
-  ])
-    assert.ok(html.includes(value));
-
-  assert.equal(
-    renderToStaticMarkup(
-      createElement(BookingIntake, { requestedServices: [], budget: null }),
-    ),
-    "",
-  );
+  assert.equal(empty, "");
 });
 
 test("saved replies in any language remain retryable with their original payload until the assistant replies", () => {
@@ -217,43 +217,30 @@ test("saved replies in any language remain retryable with their original payload
   );
 });
 
-test("customer requests keep their original hours, price and notes when an offer changes or is withdrawn", () => {
-  const requested = {
-    id: "photography",
-    name: "Photography",
-    hours: 3,
-    notes: "Include rehearsal",
-    included: false,
-    catalogPricing: {
-      fixedPricePesos: null,
-      includedHours: null,
-      hourlyRatePesos: 900,
-    },
+test("daily request details preserve requested hours and notes without offer pricing", () => {
+  const item = {
+    eventDays: [
+      {
+        id: "day-1",
+        date: "2027-06-12",
+        venueName: null,
+        guestCount: null,
+        packageName: null,
+        services: [
+          {
+            serviceId: null,
+            name: "Photography",
+            requestedHours: 3,
+            notes: "Include rehearsal",
+            included: false,
+          },
+        ],
+      },
+    ],
+    inquiryDetails: { budget: null, notes: null },
   };
-  const offer = {
-    fixedPricePesos: null,
-    includedHours: null,
-    hourlyRatePesos: 1200,
-    totalHours: 5,
-  };
-
-  const render = (service) =>
-    renderToStaticMarkup(
-      createElement(BookingIntake, {
-        requestedServices: [service],
-        budget: null,
-      }),
-    );
-
-  const offered = render({ ...requested, offer });
-  assert.match(offered, /Requested · 3 hours/);
-  assert.match(offered, /Original rate · ₱900/);
-  assert.match(offered, /Offered · 5 hours/);
-  assert.match(offered, /Include rehearsal/);
-  assert.match(render(requested), /Requested · 3 hours · For review/);
-  assert.doesNotMatch(render(requested), /Offered/);
-  assert.doesNotMatch(
-    render({ ...requested, origin: "admin", offer }),
-    /Requested ·|Original rate/,
-  );
+  const html = renderToStaticMarkup(createElement(BookingOverview, { item }));
+  assert.match(html, /Requested services/);
+  assert.match(html, /Photography · 3 h · Include rehearsal/);
+  assert.doesNotMatch(html, /Offered|Original rate/);
 });

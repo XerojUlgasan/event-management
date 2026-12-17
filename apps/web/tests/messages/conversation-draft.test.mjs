@@ -216,7 +216,6 @@ async function renderCustomer(
   const booking = {
     id: "booking",
     eventType: "Wedding",
-    reference: "BR-TEST",
     eventDays: [],
     inquiryDetails: { package: null, dateFlexible: false },
     agreedDetails: {},
@@ -228,7 +227,6 @@ async function renderCustomer(
     id: "original",
     organizerName: "Wedding organizer",
     bookingRequestId: booking.id,
-    bookingRequestReference: booking.reference,
     eventType: booking.eventType,
   };
   const conversations = [conversation, original];
@@ -275,13 +273,14 @@ async function renderCustomer(
       return Response.json({ bookingRequests: [booking], nextCursor: null });
 
     if (pathname === "/v1/messages/conversations") {
-      const reference = searchParams.get("reference");
+      const bookingRequestId = searchParams.get("bookingRequestId");
 
-      if (reference) await bookingLookup;
+      if (bookingRequestId) await bookingLookup;
 
       return Response.json({
         conversations: conversations.filter(
-          (item) => !reference || item.bookingRequestReference === reference,
+          (item) =>
+            !bookingRequestId || item.bookingRequestId === bookingRequestId,
         ),
         nextCursor: null,
       });
@@ -390,7 +389,7 @@ test("opening a booking after New chat replies to its conversation without creat
   assert.equal(window.location.pathname, "/app/events");
   await clickButton("Open chat for Wedding");
   assert.equal(window.location.pathname, "/app/messages");
-  assert.equal(window.location.search, "?request=BR-TEST");
+  assert.equal(window.location.search, "?request=booking");
   assert.equal(container.querySelector("textarea").disabled, true);
 
   await act(async () => lookup.resolve());
@@ -412,10 +411,12 @@ test("opening a booking after New chat replies to its conversation without creat
   );
 });
 
-test("a missing booking reference disables replies to the previously open conversation", async (t) => {
+test("a missing booking ID disables replies to the previously open conversation", async (t) => {
   const { navigateWorkspace } = await renderCustomer(t);
   assert.equal(container.querySelector("textarea").disabled, false);
-  await act(async () => navigateWorkspace("/app/messages?request=BR-MISSING"));
+  await act(async () =>
+    navigateWorkspace("/app/messages?request=missing-booking"),
+  );
   assert.equal(container.querySelector("textarea").disabled, true);
   assert.match(
     container.querySelector('[role="alert"]')?.textContent ?? "",

@@ -1,10 +1,11 @@
 import { CatalogThumbnail, Icon } from "@event-management/ui";
 import { useEffect, useState } from "react";
-import type { BookingRequest } from "../../lib/data/booking-requests/requests";
+import type { BookingRequest } from "@event-management/contracts/booking-requests";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { getPackage } from "../../lib/data/catalog/packages";
 import { getService } from "../../lib/data/catalog/services";
 import { formatBudget } from "../../lib/utils/formatting/money";
+import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
 function CatalogPhoto({
   id,
@@ -39,9 +40,16 @@ function CatalogPhoto({
 function ServiceGroup({
   title,
   items,
+  showPlanningNotes,
 }: {
   title: string;
-  items: { name: string; serviceId: string | null }[];
+  showPlanningNotes: boolean;
+  items: {
+    name: string;
+    serviceId: string | null;
+    requestedHours: number | null;
+    notes: string | null;
+  }[];
 }) {
   if (!items.length) return null;
 
@@ -49,14 +57,20 @@ function ServiceGroup({
   const previewCount = 4;
   const remaining = items.length - previewCount;
 
-  const rows = items.map(({ serviceId, name }, index) => (
-    <li key={`${serviceId ?? name}-${index}`}>
-      {serviceId && index < previewCount && (
-        <CatalogPhoto kind="service" id={serviceId} />
-      )}
-      <span>{name}</span>
-    </li>
-  ));
+  const rows = items.map(
+    ({ serviceId, name, requestedHours, notes }, index) => (
+      <li key={`${serviceId ?? name}-${index}`}>
+        {serviceId && index < previewCount && (
+          <CatalogPhoto kind="service" id={serviceId} />
+        )}
+        <span>
+          {name}
+          {requestedHours != null && ` · ${requestedHours} h`}
+          {showPlanningNotes && notes && ` · ${notes}`}
+        </span>
+      </li>
+    ),
+  );
 
   return (
     <section>
@@ -75,74 +89,84 @@ function ServiceGroup({
   );
 }
 
-export function BookingOverview({ item }: { item: BookingRequest }) {
-  const details = item.inquiryDetails;
-  const venue =
-    details.venue?.name ||
-    details.venuePreference?.trim() ||
-    (details.venueMode === "need_venue"
-      ? "Needs a venue"
-      : details.venueMode === "outside"
-        ? "Outside venue"
-        : "Not provided");
-  const budget = details.budget?.trim();
-  const note = details.notes?.trim();
-  const packageName = details.package?.name;
-  const packageId = details.package?.id;
-
-  const services = item.requestedServices.filter(
-    (service) => service.origin !== "admin",
-  );
-
-  const included = services.filter((service) => service.included);
-
-  const requested = services.filter((service) => !service.included);
+export function BookingOverview({
+  item,
+  showPlanningNotes = false,
+}: {
+  item: Pick<BookingRequest, "eventDays" | "inquiryDetails">;
+  showPlanningNotes?: boolean;
+}) {
+  const budget = item.inquiryDetails.budget?.trim();
+  const note = item.inquiryDetails.notes?.trim();
+  const days = [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date));
 
   return (
     <>
-      <dl className="booking-overview-facts">
-        <div>
-          <dt>
-            <Icon name="location" size={18} />
-            Requested venue
-          </dt>
-          <dd>{venue}</dd>
-        </div>
-        <div>
-          <dt>
-            <Icon name="users" size={18} />
-            Guests
-          </dt>
-          <dd>
-            {details.guestCount?.toLocaleString("en-PH") ?? "Not provided"}
-          </dd>
-        </div>
-        {budget && (
+      {days.map((day) => {
+        const included = day.services.filter((service) => service.included);
+        const requested = day.services.filter((service) => !service.included);
+        return (
+          <section key={day.id}>
+            <h3>{formatEnPhDate(new Date(`${day.date}T00:00:00Z`), "UTC")}</h3>
+            <dl className="booking-overview-facts">
+              <div>
+                <dt>
+                  <Icon name="location" size={18} /> Requested venue
+                </dt>
+                <dd>{day.venueName ?? "Not provided"}</dd>
+              </div>
+              <div>
+                <dt>
+                  <Icon name="users" size={18} /> Guests
+                </dt>
+                <dd>
+                  {day.guestCount?.toLocaleString("en-PH") ?? "Not provided"}
+                </dd>
+              </div>
+            </dl>
+            {day.setup && <p>Setup: {day.setup}</p>}
+            {showPlanningNotes && day.notes && <p>{day.notes}</p>}
+            {(day.packageName || day.services.length > 0) && (
+              <div className="booking-overview-services">
+                {day.packageName && (
+                  <div className="booking-overview-package">
+                    {day.packageId && (
+                      <CatalogPhoto
+                        key={day.packageId}
+                        kind="package"
+                        id={day.packageId}
+                      />
+                    )}
+                    <div>
+                      <h3>Package</h3>
+                      <p>{day.packageName}</p>
+                    </div>
+                  </div>
+                )}
+                <ServiceGroup
+                  title="Included services"
+                  items={included}
+                  showPlanningNotes={showPlanningNotes}
+                />
+                <ServiceGroup
+                  title="Requested services"
+                  items={requested}
+                  showPlanningNotes={showPlanningNotes}
+                />
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {budget && (
+        <dl className="booking-overview-facts">
           <div>
             <dt>
-              <Icon name="bank" size={18} />
-              Budget
+              <Icon name="bank" size={18} /> Budget
             </dt>
             <dd>{formatBudget(budget)}</dd>
           </div>
-        )}
-      </dl>
-      {(packageName || included.length > 0 || requested.length > 0) && (
-        <div className="booking-overview-services">
-          {packageName && (
-            <div className="booking-overview-package">
-              {packageId && (
-                <CatalogPhoto key={packageId} kind="package" id={packageId} />
-              )}
-              <div>
-                <h3>Package</h3>
-                <p>{packageName}</p>
-              </div>
-            </div>
-          )}
-          <ServiceGroup title="Included services" items={included} />
-          <ServiceGroup title="Requested services" items={requested} />
-        </div>
+        </dl>
       )}
       {note && (
         <section className="booking-overview-note">

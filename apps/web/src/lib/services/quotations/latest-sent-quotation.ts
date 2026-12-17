@@ -3,13 +3,14 @@ import {
   type Quotation,
 } from "../../data/quotations/quotations";
 
-/** The booking history API resolves the latest delivered offer across all pages. */
+/** Resolve the current delivered offer for one event day. */
 export async function getLatestSentQuotation(
   bookingId: string,
   admin: boolean,
+  eventDayId: string,
   load = getQuotations,
 ): Promise<Quotation | null> {
-  const { currentOffer } = await load(bookingId, admin);
+  const { currentOffer } = await load(bookingId, admin, { eventDayId });
 
-  return currentOffer;
+  return currentOffer?.eventDayId === eventDayId ? currentOffer : null;
 }

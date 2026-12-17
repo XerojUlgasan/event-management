@@ -1,23 +1,18 @@
 import "../../styles/booking-requests/storefront-inquiry.css";
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type SubmitEvent,
-} from "react";
-import { catalogCollections } from "@event-management/contracts/organizer-catalog";
-import { MAX_BOOKING_ADDON_SERVICES } from "@event-management/contracts/limits/booking-requests";
+import { useEffect, useRef, useState } from "react";
 import {
   ActionLink,
   Badge,
   Button,
   Dialog,
-  Icon,
+  FormField,
+  Input,
+  Textarea,
   Toast,
   useNotifications,
 } from "@event-management/ui";
+import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
+import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import {
   sendStorefrontInquiry,
   type PublicOrganizer,
@@ -33,54 +28,32 @@ import {
 import { ApiError } from "../../lib/http/request";
 import {
   clearStorefrontInquiryDraft,
-  inquiryChoices,
   inquiryCollections,
   inquiryFieldErrors,
-  isInquiryCollection,
   inquiryPayload,
-  inquirySelectionErrors,
+  isInquiryCollection,
+  newInquiryDay,
   readStorefrontInquiryDraft,
   saveStorefrontInquiryDraft,
   selectInquiryListing,
   storefrontHref,
-  type InquiryCollection,
+  type InquiryDay,
   type InquiryDraft,
-  type InquirySelections,
-  type InquiryFields,
   type InquiryValidationErrors,
   type StorefrontInquiryContext,
   type StorefrontIntent,
 } from "../../lib/services/salikha/storefront-intent";
+import {
+  earliestSelectableEventDate,
+  maxInquiryDates,
+} from "../../lib/utils/booking-requests/booking-dates";
 import { canUseCustomerWorkspace } from "../app/routes";
-import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 import { AuthDialog } from "../auth/AuthDialog";
-import { SavedDateNote } from "./InquiryDateFields";
 import { StorefrontInquiryFields } from "./StorefrontInquiryFields";
 import {
-  InquiryCategoryCards,
-  InquiryOffering,
   InquirySelectionSummary,
   StorefrontInquirySelections,
 } from "./StorefrontInquirySelections";
-
-type Stage = "selections" | "details" | "extras" | "review" | "receipt";
-
-type EditableStage = NonNullable<InquiryDraft["editing"]>;
-
-const steps = [
-  { stage: "selections", label: "Choose" },
-  { stage: "details", label: "Details" },
-  { stage: "extras", label: "Extras" },
-  { stage: "review", label: "Review" },
-] as const;
-
-const stageTitles: Record<Stage, string> = {
-  selections: "What would you like to book?",
-  details: "Tell us about your event",
-  extras: "Would you like to add anything else to your booking?",
-  review: "Review your booking request",
-  receipt: "Inquiry sent",
-};
 
 const bookLabels = {
   packages: "Book a package",
@@ -88,35 +61,22 @@ const bookLabels = {
   venues: "Book a venue",
   showcases: "Plan a custom event",
 };
-
-function newFields(): InquiryFields {
+function newDraft(listing?: StorefrontListing): InquiryDraft {
+  const day = newInquiryDay();
+  if (listing && isInquiryCollection(listing.collection))
+    day.selections = selectInquiryListing(day.selections, listing);
   return {
-    eventType: "",
-    contactName: "",
-    phoneNumber: "",
-    dates: [""],
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Asia/Manila",
-    venueMode: "",
-    venueDetails: "",
-    guestCount: "",
-    budget: "",
-    details: "",
+    fields: {
+      eventType: "",
+      contactName: "",
+      phoneNumber: "",
+      timeZone:
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Manila",
+      budget: "",
+      details: "",
+    },
+    days: [day],
   };
-}
-
-function rejectionMessage(cause: ApiError, { selections }: InquiryDraft) {
-  if (cause.code === "storefront_closed")
-    return "This organizer is unavailable for new inquiries. Your details are saved.";
-
-  const name = [
-    selections.package,
-    selections.venue,
-    ...selections.services,
-  ].find((selection) => selection && selection.id === cause.resourceId)?.name;
-
-  return name
-    ? `${name} is no longer available. Remove or replace it to continue.`
-    : cause.message;
 }
 
 export function StorefrontInquiry({
@@ -158,419 +118,130 @@ export function StorefrontInquiry({
     context: StorefrontInquiryContext;
     draft: InquiryDraft;
   } | null>(null);
-  const [stage, setStage] = useState<Stage | null>(null);
-  const [category, setCategory] = useState<InquiryCollection>();
-  const [editingReview, setEditingReview] = useState(false);
+  const [stage, setStage] = useState<"details" | "review" | "receipt" | null>(
+    null,
+  );
   const [receipt, setReceipt] = useState<StorefrontInquiryReceipt | null>(null);
+  const [errors, setErrors] = useState<InquiryValidationErrors>({});
   const [error, setError] = useState("");
-  const [validationErrors, setValidationErrors] =
-    useState<InquiryValidationErrors>({});
   const [pending, setPending] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
   const busy = useRef(false);
-  const stageTitle = useRef<HTMLSpanElement>(null);
-  const stageBody = useRef<HTMLDivElement>(null);
-  const focusInvalid = useRef(false);
-  const detailsFormId = useId();
-  const customServiceFocus = useRef<string>(undefined);
-  const reviewSnapshot = useRef<InquiryDraft>(undefined);
   const context = inquiry?.context;
   const draft = inquiry?.draft;
-  const primary = draft?.primary;
-
-  const extraCollections = inquiryCollections.filter(
-    (collection) => collection !== primary?.collection,
-  );
-
-  const editSections = Boolean(current && draft && !draft.attempt && !pending);
-
-  const stepIndex = steps.findIndex((entry) => entry.stage === stage);
-
-  const selectedItems = draft
-    ? inquiryCollections.flatMap((collection) =>
-        inquiryChoices(draft.selections, collection).map((item) => ({
-          collection,
-          item,
-          listing: items.find(
-            (entry) => entry.collection === collection && entry.id === item.id,
-          ),
-        })),
-      )
-    : [];
-
-  const isPrimary = ({ collection, item }: (typeof selectedItems)[number]) =>
-    primary?.collection === collection && primary.id === item.id;
-
-  const primaryItem = selectedItems.find(isPrimary);
-
-  const extraItems = selectedItems.filter((entry) => !isPrimary(entry));
-
   const customerAccount = profile ? canUseCustomerWorkspace(profile) : false;
   const accountMismatch = Boolean(
     draft?.attempt && draft.attempt.customerId !== profile?.id,
   );
-
   function openInquiry(restore = false) {
-    const saved = intent && readStorefrontInquiryDraft(intent, current);
+    if (!intent) return;
+    const saved = readStorefrontInquiryDraft(intent, current);
     const nextContext = current ?? saved?.context;
-
     if (!nextContext || (unavailableIntent && !saved)) return;
-
-    let next: InquiryDraft = saved?.draft ?? {
-      fields: newFields(),
-      selections: { services: [] },
-      editing: "selections",
-    };
-
-    let listingError = "";
-
-    if (listing && isInquiryCollection(listing.collection)) {
-      const sameListing =
-        saved?.context.listing?.slug === listing.slug &&
-        saved.context.listing.collection === listing.collection;
-
-      const selectedListing = inquiryChoices(
-        next.selections,
-        listing.collection,
-      ).some(({ id }) => id === listing.id);
-
-      if (
-        !restore &&
-        !next.attempt &&
-        (!sameListing ||
-          !selectedListing ||
-          (next.primary !== undefined && next.primary?.id !== listing.id))
-      ) {
-        const selections = selectInquiryListing(
-          next.selections,
-          listing,
-          next.primary?.collection === "services" ? next.primary.id : undefined,
-        );
-
-        if (
-          inquiryChoices(selections, listing.collection).some(
-            ({ id }) => id === listing.id,
-          )
-        ) {
-          next = {
-            ...next,
-            selections,
-            primary: { collection: listing.collection, id: listing.id },
-            editing: "details",
-          };
-        } else {
-          listingError =
-            "Remove a service from your saved request before choosing another.";
-        }
-      } else if (next.primary === undefined && selectedListing) {
-        next = {
-          ...next,
-          primary: { collection: listing.collection, id: listing.id },
-        };
-      }
+    let next = saved?.draft ?? newDraft(listing);
+    if (
+      !restore &&
+      saved &&
+      !next.attempt &&
+      listing &&
+      isInquiryCollection(listing.collection) &&
+      (saved.context.listing?.slug !== listing.slug ||
+        saved.context.listing?.collection !== listing.collection)
+    ) {
+      next = {
+        ...next,
+        days: next.days.map((day, index) =>
+          index === 0
+            ? {
+                ...day,
+                selections: selectInquiryListing(day.selections, listing),
+              }
+            : day,
+        ),
+      };
     }
-
-    setCategory(undefined);
-    setEditingReview(false);
-    reviewSnapshot.current = undefined;
     setInquiry({ context: nextContext, draft: next });
     setHasSaved(saveStorefrontInquiryDraft(nextContext, next));
-    setError(listingError || next.rejection || "");
-    setValidationErrors({});
-    setStage(next.editing ?? "review");
+    setErrors({});
+    setError(next.rejection ?? "");
+    setStage(restore && next.attempt ? "review" : "details");
   }
-
   useEffect(() => {
     if (!intent) return;
-
     const saved = readStorefrontInquiryDraft(intent, current);
     setHasSaved(Boolean(saved));
-
     if (resume && saved) openInquiry(true);
     else if (autoOpen && current) openInquiry();
   }, [resume, autoOpen]);
-
-  useEffect(() => {
-    if (stageBody.current) stageBody.current.scrollTop = 0;
-
-    if (stage) stageTitle.current?.focus({ preventScroll: true });
-  }, [stage, category]);
-
-  useEffect(() => {
-    if (!focusInvalid.current) return;
-
-    focusInvalid.current = false;
-    const invalidControl = stageBody.current?.querySelector<HTMLElement>(
-      '[aria-invalid="true"]',
-    );
-    const collapsed = invalidControl?.closest("details");
-
-    if (collapsed) collapsed.open = true;
-
-    (invalidControl ?? stageTitle.current)?.focus();
-  }, [validationErrors]);
-
-  useEffect(() => {
-    if (!customServiceFocus.current) return;
-
-    document
-      .getElementById(`customName-${customServiceFocus.current}`)
-      ?.focus();
-    customServiceFocus.current = undefined;
-  }, [draft]);
-
-  function selectionStage(draft: InquiryDraft) {
-    return draft.primary?.collection === "services" ? "details" : "extras";
-  }
-
-  function errorsForStep(step: EditableStage, draft: InquiryDraft) {
-    const errors =
-      step === "details"
-        ? inquiryFieldErrors(draft.fields, draft.selections)
-        : {};
-
-    if (step === selectionStage(draft))
-      Object.assign(errors, inquirySelectionErrors(draft.selections));
-
-    if (stage !== step || !stageBody.current) return errors;
-
-    // Browsers can expose incomplete dates and numbers as an empty value.
-    for (const control of stageBody.current.querySelectorAll<HTMLInputElement>(
-      'input[type="date"], input[type="number"]',
-    )) {
-      if (control.validity.badInput)
-        errors[control.name] =
-          control.type === "date"
-            ? "Choose a valid date."
-            : "Enter a valid number.";
-    }
-
-    return errors;
-  }
-
   function save(next: InquiryDraft) {
     if (!context) return false;
-
     setInquiry({ context, draft: next });
     const saved = saveStorefrontInquiryDraft(context, next);
-
     if (saved) setHasSaved(true);
-
     return saved;
   }
-
-  function change(next: InquiryDraft, step: EditableStage) {
-    save(next);
-
-    if (Object.keys(validationErrors).length)
-      setValidationErrors(errorsForStep(step, next));
-  }
-
-  function edit(nextStage: EditableStage, next = draft) {
-    if (!next) return;
-
-    save({ ...next, attempt: undefined, editing: nextStage });
-    setError(next.rejection ?? "");
-    setValidationErrors({});
-    setCategory(undefined);
-    setStage(nextStage);
-  }
-
-  function editFromReview(nextStage: EditableStage) {
-    reviewSnapshot.current = draft;
-    setEditingReview(true);
-    edit(nextStage);
-  }
-
-  function cancelReviewEdit() {
-    const previous = reviewSnapshot.current;
-
-    if (!previous) return;
-
-    save(previous);
-    setError(previous.rejection ?? "");
-    setValidationErrors({});
-    setEditingReview(false);
-    setCategory(undefined);
-    setStage("review");
-    reviewSnapshot.current = undefined;
-  }
-
-  function validateStep(step: EditableStage, draft: InquiryDraft) {
-    const errors = errorsForStep(step, draft);
-
-    if (!Object.keys(errors).length) return true;
-
-    if (step !== stage) edit(step, draft);
-
-    focusInvalid.current = true;
-    setValidationErrors(errors);
-
-    return false;
-  }
-
-  function review(next = draft) {
-    if (
-      !next ||
-      !validateStep("details", next) ||
-      !validateStep(selectionStage(next), next)
-    )
-      return;
-
-    setError("");
-    setValidationErrors({});
-    setEditingReview(false);
-    reviewSnapshot.current = undefined;
-    save({
-      ...next,
-      attempt: undefined,
-      editing: undefined,
-      rejection: undefined,
-    });
-    setStage("review");
-  }
-
-  function continueFromDetails(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!draft || !validateStep("details", draft)) return;
-
-    if (editingReview) review();
-    else edit("extras");
-  }
-
-  function choosePrimary(
-    nextPrimary: InquiryDraft["primary"],
-    selections: InquirySelections,
-  ) {
-    if (!draft) return;
-
-    const next = {
-      ...draft,
-      primary: nextPrimary,
-      selections,
-      editing: "details" as const,
-    };
-
-    if (editingReview) {
-      // Recheck fields that may have become relevant when the primary changed.
-      review(next);
-
-      return;
-    }
-
-    save(next);
-    setCategory(undefined);
-    setValidationErrors({});
-    setStage("details");
-  }
-
-  function selectListing(item: StorefrontListing, asPrimary = false) {
-    if (!draft || !isInquiryCollection(item.collection)) return;
-
-    const collection = item.collection;
-
-    const selected = inquiryChoices(draft.selections, collection).some(
-      ({ id }) => id === item.id,
-    );
-
-    if (asPrimary) {
-      choosePrimary(
-        { collection, id: item.id },
-        selectInquiryListing(
-          draft.selections,
-          item,
-          primary?.collection === "services" ? primary.id : undefined,
+  function updateDay(id: string, change: Partial<InquiryDay>) {
+    if (draft && !draft.attempt)
+      save({
+        ...draft,
+        days: draft.days.map((day) =>
+          day.id === id ? { ...day, ...change } : day,
         ),
-      );
-
-      return;
-    }
-
-    if (selected) {
-      removeExtra(collection, item.id);
-
-      return;
-    }
-
-    updateSelections(selectInquiryListing(draft.selections, item));
+      });
   }
-
-  function updateSelections(selections: InquirySelections) {
-    if (draft)
-      change(
-        { ...draft, selections },
-        stage === "details" ? "details" : "extras",
-      );
+  function select(day: InquiryDay, item: StorefrontListing) {
+    if (!isInquiryCollection(item.collection)) return;
+    const selections = day.selections;
+    if (
+      item.collection === "services" &&
+      selections.services.some((service) => service.id === item.id)
+    )
+      updateDay(day.id, {
+        selections: {
+          ...selections,
+          services: selections.services.filter(
+            (service) => service.id !== item.id,
+          ),
+        },
+      });
+    else if (
+      item.collection === "packages" &&
+      selections.package?.id === item.id
+    )
+      updateDay(day.id, { selections: { ...selections, package: undefined } });
+    else if (item.collection === "venues" && selections.venue?.id === item.id)
+      updateDay(day.id, { selections: { ...selections, venue: undefined } });
+    else
+      updateDay(day.id, { selections: selectInquiryListing(selections, item) });
   }
-
-  function removeExtra(collection: InquiryCollection, id: string) {
-    if (!draft || (primary?.collection === collection && primary.id === id))
-      return;
-
-    const selections = { ...draft.selections };
-
-    if (collection === "packages") selections.package = undefined;
-
-    if (collection === "venues") selections.venue = undefined;
-
-    if (collection === "services")
-      selections.services = selections.services.filter(
-        (service) => service.id !== id,
-      );
-
-    if (stage === "review") {
-      review({ ...draft, selections });
-
-      return;
-    }
-
-    updateSelections(selections);
-  }
-
-  function addCustomService(asPrimary = false) {
+  function review() {
     if (!draft) return;
-
-    const services =
-      asPrimary && primary?.collection === "services"
-        ? draft.selections.services.filter(({ id }) => id !== primary.id)
-        : draft.selections.services;
-
-    if (services.length >= MAX_BOOKING_ADDON_SERVICES) return;
-
-    const id = crypto.randomUUID();
-    const selections: InquirySelections = {
-      ...draft.selections,
-      services: [...services, { id, name: "", custom: true }],
-    };
-
-    customServiceFocus.current = id;
-
-    if (asPrimary) choosePrimary({ collection: "services", id }, selections);
-    else updateSelections(selections);
+    const nextErrors = inquiryFieldErrors(draft.fields, draft.days);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) {
+      setError("Check the highlighted fields.");
+      window.requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('.salikha-inquiry [aria-invalid="true"]')
+          ?.focus(),
+      );
+      return;
+    }
+    setError("");
+    setStage("review");
   }
-
-  async function continueToSignIn(switchAccount = false) {
-    if (!draft || busy.current) return;
-
-    if (switchAccount) {
-      busy.current = true;
-      setPending(true);
-
+  async function continueToSignIn() {
+    if (status === "signed-in") {
       try {
         await signOut();
-      } catch {
+      } catch (cause) {
+        setError(notifyError(cause, "Unable to sign out."));
         return;
-      } finally {
-        setPending(false);
-        busy.current = false;
       }
     }
-
     setSignInOpen(true);
   }
-
   async function send() {
     if (
       !draft ||
@@ -581,26 +252,23 @@ export function StorefrontInquiry({
       busy.current
     )
       return;
-
     if (
       !draft.attempt &&
-      (!validateStep("details", draft) ||
-        !validateStep(selectionStage(draft), draft))
-    )
+      Object.keys(inquiryFieldErrors(draft.fields, draft.days)).length
+    ) {
+      setStage("details");
+      review();
       return;
-
+    }
     busy.current = true;
     setPending(true);
     setError("");
-
     const attempt = draft.attempt ?? {
-      submissionKey: window.crypto.randomUUID(),
+      submissionKey: crypto.randomUUID(),
       customerId: profile.id,
     };
-
     try {
       const currentProfile = await refreshSession(true);
-
       if (
         !currentProfile ||
         currentProfile.id !== profile.id ||
@@ -609,26 +277,27 @@ export function StorefrontInquiry({
         setError(
           "Your session changed. Review your inquiry again before sending.",
         );
-
         return;
       }
-
-      if (!saveStorefrontInquiryDraft(context, { ...draft, attempt })) {
-        setError(
-          "This tab couldn’t save your inquiry for retry. Check that browser storage is available.",
-        );
-
-        return;
-      }
-
-      setInquiry({ context, draft: { ...draft, attempt } });
-
-      const result = await sendStorefrontInquiry(context.organizerId, {
+      const payload = {
         ...inquiryPayload(draft, attempt),
         ...(context.conversationId
           ? { conversationId: context.conversationId }
           : {}),
-      });
+      };
+      if (!organizerInquirySchema.safeParse(payload).success) {
+        setError("Check the event days and selections before sending.");
+        setStage("details");
+        return;
+      }
+      if (!saveStorefrontInquiryDraft(context, { ...draft, attempt })) {
+        setError(
+          "This tab couldn’t save your inquiry for retry. Check that browser storage is available.",
+        );
+        return;
+      }
+      setInquiry({ context, draft: { ...draft, attempt } });
+      const result = await sendStorefrontInquiry(context.organizerId, payload);
       setReceipt(result);
       clearStorefrontInquiryDraft(context);
       setHasSaved(false);
@@ -637,38 +306,32 @@ export function StorefrontInquiry({
     } catch (cause) {
       if (
         cause instanceof ApiError &&
-        (cause.code === "listing_unavailable" ||
+        ([400, 422].includes(cause.status) ||
+          cause.code === "listing_unavailable" ||
           cause.code === "storefront_closed")
       ) {
-        const rejection = rejectionMessage(cause, draft);
-        save({ ...draft, attempt: undefined, rejection });
-        setError(rejection);
-
-        return;
-      }
-
-      if (
-        cause instanceof ApiError &&
-        ([400, 422].includes(cause.status) ||
-          ([401, 403].includes(cause.status) && !draft.attempt))
-      ) {
+        const message =
+          cause.code === "listing_unavailable"
+            ? "A selected listing is no longer available. Update your event day and try again."
+            : cause.code === "storefront_closed"
+              ? "This organizer is unavailable for new inquiries. Your details are saved."
+              : cause.message;
         save({ ...draft, attempt: undefined });
-      }
-
-      setError(
-        notifyError(
-          cause,
-          "We couldn’t send your inquiry. Try again from this review.",
-        ),
-      );
+        setError(message);
+        setStage("details");
+      } else
+        setError(
+          notifyError(
+            cause,
+            "We couldn’t send your inquiry. Try again from this review.",
+          ),
+        );
     } finally {
       busy.current = false;
       setPending(false);
     }
   }
-
   if ((!current || unavailableIntent) && !hasSaved && !stage) return null;
-
   return (
     <>
       {!conversation && (current || hasSaved) && (
@@ -687,28 +350,25 @@ export function StorefrontInquiry({
       {stage && context && draft && (
         <Dialog
           className="salikha-inquiry"
-          initialFocus={stageTitle}
-          onClose={() => {
-            if (busy.current) return;
-
-            setStage(null);
-            setReceipt(null);
-            setError("");
-            setValidationErrors({});
-            conversation?.onClose();
-          }}
           title={
-            <span ref={stageTitle} tabIndex={-1}>
-              {stage === "selections" && category
-                ? `Choose a ${catalogCollections[category].slice(0, -1).toLowerCase()}`
-                : stageTitles[stage]}
-            </span>
+            stage === "details"
+              ? "Tell us about your event"
+              : stage === "review"
+                ? "Review your booking request"
+                : "Inquiry sent"
           }
           intro={
             <>
               To <strong>{context.organizerName}</strong>
             </>
           }
+          onClose={() => {
+            if (busy.current) return;
+            setStage(null);
+            setReceipt(null);
+            setError("");
+            conversation?.onClose();
+          }}
           actions={
             <>
               {error && (
@@ -721,86 +381,20 @@ export function StorefrontInquiry({
                 </Toast>
               )}
               <div className="salikha-inquiry-actions">
-                {stage === "selections" && (
-                  <>
-                    {category && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => setCategory(undefined)}
-                      >
-                        Back to categories
-                      </Button>
-                    )}
-                    {!category && (
-                      <Button
-                        variant="link"
-                        onClick={() => choosePrimary(null, draft.selections)}
-                      >
-                        Plan a custom event
-                      </Button>
-                    )}
-                    {editingReview && (
-                      <Button variant="secondary" onClick={cancelReviewEdit}>
-                        Back to review
-                      </Button>
-                    )}
-                  </>
-                )}
                 {stage === "details" && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        editingReview ? cancelReviewEdit() : edit("selections")
-                      }
-                    >
-                      {editingReview ? "Back to review" : "Back"}
-                    </Button>
-                    <Button
-                      className="salikha-primary"
-                      type="submit"
-                      form={detailsFormId}
-                    >
-                      {editingReview ? "Save details" : "Continue to extras"}
-                    </Button>
-                  </>
-                )}
-                {stage === "extras" && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        editingReview ? cancelReviewEdit() : edit("details")
-                      }
-                    >
-                      {editingReview ? "Back to review" : "Back"}
-                    </Button>
-                    <Button
-                      className="salikha-primary"
-                      onClick={() => review()}
-                    >
-                      {editingReview
-                        ? "Save additions"
-                        : extraItems.length
-                          ? "Review booking request"
-                          : "Skip to review"}
-                    </Button>
-                  </>
+                  <Button className="salikha-primary" onClick={review}>
+                    Review booking request
+                  </Button>
                 )}
                 {stage === "review" && (
                   <>
-                    {editSections && (
+                    {!draft.attempt && (
                       <Button
                         variant="secondary"
-                        onClick={() => edit("extras")}
+                        onClick={() => setStage("details")}
                       >
                         Back
                       </Button>
-                    )}
-                    {!draft.attempt && !current && (
-                      <ActionLink href={storefrontHref(context.organizerSlug)}>
-                        Return to storefront
-                      </ActionLink>
                     )}
                     {status === "loading" || sessionCheck === "checking" ? (
                       <p role="status">Checking your session…</p>
@@ -816,10 +410,7 @@ export function StorefrontInquiry({
                       <Button
                         className="salikha-primary"
                         pending={pending}
-                        disabled={
-                          Boolean(draft.rejection) ||
-                          (!current && !draft.attempt)
-                        }
+                        disabled={!current && !draft.attempt}
                         onClick={() => void send()}
                       >
                         Submit Booking Request
@@ -828,13 +419,13 @@ export function StorefrontInquiry({
                       <Button
                         className="salikha-primary"
                         pending={pending}
-                        onClick={() =>
-                          void continueToSignIn(status === "signed-in")
-                        }
+                        onClick={() => void continueToSignIn()}
                       >
-                        {status === "signed-in"
-                          ? "Sign in with another account"
-                          : "Sign in to continue"}
+                        {accountMismatch
+                          ? "Return to the original customer account"
+                          : status === "signed-in"
+                            ? "Sign in with another account"
+                            : "Sign in to continue"}
                       </Button>
                     )}
                   </>
@@ -870,229 +461,215 @@ export function StorefrontInquiry({
             </>
           }
         >
-          <div className="salikha-inquiry-body" ref={stageBody}>
+          <div className="salikha-inquiry-body">
             {stage !== "receipt" && (
               <ol
                 className="salikha-inquiry-progress"
                 aria-label="Booking progress"
               >
-                {steps.map(({ stage: step, label }, index) => (
-                  <li
-                    key={step}
-                    aria-current={step === stage ? "step" : undefined}
-                    data-complete={index < stepIndex || undefined}
-                  >
-                    <span>
-                      {index < stepIndex ? (
-                        <Icon name="check" size={15} />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    {label}
-                  </li>
-                ))}
+                <li
+                  aria-current={stage === "details" ? "step" : undefined}
+                  data-complete={stage === "review" || undefined}
+                >
+                  <span>1</span> Event details
+                </li>
+                <li aria-current={stage === "review" ? "step" : undefined}>
+                  <span>2</span> Review
+                </li>
               </ol>
             )}
-            {stage === "selections" &&
-              (category ? (
-                <StorefrontInquirySelections
-                  key={category}
-                  items={items}
-                  selections={draft.selections}
-                  collections={[category]}
-                  primary
-                  replacingService={primary?.collection === "services"}
-                  onSelect={(item) => selectListing(item, true)}
-                  onCustomService={() => addCustomService(true)}
-                />
-              ) : (
-                <>
-                  <p className="salikha-note">
-                    Choose one to start. You can add more later.
-                  </p>
-                  <InquiryCategoryCards items={items} onChoose={setCategory} />
-                </>
-              ))}
             {stage === "details" && (
-              <>
-                <form
-                  id={detailsFormId}
-                  className="salikha-inquiry-form"
-                  noValidate
-                  onSubmit={continueFromDetails}
-                >
-                  <InquiryReviewSection
-                    title="Primary selection"
-                    action="Change"
-                    onEdit={() => edit("selections")}
-                  >
-                    {primaryItem ? (
-                      <InquiryDisplayItem {...primaryItem} />
-                    ) : (
-                      <p className="salikha-note">Custom event</p>
-                    )}
-                  </InquiryReviewSection>
-                  <StorefrontInquiryFields
-                    fields={draft.fields}
-                    errors={validationErrors}
-                    catalogVenue={draft.selections.venue?.name}
-                    onChange={(fields) =>
-                      change({ ...draft, fields }, "details")
-                    }
-                  />
-                  {primary?.collection === "services" && (
-                    <>
-                      <InquirySelectionSummary
-                        selections={{ services: draft.selections.services }}
-                        heading="Selected services"
-                        protectedService={primary.id}
-                        errors={validationErrors}
-                        onChange={({ services }) =>
-                          updateSelections({ ...draft.selections, services })
-                        }
-                      />
-                    </>
-                  )}
-                </form>
-                {primary?.collection === "services" && (
-                  <details className="salikha-inquiry-more">
-                    <summary>Choose more services</summary>
-                    <StorefrontInquirySelections
-                      items={items.filter(
-                        ({ id, collection }) =>
-                          collection !== "services" || id !== primary.id,
-                      )}
-                      selections={draft.selections}
-                      collections={["services"]}
-                      onSelect={selectListing}
-                      onCustomService={() => addCustomService()}
-                    />
-                  </details>
-                )}
-              </>
-            )}
-            {stage === "extras" && (
-              <>
-                <p className="salikha-note">
-                  Choose any additions or continue to review.
-                </p>
-                <StorefrontInquirySelections
-                  items={items}
-                  selections={draft.selections}
-                  collections={extraCollections}
-                  onSelect={selectListing}
-                  onCustomService={() => addCustomService()}
+              <div className="salikha-inquiry-form">
+                <StorefrontInquiryFields
+                  fields={draft.fields}
+                  errors={errors}
+                  onChange={(fields) => {
+                    if (!draft.attempt) save({ ...draft, fields });
+                  }}
                 />
-                {extraItems
-                  .filter(
-                    ({ collection }) =>
-                      collection !== "services" ||
-                      primary?.collection === "services",
-                  )
-                  .map((entry) => (
-                    <InquiryDisplayItem
-                      key={entry.item.id}
-                      {...entry}
-                      onRemove={() =>
-                        removeExtra(entry.collection, entry.item.id)
-                      }
-                    />
-                  ))}
-                {primary?.collection !== "services" &&
-                  draft.selections.services.length > 0 && (
+                {draft.days.map((day, index) => (
+                  <section
+                    key={day.id}
+                    className="salikha-inquiry-review-section"
+                    aria-label={`Event day ${index + 1}`}
+                  >
+                    <div className="salikha-inquiry-section-heading">
+                      <h3>Event day {index + 1}</h3>
+                      {draft.days.length > 1 && (
+                        <Button
+                          variant="link"
+                          onClick={() => {
+                            save({
+                              ...draft,
+                              days: draft.days.filter(
+                                (item) => item.id !== day.id,
+                              ),
+                            });
+                            window.requestAnimationFrame(() =>
+                              document
+                                .querySelector<HTMLInputElement>(
+                                  `[name="eventDate-${Math.max(1, index)}"]`,
+                                )
+                                ?.focus(),
+                            );
+                          }}
+                        >
+                          Remove event day {index + 1}
+                        </Button>
+                      )}
+                    </div>
+                    <FormField
+                      label={`Notes for event day ${index + 1} (optional)`}
+                      error={errors[`notes-${day.id}`]}
+                    >
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          name={`dayNotes-${index + 1}`}
+                          rows={3}
+                          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                          value={day.notes}
+                          onChange={(event) =>
+                            updateDay(day.id, { notes: event.target.value })
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <div className="salikha-inquiry-pair">
+                      <FormField
+                        label={`Event date ${index + 1}`}
+                        error={errors[`date-${day.id}`]}
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="date"
+                            name={`eventDate-${index + 1}`}
+                            required
+                            min={earliestSelectableEventDate()}
+                            value={day.date}
+                            onChange={(event) =>
+                              updateDay(day.id, { date: event.target.value })
+                            }
+                          />
+                        )}
+                      </FormField>
+                      <FormField
+                        label={`Guest count for event day ${index + 1} (optional)`}
+                        error={errors[`guestCount-${day.id}`]}
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="number"
+                            min={1}
+                            step={1}
+                            name={`guestCount-${index + 1}`}
+                            value={day.guestCount}
+                            onChange={(event) =>
+                              updateDay(day.id, {
+                                guestCount: event.target.value,
+                              })
+                            }
+                          />
+                        )}
+                      </FormField>
+                    </div>
                     <InquirySelectionSummary
-                      selections={{ services: draft.selections.services }}
-                      heading="Selected services"
-                      errors={validationErrors}
-                      onChange={({ services }) =>
-                        updateSelections({ ...draft.selections, services })
+                      selections={day.selections}
+                      heading={`Selections for event day ${index + 1}`}
+                      errors={Object.fromEntries(
+                        Object.entries(errors)
+                          .filter(([key]) => key.endsWith(`-${day.id}`))
+                          .map(([key, value]) => [
+                            key.slice(0, -day.id.length - 1),
+                            value,
+                          ]),
+                      )}
+                      onChange={(selections) =>
+                        updateDay(day.id, { selections })
                       }
                     />
-                  )}
-              </>
+                    <details className="salikha-inquiry-more">
+                      <summary>
+                        Choose catalog selections for event day {index + 1}
+                      </summary>
+                      <StorefrontInquirySelections
+                        items={items}
+                        selections={day.selections}
+                        collections={inquiryCollections}
+                        onSelect={(item) => select(day, item)}
+                      />
+                    </details>
+                  </section>
+                ))}
+                {errors.days && <p className="ui-field-error">{errors.days}</p>}
+                {draft.days.length < maxInquiryDates && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      save({
+                        ...draft,
+                        days: [...draft.days, newInquiryDay()],
+                      });
+                      window.requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLInputElement>(
+                            `[name="eventDate-${draft.days.length + 1}"]`,
+                          )
+                          ?.focus(),
+                      );
+                    }}
+                  >
+                    Add event day
+                  </Button>
+                )}
+              </div>
             )}
             {stage === "review" && (
               <>
-                <InquiryReviewSection
-                  title="Primary selection"
-                  onEdit={
-                    editSections
-                      ? () => editFromReview("selections")
-                      : undefined
-                  }
-                >
-                  {primaryItem ? (
-                    <InquiryDisplayItem {...primaryItem} />
-                  ) : (
-                    <p className="salikha-note">Custom event</p>
-                  )}
-                </InquiryReviewSection>
-                <InquiryReviewSection
-                  title="Event details"
-                  onEdit={
-                    editSections ? () => editFromReview("details") : undefined
-                  }
-                >
-                  <InquiryFieldReview draft={draft} />
-                </InquiryReviewSection>
-                <InquiryReviewSection
-                  title="Additional selections"
-                  onEdit={
-                    editSections ? () => editFromReview("extras") : undefined
-                  }
-                >
-                  {extraItems.length ? (
-                    extraItems.map((entry) => (
-                      <InquiryDisplayItem
-                        key={entry.item.id}
-                        {...entry}
-                        onRemove={
-                          editSections
-                            ? () => removeExtra(entry.collection, entry.item.id)
-                            : undefined
-                        }
-                      />
-                    ))
-                  ) : (
-                    <p className="salikha-note">No extras selected.</p>
-                  )}
-                </InquiryReviewSection>
-                <InquiryReviewSection title="Booking summary">
-                  <p className="salikha-inquiry-quote">
-                    <Icon name="info" size={19} />
-                    The organizer will check availability and send a quote. Your
-                    request doesn’t reserve a date.
-                  </p>
-                </InquiryReviewSection>
-                {draft.attempt && !error && (
+                <h3>Event details</h3>
+                <p>
+                  {draft.fields.eventType} · {draft.fields.contactName} ·{" "}
+                  {draft.fields.phoneNumber}
+                </p>
+                {draft.fields.budget && <p>Budget: {draft.fields.budget}</p>}
+                {draft.fields.details && <p>{draft.fields.details}</p>}
+                {[...draft.days]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((day, index) => (
+                    <section
+                      key={day.id}
+                      className="salikha-inquiry-review-section"
+                    >
+                      <h3>
+                        Event day {index + 1}: {day.date}
+                      </h3>
+                      <p>Guests: {day.guestCount || "Not provided"}</p>
+                      {day.notes && <p>Day notes: {day.notes}</p>}
+                      <InquirySelectionSummary selections={day.selections} />
+                    </section>
+                  ))}
+                <p className="salikha-inquiry-quote">
+                  The organizer will check availability and send a quote. Your
+                  request doesn’t reserve a date.
+                </p>
+                {draft.attempt && (
                   <p className="salikha-note">
                     Send again to check whether your earlier attempt went
                     through.
                   </p>
                 )}
-                {status === "signed-in" && !customerAccount && (
-                  <p role="status">
-                    Use a customer account to send this inquiry.
-                  </p>
+                {!current && !draft.attempt && (
+                  <ActionLink href={storefrontHref(context.organizerSlug)}>
+                    Return to storefront
+                  </ActionLink>
                 )}
-                {status === "signed-in" &&
-                  customerAccount &&
-                  accountMismatch && (
-                    <p role="status">
-                      Return to the customer account that first sent this
-                      inquiry to retry.
-                    </p>
-                  )}
               </>
             )}
             {stage === "receipt" && receipt && (
               <>
-                <div className="salikha-inquiry-reference">
-                  <Badge tone="info">Under review</Badge>
-                  <span>Reference {receipt.reference}</span>
-                </div>
-                <InquirySelectionSummary selections={draft.selections} />
+                <Badge tone="info">Under review</Badge>
                 <p>
                   {context.organizerName} received your inquiry. Follow its
                   progress in My Events or message the organizer about your
@@ -1108,133 +685,9 @@ export function StorefrontInquiry({
           title="Continue your inquiry"
           intro="Sign in with a customer account to send your inquiry."
           onClose={() => setSignInOpen(false)}
-          onAuthenticated={() => {
-            setSignInOpen(false);
-            requestAnimationFrame(() => stageTitle.current?.focus());
-          }}
+          onAuthenticated={() => setSignInOpen(false)}
         />
       )}
-    </>
-  );
-}
-
-function InquiryReviewSection({
-  title,
-  action = "Edit",
-  onEdit,
-  children,
-}: {
-  title: string;
-  action?: string;
-  onEdit?: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section className="salikha-inquiry-review-section">
-      <div className="salikha-inquiry-section-heading">
-        <h3>{title}</h3>
-        {onEdit && (
-          <Button
-            variant="link"
-            aria-label={`${action} ${title.toLowerCase()}`}
-            onClick={onEdit}
-          >
-            {action}
-          </Button>
-        )}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function InquiryDisplayItem({
-  item,
-  listing,
-  collection,
-  onRemove,
-}: {
-  item: { name: string; requestedHours?: string; notes?: string };
-  listing?: StorefrontListing;
-  collection: InquiryCollection;
-  onRemove?: () => void;
-}) {
-  return (
-    <div className="salikha-inquiry-display-item">
-      <InquiryOffering
-        item={{ name: item.name || "Custom service" }}
-        listing={listing}
-        collection={collection}
-      />
-      {onRemove && (
-        <Button
-          variant="plain"
-          className="salikha-inquiry-remove"
-          icon="close"
-          onClick={onRemove}
-          aria-label={`Remove ${item.name}`}
-        />
-      )}
-      {(item.requestedHours || item.notes) && (
-        <span className="salikha-note salikha-inquiry-display-notes">
-          {[
-            item.requestedHours && `${item.requestedHours} hr requested`,
-            item.notes,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function InquiryFieldReview({
-  draft: { fields, selections },
-}: {
-  draft: InquiryDraft;
-}) {
-  const dates = fields.dates
-    .filter(Boolean)
-    .sort()
-    .map((date) => formatEnPhDate(new Date(`${date}T00:00:00Z`), "UTC"))
-    .join(", ");
-
-  const venue = selections.venue
-    ? ""
-    : fields.venueMode === "outside"
-      ? "I have a venue"
-      : fields.venueMode === "need_venue"
-        ? "I still need a venue"
-        : "";
-  const rows = [
-    ["Event type", fields.eventType],
-    ["Preferred dates", dates || "Date not provided"],
-    ["Contact name", fields.contactName],
-    ["Phone number", fields.phoneNumber],
-    ["Venue plans", venue],
-    [
-      "Venue details",
-      !selections.venue && fields.venueMode ? fields.venueDetails : "",
-    ],
-    ["Guests", fields.guestCount],
-    ["Budget", fields.budget],
-    ["Event details", fields.details],
-  ];
-
-  return (
-    <>
-      <SavedDateNote note={fields.savedDateNote} />
-      <dl className="salikha-inquiry-field-review">
-        {rows
-          .filter(([, value]) => value.trim())
-          .map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value.trim()}</dd>
-            </div>
-          ))}
-      </dl>
     </>
   );
 }

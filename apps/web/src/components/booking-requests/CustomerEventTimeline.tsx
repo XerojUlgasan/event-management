@@ -12,7 +12,6 @@ import {
   bookingRequestLabel,
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
-import { inquiryVenueLabel } from "./InquirySelections";
 
 export function CustomerEventTimeline({
   items,
@@ -27,7 +26,7 @@ export function CustomerEventTimeline({
     opener: HTMLButtonElement,
     section: "overview" | "quotation",
   ) => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
 }) {
   const events = groupCustomerEvents(items, now).flatMap(
     ({ events }) => events,
@@ -40,12 +39,13 @@ export function CustomerEventTimeline({
           (day) => day.date === date,
         );
 
-        const details = item.inquiryDetails;
         const terminal = inquiryTerminalState(item);
-        const showQuotation = item.salesMilestone === "quote_sent";
+        const showQuotation =
+          item.salesMilestone === "quote_sent" ||
+          item.eventDays.some(({ status }) => status === "scheduled");
         const showChat =
           !terminal && item.status === "needs_details" && onOpenChat;
-        const selections = [details.package?.name, inquiryVenueLabel(details)]
+        const selections = [day?.packageName, day?.venueName]
           .filter(Boolean)
           .join(" · ");
         const label = bookingRequestLabel(item.eventType, date);
@@ -92,10 +92,8 @@ export function CustomerEventTimeline({
                       </>
                     ) : item.eventDays.length > 0 ? (
                       "No days currently scheduled"
-                    ) : details.dateFlexible ? (
-                      "Flexible date"
                     ) : (
-                      "Date not provided"
+                      "No event days"
                     )}
                   </p>
                   {selections && <p>{selections}</p>}
@@ -111,6 +109,7 @@ export function CustomerEventTimeline({
                 <BookingStatusBadge
                   status={item.status}
                   milestone={item.salesMilestone}
+                  eventDays={item.eventDays}
                 />
               }
               actions={
@@ -139,7 +138,7 @@ export function CustomerEventTimeline({
                     showChat && (
                       <Button
                         icon="message"
-                        onClick={() => showChat(item.reference)}
+                        onClick={() => showChat(item.id)}
                         aria-label={`Open chat for ${label}`}
                       >
                         Open chat

@@ -186,7 +186,11 @@ export function OrganizerOverview({
                         icon="clipboard"
                         badge={
                           Object.hasOwn(bookingStatusLabels, inquiry.status) ? (
-                            <BookingStatusBadge status={inquiry.status} />
+                            <BookingStatusBadge
+                              status={inquiry.status}
+                              milestone={inquiry.salesMilestone}
+                              eventDays={inquiry.eventDays}
+                            />
                           ) : (
                             <Badge>Status unavailable</Badge>
                           )

@@ -36,11 +36,8 @@ export function InquiryDateFields<T extends DateSelection>({
       aria-invalid={errors.dates ? true : undefined}
       tabIndex={errors.dates ? -1 : undefined}
     >
-      <legend>Preferred dates</legend>
-      <small>
-        Each date is a separate event day. Leave the date blank if you’re
-        unsure.
-      </small>
+      <legend>Event dates</legend>
+      <small>Each date is a separate event day.</small>
       {errors.dates && (
         <small className="ui-field-error" id={dateGroupErrorId}>
           {errors.dates}
@@ -52,7 +49,7 @@ export function InquiryDateFields<T extends DateSelection>({
           <FormField
             label={
               fields.dates.length === 1
-                ? "Event date (optional)"
+                ? "Event date"
                 : `Event date ${index + 1}`
             }
             htmlFor={`${dateId}-${index}`}
@@ -63,7 +60,7 @@ export function InquiryDateFields<T extends DateSelection>({
                 {...props}
                 name={`eventDate-${index + 1}`}
                 type="date"
-                required={fields.dates.length > 1}
+                required
                 min={earliest}
                 value={date}
                 onClick={(event) => {

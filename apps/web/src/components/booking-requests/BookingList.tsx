@@ -48,7 +48,7 @@ export function BookingList(props: {
   admin?: boolean;
   readOnly?: boolean;
   onExplore?: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   requestedId?: string | null;
   refreshKey?: number;
 }) {
@@ -64,7 +64,7 @@ function BookingCards({
   refreshKey = 0,
 }: {
   onExplore?: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   requestedId?: string | null;
   refreshKey?: number;
 }) {
@@ -707,7 +707,7 @@ function AdminBookingList() {
                           event.stopPropagation();
                           navigateWorkspace(adminBookingRequestPath(item.id));
                         }}
-                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.requestedDays?.[0]?.date ?? null)} · ${item.inquiryDetails.contact.name}`}
+                        aria-label={`View request for ${bookingRequestLabel(item.eventType, item.eventDays[0]?.date ?? null)} · ${item.inquiryDetails.contact.name}`}
                       >
                         {shortDate(item.submittedAt)}{" "}
                         <span aria-hidden="true">↗</span>
@@ -717,7 +717,13 @@ function AdminBookingList() {
                     <td>
                       {item.eventType}
                       <small>
-                        {item.packageName ?? "No catalog package selected"}
+                        {Array.from(
+                          new Set(
+                            item.eventDays.flatMap((day) =>
+                              day.packageName ? [day.packageName] : [],
+                            ),
+                          ),
+                        ).join(", ") || "No catalog package selected"}
                       </small>
                     </td>
                     <td>{item.inquiryDetails.contact.name}</td>
@@ -725,6 +731,7 @@ function AdminBookingList() {
                       <BookingStatusBadge
                         status={item.status}
                         milestone={item.salesMilestone}
+                        eventDays={item.eventDays}
                       />
                     </td>
                   </tr>

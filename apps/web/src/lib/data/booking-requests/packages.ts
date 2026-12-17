@@ -10,21 +10,28 @@ import { organizerInquiryRequest } from "./organizer-operations";
 export type BookingPackageResult = {
   package: CatalogPackage | null;
   bookingUpdatedAt: string;
+  customPackage?: CatalogPackage | null;
 };
 
 export const getBookingPackage = (
   id: string,
+  eventDayId: string,
   admin: boolean,
   organizerId?: string,
 ) =>
   organizerId
-    ? organizerInquiryRequest<BookingPackageResult>(organizerId, id, "/package")
+    ? organizerInquiryRequest<BookingPackageResult>(
+        organizerId,
+        id,
+        `/package?eventDayId=${encodeURIComponent(eventDayId)}`,
+      )
     : request<BookingPackageResult>(
-        `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/package`,
+        `${admin ? "/admin" : ""}/booking-requests/${encodeURIComponent(id)}/package?eventDayId=${encodeURIComponent(eventDayId)}`,
       );
 
 export const saveBookingPackage = (
   id: string,
+  eventDayId: string,
   content: PackageContent,
   revisions: {
     expectedBookingUpdatedAt: string;
@@ -33,21 +40,33 @@ export const saveBookingPackage = (
   },
   exists: boolean,
   thumbnailMediaId?: string | null,
-) =>
-  request<{ package: CatalogPackage; bookingRequest: BookingRequest }>(
-    `/admin/booking-requests/${encodeURIComponent(id)}/custom-package`,
-    {
-      ...content,
-      ...revisions,
-      ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
-    },
-    undefined,
-    exists ? "PATCH" : "POST",
-  );
+  organizerId?: string,
+) => {
+  const body = {
+    ...content,
+    eventDayId,
+    ...revisions,
+    ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
+  };
+  const method = exists ? "PATCH" : "POST";
+
+  return organizerId
+    ? organizerInquiryRequest<{
+        package: CatalogPackage;
+        bookingRequest: BookingRequest;
+      }>(organizerId, id, "/custom-package", body, "PATCH")
+    : request<{ package: CatalogPackage; bookingRequest: BookingRequest }>(
+        `/admin/booking-requests/${encodeURIComponent(id)}/custom-package`,
+        body,
+        undefined,
+        method,
+      );
+};
 
 export const createInquiryProposal = (
   organizerId: string,
   id: string,
+  eventDayId: string,
   content: Pick<PackageContent, "name" | "maxGuests" | "price"> & {
     expectedBookingUpdatedAt: string;
   },
@@ -55,7 +74,7 @@ export const createInquiryProposal = (
   organizerInquiryRequest<{
     package: CatalogPackage;
     bookingRequest: BookingRequest;
-  }>(organizerId, id, "/custom-package", content);
+  }>(organizerId, id, "/custom-package", { ...content, eventDayId });
 
 export type PackageHistoryEntry = {
   id: string;
@@ -67,20 +86,21 @@ export type PackageHistoryEntry = {
   createdAt: string;
 };
 
-export const getBookingPackageHistory = (id: string, cursor?: string) =>
-  request<{ history: PackageHistoryEntry[]; nextCursor: string | null }>(
-    `/admin/booking-requests/${encodeURIComponent(id)}/package-history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-  );
-
-export const assignBookingPackage = (
+export const getBookingPackageHistory = (
   id: string,
-  body: {
-    packageId: string;
-    expectedBookingUpdatedAt: string;
-    packageUpdatedAt?: string;
-  },
-) =>
-  request<{ bookingRequest: BookingRequest }>(
-    `/admin/booking-requests/${encodeURIComponent(id)}/package`,
-    body,
-  );
+  eventDayId: string,
+  cursor?: string,
+  organizerId?: string,
+) => {
+  const query = new URLSearchParams({ eventDayId });
+  if (cursor) query.set("cursor", cursor);
+
+  const path = `/package-history?${query}`;
+  type Result = { history: PackageHistoryEntry[]; nextCursor: string | null };
+
+  return organizerId
+    ? organizerInquiryRequest<Result>(organizerId, id, path)
+    : request<Result>(
+        `/admin/booking-requests/${encodeURIComponent(id)}${path}`,
+      );
+};

@@ -159,6 +159,7 @@ const message = (id, senderRole, body, quotationId = null) => ({
   senderName: senderRole === "assistant" ? "AMAC AI" : senderRole,
   body,
   quotationId,
+  eventDayId: quotationId ? "event-day" : null,
   createdAt: "2026-11-19T08:00:00.000Z",
   readAt: null,
 });
@@ -291,7 +292,7 @@ for (const viewerRole of ["customer", "admin"]) {
         null,
         createElement(MessagesWorkspace, {
           viewerRole,
-          conversations: [conversation],
+          conversations: [{ ...conversation, bookingRequestId: "booking-id" }],
           activeId: conversation.id,
           onSelect() {},
           messages,
@@ -410,7 +411,6 @@ test("booking chat uses event and requested date instead of its reference", () =
   const linked = {
     ...conversation,
     bookingRequestId: "booking-id",
-    bookingRequestReference: "BR-RANDOM-REFERENCE",
     eventType: "Birthday",
     eventPreferredDate: "2026-11-15",
     eventStartsAt: null,
@@ -444,10 +444,9 @@ test("booking chat uses event and requested date instead of its reference", () =
 test("event cards use human-readable accessible labels", () => {
   const item = {
     id: "request-id",
-    reference: "BR-RANDOM-REFERENCE",
     eventType: "Birthday",
     packageName: "Celebration",
-    status: "under_review",
+    status: "needs_details",
     timeZone: "Asia/Manila",
     inquiryDetails: { package: { name: "Celebration" }, dateFlexible: false },
     agreedDetails: {},
@@ -531,7 +530,6 @@ test("shared catalog snapshot retains organizer, photo and withdrawn state", () 
 test("customer event cards show public milestones with an ordinary status fallback", () => {
   const base = {
     id: "request",
-    reference: "request",
     eventType: "Birthday",
     packageName: "Celebration",
     status: "under_review",
@@ -550,7 +548,7 @@ test("customer event cards show public milestones with an ordinary status fallba
             salesMilestone: milestone,
             eventDays:
               milestone === "booking_confirmed"
-                ? [{ ...eventDay, status: "postponed" }]
+                ? [{ ...eventDay, status: "scheduled" }]
                 : base.eventDays,
           },
         ],
@@ -562,8 +560,22 @@ test("customer event cards show public milestones with an ordinary status fallba
 
   const confirmed = render("booking_confirmed");
   assert.match(confirmed, /Booking confirmed/);
-  assert.match(confirmed, /Schedule changes/);
-  assert.match(confirmed, /No days currently scheduled/);
+  assert.match(confirmed, /Scheduled/);
+  const postponed = renderToStaticMarkup(
+    createElement(CustomerEventTimeline, {
+      items: [
+        {
+          ...base,
+          salesMilestone: "booking_confirmed",
+          eventDays: [{ ...eventDay, status: "postponed" }],
+        },
+      ],
+      now: new Date("2026-11-14T12:00:00Z"),
+      onDetails() {},
+    }),
+  );
+  assert.match(postponed, /No days currently scheduled/);
+  assert.doesNotMatch(postponed, /Booking confirmed/);
   assert.match(render("quote_sent"), /Quote sent/);
   assert.match(render("inquiry_closed"), /Inquiry closed/);
   assert.match(render(null), /Under review/);

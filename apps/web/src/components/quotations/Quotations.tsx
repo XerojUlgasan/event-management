@@ -1,8 +1,9 @@
-import { QuotationBreakdown } from "./QuotationEventScope";
+import { QuotationItems } from "./QuotationItems";
 import "../../styles/booking-requests/booking-request.css";
 import "../../styles/quotations/quotations.css";
 import type {
   Quotation,
+  QuotationHistory,
   QuotationStatus,
 } from "@event-management/contracts/quotations";
 import { useEffect, useId, useRef, useState } from "react";
@@ -32,6 +33,7 @@ import {
   type BookingRequest,
   type BookingStatus,
 } from "../../lib/data/booking-requests/requests";
+import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
 import {
   InquiryQuoteSummary,
@@ -59,41 +61,22 @@ function QuotationStatusBadge({ status }: { status: QuotationStatus }) {
 
 export function QuotationSummaryRead({
   quotation,
-  current = false,
+  eventDate,
   organizer = false,
   inquiryQuote,
   revise,
   versionSelected = false,
 }: {
   quotation: Quotation;
-  current?: boolean;
+  eventDate?: string;
   organizer?: boolean;
   inquiryQuote?: InquiryQuoteContext;
   revise?: React.ReactNode;
   versionSelected?: boolean;
 }) {
-  const currentFallback = current && quotation.status === "superseded";
-
-  const total = quotation.items.some(
-    (item) => item.amountMinor === null || item.addon?.requiresRemoval,
-  )
-    ? "Incomplete"
-    : formatPesosFromMinor(quotation.totalAmountMinor);
-
-  const badge = currentFallback ? (
-    <Badge tone="info">Current offer</Badge>
-  ) : (
-    <QuotationStatusBadge status={quotation.status} />
-  );
-
-  const details = (
-    <QuotationBreakdown
-      scope={quotation.scope}
-      items={quotation.items}
-      baseAmountMinor={quotation.baseAmountMinor}
-      organizer={organizer}
-    />
-  );
+  const total = formatPesosFromMinor(quotation.totalAmountMinor);
+  const badge = <QuotationStatusBadge status={quotation.status} />;
+  const details = <QuotationItems items={quotation.items} />;
 
   if (inquiryQuote)
     return (
@@ -127,11 +110,12 @@ export function QuotationSummaryRead({
         </p>
         <strong className="quotation-hero-total">{total}</strong>
         {badge}
+        {eventDate && <p>{bookingDate(eventDate)}</p>}
       </div>
       {details}
       {!organizer && (
         <p className="quotation-fine">
-          A quote alone doesn’t reserve your dates.
+          A quotation alone does not reserve the event date.
         </p>
       )}
     </div>
@@ -143,6 +127,8 @@ type QuotationsProps = {
   bookingId?: string;
   admin: boolean;
   quotationId?: string;
+  eventDayId: string;
+  eventDate?: string;
   bookingStatus?: BookingStatus;
   onBookingChanged?: (booking: BookingRequest) => void;
   readOnly?: boolean;
@@ -159,6 +145,7 @@ export function Quotations(props: QuotationsProps) {
     props.bookingId,
     props.admin,
     props.quotationId,
+    props.eventDayId,
     props.organizerId,
   ]);
 
@@ -170,6 +157,8 @@ function QuotationsView({
   bookingId,
   admin,
   quotationId,
+  eventDayId,
+  eventDate,
   bookingStatus,
   onBookingChanged,
   readOnly = false,
@@ -203,7 +192,7 @@ function QuotationsView({
   const historyHeadingId = useId();
   const generation = useRequestGeneration();
   const bookingGeneration = useRequestGeneration();
-  const pagination = usePagination(bookingId ?? "");
+  const pagination = usePagination(eventDayId);
   const status =
     loadedStatus && loadedStatus.previous === bookingStatus
       ? loadedStatus.value
@@ -270,20 +259,41 @@ function QuotationsView({
     setError("");
 
     try {
-      const result =
-        quotationId && !admin
-          ? await getQuotation(quotationId).then(({ quotation }) => ({
-              quotations: [quotation],
-              currentOffer: quotation,
-              nextCursor: null,
-            }))
-          : bookingId
-            ? await getQuotations(bookingId, admin, {
-                cursor,
-                quotationId,
-                organizerId,
-              })
-            : { quotations: [], currentOffer: null, nextCursor: null };
+      let result: QuotationHistory = {
+        eventDayId,
+        quotations: [],
+        currentOffer: null,
+        nextCursor: null,
+      };
+
+      if (quotationId && !admin) {
+        const { quotation } = await getQuotation(quotationId);
+
+        if (quotation.id === quotationId && quotation.eventDayId === eventDayId)
+          result.quotations = [quotation];
+      } else if (bookingId) {
+        const read = (next?: string) =>
+          getQuotations(bookingId, admin, { eventDayId, cursor: next, organizerId });
+
+        result = await read(cursor);
+
+        if (quotationId) {
+          while (
+            !result.quotations.some(({ id }) => id === quotationId) &&
+            result.currentOffer?.id !== quotationId &&
+            result.nextCursor &&
+            generation.isCurrent(ticket)
+          )
+            result = await read(result.nextCursor);
+        }
+      }
+
+      if (
+        result.eventDayId !== eventDayId ||
+        result.quotations.some((quote) => quote.eventDayId !== eventDayId) ||
+        (result.currentOffer && result.currentOffer.eventDayId !== eventDayId)
+      )
+        throw new Error("Quotation history does not match the selected day.");
 
       if (generation.isCurrent(ticket)) setPage(result);
     } catch (cause) {
@@ -303,7 +313,9 @@ function QuotationsView({
   }, [pagination.cursor, bookingRevision, planningRevision]);
 
   const currentOffer = quotationId
-    ? page?.quotations.find((quote) => quote.id === quotationId)
+    ? page?.currentOffer?.id === quotationId
+      ? page.currentOffer
+      : page?.quotations.find((quote) => quote.id === quotationId)
     : page?.currentOffer;
 
   const earlierVersions = quotationId
@@ -363,6 +375,7 @@ function QuotationsView({
 
     if (quotation.status === "sent")
       setPage((current) => ({
+        eventDayId,
         currentOffer: quotation,
         nextCursor: current?.nextCursor ?? null,
         quotations: [
@@ -422,6 +435,8 @@ function QuotationsView({
                 ? organizerBookingHref(
                     organizerWorkspaceHref(organizerId),
                     bookingId,
+                    "planning",
+                    eventDayId,
                   )
                 : `/app/bookings/${encodeURIComponent(bookingId)}`
             }
@@ -450,7 +465,7 @@ function QuotationsView({
             <QuotationSummaryRead
               quotation={currentOffer}
               organizer={admin}
-              current
+              eventDate={eventDate}
               inquiryQuote={inquiryQuote}
               revise={
                 arrangementEditor
@@ -472,7 +487,7 @@ function QuotationsView({
               <QuotationSummaryRead
                 quotation={currentOffer}
                 organizer={admin}
-                current={!quotationId}
+                eventDate={eventDate}
               />
               {!admin && !quotationId && (
                 <p className="quotation-lede">
@@ -497,7 +512,9 @@ function QuotationsView({
             )}
           </section>
         ) : (
-          <p className="quotation-lede">No quotations yet.</p>
+          <p className="quotation-lede">
+            {quotationId ? "Quotation unavailable for this event day." : "No quotations yet."}
+          </p>
         ))}
 
       {canCompose && !inquirySummary && (
@@ -516,6 +533,7 @@ function QuotationsView({
         <QuotationComposer
           inquiryQuote={inquiryQuote}
           bookingId={bookingId}
+          eventDayId={eventDayId}
           organizerId={organizerId}
           bookingRevision={bookingRevision}
           planningRevision={planningRevision}
@@ -611,12 +629,7 @@ function QuotationsView({
                   </Button>
                   {expanded && (
                     <div className="quotation-history-body">
-                      <QuotationBreakdown
-                        scope={quotation.scope}
-                        items={quotation.items}
-                        baseAmountMinor={quotation.baseAmountMinor}
-                        organizer={admin}
-                      />
+                      <QuotationItems items={quotation.items} />
                     </div>
                   )}
                 </div>

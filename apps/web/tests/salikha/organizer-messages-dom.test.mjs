@@ -54,7 +54,6 @@ const booking = {
   },
   timeZone: "Asia/Manila",
   packageMaxGuests: 25,
-  reference: "INQ-EXAMPLE",
   requestedServices: [
     {
       id: "custom-service",

@@ -116,9 +116,9 @@ test("Open chat only opens the requested event, even with a cached inbox", async
       if (options.method === "POST")
         return Response.json(await newChat.promise);
 
-      const reference = searchParams.get("reference");
+      const bookingRequestId = searchParams.get("bookingRequestId");
 
-      if (reference) {
+      if (bookingRequestId) {
         lookup = Promise.withResolvers();
 
         return Response.json({
@@ -152,7 +152,7 @@ test("Open chat only opens the requested event, even with a cached inbox", async
   const selectWedding = () =>
     act(async () => document.querySelector(".conversation-row").click());
 
-  const openBirthday = () => navigate("/app/messages?request=EV-Birthday");
+  const openBirthday = () => navigate("/app/messages?request=booking-Birthday");
 
   await mount();
   await selectWedding();
@@ -217,7 +217,6 @@ test("Event details loads scoped preparation, discards late responses, and retri
       id: `chat-${index}`,
       eventType,
       bookingRequestId: index < 2 ? `event-${index}` : null,
-      bookingRequestReference: index < 2 ? `EV-${index}` : null,
       organizerName: eventType,
       lastMessage: null,
       unreadCount: 0,
