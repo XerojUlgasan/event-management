@@ -58,8 +58,8 @@ export function createBookingDraftTools(options: DraftOptions) {
   return {
     updateBookingDraft: tool({
       description:
-        "Set discard to true only when the customer clearly asks to discard their unsent draft; do not combine it with other fields. Save customer-stated booking details or explicit corrections as a private inquiry draft. When the customer seeks recommendations for their own event, save the event facts and stated budget before or alongside the catalog search, without waiting for a package choice. Preserve budget as stated, even when its scope is unclear; ask before applying a package price filter. Reconcile earlier customer-stated event facts if missing from the draft. Generic catalog questions without event-planning intent do not start a draft. Only include facts the customer supplied or confirmed. Omitted fields stay unchanged; null clears a scalar. requestedDates replaces the entire list, so include all retained dates. Use dateIntent only while an explicitly stated one-day or multi-day selection is incomplete. Leave unknown dates unset. Save flexible dates with dateFlexible and datePreference. Put each explicitly requested extra service in upsertServices, including unlisted services as {customName: customer's wording, hours: requested hours if stated}. For example, a bilingual host is upsertServices: [{customName: 'bilingual host'}], not just specialRequests. Use serviceId only for a selected catalog service. Use specialRequests for other logistics and requirements. Upsert or remove specific requested services without replacing others. A suggested package or service is not selected until the customer chooses it. Never invent IDs, prices, dates, or customer details. This does not submit a request.",
-      inputSchema: bookingDraftPatchSchema.extend({
+        "Save customer-stated facts or corrections to a private inquiry draft. Set discard only when explicitly requested, without other fields. Omitted fields stay unchanged; null clears a scalar. Use upsertDays to add a day with a specific date, or update an existing day using its saved eventDayId. Each day has its own guestCount, venueId, packageId and services. Use removeDayIds to remove saved days. The services array replaces that day's services, so retain the other selections when editing it. Only use verified catalog IDs for explicitly selected listings. Ask for a specific date; do not invent dates or IDs. Do not create custom venues or services. Save the stated budget without assuming its scope. This does not submit a request.",
+      inputSchema: bookingDraftPatchSchema.safeExtend({
         discard: z.boolean().optional(),
         waitForServiceChoice: z
           .boolean()
@@ -73,7 +73,7 @@ export function createBookingDraftTools(options: DraftOptions) {
           !patch.discard &&
           options.draftScope.expectedRevision === null &&
           patch.budget === undefined &&
-          Boolean(patch.eventType || patch.packageId) &&
+          Boolean(patch.eventType || patch.upsertDays?.length) &&
           Boolean(options.carryForwardBudget);
         const call = await start(options, toolCallId, "updateBookingDraft", {
           fields: Object.keys(patch),
@@ -114,9 +114,14 @@ export function createBookingDraftTools(options: DraftOptions) {
 
             if (update.invalidSelections.length === 0)
               options.onDraftChanged?.({
-                selection:
-                  fields.packageId != null ||
-                  Boolean(fields.upsertServices?.length),
+                selection: Boolean(
+                  fields.upsertDays?.some(
+                    (day) =>
+                      day.packageId != null ||
+                      day.venueId != null ||
+                      day.services?.length,
+                  ),
+                ),
                 complete: missingFields.length === 0,
                 waitForServiceChoice: waitForServiceChoice === true,
               });

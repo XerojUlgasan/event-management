@@ -36,9 +36,9 @@ export function createGetMyPackageTool({
 
   return tool({
     description:
-      "Read the current proposal for this conversation. Takes no arguments; " +
+      "Read the current proposals for each event day in this conversation. Takes no arguments; " +
       "the server supplies the customer and conversation scope. Returns JSON " +
-      "with status and proposal, preserving complete sections and widgets, " +
+      "with status and dated proposals, preserving complete sections and widgets, " +
       "including every Markdown widget's full saved text. No linked request " +
       "and proposal not prepared are explicit normal outcomes. Read again for " +
       "fresh saved facts; changes only discussed in chat are not saved changes. " +
@@ -98,11 +98,9 @@ export function createGetMyPackageTool({
           resultCharacters: encoded.length,
           ...(result.status === "found"
             ? {
-                packageType: result.proposal.packageType,
-                updatedAt: result.proposal.updatedAt,
-                sectionCount: result.proposal.sections.length,
-                widgetCount: result.proposal.sections.reduce(
-                  (sum, section) => sum + section.widgets.length,
+                proposalCount: result.proposals.length,
+                sectionCount: result.proposals.reduce(
+                  (sum, { proposal }) => sum + proposal.sections.length,
                   0,
                 ),
               }

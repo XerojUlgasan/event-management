@@ -143,10 +143,10 @@ export const bookingReceiptModelCopySchema = z.object({
 
 export type BookingReceiptCopy = z.infer<typeof bookingReceiptModelCopySchema>;
 
-export const bookingReceiptTemplateSchema = template("[[reference]]");
+export const bookingReceiptTemplateSchema = copyText;
 
 export const englishBookingReceiptTemplate =
-  "Booking request [[reference]] submitted for SALIKHA review. Your requested dates are preferences.";
+  "Booking request submitted for SALIKHA review. Your requested dates are preferences.";
 
 export const englishBookingChangesGuidance =
   "For package or add-on changes, message SALIKHA staff here in this chat.";
@@ -154,8 +154,8 @@ export const englishBookingChangesGuidance =
 const receiptPresets = {
   en: `${englishBookingReceiptTemplate} ${englishBookingChangesGuidance}`,
   taglish:
-    "Na-send na sa SALIKHA team ang booking request [[reference]] para ma-review. Preferred dates pa lang yung nilagay mo. Para sa changes sa package o add-ons, i-message ang SALIKHA staff dito sa chat na ito.",
-  fil: "Naipadala na sa SALIKHA ang request [[reference]] para matingnan ng team. Mga gusto mong petsa pa lang ang nakalagay. Para sa pagbabago sa package o add-ons, mag-message sa SALIKHA staff dito sa chat na ito.",
+    "Na-send na sa SALIKHA team ang booking request para ma-review. Preferred dates pa lang yung nilagay mo. Para sa changes sa package o add-ons, i-message ang SALIKHA staff dito sa chat na ito.",
+  fil: "Naipadala na sa SALIKHA ang request para matingnan ng team. Mga gusto mong petsa pa lang ang nakalagay. Para sa pagbabago sa package o add-ons, mag-message sa SALIKHA staff dito sa chat na ito.",
 };
 
 function quoteBookingChatText(value: string | number) {
@@ -166,28 +166,27 @@ function quoteBookingChatText(value: string | number) {
 
 const organizerReceiptCopy = {
   en: {
-    submitted: (reference: string, name: string) =>
-      `Inquiry ${reference} sent to ${name} for review.`,
+    submitted: (name: string) => `Inquiry sent to ${name} for review.`,
     open: "Open inquiry",
     guidance:
       "Message the organizer in the inquiry conversation about changes.",
   },
   taglish: {
-    submitted: (reference: string, name: string) =>
-      `Na-send na sa ${name} ang inquiry ${reference} para ma-review.`,
+    submitted: (name: string) =>
+      `Na-send na sa ${name} ang inquiry para ma-review.`,
     open: "Buksan ang inquiry",
     guidance: "I-message ang organizer sa inquiry chat kung may babaguhin.",
   },
   fil: {
-    submitted: (reference: string, name: string) =>
-      `Naipadala na sa ${name} ang kahilingan ${reference} para matingnan.`,
+    submitted: (name: string) =>
+      `Naipadala na sa ${name} ang kahilingan para matingnan.`,
     open: "Buksan ang kahilingan",
     guidance:
       "Magpadala ng mensahe sa usapan ng kahilingan kung may babaguhin.",
   },
   es: {
-    submitted: (reference: string, name: string) =>
-      `La solicitud ${reference} se ha enviado a ${name} para su revisión.`,
+    submitted: (name: string) =>
+      `La solicitud se ha enviado a ${name} para su revisión.`,
     open: "Abrir solicitud",
     guidance:
       "Para hacer cambios, escribe al organizador en la conversación de la solicitud.",
@@ -195,7 +194,6 @@ const organizerReceiptCopy = {
 };
 
 export function bookingRequestReceipt(
-  reference: string,
   copy?: BookingReceiptCopy,
   recipient?: { organizerName: string; conversationId?: string },
 ) {
@@ -209,9 +207,7 @@ export function bookingRequestReceipt(
     const { submitted, open, guidance } = organizerReceiptCopy[language];
     const href = `/app/messages?conversation=${encodeURIComponent(recipient.conversationId)}`;
 
-    const summary = quoteBookingChatText(
-      submitted("[[reference]]", recipient.organizerName),
-    ).replace(quoteBookingChatText("[[reference]]"), () => reference);
+    const summary = quoteBookingChatText(submitted(recipient.organizerName));
 
     return `${summary}\n\n[${open}](${href})\n\n${quoteBookingChatText(guidance)}`;
   }
@@ -226,19 +222,10 @@ export function bookingRequestReceipt(
 
   return quoteBookingChatText(
     withOrganizerName(receipt, recipient?.organizerName),
-  ).replace(quoteBookingChatText("[[reference]]"), () => reference);
+  );
 }
 
-type ReviewedDetails = Pick<
-  Awaited<ReturnType<typeof resolveBookingDraft>>,
-  "selectedPackage" | "requestedServices" | "exceedsGuestCapacity"
-> &
-  Partial<
-    Pick<
-      Awaited<ReturnType<typeof resolveBookingDraft>>,
-      "selectedVenue" | "organizer"
-    >
-  >;
+type ReviewedDetails = Awaited<ReturnType<typeof resolveBookingDraft>>;
 
 export function bookingReviewBody(
   fields: BookingDraftFields,
@@ -247,122 +234,70 @@ export function bookingReviewBody(
   copy: BookingReviewCopy,
   organizerName = resolved.organizer?.name,
 ) {
-  const {
-    selectedPackage,
-    selectedVenue,
-    requestedServices,
-    exceedsGuestCapacity,
-    organizer,
-  } = resolved;
   const quote = quoteBookingChatText;
-
   const withOrganizer = (value: string) =>
     withOrganizerName(value, organizerName);
-
-  const language =
-    copy === bookingReviewPresets.taglish
-      ? "taglish"
-      : copy === bookingReviewPresets.fil
-        ? "fil"
-        : fallbackReplyLanguage([copy.confirmation, copy.corrections]);
-  const labels = {
-    en: {
-      flexible: "Flexible",
-      outside: "Outside venue",
-      needed: "Help finding a venue",
-    },
-    taglish: {
-      flexible: "Flexible",
-      outside: "Venue na hindi nasa catalog",
-      needed: "Kailangan ng tulong sa paghahanap ng venue",
-    },
-    fil: {
-      flexible: "Maaaring baguhin",
-      outside: "Lugar na wala sa katalogo",
-      needed: "Humihingi ng tulong sa paghahanap ng lugar",
-    },
-    es: {
-      flexible: "Fechas flexibles",
-      outside: "Lugar fuera del catálogo",
-      needed: "Ayuda para encontrar un lugar",
-    },
-  }[language];
-  const dates = [
-    ...(fields.requestedDates ?? []),
-    ...(fields.dateFlexible ? [labels.flexible] : []),
-    ...(fields.datePreference ? [fields.datePreference] : []),
-  ];
-  const venues = [
-    ...(selectedVenue ? [selectedVenue.name, selectedVenue.location] : []),
-    ...(fields.venueMode === "outside" ? [labels.outside] : []),
-    ...(fields.venueMode === "need_venue" ? [labels.needed] : []),
-    fields.preferredVenueLocation,
-  ].filter(Boolean);
-
   const line = (label: string, value: string | number) =>
     `- **${quote(label)}** · ${quote(value)}`;
-
   const lines = [
     quote(withOrganizer(copy.introduction)),
-    ...(organizer ? [`**${quote(organizer.name)}**`] : []),
+    ...(resolved.organizer ? [`**${quote(resolved.organizer.name)}**`] : []),
     "",
     line(copy.event, fields.eventType!),
-    ...(fields.requestedDates?.length
-      ? [
-          line(
-            copy.duration,
-            fields.requestedDates.length === 1
-              ? copy.oneDay
-              : copy.multipleDays,
-          ),
-        ]
-      : []),
-    ...(dates.length ? [line(copy.dates, dates.join(", "))] : []),
     line(copy.timeZone, fields.timeZone!),
     line(copy.contact, fields.contactName!),
     line(copy.phone, fields.phoneNumber!),
-    ...(fields.guestCount ? [line(copy.guestCount, fields.guestCount)] : []),
-    ...(venues.length ? [line(copy.location, venues.join(" · "))] : []),
-    line(
-      copy.package,
-      selectedPackage
-        ? `${selectedPackage.name} · ₱${selectedPackage.price.toLocaleString("en-PH")} · ${copy.packageCapacity.replace("[[capacity]]", String(selectedPackage.maxGuests))}`
-        : copy.noPackage,
-    ),
     ...(fields.budget ? [line(copy.budget, fields.budget)] : []),
     ...(fields.specialRequests
       ? [line(copy.specialRequests, fields.specialRequests)]
       : []),
-    ...(requestedServices.length
-      ? [
-          "",
-          `**${quote(copy.services)}**`,
-          ...requestedServices.map(({ name, hours, included, notes }) => {
-            const duration = hours === 1 ? copy.oneHour : copy.multipleHours;
-            const details = [name];
-
-            if (hours !== null)
-              details.push(duration.replace("[[hours]]", String(hours)));
-
-            if (included) details.push(copy.included);
-
-            if (notes) details.push(notes);
-
-            return `- ${details.map(quote).join(" · ")}`;
-          }),
-        ]
-      : []),
-    ...(exceedsGuestCapacity && selectedPackage
-      ? [
-          "",
-          quote(
-            withOrganizer(copy.capacityWarning).replace(
-              "[[capacity]]",
-              String(selectedPackage.maxGuests),
-            ),
+  ];
+  for (const day of resolved.days) {
+    lines.push("", `**${quote(copy.dates)} · ${quote(day.date)}**`);
+    if (day.guestCount != null)
+      lines.push(line(copy.guestCount, day.guestCount));
+    if (day.startsAt) lines.push(line("Start", day.startsAt));
+    if (day.endsAt) lines.push(line("End", day.endsAt));
+    if (day.setup) lines.push(line("Setup", day.setup));
+    if (day.notes) lines.push(line(copy.specialRequests, day.notes));
+    if (day.selectedVenue)
+      lines.push(
+        line(
+          copy.location,
+          `${day.selectedVenue.name} · ${day.selectedVenue.location}`,
+        ),
+      );
+    lines.push(line(copy.package, day.selectedPackage?.name ?? copy.noPackage));
+    if (day.selectedServices.length) {
+      lines.push(`**${quote(copy.services)}**`);
+      for (const service of day.selectedServices) {
+        const details = [service.name];
+        if (service.requestedHours != null) {
+          const label =
+            service.requestedHours === 1 ? copy.oneHour : copy.multipleHours;
+          details.push(
+            label.replace("[[hours]]", String(service.requestedHours)),
+          );
+        }
+        if (service.notes) details.push(service.notes);
+        lines.push(`- ${details.map(quote).join(" · ")}`);
+      }
+    }
+    if (
+      day.selectedPackage &&
+      day.guestCount &&
+      day.guestCount > day.selectedPackage.maxGuests
+    )
+      lines.push(
+        quote(
+          withOrganizer(copy.capacityWarning).replace(
+            "[[capacity]]",
+            String(day.selectedPackage.maxGuests),
           ),
-        ]
-      : []),
+        ),
+      );
+  }
+  lines.push(
     "",
     ...(guest
       ? [quote(withOrganizer(copy.signIn))]
@@ -370,7 +305,6 @@ export function bookingReviewBody(
           quote(withOrganizer(copy.corrections)),
           quote(withOrganizer(copy.confirmation)),
         ]),
-  ];
-
+  );
   return lines.join("\n");
 }

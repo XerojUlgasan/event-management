@@ -75,6 +75,7 @@ export function claimGuestConversationData(
         .updateTable("booking_requests")
         .set({ customer_id: customerId, updated_at: nextBookingRevision })
         .where("id", "=", conversation.booking_request_id)
+        .where("organizer_id", "=", conversation.organizer_id)
         .where("submitted_at", "is", null)
         .where("customer_id", "is", null)
         .returning("id")
