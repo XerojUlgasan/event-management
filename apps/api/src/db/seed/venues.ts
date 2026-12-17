@@ -11,6 +11,7 @@ export const seedVenueListings = [
       "A fictional garden venue in Tagaytay, Cavite, with an open lawn for ceremonies and a tree-lined dining area. The sample photos are illustrative and do not depict this property.",
     location: "Tagaytay, Cavite",
     maxGuests: 120,
+    fixedPricePesos: 35_000,
     intro:
       "Hiraya Garden Pavilion is a fictional Tagaytay setting for celebrations that begin outdoors and continue over dinner. The lawn and reception area are shown as separate views so guests can picture the flow between them. Photos are illustrative.",
     sections: [
@@ -42,6 +43,7 @@ export const seedVenueListings = [
       "A fictional beachfront event house in San Juan, Batangas, with a sunset-facing dinner area and a small ceremony setting by the shore. The sample photos are illustrative and do not depict this property.",
     location: "San Juan, Batangas",
     maxGuests: 80,
+    fixedPricePesos: 25_000,
     intro:
       "Dapithapon Beach House is a fictional Batangas venue for smaller coastal gatherings. The sample views show an open beach ceremony setup and a table oriented toward the water at sunset. Photos are illustrative.",
     sections: [
@@ -73,6 +75,7 @@ export const seedVenueListings = [
       "A fictional indoor function venue in Quezon City, Metro Manila, with a warm brick dining room and flexible table arrangements. The sample photos are illustrative and do not depict this property.",
     location: "Quezon City, Metro Manila",
     maxGuests: 160,
+    fixedPricePesos: 30_000,
     intro:
       "Luntian Brick Hall is a fictional Quezon City venue for seated celebrations and family gatherings. Its sample views pair a long-table setup with a wider banquet-room arrangement. Photos are illustrative.",
     sections: [
@@ -101,6 +104,7 @@ export const seedVenueListings = [
 ] satisfies readonly (CatalogCopy & {
   location: string;
   maxGuests: number;
+  fixedPricePesos: number;
 })[];
 
 export async function seedVenue(
@@ -129,6 +133,7 @@ export async function seedVenue(
       description: venue.description,
       location: venue.location,
       max_guests: venue.maxGuests,
+      fixed_price_pesos: venue.fixedPricePesos,
       published_at: now,
       created_at: now,
       updated_at: now,

@@ -146,7 +146,7 @@ async function ids() {
   return snapshot;
 }
 
-test("venue seed streams organizer-owned photos and preserves edited listings on rerun", async () => {
+test("venue seed sets prices, streams organizer-owned photos, and preserves edits on rerun", async () => {
   await runSeed(database);
   const { app } = await import("../src/app.js");
   const seededVenues = await db
@@ -166,6 +166,10 @@ test("venue seed streams organizer-owned photos and preserves edited listings on
     );
     assert.ok(
       venue.published_at && !venue.archived_at && (venue.max_guests ?? 0) > 0,
+    );
+    assert.ok(
+      (venue.fixed_price_pesos ?? 0) > 0,
+      `${venue.name} needs a demo price`,
     );
 
     const widgets = storedSectionsSchema
@@ -273,8 +277,8 @@ test("venue seed streams organizer-owned photos and preserves edited listings on
     404,
   );
   await pool.query(
-    "UPDATE venues SET name='Edited venue', slug='edited-venue', archived_at=now(), published_at=$2 WHERE id=$1",
-    [venue.id, venue.published_at],
+    "UPDATE venues SET name='Edited venue', slug='edited-venue', archived_at=now(), published_at=$2, fixed_price_pesos=$3 WHERE id=$1",
+    [venue.id, venue.published_at, venue.fixed_price_pesos! + 1],
   );
   const edited = await db
     .selectFrom("venues")
