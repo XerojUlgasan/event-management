@@ -30,6 +30,7 @@ import {
   writeInquiryConsultation,
 } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
+import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
@@ -74,7 +75,7 @@ function scopedInquiry(db: Kysely<DB>, target: InquiryTarget) {
     .where("organizer_id", "=", target.organizerId)
     .where("id", "=", target.bookingId)
     .$if(target.storefrontOnly, (qb) =>
-      qb.where("submission_key", "is not", null),
+      qb.where(hasBookingSubmissionSource("booking_requests", "storefront")),
     );
 }
 

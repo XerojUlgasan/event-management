@@ -7,6 +7,19 @@ import {
 } from "../booking-requests/create-booking-request.js";
 import { error } from "../booking-requests/booking-request-rules.js";
 import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
+import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+
+type InquiryResult =
+  | { inquiryId: string; conversationId: string }
+  | { message: string; status: 400 | 404 | 409 }
+  | { message: string; code: "storefront_closed" }
+  | {
+      message: string;
+      status: 400 | 404 | 409;
+      code: "listing_unavailable";
+      resourceId: string;
+    };
 
 export async function createOrganizerInquiry(
   db: Kysely<DB>,
@@ -40,7 +53,7 @@ export async function createOrganizerInquiryInTransaction(
   customerId: string,
   input: InquiryInput,
   assistantDraft?: { id: string; conversationId: string },
-) {
+): Promise<InquiryResult> {
   // Legacy forms and the assistant lock the thread before validating listings.
   const lockedThread = input.conversationId
     ? await lockBookingConversation(
@@ -63,13 +76,8 @@ export async function createOrganizerInquiryInTransaction(
 
   const prior = await trx
     .selectFrom("booking_requests as b")
-    .innerJoin("conversations as c", (join) =>
-      join
-        .onRef("c.booking_request_id", "=", "b.id")
-        .onRef("c.organizer_id", "=", "b.organizer_id")
-        .onRef("c.customer_id", "=", "b.customer_id"),
-    )
-    .select(["b.id as inquiryId", "c.id as conversationId"])
+    .select("b.id as inquiryId")
+    .select(hasBookingSubmissionSource("b", "storefront").as("is_storefront"))
     .where("b.submission_key", "=", input.submissionKey)
     .where("b.submitted_at", "is not", null)
     .where("b.organizer_id", "=", organizerId)
@@ -77,10 +85,22 @@ export async function createOrganizerInquiryInTransaction(
     .executeTakeFirst();
 
   if (prior) {
-    if (lockedThread && prior.conversationId !== lockedThread.id)
+    if (!prior.is_storefront)
+      return error("This submission belongs to another source", 409);
+
+    const conversation = await trx
+      .selectFrom("conversations")
+      .select("id")
+      .where("booking_request_id", "=", prior.inquiryId)
+      .where("organizer_id", "=", organizerId)
+      .where("customer_id", "=", customerId)
+      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+      .executeTakeFirst();
+
+    if (!conversation || (lockedThread && conversation.id !== lockedThread.id))
       return error("This submission belongs to another conversation", 409);
 
-    return prior;
+    return { inquiryId: prior.inquiryId, conversationId: conversation.id };
   }
 
   if (!assistantDraft) {

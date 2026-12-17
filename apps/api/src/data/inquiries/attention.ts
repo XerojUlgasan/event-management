@@ -6,6 +6,7 @@ import type {
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export type InquiryScope = { organizerId: string; storefrontOnly: boolean };
 
@@ -18,7 +19,7 @@ export function submittedInquiries(
     .where("booking_requests.organizer_id", "=", organizerId)
     .where("booking_requests.submitted_at", "is not", null)
     .$if(storefrontOnly, (query) =>
-      query.where("booking_requests.submission_key", "is not", null),
+      query.where(hasBookingSubmissionSource("booking_requests", "storefront")),
     );
 }
 
@@ -190,7 +191,9 @@ export async function lockConversationInquiry(
     .select([
       "booking_requests.id",
       "booking_requests.status",
-      "booking_requests.submission_key",
+      hasBookingSubmissionSource("booking_requests", "storefront").as(
+        "is_storefront_inquiry",
+      ),
     ])
     .where("thread.id", "=", conversationId)
     .where("booking_requests.submitted_at", "is not", null)

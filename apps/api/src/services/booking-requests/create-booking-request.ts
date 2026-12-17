@@ -4,6 +4,8 @@ import { initialOrganizerId } from "../../constants/organizers.js";
 import type { DB } from "../../db/types.js";
 import type { CreateInput } from "../../controllers/booking-requests/schemas.js";
 import { createBookingRequestData } from "../../data/booking-requests/create-booking-request.js";
+import { createAuditEventData } from "../../data/audit/create-audit-event.js";
+import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
 import { createBookingConversationData } from "../../data/booking-requests/create-booking-conversation.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
 import {
@@ -48,6 +50,11 @@ export async function createBookingRequestService(
       .selectFrom("booking_requests")
       .selectAll()
       .select(bookingRevision.as("revision"))
+      .select(
+        hasBookingSubmissionSource("booking_requests", "manual").as(
+          "is_manual",
+        ),
+      )
       .where("organizer_id", "=", initialOrganizerId)
       .where("customer_id", "=", customerId)
       .where("submission_key", "=", input.submissionKey)
@@ -55,6 +62,9 @@ export async function createBookingRequestService(
       .executeTakeFirst();
 
     if (prior) {
+      if (!prior.is_manual)
+        return error("This submission belongs to another source", 409);
+
       if (input.conversationId) {
         const conversation = await lockBookingConversation(
           trx,
@@ -157,6 +167,21 @@ export async function createBookingRequestInTransaction(
 
   const draftId =
     storefront?.assistantDraft?.id ?? conversation?.booking_request_id;
+
+  const submissionKey = storefront?.submissionKey ?? input.submissionKey;
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`storefront:${organizerId}:${customerId}:${submissionKey}`}, 0))`.execute(
+    trx,
+  );
+  const existing = await trx
+    .selectFrom("booking_requests")
+    .select("id")
+    .where("organizer_id", "=", organizerId)
+    .where("customer_id", "=", customerId)
+    .where("submission_key", "=", submissionKey)
+    .executeTakeFirst();
+
+  if (existing && existing.id !== draftId)
+    return error("This submission belongs to another booking", 409);
 
   if (draftId) {
     const draft = await trx
@@ -265,7 +290,7 @@ export async function createBookingRequestInTransaction(
     notes: input.specialRequests ?? null,
     budget: extra?.budget ?? input.budget ?? null,
     status: "under_review" as const,
-    submission_key: storefront?.submissionKey ?? input.submissionKey,
+    submission_key: submissionKey,
     submitted_at: new Date(),
   };
   const row = draftId
@@ -280,6 +305,17 @@ export async function createBookingRequestInTransaction(
         .returning(bookingRevision.as("revision"))
         .executeTakeFirstOrThrow()
     : await createBookingRequestData(trx, values);
+  await createAuditEventData(trx, {
+    organizer_id: organizerId,
+    actor_id: customerId,
+    action: storefront
+      ? "booking_request.submitted_storefront"
+      : "booking_request.submitted_manual",
+    entity_type: "booking_request",
+    entity_id: row.id,
+    inquiry_workflow_booking_id: null,
+    created_at: values.submitted_at,
+  });
   await writeBookingIntakeData(trx, row, input.requestedDays, !!draftId);
   await addStatusHistoryData(trx, row.id, "under_review", customerId, null);
 

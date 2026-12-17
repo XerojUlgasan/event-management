@@ -5,6 +5,7 @@ import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { visibleNotification } from "./notification-access.js";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export function listNotificationsData(
   db: Kysely<DB>,
@@ -73,7 +74,7 @@ export function listNotificationBookingsData(
   query = query.where((eb) =>
     eb.or([
       eb.and([
-        eb("submission_key", "is not", null),
+        hasBookingSubmissionSource("booking_requests", "storefront"),
         isOrganizerMember(sql.ref("booking_requests.organizer_id"), viewer.id),
       ]),
       ...(viewer.role === "super_admin"

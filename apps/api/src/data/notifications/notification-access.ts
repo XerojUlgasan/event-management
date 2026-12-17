@@ -1,5 +1,6 @@
 import { sql } from "kysely";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export function visibleNotification(userId: string) {
   return sql<boolean>`case
@@ -33,7 +34,7 @@ export function visibleNotification(userId: string) {
         where inquiry.id = notifications.source_event_id
           and inquiry.organizer_id = notifications.organizer_id
           and inquiry.submitted_at is not null
-          and inquiry.submission_key is not null
+          and ${hasBookingSubmissionSource("inquiry", "storefront")}
       )
     else true end`;
 }

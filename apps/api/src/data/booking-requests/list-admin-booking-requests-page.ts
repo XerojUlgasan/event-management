@@ -4,6 +4,7 @@ import type {
 } from "@event-management/contracts/booking-requests";
 import { managedBookingScope } from "../organizers/admin-organizer-access.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
+import { hasBookingSubmissionSource } from "./submission-source.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
@@ -84,7 +85,9 @@ export const listAdminBookingRequestsPageData = (
         ? query
             .where("organizer_id", "=", input.viewer.organizerId)
             .$if(Boolean(input.viewer.storefrontOnly), (q) =>
-              q.where("submission_key", "is not", null),
+              q.where(
+                hasBookingSubmissionSource("booking_requests", "storefront"),
+              ),
             )
         : query.where(managedBookingScope(input.viewer.adminUserId));
 

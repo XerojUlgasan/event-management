@@ -3055,6 +3055,34 @@ test("manual submission retains separate daily attendance and retries once", asy
     201,
   );
   assert.equal(retry.bookingRequest.id, first.bookingRequest.id);
+  const evidence = await pool.query(
+    `select a.action, a.organizer_id = b.organizer_id as organizer_matches,
+      a.actor_id = b.customer_id as customer_matches,
+      a.created_at = b.submitted_at as timestamp_matches
+     from audit_events a join booking_requests b on b.id = a.entity_id
+     where a.entity_type = 'booking_request' and b.id = $1
+       and a.action like 'booking_request.submitted_%'`,
+    [first.bookingRequest.id],
+  );
+  assert.deepEqual(evidence.rows, [
+    {
+      action: "booking_request.submitted_manual",
+      organizer_matches: true,
+      customer_matches: true,
+      timestamp_matches: true,
+    },
+  ]);
+  assert.equal(
+    (
+      await call(
+        `/organizers/${testOrganizerId}/inquiries`,
+        "POST",
+        input,
+        customerCookie,
+      )
+    ).status,
+    409,
+  );
   const result = await read(
     await call(
       `/booking-requests/${first.bookingRequest.id}`,
