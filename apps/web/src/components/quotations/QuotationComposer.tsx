@@ -546,6 +546,7 @@ function Composer({
                   </>
                 )}
                 {!changed &&
+                  !preparation.draft &&
                   preparation.items.find(({ item }) => item.id === row.item.id)
                     ?.amountMinor != null && (
                     <p>
@@ -557,11 +558,11 @@ function Composer({
                       )}
                     </p>
                   )}
-                {preparation.items
-                  .find(({ item }) => item.id === row.item.id)
-                  ?.blockers.map((blocker) => (
-                    <p key={blocker}>{blocker}</p>
-                  ))}
+                {!changed &&
+                  !preparation.draft &&
+                  preparation.items
+                    .find(({ item }) => item.id === row.item.id)
+                    ?.blockers.map((blocker) => <p key={blocker}>{blocker}</p>)}
                 {(row.item.type === "fee" || row.item.type === "discount") && (
                   <Button
                     variant="secondary"
@@ -593,9 +594,11 @@ function Composer({
                 Add discount
               </Button>
             </div>
-            {changed && <p>Amounts will be calculated by the server.</p>}
+            {(changed || preparation.draft) && (
+              <p>Amounts will be calculated by the server.</p>
+            )}
             {preparation.blockers.map((blocker) => (
-              <p key={blocker}>{blocker}</p>
+              <p key={blocker}>Preparation: {blocker}</p>
             ))}
             <FormField label="Terms">
               {(field) => (

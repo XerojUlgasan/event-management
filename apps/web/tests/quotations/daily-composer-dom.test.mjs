@@ -77,7 +77,9 @@ before(async () => {
     calls.push({ url: String(url), ...options });
     if (options.method === "GET")
       return response(
-        String(url).includes("comparison") ? comparison : { preparation },
+        String(url).includes("comparison")
+          ? comparison
+          : { preparation: scenario.preparation ?? preparation },
       );
     if (String(url).endsWith("/draft"))
       return (
@@ -137,8 +139,8 @@ after(async () => {
   await server.close();
   window.close();
 });
-async function render() {
-  scenario = {};
+async function render(config = {}) {
+  scenario = config;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -265,4 +267,25 @@ test("successful replacement sends the supplied review IDs for the selected day"
   assert.equal(request.eventDayId, "day-1");
   assert.deepEqual(request.expectedPendingReviewIds, ["review-1"]);
   assert.equal(request.currentOffer.id, "quote-1");
+});
+test("a saved draft never displays an estimate for different prepared prices", async () => {
+  const drafted = { ...item, fixedPriceMinor: 10000 };
+  await render({
+    preparation: {
+      ...preparation,
+      items: [{ item, amountMinor: 99999, blockers: [] }],
+      draft: {
+        eventDayId: "day-1",
+        revision: "draft-1",
+        terms: null,
+        revisionReason: null,
+        items: [drafted],
+      },
+    },
+  });
+  assert.doesNotMatch(container.textContent, /Server estimate/);
+  assert.match(
+    container.textContent,
+    /Amounts will be calculated by the server/,
+  );
 });
