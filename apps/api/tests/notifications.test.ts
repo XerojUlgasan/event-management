@@ -538,7 +538,7 @@ test("quotation delivery alerts the customer to each saved version once and skip
   assert.equal(originalNotice.type, "quotation_sent");
   const mismatchedConversation = await db
     .insertInto("conversations")
-    .values({ customer_id: customer.id })
+    .values({ organizer_id: testOrganizerId, customer_id: customer.id })
     .returning("id")
     .executeTakeFirstOrThrow();
   await db.transaction().execute((trx) =>
@@ -602,6 +602,7 @@ test("successful customer and guest handoffs notify admins once and stale execut
     const { id: conversationId } = await db
       .insertInto("conversations")
       .values({
+        organizer_id: testOrganizerId,
         customer_id: customerId,
         guest_identity_id: guestIdentityId,
       })

@@ -251,6 +251,7 @@ export function ConversationContext({
   if (view === "package")
     return (
       <PackagePreview
+        organizerName={organizerName}
         item={content?.kind === "package" ? content.package : null}
         loading={pending}
         error={error}

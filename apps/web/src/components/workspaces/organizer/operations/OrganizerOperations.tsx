@@ -504,7 +504,12 @@ function OrganizerMessages({
     window.addEventListener("popstate", restore);
     window.addEventListener("focus", refreshInbox);
 
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") refreshInbox();
+    }, 5000);
+
     return () => {
+      clearInterval(poll);
       window.removeEventListener("popstate", restore);
       window.removeEventListener("focus", refreshInbox);
     };
@@ -1069,7 +1074,13 @@ function OrganizerThreadContent({
           back={<MessageBack onClick={openInbox} />}
           initials={initialsFromName(customerName)}
           name={customerName}
-          detail={conversation.eventType ?? "General conversation"}
+          detail={
+            conversation.organizerId &&
+            !conversation.bookingRequestId &&
+            !conversation.isOrganizerAssistant
+              ? "Storefront chat"
+              : (conversation.eventType ?? "General conversation")
+          }
         >
           {(inquiry || conversation.bookingRequestId) && (
             <div className="organizer-message-actions">
@@ -1159,7 +1170,11 @@ function OrganizerThreadContent({
                 <div className="organizer-message-meta">
                   <strong>
                     {message.senderRole === "customer"
-                      ? conversation.customerName
+                      ? conversation.organizerId &&
+                        !conversation.bookingRequestId &&
+                        !conversation.isOrganizerAssistant
+                        ? message.senderName
+                        : conversation.customerName
                       : message.senderRole === "assistant"
                         ? "AI agent"
                         : message.senderName ||

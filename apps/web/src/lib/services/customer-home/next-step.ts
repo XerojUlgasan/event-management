@@ -153,7 +153,7 @@ export async function loadCustomerHomeStep(): Promise<CustomerHomeStep> {
     return {
       eventType: draft.eventType,
       title: "Continue planning your event",
-      description: "Pick up where you left off in your conversation with AMAC.",
+      description: "Pick up where you left off in your conversation.",
       action: {
         kind: "navigate",
         label: "Continue conversation",

@@ -3,6 +3,7 @@ import { MAX_NEW_CATALOG_RECOMMENDATIONS } from "@event-management/contracts/mes
 import type { Kysely } from "kysely";
 import { listTurnCatalogLookupsData } from "../../data/ai/list-turn-catalog-lookups.js";
 import type { DB } from "../../db/types.js";
+import { publicCatalogMarkdownLink } from "./organizer-catalog-scope.js";
 import { recommendationSearchResultsSchema } from "./catalog-recommendations.js";
 import type { createAttachCatalogRecommendationsTool } from "./tools/attach-catalog-recommendations.js";
 
@@ -12,9 +13,6 @@ type AttachRecommendations = NonNullable<
 
 type RecommendationSelection =
   Parameters<AttachRecommendations>[0]["items"][number];
-
-const catalogLink =
-  /(?<!!)\[([^\]\n]+)\]\((\/(?:packages|services)\/[^()\s]+)\)/gu;
 
 export async function attachLinkedPhotoRecommendations({
   db,
@@ -31,7 +29,7 @@ export async function attachLinkedPhotoRecommendations({
   attach: AttachRecommendations;
   signal: AbortSignal;
 }) {
-  const links = [...reply.matchAll(catalogLink)];
+  const links = [...reply.matchAll(publicCatalogMarkdownLink)];
 
   if (!links.length) return reply;
 
@@ -82,8 +80,9 @@ export async function attachLinkedPhotoRecommendations({
       },
     );
 
-    return reply.replace(catalogLink, (link, label: string, url: string) =>
-      selected.has(url) ? label : link,
+    return reply.replace(
+      publicCatalogMarkdownLink,
+      (link, label: string, url: string) => (selected.has(url) ? label : link),
     );
   } catch {
     // The turn owns persistence failures. A rejected attachment leaves the links.

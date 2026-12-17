@@ -26,6 +26,9 @@ const conversation = (
   body: string | null = null,
 ): ChatConversation => ({
   id,
+  organizerId: "organizer-1",
+  organizerSlug: "organizer",
+  organizerName: "Organizer",
   customerId: "customer-1",
   customerName: "Customer",
   customerEmail: "customer@example.invalid",

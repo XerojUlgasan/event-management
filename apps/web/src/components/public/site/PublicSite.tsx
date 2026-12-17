@@ -146,11 +146,10 @@ export function PublicSite({
           </div>
           <div className="intro-copy">
             <p>
-              Styled by AMAC connects package discovery, booking requests,
-              schedules, planning updates, and event progress in one simple
-              experience.
+              SALIKHA connects package discovery, booking requests, schedules,
+              planning updates, and event progress in one simple experience.
             </p>
-            <ActionLink href="#packages">How Styled by AMAC works</ActionLink>
+            <ActionLink href="#packages">How SALIKHA works</ActionLink>
           </div>
         </section>
 
@@ -182,7 +181,7 @@ export function PublicSite({
           <a href="#services">Services</a>
           <a href="#about">Contact</a>
         </div>
-        <span>© 2025 Styled by AMAC</span>
+        <span>© 2025 SALIKHA</span>
       </footer>
 
       {quoteOpen && (

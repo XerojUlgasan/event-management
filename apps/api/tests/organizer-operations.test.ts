@@ -632,6 +632,15 @@ test("one inbox pages through linked events, standalone chats and events without
     .values({ organizer_id: organizer.id, customer_id: restricted.id })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await db
+    .insertInto("messages")
+    .values({
+      conversation_id: general.id,
+      sender_id: restricted.id,
+      sender_role: "customer",
+      body: "Standalone question",
+    })
+    .execute();
   const offline = await db
     .insertInto("booking_requests")
     .values({

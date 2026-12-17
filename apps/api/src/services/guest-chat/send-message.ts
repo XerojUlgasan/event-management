@@ -59,7 +59,7 @@ export async function sendGuestMessageService(
 
   const message = messageDto(saved.message);
   let assistantMessage = saved.assistantMessage
-    ? messageDto(saved.assistantMessage)
+    ? messageDto(saved.assistantMessage, saved.conversation.organizer_id)
     : null;
   let assistantError = saved.assistantError;
 

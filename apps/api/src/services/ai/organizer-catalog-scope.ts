@@ -14,3 +14,6 @@ export function publicCatalogUrl(
 
   return `${prefix}/${collection}/${encodeURIComponent(slug)}`;
 }
+
+export const publicCatalogMarkdownLink =
+  /(?<!!)\[([^\]\n]+)\]\((\/(?:o\/[^/()\s]+\/)?(?:packages|services)\/[^()\s]+)\)/gu;

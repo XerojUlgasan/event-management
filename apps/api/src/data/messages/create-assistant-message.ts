@@ -106,7 +106,6 @@ export function createAssistantMessageData(
 
     return createAssistantMessageInTransactionData(trx, {
       conversationId,
-      customerId: conversation.customer_id,
       body,
       toolTurn,
       suggestedReplies: toolTurn.suggestedReplies,
@@ -118,13 +117,11 @@ export async function createAssistantMessageInTransactionData(
   trx: Transaction<DB>,
   {
     conversationId,
-    customerId,
     body,
     toolTurn,
     suggestedReplies,
   }: {
     conversationId: string;
-    customerId: string | null;
     body: string;
     toolTurn: AssistantToolTurn;
     suggestedReplies: string[];
@@ -162,8 +159,7 @@ export async function createAssistantMessageInTransactionData(
     .where("id", "=", conversationId)
     .execute();
 
-  if (customerId)
-    await publishConversationMessageData(trx, conversationId, message.id);
+  await publishConversationMessageData(trx, conversationId, message.id);
 
   return { ...message, sender_display_name: null, sender_email: null };
 }

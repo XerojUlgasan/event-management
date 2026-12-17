@@ -31,7 +31,7 @@ export function OverviewPage({
         className="welcome-row"
         eyebrow="Monday, June 16"
         title={`Good morning, ${firstName}`}
-        description="Here’s what’s happening across Styled by AMAC this week."
+        description="Here’s what’s happening across SALIKHA this week."
         actions={
           <div className="welcome-actions">
             <Button

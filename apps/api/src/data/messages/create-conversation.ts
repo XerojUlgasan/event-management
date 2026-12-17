@@ -9,7 +9,10 @@ export async function createConversationData(
 ) {
   const row = await db
     .insertInto("conversations")
-    .values({ customer_id: customerId })
+    .values({
+      customer_id: customerId,
+      organizer_id: null,
+    })
     .returning("id")
     .executeTakeFirstOrThrow();
 

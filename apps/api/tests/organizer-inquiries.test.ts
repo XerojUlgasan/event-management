@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
+import { organizerConversationInboxSchema } from "@event-management/contracts/inquiry-desk";
 import { inquiryDayCheckGroups } from "@event-management/contracts/inquiry-workflow";
+import { jwtVerify } from "jose";
+import { sql } from "kysely";
 import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
 import { r2Fixture } from "./helpers/r2-fixture.js";
@@ -13,6 +16,8 @@ const database = `em_organizers_test_${randomUUID().replaceAll("-", "")}`;
 const alphaId = "00000000-0000-4000-8000-000000000001";
 
 const betaId = randomUUID();
+
+const realtimeTestKey = randomUUID();
 
 let maintenance: Pool;
 let pool: Pool;
@@ -31,6 +36,33 @@ let betaPackageId: string;
 let archivedPackageId: string;
 let alphaServiceId: string;
 
+async function session(
+  name: string,
+  role = "customer",
+  membership?: { id: string; role: string },
+) {
+  const token = randomUUID();
+  const {
+    rows: [user],
+  } = await pool.query(
+    "insert into users (email, display_name, role, password_hash) values ($1, $2, $3, 'unused') returning id",
+    [`${name}@example.test`, name, role],
+  );
+  await pool.query(
+    "insert into sessions (user_id, token_hash, expires_at) values ($1, $2, now() + interval '1 hour')",
+    [user.id, hashSessionToken(token)],
+  );
+
+  if (membership)
+    await pool.query(
+      `insert into organizer_memberships (organizer_id, user_id, role, activated_at)
+       values ($1, $2, $3, case when $3 = 'owner' then now() end)`,
+      [membership.id, user.id, membership.role],
+    );
+
+  return `em_session=${token}`;
+}
+
 before(async () => {
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
@@ -47,6 +79,21 @@ before(async () => {
   for (const entry of (await readdir(migrations, { withFileTypes: true }))
     .filter((item) => item.isDirectory())
     .sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name === "20261205010100_realtime_dual_account_access") {
+      // Local PostgreSQL lacks the Supabase policy that these migrations replace.
+      await pool.query(`
+        create schema if not exists clemora_realtime_access;
+        do $fixture$
+        begin
+          if to_regprocedure('clemora_realtime_access.can_receive_conversation(text)') is null then
+            create function clemora_realtime_access.can_receive_conversation(requested_topic text)
+              returns boolean language sql as 'select false';
+          end if;
+        end;
+        $fixture$;
+      `);
+    }
+
     await pool.query(
       await readFile(
         new URL(`${entry.name}/migration.sql`, migrations),
@@ -58,6 +105,7 @@ before(async () => {
   setTestConfig({
     SUPABASE_DB_URL: testDatabaseUrl(database),
     AI_GATEWAY_API_KEY: undefined,
+    SUP_JWT_KEY: realtimeTestKey,
   });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
@@ -110,33 +158,6 @@ before(async () => {
        ($1, 'draft-showcase', 'Draft Showcase', 'Hidden', $2, null)`,
     [betaId, cover.rows[0].id],
   );
-
-  async function session(
-    name: string,
-    role = "customer",
-    membership?: { id: string; role: string },
-  ) {
-    const token = randomUUID();
-    const {
-      rows: [user],
-    } = await pool.query(
-      "insert into users (email, display_name, role, password_hash) values ($1, $2, $3, 'unused') returning id",
-      [`${name}@example.test`, name, role],
-    );
-    await pool.query(
-      "insert into sessions (user_id, token_hash, expires_at) values ($1, $2, now() + interval '1 hour')",
-      [user.id, hashSessionToken(token)],
-    );
-
-    if (membership)
-      await pool.query(
-        `insert into organizer_memberships (organizer_id, user_id, role, activated_at)
-         values ($1, $2, $3, case when $3 = 'owner' then now() end)`,
-        [membership.id, user.id, membership.role],
-      );
-
-    return `em_session=${token}`;
-  }
 
   buyer = await session("Buyer", "customer", { id: alphaId, role: "customer" });
   stranger = await session("Stranger");
@@ -1330,10 +1351,16 @@ test("My events filters use original selections across submitted pages and stay 
 });
 
 test("Messages inquiry and the legacy form can compete for the same thread and package", async () => {
-  const thread = await (
-    await request("/messages/conversations", stranger, {})
-  ).json();
-  const conversationId = thread.conversation.id;
+  const { id: customerId } = await db
+    .selectFrom("users")
+    .select("id")
+    .where("email", "=", "Stranger@example.test")
+    .executeTakeFirstOrThrow();
+  const { id: conversationId } = await db
+    .insertInto("conversations")
+    .values({ customer_id: customerId, organizer_id: alphaId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const reviewed = submission();
   const legacy = {
     conversationId,
@@ -3801,4 +3828,663 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
     request(path, catalogCustomer, { ...custom, submissionKey: randomUUID() }),
   ]);
   assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 409]);
+});
+
+async function readChatResponse(
+  pending: Response | Promise<Response>,
+  status = 200,
+) {
+  const response = await pending;
+  assert.equal(response.status, status, await response.clone().text());
+
+  return response.json();
+}
+
+function organizerChat(
+  path: string,
+  cookie: string,
+  organizerId = alphaId,
+  body?: unknown,
+) {
+  const headers = new Headers({ cookie, "X-Organizer-Id": organizerId });
+
+  if (body) headers.set("content-type", "application/json");
+
+  return app.request(`/v1/organizer-operations${path}`, {
+    headers,
+    method: body ? "POST" : "GET",
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function organizerInbox(cookie: string, organizerId = alphaId) {
+  return organizerConversationInboxSchema.parse(
+    await readChatResponse(
+      organizerChat("/conversation-inbox?limit=50", cookie, organizerId),
+    ),
+  ).items;
+}
+
+async function assertRealtimeAccess(
+  cookie: string,
+  conversationId: string,
+  allowed: boolean,
+) {
+  const {
+    rows: [session],
+  } = await pool.query(
+    "select id, user_id from sessions where token_hash = $1",
+    [hashSessionToken(cookie.slice("em_session=".length))],
+  );
+  const claims = {
+    role: "authenticated",
+    sub: session.user_id,
+    clemora_scope: "conversation_messages",
+    clemora_session_id: session.id,
+    conversation_id: conversationId,
+  };
+  const result = await readChatResponse(
+    request("/auth/realtime-token", cookie, { conversationId }),
+    allowed ? 200 : 404,
+  );
+
+  if (allowed) {
+    const { payload } = await jwtVerify(
+      result.token,
+      new TextEncoder().encode(realtimeTestKey),
+      { algorithms: ["HS256"], audience: "authenticated" },
+    );
+    assert.deepEqual(
+      Object.fromEntries(Object.keys(claims).map((key) => [key, payload[key]])),
+      claims,
+    );
+  }
+
+  const policy = await db.transaction().execute(async (trx) => {
+    await sql`select set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`.execute(
+      trx,
+    );
+
+    return sql<{ allowed: boolean }>`
+      select clemora_realtime_access.can_receive_conversation(${`conversation:${conversationId}`}) as allowed
+    `.execute(trx);
+  });
+
+  assert.equal(policy.rows[0]?.allowed, allowed);
+}
+
+test("signed-in storefront chats resume per customer and organizer and open the manager inbox on the first committed message", async () => {
+  const customer = await session("Direct-chat-customer");
+  const inquiryMember = await session(
+    "Direct-chat-inquiry-member",
+    "customer",
+    {
+      id: alphaId,
+      role: "customer",
+    },
+  );
+  const directPath = "/messages/conversation?organizerSlug=alpha";
+  const {
+    rows: [privateThread],
+  } = await pool.query(
+    `insert into conversations (organizer_id, customer_id, ai_enabled, ai_handoff)
+       select $1, user_id, false, '{"visibility":"customer_only"}'::jsonb
+       from sessions where token_hash = $2 returning id`,
+    [alphaId, hashSessionToken(customer.slice("em_session=".length))],
+  );
+  const privateMessage = await readChatResponse(
+    request("/messages/conversation/messages", customer, {
+      conversationId: privateThread.id,
+      body: "Keep this in the private organizer assistant history",
+    }),
+    201,
+  );
+
+  const [direct, resumed, otherOrganizer, otherCustomer] = await Promise.all([
+    readChatResponse(request(directPath, customer)),
+    readChatResponse(request(directPath, customer)),
+    readChatResponse(
+      request("/messages/conversation?organizerSlug=beta", customer),
+    ),
+    readChatResponse(request(directPath, inquiryMember)),
+  ]);
+  const { id, organizerId } = direct.conversation;
+  assert.equal(direct.conversation.isOrganizerAssistant, false);
+  assert.equal(organizerId, alphaId);
+  assert.deepEqual(direct.messages, []);
+  assert.equal(resumed.conversation.id, id);
+  assert.notEqual(id, privateThread.id);
+  assert.notEqual(id, otherOrganizer.conversation.id);
+  assert.notEqual(id, otherCustomer.conversation.id);
+  await pool.query(
+    "update conversations set ai_enabled = false where id = $1",
+    [id],
+  );
+
+  const threadPath = `/conversations/${id}`;
+  const reply = { requestId: randomUUID(), body: "Hello from Alpha Events" };
+  const send = {
+    requestId: randomUUID(),
+    conversationId: id,
+    body: "Can we discuss a storefront booking?",
+  };
+
+  const assertHidden = async () => {
+    for (const manager of [alphaAdmin, memberSystemAdmin]) {
+      assert.equal(
+        (await organizerInbox(manager)).some(
+          (item) => item.conversationId === id,
+        ),
+        false,
+      );
+      await readChatResponse(organizerChat(threadPath, manager), 404);
+      await readChatResponse(
+        organizerChat(threadPath + "/messages", manager, alphaId, reply),
+        404,
+      );
+    }
+  };
+
+  await assertHidden();
+  await assertRealtimeAccess(alphaAdmin, id, false);
+
+  await pool.query(`
+    alter table messages add constraint reject_first_storefront_message
+    check (body <> 'Can we discuss a storefront booking?') not valid
+  `);
+
+  try {
+    await readChatResponse(
+      request("/messages/conversation/messages", customer, send),
+      500,
+    );
+    await assertHidden();
+  } finally {
+    await pool.query(
+      "alter table messages drop constraint reject_first_storefront_message",
+    );
+  }
+
+  const sent = await readChatResponse(
+    request("/messages/conversation/messages", customer, send),
+    201,
+  );
+  assert.equal(sent.assistantMessage, null);
+
+  for (const manager of [alphaAdmin, memberSystemAdmin]) {
+    const entry = (await organizerInbox(manager)).find(
+      (item) => item.conversationId === id,
+    );
+
+    assert.equal(entry?.lastMessageId, sent.message.id);
+    assert.equal(entry?.inquiryId, null);
+    const thread = await readChatResponse(organizerChat(threadPath, manager));
+    assert.equal(thread.conversation.organizerId, alphaId);
+    assert.equal(thread.messages[0].body, send.body);
+  }
+
+  for (const [excluded, workspace] of [
+    [betaAdmin, betaId],
+    [inquiryMember, alphaId],
+  ]) {
+    assert.equal(
+      (await organizerInbox(excluded, workspace)).some(
+        (item) => item.conversationId === id,
+      ),
+      false,
+    );
+    await readChatResponse(organizerChat(threadPath, excluded, workspace), 404);
+    await readChatResponse(
+      organizerChat(threadPath + "/messages", excluded, workspace, reply),
+      404,
+    );
+    await assertRealtimeAccess(excluded, id, false);
+  }
+
+  await readChatResponse(
+    request(`/messages/conversations/${id}`, stranger),
+    404,
+  );
+  await readChatResponse(
+    request("/messages/conversation/messages", stranger, {
+      ...send,
+      requestId: randomUUID(),
+    }),
+    404,
+  );
+  await assertRealtimeAccess(alphaAdmin, id, true);
+
+  const image = await db
+    .insertInto("message_images")
+    .values({
+      message_id: sent.message.id,
+      position: 0,
+      storage_key: `message-images/${randomUUID()}.png`,
+      mime_type: "image/png",
+      byte_size: 3,
+      content_hash: "a".repeat(64),
+      interpretation: {
+        summary: "Reference photo",
+        objects: [],
+        colors: [],
+        styles: [],
+        visibleText: null,
+        uncertainty: [],
+      },
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const imagePath = `/message-images/${image.id}`;
+  const fetch = globalThis.fetch;
+  setTestConfig(r2Fixture);
+  globalThis.fetch = async (input) => {
+    assert.ok(input instanceof Request);
+    assert.equal(new URL(input.url).origin, r2Fixture.S3_API_URL);
+
+    return new Response(new Uint8Array([1, 2, 3]));
+  };
+
+  try {
+    for (const allowed of [customer, alphaAdmin, memberSystemAdmin]) {
+      const response = await request(imagePath, allowed);
+      assert.equal(response.status, 200);
+      assert.deepEqual(
+        new Uint8Array(await response.arrayBuffer()),
+        new Uint8Array([1, 2, 3]),
+      );
+    }
+
+    for (const excluded of [undefined, stranger, inquiryMember, betaAdmin])
+      assert.equal((await request(imagePath, excluded)).status, 404);
+
+    const { Image } = await import("imagescript");
+    const photo = Buffer.from(
+      await new Image(1, 1).fill(0x0000ffff).encodePNG(),
+    );
+    const form = new FormData();
+    form.append("conversationId", otherOrganizer.conversation.id);
+    form.append(
+      "images",
+      new File([photo], "reference.png", { type: "image/png" }),
+    );
+    const uploaded = await readChatResponse(
+      app.request("/v1/messages/conversation/messages", {
+        method: "POST",
+        headers: { cookie: customer },
+        body: form,
+      }),
+      201,
+    );
+    const job = await db
+      .selectFrom("background_jobs")
+      .select("organizer_id")
+      .where("type", "=", "process_image_message")
+      .where("dedupe_key", "=", uploaded.message.id)
+      .executeTakeFirstOrThrow();
+
+    assert.equal(job.organizer_id, betaId);
+    assert.ok(
+      (await organizerInbox(betaAdmin, betaId)).some(
+        (item) => item.conversationId === otherOrganizer.conversation.id,
+      ),
+    );
+  } finally {
+    globalThis.fetch = fetch;
+  }
+
+  const response = await readChatResponse(
+    organizerChat(threadPath + "/messages", alphaAdmin, alphaId, reply),
+    201,
+  );
+  const reread = await readChatResponse(request(directPath, customer));
+  assert.equal(reread.messages.at(-1).id, response.message.id);
+  assert.equal(reread.messages.at(-1).body, reply.body);
+  const privateHistory = await readChatResponse(
+    request(`/messages/conversations/${privateThread.id}`, customer),
+  );
+  assert.equal(privateHistory.conversation.id, privateThread.id);
+  assert.equal(privateHistory.messages.length, 1);
+  assert.equal(privateHistory.messages[0].id, privateMessage.message.id);
+  await readChatResponse(
+    organizerChat(`/conversations/${privateThread.id}`, alphaAdmin),
+    404,
+  );
+});
+
+test("returning storefront guests can resume and claim private chat history", async () => {
+  const bootstrap = "/guest/conversation";
+  const started = await request(bootstrap, undefined, {
+    organizerSlug: "alpha",
+  });
+  const guestCookie = started.headers.get("set-cookie")?.split(";")[0];
+  const { conversation: empty } = await readChatResponse(started);
+  assert.ok(guestCookie);
+  assert.equal(empty.isOrganizerAssistant, false);
+  const {
+    rows: [conversation],
+  } = await pool.query(
+    `insert into conversations (organizer_id, guest_identity_id, ai_enabled, ai_handoff)
+       select organizer_id, guest_identity_id, false, '{"visibility":"customer_only"}'::jsonb
+       from conversations where id = $1 returning id`,
+    [empty.id],
+  );
+  const direct = { organizerSlug: "alpha" };
+  const guestPath = `/guest/conversations/${conversation.id}`;
+  const sent = await readChatResponse(
+    request(guestPath + "/messages", guestCookie, {
+      requestId: randomUUID(),
+      body: "Keep my earlier storefront question",
+    }),
+    201,
+  );
+  await pool.query(
+    "update conversations set created_at = clock_timestamp() where id = $1",
+    [empty.id],
+  );
+
+  const resumed = await readChatResponse(
+    request(bootstrap, guestCookie, direct),
+  );
+  assert.equal(resumed.conversation.id, conversation.id);
+  assert.equal(resumed.conversation.isOrganizerAssistant, true);
+  assert.deepEqual(
+    resumed.messages.map(({ id }: { id: string }) => id),
+    [sent.message.id],
+  );
+  await readChatResponse(
+    organizerChat(`/conversations/${conversation.id}`, alphaAdmin),
+    404,
+  );
+  await assertRealtimeAccess(alphaAdmin, conversation.id, false);
+  await readChatResponse(request(guestPath), 404);
+  const otherStorefront = await readChatResponse(
+    request(bootstrap, guestCookie, { ...direct, organizerSlug: "beta" }),
+  );
+  assert.equal(otherStorefront.conversation.organizerId, betaId);
+  assert.equal(otherStorefront.conversation.isOrganizerAssistant, false);
+  assert.deepEqual(otherStorefront.messages, []);
+
+  const customer = await session("Returning-guest-claimant");
+  assert.deepEqual(
+    await readChatResponse(
+      request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
+    ),
+    { conversationId: conversation.id, organizerSlug: "alpha" },
+  );
+  await readChatResponse(request(guestPath, guestCookie), 404);
+});
+
+test("a storefront guest chat reaches the manager after sending and keeps its history when claimed", async () => {
+  const customer = await session("Direct-chat-claimant");
+  const started = await request("/guest/conversation", undefined, {
+    organizerSlug: "alpha",
+  });
+  const guestCookie = started.headers.get("set-cookie")?.split(";")[0];
+  const { conversation } = await readChatResponse(started);
+  assert.ok(guestCookie);
+  assert.equal(conversation.organizerId, alphaId);
+  const id = conversation.id;
+  await pool.query(
+    "update conversations set ai_enabled = false where id = $1",
+    [id],
+  );
+  const staffPath = `/conversations/${id}`;
+  const guestPath = `/guest/conversations/${id}`;
+  await readChatResponse(organizerChat(staffPath, alphaAdmin), 404);
+  assert.equal(
+    (await organizerInbox(alphaAdmin)).some(
+      (item) => item.conversationId === id,
+    ),
+    false,
+  );
+  const send = { requestId: randomUUID(), body: "A question from a guest" };
+  const sent = await readChatResponse(
+    request(guestPath + "/messages", guestCookie, send),
+    201,
+  );
+  assert.equal(
+    (await organizerInbox(alphaAdmin)).find(
+      (item) => item.conversationId === id,
+    )?.lastMessageId,
+    sent.message.id,
+  );
+  const detail = await readChatResponse(organizerChat(staffPath, alphaAdmin));
+  assert.equal(detail.messages[0].id, sent.message.id);
+  assert.equal(detail.conversation.customerId, null);
+  await assertRealtimeAccess(alphaAdmin, id, true);
+  await readChatResponse(
+    request("/auth/realtime-token", guestCookie, { conversationId: id }),
+    401,
+  );
+  const reply = await readChatResponse(
+    organizerChat(staffPath + "/messages", alphaAdmin, alphaId, {
+      requestId: randomUUID(),
+      body: "Happy to help with your storefront question",
+    }),
+    201,
+  );
+  const directPath = "/messages/conversation?organizerSlug=alpha";
+  const earlier = await readChatResponse(request(directPath, customer));
+  assert.notEqual(earlier.conversation.id, id);
+
+  const claimed = await readChatResponse(
+    request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
+  );
+  assert.deepEqual(claimed, { conversationId: id, organizerSlug: "alpha" });
+  assert.deepEqual(
+    await readChatResponse(
+      request(guestPath + "/claim", `${customer}; ${guestCookie}`, {}),
+    ),
+    claimed,
+  );
+  const resumed = await readChatResponse(request(directPath, customer));
+  assert.equal(resumed.conversation.id, id);
+  assert.deepEqual(
+    resumed.messages.map(({ id }: { id: string }) => id),
+    [sent.message.id, reply.message.id],
+  );
+  await readChatResponse(request(guestPath, guestCookie), 404);
+  await readChatResponse(
+    request(guestPath + "/messages", guestCookie, {
+      ...send,
+      requestId: randomUUID(),
+    }),
+    404,
+  );
+});
+
+test("customers can start a fresh chat with a published storefront", async () => {
+  const customer = await session("Fresh-storefront-chat-customer");
+  const path = "/messages/conversations";
+  const resumePath = "/messages/conversation?organizerSlug=alpha";
+  const defaultPath = "/messages/storefront-default-conversation";
+  const alphaDefault = defaultPath + "?organizerSlug=alpha";
+  const input = { organizerSlug: "alpha" };
+
+  await readChatResponse(request(alphaDefault, ""), 401);
+  await readChatResponse(request(defaultPath, customer), 400);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: null,
+  });
+  assert.deepEqual(
+    (await readChatResponse(request(path, customer))).conversations,
+    [],
+  );
+
+  await readChatResponse(request(path, customer, { organizerSlug: "" }), 400);
+  await readChatResponse(
+    request(path, customer, { ...input, organizerSlug: "missing-storefront" }),
+    404,
+  );
+
+  const original = await readChatResponse(request(path, customer, input), 201);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: original.conversation.id,
+  });
+  const sent = await readChatResponse(
+    request("/messages/conversation/messages", customer, {
+      conversationId: original.conversation.id,
+      requestId: randomUUID(),
+      body: "Keep this message in the original chat",
+    }),
+    201,
+  );
+  const fresh = await readChatResponse(request(path, customer, input), 201);
+  const { id } = fresh.conversation;
+
+  assert.notEqual(id, original.conversation.id);
+  assert.equal(fresh.conversation.customerId, original.conversation.customerId);
+  assert.equal(fresh.conversation.organizerId, alphaId);
+  assert.deepEqual(fresh.messages, []);
+  const firstPage = await readChatResponse(
+    request(path + "?limit=1", customer),
+  );
+  assert.equal(firstPage.conversations[0].id, id);
+  assert(firstPage.nextCursor);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: original.conversation.id,
+  });
+  assert.deepEqual(
+    await readChatResponse(
+      request(defaultPath + "?organizerSlug=beta", customer),
+    ),
+    { conversationId: null },
+  );
+  const otherCustomer = await session("Other-default-storefront-chat-customer");
+  assert.deepEqual(
+    await readChatResponse(request(alphaDefault, otherCustomer)),
+    {
+      conversationId: null,
+    },
+  );
+
+  await readChatResponse(
+    organizerChat(`/conversations/${id}`, alphaAdmin),
+    404,
+  );
+
+  const history = await readChatResponse(
+    request(`${path}/${original.conversation.id}`, customer),
+  );
+  assert.equal(history.messages[0].id, sent.message.id);
+  const resumed = await readChatResponse(request(resumePath, customer));
+  assert.equal(resumed.conversation.id, original.conversation.id);
+  assert.equal(resumed.messages[0].id, sent.message.id);
+
+  await readChatResponse(
+    request("/messages/conversation/messages", customer, {
+      conversationId: id,
+      requestId: randomUUID(),
+      body: "This message belongs to the new chat",
+    }),
+    201,
+  );
+  await readChatResponse(organizerChat(`/conversations/${id}`, alphaAdmin));
+  const latest = await readChatResponse(request(resumePath, customer));
+  assert.equal(latest.conversation.id, id);
+  assert.deepEqual(await readChatResponse(request(alphaDefault, customer)), {
+    conversationId: id,
+  });
+  await readChatResponse(
+    organizerChat(`/conversations/${id}`, betaAdmin, betaId),
+    404,
+  );
+});
+
+test("unscoped customer chat requests start or resume private SALIKHA threads", async () => {
+  const customer = await session("Salikha-chat-customer");
+  const [first, concurrent] = await Promise.all([
+    readChatResponse(request("/messages/conversation", customer)),
+    readChatResponse(request("/messages/conversation", customer)),
+  ]);
+
+  assert.equal(first.conversation.organizerId, null);
+  assert.equal(concurrent.conversation.id, first.conversation.id);
+
+  const requests = [
+    request("/messages/conversations", customer, {}),
+    ...[false, true].map((json) => {
+      const headers = new Headers({ cookie: customer });
+
+      if (json) headers.set("Content-Type", "application/json");
+
+      return app.request("/v1/messages/conversations", {
+        method: "POST",
+        headers,
+      });
+    }),
+  ];
+
+  for (const response of requests) {
+    const { conversation } = await readChatResponse(response, 201);
+
+    assert.equal(conversation.organizerId, null);
+    assert.equal(conversation.organizerSlug, null);
+    assert.equal(conversation.organizerName, null);
+  }
+
+  const { conversation } = await readChatResponse(
+    request("/messages/conversations", customer, {}),
+    201,
+  );
+  const { id } = conversation;
+  const existing = await db
+    .insertInto("conversations")
+    .values({
+      customer_id: conversation.customerId,
+      organizer_id: alphaId,
+      ai_enabled: false,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("conversations")
+    .set({ ai_enabled: false })
+    .where("id", "=", id)
+    .execute();
+
+  const sent = await readChatResponse(
+    request("/messages/conversation/messages", customer, {
+      body: "This belongs in SALIKHA",
+    }),
+    201,
+  );
+  const resumed = await readChatResponse(
+    request("/messages/conversation", customer),
+  );
+
+  assert.equal(resumed.conversation.id, id);
+  assert.deepEqual(
+    resumed.messages.map(({ id }: { id: string }) => id),
+    [sent.message.id],
+  );
+  const saved = await db
+    .selectFrom("conversations")
+    .select("organizer_id")
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  assert.equal(saved.organizer_id, null);
+
+  const historical = await readChatResponse(
+    request(`/messages/conversations/${existing.id}`, customer),
+  );
+  assert.equal(historical.conversation.organizerId, alphaId);
+  assert.equal(historical.messages.length, 0);
+  assert.equal(
+    (await organizerInbox(alphaAdmin)).some(
+      (item) => item.conversationId === id,
+    ),
+    false,
+  );
+  await readChatResponse(
+    organizerChat(`/conversations/${id}`, alphaAdmin),
+    404,
+  );
+  await readChatResponse(
+    organizerChat(`/conversations/${id}/messages`, alphaAdmin, alphaId, {
+      body: "No organizer access",
+    }),
+    404,
+  );
+  await assertRealtimeAccess(alphaAdmin, id, false);
 });

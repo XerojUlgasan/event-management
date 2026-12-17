@@ -1,3 +1,4 @@
+import { testOrganizerId } from "./helpers/test-organizer.js";
 import { serviceById, submittedInquiry } from "./helpers/submitted-inquiry.js";
 import {
   prepareLegacyOrganizer,
@@ -182,7 +183,11 @@ async function booking(selectedPackageId: string | null = packageId) {
     .execute();
   await db
     .insertInto("conversations")
-    .values({ booking_request_id: id, customer_id: customerId })
+    .values({
+      organizer_id: testOrganizerId,
+      booking_request_id: id,
+      customer_id: customerId,
+    })
     .execute();
 
   return (

@@ -1,5 +1,5 @@
 import { sql, type Kysely } from "kysely";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerReadableConversation } from "../messages/conversation-access.js";
 import type { DB } from "../../db/types.js";
 import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
 
@@ -25,7 +25,7 @@ export function managedBookingScope(
 
 export function managedConversationScope(userId: string, table = "c") {
   return sql<boolean>`${organizerAdminMembership(userId, table + ".organizer_id")}
-    and not ${organizerAssistantPredicate(table + ".ai_handoff")}
+    and ${organizerReadableConversation(table)}
     and not exists (
       select 1 from booking_requests inquiry
       where inquiry.id = ${sql.ref(table + ".booking_request_id")}

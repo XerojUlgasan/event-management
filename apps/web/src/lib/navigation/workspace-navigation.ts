@@ -3,6 +3,15 @@ import { organizerWorkspacesPath, platformPath } from "./salikha-routes";
 
 const change = "clemora:navigation";
 
+export function storefrontCustomerPath(path: string, organizerSlug?: string) {
+  if (!organizerSlug) return path;
+
+  const url = new URL(path, "https://clemora.invalid");
+  url.searchParams.set("storefront", organizerSlug);
+
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export function customerConversationPath(id: string, quotationId?: string) {
   const path = `/app/messages?conversation=${encodeURIComponent(id)}`;
 

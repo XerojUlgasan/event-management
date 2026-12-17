@@ -1,10 +1,18 @@
 import { NotificationProvider } from "@event-management/ui";
 import { useState } from "react";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
-import { appHome, loginReturnPath } from "../app/routes";
+import {
+  appHome,
+  canUseCustomerWorkspace,
+  loginReturnPath,
+} from "../app/routes";
 import { AuthDialog } from "./AuthDialog";
 
-type PublicAccountLinkProps = { className?: string; loginHref?: string };
+type PublicAccountLinkProps = {
+  className?: string;
+  loginHref?: string;
+  customerHref?: string;
+};
 
 export function PublicAccountLink(props: PublicAccountLinkProps) {
   return (
@@ -16,15 +24,25 @@ export function PublicAccountLink(props: PublicAccountLinkProps) {
   );
 }
 
-export function AccountLink({ className, loginHref }: PublicAccountLinkProps) {
+export function AccountLink({
+  className,
+  loginHref,
+  customerHref,
+}: PublicAccountLinkProps) {
   const { profile } = useAuth();
   const [open, setOpen] = useState(false);
+  const accountHref =
+    profile && customerHref && canUseCustomerWorkspace(profile)
+      ? customerHref
+      : profile
+        ? appHome(profile)
+        : (loginHref ?? "/login");
 
   return (
     <>
       <a
         className={className}
-        href={profile ? appHome(profile) : (loginHref ?? "/login")}
+        href={accountHref}
         aria-haspopup={profile ? undefined : "dialog"}
         onClick={(event) => {
           if (
@@ -49,6 +67,12 @@ export function AccountLink({ className, loginHref }: PublicAccountLinkProps) {
           showWorkspaceSelector={loginHref === undefined}
           onClose={() => setOpen(false)}
           onAuthenticated={(profile, workspace) => {
+            if (customerHref && canUseCustomerWorkspace(profile)) {
+              window.location.assign(customerHref);
+
+              return;
+            }
+
             if (workspace === "organizer") {
               window.location.assign(
                 loginReturnPath(profile, "?workspace=organizer"),

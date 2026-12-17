@@ -8,9 +8,9 @@ export type MessageDto = ChatMessage;
 
 export type ConversationDto = {
   id: string;
-  organizerId: string;
-  organizerSlug: string;
-  organizerName: string;
+  organizerId: string | null;
+  organizerSlug: string | null;
+  organizerName: string | null;
   isOrganizerAssistant: boolean;
   textOnly: boolean;
   customerId: string | null;

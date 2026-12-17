@@ -1,3 +1,4 @@
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import {
   assistantDraftDetailsSchema,
@@ -23,6 +24,7 @@ export async function guardBookingDraftData(
   abortSignal?: AbortSignal,
 ) {
   abortSignal?.throwIfAborted();
+
   const conversation = await db
     .selectFrom("conversations")
     .select([
@@ -35,11 +37,24 @@ export async function guardBookingDraftData(
     .select(
       organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
     )
+    .select((eb) =>
+      eb
+        .selectFrom("organizers")
+        .select("name")
+        .whereRef("organizers.id", "=", "conversations.organizer_id")
+        .as("organizer_name"),
+    )
     .where("id", "=", scope.conversationId)
     .forUpdate()
     .executeTakeFirst();
 
-  if (!conversation) return null;
+  if (
+    !conversation?.organizer_id ||
+    (conversation.organizer_id !== initialOrganizerId &&
+      !conversation.is_organizer_assistant &&
+      !conversation.booking_request_id)
+  )
+    return null;
 
   // A guest capability must not inherit the customer's authority after claim.
   if (
@@ -68,7 +83,7 @@ export async function guardBookingDraftData(
 
   abortSignal?.throwIfAborted();
 
-  return conversation;
+  return { ...conversation, organizer_id: conversation.organizer_id };
 }
 
 export async function readBookingDraftData(
@@ -90,7 +105,7 @@ export async function readBookingDraftData(
       "submission_key",
       "venue_id",
       "inquiry_details",
-      "c.organizer_id",
+      "booking_requests.organizer_id",
     ])
     .select(
       organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),

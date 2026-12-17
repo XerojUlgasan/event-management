@@ -18,17 +18,20 @@ import { AuthDialog } from "../../auth/AuthDialog";
 import { canUseCustomerWorkspace } from "../../app/routes";
 import { getMe } from "../../../lib/data/auth/session";
 import {
-  getMyConversation,
+  getMyStorefrontConversation,
   type ChatMessage,
 } from "../../../lib/data/messages/conversations";
 import {
   getGuestChat,
   sendGuestMessage,
   retryGuestMessageProcessing,
-  startGuestChat,
   type GuestThread,
 } from "../../../lib/data/messages/guest";
 import { ApiError } from "../../../lib/http/request";
+import {
+  customerConversationPath,
+  storefrontCustomerPath,
+} from "../../../lib/navigation/workspace-navigation";
 import {
   addGuestSentMessages,
   guestRemaining,
@@ -36,6 +39,7 @@ import {
   mergeGuestAllowance,
   mergeGuestThread,
   acknowledgeGuestSends,
+  openStorefrontGuestChat,
   prepareGuestSend,
 } from "../../../lib/services/messages/guest-thread";
 import {
@@ -56,9 +60,11 @@ import { latestSuggestedReplyMessage } from "../../../lib/services/messages/sugg
 
 export default function PublicChat({
   organizerSlug,
+  organizerId,
   organizerName,
 }: {
   organizerSlug: string;
+  organizerId: string;
   organizerName: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -143,9 +149,14 @@ export default function PublicChat({
       if (profile) {
         setThread(null);
         updateOutbox(() => ({}));
-        const result = await getMyConversation(organizerSlug);
+        const { conversation } =
+          await getMyStorefrontConversation(organizerSlug);
+
         window.location.assign(
-          `/app/messages?conversation=${encodeURIComponent(result.conversation.id)}`,
+          storefrontCustomerPath(
+            customerConversationPath(conversation.id),
+            organizerSlug,
+          ),
         );
 
         return;
@@ -153,13 +164,7 @@ export default function PublicChat({
 
       setAdmin(false);
 
-      // Tabs on this origin serialize the first bootstrap, allowing the next
-      // request to use the HttpOnly cookie set by the first response.
-      const bootstrap = () => startGuestChat(organizerSlug);
-
-      const result = navigator.locks
-        ? await navigator.locks.request("clemora-guest-bootstrap", bootstrap)
-        : await bootstrap();
+      const result = await openStorefrontGuestChat(organizerSlug, organizerId);
 
       if (
         threadRef.current &&
@@ -587,6 +592,13 @@ export default function PublicChat({
     setSignInHref(event.currentTarget.getAttribute("href"));
   };
 
+  const guestSignInHref = thread
+    ? storefrontCustomerPath(
+        `/login?guest=${encodeURIComponent(thread.conversation.id)}`,
+        thread.conversation.organizerSlug ?? undefined,
+      )
+    : undefined;
+
   return (
     <>
       <Button
@@ -649,11 +661,11 @@ export default function PublicChat({
                   <p>
                     <a
                       className="cl-action-link cl-action-link--text"
-                      href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      href={guestSignInHref}
                       aria-haspopup="dialog"
                       onClick={openGuestSignIn}
                     >
-                      Sign in to continue your request
+                      Sign in to continue your chat
                     </a>
                   </p>
                 )}
@@ -825,6 +837,7 @@ export default function PublicChat({
                             recommendations={message.catalogRecommendations}
                           />
                           <CatalogBrowseActions
+                            organizerSlug={organizerSlug}
                             message={message}
                             threadRef={messageList}
                           />
@@ -856,7 +869,7 @@ export default function PublicChat({
                     </p>
                     <a
                       className="button button-primary"
-                      href={`/login?guest=${encodeURIComponent(thread.conversation.id)}`}
+                      href={guestSignInHref}
                       aria-haspopup="dialog"
                       onClick={openGuestSignIn}
                     >
@@ -913,7 +926,11 @@ export default function PublicChat({
                   void send();
                 }}
               >
-                <MessageAttachments files={files} onChange={setFiles} />
+                <MessageAttachments
+                  files={files}
+                  onChange={setFiles}
+                  textOnly={thread.conversation.textOnly}
+                />
                 <Textarea
                   variant="plain"
                   rows={1}

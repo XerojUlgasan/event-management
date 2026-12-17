@@ -216,7 +216,10 @@ export function submitReviewedBookingRequestService({
     const body = bookingRequestReceipt(
       reference,
       receiptCopy,
-      organizerReceipt,
+      organizerReceipt ??
+        (conversation.organizer_name
+          ? { organizerName: conversation.organizer_name }
+          : undefined),
     );
     const translatedReply = usableSuggestedReplies([receiptCopy.nextReply]);
     const suggestedReplies =
@@ -227,7 +230,6 @@ export function submitReviewedBookingRequestService({
         : suggestedReplyCopy(receiptCopy.style).receipt;
     const message = await createAssistantMessageInTransactionData(trx, {
       conversationId: scope.conversationId,
-      customerId,
       toolTurn: { turnId, customerMessageId: scope.customerMessageId },
       body,
       suggestedReplies,

@@ -155,7 +155,7 @@ test("a booking review keeps customer language and renders verified details", as
   );
   assert.equal(
     taglishCopy.copy.confirmation,
-    "I-send ko na sa AMAC team para ma-review?",
+    "I-send ko na sa SALIKHA team para ma-review?",
   );
   assert.equal(
     taglishCopy.copy.corrections,
@@ -175,8 +175,15 @@ test("a booking review keeps customer language and renders verified details", as
     bookingReviewPresets.en,
   );
   await assert.rejects(localizeBookingReview(history, signal));
-  const deadline = AbortSignal.timeout(25);
-  await assert.rejects(localizeBookingReview(history, deadline));
+  const deadline = new AbortController();
+
+  const timer = setTimeout(() => deadline.abort(), 25);
+
+  try {
+    await assert.rejects(localizeBookingReview(history, deadline.signal));
+  } finally {
+    clearTimeout(timer);
+  }
 
   const body = bookingReviewBody(
     {
@@ -220,15 +227,26 @@ test("a booking review keeps customer language and renders verified details", as
   assert.match(body, /₱100,000 for everything/u);
   assert.match(
     body,
-    /¿Quieres que envíe la solicitud a AMAC para que la revise\?/u,
+    /¿Quieres que envíe la solicitud a SALIKHA para que la revise\?/u,
   );
   assert.equal(body.match(/\?/gu)?.length, 1);
 });
 
 test("a localized receipt contains the server reference", () => {
+  assert.match(
+    bookingRequestReceipt(
+      "BR-ABC",
+      { style: "en" },
+      {
+        organizerName: "Dapithapon",
+      },
+    ),
+    /submitted for Dapithapon review/u,
+  );
+
   for (const style of ["en", "taglish", "fil"] as const) {
     const receipt = bookingRequestReceipt("BR-ABC", { style });
-    assert.match(receipt, /AMAC/u);
+    assert.match(receipt, /SALIKHA/u);
     assert.match(receipt, /package/u);
     assert.match(receipt, /chat/u);
     assert.match(receipt, /add\\-on/u);
@@ -236,13 +254,13 @@ test("a localized receipt contains the server reference", () => {
 
   assert.match(
     bookingRequestReceipt("BR-ABC", { style: "taglish" }),
-    /AMAC team ang booking request BR-ABC para ma\\-review/u,
+    /SALIKHA team ang booking request BR-ABC para ma\\-review/u,
   );
   assert.match(
     bookingRequestReceipt("BR-ABC", {
       receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
     }),
-    /solicitud BR-ABC se envió a AMAC/u,
+    /solicitud BR-ABC se envió a SALIKHA/u,
   );
   assert.match(
     bookingRequestReceipt("BR-ABC", {
@@ -251,14 +269,14 @@ test("a localized receipt contains the server reference", () => {
       changesGuidance:
         "Para cambiar el paquete o los extras, escribe al equipo AMAC aquí en este chat.",
     }),
-    /Para cambiar el paquete o los extras, escribe al equipo AMAC aquí en este chat/u,
+    /Para cambiar el paquete o los extras, escribe al equipo SALIKHA aquí en este chat/u,
   );
   assert.match(
     bookingRequestReceipt("BR-ABC", {
       style: "other",
       receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
     }),
-    /message AMAC staff here in this chat/u,
+    /message SALIKHA staff here in this chat/u,
   );
   assert.match(
     bookingRequestReceipt("BR-ABC", {
@@ -266,7 +284,7 @@ test("a localized receipt contains the server reference", () => {
       receipt: "Tu solicitud [[reference]] se envió a AMAC para su revisión.",
       changesGuidance: "¿Cambiar el paquete?",
     }),
-    /message AMAC staff here in this chat/u,
+    /message SALIKHA staff here in this chat/u,
   );
   assert.throws(() =>
     bookingRequestReceipt("BR-ABC", {

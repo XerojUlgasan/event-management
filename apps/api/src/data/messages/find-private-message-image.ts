@@ -1,6 +1,6 @@
 import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerReadableConversation } from "./conversation-access.js";
 import type { DB } from "../../db/types.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import {
@@ -25,9 +25,7 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
     ])
     .select(guestIsActive().as("guest_active"))
     .select(storefrontConversation("c").as("is_storefront_inquiry"))
-    .select(
-      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
-    )
+    .select(organizerReadableConversation("c").as("organizer_readable"))
     .where("i.id", "=", id)
     .executeTakeFirst();
 }

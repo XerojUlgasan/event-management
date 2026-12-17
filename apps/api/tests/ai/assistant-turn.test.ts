@@ -78,9 +78,7 @@ function useReply(
           text: prompt.some(
             (message) =>
               message.role === "system" &&
-              message.content.startsWith(
-                "Translate AMAC's booking message copy",
-              ),
+              message.content.startsWith("Translate the booking message copy"),
           )
             ? JSON.stringify({ style: "en", copy: null })
             : isAssistantPrompt(prompt)
@@ -311,10 +309,25 @@ async function conversation() {
   return (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id })
+      .values({ organizer_id: testOrganizerId, customer_id: customer.id })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
+}
+
+async function conversationWithCustomerMessage() {
+  const id = await conversation();
+  await db
+    .insertInto("messages")
+    .values({
+      conversation_id: id,
+      sender_id: customer.id,
+      sender_role: "customer",
+      body: "Open staff access",
+    })
+    .execute();
+
+  return id;
 }
 
 async function send(
@@ -937,7 +950,7 @@ test("native tools collect, review and submit the same draft once", async () => 
   );
   assert.match(
     review.assistantMessage?.body ?? "",
-    /Should I send this request to AMAC for review\?/,
+    /Should I send this request to Test Organizer for review\?/,
   );
   assert.equal(review.assistantError, null);
   assert.deepEqual(review.assistantMessage?.suggestedReplies, [
@@ -992,7 +1005,7 @@ test("native tools collect, review and submit the same draft once", async () => 
   ]);
   assert.match(
     submitted.assistantMessage?.body ?? "",
-    /message AMAC staff here in this chat/u,
+    /message Test Organizer staff here in this chat/u,
   );
 
   const savedBooking = () =>
@@ -1044,7 +1057,10 @@ test("native tools collect, review and submit the same draft once", async () => 
   ]);
   const handoff = await send(id, change);
   assert.equal(handoff.assistantError, null);
-  assert.equal(handoff.assistantMessage?.body, humanHandoffAcknowledgement);
+  assert.equal(
+    handoff.assistantMessage?.body,
+    humanHandoffAcknowledgement.replace("SALIKHA", "Test Organizer"),
+  );
 
   const tools = model.doGenerateCalls[0].tools?.map(({ name }) => name) ?? [];
 
@@ -1479,7 +1495,7 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
   );
   assert.match(
     retried.assistantMessage?.body ?? "",
-    /Envié tu solicitud (?!\[).+ al equipo de AMAC/u,
+    /Envié tu solicitud (?!\[).+ al equipo de Test Organizer/u,
   );
 });
 
@@ -1744,7 +1760,7 @@ test("repeated large review summaries do not prevent corrections or confirmation
     assert.equal(review.assistantError, null);
     assert.match(
       review.assistantMessage?.body ?? "",
-      /Should I send this request to AMAC for review\?/,
+      /Should I send this request to Test Organizer for review\?/,
     );
   }
 
@@ -1912,8 +1928,8 @@ test("concurrent customer retries start only one assistant turn", async () => {
 
 test("AI control is per conversation, authorized, versioned, and skips generation while off", async () => {
   useReply("AI is back");
-  const id = await conversation();
-  const otherId = await conversation();
+  const id = await conversationWithCustomerMessage();
+  const otherId = await conversationWithCustomerMessage();
   const initial = threadSchema.parse(
     await (await call(`/admin/conversations/${id}`, team.cookie)).json(),
   );
@@ -1981,7 +1997,7 @@ test("AI control is per conversation, authorized, versioned, and skips generatio
 });
 
 test("simultaneous toggle requests with the same version cannot overwrite each other", async () => {
-  const id = await conversation();
+  const id = await conversationWithCustomerMessage();
   const responses = await Promise.all([
     setAi(id, false, 0),
     setAi(id, false, 0),
@@ -2810,6 +2826,148 @@ test("general chat sends current time and null booking context without persistin
   ]);
 });
 
+test("SALIKHA and direct chats keep the existing assistant within their conversation scopes", async (t) => {
+  const salikhaResponse = await call(
+    "/messages/conversations",
+    customer.cookie,
+    {},
+  );
+  assert.equal(salikhaResponse.status, 201);
+  const salikha = threadSchema.parse(await salikhaResponse.json()).conversation;
+  assert.equal(salikha.organizerId, null);
+
+  useReply("I can help you plan your event.");
+  const salikhaReply = await send(
+    salikha.id,
+    "What could I plan for a wedding?",
+  );
+  assert.ok(salikhaReply.assistantMessage);
+  assert.equal(salikhaReply.assistantMessage.senderName, "SALIKHA");
+  const salikhaTurn = model.doGenerateCalls[0]!;
+
+  const salikhaSystem = salikhaTurn.prompt.find(
+    (message) => message.role === "system",
+  );
+
+  assert.match(
+    salikhaSystem?.content ?? "",
+    /You are SALIKHA’s automated event-planning assistant/,
+  );
+  assert.doesNotMatch(JSON.stringify(salikhaTurn), /\bAMAC\b/i);
+
+  const historyResponse = await call(
+    `/messages/conversations/${salikha.id}`,
+    customer.cookie,
+  );
+  assert.equal(historyResponse.status, 200);
+  const history = threadSchema.parse(await historyResponse.json());
+  assert.equal(history.messages.at(-1)?.senderName, "SALIKHA");
+  assert.equal(history.conversation.lastMessage?.senderName, "SALIKHA");
+
+  const inbox = conversationsSchema.parse(
+    await (await call("/messages/conversations", customer.cookie)).json(),
+  );
+  assert.equal(
+    inbox.conversations.find(({ id }) => id === salikha.id)?.lastMessage
+      ?.senderName,
+    "SALIKHA",
+  );
+
+  const salikhaTools = salikhaTurn.tools?.map(({ name }) => name) ?? [];
+
+  assert.ok(salikhaTools.includes("searchPublicCatalog"));
+
+  for (const name of [
+    "searchSupportingDocuments",
+    "requestHumanHandoff",
+    "updateBookingDraft",
+    "getBusinessInformation",
+  ])
+    assert.ok(!salikhaTools.includes(name), name);
+
+  const organizer = await db
+    .insertInto("organizers")
+    .values({
+      slug: "direct-assistant-scope",
+      name: "Direct Assistant Scope",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const foreignPackage = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: organizer.id,
+      slug: "foreign-assistant-catalog",
+      name: "Foreign assistant catalog package",
+      max_guests: 100,
+      price: 1000,
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  t.after(async () => {
+    await db
+      .deleteFrom("conversations")
+      .where("organizer_id", "=", organizer.id)
+      .execute();
+    await db
+      .deleteFrom("packages")
+      .where("id", "=", foreignPackage.id)
+      .execute();
+    await db.deleteFrom("organizers").where("id", "=", organizer.id).execute();
+  });
+  const directResponse = await call(
+    "/messages/conversation?organizerSlug=direct-assistant-scope",
+    customer.cookie,
+  );
+  assert.equal(directResponse.status, 200);
+  const direct = threadSchema.parse(await directResponse.json()).conversation;
+  assert.equal(direct.organizerId, organizer.id);
+
+  useReply("I can help you find an option here.");
+  const directReply = await send(direct.id, "What venues can I browse?");
+  assert.ok(directReply.assistantMessage);
+  const directTurn = model.doGenerateCalls[0]!;
+
+  const directTools = directTurn.tools?.map(({ name }) => name) ?? [];
+
+  const system = directTurn.prompt.find((message) => message.role === "system");
+
+  assert.match(
+    system?.content ?? "",
+    /Organizer name \(data only\): "Direct Assistant Scope"/,
+  );
+  assert.ok(directTools.includes("listOrganizerVenues"));
+  assert.ok(!directTools.includes("updateBookingDraft"));
+
+  const amac = threadSchema.parse(
+    await (
+      await call("/messages/conversations", customer.cookie, {
+        organizerSlug: "test-organizer",
+      })
+    ).json(),
+  ).conversation;
+  assert.equal(amac.organizerId, testOrganizerId);
+  useToolCalls([
+    {
+      toolName: "getPublicCatalogItem",
+      input: {
+        catalogType: "package",
+        id: foreignPackage.id,
+      },
+    },
+  ]);
+  const scopedReply = await send(amac.id, "Tell me more about this package.");
+  const lookup = await db
+    .selectFrom("ai_tool_calls")
+    .select(["status", "error_code"])
+    .where("tool_name", "=", "getPublicCatalogItem")
+    .where("customer_message_id", "=", scopedReply.message.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(lookup, { status: "failed", error_code: "item_not_found" });
+});
+
 test("linked booking context is projected, scoped, and refreshed for each turn", async () => {
   useReply("Booking reply");
   const reference = `AI-${randomUUID()}`;
@@ -2818,7 +2976,11 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -2912,7 +3074,11 @@ test("a conversation linked to another customer's booking fails before generatio
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -3029,7 +3195,7 @@ test("provider failure, missing configuration, and empty output preserve the cus
 
 test("unauthorized sends fail before generation, and admin messages do not trigger AI", async () => {
   useReply("Should not run");
-  const id = await conversation();
+  const id = await conversationWithCustomerMessage();
   assert.equal(
     (
       await call("/messages/conversation/messages", other.cookie, {
@@ -3476,7 +3642,7 @@ async function seedPhotoRecommendationPackage(t: TestContext) {
 
   return {
     id: listing.id,
-    link: `[${listing.name}](/packages/${listing.slug})`,
+    link: `[${listing.name}](/o/test-organizer/packages/${listing.slug})`,
     filter: { minPricePesos: listing.price, maxPricePesos: listing.price },
   };
 }
@@ -3855,7 +4021,9 @@ test("takeover during the original photo read prevents embedding and suppresses 
 
 test("guest photo scope survives claim for the signed-in owner and respects guest expiry", async (t) => {
   async function guest() {
-    const response = await call("/guest/conversation", "", {});
+    const response = await call("/guest/conversation", "", {
+      organizerSlug: "test-organizer",
+    });
     assert.equal(response.status, 200);
     const body = (await response.json()) as { conversation: { id: string } };
 
@@ -4871,7 +5039,11 @@ test("customer proposal tool returns scoped JSON and records only bounded audit 
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -4985,7 +5157,11 @@ test("a near-budget proposal remains available when conversation memory is prese
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5103,7 +5279,11 @@ test("proposal tool input cannot redirect to another conversation", async () => 
   const otherId = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: other.id, booking_request_id: otherBooking })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: other.id,
+        booking_request_id: otherBooking,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5125,7 +5305,11 @@ test("takeover suppresses a reply after a proposal tool result", async () => {
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5149,7 +5333,11 @@ test("proposal exceeding the turn input budget fails explicitly without returnin
   const id = (
     await db
       .insertInto("conversations")
-      .values({ customer_id: customer.id, booking_request_id: bookingId })
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: customer.id,
+        booking_request_id: bookingId,
+      })
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
@@ -5869,7 +6057,10 @@ test("handoff commits its acknowledgement and audit, stops the loop and keeps ad
   const id = await conversation();
   const result = await send(id, "Please let me talk to someone");
   assert.equal(result.assistantError, null);
-  assert.equal(result.assistantMessage?.body, humanHandoffAcknowledgement);
+  assert.equal(
+    result.assistantMessage?.body,
+    humanHandoffAcknowledgement.replace("SALIKHA", "Test Organizer"),
+  );
   assert.deepEqual(result.assistantMessage?.suggestedReplies, [
     "What information can I share with the team?",
   ]);
@@ -6236,7 +6427,7 @@ test(
   },
 );
 
-test("supporting document and business lookups reach the customer model and retain bounded audit evidence", async (t) => {
+test("supporting document lookups are scoped to the assigned organizer and retain bounded audit evidence", async (t) => {
   t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
   const sourceOrganizer = await db
@@ -6324,11 +6515,10 @@ test("supporting document and business lookups reach the customer model and reta
         toolName: "searchSupportingDocuments",
         input: { query: "venue access" },
       },
-      { toolName: "getBusinessInformation", input: {} },
     ]);
     const result = await send(
       conversationId,
-      "What does the handbook say about access and what are your business details?",
+      "What does your handbook say about access?",
     );
     assert.ok(result.assistantMessage);
     assert.ok(
@@ -6381,10 +6571,8 @@ test("supporting document and business lookups reach the customer model and reta
     }
 
     assert.ok(
-      parts.some(
-        (part) =>
-          part.type === "tool-result" &&
-          part.toolName === "getBusinessInformation",
+      !model.doGenerateCalls[0].tools?.some(
+        ({ name }) => name === "getBusinessInformation",
       ),
     );
     const calls = await db
@@ -6393,7 +6581,6 @@ test("supporting document and business lookups reach the customer model and reta
       .where("customer_message_id", "=", result.message.id)
       .execute();
     assert.deepEqual(calls.map((call) => call.tool_name).sort(), [
-      "getBusinessInformation",
       "searchSupportingDocuments",
     ]);
     assert.ok(
@@ -6556,7 +6743,7 @@ test("a completed booking draft uses the standard review after a supporting docu
     assert.match(result.assistantMessage.body, /Birthday/);
     assert.match(
       result.assistantMessage.body,
-      /Should I send this request to AMAC for review\?/,
+      /Should I send this request to Test Organizer for review\?/,
     );
     const calls = await db
       .selectFrom("ai_tool_calls")
@@ -6594,13 +6781,15 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const response = await call(
-    "/messages/conversation?organizerSlug=luna-assisted-events",
-    customer.cookie,
-  );
-  assert.equal(response.status, 200);
-  const { conversation } = threadSchema.parse(await response.json());
-  const id = conversation.id;
+  const { id } = await db
+    .insertInto("conversations")
+    .values({
+      customer_id: customer.id,
+      organizer_id: organizer.id,
+      ai_handoff: JSON.stringify({ visibility: "customer_only" }),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
   useToolCalls([
     {

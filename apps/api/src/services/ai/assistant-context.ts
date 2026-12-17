@@ -9,6 +9,7 @@ import { listDeliveredCatalogSearchesData } from "../../data/ai/list-delivered-c
 import { listLatestDeliveredPhotoSearchesData } from "../../data/ai/list-latest-delivered-photo-searches.js";
 import { searchPublicCatalogInputSchema } from "./search-public-catalog.js";
 import { getPublicCatalogItemInputSchema } from "./get-public-catalog-item.js";
+import { publicCatalogMarkdownLink } from "./organizer-catalog-scope.js";
 
 const shownItemSchema = z.object({
   id: z.uuid(),
@@ -26,9 +27,9 @@ async function deliveredShortlist(
   reply: { replyBody: string; replyId: string },
 ) {
   // The model may reorder, omit or combine search results in its answer.
-  const links = [
-    ...reply.replyBody.matchAll(/\]\((\/(?:packages|services)\/[^()\s]+)\)/gu),
-  ].map((match) => match[1]);
+  const links = [...reply.replyBody.matchAll(publicCatalogMarkdownLink)].map(
+    (match) => match[2],
+  );
 
   if (!links.length) return undefined;
 

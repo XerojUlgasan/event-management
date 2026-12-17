@@ -49,11 +49,13 @@ export async function getConversationThreadService(
   return {
     conversation: conversationDto(
       conversation,
-      latest ? messageDto(latest) : null,
+      latest ? messageDto(latest, conversation.organizer_id) : null,
       0,
       viewer,
     ),
-    messages: page.items.map(messageDto).reverse(),
+    messages: page.items
+      .map((row) => messageDto(row, conversation.organizer_id))
+      .reverse(),
     nextCursor: page.nextCursor,
   };
 }

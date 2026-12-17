@@ -1,6 +1,21 @@
 ---
 import "../styles/app.css";
 import App from "../components/app/App.tsx";
+import {
+  defaultWorkspaceTitle,
+  workspaceStorefrontSlug,
+} from "../components/auth/workspace-title";
+import { loadPublicOrganizerDetails } from "../lib/server/organizers/load-public-organizer-details";
+
+const { pathname, search } = Astro.url;
+
+const storefrontSlug = workspaceStorefrontSlug(pathname, search);
+
+const organizer = storefrontSlug
+  ? await loadPublicOrganizerDetails(storefrontSlug)
+  : null;
+
+const initialBrandName = organizer?.name || defaultWorkspaceTitle;
 ---
 
 <!doctype html>
@@ -9,14 +24,15 @@ import App from "../components/app/App.tsx";
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Styled by AMAC</title>
+    <link rel="icon" href="/salikha-mark.svg" type="image/svg+xml" />
+    <title>{defaultWorkspaceTitle}</title>
   </head>
   <body>
     <App
       client:only="react"
-      initialPath={Astro.url.pathname}
-      initialSearch={Astro.url.search}
+      initialPath={pathname}
+      initialSearch={search}
+      initialBrandName={initialBrandName}
     />
   </body>
 </html>

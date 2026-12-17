@@ -5,6 +5,7 @@ import {
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { messageDto } from "../../utils/message-dto.js";
+import { organizerReadableConversation } from "./conversation-access.js";
 import { selectMessageColumnsData } from "./select-message-columns.js";
 
 export async function publishConversationMessageData(
@@ -18,7 +19,13 @@ export async function publishConversationMessageData(
       "conversation.id",
       "m.conversation_id",
     )
-    .where("conversation.customer_id", "is not", null)
+    .select("conversation.organizer_id as conversation_organizer_id")
+    .where((eb) =>
+      eb.or([
+        eb("conversation.customer_id", "is not", null),
+        organizerReadableConversation("conversation"),
+      ]),
+    )
     .where("m.id", "=", messageId)
     .where(
       sql<boolean>`
@@ -34,7 +41,7 @@ export async function publishConversationMessageData(
     type: CONVERSATION_MESSAGE_ADDED,
     delivery: "inline",
     conversationId,
-    message: messageDto(row),
+    message: messageDto(row, row.conversation_organizer_id),
   });
 
   if (!parsed.success) {

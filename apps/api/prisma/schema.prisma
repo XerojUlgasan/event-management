@@ -106,8 +106,8 @@ model OrganizerMembership {
 }
 
 model Conversation {
-  organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
-  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  organizerId String? @map("organizer_id") @db.Uuid
+  organizer Organizer? @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   customerId      String?   @map("customer_id") @db.Uuid
   aiEnabled       Boolean   @default(true) @map("ai_enabled")

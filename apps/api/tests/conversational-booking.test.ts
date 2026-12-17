@@ -4,6 +4,7 @@ import {
 } from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { testOrganizerId } from "./helpers/test-organizer.js";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
@@ -130,6 +131,7 @@ async function thread(customerId: string | null, guestIdentityId?: string) {
   return db
     .insertInto("conversations")
     .values({
+      organizer_id: testOrganizerId,
       customer_id: customerId,
       guest_identity_id: guestIdentityId ?? null,
     })
@@ -439,7 +441,7 @@ test("a partial request stays private, then an assessed chat confirmation promot
     "Acoustic duo",
     "2 hours",
     "Blue decor at the end",
-    "Should I send this request to AMAC for review?",
+    "Should I send this request to Test Organizer for review?",
   ])
     assert.ok(summary.body.includes(value), `Summary is missing ${value}`);
 
@@ -1557,10 +1559,13 @@ test(
       assert.equal(draft.submitted_at, null);
 
       const result = await send("Yes, submit", review.assistantMessage.id);
-      assert.match(result.assistantMessage.body, /submitted for AMAC review/);
       assert.match(
         result.assistantMessage.body,
-        /message AMAC staff here in this chat/u,
+        /submitted for Test Organizer review/,
+      );
+      assert.match(
+        result.assistantMessage.body,
+        /message Test Organizer staff here in this chat/u,
       );
       const submitted = await linkedBooking(conversation.id);
       assert.equal(submitted.id, draft.id);
@@ -1586,7 +1591,7 @@ test(
       assert.equal(change.assistantError, null);
       assert.match(
         change.assistantMessage.body,
-        /passed this conversation to the AMAC team for review/u,
+        /passed this conversation to the Test Organizer team for review/u,
       );
       const staffThread = await read(
         await call(`/admin/conversations/${conversation.id}`, admin),

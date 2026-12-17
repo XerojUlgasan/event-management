@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   AssistantTyping,
@@ -93,6 +94,12 @@ function preview(conversation: ChatConversation) {
   );
 }
 
+function conversationHost(conversation: ChatConversation | null) {
+  return !conversation?.organizerId
+    ? "SALIKHA"
+    : (conversation?.organizerName ?? "Organizer");
+}
+
 const handoffReason = {
   customer_requested: "Customer requested a person",
   needs_admin_review: "Requires an admin decision",
@@ -127,6 +134,9 @@ export function MessagesWorkspace({
   onNewChat,
   newChatBusy = false,
   newConversation = false,
+  newChatOrganizer,
+  newChatOrganizerPicker,
+  onChangeNewChatRecipient,
   newChatRequested = false,
   onSendNewConversation,
   sendDisabled = false,
@@ -188,6 +198,9 @@ export function MessagesWorkspace({
   onNewChat?: () => void;
   newChatBusy?: boolean;
   newConversation?: boolean;
+  newChatOrganizer?: { slug: string; name: string };
+  newChatOrganizerPicker?: ReactNode;
+  onChangeNewChatRecipient?: () => void;
   newChatRequested?: boolean;
   onSendNewConversation?: (body: string, files: File[]) => Promise<boolean>;
   sendDisabled?: boolean;
@@ -201,11 +214,21 @@ export function MessagesWorkspace({
 }) {
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
+  const organizerInstructionId = useId();
   const detailsPanelId = useId();
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const visibleQuotationId = requestedQuotationId ?? quotationId;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const draftKey = newConversation ? "" : activeId;
+  const newChatDraftKey = newChatOrganizer
+    ? `new:${newChatOrganizer.slug}`
+    : "";
+  const showOrganizerPicker = Boolean(newChatOrganizerPicker);
+  const canChangeRecipient = Boolean(onChangeNewChatRecipient);
+  const draftKey = newConversation
+    ? showOrganizerPicker
+      ? null
+      : newChatDraftKey
+    : activeId;
   const draft = draftKey === null ? "" : (drafts[draftKey] ?? "");
   const reviewPins = useRef<Record<string, string | null | undefined>>({});
   const respondedToSuggestion = useRef<Record<string, string>>({});
@@ -261,10 +284,20 @@ export function MessagesWorkspace({
     conversations.find((item) => item.id === activeId) ??
     null;
 
-  const agentProfile = useAgentProfile(!active?.isOrganizerAssistant);
-  const assistantLabel = active?.isOrganizerAssistant
-    ? "AI assistant"
-    : agentProfile.senderLabel;
+  const agentProfile = useAgentProfile(
+    !!active?.organizerId &&
+      !!active.bookingRequestId &&
+      !active.isOrganizerAssistant,
+  );
+  const assistantLabel = !active?.organizerId
+    ? "SALIKHA · AI assistant"
+    : active?.organizerId &&
+        !active.bookingRequestId &&
+        !active.isOrganizerAssistant
+      ? conversationHost(active)
+      : active?.isOrganizerAssistant
+        ? "AI assistant"
+        : agentProfile.senderLabel;
 
   const aiReplyPending =
     !!activeId &&
@@ -274,23 +307,33 @@ export function MessagesWorkspace({
   const detailsOpen =
     context?.conversationId === active?.id && context?.view === "details";
   const composerDisabled = newConversation
-    ? !onSendNewConversation
+    ? showOrganizerPicker || !onSendNewConversation
     : !activeId || (!isTeam && sending) || sendDisabled;
   const suggestedMessage =
     isTeam && active && !composerDisabled && !aiReplyPending
       ? latestSuggestedReplyMessage(messages)
       : undefined;
   const activeName = isTeam
-    ? (active?.organizerName ?? "Organizer")
+    ? conversationHost(active)
     : (active?.customerName ?? "Messages");
-  const activeDetail = isTeam
-    ? active?.eventType || "Events and catering support"
-    : [active?.eventType, active?.customerEmail].filter(Boolean).join(" · ") ||
-      (active
-        ? active.customerId
-          ? "General inquiry"
-          : "Anonymous inquiry"
-        : "Choose a conversation to reply");
+  const activeDetail =
+    active?.organizerId &&
+    !active.bookingRequestId &&
+    !active.isOrganizerAssistant
+      ? "Storefront chat"
+      : isTeam
+        ? active?.eventType ||
+          (!active?.organizerId
+            ? "Event planning"
+            : "Events and catering support")
+        : [active?.eventType, active?.customerEmail]
+            .filter(Boolean)
+            .join(" · ") ||
+          (active
+            ? active.customerId
+              ? "General inquiry"
+              : "Anonymous inquiry"
+            : "Choose a conversation to reply");
   const avatar = initialsFromName(activeName);
   const [bookingConversationId, setBookingConversationId] = useState<
     string | null
@@ -449,11 +492,13 @@ export function MessagesWorkspace({
   useLayoutEffect(() => {
     if (!newChatRequested) return;
 
-    const focus = window.matchMedia(messagesNarrowQuery).matches
-      ? welcomeHeading.current
-      : composer.current;
+    const focus =
+      showOrganizerPicker ||
+      (!canChangeRecipient && window.matchMedia(messagesNarrowQuery).matches)
+        ? welcomeHeading.current
+        : composer.current;
     focus?.focus({ preventScroll: true });
-  }, [newChatRequested]);
+  }, [newChatRequested, showOrganizerPicker, canChangeRecipient]);
 
   useLayoutEffect(() => {
     if (newConversation || welcomeComposerPosition.current === null) return;
@@ -485,7 +530,8 @@ export function MessagesWorkspace({
     const sentFiles = suggestion ? [] : files;
 
     if (newConversation && onSendNewConversation) {
-      if ((!body && !sentFiles.length) || newChatBusy) return;
+      if (composerDisabled || (!body && !sentFiles.length) || newChatBusy)
+        return;
 
       setSendError("");
       welcomeComposerPosition.current =
@@ -493,8 +539,8 @@ export function MessagesWorkspace({
 
       try {
         if (await onSendNewConversation(body, sentFiles)) {
-          setDrafts((previous) => ({ ...previous, "": "" }));
-          setFileDrafts((previous) => ({ ...previous, "": [] }));
+          setDrafts((previous) => ({ ...previous, [newChatDraftKey]: "" }));
+          setFileDrafts((previous) => ({ ...previous, [newChatDraftKey]: [] }));
           composer.current?.focus({ preventScroll: true });
         } else {
           welcomeComposerPosition.current = null;
@@ -628,14 +674,17 @@ export function MessagesWorkspace({
         </div>
       )}
       {conversations.map((conversation) => {
+        const host = conversationHost(conversation);
         const name = isTeam
           ? conversation.eventType ||
+            ((!conversation.organizerId || !conversation.bookingRequestId) &&
+              host) ||
             (conversation.isOrganizerAssistant && conversation.organizerName) ||
             "General questions"
           : conversation.customerName;
-        const conversationAvatar = isTeam
-          ? initialsFromName(conversation.organizerName ?? "Organizer")
-          : initialsFromName(conversation.customerName);
+        const conversationAvatar = initialsFromName(
+          isTeam ? host : conversation.customerName,
+        );
 
         return (
           <Button
@@ -1074,6 +1123,7 @@ export function MessagesWorkspace({
                     />
                     {viewerRole === "customer" && (
                       <CatalogBrowseActions
+                        organizerSlug={active?.organizerSlug}
                         message={message}
                         threadRef={thread}
                       />
@@ -1179,13 +1229,41 @@ export function MessagesWorkspace({
             }
           >
             {newConversation && (
-              <div>
+              <div className="messages-welcome-intro">
+                {(showOrganizerPicker || canChangeRecipient) && (
+                  <MessageBack onClick={onBack} />
+                )}
                 <h2 ref={welcomeHeading} tabIndex={-1}>
                   What are you planning?
                 </h2>
-                <p>Ask about packages, dates, or your event.</p>
+                {showOrganizerPicker ? (
+                  <p id={organizerInstructionId}>
+                    Choose an organizer to start.
+                  </p>
+                ) : (
+                  <p>
+                    <span>
+                      Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or
+                      your event.
+                    </span>
+                    {onChangeNewChatRecipient && (
+                      <Button
+                        variant="plain"
+                        size="small"
+                        onClick={() => {
+                          setSendError("");
+                          onChangeNewChatRecipient();
+                        }}
+                        disabled={newChatBusy}
+                      >
+                        Change recipient
+                      </Button>
+                    )}
+                  </p>
+                )}
               </div>
             )}
+            {newChatOrganizerPicker}
             {sendError && (
               <p className="messages-send-error" role="alert">
                 {sendError}
@@ -1218,7 +1296,11 @@ export function MessagesWorkspace({
                   ref={composer}
                   rows={1}
                   aria-label="Write a message"
-                  aria-describedby={composerShortcutId}
+                  aria-describedby={
+                    showOrganizerPicker
+                      ? organizerInstructionId
+                      : composerShortcutId
+                  }
                   placeholder={newConversation ? "Ask a question…" : "Message…"}
                   value={draft}
                   disabled={composerDisabled}

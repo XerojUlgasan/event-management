@@ -13,6 +13,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
+export const Organizer: Story = {
+  args: { name: "Dapithapon Coastal Events" },
+};
+
 export const Compact: Story = {
   decorators: [
     (Story) => (

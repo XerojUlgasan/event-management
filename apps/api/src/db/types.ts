@@ -146,7 +146,7 @@ export interface Conversations {
   guest_identity_id: string | null;
   id: Generated<string>;
   inquiry_attention: Json | null;
-  organizer_id: Generated<string>;
+  organizer_id: string | null;
   updated_at: Generated<Timestamp>;
 }
 

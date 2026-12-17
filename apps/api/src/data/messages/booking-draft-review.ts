@@ -94,7 +94,6 @@ export function reviewBookingDraftData({
     await finishToolCallData(trx, { id: callId, status: "succeeded", output });
     const message = await createAssistantMessageInTransactionData(trx, {
       conversationId: scope.conversationId,
-      customerId: conversation.customer_id,
       toolTurn: { turnId, customerMessageId: scope.customerMessageId },
       suggestedReplies,
       body: bookingReviewBody(
@@ -102,6 +101,7 @@ export function reviewBookingDraftData({
         resolved,
         !!scope.guestIdentityId,
         copy,
+        conversation.organizer_name ?? undefined,
       ),
     });
     abortSignal?.throwIfAborted();

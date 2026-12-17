@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Brand, Button, NotificationProvider } from "@event-management/ui";
 
+import { getPublicOrganizerCatalog } from "../../lib/data/catalog/public-discovery";
 import { claimGuestChat } from "../../lib/data/messages/guest";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
+  customerConversationPath,
   interceptWorkspaceLink,
   navigateWorkspace,
+  storefrontCustomerPath,
   useWorkspaceLocation,
 } from "../../lib/navigation/workspace-navigation";
 import {
@@ -24,6 +27,7 @@ import {
   allowedWorkspacePath,
   appHome,
   canUseCustomerWorkspace,
+  customerPaths,
   customerTab,
   isCustomerWorkspacePath,
   isStorefrontInquiryLogin,
@@ -34,16 +38,62 @@ import {
   showsWorkspaceLoginToggle,
   workspaceLoginMode,
 } from "./routes";
+import {
+  defaultWorkspaceTitle,
+  workspaceStorefrontSlug,
+} from "../auth/workspace-title";
 
 export default function App({
   initialPath,
   initialSearch,
+  initialBrandName,
 }: {
   initialPath: string;
   initialSearch: string;
+  initialBrandName: string;
 }) {
   const location = useWorkspaceLocation(`${initialPath}${initialSearch}`);
   const previousPath = useRef(location.path);
+  const initialStorefrontSlug = workspaceStorefrontSlug(
+    initialPath,
+    initialSearch,
+  );
+  const storefrontSlug = workspaceStorefrontSlug(
+    location.path,
+    location.search,
+  );
+  const [storefrontBrand, setStorefrontBrand] = useState<{
+    slug: string;
+    name: string;
+  } | null>(null);
+  const brandName =
+    storefrontSlug === initialStorefrontSlug
+      ? initialBrandName
+      : storefrontBrand && storefrontBrand.slug === storefrontSlug
+        ? storefrontBrand.name
+        : defaultWorkspaceTitle;
+
+  useEffect(() => {
+    if (!storefrontSlug || storefrontSlug === initialStorefrontSlug) return;
+
+    let active = true;
+    void getPublicOrganizerCatalog(storefrontSlug)
+      .then((catalog) => {
+        if (active && catalog?.organizer.name)
+          setStorefrontBrand({
+            slug: storefrontSlug,
+            name: catalog.organizer.name,
+          });
+      })
+      .catch(() => {
+        // Use the platform name if the storefront cannot be loaded.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialStorefrontSlug, storefrontSlug]);
+
   useEffect(() => {
     document.addEventListener("click", interceptWorkspaceLink);
 
@@ -88,6 +138,7 @@ export default function App({
           path={normalizePath(location.path)}
           search={location.search}
           hash={location.hash}
+          brandName={brandName}
         />
       </AuthProvider>
     </NotificationProvider>
@@ -98,10 +149,12 @@ function Workspace({
   path,
   search,
   hash,
+  brandName,
 }: {
   path: string;
   search: string;
   hash: string;
+  brandName: string;
 }) {
   const { status, profile, signOut } = useAuth();
   const guestId =
@@ -109,6 +162,9 @@ function Workspace({
   const storefrontLogin = path === "/login" && isStorefrontInquiryLogin(search);
   const storefrontIntent = storefrontLogin
     ? parseStorefrontIntent(search)
+    : null;
+  const storefrontDashboardHref = storefrontIntent
+    ? storefrontCustomerPath(customerPaths.Home, storefrontIntent.organizerSlug)
     : null;
   const storefrontInquiryHref = storefrontIntent
     ? storefrontResumeHref(storefrontIntent)
@@ -144,10 +200,13 @@ function Workspace({
       let active = true;
       setClaimError("");
       void claimGuestChat(guestId)
-        .then(({ conversationId }) => {
+        .then(({ conversationId, organizerSlug }) => {
           if (active)
             window.location.replace(
-              `/app/messages?conversation=${encodeURIComponent(conversationId)}`,
+              storefrontCustomerPath(
+                customerConversationPath(conversationId),
+                organizerSlug,
+              ),
             );
         })
         .catch(() => {
@@ -163,14 +222,15 @@ function Workspace({
     }
 
     if (path === "/login") {
+      let storefrontReturnHref = canUseCustomerWorkspace(profile)
+        ? storefrontDashboardHref
+        : null;
+
+      if (storefrontIntent && hasStorefrontInquiryDraft(storefrontIntent))
+        storefrontReturnHref = storefrontInquiryHref;
+
       window.location.replace(
-        loginReturnPath(
-          profile,
-          search,
-          storefrontIntent && hasStorefrontInquiryDraft(storefrontIntent)
-            ? storefrontInquiryHref
-            : null,
-        ),
+        loginReturnPath(profile, search, storefrontReturnHref),
       );
 
       return;
@@ -190,6 +250,7 @@ function Workspace({
     guestId,
     claimAttempt,
     storefrontInquiryHref,
+    storefrontDashboardHref,
   ]);
 
   const handleSignOut = async () => {
@@ -225,6 +286,7 @@ function Workspace({
 
     return (
       <AuthPage
+        brandName={brandName}
         initialMode={mode}
         workspaceMode={
           showsWorkspaceLoginToggle(search)
@@ -267,11 +329,7 @@ function Workspace({
               variant="link"
               onClick={() => {
                 void signOut()
-                  .then(() =>
-                    window.location.assign(
-                      `/login?guest=${encodeURIComponent(guestId)}`,
-                    ),
-                  )
+                  .then(() => window.location.assign(`/login${search}`))
                   .catch(() => {});
               }}
             >

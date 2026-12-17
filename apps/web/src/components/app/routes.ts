@@ -304,7 +304,7 @@ export function organizerEntryPath(intent: OrganizerLoginIntent) {
 export function loginReturnPath(
   profile: WorkspaceProfile,
   search: string,
-  storefrontInquiryHref: string | null = null,
+  storefrontReturnHref: string | null = null,
 ) {
   const params = new URLSearchParams(search);
   const mode = workspaceLoginMode(search);
@@ -315,8 +315,8 @@ export function loginReturnPath(
   if (showsWorkspaceLoginToggle(search) && canUseCustomerWorkspace(profile))
     return customerPaths["My events"];
 
-  if (storefrontInquiryHref && isStorefrontInquiryLogin(search))
-    return storefrontInquiryHref;
+  if (storefrontReturnHref && isStorefrontInquiryLogin(search))
+    return storefrontReturnHref;
 
   if (canUseCustomerWorkspace(profile)) {
     const book = params.get("book");

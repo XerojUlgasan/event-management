@@ -6,7 +6,7 @@ export const createBookingConversationData = (
   values: {
     customer_id: string;
     booking_request_id: string;
-    organizer_id?: string;
+    organizer_id: string;
     ai_enabled?: boolean;
   },
 ) => db.insertInto("conversations").values(values).execute();

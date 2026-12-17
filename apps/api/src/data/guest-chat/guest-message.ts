@@ -9,6 +9,7 @@ import type { GuestDatabase } from "./guest-conversation.js";
 import { GUEST_CUSTOMER_MESSAGE_LIMIT } from "@event-management/contracts/guest-chat";
 import { GuestChatError, lockGuestConversation } from "./guest-conversation.js";
 import { selectMessageColumnsData } from "../messages/select-message-columns.js";
+import { publishConversationMessageData } from "../messages/publish-conversation-message.js";
 
 export async function saveGuestMessageData(
   db: GuestDatabase,
@@ -134,6 +135,8 @@ export async function saveGuestMessageData(
         completed: !conversation.ai_enabled,
       })
       .execute();
+
+    await publishConversationMessageData(trx, id, message.id);
 
     return {
       conversation: { ...updated, last_activity_at: message.created_at },

@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import type { OrganizerDetails } from "@event-management/contracts/organizer-details";
 import { AuthProvider } from "../../../lib/auth/AuthProvider";
 import { catalogMediaSrc } from "../../../lib/data/catalog/media";
+import { storefrontCustomerPath } from "../../../lib/navigation/workspace-navigation";
 import {
   capacityLabel,
   organizerListingPrice,
@@ -26,6 +27,7 @@ import {
   type StorefrontIntent,
 } from "../../../lib/services/salikha/storefront-intent";
 import { AccountLink } from "../../auth/PublicAccountLink";
+import { customerPaths } from "../../app/routes";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import { resolveSections } from "../../catalog/CatalogContent";
 import {
@@ -204,6 +206,7 @@ function OrganizerStorefrontContent({
               </a>
               {inquiry}
               <PublicChat
+                organizerId={organizer.id}
                 organizerSlug={organizer.slug}
                 organizerName={organizer.name}
               />
@@ -246,7 +249,7 @@ function OrganizerStorefrontContent({
         <a href={base} className="salikha-storefront-brand">
           {organizer.slug === "styled-by-amac" &&
           organizer.name === "Styled by AMAC" ? (
-            <Brand />
+            <Brand name={organizer.name} amacLogo />
           ) : (
             organizer.name
           )}
@@ -264,7 +267,14 @@ function OrganizerStorefrontContent({
           {contactLink}
         </nav>
         <div className="header-actions">
-          <AccountLink loginHref={loginHref} className="button button-link" />
+          <AccountLink
+            loginHref={loginHref}
+            customerHref={storefrontCustomerPath(
+              customerPaths.Home,
+              organizer.slug,
+            )}
+            className="button button-link"
+          />
           <details className="public-mobile-nav">
             <summary aria-label="Open storefront navigation">
               <Icon name="menu" />

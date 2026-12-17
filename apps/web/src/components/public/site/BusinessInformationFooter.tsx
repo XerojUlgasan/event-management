@@ -177,7 +177,7 @@ export function BusinessInformationFooter({
         </nav>
 
         <small className="business-information-footer-copy">
-          © {year} Styled by AMAC
+          © {year} SALIKHA
         </small>
       </section>
     </footer>

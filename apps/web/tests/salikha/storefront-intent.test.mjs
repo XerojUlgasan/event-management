@@ -313,12 +313,12 @@ test("review remains editable and resumes without sending until the customer act
   assert.match(container.textContent, /Under review/);
   assert.ok(
     container.querySelector(
-      'a[href="/app/messages?conversation=saved-thread"]',
+      'a[href="/app/messages?conversation=saved-thread&storefront=first-organizer"]',
     ),
   );
   assert.ok(
     container.querySelector(
-      'a[href="/app/events?bookingRequest=saved-inquiry"]',
+      'a[href="/app/events?bookingRequest=saved-inquiry&storefront=first-organizer"]',
     ),
   );
   assert.equal(service.readStorefrontInquiryDraft(context), null);

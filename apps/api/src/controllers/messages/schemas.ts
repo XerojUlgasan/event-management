@@ -28,9 +28,9 @@ export const customerMessageBodySchema = messageBodySchema
 export const messageSchema = chatMessageSchema;
 
 export const conversationSchema = z.object({
-  organizerId: z.string().uuid(),
-  organizerSlug: z.string(),
-  organizerName: z.string(),
+  organizerId: z.string().uuid().nullable(),
+  organizerSlug: z.string().nullable(),
+  organizerName: z.string().nullable(),
   isOrganizerAssistant: z.boolean(),
   textOnly: z.boolean(),
   id: z.string().uuid(),

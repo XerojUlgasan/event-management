@@ -72,6 +72,27 @@ export const WholeCardPreview: Story = {
   },
 };
 
+export const SelectableListing: Story = {
+  render: () => {
+    const [selected, setSelected] = useState(false);
+
+    return (
+      <>
+        <ListingCard
+          title="Garden Events"
+          icon="users"
+          metadata="Davao City"
+          selection={{
+            label: "Choose Garden Events",
+            onClick: () => setSelected(true),
+          }}
+        />
+        <p role="status">{selected ? "Garden Events selected" : ""}</p>
+      </>
+    );
+  },
+};
+
 export const NarrowManagementCard: Story = {
   decorators: [
     (Story) => (
