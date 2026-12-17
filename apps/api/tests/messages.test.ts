@@ -134,7 +134,10 @@ before(async () => {
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
 
-  async function session(role: string, name: string) {
+  async function session(
+    role: "admin" | "customer" | "super_admin",
+    name: string,
+  ) {
     const token = randomUUID();
     const user = await db
       .insertInto("users")
@@ -1051,6 +1054,70 @@ test("old general threads stay available", async () => {
     ).created_at.toISOString(),
     old.toISOString(),
   );
+});
+
+test("multi-day booking appears once in the organizer inbox", async () => {
+  const booking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          submissionKey: randomUUID(),
+          eventType: "Wedding",
+          requestedDays: [
+            { date: "2099-02-02", packageId, guestCount: 50 },
+            { date: "2099-02-01", packageId, guestCount: 80 },
+          ],
+          timeZone: "Asia/Manila",
+          contactName: "Customer",
+          phoneNumber: "09123456789",
+        },
+        chatCustomerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+  const customerList = await read(
+    await call("/messages/conversations", "GET", undefined, chatCustomerCookie),
+    200,
+  );
+  const linked = customerList.conversations.find(
+    (row: any) => row.bookingRequestId === booking.id,
+  );
+  assert.ok(linked);
+  assert.equal(linked.eventPreferredDate, "2099-02-01");
+  await read(
+    await call(
+      "/messages/conversation/messages",
+      "POST",
+      {
+        body: "Two event days",
+        conversationId: linked.id,
+      },
+      chatCustomerCookie,
+    ),
+    201,
+  );
+  const organizerList = await read(
+    await call("/admin/conversations", "GET", undefined, adminCookie),
+    200,
+  );
+  assert.equal(
+    organizerList.conversations.filter((row: any) => row.id === linked.id)
+      .length,
+    1,
+  );
+  const foreign = await read(
+    await call(
+      `/messages/conversations?bookingRequestId=${booking.id}`,
+      "GET",
+      undefined,
+      otherCustomerCookie,
+    ),
+    200,
+  );
+  assert.equal(foreign.conversations.length, 0);
 });
 
 test("old booking conversations remain available", async () => {
