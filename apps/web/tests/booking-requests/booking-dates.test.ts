@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   dateError,
   earliestSelectableEventDate,
+  requestedDateErrors,
 } from "../../src/lib/utils/booking-requests/booking-dates";
 
 test("validates independent nonconsecutive future dates and rejects duplicates and invalid dates", () => {
@@ -23,6 +24,19 @@ test("validates independent nonconsecutive future dates and rejects duplicates a
   assert.equal(
     dateError("2026-11-30", 0, ["2026-11-30"], earliest),
     "Choose 2026-12-01 or later.",
+  );
+});
+
+test("a request requires a date for each event day", () => {
+  const now = new Date("2026-11-30T15:00:00Z");
+  assert.match(
+    requestedDateErrors({ dates: [""] }, now)["eventDate-1"],
+    /valid date/,
+  );
+  assert.deepEqual(requestedDateErrors({ dates: ["2026-12-01"] }, now), {});
+  assert.match(
+    requestedDateErrors({ dates: ["2026-12-01", ""] }, now)["eventDate-2"],
+    /valid date/,
   );
 });
 

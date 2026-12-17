@@ -66,7 +66,7 @@ export function BookingDetails({
   initialSection?: "overview" | "quotation";
   onClose: () => void;
   onRestoreFocus: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   onSaved: (item: BookingRequest) => void;
   requestActions: ReactNode;
 }) {
@@ -215,7 +215,7 @@ export function BookingDetails({
                             <Button
                               variant="secondary"
                               icon="message"
-                              onClick={() => onOpenChat(item.reference)}
+                              onClick={() => onOpenChat(item.id)}
                             >
                               Open chat
                             </Button>

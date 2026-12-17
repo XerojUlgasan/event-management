@@ -48,7 +48,7 @@ export function BookingList(props: {
   admin?: boolean;
   readOnly?: boolean;
   onExplore?: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   requestedId?: string | null;
   refreshKey?: number;
 }) {
@@ -64,7 +64,7 @@ function BookingCards({
   refreshKey = 0,
 }: {
   onExplore?: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   requestedId?: string | null;
   refreshKey?: number;
 }) {
