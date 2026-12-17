@@ -16,6 +16,8 @@ import {
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
 import type { StorefrontListing } from "../../data/salikha/storefront";
 import {
+  type DateSelection,
+  restoreDraftDates,
   requestedDateErrors,
   requestedDateFields,
   maxInquiryDates,
@@ -38,7 +40,6 @@ export const inquiryFieldLimits = {
   eventType: MAX_EVENT_TYPE_LENGTH,
   contactName: MAX_CONTACT_NAME_LENGTH,
   phoneNumber: MAX_PHONE_NUMBER_LENGTH,
-  datePreference: MAX_PREFERRED_VENUE_LOCATION_LENGTH,
   venueDetails: MAX_PREFERRED_VENUE_LOCATION_LENGTH,
   budget: MAX_EVENT_TYPE_LENGTH,
   details: MAX_SPECIAL_REQUESTS_LENGTH,
@@ -46,13 +47,11 @@ export const inquiryFieldLimits = {
 
 export type InquiryFields = {
   [Field in keyof typeof inquiryFieldLimits]: string;
-} & {
-  dates: string[];
-  dateFlexible: boolean;
-  venueMode: "" | "outside" | "need_venue";
-  guestCount: string;
-  timeZone: string;
-};
+} & DateSelection & {
+    venueMode: "" | "outside" | "need_venue";
+    guestCount: string;
+    timeZone: string;
+  };
 
 export type InquirySelection = {
   id: string;
@@ -224,11 +223,7 @@ export function inquiryFieldErrors(
       : "Enter a phone number.";
 
   for (const [key, max] of Object.entries(inquiryFieldLimits)) {
-    if (
-      (key === "datePreference" && !fields.dateFlexible) ||
-      (key === "venueDetails" && (venue || !fields.venueMode))
-    )
-      continue;
+    if (key === "venueDetails" && (venue || !fields.venueMode)) continue;
 
     const value = fields[key as keyof typeof inquiryFieldLimits];
 
@@ -351,7 +346,6 @@ function validStoredFields(fields: InquiryFields | undefined) {
 
       return typeof value === "string" && value.length <= limit;
     }) &&
-    typeof fields.dateFlexible === "boolean" &&
     ["", "outside", "need_venue"].includes(fields.venueMode) &&
     typeof fields.guestCount === "string" &&
     fields.guestCount.length <= 16 &&
@@ -429,6 +423,8 @@ function readStoredDraft(key: string | null): {
     draft.editing !== "extras"
   )
     delete draft.editing;
+
+  draft.fields = restoreDraftDates(draft.fields);
 
   return saved;
 }

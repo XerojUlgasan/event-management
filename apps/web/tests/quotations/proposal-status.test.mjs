@@ -1507,7 +1507,7 @@ test("canceling a pending preparation ignores its late response", async () => {
   assert.equal(writes().length, 0);
 });
 
-for (const mode of ["unknown", "flexible", "multiple"]) {
+for (const mode of ["unknown", "resumed", "multiple"]) {
   test(`manual booking submits ${mode} dates without a duration prompt`, async () => {
     scenario = {
       intercept(path) {
@@ -1520,41 +1520,66 @@ for (const mode of ["unknown", "flexible", "multiple"]) {
           return Promise.resolve(json({ bookingRequest: { id: "saved" } }));
       },
     };
+
+    if (mode === "resumed") {
+      sessionStorage.setItem(
+        "clemora-booking-draft",
+        JSON.stringify({
+          item: { id: "package", updatedAt: "2026-01-01", maxGuests: 50 },
+          fields: {
+            eventType: "Wedding",
+            dates: ["2099-05-23"],
+            dateFlexible: true,
+            datePreference: "Late May",
+            contactName: "Ana Reyes",
+            phoneNumber: "9171234567",
+            specialRequests: "Garden seating",
+          },
+        }),
+      );
+    }
+
     await render(BookingRequestDialog, {
       item: null,
+      resume: mode === "resumed",
       conversationId: "manual",
       onClose() {},
     });
-    await change("Event type", "Wedding");
-    assert.doesNotMatch(document.body.textContent, /Event duration/);
 
-    if (mode === "flexible") {
-      await act(async () =>
-        document.querySelector('[name="dateFlexible"]').click(),
+    if (mode === "resumed") {
+      assert.match(document.body.textContent, /Late May/);
+      assert.match(document.body.textContent, /Garden seating/);
+    } else {
+      await change("Event type", "Wedding");
+      assert.doesNotMatch(
+        document.body.textContent,
+        /Event duration|My date is flexible|Preferred dates or months/,
       );
-      await change("Preferred dates or months", "Late May");
-    }
+      assert.equal(document.querySelector('[type="date"]').required, false);
 
-    if (mode === "multiple") {
-      await change("Event date", "2099-05-23");
-      await click("Add another date");
-      await change("Event date 2", "2099-05-23");
+      if (mode === "multiple") {
+        await change("Event date", "2099-05-23");
+        await click("Add another date");
+        await click("Continue");
+        assert.match(document.body.textContent, /Choose a valid date/);
+        await click("Remove event date 2");
+        assert.equal(document.querySelectorAll('[type="date"]').length, 1);
+        await click("Add another date");
+        await change("Event date 2", "2099-05-23");
+        await click("Continue");
+        assert.match(document.body.textContent, /different date for each day/);
+        await change("Event date 2", "2099-05-21");
+      }
+
       await click("Continue");
-      assert.match(document.body.textContent, /different date for each day/);
-      await change("Event date 2", "2099-05-21");
+      await change("Mobile number", "9171234567");
+      await click("Continue");
+      await click("Review request");
     }
 
-    await click("Continue");
-    await change("Mobile number", "9171234567");
-    await click("Continue");
-    await click("Review request");
     assert.match(
       document.body.textContent,
-      mode === "unknown"
-        ? /Date not provided/
-        : mode === "flexible"
-          ? /Flexible date · Late May/
-          : /2099-05-21, 2099-05-23/,
+      mode === "multiple" ? /2099-05-21, 2099-05-23/ : /Date not provided/,
     );
     await click("Submit request");
     const body = JSON.parse(writes()[0].body);
@@ -1564,11 +1589,13 @@ for (const mode of ["unknown", "flexible", "multiple"]) {
         ? [{ date: "2099-05-21" }, { date: "2099-05-23" }]
         : [],
     );
-    assert.equal(body.dateFlexible, mode === "flexible");
-    assert.equal(
-      body.datePreference,
-      mode === "flexible" ? "Late May" : undefined,
-    );
+    assert.ok(!("dateFlexible" in body));
+    assert.ok(!("datePreference" in body));
+    assert.ok(!("savedDateNote" in body));
+
+    if (mode === "resumed")
+      assert.equal(body.specialRequests, "Garden seating");
+
     assert.ok(!("durationMode" in body));
     assert.equal(body.conversationId, "manual");
     assert.match(
