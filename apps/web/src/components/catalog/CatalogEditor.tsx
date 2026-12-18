@@ -992,6 +992,7 @@ export function CatalogEditor<T extends CanvasContent>({
       aria-label={`${title} editor`}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
 
         if (settings) setSettings(false);
         else cancel();

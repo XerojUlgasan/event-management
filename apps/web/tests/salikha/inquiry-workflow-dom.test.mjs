@@ -412,7 +412,11 @@ test("inquiry Overview and Planning workflows", async (t) => {
     function ControlledPanel(props) {
       const [selectedDayId, onSelectDay] = useState(dayId);
 
-      return createElement(Panel, { ...props, selectedDayId, onSelectDay });
+      return createElement(Panel, {
+        ...props,
+        selectedDayId: props.selectedDayId ?? selectedDayId,
+        onSelectDay,
+      });
     }
 
     const render = (props = {}) =>
@@ -429,6 +433,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
               datePreference: "A weekend with afternoon light",
               dateFlexible: true,
               planningActive: true,
+              planningRequest: 0,
               refreshVersion: 0,
               onChange: () => changes++,
               children: ({ overview, planning, saving }) =>
@@ -894,7 +899,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         await reset();
         assert.equal(find("h2 time", editor()).dateTime, plannedDay.date);
 
-        await render({ planningRequest: { dayId: secondDayId } });
+        await render({ selectedDayId: secondDayId, planningRequest: 1 });
 
         const date = "2099-03-07";
         const rail = find('[aria-label="Event days"]');

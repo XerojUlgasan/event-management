@@ -73,11 +73,13 @@ export function WidgetContent({
 
 export function PackageCanvas({
   item,
+  titleAs: Title = "h1",
   organizerName,
   bookingAction,
   historicalAddons,
 }: {
   item: PackageContent;
+  titleAs?: "h1" | "h3";
   organizerName?: string | null;
   historicalAddons?: PackageAddonService[];
   bookingAction?: ReactNode;
@@ -88,7 +90,7 @@ export function PackageCanvas({
     <CatalogCanvas>
       <div className="catalog-detail-intro">
         <span>The {organizerName ?? "SALIKHA"} collection</span>
-        <h1>{item.name || "Untitled package"}</h1>
+        <Title>{item.name || "Untitled package"}</Title>
         {item.description && <p>{item.description}</p>}
         <div className="catalog-detail-meta">
           <strong>{priceLabel(item.price)}</strong>

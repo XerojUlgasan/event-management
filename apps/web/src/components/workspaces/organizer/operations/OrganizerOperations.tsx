@@ -23,6 +23,7 @@ import {
   Button,
   Dialog,
   Drawer,
+  FormField,
   Icon,
   Input,
   Markdown,
@@ -62,6 +63,7 @@ import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { QuotationItems } from "../../../quotations/QuotationItems";
+import type { QuotationDraftNavigation } from "../../../quotations/QuotationComposer";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -94,7 +96,8 @@ import {
   InquiryScopeFacts,
   InquiryStatus,
 } from "./OrganizerInquiryViews";
-import { InquiryQuotations } from "./InquiryQuotations";
+import { InquiryEventDayCard } from "./InquiryEventDayCard";
+import { InquiryQuotations, inquiryQuotationsId } from "./InquiryQuotations";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
 import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
@@ -284,13 +287,27 @@ function InquiryDetails({
   const [tab, setTab] = useState<string>(initialTab);
   const [visited, setVisited] = useState(new Set([tab]));
   const [tabRequest, setTabRequest] = useState<{ tab: string }>();
-  const [planningRequest, setPlanningRequest] = useState<{ dayId?: string }>();
+  const [planningRequest, setPlanningRequest] = useState(0);
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
   const [planningRevision, setPlanningRevision] = useState(0);
+  const quotationDraft = useRef<QuotationDraftNavigation>(null);
   const { bookingRequest, attention } = inquiry;
   const [selectedDayId, setSelectedDayId] = useState(
     initialEventDayId ?? bookingRequest.eventDays[0]?.id,
+  );
+
+  const leaveQuotation = useCallback((proceed: () => void) => {
+    if (quotationDraft.current) quotationDraft.current.requestLeave(proceed);
+    else proceed();
+  }, []);
+
+  const selectDay = useCallback(
+    (dayId: string) => {
+      if (dayId !== selectedDayId)
+        leaveQuotation(() => setSelectedDayId(dayId));
+    },
+    [selectedDayId, leaveQuotation],
   );
 
   useEffect(() => {
@@ -328,10 +345,15 @@ function InquiryDetails({
   }
 
   function openPlanning(dayId?: string) {
-    if (dayId) setSelectedDayId(dayId);
+    const open = () => {
+      if (dayId) setSelectedDayId(dayId);
 
-    setPlanningRequest({ dayId });
-    openLinkedTab("planning");
+      setPlanningRequest((request) => request + 1);
+      openLinkedTab("planning");
+    };
+
+    if (dayId && dayId !== selectedDayId) leaveQuotation(open);
+    else open();
   }
 
   function refreshConfirmation() {
@@ -345,7 +367,7 @@ function InquiryDetails({
       inquiryId={inquiryId}
       eventType={bookingRequest.eventType?.trim() || "Event inquiry"}
       selectedDayId={selectedDayId}
-      onSelectDay={setSelectedDayId}
+      onSelectDay={selectDay}
       planningActive={activeTab === "planning"}
       planningRequest={planningRequest}
       refreshVersion={`${workflowVersion}:${inquiryTerminalState(bookingRequest)}`}
@@ -363,7 +385,7 @@ function InquiryDetails({
             </>
           }
           onClose={() => {
-            if (!saving) onClose();
+            if (!saving) leaveQuotation(onClose);
           }}
           className="inquiry-drawer organizer-event-details"
         >
@@ -387,22 +409,27 @@ function InquiryDetails({
             active={activeTab}
             onChange={openTab}
           />
-          {(activeTab === "quotes" || activeTab === "booking") &&
-            selectedDayId && (
-              <Select
-                aria-label="Event day"
-                value={selectedDayId}
-                disabled={saving}
-                onChange={(event) => setSelectedDayId(event.target.value)}
-              >
-                {bookingRequest.eventDays.map(({ id, date, status }, index) => (
-                  <option key={id} value={id}>
-                    Day {index + 1} · {bookingDate(date)} ·{" "}
-                    {bookingEventDayStatusLabels[status]}
-                  </option>
-                ))}
-              </Select>
-            )}
+          {activeTab === "booking" && selectedDayId && (
+            <FormField label="Event day" className="event-drawer-day">
+              {(field) => (
+                <Select
+                  {...field}
+                  value={selectedDayId}
+                  disabled={saving}
+                  onChange={(event) => selectDay(event.target.value)}
+                >
+                  {bookingRequest.eventDays.map(
+                    ({ id, date, status }, index) => (
+                      <option key={id} value={id}>
+                        Day {index + 1} · {bookingDate(date)} ·{" "}
+                        {bookingEventDayStatusLabels[status]}
+                      </option>
+                    ),
+                  )}
+                </Select>
+              )}
+            </FormField>
+          )}
           {panels.map(({ value }) => (
             <div
               key={value}
@@ -423,26 +450,56 @@ function InquiryDetails({
                 </div>
               )}
               {value === "planning" && visited.has(value) && planning}
-              {value === "quotes" &&
-                canQuote &&
-                selectedDayId &&
-                visited.has(value) && (
-                  <InquiryQuotations
-                    key={inquiryId}
-                    eventDayId={selectedDayId}
-                    inquiry={bookingRequest}
-                    organizer={{ id: organizerId, slug: organizerSlug }}
-                    planningRevision={planningRevision}
-                    planningAvailable={planningAvailable}
-                    onChange={() => {
-                      setWorkflowVersion((version) => version + 1);
-                      refreshConfirmation();
-                    }}
-                    readOnly={!!inquiryTerminalState(bookingRequest)}
-                    onOpenPlanning={openPlanning}
-                    onOpenBooking={() => openLinkedTab("booking")}
-                  />
-                )}
+              {value === "quotes" && canQuote && visited.has(value) && (
+                <div className="inquiry-quote-workspace">
+                  <section
+                    className="inquiry-quote-days"
+                    aria-label="Event days"
+                  >
+                    <h2>Event days</h2>
+                    {bookingRequest.eventDays.length ? (
+                      <ul>
+                        {bookingRequest.eventDays.map(
+                          ({ id, date, status }) => (
+                            <li key={id}>
+                              <InquiryEventDayCard
+                                date={date}
+                                status={bookingEventDayStatusLabels[status]}
+                                selected={selectedDayId === id}
+                                controls={inquiryQuotationsId}
+                                disabled={saving}
+                                positive={status === "scheduled"}
+                                onSelect={() => selectDay(id)}
+                              />
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    ) : (
+                      <p>No event days yet.</p>
+                    )}
+                  </section>
+                  {selectedDayId && (
+                    <InquiryQuotations
+                      key={inquiryId}
+                      eventDayId={selectedDayId}
+                      inquiry={bookingRequest}
+                      catalogPreview={inquiry.catalogPreview}
+                      organizer={{ id: organizerId, slug: organizerSlug }}
+                      planningRevision={planningRevision}
+                      planningAvailable={planningAvailable}
+                      onChange={() => {
+                        setWorkflowVersion((version) => version + 1);
+                        refreshConfirmation();
+                      }}
+                      readOnly={!!inquiryTerminalState(bookingRequest)}
+                      onOpenPlanning={openPlanning}
+                      onOpenBooking={() => openLinkedTab("booking")}
+                      draftNavigationRef={quotationDraft}
+                    />
+                  )}
+                </div>
+              )}
               {value === "booking" && selectedDayId && visited.has(value) && (
                 <InquiryConfirmationPanel
                   key={inquiryId}

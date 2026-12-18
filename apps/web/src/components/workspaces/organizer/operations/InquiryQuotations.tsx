@@ -1,15 +1,17 @@
-import { useState } from "react";
-import { Button } from "@event-management/ui";
+import type { Ref } from "react";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
+import type { InquiryCatalogPreview } from "@event-management/contracts/inquiry-desk";
 import "../../../../styles/workspaces/organizer/inquiry-quotations.css";
 import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
+import type { QuotationDraftNavigation } from "../../../quotations/QuotationComposer";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
 
 export const inquiryQuotationsId = "inquiry-quotations";
 
 export function InquiryQuotations({
   inquiry,
+  catalogPreview,
   organizer,
   eventDayId,
   onChange,
@@ -17,8 +19,10 @@ export function InquiryQuotations({
   planningRevision,
   onOpenPlanning,
   onOpenBooking,
+  draftNavigationRef,
 }: {
   inquiry: BookingRequest;
+  catalogPreview?: InquiryCatalogPreview;
   organizer: { id: string; slug: string };
   eventDayId: string;
   onChange?: () => void;
@@ -27,9 +31,8 @@ export function InquiryQuotations({
   planningAvailable?: boolean;
   onOpenPlanning?: (dayId?: string) => void;
   onOpenBooking?: () => void;
+  draftNavigationRef?: Ref<QuotationDraftNavigation>;
 }) {
-  const [managePackage, setManagePackage] = useState(false);
-
   const day = inquiry.eventDays.find((entry) => entry.id === eventDayId);
 
   const closed =
@@ -44,33 +47,13 @@ export function InquiryQuotations({
       className="inquiry-quotes"
       aria-label="Inquiry quotes"
     >
-      {day && !closed && (
-        <div className="quotation-actions">
-          <Button
-            variant="secondary"
-            aria-expanded={managePackage}
-            onClick={() => setManagePackage(!managePackage)}
-          >
-            Manage private package
-          </Button>
-        </div>
-      )}
-      {day && !closed && managePackage && (
-        <BookingPackage
-          key={day.id}
-          id={inquiry.id}
-          eventDayId={day.id}
-          admin
-          organizer={organizer}
-          onChanged={onChange}
-        />
-      )}
       {!day ? (
         <p role="alert">This event day is unavailable.</p>
       ) : (
         <Quotations
           inquiryQuote={{
             booking: inquiry,
+            catalogPreview,
             organizer,
             includedServices: new Set(),
             arrangementEditor: true,
@@ -84,11 +67,29 @@ export function InquiryQuotations({
           bookingStatus={inquiry.status}
           bookingRevision={inquiry.updatedAt}
           planningRevision={planningRevision}
+          renderPackageControls={
+            closed
+              ? undefined
+              : (price) => (
+                  <BookingPackage
+                    id={inquiry.id}
+                    eventDayId={day.id}
+                    admin
+                    organizer={organizer}
+                    onChanged={onChange}
+                    presentation="quotation"
+                    quotationPrice={price}
+                    bookingRevision={inquiry.updatedAt}
+                    planningRevision={planningRevision}
+                  />
+                )
+          }
           proposalAvailable
           readOnly={closed}
           onQuotationSent={onChange}
           onDraftSaved={onChange}
           onBookingChanged={() => onChange?.()}
+          draftNavigationRef={draftNavigationRef}
           admin
         />
       )}

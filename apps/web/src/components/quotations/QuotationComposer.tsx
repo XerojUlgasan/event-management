@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { createPortal } from "react-dom";
 import type {
   OrganizerQuotationComparison,
   Quotation,
@@ -7,7 +16,13 @@ import type {
   SaveQuotationDraftInput,
 } from "@event-management/contracts/quotations";
 import { MAX_QUOTATION_ITEMS } from "@event-management/contracts/quotations";
-import { Button, FormField, Input, Textarea } from "@event-management/ui";
+import {
+  Button,
+  Dialog,
+  FormField,
+  Input,
+  Textarea,
+} from "@event-management/ui";
 import {
   getQuotationComparison,
   keepQuotation,
@@ -17,7 +32,13 @@ import {
 } from "../../lib/data/quotations/quotations";
 import { ApiError } from "../../lib/http/request";
 import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
+import { InquiryCatalogThumbnail } from "../booking-requests/InquiryCatalogThumbnail";
 import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
+import { QuotationChanges } from "./QuotationChanges";
+
+export type QuotationDraftNavigation = {
+  requestLeave: (proceed: () => void) => void;
+};
 
 type Props = {
   bookingId: string;
@@ -34,6 +55,8 @@ type Props = {
   onBusyChange: (busy: boolean) => void;
   onDraftSaved?: () => void;
   versionAction?: ReactNode;
+  renderPackageControls?: (price?: ReactNode) => ReactNode;
+  draftNavigationRef?: Ref<QuotationDraftNavigation>;
 };
 
 type Fields = {
@@ -44,6 +67,31 @@ type Fields = {
 };
 
 type Editable = { item: QuotationItemInput; fields: Fields };
+
+const revisionReasonMismatch = "Revision reason must match the current offer";
+
+const chargeFields = [
+  { key: "fixed", label: "Fixed price (PHP)", inputMode: "decimal" },
+  { key: "included", label: "Included hours", inputMode: "numeric" },
+  { key: "hourly", label: "Hourly rate (PHP)", inputMode: "decimal" },
+  { key: "hours", label: "Total hours", inputMode: "numeric" },
+] as const;
+
+class InvalidCharge extends Error {
+  readonly itemId: string;
+  readonly field: keyof Fields;
+
+  constructor(itemId: string, field: keyof Fields, message: string) {
+    super(message);
+    this.itemId = itemId;
+    this.field = field;
+  }
+}
+
+type DraftAction = {
+  kind: "leave" | "discard";
+  proceed: () => void;
+};
 
 function catalogKey(item: QuotationItemInput) {
   const id = item.packageId ?? item.venueId ?? item.serviceId;
@@ -94,44 +142,78 @@ function hours(value: string, label: string): number | null {
 }
 
 function toInput({ item, fields }: Editable): QuotationItemInput {
+  function parse(field: keyof Fields, label: string, parser = amount) {
+    try {
+      return parser(fields[field], `${item.name} ${label}`);
+    } catch (cause) {
+      if (cause instanceof Error)
+        throw new InvalidCharge(item.id, field, cause.message);
+
+      throw cause;
+    }
+  }
+
   return {
     ...item,
-    fixedPriceMinor: amount(fields.fixed, `${item.name} fixed price`),
-    hourlyRateMinor: amount(fields.hourly, `${item.name} hourly rate`),
-    includedHours: hours(fields.included, `${item.name} included hours`),
-    totalHours: hours(fields.hours, `${item.name} total hours`),
+    fixedPriceMinor: parse("fixed", "fixed price"),
+    hourlyRateMinor: parse("hourly", "hourly rate"),
+    includedHours: parse("included", "included hours", hours),
+    totalHours: parse("hours", "total hours", hours),
   };
 }
 
-function snapshot(value: Record<string, unknown>) {
-  return JSON.stringify(value, null, 2);
-}
-
-function venuePriceDelta(
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
+function chargePreview(
+  row: Editable,
+  prepared?: QuotationPreparation["items"][number],
 ) {
-  const toMinor = (value: unknown) => {
-    if (typeof value !== "number" && typeof value !== "string") return null;
+  try {
+    const input = toInput(row);
+    const { fixedPriceMinor, hourlyRateMinor, totalHours, includedHours } =
+      input;
+    const matchingEstimate =
+      prepared?.amountMinor != null &&
+      prepared.item.fixedPriceMinor === fixedPriceMinor &&
+      prepared.item.hourlyRateMinor === hourlyRateMinor &&
+      prepared.item.totalHours === totalHours &&
+      prepared.item.includedHours === includedHours;
 
-    const text = String(value);
+    if (input.type === "service") {
+      const pricing = [
+        fixedPriceMinor != null &&
+          `${formatPesosFromMinor(fixedPriceMinor)} base`,
+        hourlyRateMinor != null &&
+          `${formatPesosFromMinor(hourlyRateMinor)}/hr`,
+      ]
+        .filter(Boolean)
+        .join(" + ");
 
-    if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+      return {
+        price: matchingEstimate
+          ? formatPesosFromMinor(prepared.amountMinor!)
+          : pricing || "Pricing needed",
+        note: matchingEstimate ? "Server estimate" : undefined,
+        hours: [
+          totalHours != null && `${totalHours} hr`,
+          includedHours != null && `${includedHours} hr included`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
 
-    const [whole, fraction = ""] = text.split(".");
-    const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+    return {
+      price:
+        fixedPriceMinor == null
+          ? "Price needed"
+          : formatPesosFromMinor(
+              input.type === "discount" ? -fixedPriceMinor : fixedPriceMinor,
+            ),
+    };
+  } catch (cause) {
+    if (!(cause instanceof InvalidCharge)) throw cause;
 
-    return Number.isSafeInteger(minor) ? minor : null;
-  };
-
-  const oldPrice = toMinor(before.fixedPricePesos);
-  const newPrice = toMinor(after.fixedPricePesos);
-
-  if (oldPrice === null || newPrice === null) return null;
-
-  const difference = newPrice - oldPrice;
-
-  return `${difference < 0 ? "−" : difference > 0 ? "+" : ""}${formatPesosFromMinor(Math.abs(difference))}`;
+    return { price: "Check pricing" };
+  }
 }
 
 export function QuotationComposer(props: Props) {
@@ -158,6 +240,8 @@ function Composer({
   onBusyChange,
   onDraftSaved,
   versionAction,
+  renderPackageControls,
+  draftNavigationRef,
 }: Props) {
   const [preparation, setPreparation] = useState<QuotationPreparation>();
   const [comparison, setComparison] =
@@ -167,10 +251,27 @@ function Composer({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [invalidCharge, setInvalidCharge] = useState<InvalidCharge>();
   const [message, setMessage] = useState("");
   const [stale, setStale] = useState(false);
   const [changed, setChanged] = useState(false);
-  const [showRevision, setShowRevision] = useState(false);
+  const [savedForm, setSavedForm] = useState({
+    items,
+    terms,
+    reason,
+  });
+  const [draftAction, setDraftAction] = useState<DraftAction>();
+  const [editingCharges, setEditingCharges] = useState(false);
+  const composerHeading = useRef<HTMLHeadingElement>(null);
+  const composerError = useRef<HTMLParagraphElement>(null);
+  const chargesHeading = useRef<HTMLHeadingElement>(null);
+  const chargesHeadingId = useId();
+  const chargeListId = useId();
+  const quoteDetails = useRef<HTMLDetailsElement>(null);
+  const revisionReason = useRef<HTMLTextAreaElement>(null);
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  const reviewStatus = useRef<HTMLParagraphElement>(null);
+  const invalidInput = useRef<HTMLInputElement>(null);
   const flight = useRef(false);
   const sequence = useRef(0);
   const attempt = useRef<{ contents: string; requestId: string } | null>(null);
@@ -188,6 +289,31 @@ function Composer({
   ]);
 
   const checkedSource = useRef(currentSource);
+  const inline = !!inquiryQuote?.arrangementEditor;
+  const hasUnsavedEdits =
+    !!preparation &&
+    (items !== savedForm.items ||
+      terms !== savedForm.terms ||
+      reason !== savedForm.reason);
+
+  useImperativeHandle(draftNavigationRef, () => ({
+    requestLeave(proceed) {
+      if (flight.current) return;
+
+      if (hasUnsavedEdits) setDraftAction({ kind: "leave", proceed });
+      else proceed();
+    },
+  }));
+
+  useEffect(() => {
+    if (!invalidCharge || busy || draftAction) return;
+
+    const frame = window.requestAnimationFrame(() =>
+      invalidInput.current?.focus(),
+    );
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [invalidCharge, busy, draftAction]);
 
   const selectedItems = preparation?.items.map(({ item }) => item) ?? [];
 
@@ -234,6 +360,23 @@ function Composer({
     );
   }
 
+  function restoreDraft(source: QuotationPreparation) {
+    const nextItems = (
+      source.draft?.items ?? source.items.map(({ item }) => item)
+    ).map(editItem);
+
+    const nextTerms = source.draft?.terms ?? "";
+    const nextReason = source.draft?.revisionReason ?? "";
+
+    setItems(nextItems);
+    setTerms(nextTerms);
+    setReason(nextReason);
+    setSavedForm({ items: nextItems, terms: nextTerms, reason: nextReason });
+    setChanged(false);
+    setInvalidCharge(undefined);
+    attempt.current = null;
+  }
+
   async function load(refresh = false) {
     if (flight.current) return;
 
@@ -276,15 +419,9 @@ function Composer({
 
       setPreparation(next);
       setComparison(reviews);
-      setItems(
-        (next.draft?.items ?? next.items.map(({ item }) => item)).map(editItem),
-      );
-      setTerms(next.draft?.terms ?? "");
-      setReason(next.draft?.revisionReason ?? "");
-      setChanged(false);
+      restoreDraft(next);
       setStale(false);
       setMessage("");
-      attempt.current = null;
       checkedSource.current = currentSource;
     } catch (cause) {
       if (ticket === sequence.current)
@@ -369,19 +506,21 @@ function Composer({
     };
   }
   async function run(kind: "draft" | "send" | "keep") {
-    if (flight.current || !preparation || stale || !comparisonMatches) return;
+    if (flight.current || !preparation || stale || !comparisonMatches)
+      return false;
 
-    if (kind !== "keep" && writeBlocked) return;
+    if (kind !== "keep" && writeBlocked) return false;
 
     flight.current = true;
     setBusy(true);
     onBusyChange(true);
     setError("");
     setMessage("");
+    setInvalidCharge(undefined);
 
     try {
       if (kind === "keep") {
-        if (!organizerId || !comparison || !pendingReviews.length) return;
+        if (!organizerId || !comparison || !pendingReviews.length) return false;
 
         const result = await keepQuotation(organizerId, bookingId, {
           eventDayId,
@@ -403,12 +542,13 @@ function Composer({
 
         setComparison(result);
         setMessage("Current quote kept. Changes reviewed.");
+        window.requestAnimationFrame(() => reviewStatus.current?.focus());
         onOfferChanged();
       } else {
         const body = payload();
 
         if (kind === "draft") {
-          if (!organizerId) return;
+          if (!organizerId) return false;
 
           const { draft } = await saveQuotationDraft(
             bookingId,
@@ -422,6 +562,7 @@ function Composer({
           setPreparation((previous) =>
             previous ? { ...previous, draft } : previous,
           );
+          setSavedForm({ items, terms, reason });
           setMessage("Draft saved.");
           onDraftSaved?.();
         } else {
@@ -445,26 +586,69 @@ function Composer({
             throw new Error("Sent quotation belongs to another event day.");
 
           attempt.current = null;
+          setSavedForm({ items, terms, reason });
+
+          if (inline)
+            setMessage(`Quotation version ${quotation.version} sent.`);
+
           onSent(quotation);
         }
       }
+
+      return true;
     } catch (cause) {
+      if (cause instanceof InvalidCharge) {
+        setInvalidCharge(cause);
+        setEditingCharges(true);
+      }
+
       setError(
         cause instanceof Error ? cause.message : "Unable to save quotation.",
       );
 
+      if (inline && !draftAction && !(cause instanceof InvalidCharge)) {
+        window.requestAnimationFrame(() => {
+          if (
+            kind === "send" &&
+            !reason.trim() &&
+            cause instanceof ApiError &&
+            cause.message === revisionReasonMismatch &&
+            quoteDetails.current &&
+            revisionReason.current
+          ) {
+            quoteDetails.current.open = true;
+            revisionReason.current.focus();
+          } else {
+            composerError.current?.focus();
+          }
+        });
+      }
+
       if (cause instanceof ApiError && cause.status === 409) setStale(true);
+
+      return false;
     } finally {
       flight.current = false;
       setBusy(false);
       onBusyChange(false);
     }
   }
+
+  function finishDraftAction() {
+    setDraftAction(undefined);
+    draftAction?.proceed();
+  }
+
   function update(index: number, value: Editable) {
     setItems((previous) =>
       previous.map((item, i) => (i === index ? value : item)),
     );
     setChanged(true);
+
+    if (invalidCharge?.itemId === value.item.id) {
+      setInvalidCharge(undefined);
+      setError("");
+    }
   }
   function add(type: "fee" | "discount") {
     setItems((previous) => [
@@ -487,13 +671,95 @@ function Composer({
     setChanged(true);
   }
 
+  const chargesDisabled = busy || stale || selectionsChanged;
+  const showChargeFields = !inline || editingCharges;
+
+  const packageCharge =
+    renderPackageControls && !selectionsChanged
+      ? items.find(({ item }) => item.type === "package")
+      : undefined;
+
+  const detailFields = (
+    <div className="quotation-stack quotation-detail-fields">
+      <FormField label="Terms">
+        {(field) => (
+          <Textarea
+            {...field}
+            disabled={chargesDisabled}
+            value={terms}
+            onChange={(event) => setTerms(event.target.value)}
+          />
+        )}
+      </FormField>
+      {(currentOffer || preparation?.currentOffer) && (
+        <FormField
+          label="Reason for revision"
+          error={
+            inline && !reason.trim() && error === revisionReasonMismatch
+              ? "Enter a reason before sending this revision."
+              : undefined
+          }
+        >
+          {(field) => (
+            <Textarea
+              {...field}
+              disabled={chargesDisabled}
+              ref={revisionReason}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          )}
+        </FormField>
+      )}
+    </div>
+  );
+
+  const quotationStatus = (
+    <p
+      className="quotation-status"
+      role="status"
+      ref={reviewStatus}
+      tabIndex={-1}
+    >
+      {message}
+    </p>
+  );
+
   return (
-    <section className="quotation-stack" aria-label="Quotation composer">
-      <h2>Prepare quotation</h2>
-      {versionAction}
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
-      {(stale || !preparation) && (
+    <section
+      className={inline ? "quotation-stack quotation-sheet" : "quotation-stack"}
+      aria-label="Quotation composer"
+    >
+      <header className="quotation-composer-heading">
+        <div>
+          <h2 ref={composerHeading} tabIndex={-1}>
+            {inline ? "Quotation" : "Prepare quotation"}
+          </h2>
+          {inline && currentOffer && (
+            <p className="quotation-sent-summary">
+              Last sent · Version {currentOffer.version} ·{" "}
+              <strong>
+                {formatPesosFromMinor(currentOffer.totalAmountMinor)}
+              </strong>
+            </p>
+          )}
+          {inline && hasUnsavedEdits && (
+            <p className="quotation-lede">Unsaved edits</p>
+          )}
+          {inline && !hasUnsavedEdits && preparation?.draft && (
+            <p className="quotation-lede">Draft saved</p>
+          )}
+        </div>
+        {versionAction}
+      </header>
+      {!draftAction && error && !invalidCharge && (
+        <p role="alert" ref={composerError} tabIndex={-1}>
+          {error}
+        </p>
+      )}
+      {(!inline || !preparation) && quotationStatus}
+      {!preparation && !error && <p role="status">Preparing quotation…</p>}
+      {(stale || (!preparation && !!error)) && (
         <Button
           variant="secondary"
           disabled={busy}
@@ -505,75 +771,31 @@ function Composer({
       {stale && (
         <p>Quotation or planning changed. Refresh before saving or sending.</p>
       )}
+      {!preparation && error && renderPackageControls && (
+        <div className="quotation-inline-editor">{renderPackageControls()}</div>
+      )}
       {preparation && (
         <>
           {comparison && pendingReviews.length > 0 && (
-            <section
-              aria-label="Changes since the sent quotation"
-              className="quotation-stack"
+            <QuotationChanges
+              reviews={pendingReviews}
+              version={comparison.quotation.version}
+              timeZone={inquiryQuote?.booking.timeZone ?? "UTC"}
             >
-              <h3>Changes since version {comparison.quotation.version}</h3>
-              {pendingReviews.map((review) => (
-                <div
-                  key={review.id}
-                  className="quotation-inline-editor quotation-review-snapshots"
-                >
-                  <strong>{review.changeType.replaceAll("_", " ")}</strong>
-                  <div>
-                    <strong>Before</strong>
-                    <pre>{snapshot(review.previousSnapshot)}</pre>
-                  </div>
-                  <div>
-                    <strong>After</strong>
-                    <pre>{snapshot(review.currentSnapshot)}</pre>
-                  </div>
-                  <p>
-                    Changed fields:{" "}
-                    {[
-                      ...new Set([
-                        ...Object.keys(review.previousSnapshot),
-                        ...Object.keys(review.currentSnapshot),
-                      ]),
-                    ]
-                      .filter(
-                        (key) =>
-                          JSON.stringify(review.previousSnapshot[key]) !==
-                          JSON.stringify(review.currentSnapshot[key]),
-                      )
-                      .join(", ") || "Details changed"}
-                  </p>
-                  {review.changeType === "venue" &&
-                    venuePriceDelta(
-                      review.previousSnapshot,
-                      review.currentSnapshot,
-                    ) && (
-                      <p>
-                        Venue price difference:{" "}
-                        {venuePriceDelta(
-                          review.previousSnapshot,
-                          review.currentSnapshot,
-                        )}
-                      </p>
-                    )}
-                </div>
-              ))}
-              <div className="quotation-actions">
-                <Button
-                  variant="secondary"
-                  disabled={actionsBlocked}
-                  onClick={() => void run("keep")}
-                >
-                  Keep current quote
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => setShowRevision(true)}
-                >
-                  Revise quote
-                </Button>
-              </div>
-            </section>
+              <Button
+                variant="secondary"
+                disabled={actionsBlocked}
+                onClick={() => void run("keep")}
+              >
+                Keep current quote
+              </Button>
+              <Button
+                disabled={busy || stale}
+                onClick={() => chargesHeading.current?.focus()}
+              >
+                Go to daily charges
+              </Button>
+            </QuotationChanges>
           )}
           {!comparisonMatches && (
             <p role="alert">
@@ -617,189 +839,293 @@ function Composer({
               {MAX_QUOTATION_ITEMS} items or fewer.
             </p>
           )}
-          <fieldset
-            disabled={busy || stale || selectionsChanged}
-            className="quotation-stack"
-          >
-            <legend>Daily charges</legend>
-            {items.map((row, index) => (
-              <div className="quotation-inline-editor" key={row.item.id}>
-                <h3>
-                  {row.item.name} · {row.item.type}
+          <div className={inline ? "quotation-sheet-body" : "quotation-stack"}>
+            <div className="quotation-editor-charges">
+              <header className="quotation-editor-charges-header">
+                <h3
+                  className="quotation-charges-heading"
+                  id={chargesHeadingId}
+                  ref={chargesHeading}
+                  tabIndex={-1}
+                >
+                  Daily charges
                 </h3>
-                {(row.item.type === "fee" || row.item.type === "discount") && (
-                  <FormField label="Name">
-                    {(field) => (
-                      <Input
-                        {...field}
-                        value={row.item.name}
-                        onChange={(event) =>
-                          update(index, {
-                            ...row,
-                            item: { ...row.item, name: event.target.value },
-                          })
-                        }
-                      />
-                    )}
-                  </FormField>
-                )}
-                <FormField label="Fixed price (PHP)">
-                  {(field) => (
-                    <Input
-                      {...field}
-                      type="text"
-                      inputMode="decimal"
-                      value={row.fields.fixed}
-                      onChange={(event) =>
-                        update(index, {
-                          ...row,
-                          fields: { ...row.fields, fixed: event.target.value },
-                        })
-                      }
-                    />
-                  )}
-                </FormField>
-                {row.item.type === "service" && (
-                  <>
-                    <FormField label="Included hours">
-                      {(field) => (
-                        <Input
-                          {...field}
-                          type="text"
-                          inputMode="numeric"
-                          value={row.fields.included}
-                          onChange={(event) =>
-                            update(index, {
-                              ...row,
-                              fields: {
-                                ...row.fields,
-                                included: event.target.value,
-                              },
-                            })
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <FormField label="Hourly rate (PHP)">
-                      {(field) => (
-                        <Input
-                          {...field}
-                          type="text"
-                          inputMode="decimal"
-                          value={row.fields.hourly}
-                          onChange={(event) =>
-                            update(index, {
-                              ...row,
-                              fields: {
-                                ...row.fields,
-                                hourly: event.target.value,
-                              },
-                            })
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <FormField label="Total hours">
-                      {(field) => (
-                        <Input
-                          {...field}
-                          type="text"
-                          inputMode="numeric"
-                          value={row.fields.hours}
-                          onChange={(event) =>
-                            update(index, {
-                              ...row,
-                              fields: {
-                                ...row.fields,
-                                hours: event.target.value,
-                              },
-                            })
-                          }
-                        />
-                      )}
-                    </FormField>
-                  </>
-                )}
-                {!changed &&
-                  !preparation.draft &&
-                  preparation.items.find(({ item }) => item.id === row.item.id)
-                    ?.amountMinor != null && (
-                    <p>
-                      Server estimate:{" "}
-                      {formatPesosFromMinor(
-                        preparation.items.find(
-                          ({ item }) => item.id === row.item.id,
-                        )!.amountMinor!,
-                      )}
-                    </p>
-                  )}
-                {!changed &&
-                  !preparation.draft &&
-                  preparation.items
-                    .find(({ item }) => item.id === row.item.id)
-                    ?.blockers.map((blocker) => <p key={blocker}>{blocker}</p>)}
-                {(row.item.type === "fee" || row.item.type === "discount") && (
+                {inline && (
                   <Button
                     variant="secondary"
-                    onClick={() => {
-                      setItems((previous) =>
-                        previous.filter((_, i) => i !== index),
-                      );
-                      setChanged(true);
-                    }}
+                    size="small"
+                    aria-controls={chargeListId}
+                    aria-expanded={editingCharges}
+                    onClick={() => setEditingCharges(!editingCharges)}
                   >
-                    Remove {row.item.type}
+                    {editingCharges ? "Done editing" : "Edit charges"}
                   </Button>
                 )}
-              </div>
-            ))}
-            <div className="quotation-actions">
-              <Button
-                variant="secondary"
-                disabled={items.length >= MAX_QUOTATION_ITEMS}
-                onClick={() => add("fee")}
+              </header>
+              <fieldset
+                id={chargeListId}
+                aria-labelledby={chargesHeadingId}
+                className={
+                  showChargeFields
+                    ? "quotation-stack quotation-daily-charges"
+                    : "quotation-daily-charges quotation-charge-list"
+                }
               >
-                Add fee
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={items.length >= MAX_QUOTATION_ITEMS}
-                onClick={() => add("discount")}
-              >
-                Add discount
-              </Button>
-            </div>
-            {(changed || preparation.draft) && (
-              <p>Amounts will be calculated by the server.</p>
-            )}
-            {preparation.blockers.map((blocker) => (
-              <p key={blocker}>Preparation: {blocker}</p>
-            ))}
-            <FormField label="Terms">
-              {(field) => (
-                <Textarea
-                  {...field}
-                  value={terms}
-                  onChange={(event) => setTerms(event.target.value)}
-                />
-              )}
-            </FormField>
-            {(currentOffer || showRevision) && (
-              <FormField label="Reason for revision">
-                {(field) => (
-                  <Textarea
-                    {...field}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                  />
+                {renderPackageControls && !packageCharge && (
+                  <div className="quotation-inline-editor quotation-package-charge">
+                    {renderPackageControls()}
+                  </div>
                 )}
-              </FormField>
+                {items.map((row, index) => {
+                  const prepared = preparation.items.find(
+                    ({ item }) => item.id === row.item.id,
+                  );
+
+                  const preview = showChargeFields
+                    ? null
+                    : chargePreview(row, prepared);
+                  const adjustments =
+                    row.item.type === "fee" || row.item.type === "discount";
+                  const price = preview && (
+                    <div className="quotation-charge-value">
+                      <strong>{preview.price}</strong>
+                      {preview.note && <span>{preview.note}</span>}
+                    </div>
+                  );
+
+                  return (
+                    <div
+                      className={`quotation-inline-editor${row.item.type === "package" ? " quotation-package-charge" : ""}`}
+                      key={row.item.id}
+                    >
+                      {row === packageCharge ? (
+                        renderPackageControls?.(price)
+                      ) : (
+                        <div className="quotation-charge-identity">
+                          {inline &&
+                            organizerId &&
+                            (row.item.type === "venue" ||
+                              row.item.type === "service") && (
+                              <InquiryCatalogThumbnail
+                                organizerId={organizerId}
+                                inquiryId={bookingId}
+                                id={row.item.venueId ?? row.item.serviceId}
+                                kind={row.item.type}
+                                name={row.item.name}
+                                item={inquiryQuote?.catalogPreview?.services.find(
+                                  ({ id }) => id === row.item.serviceId,
+                                )}
+                              />
+                            )}
+                          <div className="quotation-charge-name">
+                            <h3>
+                              {showChargeFields
+                                ? `${row.item.name} · ${row.item.type}`
+                                : row.item.name || row.item.type}
+                            </h3>
+                            {preview && (
+                              <span>
+                                {row.item.type}
+                                {preview.hours && ` · ${preview.hours}`}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {row !== packageCharge && price}
+                      {showChargeFields && adjustments && (
+                        <FormField label="Name">
+                          {(field) => (
+                            <Input
+                              {...field}
+                              disabled={chargesDisabled}
+                              value={row.item.name}
+                              onChange={(event) =>
+                                update(index, {
+                                  ...row,
+                                  item: {
+                                    ...row.item,
+                                    name: event.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          )}
+                        </FormField>
+                      )}
+                      {showChargeFields && (
+                        <div className="quotation-charge-fields">
+                          {(row.item.type === "service"
+                            ? chargeFields
+                            : chargeFields.slice(0, 1)
+                          ).map(({ key, label, inputMode }) => {
+                            const invalid =
+                              invalidCharge?.itemId === row.item.id &&
+                              invalidCharge.field === key;
+
+                            return (
+                              <FormField
+                                key={key}
+                                label={label}
+                                error={
+                                  invalid ? invalidCharge.message : undefined
+                                }
+                              >
+                                {(field) => (
+                                  <Input
+                                    {...field}
+                                    disabled={chargesDisabled}
+                                    ref={invalid ? invalidInput : undefined}
+                                    inputMode={inputMode}
+                                    value={row.fields[key]}
+                                    onChange={(event) =>
+                                      update(index, {
+                                        ...row,
+                                        fields: {
+                                          ...row.fields,
+                                          [key]: event.target.value,
+                                        },
+                                      })
+                                    }
+                                  />
+                                )}
+                              </FormField>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {showChargeFields &&
+                        !changed &&
+                        !preparation.draft &&
+                        prepared?.amountMinor != null && (
+                          <p className="quotation-charge-estimate">
+                            Server estimate:{" "}
+                            {formatPesosFromMinor(prepared.amountMinor)}
+                          </p>
+                        )}
+                      {!changed &&
+                        !preparation.draft &&
+                        prepared?.blockers.map((blocker) => (
+                          <p className="quotation-line-blocker" key={blocker}>
+                            {blocker}
+                          </p>
+                        ))}
+                      {showChargeFields && adjustments && (
+                        <Button
+                          variant="secondary"
+                          disabled={chargesDisabled}
+                          onClick={() => {
+                            setItems((previous) =>
+                              previous.filter((_, i) => i !== index),
+                            );
+                            setChanged(true);
+
+                            if (invalidCharge?.itemId === row.item.id) {
+                              setInvalidCharge(undefined);
+                              setError("");
+                            }
+                          }}
+                        >
+                          Remove {row.item.type}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+                {showChargeFields && (
+                  <div className="quotation-actions">
+                    <Button
+                      variant="secondary"
+                      disabled={
+                        chargesDisabled || items.length >= MAX_QUOTATION_ITEMS
+                      }
+                      onClick={() => add("fee")}
+                    >
+                      Add fee
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={
+                        chargesDisabled || items.length >= MAX_QUOTATION_ITEMS
+                      }
+                      onClick={() => add("discount")}
+                    >
+                      Add discount
+                    </Button>
+                  </div>
+                )}
+                {inline && !items.length && !showChargeFields && (
+                  <p className="quotation-ledger-note">
+                    No charges for this day yet.
+                  </p>
+                )}
+                {showChargeFields && (changed || preparation.draft) && (
+                  <p className="quotation-lede">
+                    Amounts will be calculated by the server.
+                  </p>
+                )}
+                {preparation.blockers.map((blocker) => (
+                  <p className="quotation-ledger-note" key={blocker}>
+                    Preparation: {blocker}
+                  </p>
+                ))}
+              </fieldset>
+            </div>
+            {inline ? (
+              <details className="quotation-sheet-details" ref={quoteDetails}>
+                <summary>
+                  <span>Quote details</span>
+                  {(currentOffer || preparation.currentOffer) &&
+                  !reason.trim() ? (
+                    <small>Revision reason required to send</small>
+                  ) : (
+                    <small>
+                      Terms
+                      {(currentOffer || preparation.currentOffer) &&
+                        " and revision reason"}
+                    </small>
+                  )}
+                </summary>
+                {detailFields}
+              </details>
+            ) : (
+              detailFields
             )}
-          </fieldset>
-          <div className="quotation-actions">
-            <Button variant="secondary" disabled={busy} onClick={onCancel}>
-              Cancel
-            </Button>
+          </div>
+          <div
+            className={
+              inline
+                ? "quotation-actions quotation-editor-actions"
+                : "quotation-actions"
+            }
+          >
+            {inline && quotationStatus}
+            {inline ? (
+              <Button
+                className="quotation-discard-edits"
+                variant="link"
+                disabled={busy || !hasUnsavedEdits}
+                onClick={() => {
+                  setError("");
+                  setDraftAction({
+                    kind: "discard",
+                    proceed() {
+                      restoreDraft(preparation);
+                      setMessage("Unsaved edits discarded.");
+                      window.requestAnimationFrame(() =>
+                        composerHeading.current?.focus(),
+                      );
+                    },
+                  });
+                }}
+              >
+                Discard edits
+              </Button>
+            ) : (
+              <Button variant="secondary" disabled={busy} onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
             {organizerId && (
               <Button
                 variant="secondary"
@@ -819,6 +1145,67 @@ function Composer({
           </div>
         </>
       )}
+      {draftAction &&
+        createPortal(
+          <Dialog
+            title={
+              draftAction.kind === "leave"
+                ? "Unsaved quotation edits"
+                : "Discard quotation edits?"
+            }
+            intro={
+              draftAction.kind === "leave"
+                ? "Save a draft or discard your edits before continuing. The sent quote stays as it is."
+                : "This restores the last saved draft or the prepared charges."
+            }
+            className="quotation-draft-dialog"
+            initialFocus={keepEditing}
+            onClose={() => {
+              if (!flight.current) setDraftAction(undefined);
+            }}
+            actions={
+              <>
+                <Button
+                  ref={keepEditing}
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => setDraftAction(undefined)}
+                >
+                  Keep editing
+                </Button>
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={finishDraftAction}
+                >
+                  Discard edits
+                </Button>
+                {draftAction.kind === "leave" && (
+                  <Button
+                    aria-busy={busy}
+                    aria-disabled={busy || undefined}
+                    disabled={!busy && (actionsBlocked || writeBlocked)}
+                    onClick={async () => {
+                      if (await run("draft")) finishDraftAction();
+                    }}
+                  >
+                    {busy ? "Saving draft…" : "Save draft and continue"}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {error && <p role="alert">{error}</p>}
+            {draftAction.kind === "leave" &&
+              !error &&
+              (stale || !comparisonMatches || writeBlocked) && (
+                <p>
+                  Keep editing to resolve the issue before saving the draft.
+                </p>
+              )}
+          </Dialog>,
+          document.body,
+        )}
     </section>
   );
 }
