@@ -89,7 +89,13 @@ test("confirmation submits and displays the selected sent version", async () => 
     ...payload,
     canConfirm: false,
     brief: {
-      day: { id: "day-2", date: "2027-01-01" },
+      day: {
+        id: "day-2",
+        date: "2027-01-01",
+        startsAt: "2027-01-01T14:00:00Z",
+        endsAt: "2027-01-01T18:00:00Z",
+      },
+      timeZone: "Asia/Manila",
       quotation: quote,
       tasks: [],
     },
@@ -127,6 +133,10 @@ test("confirmation submits and displays the selected sent version", async () => 
   assert.equal(confirmed, true);
   assert.match(container.textContent, /Day confirmed/);
   assert.match(container.textContent, /Quote version 2/);
+  assert.match(
+    container.textContent,
+    /10:00 PM to Jan 2, 2027.*2:00 AM · Asia\/Manila/i,
+  );
   await act(async () => root.unmount());
   container.remove();
 });

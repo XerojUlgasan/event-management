@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
 import { ActionLink, Button } from "@event-management/ui";
+import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
 import {
   confirmInquiry,
   getInquiryConfirmation,
@@ -156,6 +157,10 @@ function Confirmation({
                 {data.brief.day.date} · Quote version{" "}
                 {data.brief.quotation.version} ·{" "}
                 {formatPesosFromMinor(data.brief.quotation.totalAmountMinor)}
+              </p>
+              <p>
+                {bookingEventDayTime(data.brief.day, data.brief.timeZone)} ·{" "}
+                {data.brief.timeZone}
               </p>
               {data.brief.tasks.length > 0 && (
                 <ul>

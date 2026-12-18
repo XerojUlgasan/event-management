@@ -9,8 +9,11 @@ import { Window } from "happy-dom";
 import { createServer } from "vite";
 
 const firstDay = { id: randomUUID(), date: "2099-07-08", status: "requested" };
+
 const nextDay = { id: randomUUID(), date: "2099-07-09", status: "requested" };
+
 const organizer = { id: randomUUID(), slug: "organizer" };
+
 const inquiry = {
   id: randomUUID(),
   updatedAt: "2099-07-01T04:00:00.000Z",
@@ -18,8 +21,11 @@ const inquiry = {
   eventType: "Wedding",
   eventDays: [firstDay, nextDay],
 };
+
 const inquiryPath = `/v1/organizer-operations/inquiries/${inquiry.id}`;
+
 const sentAt = "2099-07-02T04:00:00.000Z";
+
 const serviceId = randomUUID();
 
 let browser, server, cache, act, createElement, root;
@@ -221,6 +227,7 @@ function mockApi(first = preparedDay(firstDay), next = preparedDay(nextDay)) {
         );
       case inquiryPath + "/quotations/draft":
         preparation.draft = draft(dayId, input);
+
         return Response.json({ draft: preparation.draft });
       case inquiryPath + "/quotations/send": {
         const result = day.sendResults.shift();
@@ -230,6 +237,7 @@ function mockApi(first = preparedDay(firstDay), next = preparedDay(nextDay)) {
           return Response.json({ error: result.error }, { status: 400 });
 
         assert.equal(input.items.length, result.amounts.length);
+
         const quotation = {
           id: randomUUID(),
           eventDayId: dayId,
@@ -308,6 +316,7 @@ function findButton(label, within = document) {
 function button(label, within) {
   const control = findButton(label, within);
   assert.ok(control, `Missing button "${label}"`);
+
   return control;
 }
 
@@ -327,8 +336,10 @@ function field(label, within = document) {
   const element = [...within.querySelectorAll("label")].find(
     (node) => node.firstElementChild?.textContent.trim() === label,
   );
+
   const input = element?.control;
   assert.ok(input, `Missing field "${label}"`);
+
   return input;
 }
 
@@ -355,6 +366,7 @@ function editor(heading) {
   );
 
   assert.ok(row, `Missing charge editor "${heading}"`);
+
   return row;
 }
 
@@ -371,6 +383,7 @@ function quotedItems(within = document) {
 
   return [...list.querySelectorAll("li")].map((line) => {
     const amounts = line.querySelectorAll("strong");
+
     return [amounts[0].textContent, amounts[1].textContent];
   });
 }
@@ -390,6 +403,7 @@ test("saved fees and discounts reopen only on their own day and can be edited or
   const next = preparedDay(nextDay);
   const calls = mockApi(first, next);
   let saved = 0;
+
   const props = { onChange: () => saved++ };
 
   await renderOrganizer(firstDay, props);
@@ -600,6 +614,7 @@ test("each day's package, venue, hours and adjustments appear in its own sent to
   assert.deepEqual(
     sent.map(({ items }) => {
       const service = items.find(({ type }) => type === "service");
+
       return [service.serviceId, service.includedHours, service.totalHours];
     }),
     [

@@ -419,6 +419,7 @@ test("selected day history pages independently and ignores delayed previous-day 
   const { Quotations } = await server.ssrLoadModule(
     "/src/components/quotations/Quotations.tsx",
   );
+
   const quote = (id, version, day) => ({
     id,
     version,
@@ -429,6 +430,7 @@ test("selected day history pages independently and ignores delayed previous-day 
     totalAmountMinor: version * 10000,
     items: [],
   });
+
   const calls = [];
   let resolveOld;
   globalThis.fetch = async (url) => {
@@ -436,10 +438,12 @@ test("selected day history pages independently and ignores delayed previous-day 
     const day = searchParams.get("eventDayId");
     const cursor = searchParams.get("cursor");
     calls.push([day, cursor]);
+
     if (day === "day-1" && cursor === "slow")
       return new Promise((resolve) => {
         resolveOld = resolve;
       });
+
     if (day === "day-1")
       return Response.json({
         eventDayId: day,
@@ -447,6 +451,7 @@ test("selected day history pages independently and ignores delayed previous-day 
         quotations: [quote("previous", 2, day)],
         nextCursor: "slow",
       });
+
     return Response.json({
       eventDayId: day,
       currentOffer: { ...quote("other", 3, day), totalAmountMinor: 45000 },
@@ -519,6 +524,7 @@ test("quotation preparation is limited to writable organizer roles", async () =>
       quotations: [],
       nextCursor: null,
     });
+
   for (const [admin, readOnly, expected] of [
     [true, false, true],
     [true, true, false],
@@ -540,9 +546,11 @@ test("quotation preparation is limited to writable organizer roles", async () =>
         ),
       ),
     );
+
     const prepare = [...document.querySelectorAll("button")].some(
       (button) => button.textContent.trim() === "Prepare quotation",
     );
+
     assert.equal(prepare, expected, `admin=${admin}, readOnly=${readOnly}`);
   }
 });
@@ -625,6 +633,7 @@ function confirmButton() {
 test("confirmed day shows its pinned quote and handoff", async () => {
   globalThis.fetch = async (url) => {
     assert.equal(new URL(url).searchParams.get("eventDayId"), "day-1");
+
     return Response.json(
       bookingState({
         readOnly: true,
@@ -699,12 +708,14 @@ test("confirming one day pins its quote and keeps the other day independently co
     const parsed = new URL(url);
     assert.equal(parsed.pathname, confirmationPath);
     assert.equal(options.headers["X-Organizer-Id"], organizerSlug);
+
     if (options.method === "GET") {
       const day = parsed.searchParams.get("eventDayId");
 
       if (day === "day-1") return Response.json(firstDayState);
 
       assert.equal(day, "day-2");
+
       return Response.json(
         bookingState({
           eventDayId: day,
@@ -713,7 +724,9 @@ test("confirming one day pins its quote and keeps the other day independently co
         }),
       );
     }
+
     requests.push(JSON.parse(options.body));
+
     return new Promise((resolve) => {
       resolvePost = resolve;
     });
@@ -760,8 +773,10 @@ test("failed loading and confirmation recover from refreshed server state", asyn
   const refreshed = { ...bookingQuote, id: "new-quote", version: 4 };
   globalThis.fetch = async (url, options) => {
     assert.equal(new URL(url).pathname, confirmationPath);
+
     if (options.method === "POST") {
       requests.push(JSON.parse(options.body));
+
       return requests.length === 1
         ? Response.json({ error: "Quote changed" }, { status: 409 })
         : Response.json(
@@ -772,11 +787,14 @@ test("failed loading and confirmation recover from refreshed server state", asyn
             }),
           );
     }
+
     loads++;
+
     if (loads === 1)
       return new Promise((resolve) => {
         resolveLoad = resolve;
       });
+
     return Response.json(
       bookingState({
         canConfirm: true,

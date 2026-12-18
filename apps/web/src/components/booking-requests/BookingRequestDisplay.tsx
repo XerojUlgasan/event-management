@@ -114,7 +114,10 @@ const eventDayTones: Record<EventDayStatus, BadgeTone> = {
   cancelled: "danger",
 };
 
-export function bookingEventDayTime(day: BookingEventDay, timeZone: string) {
+export function bookingEventDayTime(
+  day: Pick<BookingEventDay, "date" | "startsAt" | "endsAt">,
+  timeZone: string,
+) {
   if (!day.startsAt || !day.endsAt) return "Time to be arranged";
 
   const time = (value: string) => {
