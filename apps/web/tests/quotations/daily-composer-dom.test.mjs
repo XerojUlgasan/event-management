@@ -444,49 +444,66 @@ test("reopening a draft lets the organizer explicitly update changed selections"
   assert.deepEqual(sendPayload.expectedPendingReviewIds, ["review-1"]);
 });
 
-test("only a change on the selected day invalidates its prepared composer", async () => {
-  const before = "2026-12-18T00:00:00.000Z";
-  const after = "2026-12-18T00:00:01.000Z";
+for (const surface of ["organizer", "admin"]) {
+  test(`${surface} composer rechecks only the selected day after planning changes`, async () => {
+    const before = "2026-12-18T00:00:00.000Z";
+    const after = "2026-12-18T00:00:01.000Z";
 
-  const quoteContext = (selectedUpdate, otherUpdate) => ({
-    booking: {
-      eventDays: [
-        { id: "day-1", updatedAt: selectedUpdate },
-        { id: "day-2", updatedAt: otherUpdate },
-      ],
-    },
-  });
+    const quoteContext = (selectedUpdate, otherUpdate) =>
+      surface === "organizer"
+        ? {
+            booking: {
+              eventDays: [
+                { id: "day-1", updatedAt: selectedUpdate },
+                { id: "day-2", updatedAt: otherUpdate },
+              ],
+            },
+          }
+        : undefined;
 
-  const rerender = await render(
-    {
-      preparation: {
-        ...preparation,
-        expectedDayUpdatedAt: "2026-12-18T00:00:00.000123Z",
+    const rerender = await render(
+      {
+        preparation: {
+          ...preparation,
+          expectedDayUpdatedAt: "2026-12-18T00:00:00.000123Z",
+        },
+        sendResponse: () => response({ error: "Try again" }, 503),
       },
-      sendResponse: () => response({ error: "Try again" }, 503),
-    },
-    {
-      inquiryQuote: quoteContext(before, before),
-      bookingRevision: before,
-      planningRevision: 1,
-    },
-  );
+      {
+        inquiryQuote: quoteContext(before, before),
+        bookingRevision: before,
+        planningRevision: 1,
+      },
+    );
 
-  await change("Fixed price (PHP)", "725.00");
-  await rerender({
-    inquiryQuote: quoteContext(before, after),
-    bookingRevision: after,
-    planningRevision: 2,
-    currentOffer: { ...offer },
+    await change("Fixed price (PHP)", "725.00");
+    await rerender({
+      inquiryQuote: quoteContext(before, after),
+      bookingRevision: after,
+      planningRevision: 2,
+      currentOffer: { ...offer },
+    });
+    assert.match(calls.at(-1).url, /\/prepare\?eventDayId=day-1$/);
+    await click("Send");
+    const payload = JSON.parse(calls.at(-1).body);
+    assert.equal(payload.items[0].fixedPriceMinor, 72500);
+    assert.equal(payload.expectedDayUpdatedAt, "2026-12-18T00:00:00.000123Z");
+
+    scenario.preparation = {
+      ...preparation,
+      expectedDayUpdatedAt: "2026-12-18T00:00:01.000123Z",
+    };
+    await rerender({
+      inquiryQuote: quoteContext(after, after),
+      bookingRevision: "2026-12-18T00:00:02.000Z",
+      planningRevision: 3,
+    });
+    assert.equal(findButton("Send").disabled, true);
+    assert.equal(findButton("Save draft").disabled, true);
+    assert.match(container.textContent, /Refresh quotation and discard edits/);
+    assert.equal(container.querySelector("input").value, "725.00");
+
+    await click("Refresh quotation and discard edits");
+    assert.equal(findButton("Send").disabled, false);
   });
-  await click("Send");
-  const payload = JSON.parse(calls.at(-1).body);
-  assert.equal(payload.items[0].fixedPriceMinor, 72500);
-  assert.equal(payload.expectedDayUpdatedAt, "2026-12-18T00:00:00.000123Z");
-
-  await rerender({ inquiryQuote: quoteContext(after, after) });
-  assert.equal(findButton("Send").disabled, true);
-  assert.equal(findButton("Save draft").disabled, true);
-  assert.match(container.textContent, /Refresh quotation and discard edits/);
-  assert.equal(container.querySelector("input").value, "725.00");
-});
+}

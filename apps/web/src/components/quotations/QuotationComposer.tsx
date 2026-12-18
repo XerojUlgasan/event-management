@@ -149,6 +149,8 @@ function Composer({
   inquiryQuote,
   organizerId,
   currentOffer,
+  bookingRevision,
+  planningRevision,
   onCancel,
   onSent,
   onRefresh,
@@ -177,9 +179,15 @@ function Composer({
     (day) => day.id === eventDayId,
   )?.updatedAt;
 
-  const offerId = currentOffer?.id;
-  const offerUpdatedAt = currentOffer?.updatedAt;
-  const source = useRef({ dayUpdatedAt, offerId, offerUpdatedAt });
+  const currentSource = JSON.stringify([
+    dayUpdatedAt,
+    currentOffer?.id,
+    currentOffer?.updatedAt,
+    bookingRevision,
+    planningRevision,
+  ]);
+
+  const checkedSource = useRef(currentSource);
 
   const selectedItems = preparation?.items.map(({ item }) => item) ?? [];
 
@@ -277,6 +285,7 @@ function Composer({
       setStale(false);
       setMessage("");
       attempt.current = null;
+      checkedSource.current = currentSource;
     } catch (cause) {
       if (ticket === sequence.current)
         setError(
@@ -301,24 +310,38 @@ function Composer({
     };
   }, [bookingId, eventDayId, organizerId]);
   useEffect(() => {
-    const previous = source.current;
-    source.current = { dayUpdatedAt, offerId, offerUpdatedAt };
+    if (!preparation || checkedSource.current === currentSource) return;
 
-    if (!preparation) return;
+    let cancelled = false;
 
-    // The booking projection has milliseconds. The write check uses the full revision.
-    const dayChanged =
-      dayUpdatedAt !== previous.dayUpdatedAt &&
-      Date.parse(dayUpdatedAt ?? "") !==
-        Date.parse(preparation.expectedDayUpdatedAt);
-    const offerChanged =
-      (offerId !== previous.offerId ||
-        offerUpdatedAt !== previous.offerUpdatedAt) &&
-      (offerId !== preparation.currentOffer?.id ||
-        offerUpdatedAt !== preparation.currentOffer?.updatedAt);
+    // Booking changes are hints to recheck this day's preparation.
+    void prepareQuotation(bookingId, eventDayId, organizerId)
+      .then(({ preparation: latest }) => {
+        if (cancelled) return;
 
-    if (dayChanged || offerChanged) setStale(true);
-  }, [dayUpdatedAt, offerId, offerUpdatedAt, preparation]);
+        checkedSource.current = currentSource;
+
+        if (
+          latest.eventDayId !== eventDayId ||
+          latest.expectedDayUpdatedAt !== preparation.expectedDayUpdatedAt ||
+          latest.expectedScopeRevision !== preparation.expectedScopeRevision ||
+          latest.expectedPricingRevision !==
+            preparation.expectedPricingRevision ||
+          latest.currentOffer?.id !== preparation.currentOffer?.id ||
+          latest.currentOffer?.updatedAt !==
+            preparation.currentOffer?.updatedAt ||
+          latest.draft?.revision !== preparation.draft?.revision
+        )
+          setStale(true);
+      })
+      .catch(() => {
+        // Save and send still validate the original preparation.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingId, eventDayId, organizerId, currentSource, preparation]);
 
   const pendingReviews =
     comparison?.reviews.filter((review) => review.status === "pending") ?? [];
