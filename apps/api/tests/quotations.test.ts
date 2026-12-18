@@ -378,6 +378,7 @@ test("simultaneous sends cannot both replace the same day", async () => {
   ).quotation;
   const preparation = await prepare(bookingId, friday);
   const before = await persistedState(friday);
+
   const requests = [sendInput(preparation), sendInput(preparation)].map(
     (input) => ({
       ...input,
@@ -400,8 +401,10 @@ test("simultaneous sends cannot both replace the same day", async () => {
     await responses.find((r) => r.status === 409)!.text(),
     /quotation or draft changed/i,
   );
+
   const winner = (await responses.find((r) => r.status === 200)!.json())
     .quotation;
+
   assert.equal(winner.previousQuotationId, original.id);
   assert.equal(winner.version, 2);
   const after = await persistedState(friday);
@@ -432,7 +435,9 @@ test("a Friday planning edit does not invalidate a prepared Saturday send", asyn
   const workflow = inquiryWorkflowSchema.parse(
     await read(await call(workflowPath), 200),
   );
+
   const day = workflow.days.find(({ id }) => id === friday);
+
   assert.ok(day);
   await read(
     await call(workflowPath, "POST", {
