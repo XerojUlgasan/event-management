@@ -260,10 +260,15 @@ test("Event details loads scoped preparation, discards late responses, and retri
           timeZone,
           status: "accepted",
           inquiryDetails: { contact: { name: "Customer" } },
-          agreedDetails: {},
-          requestedServices: [],
-          requestedDays: [],
-          eventDays: [],
+          eventDays: [
+            {
+              id: "first",
+              date: "2027-02-05",
+              venueName: "Garden",
+              services: [],
+              status: "scheduled",
+            },
+          ],
         },
       });
     }
@@ -299,12 +304,14 @@ test("Event details loads scoped preparation, discards late responses, and retri
           ],
           activities: [
             {
+              eventDayId: "first",
               eventDay: "2027-02-05",
               scheduledAt: "2027-02-05T09:00:00.000Z",
               activity: "Sound check",
               description: "Main stage",
             },
             {
+              eventDayId: "second",
               eventDay: "2027-02-06",
               scheduledAt: "2027-02-06T09:00:00.000Z",
               activity: "Reception",
@@ -348,7 +355,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
   );
   assert.match(
     document.querySelector(".conversation-details").textContent,
-    /Original request/,
+    /Requested venue.*Garden/s,
   );
 
   await select(1);
@@ -359,7 +366,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
   );
   assert.match(
     document.querySelector(".conversation-details").textContent,
-    /Birthday.*Original request.*View in My Events/s,
+    /Birthday.*Requested venue.*Garden.*View in My Events/s,
   );
   await act(async () =>
     slowPreparation.resolve({

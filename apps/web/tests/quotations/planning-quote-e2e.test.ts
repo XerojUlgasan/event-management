@@ -1138,6 +1138,71 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     expect(preparation.days.map(({ id }) => id)).toContain(firstId);
     expect(preparation.days.map(({ id }) => id)).not.toContain(secondId);
     expect(confirmed.brief?.day.endDate).toBe("2099-07-09");
+    // A second plan can change and be confirmed without replacing the first brief.
+    workflow = await read<InquiryWorkflow>(
+      await page.request.get(adminApi(`${path}/workflow`), { headers }),
+    );
+    await update({
+      kind: "save_day",
+      eventDayId: secondId,
+      day: { ...plan(secondId, oldVenue.id), setup: "Outdoor", guestCount: 36 },
+    });
+
+    const later = workflow.days.find(({ id }) => id === secondId)!;
+
+    expect(later.guestCount).toBe(36);
+    const laterChange = await comparison(secondId);
+
+    const laterPending = laterChange!.reviews.filter(
+      ({ status }) => status === "pending",
+    );
+
+    expect(laterPending).toHaveLength(1);
+    await read<unknown>(
+      await page.request.post(quoteUrl("/keep"), {
+        headers,
+        data: {
+          eventDayId: secondId,
+          quotationId: second.quotation.id,
+          expectedQuotationUpdatedAt: laterChange!.quotation.updatedAt,
+          expectedPendingReviewIds: laterPending.map(({ id }) => id),
+        },
+      }),
+    );
+    workflow = await read<InquiryWorkflow>(
+      await page.request.get(adminApi(`${path}/workflow`), { headers }),
+    );
+
+    for (const group of applicableInquiryDayChecks(later)) {
+      await update({
+        kind: "record_check",
+        eventDayId: secondId,
+        group,
+        status: "works",
+        note: null,
+      });
+    }
+
+    const nextConfirmation = confirmationStateSchema.parse(
+      await read<unknown>(
+        await page.request.post(adminApi(`${path}/confirmation`), {
+          headers,
+          data: { eventDayId: secondId, quotationId: second.quotation.id },
+        }),
+      ),
+    );
+    expect(nextConfirmation.brief?.day.id).toBe(secondId);
+    expect(nextConfirmation.brief?.quotation.id).toBe(second.quotation.id);
+    const preserved = confirmationStateSchema.parse(
+      await read<unknown>(
+        await page.request.get(
+          adminApi(`${path}/confirmation?eventDayId=${firstId}`),
+          { headers },
+        ),
+      ),
+    );
+    expect(preserved.brief).toEqual(confirmed.brief);
+
     const activityName = `Overnight setup ${suffix}`;
     const privateName = `Private preparation ${suffix}`;
     const prepared = eventPreparationSchema.parse(
@@ -1325,3 +1390,127 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     await customerContext.close();
   }
 });
+
+for (const storefront of [false, true]) {
+  test(`${storefront ? "Storefront" : "Manual"} intake keeps dates and counts together after a lost response`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(12_000);
+    await page.setViewportSize(
+      storefront ? { width: 390, height: 844 } : { width: 1366, height: 900 },
+    );
+    const { api, profile } = await login(page, fixtures.customerEmails[0]!);
+    expect(profile.role).toBe("customer");
+    const contact = "Daily " + randomUUID().slice(0, 8);
+    const dialog = page.getByRole("dialog");
+
+    const button = (name: string) =>
+      dialog.getByRole("button", { name, exact: true });
+
+    const dates = dialog.getByLabel(/^Event date/);
+    const counts = dialog.getByLabel(/^Guest count/);
+    const endpoint = storefront
+      ? /\/v1\/organizers\/[^/]+\/inquiries$/
+      : /\/v1\/booking-requests$/;
+    const ids: string[] = [];
+    const keys: string[] = [];
+
+    try {
+      if (storefront) {
+        await page.goto("/o/styled-by-amac");
+        await page
+          .getByRole("button", { name: "Plan a custom event" })
+          .first()
+          .click();
+        await dialog.getByLabel("Event type").fill("Birthday");
+        await dialog.getByLabel("Contact name").fill(contact);
+        await dialog.getByLabel("Phone number").fill("09171234567");
+      } else {
+        const { packages } = await read<{ packages: { slug: string }[] }>(
+          await page.request.get(new URL("packages", api).href),
+        );
+        expect(packages.length).toBeGreaterThan(0);
+        await page.goto(
+          "/app/home?book=" + encodeURIComponent(packages[0]!.slug),
+        );
+        await dialog.getByLabel("Event type").selectOption("Birthday");
+      }
+
+      await dates.first().fill("2099-11-13");
+      await counts.first().fill("45");
+      await button(storefront ? "Add event day" : "Add another day").press(
+        "Enter",
+      );
+      await dates.nth(1).fill("2099-11-13");
+      await counts.nth(1).fill("28");
+      const review = button(storefront ? "Review booking request" : "Continue");
+      await review.click();
+      await expect(
+        dialog.getByText(/Choose a different date for each day/).first(),
+      ).toBeVisible();
+      await dates.nth(1).fill("2099-11-12");
+      await review.click();
+
+      if (!storefront) {
+        await dialog.getByLabel("Contact person").fill(contact);
+        await dialog.getByLabel("Mobile number").fill("9171234567");
+        await button("Continue").click();
+      }
+
+      const submit = button(
+        storefront ? "Submit Booking Request" : "Submit request",
+      );
+      await expect(submit).toBeEnabled();
+      // Let the server commit, then cut only the first response on its way back.
+      await page.route(endpoint, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+
+        keys.push(route.request().postDataJSON().submissionKey);
+        const result = await route.fetch();
+
+        if (!result.ok()) return route.fulfill({ response: result });
+
+        const body = await result.json();
+        ids.push(storefront ? body.inquiryId : body.bookingRequest.id);
+
+        if (ids.length === 1) return route.abort("connectionreset");
+
+        return route.fulfill({ response: result });
+      });
+      await submit.click();
+      await expect(dialog.getByRole("alert").first()).toBeVisible();
+      expect(ids).toHaveLength(1);
+      await submit.press("Enter");
+      await expect(
+        page.getByRole("heading", {
+          name: storefront
+            ? "Inquiry sent"
+            : "Your booking request has been submitted",
+        }),
+      ).toBeVisible();
+      expect(ids).toEqual([expect.any(String), ids[0]]);
+      expect(keys).toEqual([expect.any(String), keys[0]]);
+      await page.reload();
+      const response = await read<{ bookingRequest: unknown }>(
+        await page.request.get(new URL("booking-requests/" + ids[0], api).href),
+      );
+      const saved = bookingRequestSchema.parse(response.bookingRequest);
+      expect(saved.customerId).toBe(profile.id);
+      expect(
+        saved.eventDays.map(({ date, guestCount }) => [date, guestCount]),
+      ).toEqual([
+        ["2099-11-12", 28],
+        ["2099-11-13", 45],
+      ]);
+
+      if (!storefront) {
+        expect(saved.eventDays[0]!.packageId).toBeNull();
+        expect(saved.eventDays[1]!.packageId).toBeTruthy();
+      }
+    } finally {
+      await page.unrouteAll({ behavior: "wait" });
+      await page.request.post(new URL("auth/logout", api).href);
+    }
+  });
+}

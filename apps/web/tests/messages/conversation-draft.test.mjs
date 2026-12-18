@@ -120,7 +120,7 @@ test("customer drafts survive inbox navigation and a failed first send", async (
 
     const preview = container.querySelector("aside button > span:nth-child(2)");
     const textarea = container.querySelector("textarea");
-    const emptyPreview = "General questionsNo messages yet";
+    const emptyPreview = "SALIKHANo messages yet";
     assert.equal(preview.textContent, emptyPreview);
 
     await act(async () => fillMessage(textarea, "Hello"));
@@ -216,15 +216,17 @@ async function renderCustomer(
   const booking = {
     id: "booking",
     eventType: "Wedding",
-    eventDays: [],
-    inquiryDetails: { package: null, dateFlexible: false },
-    agreedDetails: {},
-    status: "under_review",
+    eventDays: [
+      { id: "day", date: "2099-06-12", status: "requested", services: [] },
+    ],
+    inquiryDetails: { budget: null, notes: null },
+    status: "needs_details",
     timeZone: "Asia/Manila",
   };
   const original = {
     ...conversation,
     id: "original",
+    organizerId: "organizer",
     organizerName: "Wedding organizer",
     bookingRequestId: booking.id,
     eventType: booking.eventType,
@@ -387,7 +389,7 @@ test("opening a booking after New chat replies to its conversation without creat
 
   await clickButton("My events");
   assert.equal(window.location.pathname, "/app/events");
-  await clickButton("Open chat for Wedding");
+  await clickButton("Open chat for Wedding · Jun 12, 2099");
   assert.equal(window.location.pathname, "/app/messages");
   assert.equal(window.location.search, "?request=booking");
   assert.equal(container.querySelector("textarea").disabled, true);

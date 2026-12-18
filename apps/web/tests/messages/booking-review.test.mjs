@@ -168,9 +168,10 @@ test("booking details show daily requested services and budget", () => {
   };
   const html = renderToStaticMarkup(createElement(BookingOverview, { item }));
 
-  for (const value of ["Bilingual host", "3 h", "If possible", "50,000"])
+  for (const value of ["Bilingual host", "3 h", "50,000"])
     assert.ok(html.includes(value));
 
+  assert.doesNotMatch(html, /If possible/);
   const empty = renderToStaticMarkup(
     createElement(BookingOverview, {
       item: { eventDays: [], inquiryDetails: { budget: null, notes: null } },
@@ -219,7 +220,7 @@ test("saved replies in any language remain retryable with their original payload
   );
 });
 
-test("daily request details preserve requested hours and notes without offer pricing", () => {
+test("organizer details preserve requested hours and planning notes without offer pricing", () => {
   const item = {
     eventDays: [
       {
@@ -241,7 +242,9 @@ test("daily request details preserve requested hours and notes without offer pri
     ],
     inquiryDetails: { budget: null, notes: null },
   };
-  const html = renderToStaticMarkup(createElement(BookingOverview, { item }));
+  const html = renderToStaticMarkup(
+    createElement(BookingOverview, { item, showPlanningNotes: true }),
+  );
   assert.match(html, /Requested services/);
   assert.match(html, /Photography · 3 h · Include rehearsal/);
   assert.doesNotMatch(html, /Offered|Original rate/);
