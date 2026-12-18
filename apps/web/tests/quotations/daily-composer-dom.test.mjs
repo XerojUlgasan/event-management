@@ -157,34 +157,48 @@ after(async () => {
   window.close();
 });
 
-async function render(config = {}) {
+async function render(config = {}, overrides = {}) {
   scenario = config;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
-    root.render(
-      React.createElement(Composer, {
-        bookingId: "inquiry-1",
-        eventDayId: "day-1",
-        organizerId: "org",
-        currentOffer: offer,
-        onCancel() {},
-        onSent() {},
-        onRefresh: async () => {},
-        onOfferChanged() {},
-        onBusyChange() {},
-      }),
-    ),
-  );
+
+  const props = {
+    bookingId: "inquiry-1",
+    eventDayId: "day-1",
+    organizerId: "org",
+    currentOffer: offer,
+    onCancel() {},
+    onSent() {},
+    onRefresh: async () => {},
+    onOfferChanged() {},
+    onBusyChange() {},
+    ...overrides,
+  };
+
+  const rerender = (changes = {}) =>
+    act(async () => {
+      Object.assign(props, changes);
+      root.render(React.createElement(Composer, props));
+    });
+
+  await rerender();
+
+  return rerender;
 }
 
-async function click(text) {
+function findButton(text) {
   const button = [...container.querySelectorAll("button")].find(
     (el) => el.textContent.trim() === text,
   );
 
   assert.ok(button, `missing ${text}`);
+
+  return button;
+}
+
+async function click(text) {
+  const button = findButton(text);
   assert.equal(button.disabled, false);
   await act(async () =>
     button.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
@@ -311,4 +325,168 @@ test("a saved draft never displays an estimate for different prepared prices", a
     container.textContent,
     /Amounts will be calculated by the server/,
   );
+});
+
+test("reopening a draft lets the organizer explicitly update changed selections", async () => {
+  const oldVenue = {
+    ...item,
+    id: "old-venue-row",
+    type: "venue",
+    venueId: "venue-1",
+    serviceId: null,
+    name: "Garden Pavilion",
+    fixedPriceMinor: 150000,
+    hourlyRateMinor: null,
+    totalHours: null,
+  };
+  const newVenue = {
+    ...oldVenue,
+    id: "new-venue-row",
+    venueId: "venue-2",
+    name: "Main Ballroom",
+    fixedPriceMinor: 250000,
+  };
+  const packageItem = {
+    ...newVenue,
+    id: "package-row",
+    type: "package",
+    venueId: null,
+    packageId: "package-1",
+    name: "Reception package",
+  };
+  const removedService = {
+    ...item,
+    id: "service-row-2",
+    serviceId: "service-2",
+    name: "Photo booth",
+  };
+  const retainedService = {
+    ...item,
+    id: "saved-dj-row",
+    fixedPriceMinor: 40000,
+    totalHours: 5,
+  };
+  const fee = {
+    ...oldVenue,
+    id: "fee-row",
+    type: "fee",
+    venueId: null,
+    name: "Cleanup fee",
+    fixedPriceMinor: 45000,
+  };
+  const discount = {
+    ...fee,
+    id: "discount-row",
+    type: "discount",
+    name: "Repeat customer discount",
+    fixedPriceMinor: 5000,
+  };
+  const draft = {
+    eventDayId: "day-1",
+    revision: "draft-1",
+    terms: "Deposit secures the booking",
+    revisionReason: "Venue and package changed",
+    items: [oldVenue, retainedService, removedService, fee, discount],
+  };
+  await render({
+    preparation: {
+      ...preparation,
+      draft,
+      items: [packageItem, newVenue, { ...item, name: "Reception DJ" }].map(
+        (item) => ({ item, amountMinor: null, blockers: [] }),
+      ),
+    },
+  });
+
+  assert.match(
+    container.textContent,
+    /Remove draft charges for Garden Pavilion, Photo booth/,
+  );
+  assert.match(
+    container.textContent,
+    /Add current charges for Reception package, Main Ballroom/,
+  );
+  assert.equal(findButton("Save draft").disabled, true);
+  assert.equal(findButton("Send").disabled, true);
+
+  await click("Update draft items");
+  assert.doesNotMatch(container.textContent, /Garden Pavilion|Photo booth/);
+  assert.match(container.textContent, /Review prices and hours/);
+  assert.equal(calls.filter(({ method }) => method !== "GET").length, 0);
+
+  scenario.draftResponse = response({ error: "Temporary failure" }, 503);
+  await click("Save draft");
+  assert.match(container.textContent, /Temporary failure/);
+  const payload = JSON.parse(calls.at(-1).body);
+  assert.equal(payload.expectedDraftRevision, draft.revision);
+  assert.equal(payload.terms, draft.terms);
+  assert.equal(payload.revisionReason, draft.revisionReason);
+  assert.deepEqual(
+    payload.items,
+    [
+      packageItem,
+      newVenue,
+      { ...retainedService, name: "Reception DJ" },
+      fee,
+      discount,
+    ].map((item, sortOrder) => ({ ...item, sortOrder })),
+  );
+
+  scenario.draftResponse = undefined;
+  await click("Save draft");
+  assert.deepEqual(JSON.parse(calls.at(-1).body), payload);
+  scenario.sendResponse = () =>
+    response({ quotation: { ...offer, id: "quote-2", version: 2 } });
+  await click("Send");
+  const sendPayload = JSON.parse(calls.at(-1).body);
+  assert.equal(sendPayload.expectedDraftRevision, "draft-2");
+  assert.deepEqual(sendPayload.items, payload.items);
+  assert.deepEqual(sendPayload.expectedPendingReviewIds, ["review-1"]);
+});
+
+test("only a change on the selected day invalidates its prepared composer", async () => {
+  const before = "2026-12-18T00:00:00.000Z";
+  const after = "2026-12-18T00:00:01.000Z";
+
+  const quoteContext = (selectedUpdate, otherUpdate) => ({
+    booking: {
+      eventDays: [
+        { id: "day-1", updatedAt: selectedUpdate },
+        { id: "day-2", updatedAt: otherUpdate },
+      ],
+    },
+  });
+
+  const rerender = await render(
+    {
+      preparation: {
+        ...preparation,
+        expectedDayUpdatedAt: "2026-12-18T00:00:00.000123Z",
+      },
+      sendResponse: () => response({ error: "Try again" }, 503),
+    },
+    {
+      inquiryQuote: quoteContext(before, before),
+      bookingRevision: before,
+      planningRevision: 1,
+    },
+  );
+
+  await change("Fixed price (PHP)", "725.00");
+  await rerender({
+    inquiryQuote: quoteContext(before, after),
+    bookingRevision: after,
+    planningRevision: 2,
+    currentOffer: { ...offer },
+  });
+  await click("Send");
+  const payload = JSON.parse(calls.at(-1).body);
+  assert.equal(payload.items[0].fixedPriceMinor, 72500);
+  assert.equal(payload.expectedDayUpdatedAt, "2026-12-18T00:00:00.000123Z");
+
+  await rerender({ inquiryQuote: quoteContext(after, after) });
+  assert.equal(findButton("Send").disabled, true);
+  assert.equal(findButton("Save draft").disabled, true);
+  assert.match(container.textContent, /Refresh quotation and discard edits/);
+  assert.equal(container.querySelector("input").value, "725.00");
 });

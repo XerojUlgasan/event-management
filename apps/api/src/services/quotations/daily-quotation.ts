@@ -65,7 +65,6 @@ export async function dailyBasis(
       "w.closed_at as workflow_closed_at",
       sql<string>`d.event_date::text`.as("event_date_text"),
       utcTimestampSql("d.updated_at").as("revision"),
-      utcTimestampSql("b.updated_at").as("booking_revision"),
     ])
     .where("d.id", "=", dayId)
     .where("b.id", "=", bookingId)
@@ -174,7 +173,8 @@ export async function dailyBasis(
   }
 
   const scope = {
-    bookingRevision: day.booking_revision,
+    organizerId: day.organizer_id,
+    customerId: day.customer_id,
     day: {
       id: day.id,
       date: day.event_date_text,
