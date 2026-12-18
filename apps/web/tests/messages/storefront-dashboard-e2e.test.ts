@@ -660,9 +660,11 @@ test("an admin receives guest messages through polling", async ({
     );
 
     expect(membership).toBeTruthy();
-    await admin.goto(`/app/messages?conversation=${conversation.id}`);
-    const thread = admin.getByRole("region", {
-      name: "Conversation",
+    await admin.goto(
+      `/app/organizers/${membership.id}/messages?conversation=${conversation.id}`,
+    );
+    const thread = admin.getByRole("log", {
+      name: "Conversation messages",
       exact: true,
     });
     await expect(thread.getByText(first, { exact: true })).toBeVisible();
@@ -674,7 +676,7 @@ test("an admin receives guest messages through polling", async ({
         if (
           response.request().method() !== "GET" ||
           new URL(response.url()).pathname !==
-            `/v1/admin/conversations/${conversation.id}` ||
+            `/v1/organizer-operations/conversations/${conversation.id}` ||
           !response.ok()
         )
           return false;
@@ -719,7 +721,7 @@ test("an admin receives guest messages through polling", async ({
     const excluded = await admin.request.get(
       `/v1/admin/conversations/${conversation.id}`,
     );
-    expect(excluded.status()).toBe(404);
+    expect(excluded.status()).toBe(403);
     const excludedToken = await admin.request.post("/v1/auth/realtime-token", {
       data: { conversationId: conversation.id },
     });
@@ -777,6 +779,12 @@ test("signing in from a guest chat keeps its storefront for New chat", async ({
     expect(profile.ok()).toBe(true);
     expect((await profile.json()).role).toBe("customer");
 
+    const defaultConversation = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+        "/v1/messages/storefront-default-conversation",
+    );
+
     await page
       .getByRole("navigation", { name: "Customer workspace" })
       .getByRole("button", { name: "Messages", exact: true })
@@ -784,6 +792,10 @@ test("signing in from a guest chat keeps its storefront for New chat", async ({
     await expect(page).toHaveURL(
       new RegExp(`/app/messages\\?storefront=${organizerSlug}$`),
     );
+    expect((await defaultConversation).ok()).toBe(true);
+    await expect(
+      page.getByRole("heading", { name: organizerName, exact: true }),
+    ).toBeVisible();
     await openNewChat(page);
     const fresh = await sendStorefrontDraft(
       page,

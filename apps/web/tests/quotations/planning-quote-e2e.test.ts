@@ -834,7 +834,11 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
 
     await page.getByRole("button", { name: "Send reply", exact: true }).click();
     expect((await reply).ok()).toBe(true);
-    await expect(page.getByText(missedMessage, { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole("log", { name: "Conversation messages" })
+        .getByText(missedMessage, { exact: true }),
+    ).toBeVisible();
     await customerContext.setOffline(false);
     await expect
       .poll(() => socket.joined, {
@@ -1347,7 +1351,8 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       ).toBe(true);
       await staff.goto(link.url!);
       await expect(staff.getByLabel(activityName)).toBeVisible();
-      await staff.getByLabel(activityName).check();
+      await staff.getByLabel(activityName).click();
+      await expect(staff.getByLabel(activityName)).toBeChecked();
       await staff.reload();
       await expect(staff.getByLabel(activityName)).toBeChecked();
 
