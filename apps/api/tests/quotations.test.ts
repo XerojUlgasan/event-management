@@ -196,6 +196,27 @@ function sendInput(preparation: QuotationPreparation) {
   };
 }
 
+async function persistedState(dayId: string) {
+  const quotations = await pool.query(
+    "select * from event_days_quotations where event_day_id=$1 order by version, id",
+    [dayId],
+  );
+  const items = await pool.query(
+    "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.event_day_id=$1 order by i.quotation_id, i.id",
+    [dayId],
+  );
+  // This suite has its own disposable database and runs these cases sequentially.
+  const delivery = await pool.query(
+    "select (select count(*)::int from messages) as messages, (select count(*)::int from notifications) as notifications, (select count(*)::int from audit_events where action='quotation.sent') as audits",
+  );
+
+  return {
+    quotations: quotations.rows,
+    items: items.rows,
+    delivery: delivery.rows[0],
+  };
+}
+
 test("daily pricing, history, retry and customer isolation use persisted daily items", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const first = await prepare(bookingId, friday),
@@ -327,6 +348,7 @@ test("daily pricing, history, retry and customer isolation use persisted daily i
 test("failed delivery rolls back the header, items, notification and audit", async () => {
   const { bookingId, friday } = await fixture(false);
   const input = sendInput(await prepare(bookingId, friday));
+  const before = await persistedState(friday);
   await read(
     await call(
       `/organizer-operations/inquiries/${bookingId}/quotations/send`,
@@ -336,25 +358,32 @@ test("failed delivery rolls back the header, items, notification and audit", asy
     409,
   );
 
-  for (const [table, column] of [
-    ["event_days_quotations", "id"],
-    ["event_days_quotations_items", "quotation_id"],
-    ["messages", "quotation_id"],
-    ["notifications", "source_event_id"],
-    ["audit_events", "entity_id"],
-  ]) {
-    const result = await pool.query(
-      `select count(*)::int as n from ${table} where ${column}=$1`,
-      [input.requestId],
-    );
-    assert.equal(result.rows[0].n, 0, table);
-  }
+  assert.deepEqual(before.quotations, []);
+  assert.deepEqual(before.items, []);
+  assert.deepEqual(await persistedState(friday), before);
 });
 
 test("simultaneous sends cannot both replace the same day", async () => {
   const { bookingId, friday } = await fixture();
+  const prefix = `/organizer-operations/inquiries/${bookingId}/quotations`;
+  const original = (
+    await read(
+      await call(
+        `${prefix}/send`,
+        "POST",
+        sendInput(await prepare(bookingId, friday)),
+      ),
+      200,
+    )
+  ).quotation;
   const preparation = await prepare(bookingId, friday);
-  const requests = [sendInput(preparation), sendInput(preparation)];
+  const before = await persistedState(friday);
+  const requests = [sendInput(preparation), sendInput(preparation)].map(
+    (input) => ({
+      ...input,
+      revisionReason: "Competing revision",
+    }),
+  );
 
   const responses = await Promise.all(
     requests.map((input) =>
@@ -367,11 +396,88 @@ test("simultaneous sends cannot both replace the same day", async () => {
   );
 
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
-  const result = await pool.query(
-    "select count(*)::int as n from event_days_quotations where event_day_id=$1 and status='sent'",
-    [friday],
+  assert.match(
+    await responses.find((r) => r.status === 409)!.text(),
+    /quotation or draft changed/i,
   );
-  assert.equal(result.rows[0].n, 1);
+  const winner = (await responses.find((r) => r.status === 200)!.json())
+    .quotation;
+  assert.equal(winner.previousQuotationId, original.id);
+  assert.equal(winner.version, 2);
+  const after = await persistedState(friday);
+  assert.deepEqual(
+    after.quotations.map((q) => [q.id, q.version, q.status]),
+    [
+      [original.id, 1, "superseded"],
+      [winner.id, 2, "sent"],
+    ],
+  );
+  assert.deepEqual(
+    after.items.filter((i) => i.quotation_id === original.id),
+    before.items,
+  );
+  assert.ok(after.items.some((i) => i.quotation_id === winner.id));
+  assert.deepEqual(after.delivery, {
+    messages: before.delivery.messages + 1,
+    notifications: before.delivery.notifications + 1,
+    audits: before.delivery.audits + 1,
+  });
+});
+
+test("a Friday planning edit does not invalidate a prepared Saturday send", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const saturdayInput = sendInput(await prepare(bookingId, saturday));
+  const fridayInput = sendInput(await prepare(bookingId, friday));
+  const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
+  const workflow = inquiryWorkflowSchema.parse(
+    await read(await call(workflowPath), 200),
+  );
+  const day = workflow.days.find(({ id }) => id === friday);
+  assert.ok(day);
+  await read(
+    await call(workflowPath, "POST", {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: {
+        kind: "save_day",
+        eventDayId: friday,
+        day: {
+          date: day.date,
+          startsAt: day.startsAt,
+          endsAt: day.endsAt,
+          guestCount: day.guestCount,
+          venueId: day.venueId,
+          packageId: day.packageId,
+          setup: "Friday stage",
+          notes: day.notes,
+        },
+      },
+    }),
+    200,
+  );
+  await read(
+    await call(
+      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
+      "POST",
+      fridayInput,
+    ),
+    409,
+  );
+  const sent = (
+    await read(
+      await call(
+        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
+        "POST",
+        saturdayInput,
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(sent.eventDayId, saturday);
+  assert.equal(sent.version, 1);
+  assert.equal((await persistedState(friday)).quotations.length, 0);
+  assert.equal((await persistedState(saturday)).quotations[0].id, sent.id);
 });
 
 test("editing a saved draft retains its quote ID and first delivery stays at version one", async () => {
@@ -614,8 +720,11 @@ test("failed revision delivery preserves the sent quote and pending review until
     revisionReason: "Venue changed",
     expectedPendingReviewIds: [reviewId],
   };
+  const before = await persistedState(friday);
+  assert.equal(before.quotations.length, 1);
+  assert.ok(before.items.length > 0);
   await pool.query(
-    "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on messages for each row execute function quote_test_fail_delivery()",
+    "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on notifications for each row execute function quote_test_fail_delivery()",
   );
 
   try {
@@ -627,7 +736,7 @@ test("failed revision delivery preserves the sent quote and pending review until
     assert.equal(failed.status, 500, await failed.text());
   } finally {
     await pool.query(
-      "drop trigger quote_test_fail_delivery on messages; drop function quote_test_fail_delivery()",
+      "drop trigger quote_test_fail_delivery on notifications; drop function quote_test_fail_delivery()",
     );
   }
 
@@ -648,24 +757,7 @@ test("failed revision delivery preserves the sent quote and pending review until
     ).rows[0].status,
     "pending",
   );
-  assert.equal(
-    (
-      await pool.query(
-        "select count(*)::int as n from messages where quotation_id=$1",
-        [revision.requestId],
-      )
-    ).rows[0].n,
-    0,
-  );
-  assert.equal(
-    (
-      await pool.query(
-        "select count(*)::int as n from event_days_quotations where id=$1",
-        [revision.requestId],
-      )
-    ).rows[0].n,
-    0,
-  );
+  assert.deepEqual(await persistedState(friday), before);
   const replacement = (
     await read(
       await call(
@@ -677,6 +769,18 @@ test("failed revision delivery preserves the sent quote and pending review until
     )
   ).quotation;
   assert.equal(replacement.previousQuotationId, original.id);
+  const afterSend = await persistedState(friday);
+  assert.equal(afterSend.quotations.length, 2);
+  assert.deepEqual(
+    afterSend.items.filter((i) => i.quotation_id === original.id),
+    before.items,
+  );
+  assert.ok(afterSend.items.some((i) => i.quotation_id === replacement.id));
+  assert.deepEqual(afterSend.delivery, {
+    messages: before.delivery.messages + 1,
+    notifications: before.delivery.notifications + 1,
+    audits: before.delivery.audits + 1,
+  });
   assert.equal(
     (
       await pool.query("select status from event_days_quotations where id=$1", [
@@ -702,13 +806,5 @@ test("failed revision delivery preserves the sent quote and pending review until
     ),
     200,
   );
-  assert.equal(
-    (
-      await pool.query(
-        "select count(*)::int as n from messages where quotation_id=$1",
-        [replacement.id],
-      )
-    ).rows[0].n,
-    1,
-  );
+  assert.deepEqual(await persistedState(friday), afterSend);
 });
