@@ -472,7 +472,7 @@ for (const surface of ["organizer", "admin"]) {
       {
         inquiryQuote: quoteContext(before, before),
         bookingRevision: before,
-        planningRevision: 1,
+        planningRevision: surface === "organizer" ? 1 : undefined,
       },
     );
 
@@ -480,7 +480,7 @@ for (const surface of ["organizer", "admin"]) {
     await rerender({
       inquiryQuote: quoteContext(before, after),
       bookingRevision: after,
-      planningRevision: 2,
+      planningRevision: surface === "organizer" ? 2 : undefined,
       currentOffer: { ...offer },
     });
     assert.match(calls.at(-1).url, /\/prepare\?eventDayId=day-1$/);
@@ -496,7 +496,7 @@ for (const surface of ["organizer", "admin"]) {
     await rerender({
       inquiryQuote: quoteContext(after, after),
       bookingRevision: "2026-12-18T00:00:02.000Z",
-      planningRevision: 3,
+      planningRevision: surface === "organizer" ? 3 : undefined,
     });
     assert.equal(findButton("Send").disabled, true);
     assert.equal(findButton("Save draft").disabled, true);
