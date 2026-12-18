@@ -427,10 +427,7 @@ test("simultaneous sends cannot both replace the same day", async () => {
   });
 });
 
-test("a Friday planning edit does not invalidate a prepared Saturday send", async () => {
-  const { bookingId, friday, saturday } = await fixture();
-  const saturdayInput = sendInput(await prepare(bookingId, saturday));
-  const fridayInput = sendInput(await prepare(bookingId, friday));
+async function fridayEdit(bookingId: string, friday: string) {
   const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
   const workflow = inquiryWorkflowSchema.parse(
     await read(await call(workflowPath), 200),
@@ -439,8 +436,9 @@ test("a Friday planning edit does not invalidate a prepared Saturday send", asyn
   const day = workflow.days.find(({ id }) => id === friday);
 
   assert.ok(day);
-  await read(
-    await call(workflowPath, "POST", {
+
+  return () =>
+    call(workflowPath, "POST", {
       requestId: randomUUID(),
       expectedRevision: workflow.revision,
       expectedBookingRevision: workflow.bookingRevision,
@@ -458,9 +456,49 @@ test("a Friday planning edit does not invalidate a prepared Saturday send", asyn
           notes: day.notes,
         },
       },
-    }),
-    200,
+    });
+}
+
+test("an edit racing a revision leaves one pending review on the surviving offer", async () => {
+  const { bookingId, friday } = await fixture();
+  const sendPath = `/organizer-operations/inquiries/${bookingId}/quotations/send`;
+  const original = (
+    await read(
+      await call(sendPath, "POST", sendInput(await prepare(bookingId, friday))),
+      200,
+    )
+  ).quotation;
+  const revision = {
+    ...sendInput(await prepare(bookingId, friday)),
+    revisionReason: "Revised terms",
+    terms: "Balance due on the event date",
+  };
+  const edit = await fridayEdit(bookingId, friday);
+  const [save, send] = await Promise.all([
+    edit(),
+    call(sendPath, "POST", revision),
+  ]);
+  await read(save, 200);
+  assert.ok([200, 409].includes(send.status));
+  const current = send.ok ? (await send.json()).quotation : original;
+  const { rows } = await pool.query(
+    `select q.id, q.status as offer, r.change_type, r.status as review
+       from event_days_quotations q
+       join event_days_quotation_reviews r on r.quotation_id=q.id
+      where q.event_day_id=$1`,
+    [friday],
   );
+  assert.deepEqual(rows, [
+    { id: current.id, offer: "sent", change_type: "setup", review: "pending" },
+  ]);
+});
+
+test("a Friday planning edit does not invalidate a prepared Saturday send", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const saturdayInput = sendInput(await prepare(bookingId, saturday));
+  const fridayInput = sendInput(await prepare(bookingId, friday));
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
   await read(
     await call(
       `/organizer-operations/inquiries/${bookingId}/quotations/send`,
