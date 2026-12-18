@@ -45,6 +45,12 @@ type Fields = {
 
 type Editable = { item: QuotationItemInput; fields: Fields };
 
+function catalogKey(item: QuotationItemInput) {
+  const id = item.packageId ?? item.venueId ?? item.serviceId;
+
+  return id ? `${item.type}:${id}` : null;
+}
+
 const moneyText = (amount: number | null) =>
   amount === null ? "" : (amount / 100).toFixed(2);
 
@@ -140,6 +146,7 @@ export function QuotationComposer(props: Props) {
 function Composer({
   bookingId,
   eventDayId,
+  inquiryQuote,
   organizerId,
   currentOffer,
   bookingRevision,
@@ -167,20 +174,65 @@ function Composer({
   const flight = useRef(false);
   const sequence = useRef(0);
   const attempt = useRef<{ contents: string; requestId: string } | null>(null);
-  const source = useRef(
-    JSON.stringify([
-      bookingRevision,
-      planningRevision,
-      currentOffer?.id,
-      currentOffer?.updatedAt,
-    ]),
-  );
+
+  const dayUpdatedAt = inquiryQuote?.booking.eventDays.find(
+    (day) => day.id === eventDayId,
+  )?.updatedAt;
+
   const currentSource = JSON.stringify([
-    bookingRevision,
-    planningRevision,
+    dayUpdatedAt,
     currentOffer?.id,
     currentOffer?.updatedAt,
+    bookingRevision,
+    planningRevision,
   ]);
+
+  const checkedSource = useRef(currentSource);
+
+  const selectedItems = preparation?.items.map(({ item }) => item) ?? [];
+
+  const selectedKeys = new Set(selectedItems.map(catalogKey));
+
+  const draftKeys = new Set(items.map(({ item }) => catalogKey(item)));
+
+  const removedItems = items.filter(({ item }) => {
+    const key = catalogKey(item);
+
+    return key !== null && !selectedKeys.has(key);
+  });
+
+  const addedItems = selectedItems.filter(
+    (item) => !draftKeys.has(catalogKey(item)),
+  );
+
+  const selectionsChanged = removedItems.length > 0 || addedItems.length > 0;
+  const tooManyItems = items.length > MAX_QUOTATION_ITEMS;
+
+  function updateDraftSelections() {
+    const bySelection = new Map(
+      items.map((row) => [catalogKey(row.item), row]),
+    );
+
+    const next = selectedItems.map((item) => {
+      const saved = bySelection.get(catalogKey(item));
+
+      return saved
+        ? { ...saved, item: { ...item, id: saved.item.id } }
+        : editItem(item);
+    });
+
+    next.push(...items.filter(({ item }) => catalogKey(item) === null));
+    setItems(
+      next.map((row, sortOrder) => ({
+        ...row,
+        item: { ...row.item, sortOrder },
+      })),
+    );
+    setChanged(true);
+    setMessage(
+      "Draft items updated. Review prices and hours before saving or sending.",
+    );
+  }
 
   async function load(refresh = false) {
     if (flight.current) return;
@@ -233,7 +285,7 @@ function Composer({
       setStale(false);
       setMessage("");
       attempt.current = null;
-      source.current = currentSource;
+      checkedSource.current = currentSource;
     } catch (cause) {
       if (ticket === sequence.current)
         setError(
@@ -258,8 +310,38 @@ function Composer({
     };
   }, [bookingId, eventDayId, organizerId]);
   useEffect(() => {
-    if (preparation && source.current !== currentSource) setStale(true);
-  }, [currentSource, preparation]);
+    if (!preparation || checkedSource.current === currentSource) return;
+
+    let cancelled = false;
+
+    // Booking changes are hints to recheck this day's preparation.
+    void prepareQuotation(bookingId, eventDayId, organizerId)
+      .then(({ preparation: latest }) => {
+        if (cancelled) return;
+
+        checkedSource.current = currentSource;
+
+        if (
+          latest.eventDayId !== eventDayId ||
+          latest.expectedDayUpdatedAt !== preparation.expectedDayUpdatedAt ||
+          latest.expectedScopeRevision !== preparation.expectedScopeRevision ||
+          latest.expectedPricingRevision !==
+            preparation.expectedPricingRevision ||
+          latest.currentOffer?.id !== preparation.currentOffer?.id ||
+          latest.currentOffer?.updatedAt !==
+            preparation.currentOffer?.updatedAt ||
+          latest.draft?.revision !== preparation.draft?.revision
+        )
+          setStale(true);
+      })
+      .catch(() => {
+        // Save and send still validate the original preparation.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingId, eventDayId, organizerId, currentSource, preparation]);
 
   const pendingReviews =
     comparison?.reviews.filter((review) => review.status === "pending") ?? [];
@@ -269,6 +351,8 @@ function Composer({
     (comparison.eventDayId === eventDayId &&
       comparison.quotation.id === preparation?.currentOffer?.id &&
       comparison.quotation.updatedAt === preparation?.currentOffer?.updatedAt);
+  const actionsBlocked = busy || stale || !comparisonMatches;
+  const writeBlocked = selectionsChanged || tooManyItems;
   function payload(): SaveQuotationDraftInput {
     if (!preparation) throw new Error("Prepare this quotation first.");
 
@@ -286,6 +370,8 @@ function Composer({
   }
   async function run(kind: "draft" | "send" | "keep") {
     if (flight.current || !preparation || stale || !comparisonMatches) return;
+
+    if (kind !== "keep" && writeBlocked) return;
 
     flight.current = true;
     setBusy(true);
@@ -474,7 +560,7 @@ function Composer({
               <div className="quotation-actions">
                 <Button
                   variant="secondary"
-                  disabled={busy || stale || !comparisonMatches}
+                  disabled={actionsBlocked}
                   onClick={() => void run("keep")}
                 >
                   Keep current quote
@@ -494,7 +580,47 @@ function Composer({
               The quotation changed. Refresh before reviewing or sending.
             </p>
           )}
-          <fieldset disabled={busy || stale} className="quotation-stack">
+          {selectionsChanged && (
+            <div className="quotation-stack">
+              <p role="alert">
+                Planning selections changed. Update draft items before saving or
+                sending.
+              </p>
+              {removedItems.length > 0 && (
+                <p>
+                  Remove draft charges for{" "}
+                  {removedItems.map(({ item }) => item.name).join(", ")}.
+                </p>
+              )}
+              {addedItems.length > 0 && (
+                <p>
+                  Add current charges for{" "}
+                  {addedItems.map((item) => item.name).join(", ")}.
+                </p>
+              )}
+              <p>
+                Prices and hours for matching items stay, along with fees,
+                discounts, terms, and the revision reason.
+              </p>
+              <Button
+                variant="secondary"
+                disabled={busy || stale}
+                onClick={updateDraftSelections}
+              >
+                Update draft items
+              </Button>
+            </div>
+          )}
+          {tooManyItems && (
+            <p role="alert">
+              Remove fees or discounts to bring the draft to{" "}
+              {MAX_QUOTATION_ITEMS} items or fewer.
+            </p>
+          )}
+          <fieldset
+            disabled={busy || stale || selectionsChanged}
+            className="quotation-stack"
+          >
             <legend>Daily charges</legend>
             {items.map((row, index) => (
               <div className="quotation-inline-editor" key={row.item.id}>
@@ -677,14 +803,14 @@ function Composer({
             {organizerId && (
               <Button
                 variant="secondary"
-                disabled={busy || stale || !comparisonMatches}
+                disabled={actionsBlocked || writeBlocked}
                 onClick={() => void run("draft")}
               >
                 Save draft
               </Button>
             )}
             <Button
-              disabled={busy || stale || !comparisonMatches}
+              disabled={actionsBlocked || writeBlocked}
               pending={busy}
               onClick={() => void run("send")}
             >
