@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { randomUUID } from "node:crypto";
+import { after, afterEach, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,76 +8,22 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-const inquiryPath = "/v1/organizer-operations/inquiries/inquiry";
-const sentAt = "2026-12-04T04:00:00.000Z";
-const serviceId = "256e40c7-4ffa-46ae-a0a9-f0b014494f8c";
-const firstDayId = "4980a390-f405-4d5d-b615-e125bac3e80a";
-const nextDayId = "b4302c2c-bad0-472c-9cf9-1f0d38687f9d";
-
-const day = {
-  id: firstDayId,
-  date: "2099-07-08",
-  startsAt: "2099-07-08T10:15:00+08:00",
-  endsAt: "2099-07-08T17:00:00+08:00",
-  endDate: "2099-07-08",
-  venueId: null,
-  venueName: "Garden Hall",
-  venueDetails: null,
-  setup: "Outdoor setup",
-  services: [{ serviceId, name: "Sound system", hours: 4 }],
-};
-
-const scope = {
-  eventType: "Wedding",
-  days: [
-    day,
-    { ...day, id: nextDayId, date: "2099-07-09", startsAt: null, endsAt: null },
-  ],
-  timeZone: "Asia/Manila",
-  guestCount: 50,
-  packageName: "Garden package",
-  agreedPackageName: null,
-  budget: "4,000",
-  services: ["Chairs"],
-  commitments: null,
-  terms: null,
-};
-
-const booking = {
-  id: "inquiry",
-  updatedAt: "booking-1",
+const firstDay = { id: randomUUID(), date: "2099-07-08", status: "requested" };
+const nextDay = { id: randomUUID(), date: "2099-07-09", status: "requested" };
+const organizer = { id: randomUUID(), slug: "organizer" };
+const inquiry = {
+  id: randomUUID(),
+  updatedAt: "2099-07-01T04:00:00.000Z",
   status: "under_review",
   eventType: "Wedding",
-  packageId: "package",
-  inquiryDetails: { contact: {} },
-  requestedServices: [],
+  eventDays: [firstDay, nextDay],
 };
+const inquiryPath = `/v1/organizer-operations/inquiries/${inquiry.id}`;
+const sentAt = "2099-07-02T04:00:00.000Z";
+const serviceId = randomUUID();
 
-const organizer = { id: "organizer", slug: "organizer" };
-
-const addon = {
-  id: serviceId,
-  direction: "add",
-  kind: "addition",
-  amountMinor: 100000,
-  serviceId,
-  description: "Sound system",
-  addon: {
-    totalHours: 4,
-    source: { packageId: "package", addonId: serviceId },
-  },
-};
-
-let browser,
-  server,
-  cache,
-  act,
-  createElement,
-  root,
-  NotificationProvider,
-  InquiryQuotations,
-  Quotations;
-let preparation, currentOffer, quotations, requestLog;
+let browser, server, cache, act, createElement, root;
+let NotificationProvider, InquiryQuotations, Quotations;
 const nativeFetch = globalThis.fetch;
 
 before(async () => {
@@ -142,10 +89,14 @@ before(async () => {
   ));
 });
 
+afterEach(async () => {
+  await act(async () => root.render(null));
+  globalThis.fetch = nativeFetch;
+});
+
 after(async () => {
   if (root) await act(async () => root.unmount());
 
-  globalThis.fetch = nativeFetch;
   await server?.close();
   browser?.close();
 
@@ -158,163 +109,238 @@ function renderQuote(Component, props) {
   );
 }
 
-function mockApi() {
-  currentOffer = null;
-  quotations = [];
-  requestLog = [];
-  preparation = {
-    scope: structuredClone(scope),
-    draft: null,
-    bookingRequestId: booking.id,
-    baseAmountMinor: 250000,
-    packageId: "package",
-    expectedBookingUpdatedAt: booking.updatedAt,
-    expectedPackageUpdatedAt: "package-1",
-    expectedScopeRevision: "scope-1",
-    expectedPricingRevision: "pricing-1",
-    currentOffer: null,
-    items: [addon],
+function item(type, name, fixedPriceMinor, fields = {}) {
+  const id = randomUUID();
+
+  return {
+    id,
+    type,
+    name,
+    description: null,
+    packageId: type === "package" ? id : null,
+    venueId: type === "venue" ? id : null,
+    serviceId: type === "service" ? serviceId : null,
+    fixedPriceMinor,
+    hourlyRateMinor: null,
+    includedHours: null,
+    totalHours: null,
+    sortOrder: 0,
+    ...fields,
   };
+}
+
+function preparedDay(day, estimates = []) {
+  return {
+    preparation: {
+      eventDayId: day.id,
+      bookingRequestId: inquiry.id,
+      expectedDayUpdatedAt: inquiry.updatedAt,
+      expectedScopeRevision:
+        day.id === firstDay.id ? "a".repeat(64) : "b".repeat(64),
+      expectedPricingRevision:
+        day.id === firstDay.id ? "c".repeat(64) : "d".repeat(64),
+      currentOffer: null,
+      draft: null,
+      blockers: [],
+      items: estimates.map(([item, amountMinor]) => ({
+        item,
+        amountMinor,
+        blockers: [],
+      })),
+    },
+    quotations: [],
+    sendResults: [],
+  };
+}
+
+function draft(dayId, { items, terms, revisionReason = null }) {
+  return {
+    eventDayId: dayId,
+    revision: randomUUID(),
+    items,
+    terms,
+    revisionReason,
+  };
+}
+
+function mockApi(first = preparedDay(firstDay), next = preparedDay(nextDay)) {
+  const days = new Map([
+    [firstDay.id, first],
+    [nextDay.id, next],
+  ]);
+  const calls = [];
 
   globalThis.fetch = async (url, options) => {
-    const { pathname, search } = new URL(url);
+    const { pathname, searchParams } = new URL(url);
     const input = options.body ? JSON.parse(options.body) : null;
+    const dayId = input?.eventDayId ?? searchParams.get("eventDayId");
+    calls.push({ pathname, method: options.method, dayId, input });
 
-    requestLog.push({ pathname, search, input });
+    if (pathname.startsWith("/v1/quotations/")) {
+      const quotation = [...days.values()]
+        .flatMap(({ quotations }) => quotations)
+        .find(({ id }) => pathname === `/v1/quotations/${id}`);
+
+      return quotation
+        ? Response.json({ quotation })
+        : Response.json({ error: "Quotation not found" }, { status: 404 });
+    }
+
+    const customerHistory =
+      pathname === `/v1/booking-requests/${inquiry.id}/quotations`;
+
+    if (!customerHistory)
+      assert.equal(options.headers["X-Organizer-Id"], organizer.id);
+
+    if (pathname === inquiryPath)
+      return Response.json({ bookingRequest: inquiry });
+
+    const day = days.get(dayId);
+    assert.ok(day, `Unexpected quotation day for ${pathname}: ${dayId}`);
+    const currentOffer = day.quotations[0] ?? null;
+    const { preparation } = day;
 
     switch (pathname) {
-      case inquiryPath:
-        return Response.json({ bookingRequest: booking });
-      case inquiryPath + "/package":
-        return Response.json({
-          package: preparation.packageId
-            ? { id: "package", sections: [], packageType: "catalog" }
-            : null,
-          bookingUpdatedAt: booking.updatedAt,
-        });
       case inquiryPath + "/quotations":
-        return Response.json({ quotations, currentOffer, nextCursor: null });
+    case `/v1/booking-requests/${inquiry.id}/quotations`:
+        return Response.json({
+          eventDayId: dayId,
+          quotations: day.quotations,
+          currentOffer,
+          nextCursor: null,
+        });
       case inquiryPath + "/quotations/prepare":
         return Response.json({ preparation });
+      case inquiryPath + "/quotations/comparison":
+        return Response.json(
+          currentOffer && {
+            eventDayId: dayId,
+            quotation: currentOffer,
+            reviews: [],
+          },
+        );
       case inquiryPath + "/quotations/draft":
-        preparation.draft = {
-          revision: "draft-1",
-          items: input.items,
-          terms: input.terms,
-          revisionReason: input.revisionReason,
-        };
-
+        preparation.draft = draft(dayId, input);
         return Response.json({ draft: preparation.draft });
       case inquiryPath + "/quotations/send": {
-        const items = [
-          ...preparation.items.filter(
-            (item) => item.addon || (item.type && item.type !== "adjustment"),
-          ),
-          ...input.items,
-        ];
+        const result = day.sendResults.shift();
+        assert.ok(result, "No send response configured for this event day");
 
+        if (result.error)
+          return Response.json({ error: result.error }, { status: 400 });
+
+        assert.equal(input.items.length, result.amounts.length);
         const quotation = {
-          id: input.requestId,
-          version: quotations.length + 1,
+          id: randomUUID(),
+          eventDayId: dayId,
+          version: (currentOffer?.version ?? 0) + 1,
           status: "sent",
-          baseAmountMinor: preparation.baseAmountMinor,
-          totalAmountMinor: items.reduce(
-            (total, item) =>
-              total +
-              (item.direction === "add" ? item.amountMinor : -item.amountMinor),
-            preparation.baseAmountMinor,
-          ),
-          offeredPackageId: preparation.packageId,
-          revisionReason: input.revisionReason,
-          sentAt,
-          updatedAt: input.requestId,
-          scope: { ...preparation.scope, terms: input.terms },
-          items,
+          currency: "PHP",
+          terms: input.terms,
           previousQuotationId: currentOffer?.id ?? null,
+          revisionReason: input.revisionReason,
+          createdAt: sentAt,
+          updatedAt: sentAt,
+          sentAt,
+          supersededAt: null,
+          items: input.items.map((entry, index) => ({
+            ...entry,
+            amountMinor: result.amounts[index],
+          })),
+          totalAmountMinor: result.total,
         };
 
-        quotations = [
-          quotation,
-          ...quotations.map((previous) => ({
-            ...previous,
+        if (currentOffer)
+          day.quotations[0] = {
+            ...currentOffer,
             status: "superseded",
             supersededAt: sentAt,
-          })),
-        ];
-        currentOffer = quotation;
-        preparation = {
-          ...preparation,
-          currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
-          scope: quotation.scope,
-          items,
-          draft: null,
+          };
+
+        day.quotations.unshift(quotation);
+        preparation.currentOffer = {
+          id: quotation.id,
+          updatedAt: quotation.updatedAt,
         };
+        preparation.draft = null;
 
         return Response.json({ quotation });
       }
-      default: {
-        const quote = quotations.find(
-          ({ id }) => pathname === "/v1/quotations/" + id,
-        );
-
-        assert.ok(quote, `Unexpected request ${pathname}`);
-
-        return Response.json({ quotation: quote });
-      }
+      default:
+        assert.fail(`Unexpected request ${pathname}`);
     }
   };
+
+  return calls;
 }
 
-function control(label, within = document) {
-  const button = [...within.querySelectorAll("button")].find(
-    (node) =>
-      !node.closest("[hidden]") &&
-      (node.getAttribute("aria-label") ?? node.textContent.trim()).startsWith(
-        label,
-      ),
+function renderOrganizer(day = firstDay, props = {}) {
+  return act(async () =>
+    renderQuote(InquiryQuotations, {
+      inquiry,
+      organizer,
+      eventDayId: day.id,
+      ...props,
+    }),
   );
-
-  assert.ok(button, `Missing button "${label}"`);
-
-  return button;
 }
 
-function dayPanel(label, within = document) {
-  return document.getElementById(
-    control(label, within).getAttribute("aria-controls"),
+function renderCustomer(day, quotation) {
+  return act(async () =>
+    renderQuote(Quotations, {
+      admin: false,
+      bookingId: inquiry.id,
+      eventDayId: day.id,
+      eventDate: day.date,
+      quotationId: quotation?.id,
+    }),
   );
+}
+
+function findButton(label, within = document) {
+  return [...within.querySelectorAll("button")].find(
+    (button) =>
+      (button.getAttribute("aria-label") ?? button.textContent.trim()) ===
+      label,
+  );
+}
+
+function button(label, within) {
+  const control = findButton(label, within);
+  assert.ok(control, `Missing button "${label}"`);
+  return control;
 }
 
 async function click(label, within) {
-  const button = control(label, within);
+  const control = button(label, within);
+  assert.equal(control.disabled, false, `"${label}" should be enabled`);
 
   await act(async () => {
-    button.focus();
-    button.click();
+    control.focus();
+    control.click();
   });
 
-  return button;
+  return control;
 }
 
 function field(label, within = document) {
   const element = [...within.querySelectorAll("label")].find(
-    (node) =>
-      node.textContent.trim() === label ||
-      node.firstElementChild?.textContent.trim() === label,
+    (node) => node.firstElementChild?.textContent.trim() === label,
   );
-
   const input = element?.control;
-
   assert.ok(input, `Missing field "${label}"`);
-
   return input;
 }
 
-async function change(input, value) {
-  const prototype = Object.getPrototypeOf(input);
+async function change(label, value, within) {
+  const input = field(label, within);
+  const { set } = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(input),
+    "value",
+  );
 
   await act(async () => {
-    Object.getOwnPropertyDescriptor(prototype, "value").set.call(input, value);
+    set.call(input, value);
     input.dispatchEvent(
       new browser.Event(input.tagName === "SELECT" ? "change" : "input", {
         bubbles: true,
@@ -323,531 +349,413 @@ async function change(input, value) {
   });
 }
 
-async function adjustment(description, amount, options = {}) {
-  const dialog = document.querySelector("dialog[open]");
-
-  assert.ok(dialog);
-
-  if (options.days) {
-    const choices = [
-      ...dialog.querySelectorAll('fieldset input[type="checkbox"]'),
-    ];
-
-    for (const day of options.days)
-      assert.ok(
-        choices.some((input) => input.labels[0].textContent.trim() === day),
-      );
-
-    for (const input of choices) {
-      const selected = options.days.some(
-        (day) => input.labels[0].textContent.trim() === day,
-      );
-
-      if (input.checked !== selected) await act(async () => input.click());
-    }
-  }
-
-  if (options.type) await change(field("Item type", dialog), options.type);
-
-  if (description !== undefined)
-    await change(field("Description", dialog), description);
-
-  if (amount !== undefined) await change(field("Amount (PHP)", dialog), amount);
-
-  assert.match(dialog.textContent, /New quote total/);
-  const submit = control(options.edit ? "Save changes" : "Add item", dialog);
-  assert.ok(!submit.disabled, "A complete fee enables submission");
-  await act(async () => {
-    submit.form.dispatchEvent(
-      new browser.Event("submit", { bubbles: true, cancelable: true }),
-    );
-  });
-  assert.ok(
-    !document.querySelector("dialog[open]"),
-    "Adjustment dialog closes",
+function editor(heading) {
+  const row = [...document.querySelectorAll(".quotation-inline-editor")].find(
+    (node) => node.querySelector("h3")?.textContent === heading,
   );
+
+  assert.ok(row, `Missing charge editor "${heading}"`);
+  return row;
 }
 
-test("day adjustments support keyboard dialogs, moving, saving, refreshing and removing", async () => {
-  mockApi();
-  const edited = [];
-  let changed = 0;
+async function addCharge(type, name, price) {
+  await click(`Add ${type}`);
+  const row = editor(`${type === "fee" ? "Fee" : "Discount"} · ${type}`);
+  await change("Name", name, row);
+  await change("Fixed price (PHP)", price, row);
+}
 
-  const props = {
-    inquiry: booking,
-    organizer,
-    planningAvailable: true,
-    onChange: () => changed++,
-    onOpenPlanning: (id) => edited.push(id),
-  };
+function quotedItems(within = document) {
+  const list = within.querySelector('[aria-label="Quoted items"]');
+  assert.ok(list, "Missing quoted line items");
 
-  const render = async (key, planningRevision) =>
-    act(async () =>
-      renderQuote(InquiryQuotations, { ...props, key, planningRevision }),
-    );
+  return [...list.querySelectorAll("li")].map((line) => {
+    const amounts = line.querySelectorAll("strong");
+    return [amounts[0].textContent, amounts[1].textContent];
+  });
+}
 
-  await render("first", 0);
-  const layout = document.querySelector(".quote-layout");
+function writes(calls, operation) {
+  return calls
+    .filter(
+      ({ method, pathname }) =>
+        method === "POST" &&
+        (!operation || pathname === inquiryPath + "/quotations/" + operation),
+    )
+    .map(({ input }) => input);
+}
 
-  assert.ok(layout);
-  assert.match(
-    layout.querySelector(".quote-balance").textContent,
-    /₱3,500.00.*₱500.00 under budget/,
-  );
-  assert.equal(
-    layout.querySelector(".quote-ledger").textContent.match(/Sound system/g)
-      .length,
-    1,
-  );
-  assert.equal(control("Day 2").getAttribute("aria-expanded"), "false");
-  await click("Expand all");
-  assert.equal(control("Day 2").getAttribute("aria-expanded"), "true");
-  await click("Edit day: Day 2");
-  assert.deepEqual(edited, [nextDayId]);
+test("saved fees and discounts reopen only on their own day and can be edited or removed", async () => {
+  const first = preparedDay(firstDay);
+  const next = preparedDay(nextDay);
+  const calls = mockApi(first, next);
+  let saved = 0;
+  const props = { onChange: () => saved++ };
 
-  const opener = await click("Add fee or discount to Day 2");
-  let dialog = document.querySelector("dialog[open]");
-  assert.ok(
-    document.activeElement === field("Description", dialog),
-    "Description receives focus",
-  );
-  await act(async () =>
-    dialog.dispatchEvent(new browser.Event("cancel", { cancelable: true })),
-  );
-  assert.ok(
-    document.activeElement === opener,
-    "Closing the dialog restores focus",
-  );
-
-  await click("Add fee or discount to Day 2");
-  await adjustment("Delivery", "150");
-  assert.match(control("Day 2").textContent, /Day 2.*₱150.00/);
-  await click("Edit fee: Delivery");
-  await adjustment(undefined, undefined, { edit: true, days: [] });
-  assert.doesNotMatch(control("Day 2").textContent, /₱150.00/);
-  assert.match(layout.querySelector(".quote-ledger").textContent, /Delivery/);
-
-  await click("Add fee or discount to Day 1");
-  await adjustment("Setup saving", "50", { type: "deduct" });
+  await renderOrganizer(firstDay, props);
+  await addCharge("fee", "Delivery", "150.25");
+  await addCharge("discount", "Setup saving", "50");
   await click("Save draft");
-  assert.equal(changed, 1);
+  assert.equal(saved, 1);
+  assert.match(document.body.textContent, /Draft saved/);
+  const savedRevision = first.preparation.draft.revision;
   assert.deepEqual(
-    preparation.draft.items.map(({ eventDayIds, direction }) => [
-      eventDayIds,
-      direction,
+    writes(calls, "draft")[0].items.map(({ name, type, fixedPriceMinor }) => [
+      name,
+      type,
+      fixedPriceMinor,
     ]),
     [
-      [[], "add"],
-      [[firstDayId], "deduct"],
+      ["Delivery", "fee", 15025],
+      ["Setup saving", "discount", 5000],
     ],
   );
 
-  await render("reopen", 0);
-  assert.ok(control("Edit discount: Setup saving"));
-  await click("Edit discount: Setup saving");
-  await adjustment(undefined, "75", { edit: true });
-
-  preparation.scope = {
-    ...preparation.scope,
-    days: preparation.scope.days.slice(1),
-  };
-  await render("reopen", 1);
-  assert.match(
-    document.querySelector(".quote-removed").textContent,
-    /Setup saving.*₱75.00/,
-  );
-  assert.equal(control("Send quote").disabled, true);
-  assert.equal(control("Save draft").disabled, true);
-  await click("Edit discount: Setup saving");
-  dialog = document.querySelector("dialog[open]");
-  await click("Remove item", dialog);
-  assert.ok(!document.querySelector(".quote-removed"));
+  await renderOrganizer(nextDay, props);
+  assert.doesNotMatch(document.body.textContent, /Delivery|Setup saving/);
+  await addCharge("fee", "Rooftop transport", "300");
   await click("Save draft");
+
+  await renderOrganizer(firstDay, props);
+  assert.equal(
+    field("Fixed price (PHP)", editor("Delivery · fee")).value,
+    "150.25",
+  );
+  assert.equal(
+    field("Fixed price (PHP)", editor("Setup saving · discount")).value,
+    "50.00",
+  );
+  assert.doesNotMatch(document.body.textContent, /Rooftop transport/);
+  await change("Fixed price (PHP)", "75", editor("Setup saving · discount"));
+  await click("Remove fee", editor("Delivery · fee"));
+  await click("Save draft");
+
+  const drafts = writes(calls, "draft");
   assert.deepEqual(
-    preparation.draft.items.map(({ description }) => description),
-    ["Delivery"],
+    drafts.map(({ eventDayId }) => eventDayId),
+    [firstDay.id, nextDay.id, firstDay.id],
   );
-  assert.equal(changed, 2);
+  assert.equal(drafts[2].expectedDraftRevision, savedRevision);
+  assert.deepEqual(
+    drafts[2].items.map(({ name, type, fixedPriceMinor }) => [
+      name,
+      type,
+      fixedPriceMinor,
+    ]),
+    [["Setup saving", "discount", 7500]],
+  );
+  assert.equal(saved, 3);
+
+  await renderOrganizer(nextDay);
+  assert.equal(
+    field("Fixed price (PHP)", editor("Rooftop transport · fee")).value,
+    "300.00",
+  );
+  assert.doesNotMatch(document.body.textContent, /Delivery|Setup saving/);
 });
 
-test("send and revise preserve the day shown in the customer’s exact sent version", async () => {
-  mockApi();
-  let reviewed = 0;
-
-  const props = {
-    inquiry: booking,
-    organizer,
-    planningAvailable: true,
-    onOpenBooking: () => reviewed++,
-  };
-
-  const render = async (planningRevision) =>
-    act(async () =>
-      renderQuote(InquiryQuotations, {
-        ...props,
-        key: "send",
-        planningRevision,
-      }),
-    );
-
-  await render(0);
-  await click("Add fee or discount to Day 1");
-  await adjustment("Delivery", "150");
-  await click("Send quote");
-  const first = currentOffer;
-  assert.ok(document.activeElement === control("Review booking"));
-  assert.deepEqual(first.items[1].eventDayIds, [firstDayId]);
-  assert.equal(first.totalAmountMinor, 365000);
-  await click("Review booking");
-  assert.equal(reviewed, 1);
-
-  preparation.scope = {
-    ...preparation.scope,
-    days: preparation.scope.days.slice(1),
-  };
-  await render(1);
-  await click("Edit fee: Delivery");
-  await adjustment(undefined, undefined, { edit: true, days: ["Day 1"] });
-  assert.equal(control("Send revised quote").disabled, true);
-  await change(
-    field("Reason for the revision"),
-    "Moved to the second event day",
+test("revision preserves the exact original customer version and the history dialog restores focus", async () => {
+  const first = preparedDay(firstDay, [
+    [item("venue", "Garden Hall", 250000), 250000],
+  ]);
+  first.sendResults.push(
+    { amounts: [250000, 15000], total: 265000 },
+    { error: "Revision reason must match the current offer" },
+    { amounts: [250000, 17500], total: 267500 },
   );
-  await click("Send revised quote");
-  assert.equal(currentOffer.revisionReason, "Moved to the second event day");
-  assert.deepEqual(currentOffer.items[1].eventDayIds, [nextDayId]);
+  const calls = mockApi(first);
 
-  await click("View sent versions");
-  const dialog = document.querySelector("dialog[open]");
-  await change(field("Version", dialog), first.id);
-  assert.ok(dayPanel("Day 1", dialog).hidden);
-  await click("Day 1", dialog);
+  await renderOrganizer();
+  await addCharge("fee", "Original transport", "150");
+  await click("Send");
+  const [original] = first.quotations;
+  assert.equal(original.version, 1);
+  assert.equal(original.eventDayId, firstDay.id);
+  assert.equal(writes(calls, "send")[0].currentOffer, null);
+
+  await click("Refresh quotation and discard edits");
+  await addCharge("fee", "Updated transport", "175");
+  await click("Send");
   assert.match(
-    dayPanel("Day 1", dialog).textContent,
-    /Jul 8, 2099.*Delivery.*\+₱150.00/,
+    document.querySelector('[role="alert"]').textContent,
+    /Revision reason must match/,
   );
-  assert.doesNotMatch(dayPanel("Day 1", dialog).textContent, /Day 1 ·/);
-
-  await act(async () =>
-    renderQuote(Quotations, { admin: false, quotationId: first.id }),
+  assert.equal(first.quotations.length, 1);
+  assert.equal(
+    field("Name", editor("Updated transport · fee")).value,
+    "Updated transport",
   );
-
-  assert.ok(dayPanel("Day 1").hidden);
-  await click("Day 1");
-
-  const line = [
-    ...dayPanel("Day 1").querySelectorAll(".quotation-summary-line"),
-  ].find((node) => node.textContent.includes("Delivery"));
-
-  assert.doesNotMatch(line.textContent, /Jul 8/);
-  assert.equal(dayPanel("Day 1").querySelector("time").dateTime, "2099-07-08");
-  assert.ok(
-    requestLog.some(
-      ({ pathname }) => pathname === `/v1/quotations/${first.id}`,
-    ),
-  );
-});
-
-test("day headers total only direct charges in organizer drafts and sent versions", async () => {
-  mockApi();
-  const eventDayIds = [firstDayId, nextDayId];
-  const venues = [
-    { id: "11a75712-f3bb-4ce8-943b-e17fb1f52f1b", name: "Garden Hall" },
-    { id: "f0f3450a-89f8-40da-801d-3cd04a6084a7", name: "Rooftop Hall" },
-  ];
-  preparation.baseAmountMinor = 0;
-  preparation.scope.days.forEach((day, index) => {
-    day.venueId = venues[index].id;
-    day.venueName = venues[index].name;
-    day.venueDetails = "The venue location";
+  await change("Reason for revision", "Transport rate changed");
+  await click("Send");
+  const [revised] = first.quotations;
+  const [, rejected, accepted] = writes(calls, "send");
+  assert.equal(rejected.revisionReason, null);
+  assert.deepEqual(accepted.currentOffer, {
+    id: original.id,
+    updatedAt: original.updatedAt,
   });
-  preparation.items = [
-    {
-      id: "package-price",
-      type: "package",
-      catalogItemId: "package",
-      description: "Garden package",
-      direction: "add",
-      amountMinor: 1500000,
-      eventDayIds,
-    },
-    ...eventDayIds.map((id, index) => ({
-      id: `venue-${id}`,
-      type: "venue",
-      catalogItemId: venues[index].id,
-      description: venues[index].name,
-      direction: "add",
-      amountMinor: 700000,
-      eventDayIds: [id],
-    })),
-    {
-      id: "dj-price",
-      type: "service",
-      catalogItemId: serviceId,
-      description: "DJ",
-      direction: "add",
-      amountMinor: 800000,
-      eventDayIds,
-      pricing: {
-        totalHours: 8,
-        includedHours: 5,
-        fixedPriceMinor: 650000,
-        billableHours: 3,
-        hourlyRateMinor: 50000,
-      },
-    },
-  ];
+  assert.equal(accepted.revisionReason, "Transport rate changed");
+  assert.equal(accepted.eventDayId, firstDay.id);
+  assert.equal(revised.version, 2);
+  assert.equal(revised.previousQuotationId, original.id);
 
-  await act(async () =>
-    renderQuote(InquiryQuotations, {
-      inquiry: booking,
-      organizer,
-      planningAvailable: true,
-      key: "subtotals",
-    }),
-  );
+  const opener = await click("View sent versions");
+  const dialog = document.querySelector("dialog[open]");
+  assert.ok(dialog);
+  assert.equal(field("Version", dialog).value, revised.id);
+  assert.deepEqual(quotedItems(dialog), [
+    ["Garden Hall", "₱2,500.00"],
+    ["Updated transport", "₱175.00"],
+  ]);
+  await change("Version", original.id, dialog);
+  assert.match(dialog.textContent, /Superseded/);
+  assert.deepEqual(quotedItems(dialog), [
+    ["Garden Hall", "₱2,500.00"],
+    ["Original transport", "₱150.00"],
+  ]);
+  button("Close dialog", dialog).focus();
+  await act(async () => {
+    // The browser dispatches cancel when Escape dismisses a native modal.
+    dialog.dispatchEvent(new browser.Event("cancel", { cancelable: true }));
+  });
+  assert.equal(document.querySelector("dialog[open]"), null);
+  assert.equal(document.activeElement, opener);
 
-  assert.equal(control("Day 1").querySelector("strong").textContent, "Day 1");
-
-  for (const [label, venue] of [
-    ["Day 1", "Garden Hall"],
-    ["Day 2", "Rooftop Hall"],
-  ]) {
-    const details = dayPanel(label);
-    assert.match(details.textContent, new RegExp(venue));
-    assert.doesNotMatch(
-      details.textContent,
-      /Garden package|DJ|₱15,000|₱8,000/,
-    );
-    assert.equal(
-      details.querySelector(".quotation-summary-line strong").textContent,
-      "₱7,000.00",
-    );
-  }
-
-  assert.doesNotMatch(dayPanel("Day 1").textContent, /Rooftop Hall|Setup:/);
-  assert.doesNotMatch(dayPanel("Day 2").textContent, /Garden Hall|Setup:/);
-  assert.doesNotMatch(dayPanel("Day 1").textContent, /The venue location/);
-  assert.equal(dayPanel("Day 1").querySelector("img"), null);
-  await click("Add fee or discount to Day 1");
-  await adjustment("Transport", "500");
-  await click("Add fee or discount to Whole booking");
-  await adjustment("Booking discount", "1000", { type: "deduct" });
-  await click("Day 1");
-
-  for (const [label, subtotal] of [
-    ["Day 1", "₱7,500.00"],
-    ["Day 2", "₱7,000.00"],
-  ]) {
-    const toggle = control(label);
-    assert.equal(
-      toggle.querySelector(".quote-day-amount").textContent,
-      subtotal,
-    );
-    assert.equal(toggle.getAttribute("aria-expanded"), "false");
-    assert.ok(dayPanel(label).hidden);
-  }
-
-  const bill = document.querySelector(".quote-bill");
+  await renderCustomer(firstDay, original);
+  assert.match(document.body.textContent, /Version 1.*Superseded.*Jul 8, 2099/);
+  assert.deepEqual(quotedItems(), [
+    ["Garden Hall", "₱2,500.00"],
+    ["Original transport", "₱150.00"],
+  ]);
+  assert.equal(calls.at(-1).pathname, `/v1/quotations/${original.id}`);
+  await renderCustomer(nextDay, original);
   assert.match(
-    bill.textContent,
-    /One-time charges.*₱22,000.00.*Garden package.*₱15,000.00.*DJ.*8 hours.*₱8,000.00/,
+    document.body.textContent,
+    /Quotation unavailable for this event day/,
   );
-  assert.match(bill.textContent, /Booking discount.*−₱1,000.00.*₱36,500.00/);
   assert.doesNotMatch(
-    bill.textContent,
-    /extra hours|Transport|Garden Hall|Rooftop Hall/,
+    document.body.textContent,
+    /Original transport|Garden Hall/,
   );
-  assert.doesNotMatch(document.body.textContent, /Use current catalog price/);
+});
 
+test("each day's package, venue, hours and adjustments appear in its own sent total", async () => {
+  const packageLine = item("package", "Garden package", 1500000);
+  const dj = item("service", "DJ", 500000, {
+    hourlyRateMinor: 50000,
+    includedHours: 4,
+    totalHours: 6,
+    sortOrder: 2,
+  });
+  const first = preparedDay(firstDay, [
+    [packageLine, 1500000],
+    [item("venue", "Garden Hall", 700000, { sortOrder: 1 }), 700000],
+    [dj, 600000],
+  ]);
+  const next = preparedDay(nextDay, [
+    [{ ...packageLine, id: randomUUID(), fixedPriceMinor: 1200000 }, 1200000],
+    [item("venue", "Rooftop Hall", 450000, { sortOrder: 1 }), 450000],
+    [{ ...dj, id: randomUUID(), totalHours: 3 }, 500000],
+  ]);
+  first.sendResults.push({
+    amounts: [1500000, 700000, 600000, 50000, 100000],
+    total: 2750000,
+  });
+  next.sendResults.push({ amounts: [1200000, 450000, 500000], total: 2150000 });
+  const calls = mockApi(first, next);
+
+  await renderOrganizer();
+  assert.match(
+    editor("DJ · service").textContent,
+    /Server estimate: ₱6,000.00/,
+  );
+  assert.equal(field("Total hours", editor("DJ · service")).value, "6");
+  assert.doesNotMatch(document.body.textContent, /Rooftop Hall/);
+  await addCharge("fee", "Transport", "500");
+  await addCharge("discount", "Venue discount", "1000");
   await click("Save draft");
-  await click("Send quote");
-  assert.equal(currentOffer.totalAmountMinor, 3650000);
-  assert.ok(
-    requestLog.every(
-      ({ search, input }) => !search && (!input || !("repriceItems" in input)),
-    ),
-  );
+  const savedRevision = first.preparation.draft.revision;
+  await click("Send");
 
-  await click("View sent quote");
-  const receipt = document.querySelector("dialog[open]");
-  assert.equal(
-    control("Day 1", receipt).querySelector(".quote-day-amount").textContent,
-    "₱7,500.00",
-  );
-  assert.equal(
-    control("Day 2", receipt).querySelector(".quote-day-amount").textContent,
-    "₱7,000.00",
-  );
-  await click("Day 1", receipt);
+  await renderOrganizer(nextDay);
   assert.match(
-    dayPanel("Day 1", receipt).textContent,
-    /Jul 8, 2099.*The venue location.*Transport/,
+    editor("DJ · service").textContent,
+    /Server estimate: ₱5,000.00/,
   );
-  assert.deepEqual(
-    [
-      ...dayPanel("Day 1", receipt).querySelectorAll(
-        ".quotation-summary-line strong",
-      ),
-    ].map((line) => line.textContent),
-    ["₱7,000.00", "+₱500.00"],
-  );
-  assert.match(
-    receipt.querySelector(".quote-booking").textContent,
-    /One-time charges.*₱22,000.00/,
-  );
+  assert.equal(field("Total hours", editor("DJ · service")).value, "3");
   assert.doesNotMatch(
-    dayPanel("Day 1", receipt).textContent,
-    /Rooftop Hall|Booking discount|₱15,000|₱8,000/,
+    document.body.textContent,
+    /Garden Hall|Transport|Venue discount/,
   );
-  assert.match(receipt.textContent, /DJ.*8 hours.*₱8,000.00/);
-  assert.doesNotMatch(receipt.textContent, /extra hours/);
+  await click("Send");
 
-  await act(async () =>
-    renderQuote(Quotations, { admin: false, quotationId: currentOffer.id }),
-  );
-  assert.match(document.body.textContent, /3 extra hours × ₱500.00\/hour/);
-  assert.match(
-    document.querySelector(".quote-booking").textContent,
-    /₱22,000.00/,
-  );
-  assert.equal(document.body.textContent.match(/₱8,000.00/g)?.length, 1);
-  assert.equal(document.body.textContent.match(/₱15,000.00/g)?.length, 1);
+  const sent = writes(calls, "send");
   assert.deepEqual(
+    sent.map(({ eventDayId, currentOffer }) => [eventDayId, currentOffer]),
     [
-      ...dayPanel("Day 2").querySelectorAll(".quotation-summary-line strong"),
-    ].map((line) => line.textContent),
-    ["₱7,000.00"],
-  );
-});
-
-test("a concurrent organizer's saved draft requires a choice before saving", async () => {
-  mockApi();
-  const props = {
-    inquiry: booking,
-    organizer,
-    planningAvailable: true,
-    key: "competing",
-  };
-
-  const render = (planningRevision) =>
-    act(async () =>
-      renderQuote(InquiryQuotations, { ...props, planningRevision }),
-    );
-
-  await render(0);
-  await click("Add fee or discount to Day 1");
-  await adjustment("Local delivery", "150");
-
-  preparation.draft = {
-    revision: "another-draft",
-    items: [
-      {
-        id: "11a75712-f3bb-4ce8-943b-e17fb1f52f1b",
-        description: "Remote delivery",
-        direction: "add",
-        kind: "addition",
-        amountMinor: 25000,
-        serviceId: null,
-        eventDayId: nextDayId,
-      },
+      [firstDay.id, null],
+      [nextDay.id, null],
     ],
+  );
+  assert.deepEqual(
+    sent.map(({ items }) => {
+      const service = items.find(({ type }) => type === "service");
+      return [service.serviceId, service.includedHours, service.totalHours];
+    }),
+    [
+      [serviceId, 4, 6],
+      [serviceId, 4, 3],
+    ],
+  );
+  assert.deepEqual(
+    sent[0].items
+      .slice(-2)
+      .map(({ type, fixedPriceMinor }) => [type, fixedPriceMinor]),
+    [
+      ["fee", 50000],
+      ["discount", 100000],
+    ],
+  );
+  assert.equal(sent[0].expectedDraftRevision, savedRevision);
+  assert.equal(first.quotations[0].version, 1);
+  assert.equal(next.quotations[0].version, 1);
+
+  await renderCustomer(nextDay);
+  assert.match(
+    document.querySelector(".quotation-hero-total").textContent,
+    /₱21,500.00/,
+  );
+  assert.deepEqual(quotedItems(), [
+    ["Garden package", "₱12,000.00"],
+    ["Rooftop Hall", "₱4,500.00"],
+    ["DJ", "₱5,000.00"],
+  ]);
+
+  await renderCustomer(firstDay);
+  assert.match(
+    document.querySelector(".quotation-hero-total").textContent,
+    /₱27,500.00/,
+  );
+  assert.deepEqual(quotedItems(), [
+    ["Garden package", "₱15,000.00"],
+    ["Garden Hall", "₱7,000.00"],
+    ["DJ", "₱6,000.00"],
+    ["Transport", "₱500.00"],
+    ["Venue discount", "-₱1,000.00"],
+  ]);
+  assert.match(document.body.textContent, /DJService · 6 hours/);
+});
+
+test("a planning refresh preserves local edits until the organizer chooses the saved daily draft", async () => {
+  const first = preparedDay(firstDay);
+  const calls = mockApi(first);
+
+  await renderOrganizer(firstDay, { planningRevision: 0 });
+  await addCharge("fee", "Local delivery", "150");
+  await change("Terms", "Local terms");
+  const competing = draft(firstDay.id, {
+    items: [item("fee", "Remote delivery", 25000)],
     terms: "Remote terms",
-    revisionReason: null,
-  };
-  await render(1);
-  assert.match(
-    document.querySelector(".quote-conflict").textContent,
-    /Remote delivery.*Remote terms/,
-  );
-  assert.match(
-    document.querySelector(".quote-days").textContent,
-    /Local delivery/,
-  );
-  assert.equal(control("Save draft").disabled, true);
-  assert.equal(control("Send quote").disabled, true);
+  });
+  first.preparation.draft = competing;
 
-  await click("Use saved draft");
-  assert.ok(!document.querySelector(".quote-conflict"));
-  assert.doesNotMatch(
-    document.querySelector(".quote-days").textContent,
-    /Local delivery/,
+  await renderOrganizer(firstDay, { planningRevision: 1 });
+  assert.match(document.body.textContent, /Quotation or planning changed/);
+  assert.equal(
+    field("Name", editor("Local delivery · fee")).value,
+    "Local delivery",
   );
-  assert.match(
-    document.querySelector(".quote-days").textContent,
-    /Remote delivery/,
+  assert.equal(field("Terms").value, "Local terms");
+  assert.equal(button("Save draft").disabled, true);
+  assert.equal(button("Send").disabled, true);
+  assert.deepEqual(writes(calls), []);
+
+  await click("Refresh quotation and discard edits");
+  assert.equal(field("Terms").value, "Remote terms");
+  assert.equal(
+    field("Fixed price (PHP)", editor("Remote delivery · fee")).value,
+    "250.00",
   );
-  assert.ok(!requestLog.some(({ input }) => input));
+  assert.doesNotMatch(document.body.textContent, /Local delivery|Local terms/);
+  assert.deepEqual(writes(calls), []);
+  await change("Fixed price (PHP)", "275", editor("Remote delivery · fee"));
+  await click("Save draft");
+  const [saved] = writes(calls, "draft");
+  assert.equal(saved.eventDayId, firstDay.id);
+  assert.equal(saved.expectedDraftRevision, competing.revision);
+  assert.equal(saved.items[0].fixedPriceMinor, 27500);
 });
 
-test("a priced package-only quote shows the day without empty arrangements", async () => {
-  mockApi();
-  preparation = {
-    ...preparation,
-    baseAmountMinor: 19800000,
-    items: [],
-    blockers: [],
-    dayBlockers: {},
-    scope: {
-      ...scope,
-      days: [{ ...day, venueName: null, setup: null, services: [] }],
-      services: [],
-    },
-  };
-  await act(async () =>
-    renderQuote(InquiryQuotations, {
-      inquiry: booking,
-      organizer,
-      planningAvailable: true,
-      key: "package-only",
-    }),
-  );
+test("a package-only day sends one quoted item and shows its date in the read-only summary", async () => {
+  const packageLine = item("package", "Garden package", 19800000);
+  const first = preparedDay(firstDay, [[packageLine, 19800000]]);
+  first.sendResults.push({ amounts: [19800000], total: 19800000 });
+  const calls = mockApi(first);
 
-  const quoteDay = document.querySelector(".quote-day");
-  assert.ok(quoteDay);
-  assert.match(quoteDay.textContent, /Day 1.*10:15.*5:00/);
-  assert.match(quoteDay.textContent, /Jul 8, 2099.*No separate charges/);
-  assert.equal(quoteDay.querySelector(".quote-day-status"), null);
-  assert.equal(control("Send quote").disabled, false);
-  assert.equal(control("Save draft").disabled, false);
-  assert.doesNotMatch(
-    quoteDay.textContent,
-    /No venue selected|No services selected/,
+  await renderOrganizer();
+  assert.match(
+    editor("Garden package · package").textContent,
+    /Server estimate: ₱198,000.00/,
   );
+  assert.equal(document.querySelectorAll(".quotation-inline-editor").length, 1);
+  await click("Send");
+  assert.deepEqual(writes(calls, "send")[0].items, [packageLine]);
+
+  await renderOrganizer(firstDay, { readOnly: true });
+  const summary = document.querySelector(".inquiry-quote");
+  assert.ok(summary);
+  assert.match(
+    summary.textContent,
+    /₱198,000.00.*Version 1.*Garden package.*Jul 8, 2099/,
+  );
+  assert.deepEqual(quotedItems(summary), [["Garden package", "₱198,000.00"]]);
+  assert.equal(findButton("Send"), undefined);
+  assert.equal(findButton("Save draft"), undefined);
+  assert.equal(writes(calls).length, 1);
 });
 
-test("standalone quotes show preferences and require a priced fee", async () => {
-  mockApi();
-  preparation = {
-    ...preparation,
-    packageId: null,
-    expectedPackageUpdatedAt: null,
-    baseAmountMinor: 0,
-    items: [],
-    dayBlockers: {},
-    scope: {
-      ...scope,
-      packageName: null,
-      requestedVenue: "Garden pavilion",
-      requestedServices: [{ serviceId, name: "Lighting", hours: 3 }],
-    },
-  };
-
-  await act(async () =>
-    renderQuote(InquiryQuotations, {
-      inquiry: booking,
-      organizer,
-      planningAvailable: true,
-      key: "standalone",
-    }),
+test("a package-free day recovers from empty and unpriced send rejections", async () => {
+  const first = preparedDay(firstDay);
+  first.sendResults.push(
+    { error: "Add at least one item to the quotation" },
+    { error: "Set valid pricing and whole hours for Venue rental" },
+    { amounts: [300000], total: 300000 },
   );
-  const layout = document.querySelector(".quote-layout");
-  assert.ok(layout);
-  assert.match(layout.textContent, /Requested venue.*Garden pavilion/);
-  assert.match(layout.textContent, /Requested services.*Lighting/);
-  assert.doesNotMatch(layout.textContent, /Incomplete|Package base/);
-  assert.equal(control("Send quote").disabled, true);
-  await click("Add fee or discount to Whole booking");
-  await adjustment("Venue rental", "3000");
-  assert.equal(control("Send quote").disabled, false);
+  const calls = mockApi(first);
+
+  await renderOrganizer();
+  await click("Send");
+  assert.match(
+    document.querySelector('[role="alert"]').textContent,
+    /Add at least one item/,
+  );
+  assert.deepEqual(first.quotations, []);
+
+  await click("Add fee");
+  await change("Name", "Venue rental", editor("Fee · fee"));
+  await click("Send");
+  assert.match(
+    document.querySelector('[role="alert"]').textContent,
+    /Set valid pricing.*Venue rental/,
+  );
+  assert.equal(
+    field("Name", editor("Venue rental · fee")).value,
+    "Venue rental",
+  );
+  assert.deepEqual(first.quotations, []);
+
+  await change("Fixed price (PHP)", "3000", editor("Venue rental · fee"));
+  await click("Send");
+  const [empty, incomplete, priced] = writes(calls, "send");
+  assert.deepEqual(empty.items, []);
+  assert.deepEqual(
+    [incomplete.items[0].type, incomplete.items[0].fixedPriceMinor],
+    ["fee", null],
+  );
+  assert.equal(priced.items[0].id, incomplete.items[0].id);
+  assert.equal(priced.items[0].fixedPriceMinor, 300000);
+  assert.equal(priced.eventDayId, firstDay.id);
+  assert.equal(first.quotations.length, 1);
+  await renderCustomer(firstDay, first.quotations[0]);
+  assert.deepEqual(quotedItems(), [["Venue rental", "₱3,000.00"]]);
 });
