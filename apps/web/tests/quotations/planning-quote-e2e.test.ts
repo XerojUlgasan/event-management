@@ -650,38 +650,20 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       serviceId: null,
     });
 
-    async function send(
-      dayId: string,
-      extra: QuotationItemInput[] = [],
-      revisionReason: string | null = null,
-      pending: string[] = [],
-    ) {
-      const prepared = await prepare(dayId);
-      expect(prepared.eventDayId).toBe(dayId);
+    function draftInput(prepared: Awaited<ReturnType<typeof prepare>>) {
       expect(prepared.blockers).toEqual([]);
 
-      const data = {
-        eventDayId: dayId,
+      return {
+        eventDayId: prepared.eventDayId,
         expectedScopeRevision: prepared.expectedScopeRevision,
         expectedPricingRevision: prepared.expectedPricingRevision,
         expectedDayUpdatedAt: prepared.expectedDayUpdatedAt,
         currentOffer: prepared.currentOffer,
         expectedDraftRevision: prepared.draft?.revision ?? null,
         terms: null,
-        revisionReason,
-        items: [
-          ...(prepared.draft?.items ?? prepared.items.map(({ item }) => item)),
-          ...extra,
-        ],
-        requestId: randomUUID(),
-        expectedPendingReviewIds: pending,
+        revisionReason: null,
+        items: prepared.items.map(({ item }) => item),
       };
-
-      const response = await read<{ quotation: unknown }>(
-        await page.request.post(quoteUrl("/send"), { headers, data }),
-      );
-
-      return { quotation: quotationSchema.parse(response.quotation), data };
     }
     const firstPreparation = await prepare(firstId);
 
@@ -867,7 +849,41 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
     await expect(
       customerThread.getByText(missedMessage, { exact: true }),
     ).toHaveCount(1);
-    const second = await send(secondId);
+    const preparedSecond = draftInput(await prepare(secondId));
+    const terms = "Keep the same load-in time";
+    await read<unknown>(
+      await page.request.post(quoteUrl("/draft"), {
+        headers,
+        data: {
+          ...draftInput(await prepare(firstId)),
+          terms,
+          revisionReason: "Venue changed",
+          items: draftItems,
+        },
+      }),
+    );
+    await update({
+      kind: "save_day",
+      eventDayId: firstId,
+      day: plan(firstId, newVenue.id),
+    });
+    // A different day's edit cannot invalidate an already prepared quote.
+    const second = {
+      quotation: quotationSchema.parse(
+        (
+          await read<{ quotation: unknown }>(
+            await page.request.post(quoteUrl("/send"), {
+              headers,
+              data: {
+                ...preparedSecond,
+                requestId: randomUUID(),
+                expectedPendingReviewIds: [],
+              },
+            }),
+          )
+        ).quotation,
+      ),
+    };
 
     for (const [quotation, dayId, amount] of [
       [first.quotation, firstId, 600000],
@@ -911,11 +927,6 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       second.quotation.id,
     ]);
 
-    await update({
-      kind: "save_day",
-      eventDayId: firstId,
-      day: plan(firstId, newVenue.id),
-    });
     const changed = await comparison(firstId);
     expect(changed?.quotation.id).toBe(first.quotation.id);
 
@@ -998,13 +1009,64 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
         note: null,
       });
 
-    const revision = await send(
-      firstId,
-      [],
+    await page.goto(
+      `/app/organizers/${organizer.id}/messages?inquiry=${booking.id}`,
+    );
+    await page
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    await page.getByLabel("Event day").selectOption(firstId);
+    const editor = page.getByRole("region", { name: "Quotation composer" });
+    const sendButton = editor.getByRole("button", {
+      name: "Send",
+      exact: true,
+    });
+    await expect(editor.getByText(/Planning selections changed/)).toBeVisible();
+    await expect(sendButton).toBeDisabled();
+    await editor
+      .getByRole("button", { name: "Update draft items" })
+      .press("Enter");
+    await expect(editor.getByLabel("Terms")).toHaveValue(terms);
+    await expect(editor.getByLabel("Reason for revision")).toHaveValue(
       "Venue changed",
-      pending.map(({ id }) => id),
     );
 
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname.endsWith("/quotations/draft"),
+    );
+
+    await editor.getByRole("button", { name: "Save draft" }).click();
+    expect((await saved).ok()).toBe(true);
+    expect(
+      (await comparison(firstId))!.reviews.filter(
+        (r) => r.status === "pending",
+      ),
+    ).toEqual(pending);
+
+    const issued = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname.endsWith("/quotations/send"),
+    );
+
+    await sendButton.click();
+    const replacement = await issued;
+    expect(replacement.ok()).toBe(true);
+    const revision = {
+      quotation: quotationSchema.parse((await replacement.json()).quotation),
+    };
+    expect(revision.quotation.terms).toBe(terms);
+    expect(
+      revision.quotation.items.find((item) => item.name === "Transport")
+        ?.amountMinor,
+    ).toBe(50000);
+    expect(
+      revision.quotation.items.find((item) => item.name === "Discount")
+        ?.amountMinor,
+    ).toBe(100000);
     expect(revision.quotation.version).toBe(2);
     expect(revision.quotation.previousQuotationId).toBe(first.quotation.id);
     expect(
