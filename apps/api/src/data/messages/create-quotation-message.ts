@@ -11,14 +11,37 @@ export async function createQuotationMessageData(
   quotationId: string,
 ) {
   const conversation = await trx
-    .selectFrom("conversations")
-    .select(["id", "customer_id"])
-    .where("booking_request_id", "=", bookingId)
-    .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
-    .forUpdate()
+    .selectFrom("conversations as conversation")
+    .innerJoin("booking_requests as booking", (join) =>
+      join
+        .onRef("booking.id", "=", "conversation.booking_request_id")
+        .onRef("booking.organizer_id", "=", "conversation.organizer_id")
+        .onRef("booking.customer_id", "=", "conversation.customer_id"),
+    )
+    .innerJoin("event_days as day", "day.booking_request_id", "booking.id")
+    .innerJoin("event_days_quotations as quote", "quote.event_day_id", "day.id")
+    .select(["conversation.id", "conversation.customer_id"])
+    .where("booking.id", "=", bookingId)
+    .where("booking.submitted_at", "is not", null)
+    .where("quote.id", "=", quotationId)
+    .where("quote.status", "=", "sent")
+    .where("quote.sent_at", "is not", null)
+    .where((eb) =>
+      eb.not(organizerAssistantPredicate("conversation.ai_handoff")),
+    )
+    .forUpdate("conversation")
     .executeTakeFirst();
 
   if (!conversation) return undefined;
+
+  const existing = await trx
+    .selectFrom("messages")
+    .select("id")
+    .where("quotation_id", "=", quotationId)
+    .where("conversation_id", "=", conversation.id)
+    .executeTakeFirst();
+
+  if (existing) return conversation.id;
 
   const message = await trx
     .insertInto("messages")

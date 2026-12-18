@@ -1,6 +1,6 @@
 import "../../styles/booking-requests/event-drawer.css";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import type { BookingEventDay } from "@event-management/contracts/inquiry-workflow";
+import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   Button,
   FormField,
@@ -8,6 +8,7 @@ import {
   Input,
   NativeDialog,
   notificationErrorMessage,
+  Select,
   Tabs,
   useNotifications,
 } from "@event-management/ui";
@@ -24,13 +25,10 @@ import {
   localInput,
   zonedInstant,
 } from "../../lib/utils/event-days/event-day-time";
-import { formatBudget } from "../../lib/utils/formatting/money";
 import { Quotations } from "../quotations/Quotations";
-import { BookingIntake } from "./BookingIntake";
 import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
-  AgreedDetails,
   BookingEventDate,
   BookingEventDays,
   CurrentPackage,
@@ -41,7 +39,6 @@ import {
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
 import { BookingStatusHistory } from "./BookingStatusHistory";
-import { InquirySelections } from "./InquirySelections";
 
 const sections = [
   { value: "overview", label: "Overview" },
@@ -66,11 +63,22 @@ export function BookingDetails({
   initialSection?: "overview" | "quotation";
   onClose: () => void;
   onRestoreFocus: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   onSaved: (item: BookingRequest) => void;
   requestActions: ReactNode;
 }) {
   const [pageTab, setPageTab] = useState<string>(initialSection);
+
+  const [selectedDayId, setSelectedDayId] = useState(
+    () =>
+      [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
+      "",
+  );
+
+  const selectedDay =
+    item.eventDays.find((day) => day.id === selectedDayId) ??
+    [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0];
+
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
@@ -91,7 +99,15 @@ export function BookingDetails({
 
   useEffect(() => {
     let active = true;
-    void getLatestSentQuotation(item.id, false).then(
+
+    if (!selectedDay) {
+      setQuoteState("missing");
+
+      return;
+    }
+
+    setQuoteState("loading");
+    void getLatestSentQuotation(item.id, false, selectedDay.id).then(
       (quote) => {
         if (active) setQuoteState(quote ? "available" : "missing");
       },
@@ -103,7 +119,7 @@ export function BookingDetails({
     return () => {
       active = false;
     };
-  }, [item.id]);
+  }, [item.id, selectedDay?.id]);
 
   useEffect(() => {
     if (pageTab === "quotation" && focusQuotation.current) {
@@ -157,6 +173,7 @@ export function BookingDetails({
           <BookingStatusBadge
             status={item.status}
             milestone={item.salesMilestone}
+            eventDays={item.eventDays}
           />
         </div>
         <Tabs
@@ -168,6 +185,25 @@ export function BookingDetails({
           aria-label="Booking sections"
           items={sections}
         />
+        {item.eventDays.length > 0 && (
+          <FormField label="Event day">
+            {(props) => (
+              <Select
+                {...props}
+                value={selectedDay?.id ?? ""}
+                onChange={(event) => setSelectedDayId(event.target.value)}
+              >
+                {[...item.eventDays]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((day) => (
+                    <option key={day.id} value={day.id}>
+                      {bookingDate(day.date)}
+                    </option>
+                  ))}
+              </Select>
+            )}
+          </FormField>
+        )}
         <div
           key={section.value}
           ref={pageTab === "quotation" ? quotationPanel : undefined}
@@ -215,7 +251,7 @@ export function BookingDetails({
                             <Button
                               variant="secondary"
                               icon="message"
-                              onClick={() => onOpenChat(item.reference)}
+                              onClick={() => onOpenChat(item.id)}
                             >
                               Open chat
                             </Button>
@@ -248,20 +284,15 @@ export function BookingDetails({
                     <BookingEventDate
                       date={null}
                       fallback={requestedSummary(item)}
-                    >
-                      {details.datePreference && (
-                        <p>{details.datePreference}</p>
-                      )}
-                    </BookingEventDate>
+                    ></BookingEventDate>
                   )}
                 </section>
                 <BookingOverview item={item} />
-                <AgreedDetails booking={item} />
                 <CurrentPackage booking={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
                     <summary>
-                      <Icon name="clipboard" size={17} /> Original request{" "}
+                      <Icon name="clipboard" size={17} /> Request details{" "}
                       <Icon name="chevron" size={16} />
                     </summary>
                     <h3>Contact information</h3>
@@ -280,17 +311,10 @@ export function BookingDetails({
                     <h3>Intake answers</h3>
                     <div className="booking-details-intake">
                       <dl>
-                        <InquirySelections details={details} />
                         <Detail label="Special requests">
                           {details.notes || "None"}
                         </Detail>
                       </dl>
-                      <BookingIntake
-                        requestedServices={item.requestedServices}
-                        budget={
-                          details.budget ? formatBudget(details.budget) : null
-                        }
-                      />
                     </div>
                   </details>
                   <BookingStatusHistory
@@ -309,17 +333,25 @@ export function BookingDetails({
                 </div>
               </div>
               <p className="booking-details-record">
-                {item.reference} · Submitted{" "}
-                {bookingDateTime(item.submittedAt, item.timeZone)}
+                Submitted {bookingDateTime(item.submittedAt, item.timeZone)}
               </p>
               {requestActions}
             </>
           )}
-          {pageTab === "package" && (
-            <BookingPackage id={item.id} admin={false} />
+          {pageTab === "package" && selectedDay && (
+            <BookingPackage
+              id={item.id}
+              eventDayId={selectedDay.id}
+              admin={false}
+            />
           )}
-          {pageTab === "quotation" && (
-            <Quotations bookingId={item.id} admin={false} />
+          {pageTab === "quotation" && selectedDay && (
+            <Quotations
+              bookingId={item.id}
+              eventDayId={selectedDay.id}
+              eventDate={selectedDay.date}
+              admin={false}
+            />
           )}
         </div>
       </div>
@@ -410,7 +442,7 @@ function EditRequestedDayTimes({
           "End time must be after start time. Select next day for an overnight event.",
         );
 
-      const result = await updateRequestedDayTimes(item.id, day.date, {
+      const result = await updateRequestedDayTimes(item.id, day.id, {
         startsAt,
         endsAt,
         expectedUpdatedAt: draftRevision,

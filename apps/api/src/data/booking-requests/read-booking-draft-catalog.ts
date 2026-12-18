@@ -1,5 +1,4 @@
 import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
-import { initialOrganizerId } from "../../constants/organizers.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -11,44 +10,62 @@ import { activeVenues } from "../venues/venue-queries.js";
 
 export async function readBookingDraftCatalog(
   trx: Transaction<DB>,
-  packageId: string | undefined,
-  serviceIds: string[],
+  organizerId: string,
+  days: Array<{
+    packageId?: string | null;
+    venueId?: string | null;
+    services?: Array<{ serviceId: string }>;
+  }>,
   lock: boolean,
-  organizerScope?: { id: string; venueId?: string },
 ) {
-  const organizerId = organizerScope?.id;
-  const organizer = organizerId
-    ? await readPublishedDraftOrganizer(trx, organizerId, lock)
-    : undefined;
+  const organizer = await readPublishedDraftOrganizer(trx, organizerId, lock);
 
-  let packageQuery = publishedPackages(trx, organizerId ?? initialOrganizerId)
+  const packageIds = [
+    ...new Set(days.flatMap((day) => (day.packageId ? [day.packageId] : []))),
+  ].sort();
+
+  const venueIds = [
+    ...new Set(days.flatMap((day) => (day.venueId ? [day.venueId] : []))),
+  ].sort();
+
+  const serviceIds = [
+    ...new Set(
+      days.flatMap(
+        (day) => day.services?.map((service) => service.serviceId) ?? [],
+      ),
+    ),
+  ].sort();
+
+  const packageQuery = publishedPackages(trx, organizerId)
     .select(["id", "name", "price", "max_guests", "updated_at", "canvas"])
-    .select(utcTimestampSql("updated_at").as("revision"));
-
-  if (lock) packageQuery = packageQuery.forUpdate();
-
-  const pkg = packageId
-    ? await packageQuery.where("id", "=", packageId).executeTakeFirst()
-    : undefined;
-  // Match the storefront write's organizer, package, venue, service order.
-  const venueQuery = organizerScope?.venueId
-    ? activeVenues(trx, organizerScope.id)
-        .select(["id", "name", "location"])
-        .select(utcTimestampSql("updated_at").as("revision"))
-        .where("published_at", "is not", null)
-        .where("id", "=", organizerScope.venueId)
-    : undefined;
-  const venue = await (
-    lock ? venueQuery?.forUpdate() : venueQuery
-  )?.executeTakeFirst();
+    .select(utcTimestampSql("updated_at").as("revision"))
+    .where("id", "in", packageIds)
+    .orderBy("id");
+  const venueQuery = activeVenues(trx, organizerId)
+    .select(["id", "name", "location"])
+    .select(utcTimestampSql("updated_at").as("revision"))
+    .where("published_at", "is not", null)
+    .where("id", "in", venueIds)
+    .orderBy("id");
+  const packages = packageIds.length
+    ? await (lock ? packageQuery.forUpdate() : packageQuery).execute()
+    : [];
+  const venues = venueIds.length
+    ? await (lock ? venueQuery.forUpdate() : venueQuery).execute()
+    : [];
   const services = await readPublishedBookingServices(
     trx,
-    organizerId ?? initialOrganizerId,
+    organizerId,
     serviceIds,
     lock,
   );
 
-  return { organizer, pkg, venue, services };
+  return {
+    organizer,
+    packages: new Map(packages.map((row) => [row.id, row])),
+    venues: new Map(venues.map((row) => [row.id, row])),
+    services,
+  };
 }
 
 export async function readPublishedBookingServices(

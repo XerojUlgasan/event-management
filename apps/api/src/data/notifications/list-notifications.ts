@@ -5,6 +5,7 @@ import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { visibleNotification } from "./notification-access.js";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export function listNotificationsData(
   db: Kysely<DB>,
@@ -51,7 +52,7 @@ export function listNotificationsData(
 
 const firstRequestedDay = sql<
   string | null
->`(select min(day)::text from event_days
+>`(select min(event_date)::text from event_days
   where booking_request_id = booking_requests.id and status = 'requested')`.as(
   "request_date",
 );
@@ -73,7 +74,7 @@ export function listNotificationBookingsData(
   query = query.where((eb) =>
     eb.or([
       eb.and([
-        eb("submission_key", "is not", null),
+        hasBookingSubmissionSource("booking_requests", "storefront"),
         isOrganizerMember(sql.ref("booking_requests.organizer_id"), viewer.id),
       ]),
       ...(viewer.role === "super_admin"
@@ -99,11 +100,12 @@ export function listNotificationQuotationsData(
   if (ids.length === 0) return [];
 
   return db
-    .selectFrom("quotations")
+    .selectFrom("event_days_quotations as quotations")
+    .innerJoin("event_days", "event_days.id", "quotations.event_day_id")
     .innerJoin(
       "booking_requests",
       "booking_requests.id",
-      "quotations.booking_request_id",
+      "event_days.booking_request_id",
     )
     .innerJoin("messages", "messages.quotation_id", "quotations.id")
     .innerJoin("conversations", "conversations.id", "messages.conversation_id")
@@ -111,17 +113,22 @@ export function listNotificationQuotationsData(
     .where("quotations.status", "in", ["sent", "superseded"])
     .where("quotations.sent_at", "is not", null)
     .whereRef("conversations.booking_request_id", "=", "booking_requests.id")
+    .whereRef(
+      "conversations.organizer_id",
+      "=",
+      "booking_requests.organizer_id",
+    )
     .where("conversations.customer_id", "=", recipientId)
     .where("booking_requests.customer_id", "=", recipientId)
     .where("booking_requests.submitted_at", "is not", null)
     .select([
       "quotations.id",
       "quotations.version",
+      "event_days.id as event_day_id",
+      "booking_requests.id as booking_request_id",
       "conversations.id as conversation_id",
       "booking_requests.event_type",
-      sql<string | null>`quotations.event_scope #>> '{days,0,date}'`.as(
-        "request_date",
-      ),
+      sql<string>`event_days.event_date::text`.as("request_date"),
     ])
     .$narrowType<{ event_type: string }>()
     .execute();

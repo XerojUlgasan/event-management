@@ -9,24 +9,29 @@ test("invalid save opens closed settings and focuses the first invalid field", a
     .getByLabel("Email address")
     .fill(fixtures.organizerAdminEmails.amac);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
+
   const loginResponse = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/v1/auth/login",
   );
+
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const login = await loginResponse;
   expect(login.ok()).toBe(true);
 
   const api = new URL("../", login.url());
+
   try {
     await page.waitForURL((url) => url.pathname.startsWith("/app/"));
     const response = await page.request.get(new URL("me", api).href);
     expect(response.ok()).toBe(true);
     const profile = await response.json();
+
     const organizer = profile.organizerMemberships.find(
       ({ slug }: { slug: string }) => slug === "styled-by-amac",
     );
+
     expect(organizer?.role).toBe("admin");
 
     await page.goto(`/app/organizers/${organizer.id}/details`);

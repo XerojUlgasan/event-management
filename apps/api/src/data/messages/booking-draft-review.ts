@@ -66,6 +66,7 @@ export function reviewBookingDraftData({
       draft.fields,
       true,
       draft.organizer,
+      draft.submissionKey,
     );
 
     if (!resolved.createInput && !resolved.inquiryInput) {

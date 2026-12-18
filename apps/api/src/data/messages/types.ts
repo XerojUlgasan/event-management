@@ -15,23 +15,20 @@ export type ConversationWithCustomer = ConversationRow & {
   ai_reply_pending: boolean;
   customer_display_name: string | null;
   customer_email: string | null;
-  package_name: string | null;
   booking_request_id: string | null;
-  booking_request_reference: string | null;
   text_only: boolean;
   is_storefront_inquiry: boolean;
-  package_id: string | null;
   event_type: string | null;
   event_preferred_date: string | null;
   event_starts_at: Date | null;
   event_ends_at: Date | null;
-  guest_count: number | null;
 };
 
 export type MessageWithSender = Omit<
   Selectable<Messages>,
   "inquiry_reply" | "inquiry_milestone"
 > & {
+  quotation_event_day_id?: string | null;
   inquiry_milestone?: string | null;
   shared_catalog_destination?: CatalogDestination | null;
   images?: unknown[];

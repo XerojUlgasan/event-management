@@ -61,7 +61,7 @@ test("signing in from Open my workspace resolves an existing unpaid account work
 
   assert.equal(
     loginReturnPath({ role: "customer" }, "?organizer=open"),
-    "/app/organizers?account=1",
+    "/app/organizers",
   );
   assert.equal(
     demoBusinessHref(

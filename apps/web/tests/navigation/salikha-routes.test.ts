@@ -28,10 +28,13 @@ test("record links encode IDs and explicit selections remain explicit", () => {
   const workspace = organizerWorkspaceHref("example");
   const booking = organizerBookingHref(workspace, "id / one");
   const message = organizerConversationHref(workspace, "id / one");
-  assert.equal(
-    booking,
-    "/app/organizers/example/messages?inquiry=id%20%2F%20one",
+  const planning = new URL(
+    organizerBookingHref(workspace, "id / one", "planning", "two & three"),
+    "https://example.test",
   );
+  assert.equal(planning.searchParams.get("eventDayId"), "two & three");
+  assert.equal(planning.searchParams.get("panel"), "planning");
+  assert.equal(booking, "/app/organizers/example/messages?inquiry=id+%2F+one");
   assert.equal(
     organizerMessagesLocation(new URL(booking, "https://example.test").search)
       .inquiryId,

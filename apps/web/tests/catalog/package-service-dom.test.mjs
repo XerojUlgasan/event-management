@@ -590,7 +590,7 @@ test("unavailable private thumbnail displays branded artwork and resets with an 
   assert.equal(field.querySelector("[data-catalog-thumbnail-image]"), null);
   assert.ok(button("Change image"));
   await click("Use default");
-  assert.match(field.textContent, /AMAC default image/);
+  assert.match(field.textContent, /SALIKHA default image/);
   assert.equal(document.activeElement, button("Add image"));
   await click("Done");
   await click("Save private package");
@@ -915,41 +915,16 @@ async function renderCustomerMessages(t, thread, respond) {
   return submitted;
 }
 
-test("Messages without organizer metadata keeps the chosen legacy package when a search hides it", async (t) => {
-  const queries = [];
-
-  const submitted = await renderCustomerMessages(
-    t,
-    legacyConversation,
-    (path) => {
-      assert.ok(path.pathname.endsWith("/packages"));
-      const search = path.searchParams.get("search");
-      queries.push(search);
-
-      return json({ packages: search ? [] : [packageItem], nextCursor: null });
-    },
+test("Messages without organizer metadata cannot start an unscoped inquiry", async (t) => {
+  const submitted = await renderCustomerMessages(t, legacyConversation, () =>
+    assert.fail("No unscoped catalog or inquiry request expected"),
   );
 
-  await click("Create booking request");
-  const choices = document.querySelectorAll("dialog button[aria-pressed]");
-  assert.equal(choices[0].getAttribute("aria-pressed"), "true");
-  assert.ok(choices[1].textContent.includes(packageItem.name));
-  await act(async () => choices[1].click());
-  await change("Search packages", "no match");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  });
-  assert.deepEqual(queries, [null, "no match"]);
-  assert.ok(
-    document.body.textContent.includes("No packages match your search."),
+  assert.equal(
+    container.querySelector('button[aria-label="Create booking request"]'),
+    null,
   );
-  await click("Continue");
   assert.deepEqual(submitted, []);
-  assert.ok(
-    document
-      .querySelector(".booking-intro")
-      .textContent.includes(packageItem.name),
-  );
 });
 
 test("Messages keeps the chosen storefront package across searches and submits to the original conversation", async (t) => {
@@ -964,10 +939,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
         assert.equal(options.method, "POST");
         posts.push(JSON.parse(options.body));
 
-        return json(
-          { inquiryId, conversationId: conversation.id, reference: "BR-TEST" },
-          201,
-        );
+        return json({ inquiryId, conversationId: conversation.id }, 201);
       }
 
       assert.ok(pathname.endsWith(`/organizers/${organizer.slug}/catalog`));
@@ -982,28 +954,29 @@ test("Messages keeps the chosen storefront package across searches and submits t
 
   await click("Create booking request");
   assert.match(document.querySelector("dialog").textContent, /To Test Events/);
+  const day = container.querySelector('[aria-label="Event day 1"]');
+  await act(async () => day.querySelector("summary").click());
   await click("Packages");
+  await click(`Add ${packageItem.name}`);
   await change("Search packages", "no match");
   assert.equal(catalogLoads, 1);
   assert.match(document.body.textContent, /No packages match your search/);
-  await change("Search packages", "");
-  await click(`Select ${packageItem.name}`);
-  assert.match(document.body.textContent, /Tell us about your event/);
-  assert.match(
-    document.querySelector(".salikha-inquiry-display-item").textContent,
-    /Celebration/,
-  );
+  assert.match(day.textContent, /Celebration/);
   await change("Event type", "Wedding");
   await change("Contact name", "Test Customer");
   await change("Phone number", "09123456789");
-  await click("Continue to extras");
-  await click("Skip to review");
+  await change("Event date 1", "2099-07-08");
+  await click("Review booking request");
+  assert.match(document.body.textContent, /Review your booking request/);
+  assert.match(document.body.textContent, /Celebration/);
   assert.deepEqual(posts, []);
   assert.deepEqual(submitted, []);
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].conversationId, conversation.id);
-  assert.equal(posts[0].packageId, packageItem.id);
+  assert.equal(posts[0].requestedDays.length, 1);
+  assert.equal(posts[0].requestedDays[0].date, "2099-07-08");
+  assert.equal(posts[0].requestedDays[0].packageId, packageItem.id);
   assert.deepEqual(submitted, [conversation.id]);
 });
 

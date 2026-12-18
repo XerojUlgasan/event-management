@@ -11,7 +11,6 @@ export type DayRow = Pick<
   ends_at: Date;
   event_type: string;
   time_zone: string;
-  booking_reference: string;
   package_name: string | null;
   day: string;
   booking_status: string;

@@ -1,7 +1,10 @@
 import "dotenv/config";
-import { addBookingServices, inquiryFixture } from "./booking-fixtures.js";
-import { assistantDraftDetailsSchema } from "@event-management/contracts/booking-draft";
-import { inquiryDetailsSchema } from "@event-management/contracts/organizer-inquiry";
+import {
+  draftService,
+  eventDayForChat,
+  bookingServices,
+  bookingDay,
+} from "./booking-fixtures.js";
 import {
   grantLegacyAdmin,
   prepareLegacyOrganizer,
@@ -751,16 +754,6 @@ test("published agent personality and switches shape the next assistant turn", a
   }
 });
 
-function bookingServices(bookingId: string) {
-  return db
-    .selectFrom("event_services")
-    .select(["id", "service_name", "requested_hours"])
-    .where("booking_request_id", "=", bookingId)
-    .orderBy("created_at")
-    .orderBy("id")
-    .execute();
-}
-
 test("service clarification defers review while saving other draft changes", async () => {
   const id = await conversation();
   useToolCalls([
@@ -768,11 +761,11 @@ test("service clarification defers review while saving other draft changes", asy
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12", guestCount: 50 }],
         timeZone: "Asia/Manila",
         contactName: "Test Customer",
         phoneNumber: "09123456789",
-        guestCount: 50,
+
         specialRequests: "Blue decor",
       },
     },
@@ -785,18 +778,22 @@ test("service clarification defers review while saving other draft changes", asy
     const row = await db
       .selectFrom("conversations as c")
       .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
-      .select(["b.id", "b.inquiry_details", "b.submitted_at"])
+      .select(["b.id", "b.notes", "b.submitted_at"])
       .where("c.id", "=", id)
       .executeTakeFirstOrThrow();
 
     return {
       ...row,
-      details: assistantDraftDetailsSchema.parse(row.inquiry_details),
-      services: await bookingServices(row.id),
+      details: {
+        notes: row.notes,
+        guestCount: (await bookingDay(db, row.id)).guest_count,
+      },
+      services: await bookingServices(db, row.id),
     };
   }
 
   const original = await draft();
+  const photo = await draftService(db, "Photo booth");
   const question = "Anong service po ang gusto ninyong idagdag?";
   useToolCalls([], undefined, "continue", question);
   const generic = await send(
@@ -819,7 +816,12 @@ test("service clarification defers review while saving other draft changes", asy
     [
       {
         toolName: "updateBookingDraft",
-        input: { guestCount: 60, waitForServiceChoice: true },
+        input: {
+          upsertDays: [
+            { eventDayId: await eventDayForChat(db, id), guestCount: 60 },
+          ],
+          waitForServiceChoice: true,
+        },
       },
     ],
     undefined,
@@ -841,7 +843,14 @@ test("service clarification defers review while saving other draft changes", asy
   useToolCalls([
     {
       toolName: "updateBookingDraft",
-      input: { upsertServices: [{ customName: "Photo booth" }] },
+      input: {
+        upsertDays: [
+          {
+            eventDayId: await eventDayForChat(db, id),
+            services: [{ serviceId: photo }],
+          },
+        ],
+      },
     },
   ]);
   const named = await send(id, "Photo booth po.");
@@ -872,6 +881,8 @@ test("service clarification defers review while saving other draft changes", asy
 
 test("native tools collect, review and submit the same draft once", async () => {
   const id = await conversation();
+  const duo = await draftService(db, "Acoustic duo");
+  const painting = await draftService(db, "Face painting");
   const originalPackage = await db
     .insertInto("packages")
     .values({
@@ -887,32 +898,40 @@ test("native tools collect, review and submit the same draft once", async () => 
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        guestCount: 80,
-        packageId: originalPackage.id,
-        upsertServices: [
-          { customName: "Acoustic duo", hours: 2 },
-          { customName: "Face painting" },
+        upsertDays: [
+          {
+            date: "2099-12-11",
+            guestCount: 80,
+            packageId: originalPackage.id,
+            services: [
+              { serviceId: duo, requestedHours: 2 },
+              { serviceId: painting },
+            ],
+          },
         ],
       },
     },
   ]);
   await send(
     id,
-    "Please plan a birthday for 80 guests with the Garden Starter package, an acoustic duo for two hours, and face painting.",
+    "Please plan a birthday on December 11, 2099 for 80 guests with the Garden Starter package, an acoustic duo for two hours, and face painting.",
   );
   const intake = modelToolOutput("updateBookingDraft");
   assert.ok(intake && typeof intake === "object");
   assert.ok("nextMissingField" in intake);
-  assert.equal(intake.nextMissingField, "timeZone");
+  assert.equal(intake.nextMissingField, "contactName");
   assert.equal("missingFields" in intake, false);
   const initial = await db
     .selectFrom("conversations as c")
     .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
-    .select(["b.id", "b.package_id"])
+    .select("b.id")
     .where("c.id", "=", id)
     .executeTakeFirstOrThrow();
-  assert.equal(initial.package_id, originalPackage.id);
-  const originalServices = await bookingServices(initial.id);
+  assert.equal(
+    (await bookingDay(db, initial.id)).package_id,
+    originalPackage.id,
+  );
+  const originalServices = await bookingServices(db, initial.id);
   assert.deepEqual(
     originalServices.map((item) => item.service_name),
     ["Acoustic duo", "Face painting"],
@@ -921,14 +940,18 @@ test("native tools collect, review and submit the same draft once", async () => 
     {
       toolName: "updateBookingDraft",
       input: {
-        guestCount: 90,
-        requestedDates: ["2099-12-12"],
+        upsertDays: [
+          {
+            eventDayId: await eventDayForChat(db, id),
+            date: "2099-12-12",
+            guestCount: 90,
+            packageId,
+            services: [{ serviceId: duo, requestedHours: 3 }],
+          },
+        ],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
-        packageId,
-        upsertServices: [{ customName: "Acoustic duo", hours: 3 }],
-        removeServices: ["Face painting"],
       },
     },
   ]);
@@ -960,15 +983,12 @@ test("native tools collect, review and submit the same draft once", async () => 
   const row = await db
     .selectFrom("conversations as c")
     .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
-    .select(["b.id", "b.event_type", "b.inquiry_details", "b.submitted_at"])
+    .select(["b.id", "b.event_type", "b.submitted_at"])
     .where("c.id", "=", id)
     .executeTakeFirstOrThrow();
   assert.equal(row.event_type, "Birthday");
   assert.equal(row.id, initial.id);
-  assert.equal(
-    assistantDraftDetailsSchema.parse(row.inquiry_details).guestCount,
-    90,
-  );
+  assert.equal((await bookingDay(db, row.id)).guest_count, 90);
   assert.equal(row.submitted_at, null);
   assert.match(review.assistantMessage?.body ?? "", /Private package marker/u);
   assert.match(review.assistantMessage?.body ?? "", /Acoustic duo · 3 hours/u);
@@ -1017,8 +1037,8 @@ test("native tools collect, review and submit the same draft once", async () => 
 
   const saved = await savedBooking();
   assert.ok(saved.submitted_at);
-  assert.equal(saved.package_id, packageId);
-  assert.deepEqual(await bookingServices(saved.id), [
+  assert.equal((await bookingDay(db, saved.id)).package_id, packageId);
+  assert.deepEqual(await bookingServices(db, saved.id), [
     {
       id: originalServices[0].id,
       service_name: "Acoustic duo",
@@ -1086,7 +1106,7 @@ test("confirmation retries after provider failure once and replays its receipt a
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12" }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1145,7 +1165,7 @@ test("package shopping returns the catalog answer while saving complete event de
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12" }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1175,7 +1195,7 @@ test("an invalid package selection does not produce a misleading review", async 
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12" }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1186,7 +1206,15 @@ test("an invalid package selection does not produce a misleading review", async 
   useToolCalls([
     {
       toolName: "updateBookingDraft",
-      input: { packageId: randomUUID(), guestCount: 80 },
+      input: {
+        upsertDays: [
+          {
+            eventDayId: await eventDayForChat(db, id),
+            packageId: randomUUID(),
+            guestCount: 80,
+          },
+        ],
+      },
     },
   ]);
   const result = await send(
@@ -1206,14 +1234,23 @@ test("an invalid package selection does not produce a misleading review", async 
   const draft = await db
     .selectFrom("conversations as c")
     .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
-    .select("b.inquiry_details")
+    .select("b.id")
     .where("c.id", "=", id)
     .executeTakeFirstOrThrow();
-  assert.equal(
-    assistantDraftDetailsSchema.parse(draft.inquiry_details).guestCount,
-    80,
-  );
+  assert.equal((await bookingDay(db, draft.id)).guest_count, null);
 });
+
+async function longServices(count: number) {
+  const services = [];
+
+  for (let i = 0; i < count; i++)
+    services.push({
+      serviceId: await draftService(db, `Service ${count}-${i}`),
+      notes: "x".repeat(3000),
+    });
+
+  return services;
+}
 
 test("a long saved review can still be confirmed without overflowing model history", async () => {
   const id = await conversation();
@@ -1222,15 +1259,10 @@ test("a long saved review can still be confirmed without overflowing model histo
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
-        upsertServices: Array.from({ length: 20 }, (_, i) => ({
-          customName: `Service ${i}`,
-          hours: null,
-          notes: "x".repeat(3000),
-        })),
+        upsertDays: [{ date: "2099-12-12", services: await longServices(20) }],
       },
     },
   ]);
@@ -1353,7 +1385,7 @@ test("explicit package-search budget carries into a new draft but not after a cl
       await db
         .selectFrom("conversations as c")
         .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
-        .select(sql<string | null>`b.inquiry_details ->> 'budget'`.as("budget"))
+        .select("b.budget")
         .where("c.id", "=", id)
         .executeTakeFirstOrThrow()
     ).budget;
@@ -1361,8 +1393,13 @@ test("explicit package-search budget carries into a new draft but not after a cl
   assert.equal(await budget(), "Package budget up to PHP 20,000");
   useToolCalls([{ toolName: "updateBookingDraft", input: { budget: null } }]);
   await send(id, "Clear my budget.");
-  useToolCalls([{ toolName: "updateBookingDraft", input: { guestCount: 80 } }]);
-  await send(id, "There will be 80 guests.");
+  useToolCalls([
+    {
+      toolName: "updateBookingDraft",
+      input: { upsertDays: [{ date: "2099-12-12", guestCount: 80 }] },
+    },
+  ]);
+  await send(id, "There will be 80 guests on December 12, 2099.");
   assert.equal(await budget(), null);
 });
 
@@ -1403,7 +1440,7 @@ for (const sample of [
     const row = await db
       .selectFrom("conversations as c")
       .innerJoin("booking_requests as b", "b.id", "c.booking_request_id")
-      .select(sql<string | null>`b.inquiry_details ->> 'budget'`.as("budget"))
+      .select("b.budget")
       .where("c.id", "=", id)
       .executeTakeFirstOrThrow();
     assert.equal(row.budget, sample.expected);
@@ -1433,7 +1470,7 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12" }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1468,7 +1505,10 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
   useReply(
     JSON.stringify({
       intent: "submit",
-      receiptCopy: { style: "other", receipt: "Solicitud enviada." },
+      receiptCopy: {
+        style: "other",
+        receipt: "Solicitud [[reference]] enviada.",
+      },
     }),
   );
   const invalidReceipt = customerMessageResultSchema.parse(
@@ -1484,7 +1524,7 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
       receiptCopy: {
         style: "other",
         receipt:
-          "Envié tu solicitud [[reference]] al equipo de AMAC para que la revise. Tus fechas son preferencias.",
+          "Envié tu solicitud al equipo de SALIKHA para que la revise. Tus fechas son preferencias.",
       },
     }),
   );
@@ -1495,7 +1535,7 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
   );
   assert.match(
     retried.assistantMessage?.body ?? "",
-    /Envié tu solicitud (?!\[).+ al equipo de Test Organizer/u,
+    /Envié tu solicitud al equipo de Test Organizer/u,
   );
 });
 
@@ -1506,7 +1546,7 @@ test("a mixed approval and correction gets a new review and an old pin cannot au
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12" }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1516,7 +1556,16 @@ test("a mixed approval and correction gets a new review and an old pin cannot au
   const first = await send(id, "Review my birthday request.");
   assert.ok(first.assistantMessage);
   useToolCalls(
-    [{ toolName: "updateBookingDraft", input: { guestCount: 75 } }],
+    [
+      {
+        toolName: "updateBookingDraft",
+        input: {
+          upsertDays: [
+            { eventDayId: await eventDayForChat(db, id), guestCount: 75 },
+          ],
+        },
+      },
+    ],
     undefined,
     "continue",
   );
@@ -1601,7 +1650,7 @@ test("retry after a saved non-consent assessment cannot turn it into approval", 
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
+        upsertDays: [{ date: "2099-12-12" }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1666,11 +1715,10 @@ test("a catalog change while consent is being assessed requires another review",
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
-        packageId: selectedPackage,
+        upsertDays: [{ date: "2099-12-12", packageId: selectedPackage }],
       },
     },
   ]);
@@ -1738,15 +1786,10 @@ test("repeated large review summaries do not prevent corrections or confirmation
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        requestedDates: ["2099-12-12"],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
-        upsertServices: Array.from({ length: 14 }, (_, i) => ({
-          customName: `Service ${i}`,
-          hours: null,
-          notes: "x".repeat(3000),
-        })),
+        upsertDays: [{ date: "2099-12-12", services: await longServices(14) }],
       },
     },
   ]);
@@ -1754,7 +1797,14 @@ test("repeated large review summaries do not prevent corrections or confirmation
 
   for (let count = 50; count < 56; count++) {
     useToolCalls([
-      { toolName: "updateBookingDraft", input: { guestCount: count } },
+      {
+        toolName: "updateBookingDraft",
+        input: {
+          upsertDays: [
+            { eventDayId: await eventDayForChat(db, id), guestCount: count },
+          ],
+        },
+      },
     ]);
     review = await send(id, `Change guest count to ${count}.`);
     assert.equal(review.assistantError, null);
@@ -2103,53 +2153,91 @@ function turnContext(callIndex: number) {
   return { context, now };
 }
 
-async function booking(ownerId: string, reference: string) {
-  const row = await db
-    .insertInto("booking_requests")
-    .values({
-      reference,
-      customer_id: ownerId,
-      package_id: packageId,
-      event_type: "Wedding",
-      time_zone: "Asia/Tokyo",
-      inquiry_details: inquiryFixture({
-        contact: { name: "Private contact marker", phoneNumber: "09123456789" },
-        package: { id: packageId, name: "Private package marker" },
-        guestCount: 75,
-        venuePreference: "Garden",
+async function booking(ownerId: string, marker: string) {
+  const submittedAt = new Date();
+
+  return db.transaction().execute(async (trx) => {
+    const { id } = await trx
+      .insertInto("booking_requests")
+      .values({
+        organizer_id: testOrganizerId,
+        customer_id: ownerId,
+        contact_name: "Private contact marker " + marker,
+        phone_number: "09123456789",
+        event_type: "Wedding",
+        time_zone: "Asia/Tokyo",
         notes: "Outdoor setup",
-      }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+        submitted_at: submittedAt,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
-  await db
-    .insertInto("event_days")
-    .values(
-      ["2099-01-01", "2099-01-03"].map((day) => ({
-        booking_request_id: row.id,
-        day,
-        status: "requested",
-      })),
-    )
-    .execute();
+    const days = await trx
+      .insertInto("event_days")
+      .values(
+        ["2099-01-01", "2099-01-03"].map((date, index) => ({
+          booking_request_id: id,
+          event_date: date,
+          guest_count: index ? 40 : 75,
+        })),
+      )
+      .returning(["id", "event_date"])
+      .execute();
 
-  return row.id;
+    await trx
+      .insertInto("event_days_package")
+      .values({
+        event_day_id: days[0].id,
+        package_id: packageId,
+        added_by: "customer",
+      })
+      .execute();
+    await trx
+      .insertInto("audit_events")
+      .values({
+        organizer_id: testOrganizerId,
+        entity_id: id,
+        entity_type: "booking_request",
+        actor_id: ownerId,
+        action: "booking_request.submitted_manual",
+        created_at: submittedAt,
+      })
+      .execute();
+
+    return id;
+  });
 }
 
-function addLightingAndHost(bookingId: string) {
-  return addBookingServices(db, bookingId, [
-    {
-      name: "Lighting",
-      offer: {
-        totalHours: 4,
-        fixedPricePesos: 2200,
-        includedHours: 3,
-        hourlyRatePesos: 500,
-      },
-    },
-    { name: "Host" },
-  ]);
+async function selectPrivatePackage(bookingId: string) {
+  const day = await bookingDay(db, bookingId);
+  const pkg = await db
+    .selectFrom("packages")
+    .select("id")
+    .where("custom_for_booking_request_id", "=", bookingId)
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("event_days_package")
+    .set({ package_id: pkg.id })
+    .where("event_day_id", "=", day.id)
+    .returning("event_day_id")
+    .executeTakeFirstOrThrow();
+}
+
+async function addLightingAndHost(bookingId: string) {
+  const day = await bookingDay(db, bookingId);
+
+  for (const name of ["Lighting", "Host"]) {
+    const serviceId = await draftService(db, name);
+    await db
+      .insertInto("event_days_services")
+      .values({
+        event_day_id: day.id,
+        service_id: serviceId,
+        added_by: "customer",
+        requested_hours: name === "Lighting" ? 4 : null,
+      })
+      .execute();
+  }
 }
 
 async function bookingFactsConversation() {
@@ -2170,36 +2258,51 @@ async function deliverBookingFactQuotation(
   amountMinor: number,
 ) {
   const path = `/admin/booking-requests/${bookingId}/quotations`;
-  const preparationResponse = await call(`${path}/prepare`, team.cookie);
+  const eventDayId = (await bookingDay(db, bookingId)).id;
+  const preparationResponse = await call(
+    `${path}/prepare?eventDayId=${eventDayId}`,
+    team.cookie,
+  );
   assert.equal(preparationResponse.status, 200);
   const { preparation }: { preparation: QuotationPreparation } =
     await preparationResponse.json();
   const {
-    expectedBookingUpdatedAt,
-    packageId,
-    expectedPackageUpdatedAt,
     currentOffer,
+    expectedDayUpdatedAt,
+    expectedScopeRevision,
+    expectedPricingRevision,
   } = preparation;
+
   const response = await call(`${path}/send`, team.cookie, {
+    eventDayId,
     requestId: randomUUID(),
-    expectedBookingUpdatedAt,
-    expectedScopeRevision: preparation.expectedScopeRevision,
-    expectedPricingRevision: preparation.expectedPricingRevision,
-    packageId,
-    expectedPackageUpdatedAt,
     currentOffer,
+    expectedDayUpdatedAt,
+    expectedScopeRevision,
+    expectedPricingRevision,
+    expectedDraftRevision: null,
+    expectedPendingReviewIds: [],
+    terms: null,
     revisionReason: currentOffer ? "Quotation revision fixture reason" : null,
     items: [
+      ...preparation.items.map(({ item }) => item),
       {
         id: randomUUID(),
-        direction: "add",
-        kind: "addition",
-        description,
-        amountMinor,
+        type: "fee",
+        name: description,
+        description: null,
+        sortOrder: 91,
+        fixedPriceMinor: amountMinor,
+        includedHours: null,
+        hourlyRateMinor: null,
+        totalHours: null,
+        packageId: null,
+        venueId: null,
         serviceId: null,
       },
     ],
   });
+
   assert.equal(response.status, 200, await response.clone().text());
   const { quotation }: { quotation: Quotation } = await response.json();
 
@@ -2328,8 +2431,7 @@ test("quotation follow-up gets the latest delivered version only and audits the 
   const original = await send(id, "What was the total of my sent quotation?");
   await assertReadToolAudit(original, toolName, {
     status: "found",
-    version: first.version,
-    sentAt: first.sentAt,
+    quotationCount: 1,
   });
 
   const latest = await deliverBookingFactQuotation(
@@ -2338,14 +2440,12 @@ test("quotation follow-up gets the latest delivered version only and audits the 
     87542,
   );
   await db
-    .insertInto("quotations")
+    .insertInto("event_days_quotations")
     .values({
-      booking_request_id: bookingId,
+      event_day_id: latest.eventDayId,
       version: latest.version + 1,
-      base_amount_minor: 999000,
-      total_amount_minor: 999000,
+      previous_quotation_id: latest.id,
       created_by: team.id,
-      offered_package_id: packageId,
       status: "draft",
     })
     .execute();
@@ -2355,34 +2455,39 @@ test("quotation follow-up gets the latest delivered version only and audits the 
     "And what's the total now, including the extra charge?",
   );
 
+  assert.equal(first.version, 1);
   assert.deepEqual(modelToolOutput(toolName), {
     status: "found",
-    quotation: {
-      version: latest.version,
-      currency: "PHP",
-      baseAmountPesos: 0,
-      totalAmountPesos: 1875.42,
-      sentAt: latest.sentAt,
-      items: [
-        {
-          kind: "package",
-          direction: "add",
-          description: "Private package marker",
-          amountPesos: 1000,
+    quotations: [
+      {
+        date: "2099-01-01",
+        quotation: {
+          version: latest.version,
+          currency: "PHP",
+          totalAmountPesos: 1875.42,
+          sentAt: latest.sentAt,
+          terms: null,
+          items: [
+            {
+              type: "package",
+              name: "Private package marker",
+              description: latest.items[0].description,
+              amountPesos: 1000,
+            },
+            {
+              type: "fee",
+              name: "Garden lighting",
+              description: null,
+              amountPesos: 875.42,
+            },
+          ],
         },
-        {
-          kind: "adjustment",
-          direction: "add",
-          description: "Garden lighting",
-          amountPesos: 875.42,
-        },
-      ],
-    },
+      },
+    ],
   });
   await assertReadToolAudit(revised, toolName, {
     status: "found",
-    version: latest.version,
-    sentAt: latest.sentAt,
+    quotationCount: 1,
   });
 });
 
@@ -2399,34 +2504,29 @@ test("status follow-up gets only the latest change and audits it without the rea
     bookingRequest: {
       status: string;
       eventType: string;
-      guestCount: number;
       timeZone: string;
       eventDays: unknown[];
-      selectedCatalogPackage: unknown;
-      requestedServices: unknown[];
     };
     latestChange: unknown;
   };
   assert.equal(firstOutput.status, "found");
   assert.equal(firstOutput.bookingRequest.status, "needs_details");
   assert.equal(firstOutput.bookingRequest.eventType, "Wedding");
-  assert.equal(firstOutput.bookingRequest.guestCount, 75);
   assert.equal(firstOutput.bookingRequest.timeZone, "Asia/Tokyo");
   assert.deepEqual(
     firstOutput.bookingRequest.eventDays,
-    ["2099-01-01", "2099-01-03"].map((date) => ({
+    ["2099-01-01", "2099-01-03"].map((date, i) => ({
       date,
       startsAt: null,
       endsAt: null,
       status: "requested",
+      guestCount: i ? 40 : 75,
+      setup: null,
+      venueName: null,
+      packageName: i ? null : "Private package marker",
+      services: [],
     })),
   );
-  assert.deepEqual(firstOutput.bookingRequest.selectedCatalogPackage, {
-    name: "Private package marker",
-    maxGuests: 100,
-    pricePesos: 1000,
-  });
-  assert.deepEqual(firstOutput.bookingRequest.requestedServices, []);
   assert.deepEqual(firstOutput.latestChange, {
     status: "needs_details",
     reason,
@@ -2440,20 +2540,24 @@ test("status follow-up gets only the latest change and audits it without the rea
   });
 
   const latestReason = "The venue layout was reviewed.";
-  await db
-    .updateTable("booking_requests")
-    .set({
-      agreed_details: JSON.stringify({
-        guestCount: 92,
-      }),
-    })
-    .where("id", "=", bookingId)
-    .execute();
+  const day = await bookingDay(db, bookingId);
   await db
     .updateTable("event_days")
-    .set({ venue_name: "Updated garden" })
-    .where("booking_request_id", "=", bookingId)
-    .where(sql<boolean>`day = date '2099-01-01'`)
+    .set({ guest_count: 92 })
+    .where("id", "=", day.id)
+    .execute();
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Updated garden",
+      slug: randomUUID(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("event_days_venue")
+    .values({ event_day_id: day.id, venue_id: venue.id, added_by: "organizer" })
     .execute();
   await addLightingAndHost(bookingId);
   useToolCalls([{ toolName, input: {} }]);
@@ -2474,47 +2578,27 @@ test("status follow-up gets only the latest change and audits it without the rea
     status: string;
     bookingRequest: {
       status: string;
-      guestCount: number;
-      preferredVenueLocation: string;
-      eventDays: { venueName?: string }[];
-      originalRequest: unknown;
-      agreedDetails: unknown;
-      requestedServices: unknown[];
+      eventDays: {
+        guestCount: number;
+        venueName: string;
+        services: { name: string; requestedHours: number | null }[];
+      }[];
     };
     latestChange: unknown;
   };
   assert.equal(updatedOutput.status, "found");
   assert.equal(updatedOutput.bookingRequest.status, "accepted");
-  assert.equal(updatedOutput.bookingRequest.guestCount, 92);
-  assert.deepEqual(updatedOutput.bookingRequest.originalRequest, {
-    guestCount: 75,
-    venuePreference: "Garden",
-    budget: null,
-  });
-  assert.deepEqual(updatedOutput.bookingRequest.agreedDetails, {
-    guestCount: 92,
-  });
-  assert.equal(updatedOutput.bookingRequest.preferredVenueLocation, "Garden");
-  assert.equal(
-    updatedOutput.bookingRequest.eventDays[0]?.venueName,
-    "Updated garden",
+  const [updatedDay, otherDay] = updatedOutput.bookingRequest.eventDays;
+  assert.equal(updatedDay.guestCount, 92);
+  assert.equal(updatedDay.venueName, "Updated garden");
+  assert.deepEqual(
+    updatedDay.services.sort((a, b) => a.name.localeCompare(b.name)),
+    [
+      { name: "Host", requestedHours: null },
+      { name: "Lighting", requestedHours: 4 },
+    ],
   );
-  assert.deepEqual(updatedOutput.bookingRequest.requestedServices, [
-    {
-      name: "Lighting",
-      hours: null,
-      notes: null,
-      included: false,
-      offer: {
-        totalHours: 4,
-        fixedPricePesos: 2200,
-        includedHours: 3,
-        hourlyRatePesos: 500,
-        amountPesos: 2700,
-      },
-    },
-    { name: "Host", hours: null, notes: null, included: false },
-  ]);
+  assert.deepEqual(otherDay, firstOutput.bookingRequest.eventDays[1]);
   assert.doesNotMatch(
     JSON.stringify(updatedOutput),
     /09123456789|Private contact marker|customerId|bookingRequestId/,
@@ -2554,13 +2638,16 @@ test("booking reads distinguish unlinked, unsent, and missing status history", a
       const expected = { status: statuses[index] };
       const output = modelToolOutput(toolName) as {
         status: string;
-        bookingRequest?: { requestedServices: unknown[] };
+        bookingRequest?: { eventDays: { services: unknown[] }[] };
         latestChange?: unknown;
       };
       assert.equal(output.status, expected.status);
 
       if (toolName === "getBookingDetails" && expected.status === "found") {
-        assert.deepEqual(output.bookingRequest?.requestedServices, []);
+        assert.deepEqual(
+          output.bookingRequest?.eventDays.flatMap((day) => day.services),
+          [],
+        );
         assert.equal(output.latestChange, null);
       } else assert.deepEqual(output, expected);
 
@@ -2603,7 +2690,7 @@ test(
       const firstReply = await assertReadToolAudit(
         await send(id, "What is the total on the quotation AMAC sent me?"),
         "getLatestQuotation",
-        { status: "found", version: first.version, sentAt: first.sentAt },
+        { status: "found", quotationCount: 1 },
       );
       assert.match(firstReply, /(?<![\d,])1,?275(?!\d|,\d|\.\d*[1-9])/);
       assert.match(firstReply, /₱|\bPHP\b|\bpesos?\b/i);
@@ -2619,7 +2706,7 @@ test(
           "And what's the total now, and what is the extra charge for?",
         ),
         "getLatestQuotation",
-        { status: "found", version: latest.version, sentAt: latest.sentAt },
+        { status: "found", quotationCount: 1 },
       );
       const revisedTotal = /(?<![\d,])1,?875\.42(?!\d)/;
       const historical = /\b(?:earlier|previous|prior|older|version 1)\b/i;
@@ -2681,7 +2768,7 @@ test(
           "Separately, what total was on my latest sent quotation?",
         ),
         "getLatestQuotation",
-        { status: "found", version: latest.version, sentAt: latest.sentAt },
+        { status: "found", quotationCount: 1 },
       );
       assert.match(quoteReply, /1,?875\.42/);
 
@@ -2992,7 +3079,7 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       status: "scheduled",
     })
     .where("booking_request_id", "=", bookingId)
-    .where(sql<boolean>`day = date '2099-01-01'`)
+    .where(sql<boolean>`event_date = date '2099-01-01'`)
     .returning("id")
     .executeTakeFirstOrThrow();
   const scheduleId = scheduled.id;
@@ -3001,48 +3088,59 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
   const after = Date.now();
   const first = turnContext(0);
   assert.ok(first.now >= before && first.now <= after);
+  const expectedDays = [
+    {
+      date: "2099-01-01",
+      startsAt: "2099-01-01T01:00:00.000Z",
+      endsAt: "2099-01-01T04:00:00.000Z",
+      status: "scheduled",
+      guestCount: 75,
+      setup: null,
+      packageName: "Private package marker",
+      venueName: null,
+      services: [],
+    },
+    {
+      date: "2099-01-03",
+      startsAt: null,
+      endsAt: null,
+      status: "requested",
+      guestCount: 40,
+      setup: null,
+      packageName: null,
+      venueName: null,
+      services: [],
+    },
+  ];
+  const expectedBooking = {
+    status: "under_review",
+    eventType: "Wedding",
+    timeZone: "Asia/Tokyo",
+    budget: null,
+    notes: "Outdoor setup",
+    eventDays: expectedDays,
+  };
   assert.deepEqual(first.context, {
     currentDateTime: new Date(first.now).toISOString(),
     timeZone: "Asia/Tokyo",
-    bookingRequest: {
-      reference,
-      status: "under_review",
-      eventType: "Wedding",
-      guestCount: 75,
-      dateFlexible: false,
-      datePreference: null,
-      timeZone: "Asia/Tokyo",
-      eventDays: [
-        {
-          date: "2099-01-01",
-          startsAt: "2099-01-01T01:00:00.000Z",
-          endsAt: "2099-01-01T04:00:00.000Z",
-          status: "scheduled",
-        },
-        {
-          date: "2099-01-03",
-          startsAt: null,
-          endsAt: null,
-          status: "requested",
-        },
-      ],
-      preferredVenueLocation: "Garden",
-      specialRequests: "Outdoor setup",
-    },
+    bookingRequest: expectedBooking,
   });
   assert.doesNotMatch(
     JSON.stringify(first.context),
     new RegExp(
-      `${bookingId}|${otherBookingId}|${scheduleId}|${packageId}|Private package marker|Private contact marker|09123456789`,
+      `${bookingId}|${otherBookingId}|${scheduleId}|${packageId}|Private contact marker|09123456789`,
     ),
   );
   await db
     .updateTable("booking_requests")
-    .set({
-      status: "needs_details",
-      agreed_details: JSON.stringify({ guestCount: 90 }),
-    })
+    .set({ status: "needs_details" })
     .where("id", "=", bookingId)
+    .execute();
+  await db
+    .updateTable("event_days")
+    .set({ guest_count: 90 })
+    .where("booking_request_id", "=", bookingId)
+    .where("status", "=", "requested")
     .execute();
   await send(id, "Follow-up booking question");
   const second = turnContext(1);
@@ -3050,9 +3148,9 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
     ...first.context,
     currentDateTime: new Date(second.now).toISOString(),
     bookingRequest: {
-      ...first.context.bookingRequest,
+      ...expectedBooking,
       status: "needs_details",
-      guestCount: 90,
+      eventDays: [expectedDays[0], { ...expectedDays[1], guestCount: 90 }],
     },
   });
   assert.match(
@@ -5084,6 +5182,7 @@ test("customer proposal tool returns scoped JSON and records only bounded audit 
       canvas: sql`${JSON.stringify(sections)}::jsonb`,
     })
     .execute();
+  await selectPrivatePackage(bookingId);
   useToolCalls([
     { toolName: "getMyPackage", input: {} },
     { toolName: "getMyPackage", input: {} },
@@ -5116,7 +5215,8 @@ test("customer proposal tool returns scoped JSON and records only bounded audit 
   assert.match(JSON.stringify(part.output.value), new RegExp(marker));
   assert.ok(JSON.stringify(part.output.value).length > 65536);
   assert.deepEqual(
-    JSON.parse(JSON.stringify(part.output.value)).proposal.sections,
+    JSON.parse(JSON.stringify(part.output.value)).proposals[0].proposal
+      .sections,
     sections.map((section) => ({
       ...section,
       widgets: section.widgets.map(({ mediaId, ...widget }) => ({
@@ -5177,7 +5277,7 @@ test("a near-budget proposal remains available when conversation memory is prese
         y: index * 4,
         w: 12,
         h: 4,
-        markdown: `${index}:` + "x".repeat(19_648),
+        markdown: `${index}:` + "x".repeat(19_500),
         mediaId: null,
         alt: "",
         caption: "",
@@ -5200,6 +5300,7 @@ test("a near-budget proposal remains available when conversation memory is prese
       canvas: sql`${JSON.stringify(sections)}::jsonb`,
     })
     .execute();
+  await selectPrivatePackage(bookingId);
   const proposal = await getMyPackageService({
     db,
     customerId: customer.id,
@@ -5377,6 +5478,7 @@ test("proposal exceeding the turn input budget fails explicitly without returnin
       canvas: sql`${JSON.stringify(sections)}::jsonb`,
     })
     .execute();
+  await selectPrivatePackage(bookingId);
   useToolCalls([{ toolName: "getMyPackage", input: {} }]);
   const result = await send(id, "Read my proposal");
   assert.ok(result.assistantMessage);
@@ -5437,7 +5539,8 @@ test("an implicit proposal follow-up can read current state after an earlier den
     /Previous assistant reply \(unverified historical claims\)/,
   );
   assert.match(prompt, /Private package marker/);
-  assert.match(prompt, /FOLLOWUP-/);
+  assert.match(prompt, /2099-01-01/);
+  assert.doesNotMatch(prompt, /FOLLOWUP-/);
   const reader = await db
     .selectFrom("ai_tool_calls")
     .select(["status", "assistant_message_id"])
@@ -6329,12 +6432,7 @@ test(
         return db
           .selectFrom("conversations as c")
           .innerJoin("booking_requests as b", "c.booking_request_id", "b.id")
-          .select([
-            "b.id",
-            "b.inquiry_details",
-            "b.submitted_at",
-            "b.reference",
-          ])
+          .select(["b.id", "b.contact_name", "b.submitted_at"])
           .where("c.id", "=", conversationId)
           .executeTakeFirstOrThrow();
       }
@@ -6363,11 +6461,7 @@ test(
         question,
       );
       const initial = await saved();
-      const details = assistantDraftDetailsSchema.parse(
-        initial.inquiry_details,
-      );
-      assert.equal(details.guestCount, 50);
-      assert.equal(details.contact, undefined);
+      assert.equal(initial.contact_name, null);
       assert.equal(initial.submitted_at, null);
 
       const askPhone = await chat(
@@ -6402,12 +6496,12 @@ test(
       assert.ok(submitted.submitted_at);
       const days = await db
         .selectFrom("event_days")
-        .select(sql<string>`day::text`.as("date"))
+        .select(sql<string>`event_date::text`.as("date"))
         .where("booking_request_id", "=", submitted.id)
         .where("status", "=", "requested")
         .execute();
       assert.deepEqual(days, [{ date: "2099-07-12" }]);
-      assert.ok(receipt.body.includes(submitted.reference));
+      assert.ok(!receipt.body.includes(submitted.id));
       assert.match(receipt.body, /\b(na|sa|yung|ang|ko)\b/iu);
 
       replyTo = corrected.id;
@@ -6719,11 +6813,10 @@ test("a completed booking draft uses the standard review after a supporting docu
           toolName: "updateBookingDraft",
           input: {
             eventType: "Birthday",
-            requestedDates: ["2099-12-12"],
+            upsertDays: [{ date: "2099-12-12", guestCount: 50 }],
             timeZone: "Asia/Manila",
             contactName: "Test Customer",
             phoneNumber: "09123456789",
-            guestCount: 50,
           },
         },
       ],
@@ -6771,7 +6864,7 @@ test("a completed booking draft uses the standard review after a supporting docu
   }
 });
 
-test("organizer assistant submits a corrected flexible draft through Messages", async () => {
+test("organizer assistant submits a corrected dated draft through Messages", async () => {
   const organizer = await db
     .insertInto("organizers")
     .values({
@@ -6796,31 +6889,51 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
       toolName: "updateBookingDraft",
       input: {
         eventType: "Wedding",
-        guestCount: 100,
-        dateFlexible: true,
-        datePreference: "A July weekend",
         timeZone: "Asia/Manila",
-        venueMode: "outside",
-        preferredVenueLocation: "Family garden",
         contactName: "Test Person",
         phoneNumber: "09123456789",
-        upsertServices: [
-          { customName: "Acoustic duo", hours: 2 },
-          { customName: "Flower styling" },
+        upsertDays: [
+          {
+            date: "2099-07-11",
+            guestCount: 100,
+            notes: "Family garden",
+            services: [
+              {
+                serviceId: await draftService(db, "Acoustic duo", organizer.id),
+                requestedHours: 2,
+              },
+              {
+                serviceId: await draftService(
+                  db,
+                  "Flower styling",
+                  organizer.id,
+                ),
+              },
+            ],
+          },
         ],
       },
     },
   ]);
   const review = await send(
     id,
-    "Prepare a flexible wedding inquiry for 100 guests at our family garden.",
+    "Prepare a wedding inquiry on July 11, 2099 for 100 guests at our family garden.",
   );
   assert.equal(review.assistantError, null);
   assert.match(review.assistantMessage?.body ?? "", /Luna Assisted Events/);
   assert.match(review.assistantMessage?.body ?? "", /Guest count[^\n]*100/);
 
   useToolCalls(
-    [{ toolName: "updateBookingDraft", input: { guestCount: 120 } }],
+    [
+      {
+        toolName: "updateBookingDraft",
+        input: {
+          upsertDays: [
+            { eventDayId: await eventDayForChat(db, id), guestCount: 120 },
+          ],
+        },
+      },
+    ],
     undefined,
     "continue",
   );
@@ -6879,7 +6992,7 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
 
   const records = await db
     .selectFrom("booking_requests")
-    .select(["id", "organizer_id", "inquiry_details", "reference"])
+    .select(["id", "organizer_id"])
     .where("customer_id", "=", customer.id)
     .where("event_type", "=", "Wedding")
     .where("organizer_id", "=", organizer.id)
@@ -6887,21 +7000,13 @@ test("organizer assistant submits a corrected flexible draft through Messages", 
     .execute();
   assert.equal(records.length, 1);
   assert.equal(records[0].organizer_id, organizer.id);
-  const details = inquiryDetailsSchema.parse(records[0].inquiry_details);
-  assert.equal(details.guestCount, 120);
-  assert.equal(details.dateFlexible, true);
-  assert.equal(details.venuePreference, "Family garden");
+  const day = await bookingDay(db, records[0].id);
+  assert.equal(day.guest_count, 120);
+  assert.equal(day.date, "2099-07-11");
+  assert.equal(day.notes, "Family garden");
   assert.deepEqual(
-    (await bookingServices(records[0].id)).map((item) => item.service_name),
+    (await bookingServices(db, records[0].id)).map((item) => item.service_name),
     ["Acoustic duo", "Flower styling"],
   );
-  assert.deepEqual(
-    await db
-      .selectFrom("event_days")
-      .select("id")
-      .where("booking_request_id", "=", records[0].id)
-      .execute(),
-    [],
-  );
-  assert.ok(receipt.assistantMessage?.body.includes(records[0].reference));
+  assert.ok(!receipt.assistantMessage?.body.includes(records[0].id));
 });

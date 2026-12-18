@@ -139,6 +139,8 @@ export function ScheduleAgenda({
                         href={organizerBookingHref(
                           workspaceHref,
                           day.inquiryId,
+                          "booking",
+                          day.id,
                         )}
                       >
                         Open inquiry

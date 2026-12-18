@@ -17,6 +17,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import {
   cleanEnvironment,
+  edgeRealtimeEnvironment,
   portsAvailable,
   processIdentity,
   listenerOwnedByGroup,
@@ -255,6 +256,11 @@ test("generated Supabase config disables Storage and keeps database features whi
     "utf8",
   );
   const result = supabaseConfig(source, plan);
+  assert.match(result, /\[realtime\]\s*\nenabled = false/);
+  assert.match(
+    supabaseConfig(source, plan, true),
+    /\[realtime\]\s*\nenabled = true/,
+  );
   assert.match(result, new RegExp(`project_id = "${plan.project}"`));
 
   for (const port of [54320, 54321, 54322, 54323, 54324, 54327, 54329, 8083])
@@ -283,6 +289,34 @@ test("generated Supabase config disables Storage and keeps database features whi
   assert.match(result, new RegExp(`site_url = "${plan.webUrl}"`));
   assert.match(result, /\[edge_runtime\]\s*\nenabled = false/);
   assert.match(result, /\[analytics\]\s*\nenabled = false/);
+});
+
+test("Edge rooms expose only the local Realtime URL and public key to the web app", () => {
+  const plan = roomPlan("/repo", "test", 0);
+  const status = { JWT_SECRET: "x".repeat(32), ANON_KEY: "anon" };
+  const { api, web } = edgeRealtimeEnvironment(plan, {
+    ...status,
+    PUBLISHABLE_KEY: "publishable",
+  });
+
+  assert.deepEqual(api, { SUP_JWT_KEY: status.JWT_SECRET });
+  assert.deepEqual(web, {
+    PUBLIC_SUPABASE_URL: "http://127.0.0.1:" + plan.ports.supabase,
+    PUBLIC_SUPABASE_PUBLISHABLE_KEY: "publishable",
+  });
+  assert.equal(
+    edgeRealtimeEnvironment(plan, status).web.PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    "anon",
+  );
+
+  for (const incomplete of [
+    { ...status, JWT_SECRET: "short" },
+    { ...status, ANON_KEY: "" },
+  ])
+    assert.throws(
+      () => edgeRealtimeEnvironment(plan, incomplete),
+      /Realtime credentials/,
+    );
 });
 
 test("port allocator detects an actual listener and releases failed probes", async () => {

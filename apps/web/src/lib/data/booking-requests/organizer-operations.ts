@@ -1,9 +1,8 @@
 import { request } from "../../http/request";
 import type {
   Quotation,
-  QuotationReviewItem,
 } from "@event-management/contracts/quotations";
-import type { EventDayStatus } from "@event-management/contracts/inquiry-workflow";
+import type { EventDayStatus } from "@event-management/contracts/booking-requests";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
@@ -18,6 +17,8 @@ import type { BookingRequest } from "./requests";
 export type OrganizerQuotation = {
   id: string;
   inquiryId: string;
+  eventDayId: string;
+  eventDate: string;
   eventType: string | null;
   contactName: string | null;
   version: number;
@@ -30,11 +31,10 @@ export type OrganizerQuotation = {
 export type OrganizerQuotationDetail = OrganizerQuotation &
   Pick<
     Quotation,
-    "baseAmountMinor" | "revisionReason" | "supersededAt" | "scope"
+    "revisionReason" | "supersededAt" | "items"
   > & {
     conversationId: string | null;
     previousVersion: Quotation["version"] | null;
-    items: QuotationReviewItem[];
   };
 
 export type OrganizerEventDay = {

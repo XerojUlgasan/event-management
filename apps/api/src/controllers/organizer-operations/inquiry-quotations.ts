@@ -1,3 +1,19 @@
+import {
+  getAdminBookingPackageHistoryRoute,
+  getAdminBookingPackageHistoryRouteHandler,
+} from "../booking-requests/get-booking-package-history.js";
+import {
+  updateBookingCustomPackageRoute,
+  updateBookingCustomPackageRouteHandler,
+} from "../booking-requests/update-booking-custom-package.js";
+import {
+  keepQuotationSchema,
+  organizerQuotationComparisonSchema,
+} from "@event-management/contracts/quotations";
+import {
+  getQuotationComparison,
+  keepQuotation,
+} from "../../services/quotations/review-quotation.js";
 import { privateDraftSchema, saveDraftBody } from "../quotations/schemas.js";
 import { saveInquiryQuotationDraft } from "../../services/quotations/save-inquiry-quotation-draft.js";
 import { z } from "@hono/zod-openapi";
@@ -7,14 +23,7 @@ import { findBookingRequestData } from "../../data/booking-requests/find-booking
 import { saveCustomPackageService } from "../../services/booking-requests/save-custom-package.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
-import {
-  addBookingAddonRoute,
-  addBookingAddonRouteHandler,
-  editBookingAddonRoute,
-  editBookingAddonRouteHandler,
-  removeBookingAddonRoute,
-  removeBookingAddonRouteHandler,
-} from "../booking-requests/change-booking-addon.js";
+
 import {
   saveResponses,
   saveSchema,
@@ -70,18 +79,82 @@ const createProposal = createRoute({
   request: {
     params: idParams,
     body: body(
-      saveSchema.pick({
-        name: true,
-        maxGuests: true,
-        price: true,
-        expectedBookingUpdatedAt: true,
-      }),
+      saveSchema
+        .pick({
+          name: true,
+          maxGuests: true,
+          price: true,
+          expectedBookingUpdatedAt: true,
+        })
+        .extend({ eventDayId: z.uuid() }),
     ),
   },
   responses: saveResponses,
 });
 
 export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
+  routes.openapi(
+    createRoute({
+      method: "get",
+      path: path + "/quotations/comparison",
+      middleware,
+      tags: ["Organizer operations"],
+      request: {
+        params: idParams,
+        query: z.object({ eventDayId: z.uuid().toLowerCase() }),
+      },
+      responses: {
+        ...errors,
+        200: {
+          content: json(organizerQuotationComparisonSchema.nullable()),
+          description: "Current quotation reviews",
+        },
+      },
+    }),
+    async (c) => {
+      const result = await getQuotationComparison(
+        c.get("db"),
+        c.req.valid("param").id,
+        c.get("organizer").id,
+        c.req.valid("query").eventDayId,
+      );
+
+      return result && "status" in result
+        ? jsonError(c, result.message, result.status)
+        : c.json(result, 200);
+    },
+  );
+  routes.openapi(
+    createRoute({
+      method: "post",
+      path: path + "/quotations/keep",
+      middleware,
+      tags: ["Organizer operations"],
+      request: { params: idParams, body: body(keepQuotationSchema) },
+      responses: {
+        ...errors,
+        200: {
+          content: json(organizerQuotationComparisonSchema),
+          description: "Kept current quotation",
+        },
+      },
+    }),
+    async (c) => {
+      const result = await keepQuotation(
+        c.get("db"),
+        c.req.valid("param").id,
+        c.get("organizer").id,
+        c.get("session").user.id,
+        c.req.valid("json"),
+      );
+
+      if (!result) return jsonError(c, "Quotation not found", 404);
+
+      return "status" in result
+        ? jsonError(c, result.message, result.status)
+        : c.json(result, 200);
+    },
+  );
   routes.openapi(
     createRoute({
       method: "post",
@@ -102,6 +175,7 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.get("db"),
         c.req.valid("param").id,
         c.get("organizer").id,
+        c.get("session").user.id,
         c.req.valid("json"),
       );
 
@@ -158,26 +232,18 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
   });
   routes.openapi(
     createRoute({
-      ...addBookingAddonRoute,
-      path: path + "/addons",
+      ...updateBookingCustomPackageRoute,
+      path: path + "/custom-package",
       middleware,
     }),
-    addBookingAddonRouteHandler,
+    updateBookingCustomPackageRouteHandler,
   );
   routes.openapi(
     createRoute({
-      ...editBookingAddonRoute,
-      path: path + "/addons/{addonId}",
+      ...getAdminBookingPackageHistoryRoute,
+      path: path + "/package-history",
       middleware,
     }),
-    editBookingAddonRouteHandler,
-  );
-  routes.openapi(
-    createRoute({
-      ...removeBookingAddonRoute,
-      path: path + "/addons/{addonId}",
-      middleware,
-    }),
-    removeBookingAddonRouteHandler,
+    getAdminBookingPackageHistoryRouteHandler,
   );
 }

@@ -1,29 +1,13 @@
 import { z } from "zod";
 import type { Kysely } from "kysely";
-import type { CatalogPackage } from "@event-management/contracts/catalog";
 import type { DB } from "../../db/types.js";
-import { findConversationData } from "../../data/messages/find-conversation.js";
-import { getBookingPackageService } from "../booking-requests/get-booking-package.js";
+import { packageDto } from "../packages/package-response.js";
+import {
+  BookingFactAccessDenied,
+  getOwnedBookingPlan,
+} from "./get-my-booking-facts.js";
 
 export const getMyPackageInputSchema = z.strictObject({});
-
-type Proposal = Pick<
-  CatalogPackage,
-  | "packageType"
-  | "name"
-  | "description"
-  | "maxGuests"
-  | "price"
-  | "updatedAt"
-  | "sections"
->;
-
-export type MyPackageResult =
-  | { status: "found"; proposal: Proposal }
-  | {
-      status: "no_linked_request" | "proposal_not_prepared";
-      proposal: null;
-    };
 
 export class ProposalAccessDenied extends Error {
   constructor() {
@@ -41,48 +25,73 @@ export async function getMyPackageService({
   customerId: string;
   conversationId: string;
   abortSignal?: AbortSignal;
-}): Promise<MyPackageResult> {
-  abortSignal?.throwIfAborted();
-  const conversation = await findConversationData(db, conversationId);
+}) {
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .execute(async (trx) => {
+      abortSignal?.throwIfAborted();
+      let plan: Awaited<ReturnType<typeof getOwnedBookingPlan>>;
 
-  if (
-    !conversation ||
-    conversation.customer_id !== customerId ||
-    conversation.guest_identity_id
-  )
-    throw new ProposalAccessDenied();
+      try {
+        plan = await getOwnedBookingPlan({
+          db: trx,
+          customerId,
+          conversationId,
+        });
+      } catch (error) {
+        if (error instanceof BookingFactAccessDenied)
+          throw new ProposalAccessDenied();
 
-  if (!conversation.booking_request_id)
-    return { status: "no_linked_request", proposal: null };
+        throw error;
+      }
 
-  // The domain service rechecks request ownership and resolves custom proposals
-  // before falling back to the original catalog choice in a consistent snapshot.
-  const result = await getBookingPackageService(
-    db,
-    conversation.booking_request_id,
-    customerId,
-  );
-  abortSignal?.throwIfAborted();
+      if (!plan) return { status: "no_linked_request" as const, proposals: [] };
 
-  if (!result) throw new ProposalAccessDenied();
+      const rows = await trx
+        .selectFrom("event_days_package as dp")
+        .innerJoin("event_days as d", "d.id", "dp.event_day_id")
+        .innerJoin("packages as p", "p.id", "dp.package_id")
+        .selectAll("p")
+        .select("d.id as event_day_id")
+        .where("d.booking_request_id", "=", plan.booking.id)
+        .where("p.organizer_id", "=", plan.booking.organizer_id)
+        .where((eb) =>
+          eb.or([
+            eb("p.package_type", "=", "catalog"),
+            eb("p.custom_for_booking_request_id", "=", plan.booking.id),
+          ]),
+        )
+        .execute();
 
-  if (!result.package)
-    return { status: "proposal_not_prepared", proposal: null };
+      const proposals = [];
 
-  const pkg = result.package;
+      for (const row of rows) {
+        const day = plan.days.find(({ id }) => id === row.event_day_id);
 
-  return {
-    status: "found",
-    proposal: {
-      packageType: pkg.packageType,
-      name: pkg.name,
-      description: pkg.description,
-      maxGuests: pkg.maxGuests,
-      price: pkg.price,
-      updatedAt: pkg.updatedAt,
-      // Preserve the complete sections/widgets, including each original Markdown
-      // string. Do not summarize, flatten, truncate, or recursively expand them.
-      sections: pkg.sections,
-    },
-  };
+        if (!day) throw new ProposalAccessDenied();
+
+        const pkg = await packageDto(trx, row);
+        proposals.push({
+          date: day.date,
+          proposal: {
+            packageType: pkg.packageType,
+            name: day.packageName ?? pkg.name,
+            description: pkg.description,
+            maxGuests: day.packageMaxGuests ?? pkg.maxGuests,
+            price: pkg.price,
+            updatedAt: pkg.updatedAt,
+            sections: pkg.sections,
+          },
+        });
+      }
+
+      abortSignal?.throwIfAborted();
+
+      return proposals.length
+        ? { status: "found" as const, proposals }
+        : { status: "proposal_not_prepared" as const, proposals: [] };
+    });
 }
+
+export type MyPackageResult = Awaited<ReturnType<typeof getMyPackageService>>;

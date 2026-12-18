@@ -12,12 +12,18 @@ export function storefrontCustomerPath(path: string, organizerSlug?: string) {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-export function customerConversationPath(id: string, quotationId?: string) {
-  const path = `/app/messages?conversation=${encodeURIComponent(id)}`;
+export function customerConversationPath(
+  id: string,
+  quote?: { quotationId: string; eventDayId: string },
+) {
+  const params = new URLSearchParams({ conversation: id });
 
-  return quotationId
-    ? `${path}&quotation=${encodeURIComponent(quotationId)}`
-    : path;
+  if (quote) {
+    params.set("quotation", quote.quotationId);
+    params.set("eventDayId", quote.eventDayId);
+  }
+
+  return `/app/messages?${params}`;
 }
 
 export function customerBookingRequestPath(id: string) {

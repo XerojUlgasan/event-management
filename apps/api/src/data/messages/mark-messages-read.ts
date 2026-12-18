@@ -1,12 +1,12 @@
 import { sql, type Kysely } from "kysely";
-import type { DB } from "../../db/types.js";
+import type { DB, MessageSenderRole } from "../../db/types.js";
 import type { ConversationWithCustomer } from "./types.js";
 
 type Database = Kysely<DB>;
 
 type Viewer = { role: "admin" } | { role: "customer"; userId: string };
 
-function incomingRoles(viewer: Viewer["role"]) {
+function incomingRoles(viewer: Viewer["role"]): MessageSenderRole[] {
   return viewer === "admin" ? ["customer"] : ["admin", "assistant"];
 }
 

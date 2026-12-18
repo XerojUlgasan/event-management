@@ -1,5 +1,5 @@
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { createEventDayData } from "../../data/event-days/create-event-day.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import type { DB } from "../../db/types.js";
@@ -23,6 +23,22 @@ export async function moveEventDayService(
       day.booking_request_id,
       schedule,
     );
+    // Preserve the original day and confirmation evidence. The replacement owns
+    // its selections and receives no staff token or confirmation record.
+    await sql`update event_days as target
+      set guest_count = source.guest_count, setup = source.setup, notes = source.notes
+      from event_days as source
+      where target.id = ${replacement}::uuid and source.id = ${id}::uuid
+        and target.booking_request_id = source.booking_request_id`.execute(trx);
+    await sql`insert into event_days_venue (event_day_id, venue_id, notes, added_by)
+      select ${replacement}::uuid, venue_id, notes, added_by
+      from event_days_venue where event_day_id = ${id}::uuid`.execute(trx);
+    await sql`insert into event_days_package (event_day_id, package_id, notes, added_by)
+      select ${replacement}::uuid, package_id, notes, added_by
+      from event_days_package where event_day_id = ${id}::uuid`.execute(trx);
+    await sql`insert into event_days_services (event_day_id, service_id, requested_hours, notes, added_by)
+      select ${replacement}::uuid, service_id, requested_hours, notes, added_by
+      from event_days_services where event_day_id = ${id}::uuid`.execute(trx);
     await endEventDayData(trx, id, "moved", replacement);
     await touchBookingRevisionData(trx, day.booking_request_id);
 

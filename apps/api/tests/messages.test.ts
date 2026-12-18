@@ -134,7 +134,10 @@ before(async () => {
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
 
-  async function session(role: string, name: string) {
+  async function session(
+    role: "admin" | "customer" | "super_admin",
+    name: string,
+  ) {
     const token = randomUUID();
     const user = await db
       .insertInto("users")
@@ -981,15 +984,16 @@ test("old general threads stay available", async () => {
   );
 
   for (const field of [
-    "packageId",
-    "packageName",
     "bookingRequestId",
     "eventType",
     "eventStartsAt",
     "eventEndsAt",
-    "guestCount",
   ]) {
     assert.equal(thread.conversation[field], null);
+  }
+
+  for (const field of ["packageId", "packageName", "guestCount"]) {
+    assert.equal(field in thread.conversation, false);
   }
 
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
@@ -1053,6 +1057,72 @@ test("old general threads stay available", async () => {
   );
 });
 
+test("multi-day booking appears once in the organizer inbox", async () => {
+  const booking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          submissionKey: randomUUID(),
+          eventType: "Wedding",
+          requestedDays: [
+            { date: "2099-02-02", packageId, guestCount: 50 },
+            { date: "2099-02-01", packageId, guestCount: 80 },
+          ],
+          timeZone: "Asia/Manila",
+          contactName: "Customer",
+          phoneNumber: "09123456789",
+        },
+        chatCustomerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+  const customerList = await read(
+    await call("/messages/conversations", "GET", undefined, chatCustomerCookie),
+    200,
+  );
+
+  const linked = customerList.conversations.find(
+    (row: any) => row.bookingRequestId === booking.id,
+  );
+
+  assert.ok(linked);
+  assert.equal(linked.eventPreferredDate, "2099-02-01");
+  await read(
+    await call(
+      "/messages/conversation/messages",
+      "POST",
+      {
+        body: "Two event days",
+        conversationId: linked.id,
+      },
+      chatCustomerCookie,
+    ),
+    201,
+  );
+  const organizerList = await read(
+    await call("/admin/conversations", "GET", undefined, adminCookie),
+    200,
+  );
+  assert.equal(
+    organizerList.conversations.filter((row: any) => row.id === linked.id)
+      .length,
+    1,
+  );
+  const foreign = await read(
+    await call(
+      `/messages/conversations?bookingRequestId=${booking.id}`,
+      "GET",
+      undefined,
+      otherCustomerCookie,
+    ),
+    200,
+  );
+  assert.equal(foreign.conversations.length, 0);
+});
+
 test("old booking conversations remain available", async () => {
   for (const pastEnd of [false, true]) {
     const booking = (
@@ -1061,11 +1131,10 @@ test("old booking conversations remain available", async () => {
           "/booking-requests",
           "POST",
           {
-            packageId,
+            submissionKey: randomUUID(),
             eventType: "Wedding",
-            requestedDays: [{ date: "2099-01-02" }],
+            requestedDays: [{ date: "2099-01-02", packageId, guestCount: 80 }],
             timeZone: "Asia/Manila",
-            guestCount: 80,
             contactName: "Customer",
             phoneNumber: "09123456789",
           },
@@ -1089,19 +1158,19 @@ test("old booking conversations remain available", async () => {
 
     assert.ok(linked);
     assert.equal(linked.eventPreferredDate, "2099-01-02");
-    const byReference = await read(
+    const byBooking = await read(
       await call(
-        `/messages/conversations?reference=${encodeURIComponent(booking.reference)}`,
+        `/messages/conversations?bookingRequestId=${booking.id}`,
         "GET",
         undefined,
         chatCustomerCookie,
       ),
       200,
     );
-    assert.equal(byReference.conversations[0]?.id, linked.id);
+    assert.equal(byBooking.conversations[0]?.id, linked.id);
     const otherLookup = await read(
       await call(
-        `/messages/conversations?reference=${encodeURIComponent(booking.reference)}`,
+        `/messages/conversations?bookingRequestId=${booking.id}`,
         "GET",
         undefined,
         otherCustomerCookie,
@@ -1109,6 +1178,17 @@ test("old booking conversations remain available", async () => {
       200,
     );
     assert.equal(otherLookup.conversations.length, 0);
+    assert.equal(
+      (
+        await call(
+          "/messages/conversations?bookingRequestId=invalid",
+          "GET",
+          undefined,
+          chatCustomerCookie,
+        )
+      ).status,
+      400,
+    );
     const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
     await db
       .updateTable("conversations")
@@ -1121,7 +1201,7 @@ test("old booking conversations remain available", async () => {
       await db
         .updateTable("event_days")
         .set({
-          day: new Intl.DateTimeFormat("en-CA", {
+          event_date: new Intl.DateTimeFormat("en-CA", {
             timeZone: booking.timeZone,
           }).format(start),
           starts_at: start,

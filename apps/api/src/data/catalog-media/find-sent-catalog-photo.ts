@@ -3,6 +3,7 @@ import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 // Both new and historical snapshots store the server-selected public media path.
 export const sentCatalogPhotoReference = (mediaId: Expression<string>) =>
@@ -42,7 +43,7 @@ export function findSentCatalogPhotoData(
     .where(sentCatalogPhotoReference(sql.ref("media.id")))
     .where((eb) => eb.not(organizerAssistantPredicate("thread.ai_handoff")))
     .$if(user.role === "super_admin", (q) =>
-      q.where("inquiry.submission_key", "is not", null),
+      q.where(hasBookingSubmissionSource("inquiry", "storefront")),
     )
     .where((eb) =>
       eb.or([
@@ -51,7 +52,7 @@ export function findSentCatalogPhotoData(
           ? [canAdminAccessOrganizer(eb.ref("thread.organizer_id"), user.id)]
           : []),
         eb.and([
-          eb("inquiry.submission_key", "is not", null),
+          hasBookingSubmissionSource("inquiry", "storefront"),
           isOrganizerMember(eb.ref("thread.organizer_id"), user.id),
         ]),
       ]),

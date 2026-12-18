@@ -6,40 +6,39 @@ import { getLatestSentQuotation } from "../../src/lib/services/quotations/latest
 const quotation = (
   version: number,
   status: Quotation["status"],
-  sentAt: string | null,
+  sentAt: string,
 ): Quotation => ({
   id: `quotation-${version}`,
-  bookingRequestId: "booking-1",
+  eventDayId: "day-1",
   version,
   currency: "PHP",
-  baseAmountMinor: 100_000,
   totalAmountMinor: 100_000,
   status,
-  createdBy: "admin-1",
   createdAt: `2090-01-${String(version).padStart(2, "0")}T00:00:00.000Z`,
   updatedAt: `2090-01-${String(version).padStart(2, "0")}T00:00:00.000Z`,
   sentAt,
   supersededAt: status === "superseded" ? "2090-02-01T00:00:00.000Z" : null,
-  offeredPackageId: null,
-  adjustmentsReviewed: true,
+  terms: null,
   previousQuotationId: version > 1 ? `quotation-${version - 1}` : null,
   revisionReason: null,
   items: [],
 });
 
 for (const admin of [false, true]) {
-  test(`latest offer uses the booking scope for ${admin ? "admins" : "customers"}`, async () => {
+  test(`latest offer uses the selected day for ${admin ? "admins" : "customers"}`, async () => {
     const latest = quotation(2, "sent", "2090-02-02T00:00:00.000Z");
     const calls: unknown[][] = [];
 
     const actual = await getLatestSentQuotation(
       "booking-1",
       admin,
+      "day-1",
       async (...args) => {
         calls.push(args);
 
         return {
           quotations: [],
+          eventDayId: "day-1",
           nextCursor: "more-history",
           currentOffer: latest,
         };
@@ -47,28 +46,45 @@ for (const admin of [false, true]) {
     );
 
     assert.equal(actual, latest);
-    assert.deepEqual(calls, [["booking-1", admin]]);
+    assert.deepEqual(calls, [["booking-1", admin, { eventDayId: "day-1" }]]);
   });
 }
 
-test("latest offer can be a delivered fallback from older records", async () => {
-  const latest = quotation(2, "superseded", "2090-02-02T00:00:00.000Z");
+test("latest offer rejects a different day", async () => {
+  const latest = {
+    ...quotation(2, "sent", "2090-02-02T00:00:00.000Z"),
+    eventDayId: "day-2",
+  };
 
-  const actual = await getLatestSentQuotation("booking-1", false, async () => ({
-    quotations: [latest],
-    nextCursor: null,
-    currentOffer: latest,
-  }));
+  const actual = await getLatestSentQuotation(
+    "booking-1",
+    false,
+    "day-1",
+    async () => ({
+      eventDayId: "day-2",
+      quotations: [latest],
+      nextCursor: null,
+      currentOffer: latest,
+    }),
+  );
 
-  assert.equal(actual, latest);
+  assert.equal(actual, null);
 });
 
-test("returns null when the booking has no delivered offer", async () => {
-  const actual = await getLatestSentQuotation("booking-1", false, async () => ({
-    quotations: [],
-    nextCursor: null,
-    currentOffer: null,
-  }));
+test("does not select a superseded quote when there is no current offer", async () => {
+  const previous = quotation(1, "superseded", "2090-02-01T00:00:00.000Z");
+
+  const actual = await getLatestSentQuotation(
+    "booking-1",
+    false,
+    "day-1",
+    async () => ({
+      eventDayId: "day-1",
+      quotations: [previous],
+      nextCursor: null,
+      currentOffer: null,
+    }),
+  );
 
   assert.equal(actual, null);
 });

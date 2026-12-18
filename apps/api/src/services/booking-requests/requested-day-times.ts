@@ -6,7 +6,7 @@ import {
   hasDayVenue,
   type InquiryDayCheckGroup,
 } from "@event-management/contracts/inquiry-workflow";
-import type { PlanningDay } from "../../data/booking-requests/list-booking-event-days.js";
+import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 
 function localParts(instant: Date, timeZone: string) {
   const parts = zonedPartValues(zonedFormat(timeZone, "second"), instant);
@@ -79,10 +79,7 @@ export function requestedDayTimesError(
 }
 
 export function requestedDayReadinessError(
-  day: Pick<
-    PlanningDay,
-    "date" | "startsAt" | "endsAt" | "venueId" | "venueName" | "venueDetails"
-  > & {
+  day: Pick<BookingEventDay, "date" | "startsAt" | "endsAt" | "venueId"> & {
     services: readonly unknown[];
   },
   timeZone: string,

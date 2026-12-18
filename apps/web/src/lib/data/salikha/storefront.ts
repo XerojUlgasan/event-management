@@ -27,7 +27,6 @@ export type StorefrontListing = Pick<
 export type StorefrontInquiryReceipt = {
   inquiryId: string;
   conversationId: string;
-  reference: string;
 };
 
 export function getStorefrontCatalog(organizerSlug: string) {

@@ -1,17 +1,12 @@
 import { createHash } from "node:crypto";
-import type {
-  BookingDraftFields,
-  ReviewedBookingService,
-} from "@event-management/contracts/booking-draft";
+import type { BookingDraftFields } from "@event-management/contracts/booking-draft";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { createSchema } from "../../controllers/booking-requests/schemas.js";
 import { readBookingDraftCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { initialOrganizerId } from "../../constants/organizers.js";
 
 export type OrganizerDraft = { id: string; submissionKey: string };
 
@@ -20,154 +15,106 @@ export async function resolveBookingDraft(
   fields: BookingDraftFields,
   lock = false,
   organizerDraft?: OrganizerDraft,
+  submissionKey?: string,
 ) {
-  const selections = fields.requestedServices ?? [];
-
-  const { organizer, pkg, venue, services } = await readBookingDraftCatalog(
-    trx,
-    fields.packageId,
-    selections.flatMap((service) =>
-      service.serviceId ? [service.serviceId] : [],
-    ),
-    lock,
-    organizerDraft
-      ? { id: organizerDraft.id, venueId: fields.venueId }
-      : undefined,
-  );
-
-  const included = pkg
-    ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
-    : new Set<string>();
   const missingFields = new Set<string>();
   const warnings: string[] = [];
-  const requestedServices: ReviewedBookingService[] = [];
-  const unavailableListingIds: string[] = [];
+  const unavailableListingIds = new Set<string>();
+  const days = [];
+  const catalog = await readBookingDraftCatalog(
+    trx,
+    organizerDraft?.id ?? initialOrganizerId,
+    fields.requestedDays ?? [],
+    lock,
+  );
+  const { organizer } = catalog;
+
+  for (const day of fields.requestedDays ?? []) {
+    const pkg = day.packageId ? catalog.packages.get(day.packageId) : undefined;
+    const venue = day.venueId ? catalog.venues.get(day.venueId) : undefined;
+
+    if (day.packageId && !pkg) unavailableListingIds.add(day.packageId);
+
+    if (day.venueId && !venue) unavailableListingIds.add(day.venueId);
+
+    for (const service of day.services ?? [])
+      if (!catalog.services.has(service.serviceId))
+        unavailableListingIds.add(service.serviceId);
+
+    days.push({
+      ...day,
+      selectedPackage: pkg
+        ? {
+            id: pkg.id,
+            name: pkg.name,
+            price: pkg.price,
+            maxGuests: pkg.max_guests,
+            revision: pkg.revision,
+          }
+        : null,
+      selectedVenue: venue ?? null,
+      selectedServices: (day.services ?? []).flatMap((selection) => {
+        const service = catalog.services.get(selection.serviceId);
+
+        return service
+          ? [
+              {
+                ...selection,
+                name: service.name,
+                revision: service.revision,
+                catalogPricing: service.catalogPricing,
+              },
+            ]
+          : [];
+      }),
+    });
+  }
 
   if (organizerDraft && !organizer) {
     missingFields.add("storefront");
     warnings.push("This organizer is unavailable for new inquiries.");
   }
 
-  for (const item of selections) {
-    const service = item.serviceId ? services.get(item.serviceId) : undefined;
-
-    if (item.serviceId && !service) {
-      missingFields.add("requestedServices");
-      unavailableListingIds.push(item.serviceId);
-      continue;
-    }
-
-    requestedServices.push({
-      serviceId: service?.id ?? null,
-      name: service?.name ?? item.customName!,
-      hours: item.hours ?? null,
-      notes: item.notes ?? null,
-      included: Boolean(service && included.has(service.id)),
-      catalogPricing: service?.catalogPricing,
-      updatedAt: service?.revision ?? null,
-    });
-  }
-
-  if (missingFields.has("requestedServices"))
+  if (unavailableListingIds.size) {
+    missingFields.add("selections");
     warnings.push(
-      "A selected catalog service is unavailable. Remove it, choose a replacement, or request it in your own words.",
-    );
-
-  if (fields.packageId && !pkg) {
-    missingFields.add("packageId");
-    unavailableListingIds.push(fields.packageId);
-    warnings.push(
-      "The selected package is unavailable. Choose another package or continue without one.",
+      "A selected catalog listing is unavailable. Remove it or choose another.",
     );
   }
 
-  if (fields.venueId && !venue) {
-    missingFields.add("venueId");
-    unavailableListingIds.push(fields.venueId);
-    warnings.push(
-      "The selected venue is unavailable. Choose another venue or continue without one.",
-    );
-  }
-
-  const exceedsGuestCapacity =
-    pkg != null &&
-    fields.guestCount != null &&
-    fields.guestCount > pkg.max_guests;
-
-  if (exceedsGuestCapacity)
-    warnings.push(
-      `Your guest count exceeds this package’s listed capacity of ${pkg.max_guests}. ${organizer?.name ?? "The organizer"} will review the fit.`,
-    );
-
-  const requestedDays = (fields.requestedDates ?? []).map((date) => ({ date }));
-
-  if (
-    (fields.dateIntent === "one_day" && requestedDays.length !== 1) ||
-    (fields.dateIntent === "multi_day" && requestedDays.length < 2)
-  )
-    missingFields.add("requestedDates");
-
-  const createResult = !organizerDraft
-    ? createSchema.safeParse({
-        eventType: fields.eventType,
-        requestedDays,
-        dateFlexible: fields.dateFlexible,
-        datePreference: fields.datePreference,
-        timeZone: fields.timeZone,
-        contactName: fields.contactName,
-        phoneNumber: fields.phoneNumber,
-        guestCount: fields.guestCount,
-        preferredVenueLocation: fields.preferredVenueLocation,
-        specialRequests: fields.specialRequests,
-        packageId: fields.packageId,
-        packageUpdatedAt: pkg?.updated_at.toISOString(),
-      })
-    : undefined;
-
+  const input = {
+    eventType: fields.eventType,
+    requestedDays: fields.requestedDays ?? [],
+    timeZone: fields.timeZone,
+    contactName: fields.contactName,
+    phoneNumber: fields.phoneNumber,
+    specialRequests: fields.specialRequests,
+    budget: fields.budget,
+    submissionKey: organizerDraft?.submissionKey ?? submissionKey,
+  };
+  const createResult = organizerDraft
+    ? undefined
+    : createSchema.safeParse(input);
   const inquiryResult = organizerDraft
     ? organizerInquirySchema.safeParse({
-        submissionKey: organizerDraft.submissionKey,
-        eventType: fields.eventType,
-        requestedDays,
-        dateFlexible: fields.dateFlexible,
-        datePreference: fields.datePreference,
-        timeZone: fields.timeZone,
-        contactName: fields.contactName,
-        phoneNumber: fields.phoneNumber,
-        guestCount: fields.guestCount,
-        venueId: fields.venueId,
-        venueMode: fields.venueMode,
-        venueDetails: fields.preferredVenueLocation,
+        eventType: input.eventType,
+        requestedDays: input.requestedDays,
+        timeZone: input.timeZone,
+        contactName: input.contactName,
+        phoneNumber: input.phoneNumber,
         notes: fields.specialRequests,
         budget: fields.budget,
-        packageId: fields.packageId,
-        services: selections.map(({ serviceId, customName, hours, notes }) => ({
-          serviceId,
-          customName,
-          requestedHours: hours,
-          notes,
-        })),
+        submissionKey: organizerDraft.submissionKey,
       })
     : undefined;
-
   const result = createResult ?? inquiryResult;
 
   if (result && !result.success) {
     for (const issue of result.error.issues) {
       const field = issue.path[0];
 
-      if (field === "requestedDays") missingFields.add("requestedDates");
-      else if (field === "services") {
-        missingFields.add("requestedServices");
-        warnings.push(
-          `Catalog service hours must be whole numbers from 1 to ${MAX_BOOKING_ADDON_HOURS}.`,
-        );
-      } else if (field === "notes") {
-        missingFields.add("specialRequests");
-        warnings.push(
-          "Shorten the special requests or service notes before submitting.",
-        );
-      } else if (typeof field === "string") missingFields.add(field);
+      if (typeof field === "string")
+        missingFields.add(field === "notes" ? "specialRequests" : field);
     }
   }
 
@@ -175,49 +122,22 @@ export async function resolveBookingDraft(
     ? calendarDateInTimeZone(new Date(), fields.timeZone)
     : null;
 
-  if (today && fields.requestedDates?.some((date) => date < today)) {
-    missingFields.add("requestedDates");
+  if (today && fields.requestedDays?.some(({ date }) => date < today)) {
+    missingFields.add("requestedDays");
     warnings.push("Please choose today or future dates in the event timezone.");
   }
 
-  const selectedPackage = pkg
-    ? {
-        id: pkg.id,
-        name: pkg.name,
-        price: pkg.price,
-        maxGuests: pkg.max_guests,
-        revision: pkg.revision,
-      }
-    : null;
-
   const catalogFingerprint = createHash("sha256")
-    .update(
-      JSON.stringify({
-        selectedPackage,
-        ...(organizerDraft ? { organizer, venue } : {}),
-        services: requestedServices
-          .filter((service) => service.serviceId !== null)
-          .map(({ serviceId, name, included, updatedAt, catalogPricing }) => ({
-            serviceId,
-            name,
-            included,
-            updatedAt,
-            catalogPricing,
-          })),
-      }),
-    )
+    .update(JSON.stringify({ organizer, days }))
     .digest("hex");
 
   return {
-    selectedPackage,
+    days,
     organizer,
-    selectedVenue: venue,
     catalogFingerprint,
-    requestedServices,
-    exceedsGuestCapacity,
     warnings,
     missingFields: [...missingFields],
-    unavailableListingIds,
+    unavailableListingIds: [...unavailableListingIds],
     createInput:
       createResult?.success && !missingFields.size ? createResult.data : null,
     inquiryInput:

@@ -13,7 +13,7 @@ export const listCustomerConversationsRoute = createRoute({
   summary: "List the signed-in customer's conversations",
   request: {
     query: paginationQuerySchema.extend({
-      reference: z.string().min(1).max(100).optional(),
+      bookingRequestId: z.uuid().optional(),
       includeLatestBookingDraft: z.literal("1").optional(),
     }),
   },
@@ -31,7 +31,7 @@ export const listCustomerConversationsRoute = createRoute({
 export const listCustomerConversationsRouteHandler: AppRouteHandler<
   typeof listCustomerConversationsRoute
 > = async (c) => {
-  const { limit, cursor, reference, includeLatestBookingDraft } =
+  const { limit, cursor, bookingRequestId, includeLatestBookingDraft } =
     c.req.valid("query");
 
   return c.json(
@@ -40,7 +40,7 @@ export const listCustomerConversationsRouteHandler: AppRouteHandler<
       c.get("session").user.id,
       limit,
       cursor,
-      reference,
+      bookingRequestId,
       includeLatestBookingDraft === "1",
     ),
     200,

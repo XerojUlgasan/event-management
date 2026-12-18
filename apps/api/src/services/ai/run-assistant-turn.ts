@@ -268,6 +268,7 @@ export async function runAssistantTurnService({
           db,
           customerId: customerId!,
           bookingRequestId: conversation.booking_request_id,
+          conversationId,
         })),
     ...(previousCatalogSearch
       ? {
@@ -417,6 +418,7 @@ export async function runAssistantTurnService({
       draft.fields,
       false,
       draft.organizer,
+      draft.submissionKey,
     );
 
     if (draft.organizer && !resolved.organizer)

@@ -152,7 +152,7 @@ before(async () => {
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
-  async function session(role: string) {
+  async function session(role: "admin" | "customer") {
     const token = randomUUID();
     const user = await db
       .insertInto("users")
@@ -233,6 +233,117 @@ function call(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+}
+
+async function saveDaySelections(
+  booking: { id: string; organizerId: string },
+  eventDayId: string,
+  changes: {
+    packageId?: string | null;
+    services?: { serviceId: string; requestedHours?: number; notes?: string }[];
+  },
+) {
+  const path = `/v1/organizer-operations/inquiries/${booking.id}/workflow`;
+  const headers = {
+    Cookie: adminCookie,
+    "X-Organizer-Id": booking.organizerId,
+  };
+  const state = await read(await app.request(path, { headers }), 200);
+
+  const day = state.days.find(
+    (entry: { id: string }) => entry.id === eventDayId,
+  );
+
+  assert.ok(day);
+
+  const response = await app.request(path, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requestId: randomUUID(),
+      expectedRevision: state.revision,
+      expectedBookingRevision: state.bookingRevision,
+      action: {
+        kind: "save_day",
+        eventDayId,
+        day: {
+          date: day.date,
+          startsAt: day.startsAt,
+          endsAt: day.endsAt,
+          guestCount: day.guestCount,
+          venueId: day.venueId,
+          packageId: day.packageId,
+          setup: day.setup,
+          notes: day.notes,
+          services: day.services.map(
+            ({
+              serviceId,
+              requestedHours,
+              notes,
+            }: {
+              serviceId: string;
+              requestedHours: number | null;
+              notes: string | null;
+            }) => ({
+              serviceId,
+              ...(requestedHours !== null && { requestedHours }),
+              ...(notes !== null && { notes }),
+            }),
+          ),
+          ...changes,
+        },
+      },
+    }),
+  });
+
+  return read(response, 200);
+}
+
+async function sendDayQuotation(
+  bookingId: string,
+  eventDayId: string,
+  packageFeeMinor?: number,
+) {
+  const { preparation } = await read(
+    await call(
+      `/admin/booking-requests/${bookingId}/quotations/prepare?eventDayId=${eventDayId}`,
+      "GET",
+      undefined,
+      adminCookie,
+    ),
+    200,
+  );
+
+  return (
+    await read(
+      await call(
+        `/admin/booking-requests/${bookingId}/quotations/send`,
+        "POST",
+        {
+          requestId: randomUUID(),
+          eventDayId: preparation.eventDayId,
+          expectedScopeRevision: preparation.expectedScopeRevision,
+          expectedPricingRevision: preparation.expectedPricingRevision,
+          expectedDayUpdatedAt: preparation.expectedDayUpdatedAt,
+          currentOffer: preparation.currentOffer,
+          expectedDraftRevision: preparation.draft?.revision ?? null,
+          terms: null,
+          revisionReason: null,
+          items: preparation.items.map(
+            (entry: {
+              item: { type: string; fixedPriceMinor: number | null };
+            }) =>
+              entry.item.type === "package" && packageFeeMinor !== undefined
+                ? { ...entry.item, fixedPriceMinor: packageFeeMinor }
+                : entry.item,
+          ),
+          expectedPendingReviewIds: [],
+        },
+        adminCookie,
+      ),
+      200,
+    )
+  ).quotation;
 }
 
 const data = {
@@ -1099,7 +1210,7 @@ test("catalog validates widget sources, bounds, counts and paginates direct pack
     pool.query(
       "INSERT INTO media_assets(kind,source,url) VALUES('image','external','https://example.test/photo.jpg')",
     ),
-    /media_assets_source/,
+    { code: "22P02" },
   );
   const { MAX_CATALOG_WIDGET_ROWS, MAX_CATALOG_WIDGET_Y } =
     await import("@event-management/contracts/limits/catalog");
@@ -2947,12 +3058,13 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     false,
   );
   const bookingInput = {
-    packageId: original.id,
-    packageUpdatedAt: original.updatedAt,
+    submissionKey: randomUUID(),
     eventType: "Wedding",
-    requestedDays: [{ date: "2099-01-02" }],
+    requestedDays: [
+      { date: "2099-01-02", guestCount: 50, packageId: original.id },
+      { date: "2099-01-03", guestCount: 60 },
+    ],
     timeZone: "Asia/Manila",
-    guestCount: 50,
     contactName: "Customer",
     phoneNumber: "09123456789",
   };
@@ -2962,9 +3074,12 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
       201,
     )
   ).bookingRequest;
+  const dayId = booking.eventDays[0].id;
+  const siblingId = booking.eventDays[1].id;
+  assert.equal(booking.eventDays[1].packageId, null);
   const before = await read(
     await call(
-      `/admin/booking-requests/${booking.id}/package`,
+      `/admin/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
       "GET",
       undefined,
       adminCookie,
@@ -2973,6 +3088,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   );
   const save = {
     ...content,
+    eventDayId: dayId,
     // The editor does not send a thumbnail change when the source image is untouched.
     thumbnailMediaId: undefined,
     expectedUpdatedAt: before.package.updatedAt,
@@ -3056,11 +3172,36 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   assert.equal(custom.sections[0].widgets[1].service.id, includedService.id);
   assert.equal(custom.sections[0].widgets[1].caption, "Included service");
   assert.equal(custom.customForBookingRequestId, booking.id);
-  assert.equal(saved.bookingRequest.packageId, original.id);
-  assert.equal(saved.bookingRequest.packageName, original.name);
+  assert.equal(saved.bookingRequest.eventDays[0].packageId, original.id);
+  const managed = await read(
+    await call(
+      `/admin/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
+      "GET",
+      undefined,
+      adminCookie,
+    ),
+    200,
+  );
+  assert.equal(managed.package.id, original.id);
+  assert.equal(managed.customPackage.id, custom.id);
+  const customerBeforeSelection = await read(
+    await call(
+      `/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(customerBeforeSelection.package.id, original.id);
+  assert.equal("customPackage" in customerBeforeSelection, false);
   assert.equal(
-    saved.bookingRequest.packagePrice.amountMinor,
-    original.price.amountMinor,
+    (
+      await app.request(custom.imageUrl, {
+        headers: { Cookie: customerCookie },
+      })
+    ).status,
+    404,
   );
   assert.notEqual(custom.imageUrl, media.url);
   assert.equal((await app.request(custom.imageUrl)).status, 404);
@@ -3085,7 +3226,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   const otherCookie = `em_session=${otherToken}`;
   await read(
     await call(
-      `/booking-requests/${booking.id}/package`,
+      `/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
       "GET",
       undefined,
       otherCookie,
@@ -3097,6 +3238,18 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
       .status,
     404,
   );
+  await saveDaySelections(booking, dayId, { packageId: custom.id });
+  await saveDaySelections(booking, siblingId, { packageId: custom.id });
+  const sibling = await read(
+    await call(
+      `/booking-requests/${booking.id}/package?eventDayId=${siblingId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(sibling.package.id, custom.id);
   const privateMedia = await app.request(custom.imageUrl, {
     headers: { Cookie: customerCookie, Range: "bytes=0-3" },
   });
@@ -3115,7 +3268,11 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     await call(
       "/booking-requests",
       "POST",
-      { ...bookingInput, packageId: custom.id },
+      {
+        ...bookingInput,
+        submissionKey: randomUUID(),
+        requestedDays: [{ date: "2099-01-02", packageId: custom.id }],
+      },
       customerCookie,
     ),
     409,
@@ -3135,6 +3292,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
       "PATCH",
       {
         ...content,
+        eventDayId: dayId,
         name: "Changed",
         sections: custom.sections,
         thumbnailMediaId: copiedThumbnailId,
@@ -3151,19 +3309,49 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
       "PATCH",
       {
         ...content,
+        eventDayId: dayId,
         name: "Changed",
         sections: custom.sections,
         thumbnailMediaId: copiedThumbnailId,
         expectedUpdatedAt: custom.updatedAt,
-        expectedBookingUpdatedAt: saved.bookingRequest.updatedAt,
+        expectedBookingUpdatedAt: (
+          await read(
+            await call(
+              `/admin/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
+              "GET",
+              undefined,
+              adminCookie,
+            ),
+            200,
+          )
+        ).bookingUpdatedAt,
       },
       adminCookie,
     ),
     200,
   );
   assert.equal(edit.package.name, "Changed");
+  const firstQuote = await sendDayQuotation(booking.id, dayId, 100000);
+  const siblingQuote = await sendDayQuotation(booking.id, siblingId, 200000);
+  assert.equal(firstQuote.totalAmountMinor, 100000);
+  assert.equal(siblingQuote.totalAmountMinor, 200000);
+  assert.equal(firstQuote.items[0].packageId, custom.id);
+  assert.equal(siblingQuote.items[0].packageId, custom.id);
+  const siblingAfterQuotes = await read(
+    await call(
+      `/booking-requests/${booking.id}/package?eventDayId=${siblingId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(
+    siblingAfterQuotes.package.price.amountMinor,
+    custom.price.amountMinor,
+  );
   const historyResponse = await call(
-    `/admin/booking-requests/${booking.id}/package-history`,
+    `/admin/booking-requests/${booking.id}/package-history?eventDayId=${dayId}`,
     "GET",
     undefined,
     adminCookie,
@@ -3220,7 +3408,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   );
   const privatePackage = await read(
     await call(
-      `/booking-requests/${booking.id}/package`,
+      `/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
       "GET",
       undefined,
       customerCookie,
@@ -3278,10 +3466,9 @@ test("quotations do not retain removed package media or grant historical media a
         "/booking-requests",
         "POST",
         {
-          packageId: pkg.id,
-          packageUpdatedAt: pkg.updatedAt,
+          submissionKey: randomUUID(),
           eventType: "Wedding",
-          requestedDays: [{ date: "2099-01-02" }],
+          requestedDays: [{ date: "2099-01-02", packageId: pkg.id }],
           timeZone: "Asia/Manila",
           contactName: "Customer",
           phoneNumber: "09123456789",
@@ -3291,36 +3478,8 @@ test("quotations do not retain removed package media or grant historical media a
       201,
     )
   ).bookingRequest;
-  const { preparation } = await read(
-    await call(
-      `/admin/booking-requests/${booking.id}/quotations/prepare`,
-      "GET",
-      undefined,
-      adminCookie,
-    ),
-    200,
-  );
-  const sent = (
-    await read(
-      await call(
-        `/admin/booking-requests/${booking.id}/quotations/send`,
-        "POST",
-        {
-          requestId: randomUUID(),
-          expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
-          expectedScopeRevision: preparation.expectedScopeRevision,
-          expectedPricingRevision: preparation.expectedPricingRevision,
-          packageId: preparation.packageId,
-          expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
-          currentOffer: preparation.currentOffer,
-          revisionReason: null,
-          items: [],
-        },
-        adminCookie,
-      ),
-      200,
-    )
-  ).quotation;
+  const dayId = booking.eventDays[0].id;
+  const sent = await sendDayQuotation(booking.id, dayId);
   assert.equal(
     (await app.request(media.url, { headers: { Cookie: customerCookie } }))
       .status,
@@ -3330,7 +3489,13 @@ test("quotations do not retain removed package media or grant historical media a
     await call(
       `/admin/packages/${pkg.id}`,
       "PATCH",
-      { ...content, sections: [], expectedUpdatedAt: pkg.updatedAt },
+      {
+        ...content,
+        name: "Renamed after sending",
+        price: { kind: "fixed", currency: "PHP", amountMinor: 500000 },
+        sections: [],
+        expectedUpdatedAt: pkg.updatedAt,
+      },
       adminCookie,
     ),
     200,
@@ -3355,7 +3520,7 @@ test("quotations do not retain removed package media or grant historical media a
   const history = (
     await read(
       await call(
-        `/booking-requests/${booking.id}/quotations`,
+        `/booking-requests/${booking.id}/quotations?eventDayId=${dayId}`,
         "GET",
         undefined,
         customerCookie,
@@ -3365,6 +3530,20 @@ test("quotations do not retain removed package media or grant historical media a
   ).quotations;
   assert.equal(history[0].id, sent.id);
   assert.equal(history[0].totalAmountMinor, sent.totalAmountMinor);
+  assert.equal(history[0].items[0].name, pkg.name);
+  assert.equal(
+    history[0].items[0].fixedPriceMinor,
+    sent.items[0].fixedPriceMinor,
+  );
+  await read(
+    await call(
+      `/booking-requests/${booking.id}/quotations?eventDayId=${dayId}`,
+      "GET",
+      undefined,
+      otherCustomerCookie,
+    ),
+    404,
+  );
 });
 
 test("linked service widgets are validated, hydrated, and protect references", async () => {
@@ -4059,12 +4238,24 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
         "/booking-requests",
         "POST",
         {
-          packageId: pkg.id,
-          packageUpdatedAt: pkg.updatedAt,
+          submissionKey: randomUUID(),
           eventType: "Wedding",
-          requestedDays: [{ date: "2099-01-02" }],
+          requestedDays: [
+            {
+              date: "2099-01-02",
+              guestCount: 50,
+              packageId: pkg.id,
+              services: [
+                {
+                  serviceId: extra.id,
+                  requestedHours: 5,
+                  notes: "Please arrive early",
+                },
+                { serviceId: hourly.id, requestedHours: 2 },
+              ],
+            },
+          ],
           timeZone: "Asia/Manila",
-          guestCount: 50,
           contactName: "Customer",
           phoneNumber: "09123456789",
         },
@@ -4073,6 +4264,7 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
       201,
     )
   ).bookingRequest;
+  const dayId = booking.eventDays[0].id;
   const endpoint = `/admin/booking-requests/${booking.id}/custom-package`;
   const custom = await read(
     await call(
@@ -4080,6 +4272,7 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
       "POST",
       {
         ...content,
+        eventDayId: dayId,
         sections,
         sourcePackageId: pkg.id,
         expectedUpdatedAt: pkg.updatedAt,
@@ -4092,17 +4285,18 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
   assert.equal("addonServices" in custom.package, false);
   const oldPackage = { ...custom.package, addonServices: [addon] };
   await pool.query(
-    "insert into audit_events(actor_id,action,entity_type,entity_id,metadata) values($1,'booking.custom_package_updated','booking_request',$2,$3::jsonb)",
+    "insert into audit_events(actor_id,action,entity_type,entity_id,metadata,organizer_id) values($1,'booking.custom_package_updated','booking_request',$2,$3::jsonb,$4)",
     [
       await actorIdForCookie(adminCookie),
       booking.id,
       JSON.stringify({ before: oldPackage, after: oldPackage }),
+      booking.organizerId,
     ],
   );
   const history = (
     await read(
       await call(
-        `/admin/booking-requests/${booking.id}/package-history`,
+        `/admin/booking-requests/${booking.id}/package-history?eventDayId=${dayId}`,
         "GET",
         undefined,
         adminCookie,
@@ -4115,7 +4309,7 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
   const live = (
     await read(
       await call(
-        `/booking-requests/${booking.id}/package`,
+        `/booking-requests/${booking.id}/package?eventDayId=${dayId}`,
         "GET",
         undefined,
         customerCookie,
@@ -4124,44 +4318,11 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
     )
   ).package;
   assert.equal("addonServices" in live, false);
-  // Only an offer on the same requested-service row protects the service.
-  const requestId = randomUUID();
-  const offer = {
-    totalHours: 2,
-    fixedPricePesos: null,
-    includedHours: null,
-    hourlyRatePesos: 700,
-  };
-  await db
-    .insertInto("event_services")
-    .values([
-      {
-        id: requestId,
-        organizer_id: booking.organizerId,
-        booking_request_id: booking.id,
-        service_id: extra.id,
-        service_name: extra.name,
-        requested_hours: 5,
-        notes: "Please arrive early",
-        added_by: "customer",
-        pricing: JSON.stringify(pricing),
-      },
-      {
-        id: randomUUID(),
-        organizer_id: booking.organizerId,
-        booking_request_id: booking.id,
-        service_id: hourly.id,
-        service_name: hourly.name,
-        added_by: "customer",
-        pricing: JSON.stringify(pricing),
-        offer: JSON.stringify(offer),
-      },
-    ])
-    .execute();
+  // Selected daily services prevent deletion, even before a quotation exists.
   assert.equal(
     (
       await call(
-        `/admin/services/${hourly.id}`,
+        `/admin/services/${extra.id}`,
         "DELETE",
         undefined,
         adminCookie,
@@ -4169,7 +4330,9 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
     ).status,
     409,
   );
-  // A request without an offer does not protect it.
+  await saveDaySelections(booking, dayId, {
+    services: [{ serviceId: hourly.id, requestedHours: 2 }],
+  });
   assert.equal(
     (
       await call(
@@ -4181,16 +4344,26 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
     ).status,
     204,
   );
-  const retained = await db
-    .selectFrom("event_services")
-    .selectAll()
-    .where("id", "=", requestId)
-    .executeTakeFirstOrThrow();
-  assert.equal(retained.service_id, null);
-  assert.equal(retained.service_name, extra.name);
-  assert.equal(retained.notes, "Please arrive early");
-  assert.deepEqual(retained.pricing, pricing);
-  assert.equal(Number(retained.requested_hours), 5);
+
+  // A sent quotation keeps its service reference after the day selection is removed.
+  const quote = await sendDayQuotation(booking.id, dayId);
+  assert.ok(
+    quote.items.some(
+      (item: { serviceId: string | null }) => item.serviceId === hourly.id,
+    ),
+  );
+  await saveDaySelections(booking, dayId, { services: [] });
+  assert.equal(
+    (
+      await call(
+        `/admin/services/${hourly.id}`,
+        "DELETE",
+        undefined,
+        adminCookie,
+      )
+    ).status,
+    409,
+  );
   const reloaded = (
     await read(
       await call(
@@ -4202,22 +4375,23 @@ test("package inclusions retain local terms and legacy add-ons are absent from l
       200,
     )
   ).bookingRequest;
-  assert.equal(reloaded.requestedServices.length, 2);
-
-  const detached = reloaded.requestedServices.find(
-    (item: { id: string }) => item.id === requestId,
-  );
-
-  assert.equal(detached.serviceId, null);
-  assert.equal(detached.name, extra.name);
-  assert.equal(detached.hours, 5);
-  assert.equal(detached.notes, retained.notes);
-  assert.deepEqual(detached.catalogPricing, pricing);
-  assert.deepEqual(
-    reloaded.requestedServices.find(
+  assert.deepEqual(reloaded.eventDays[0].services, []);
+  const historical = (
+    await read(
+      await call(
+        `/booking-requests/${booking.id}/quotations?eventDayId=${dayId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).quotations;
+  assert.equal(historical[0].id, quote.id);
+  assert.ok(
+    historical[0].items.some(
       (item: { serviceId: string | null }) => item.serviceId === hourly.id,
-    ).offer,
-    offer,
+    ),
   );
 });
 

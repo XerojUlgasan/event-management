@@ -5,11 +5,37 @@
 
 import type { ColumnType } from "kysely";
 
+export type AiAgentPersonality = "friendly" | "professional" | "warm_concise";
+
+export type AiToolCallStatus = "failed" | "started" | "succeeded";
+
+export type BackgroundJobStatus = "completed" | "failed" | "pending" | "running";
+
+export type BookingStatus = "accepted" | "cancelled" | "declined" | "needs_details" | "under_review";
+
+export type CatalogEventType = "Birthday" | "Corporate" | "Debut" | "Wedding";
+
+export type CurrencyCode = "PHP";
+
+export type DocumentExtractionStatus = "complete" | "failed" | "needs_review" | "pending";
+
+export type EventDayStatus = "cancelled" | "moved" | "postponed" | "requested" | "scheduled";
+
 export type EventTimelineStatus = "completed" | "pending";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
+
+export type InquiryConsultationStatus = "cancelled" | "completed" | "scheduled";
+
+export type InquiryConsultationType = "call" | "visit";
+
+export type InquiryFeasibilityStatus = "issue" | "unchecked" | "works";
+
+export type InquiryFeasibilityType = "date_and_crew" | "services" | "venue_and_setup";
+
+export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
 
 export type Json = JsonValue;
 
@@ -23,9 +49,35 @@ export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
+export type MediaKind = "image" | "video";
+
+export type MediaSource = "sample" | "upload";
+
+export type MessageSenderRole = "admin" | "assistant" | "customer";
+
+export type NotificationType = "booking_request_created" | "booking_status_updated" | "human_review_requested" | "quotation_sent";
+
 export type Numeric = ColumnType<string, number | string, number | string>;
 
+export type OrganizerMembershipRole = "admin" | "customer" | "owner";
+
+export type PackageType = "catalog" | "custom";
+
+export type QuotationChangeType = "guest_count" | "package" | "schedule" | "service" | "setup" | "venue";
+
+export type QuotationItemType = "discount" | "fee" | "package" | "service" | "venue";
+
+export type QuotationReviewStatus = "no_revision_needed" | "pending" | "revised";
+
+export type QuotationStatus = "draft" | "sent" | "superseded";
+
+export type SelectionAddedBy = "customer" | "organizer";
+
+export type SubscriptionPaymentStatus = "canceled" | "expired" | "paid" | "pending";
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
+
+export type UserRole = "admin" | "customer" | "super_admin";
 
 export interface AiAgentSettings {
   additional_instructions: Generated<string>;
@@ -35,7 +87,7 @@ export interface AiAgentSettings {
   greeting: string | null;
   id: Generated<number>;
   organizer_id: Generated<string>;
-  personality: Generated<string>;
+  personality: Generated<AiAgentPersonality>;
   revision: Generated<number>;
   updated_at: Generated<Timestamp>;
 }
@@ -50,7 +102,7 @@ export interface AiToolCalls {
   output: Json | null;
   source_message_id: string | null;
   started_at: Generated<Timestamp>;
-  status: Generated<string>;
+  status: Generated<AiToolCallStatus>;
   tool_call_id: string;
   tool_name: string;
   turn_id: string;
@@ -80,28 +132,26 @@ export interface BackgroundJobs {
   lease_token: string | null;
   organizer_id: Generated<string>;
   payload: Generated<Json>;
-  status: Generated<string>;
+  status: Generated<BackgroundJobStatus>;
   type: string;
   updated_at: Generated<Timestamp>;
 }
 
 export interface BookingRequests {
-  agreed_details: Generated<Json>;
+  budget: string | null;
+  contact_name: string | null;
   created_at: Generated<Timestamp>;
   customer_id: string | null;
-  dates_are_alternatives: Generated<boolean>;
   event_type: string | null;
   id: Generated<string>;
-  inquiry_details: Generated<Json>;
+  notes: string | null;
   organizer_id: Generated<string>;
-  package_id: string | null;
-  reference: string;
-  status: Generated<string>;
+  phone_number: string | null;
+  status: Generated<BookingStatus>;
   submission_key: string | null;
-  submitted_at: Generated<Timestamp | null>;
+  submitted_at: Timestamp | null;
   time_zone: string | null;
   updated_at: Generated<Timestamp>;
-  venue_id: string | null;
 }
 
 export interface BookingRequestStatusHistory {
@@ -110,7 +160,7 @@ export interface BookingRequestStatusHistory {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   reason: string | null;
-  status: string;
+  status: BookingStatus;
 }
 
 export interface BusinessInformation {
@@ -181,35 +231,93 @@ export interface EventCustomerRequirements {
 export interface EventDays {
   booking_request_id: string;
   created_at: Generated<Timestamp>;
-  day: Timestamp;
   ends_at: Timestamp | null;
+  event_date: Timestamp;
+  guest_count: number | null;
   id: Generated<string>;
+  notes: string | null;
   replacement_event_day_id: string | null;
   setup: string | null;
   staff_link_token: string | null;
   starts_at: Timestamp | null;
-  status: Generated<string>;
+  status: Generated<EventDayStatus>;
   updated_at: Generated<Timestamp>;
-  venue_details: string | null;
-  venue_id: string | null;
-  venue_name: string | null;
-  venue_organizer_id: string | null;
 }
 
-export interface EventServices {
-  added_by: string;
-  booking_request_id: string;
+export interface EventDaysPackage {
+  added_by: SelectionAddedBy;
   created_at: Generated<Timestamp>;
-  event_day_id: string | null;
+  event_day_id: string;
+  notes: string | null;
+  package_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface EventDaysQuotationReviews {
+  change_type: QuotationChangeType;
+  changed_by: string;
+  created_at: Generated<Timestamp>;
+  current_snapshot: Json;
+  id: Generated<string>;
+  previous_snapshot: Json;
+  quotation_id: string;
+  reviewed_at: Timestamp | null;
+  reviewed_by: string | null;
+  status: Generated<QuotationReviewStatus>;
+}
+
+export interface EventDaysQuotations {
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  currency: Generated<CurrencyCode>;
+  event_day_id: string;
+  id: Generated<string>;
+  previous_quotation_id: string | null;
+  revision_reason: string | null;
+  sent_at: Timestamp | null;
+  status: Generated<QuotationStatus>;
+  superseded_at: Timestamp | null;
+  terms: string | null;
+  updated_at: Generated<Timestamp>;
+  version: number;
+}
+
+export interface EventDaysQuotationsItems {
+  created_at: Generated<Timestamp>;
+  description: string | null;
+  fixed_price_minor: Int8;
+  hourly_rate_minor: Int8 | null;
+  id: Generated<string>;
+  included_hours: Numeric | null;
+  item_type: QuotationItemType;
+  name: string;
+  package_id: string | null;
+  quotation_id: string;
+  service_id: string | null;
+  sort_order: number;
+  total_hours: Numeric | null;
+  updated_at: Generated<Timestamp>;
+  venue_id: string | null;
+}
+
+export interface EventDaysServices {
+  added_by: SelectionAddedBy;
+  created_at: Generated<Timestamp>;
+  event_day_id: string;
   id: Generated<string>;
   notes: string | null;
-  offer: Json | null;
-  organizer_id: string;
-  pricing: Json | null;
   requested_hours: Numeric | null;
-  service_id: string | null;
-  service_name: string;
+  service_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface EventDaysVenue {
+  added_by: SelectionAddedBy;
+  created_at: Generated<Timestamp>;
+  event_day_id: string;
+  notes: string | null;
+  updated_at: Generated<Timestamp>;
+  venue_id: string;
 }
 
 export interface EventTimelineItems {
@@ -250,17 +358,17 @@ export interface InquiryConsultations {
   location: string;
   organizer_id: string;
   scheduled_at: Timestamp;
-  status: Generated<string>;
+  status: Generated<InquiryConsultationStatus>;
   time_zone: string;
-  type: string;
+  type: InquiryConsultationType;
   updated_at: Generated<Timestamp>;
 }
 
 export interface InquiryEventBriefs {
   booking_request_id: string;
-  budget_revision: string | null;
   confirmed_at: Generated<Timestamp>;
   confirmed_by: string;
+  event_day_id: string;
   evidence: string | null;
   organizer_id: string;
   quotation_id: string;
@@ -270,16 +378,16 @@ export interface InquiryEventBriefs {
 
 export interface InquiryFeasibilityChecks {
   booking_request_id: string;
-  check_type: string;
+  check_type: InquiryFeasibilityType;
   checked_at: Timestamp | null;
   checked_by: string | null;
-  event_day_id: string | null;
+  event_day_id: string;
   id: Generated<string>;
   is_stale: Generated<boolean>;
   note: string | null;
   organizer_id: string;
   scope_snapshot: Generated<Json>;
-  status: Generated<string>;
+  status: Generated<InquiryFeasibilityStatus>;
 }
 
 export interface InquiryWorkflows {
@@ -299,11 +407,11 @@ export interface MediaAssets {
   created_by: string | null;
   gallery_position: number | null;
   id: Generated<string>;
-  kind: string;
+  kind: MediaKind;
   mime_type: string | null;
   organizer_id: Generated<string>;
   showcase_record_id: string | null;
-  source: string;
+  source: MediaSource;
   storage_key: string | null;
   url: string | null;
 }
@@ -334,7 +442,7 @@ export interface Messages {
   read_at: Timestamp | null;
   reply_to_message_id: string | null;
   sender_id: string | null;
-  sender_role: Generated<string>;
+  sender_role: Generated<MessageSenderRole>;
   shared_catalog: Json | null;
   suggested_replies: Json | null;
 }
@@ -347,14 +455,14 @@ export interface Notifications {
   read_at: Timestamp | null;
   recipient_user_id: string;
   source_event_id: string;
-  type: string;
+  type: NotificationType;
 }
 
 export interface OrganizerMemberships {
   activated_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   organizer_id: string;
-  role: string;
+  role: OrganizerMembershipRole;
   user_id: string;
 }
 
@@ -372,11 +480,11 @@ export interface OrganizerSubscriptionPayments {
   checkout_expires_at: Timestamp;
   checkout_url: string | null;
   created_at: Generated<Timestamp>;
-  currency: string;
+  currency: CurrencyCode;
   id: Generated<string>;
   paid_at: Timestamp | null;
   plan_code: string;
-  status: string;
+  status: SubscriptionPaymentStatus;
   subscription_id: string;
   xendit_business_id: string | null;
   xendit_payment_id: string | null;
@@ -397,12 +505,12 @@ export interface Packages {
   created_at: Generated<Timestamp>;
   custom_for_booking_request_id: string | null;
   description: Generated<string>;
-  event_type: string | null;
+  event_type: CatalogEventType | null;
   id: Generated<string>;
   max_guests: number;
   name: string;
   organizer_id: Generated<string>;
-  package_type: Generated<string>;
+  package_type: Generated<PackageType>;
   price: number;
   published_at: Generated<Timestamp | null>;
   slug: string;
@@ -410,33 +518,12 @@ export interface Packages {
   updated_at: Generated<Timestamp>;
 }
 
-export interface Quotations {
-  adjustments_reviewed: Generated<boolean>;
-  base_amount_minor: number;
-  booking_request_id: string;
-  created_at: Generated<Timestamp>;
-  created_by: string;
-  currency: Generated<string>;
-  event_scope: Json | null;
-  id: Generated<string>;
-  items: Generated<Json>;
-  offered_package_id: string | null;
-  previous_quotation_id: string | null;
-  revision_reason: string | null;
-  sent_at: Timestamp | null;
-  status: Generated<string>;
-  superseded_at: Timestamp | null;
-  total_amount_minor: number;
-  updated_at: Generated<Timestamp>;
-  version: number;
-}
-
 export interface Services {
   archived_at: Timestamp | null;
   canvas: Generated<Json>;
   created_at: Generated<Timestamp>;
   description: string;
-  event_type: string | null;
+  event_type: CatalogEventType | null;
   fixed_price_pesos: number | null;
   hourly_rate_pesos: number | null;
   id: Generated<string>;
@@ -488,7 +575,7 @@ export interface SupportingDocuments {
   byte_size: number;
   created_at: Generated<Timestamp>;
   extraction_error_code: string | null;
-  extraction_status: Generated<string>;
+  extraction_status: Generated<DocumentExtractionStatus>;
   file_sha256: string;
   id: Generated<string>;
   mime_type: string;
@@ -508,7 +595,7 @@ export interface Users {
   firebase_uid: string | null;
   id: Generated<string>;
   password_hash: string | null;
-  role: Generated<string>;
+  role: Generated<UserRole>;
   updated_at: Generated<Timestamp>;
 }
 
@@ -553,7 +640,12 @@ export interface DB {
   event_checklist_items: EventChecklistItems;
   event_customer_requirements: EventCustomerRequirements;
   event_days: EventDays;
-  event_services: EventServices;
+  event_days_package: EventDaysPackage;
+  event_days_quotation_reviews: EventDaysQuotationReviews;
+  event_days_quotations: EventDaysQuotations;
+  event_days_quotations_items: EventDaysQuotationsItems;
+  event_days_services: EventDaysServices;
+  event_days_venue: EventDaysVenue;
   event_timeline_items: EventTimelineItems;
   guest_chat_identities: GuestChatIdentities;
   guest_message_requests: GuestMessageRequests;
@@ -570,7 +662,6 @@ export interface DB {
   organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;
   packages: Packages;
-  quotations: Quotations;
   services: Services;
   sessions: Sessions;
   showcase_records: ShowcaseRecords;

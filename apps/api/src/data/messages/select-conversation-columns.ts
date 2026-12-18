@@ -17,15 +17,16 @@ export function selectConversationColumnsData(db: Database) {
         .onRef("br.id", "=", "c.booking_request_id")
         .on("br.submitted_at", "is not", null),
     )
-    .leftJoin("packages as p", "p.id", "br.package_id")
     .leftJoinLateral(
       (eb) =>
         eb
           .selectFrom("event_days")
-          .select(["day", "starts_at", "ends_at"])
+          .select(["event_date", "starts_at", "ends_at"])
           .whereRef("booking_request_id", "=", "br.id")
           .where("status", "in", ["requested", "scheduled"])
-          .orderBy("day")
+          .orderBy("event_date")
+          .orderBy("created_at")
+          .orderBy("id")
           .limit(1)
           .as("first_request"),
       (join) => join.onTrue(),
@@ -50,19 +51,13 @@ export function selectConversationColumnsData(db: Database) {
       "c.updated_at",
       eb.ref("customer.display_name").as("customer_display_name"),
       eb.ref("customer.email").as("customer_email"),
-      eb.ref("br.package_id").as("package_id"),
-      eb.ref("p.name").as("package_name"),
-      "br.reference as booking_request_reference",
       sql<boolean>`false`.as("text_only"),
       storefrontConversation("c").as("is_storefront_inquiry"),
       eb.ref("br.event_type").as("event_type"),
-      sql<string | null>`first_request.day::text`.as("event_preferred_date"),
+      sql<string | null>`first_request.event_date::text`.as(
+        "event_preferred_date",
+      ),
       eb.ref("first_request.starts_at").as("event_starts_at"),
       eb.ref("first_request.ends_at").as("event_ends_at"),
-      sql<
-        number | null
-      >`(case when br.agreed_details ? 'guestCount' then br.agreed_details else br.inquiry_details end ->> 'guestCount')::integer`.as(
-        "guest_count",
-      ),
     ]);
 }

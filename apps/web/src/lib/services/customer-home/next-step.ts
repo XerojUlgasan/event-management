@@ -37,8 +37,8 @@ const isOpenRequest = ({ status }: BookingRequest) =>
 
 const bookingContext = (booking: BookingRequest) => ({
   eventType: booking.eventType,
-  requestedDate: booking.requestedDays?.[0]?.date ?? null,
-  hasMultipleDates: (booking.requestedDays?.length ?? 0) > 1,
+  requestedDate: booking.eventDays[0]?.date ?? null,
+  hasMultipleDates: booking.eventDays.length > 1,
 });
 
 async function latestOpenRequest() {
@@ -68,7 +68,8 @@ async function unreadQuotation(
 
       if (notification.type !== "quotation_sent") continue;
 
-      const { quotationId, conversationId, version } = notification.payload;
+      const { quotationId, conversationId, version, bookingRequestId, eventDayId } =
+        notification.payload;
 
       try {
         const { quotation } = await getQuotation(quotationId);
@@ -76,28 +77,30 @@ async function unreadQuotation(
         // The API keeps superseded versions readable as history.
         if (
           quotation.status !== "sent" ||
-          !quotation.sentAt ||
+          quotation.eventDayId !== eventDayId ||
           quotation.version !== version
         )
           continue;
 
         const booking =
-          quotation.bookingRequestId === latestBooking.id
+          bookingRequestId === latestBooking.id
             ? latestBooking
-            : (await getMyBookingRequest(quotation.bookingRequestId))
-                .bookingRequest;
+            : (await getMyBookingRequest(bookingRequestId)).bookingRequest;
 
-        if (!isOpenRequest(booking)) continue;
+        const day = booking.eventDays.find(({ id }) => id === eventDayId);
+
+        if (!day || !isOpenRequest(booking)) continue;
 
         return {
-          ...bookingContext(booking),
+          eventType: booking.eventType,
+          requestedDate: day.date,
           title: "Your quotation is ready to review",
           description:
             "See the pricing and details the team sent for your request.",
           action: {
             kind: "quotation",
             label: "View quotation",
-            path: customerConversationPath(conversationId, quotationId),
+            path: customerConversationPath(conversationId, notification.payload),
             notificationId: notification.id,
           },
         };
@@ -118,7 +121,7 @@ export async function loadCustomerHomeStep(): Promise<CustomerHomeStep> {
   if (booking?.status === "needs_details") {
     const { conversations } = await getMyConversations(
       undefined,
-      booking.reference,
+      booking.id,
     );
 
     const linked = conversations.find(

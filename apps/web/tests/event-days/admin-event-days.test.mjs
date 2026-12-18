@@ -60,7 +60,7 @@ test("admin event days use the booking read and link managed bookings to Plannin
     assert.match(managed, /Garden Hall/);
     assert.match(
       managed,
-      /href="\/app\/organizers\/managed%20organizer\/messages\?inquiry=managed%20booking&amp;panel=planning"/,
+      /href="\/app\/organizers\/managed%20organizer\/messages\?inquiry=managed\+booking&amp;panel=planning&amp;eventDayId=day"/,
     );
     assert.doesNotMatch(
       managed,

@@ -11,7 +11,7 @@ model User {
   passwordHash String?   @map("password_hash")
   email        String    @unique
   displayName  String?   @map("display_name")
-  role         String    @default("customer")
+  role         UserRole  @default(customer)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   bookingRequests BookingRequest[]
@@ -21,7 +21,9 @@ model User {
   sentMessages Message[]     @relation("MessageSender")
   mediaAssets MediaAsset[]
   supportingDocuments SupportingDocument[]
-  quotations Quotation[]
+  quotations EventDayQuotation[]
+  changedQuotationReviews EventDayQuotationReview[] @relation("QuotationReviewEditor")
+  resolvedQuotationReviews EventDayQuotationReview[] @relation("QuotationReviewer")
   auditEvents AuditEvent[]
   showcaseRecords ShowcaseRecord[]
   notifications Notification[]
@@ -57,7 +59,7 @@ model Organizer {
   @@map("organizers")
 }
 
-// The status check, price immutability, partial pending-payment index, and RLS live in SQL.
+// Price immutability, the partial pending-payment index, and RLS live in SQL.
 model OrganizerSubscription {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @unique @map("organizer_id") @db.Uuid
@@ -75,8 +77,8 @@ model OrganizerSubscriptionPayment {
   subscriptionId String @map("subscription_id") @db.Uuid
   planCode String @map("plan_code")
   amountCentavos Int @map("amount_centavos")
-  currency String
-  status String
+  currency CurrencyCode
+  status SubscriptionPaymentStatus
   xenditSessionId String? @unique @map("xendit_session_id")
   xenditPaymentId String? @unique @map("xendit_payment_id")
   xenditBusinessId String? @map("xendit_business_id")
@@ -94,7 +96,7 @@ model OrganizerSubscriptionPayment {
 model OrganizerMembership {
   organizerId String @map("organizer_id") @db.Uuid
   userId String @map("user_id") @db.Uuid
-  role String
+  role OrganizerMembershipRole
   activatedAt DateTime? @map("activated_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -142,7 +144,7 @@ model Message {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   conversationId String       @map("conversation_id") @db.Uuid
   senderId       String?      @map("sender_id") @db.Uuid
-  senderRole     String       @default("customer") @map("sender_role")
+  senderRole     MessageSenderRole @default(customer) @map("sender_role")
   body           String
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   readAt         DateTime?    @map("read_at") @db.Timestamptz(6)
@@ -156,7 +158,7 @@ model Message {
   suggestedReplies Json? @map("suggested_replies") @db.JsonB
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User?        @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  quotation      Quotation?   @relation(fields: [quotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  quotation      EventDayQuotation?   @relation(fields: [quotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   images MessageImage[]
   replyToMessageId String? @unique @map("reply_to_message_id") @db.Uuid
   replyToMessage Message? @relation("MessageReply", fields: [replyToMessageId], references: [id], onDelete: SetNull, onUpdate: NoAction)
@@ -193,7 +195,7 @@ model AiToolCall {
   customerMessageId  String?   @map("customer_message_id") @db.Uuid
   assistantMessageId String?   @map("assistant_message_id") @db.Uuid
   sourceMessageId    String?   @map("source_message_id") @db.Uuid
-  status             String    @default("started")
+  status             AiToolCallStatus @default(started)
   input              Json      @db.JsonB
   output             Json?     @db.JsonB
   errorCode          String?   @map("error_code")
@@ -219,7 +221,7 @@ model BackgroundJob {
   type           String
   payload        Json      @default("{}") @db.JsonB
   dedupeKey      String?   @map("dedupe_key")
-  status         String    @default("pending")
+  status         BackgroundJobStatus @default(pending)
   attempts       Int       @default(0)
   availableAt    DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
   leaseToken     String?   @map("lease_token") @db.Uuid
@@ -261,13 +263,13 @@ model Session {
   @@map("sessions")
 }
 
-// Type and payload checks, RLS, and the partial unread index live in SQL.
+// The payload check, RLS, and the partial unread index live in SQL.
 model Notification {
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   recipientUserId String @map("recipient_user_id") @db.Uuid
-  type String
+  type NotificationType
   sourceEventId String @map("source_event_id") @db.Uuid
   payload Json @db.JsonB
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -292,14 +294,15 @@ model Package {
   maxGuests       Int               @map("max_guests")
   price           Int
   publishedAt     DateTime?         @default(now()) @map("published_at") @db.Timestamptz(6)
-  packageType     String            @default("catalog") @map("package_type")
+  packageType     PackageType       @default(catalog) @map("package_type")
   customForBookingRequestId String? @unique @map("custom_for_booking_request_id") @db.Uuid
   customForBookingRequest BookingRequest? @relation("CustomBookingPackage", fields: [organizerId, customForBookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
-  bookingRequests BookingRequest[] @relation("InquiryPackage")
+  eventDaySelections EventDayPackage[]
+  quotationItems EventDayQuotationItem[]
   knowledge CatalogKnowledge[]
   canvas          Json              @default("[]") @db.JsonB
   thumbnailMediaId String?          @map("thumbnail_media_id") @db.Uuid
-  eventType       String?           @map("event_type")
+  eventType       CatalogEventType? @map("event_type")
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
@@ -312,7 +315,8 @@ model Package {
 
 
 model Service {
-  eventServices EventService[]
+  eventDaySelections EventDayService[]
+  quotationItems EventDayQuotationItem[]
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -328,7 +332,7 @@ model Service {
   publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
   canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
-  eventType String? @map("event_type")
+  eventType CatalogEventType? @map("event_type")
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("ServiceThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
   knowledge CatalogKnowledge[]
@@ -357,8 +361,8 @@ model Venue {
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
-  bookingRequests BookingRequest[]
-  eventDays EventDay[]
+  eventDaySelections EventDayVenue[]
+  quotationItems EventDayQuotationItem[]
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@index([organizerId, thumbnailMediaId])
@@ -370,8 +374,8 @@ model MediaAsset {
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  kind String
-  source String
+  kind MediaKind
+  source MediaSource
   url String?
   storageKey String? @unique @map("storage_key")
   mimeType String? @map("mime_type")
@@ -425,7 +429,7 @@ model SupportingDocument {
   uploadedBy          String?  @map("uploaded_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   pipelineVersion     String   @map("pipeline_version")
-  extractionStatus    String   @default("pending") @map("extraction_status")
+  extractionStatus    DocumentExtractionStatus @default(pending) @map("extraction_status")
   pageCount           Int?     @map("page_count")
   unreadablePages     Int[]    @default([]) @map("unreadable_pages")
   extractionErrorCode String?  @map("extraction_error_code")
@@ -455,40 +459,6 @@ model SupportingDocumentChunk {
   @@map("supporting_document_chunks")
 }
 
-model Quotation {
-  inquiryEventBriefs InquiryEventBrief[]
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingRequestId String @map("booking_request_id") @db.Uuid
-  version Int
-  currency String @default("PHP")
-  baseAmountMinor Int @map("base_amount_minor")
-  totalAmountMinor Int @map("total_amount_minor")
-  items Json @default("[]") @db.JsonB
-  status String @default("draft")
-  createdBy String @map("created_by") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
-  supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
-  offeredPackageId String? @map("offered_package_id") @db.Uuid
-  eventScope Json? @map("event_scope") @db.JsonB
-  adjustmentsReviewed Boolean @default(true) @map("adjustments_reviewed")
-  previousQuotationId String? @map("previous_quotation_id") @db.Uuid
-  revisionReason String? @map("revision_reason")
-  bookingRequest BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  previousQuotation Quotation? @relation("QuotationRevision", fields: [previousQuotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  revisions Quotation[] @relation("QuotationRevision")
-  message Message?
-
-  @@unique([bookingRequestId, version])
-  @@unique([bookingRequestId, id], map: "quotations_booking_id_id_key")
-  @@index([bookingRequestId, status])
-  @@index([createdBy])
-  @@index([previousQuotationId])
-  @@map("quotations")
-}
-
 model AuditEvent {
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -510,41 +480,34 @@ model AuditEvent {
 }
 
 model BookingRequest {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
+  customerId String? @map("customer_id") @db.Uuid
+  submissionKey String? @map("submission_key") @db.Uuid
+  contactName String? @map("contact_name")
+  phoneNumber String? @map("phone_number")
+  eventType String? @map("event_type")
+  timeZone String? @map("time_zone")
+  budget String?
+  notes String?
+  status BookingStatus @default(under_review)
+  submittedAt DateTime? @map("submitted_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  customer User? @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  customPackage Package? @relation("CustomBookingPackage")
   inquiryWorkflow InquiryWorkflow?
   inquiryEventBriefs InquiryEventBrief[]
   feasibilityChecks InquiryFeasibilityCheck[]
   consultations InquiryConsultation[]
-  eventServices EventService[]
-  organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
-  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  submittedAt DateTime? @default(now()) @map("submitted_at") @db.Timestamptz(6)
-  inquiryDetails Json @default("{}") @map("inquiry_details") @db.JsonB
-  agreedDetails Json @default("{}") @map("agreed_details") @db.JsonB
-  datesAreAlternatives Boolean @default(false) @map("dates_are_alternatives")
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  reference String @unique
-  submissionKey String? @map("submission_key") @db.Uuid
-  customerId String? @map("customer_id") @db.Uuid
-  packageId String? @map("package_id") @db.Uuid
-  venueId String? @map("venue_id") @db.Uuid
-  eventType String? @map("event_type")
-  timeZone String? @map("time_zone")
-  status String @default("under_review")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  customer User? @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  package Package? @relation("InquiryPackage", fields: [organizerId, packageId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
-  venue Venue? @relation(fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
-  customPackage Package? @relation("CustomBookingPackage")
-  quotations Quotation[]
   history BookingRequestStatusHistory[]
   conversation Conversation? @relation("BookingRequestConversation")
   eventDays EventDay[]
-  eventDaysWithVenue EventDay[] @relation("EventDayVenueBooking")
   checklistItems EventChecklistItem[]
   customerRequirements EventCustomerRequirement[]
+
   @@index([customerId, createdAt])
-  @@index([organizerId, venueId])
   @@unique([organizerId, id])
   @@unique([organizerId, customerId, submissionKey], map: "booking_requests_submission_key")
   @@map("booking_requests")
@@ -553,47 +516,241 @@ model BookingRequest {
 model BookingRequestStatusHistory {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
-  status String
+  status BookingStatus
   reason String?
   changedBy String @map("changed_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   bookingRequest BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   actor User @relation(fields: [changedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
   @@index([bookingRequestId, createdAt])
   @@map("booking_request_status_history")
 }
 
-// SQL keeps requested dates unique while the booking is being planned.
+// SQL keeps requested dates unique and checks schedules in the booking's time zone.
 model EventDay {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
-  day DateTime @db.Date
+  eventDate DateTime @map("event_date") @db.Date
   startsAt DateTime? @map("starts_at") @db.Timestamptz(6)
   endsAt DateTime? @map("ends_at") @db.Timestamptz(6)
-  status String @default("requested")
+  guestCount Int? @map("guest_count")
+  setup String?
+  notes String?
+  status EventDayStatus @default(requested)
   replacementEventDayId String? @map("replacement_event_day_id") @db.Uuid
   staffLinkToken String? @unique @map("staff_link_token")
-  venueOrganizerId String? @map("venue_organizer_id") @db.Uuid
-  venueId String? @map("venue_id") @db.Uuid
-  venueName String? @map("venue_name")
-  venueDetails String? @map("venue_details")
-  setup String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   bookingRequest BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  venueBooking BookingRequest? @relation("EventDayVenueBooking", fields: [venueOrganizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_venue_booking_fkey")
-  venue Venue? @relation(fields: [venueOrganizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_venue_fkey")
   replacementEventDay EventDay? @relation("EventDayReplacement", fields: [replacementEventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "event_days_replacement_same_booking_fkey")
   replacedEventDays EventDay[] @relation("EventDayReplacement")
   timelineItems EventTimelineItem[]
-  services EventService[]
+  venue EventDayVenue?
+  package EventDayPackage?
+  services EventDayService[]
+  quotations EventDayQuotation[]
+  confirmations InquiryEventBrief[]
   feasibilityChecks InquiryFeasibilityCheck[]
 
   @@unique([id, bookingRequestId])
-  @@index([bookingRequestId, day])
+  @@index([bookingRequestId, eventDate, createdAt, id], map: "event_days_booking_date_created_id_idx")
   @@index([replacementEventDayId, bookingRequestId])
-  @@index([venueOrganizerId, venueId])
   @@map("event_days")
+}
+
+model EventDayVenue {
+  eventDayId String @id @map("event_day_id") @db.Uuid
+  venueId String @map("venue_id") @db.Uuid
+  addedBy SelectionAddedBy @map("added_by")
+  notes String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([venueId])
+  @@map("event_days_venue")
+}
+
+model EventDayPackage {
+  eventDayId String @id @map("event_day_id") @db.Uuid
+  packageId String @map("package_id") @db.Uuid
+  addedBy SelectionAddedBy @map("added_by")
+  notes String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  package Package @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([packageId])
+  @@map("event_days_package")
+}
+
+model EventDayService {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
+  serviceId String @map("service_id") @db.Uuid
+  requestedHours Decimal? @map("requested_hours") @db.Decimal
+  addedBy SelectionAddedBy @map("added_by")
+  notes String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([eventDayId, serviceId])
+  @@index([serviceId])
+  @@map("event_days_services")
+}
+
+// SQL enforces one sent version per day and protects delivered content.
+model EventDayQuotation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
+  version Int
+  status QuotationStatus @default(draft)
+  currency CurrencyCode @default(PHP)
+  terms String?
+  previousQuotationId String? @map("previous_quotation_id") @db.Uuid
+  revisionReason String? @map("revision_reason")
+  createdBy String @map("created_by") @db.Uuid
+  sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
+  supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  previousQuotation EventDayQuotation? @relation("DayQuotationRevision", fields: [eventDayId, previousQuotationId], references: [eventDayId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_quotations_previous_same_day_fkey")
+  revisions EventDayQuotation[] @relation("DayQuotationRevision")
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  items EventDayQuotationItem[]
+  reviews EventDayQuotationReview[]
+  message Message?
+  eventBriefs InquiryEventBrief[]
+
+  @@unique([eventDayId, version])
+  @@unique([eventDayId, id])
+  @@index([previousQuotationId])
+  @@index([createdBy])
+  @@map("event_days_quotations")
+}
+
+model EventDayQuotationItem {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quotationId String @map("quotation_id") @db.Uuid
+  itemType QuotationItemType @map("item_type")
+  packageId String? @map("package_id") @db.Uuid
+  venueId String? @map("venue_id") @db.Uuid
+  serviceId String? @map("service_id") @db.Uuid
+  name String
+  description String?
+  fixedPriceMinor BigInt @map("fixed_price_minor")
+  includedHours Decimal? @map("included_hours") @db.Decimal
+  hourlyRateMinor BigInt? @map("hourly_rate_minor")
+  totalHours Decimal? @map("total_hours") @db.Decimal
+  sortOrder Int @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  quotation EventDayQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  package Package? @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  venue Venue? @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  service Service? @relation(fields: [serviceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([quotationId, sortOrder, id], map: "event_days_quotations_items_quote_sort_idx")
+  @@index([packageId])
+  @@index([venueId])
+  @@index([serviceId])
+  @@map("event_days_quotations_items")
+}
+
+// SQL prevents edits to review snapshots and indexes unresolved reviews.
+model EventDayQuotationReview {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quotationId String @map("quotation_id") @db.Uuid
+  changeType QuotationChangeType @map("change_type")
+  previousSnapshot Json @map("previous_snapshot") @db.JsonB
+  currentSnapshot Json @map("current_snapshot") @db.JsonB
+  status QuotationReviewStatus @default(pending)
+  changedBy String @map("changed_by") @db.Uuid
+  reviewedBy String? @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  quotation EventDayQuotation @relation(fields: [quotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  editor User @relation("QuotationReviewEditor", fields: [changedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reviewer User? @relation("QuotationReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([quotationId])
+  @@map("event_days_quotation_reviews")
+}
+
+enum BookingStatus {
+  under_review
+  needs_details
+  accepted
+  declined
+  cancelled
+
+  @@map("booking_status")
+}
+
+enum EventDayStatus {
+  requested
+  scheduled
+  postponed
+  moved
+  cancelled
+
+  @@map("event_day_status")
+}
+
+enum SelectionAddedBy {
+  customer
+  organizer
+
+  @@map("selection_added_by")
+}
+
+enum QuotationStatus {
+  draft
+  sent
+  superseded
+
+  @@map("quotation_status")
+}
+
+enum CurrencyCode {
+  PHP
+
+  @@map("currency_code")
+}
+
+enum QuotationItemType {
+  package
+  venue
+  service
+  fee
+  discount
+
+  @@map("quotation_item_type")
+}
+
+enum QuotationChangeType {
+  venue
+  package
+  service
+  schedule
+  guest_count
+  setup
+
+  @@map("quotation_change_type")
+}
+
+enum QuotationReviewStatus {
+  pending
+  no_revision_needed
+  revised
+
+  @@map("quotation_review_status")
 }
 
 enum EventTimelineStatus {
@@ -657,38 +814,13 @@ model EventCustomerRequirement {
   @@map("event_customer_requirements")
 }
 
-// SQL also enforces case-insensitive uniqueness for custom service names.
-model EventService {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organizerId String @map("organizer_id") @db.Uuid
-  bookingRequestId String @map("booking_request_id") @db.Uuid
-  eventDayId String? @map("event_day_id") @db.Uuid
-  serviceId String? @map("service_id") @db.Uuid
-  serviceName String @map("service_name")
-  requestedHours Decimal? @map("requested_hours") @db.Decimal
-  notes String?
-  addedBy String @map("added_by")
-  pricing Json? @db.JsonB
-  offer Json? @db.JsonB
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
-  eventDay EventDay? @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "event_services_day_booking_fkey")
-  service Service? @relation(fields: [organizerId, serviceId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
-
-  @@unique([eventDayId, serviceId])
-  @@index([bookingRequestId])
-  @@index([serviceId])
-  @@map("event_services")
-}
-
 model AiAgentSettings {
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id                       Int @default(1)
   displayName              String   @default("AMAC AI") @map("display_name")
   greeting                 String?
-  personality              String   @default("warm_concise")
+  personality              AiAgentPersonality @default(warm_concise)
   additionalInstructions   String   @default("") @map("additional_instructions")
   allowBusinessInformation Boolean  @default(true) @map("allow_business_information")
   allowPublicCatalog        Boolean  @default(true) @map("allow_public_catalog")
@@ -780,16 +912,16 @@ model InquiryFeasibilityCheck {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
-  eventDayId String? @map("event_day_id") @db.Uuid
-  checkType String @map("check_type")
-  status String @default("unchecked")
+  eventDayId String @map("event_day_id") @db.Uuid
+  checkType InquiryFeasibilityType @map("check_type")
+  status InquiryFeasibilityStatus @default(unchecked)
   note String?
   checkedBy String? @map("checked_by") @db.Uuid
   checkedAt DateTime? @map("checked_at") @db.Timestamptz(6)
   scopeSnapshot Json @default("[]") @map("scope_snapshot") @db.JsonB
   isStale Boolean @default(false) @map("is_stale")
   bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
-  eventDay EventDay? @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "inquiry_feasibility_checks_day_booking_fkey")
+  eventDay EventDay @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "inquiry_feasibility_checks_day_booking_fkey")
   checker User? @relation(fields: [checkedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([eventDayId, checkType])
@@ -802,11 +934,11 @@ model InquiryConsultation {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
-  type String
+  type InquiryConsultationType
   scheduledAt DateTime @map("scheduled_at") @db.Timestamptz(6)
   timeZone String @map("time_zone")
   location String
-  status String @default("scheduled")
+  status InquiryConsultationStatus @default(scheduled)
   decisions String?
   createdBy String @map("created_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -821,18 +953,157 @@ model InquiryConsultation {
 
 model InquiryEventBrief {
   bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
-  quotation Quotation @relation(fields: [bookingRequestId, quotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction)
+  eventDay EventDay @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "inquiry_event_briefs_day_booking_fkey")
+  quotation EventDayQuotation @relation(fields: [eventDayId, quotationId], references: [eventDayId, id], onDelete: Restrict, onUpdate: NoAction, map: "inquiry_event_briefs_day_quotation_fkey")
   confirmer User @relation(fields: [confirmedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  bookingRequestId String @id @map("booking_request_id") @db.Uuid
+  eventDayId String @id @map("event_day_id") @db.Uuid
+  bookingRequestId String @map("booking_request_id") @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   quotationId String @map("quotation_id") @db.Uuid
   confirmedBy String @map("confirmed_by") @db.Uuid
   confirmedAt DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
   ruleSnapshot Json? @map("rule_snapshot") @db.JsonB
   evidence String?
-  budgetRevision String? @map("budget_revision")
   tasks Json @default("[]") @db.JsonB
 
+  @@index([bookingRequestId])
   @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")
   @@map("inquiry_event_briefs")
+}
+
+enum UserRole {
+  admin
+  customer
+  super_admin
+
+  @@map("user_role")
+}
+
+enum OrganizerMembershipRole {
+  owner
+  admin
+  customer
+
+  @@map("organizer_membership_role")
+}
+
+enum MessageSenderRole {
+  customer
+  admin
+  assistant
+
+  @@map("message_sender_role")
+}
+
+enum NotificationType {
+  booking_request_created
+  booking_status_updated
+  quotation_sent
+  human_review_requested
+
+  @@map("notification_type")
+}
+
+enum PackageType {
+  catalog
+  custom
+
+  @@map("package_type")
+}
+
+enum CatalogEventType {
+  Birthday
+  Wedding
+  Debut
+  Corporate
+
+  @@map("catalog_event_type")
+}
+
+enum MediaKind {
+  image
+  video
+
+  @@map("media_kind")
+}
+
+enum MediaSource {
+  upload
+  sample
+
+  @@map("media_source")
+}
+
+enum DocumentExtractionStatus {
+  pending
+  complete
+  needs_review
+  failed
+
+  @@map("document_extraction_status")
+}
+
+enum InquiryFeasibilityType {
+  date_and_crew
+  venue_and_setup
+  services
+
+  @@map("inquiry_feasibility_type")
+}
+
+enum InquiryFeasibilityStatus {
+  unchecked
+  works
+  issue
+
+  @@map("inquiry_feasibility_status")
+}
+
+enum InquiryConsultationType {
+  call
+  visit
+
+  @@map("inquiry_consultation_type")
+}
+
+enum InquiryConsultationStatus {
+  scheduled
+  cancelled
+  completed
+
+  @@map("inquiry_consultation_status")
+}
+
+enum AiToolCallStatus {
+  started
+  succeeded
+  failed
+
+  @@map("ai_tool_call_status")
+}
+
+enum BackgroundJobStatus {
+  pending
+  running
+  completed
+  failed
+
+  @@map("background_job_status")
+}
+
+enum SubscriptionPaymentStatus {
+  pending
+  paid
+  expired
+  canceled
+
+  @@map("subscription_payment_status")
+}
+
+enum AiAgentPersonality {
+  professional
+  friendly
+  warm_concise
+
+  @@map("ai_agent_personality")
 }

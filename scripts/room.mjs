@@ -270,7 +270,7 @@ export function supabaseConfig(source, plan, edge = false) {
     "db.pooler": { port: plan.ports.pooler },
     "db.migrations": { enabled: false },
     "db.seed": { enabled: false, sql_paths: "[]" },
-    realtime: { enabled: false },
+    realtime: { enabled: edge },
     studio: {
       port: plan.ports.studio,
       api_url: JSON.stringify(`http://127.0.0.1:${plan.ports.supabase}`),
@@ -868,6 +868,26 @@ function edgeOrigin(plan) {
   return `http://127.0.0.1:${plan.ports.supabase}`;
 }
 
+export function edgeRealtimeEnvironment(plan, status) {
+  const key = status.PUBLISHABLE_KEY || status.ANON_KEY;
+
+  if (
+    typeof key !== "string" ||
+    !key.trim() ||
+    typeof status.JWT_SECRET !== "string" ||
+    Buffer.byteLength(status.JWT_SECRET) < 32
+  )
+    throw new Error("Supabase did not report local Realtime credentials.");
+
+  return {
+    api: { SUP_JWT_KEY: status.JWT_SECRET },
+    web: {
+      PUBLIC_SUPABASE_URL: edgeOrigin(plan),
+      PUBLIC_SUPABASE_PUBLISHABLE_KEY: key,
+    },
+  };
+}
+
 async function stageEdgeApi(plan) {
   // Copy only the built API. Never mount the checkout's private function settings.
   const source = join(plan.path, "apps/supabase/functions/api");
@@ -893,13 +913,19 @@ async function prepareEdgeRelay(plan, env) {
   if (port < 1024 || endpoint.href !== `http://127.0.0.1:${port}${s3Path}`)
     throw new Error("Edge rooms require a loopback Wrangler R2 endpoint.");
 
-  // Supabase injects the container's database URL. The host seed and Edge
-  // function share only the room's local bucket, prefix and web origin.
+  // Supabase injects the database URL. Keep the signing secret in the
+  // private API environment alongside the room's local storage settings.
   const gateway = supabaseGateway(plan.project);
   endpoint.hostname = gateway;
 
   const settings = Object.fromEntries(
-    [...r2OverrideNames, "WEB_ORIGIN", "SESSION_TTL_DAYS", "NODE_ENV"]
+    [
+      ...r2OverrideNames,
+      "WEB_ORIGIN",
+      "SESSION_TTL_DAYS",
+      "NODE_ENV",
+      "SUP_JWT_KEY",
+    ]
       .filter((name) => env[name] !== undefined)
       .map((name) => [name, env[name]]),
   );
@@ -1436,6 +1462,7 @@ async function supervise(plan, token) {
       ),
     );
     const env = runtimeEnvironment(plan, defaults, overrides, status);
+    const realtime = state.edge ? edgeRealtimeEnvironment(plan, status) : null;
     await update({ stage: "checking local seed configuration" });
     await run(
       [
@@ -1466,14 +1493,16 @@ async function supervise(plan, token) {
     await update({ stage: "seeding isolated database" });
     await run(["db:seed"], env, "seed");
 
-    if (state.edge) {
+    if (realtime) {
+      Object.assign(env, realtime.api);
       await update({ stage: "connecting Edge to room storage" });
       relay = await prepareEdgeRelay(plan, env);
     }
 
-    const webEnv = state.edge
+    const webEnv = realtime
       ? {
           ...baseRuntimeEnv,
+          ...realtime.web,
           PUBLIC_API_URL: "/v1",
           API_PROXY_TARGET: edgeOrigin(plan),
         }

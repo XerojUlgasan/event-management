@@ -1,23 +1,34 @@
 import type { Kysely } from "kysely";
-import { findQuotationBookingData } from "../../data/quotations/find-quotation-booking.js";
 import { findQuoteData } from "../../data/quotations/find-quotation.js";
 import type { DB } from "../../db/types.js";
-import { customerDto, failure } from "./quotation-context.js";
+import { serviceError } from "../../utils/service-result.js";
+import { quotationDto } from "./review-quotation.js";
 
 export async function getQuotationService(
   db: Kysely<DB>,
   id: string,
   actor: string,
 ) {
-  const row = await findQuoteData(db, id);
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .setAccessMode("read only")
+    .execute(async (trx) => {
+      const row = await findQuoteData(trx, id);
 
-  if (!row || row.status === "draft" || !row.sent_at)
-    return failure("Quotation not found", 404);
+      if (!row || row.status === "draft" || !row.sent_at)
+        return serviceError("Quotation not found", 404);
 
-  const booking = await findQuotationBookingData(db, row.booking_request_id);
+      const booking = await trx
+        .selectFrom("booking_requests")
+        .select("customer_id")
+        .where("id", "=", row.booking_request_id)
+        .where("submitted_at", "is not", null)
+        .executeTakeFirst();
 
-  if (!booking || booking.customer_id !== actor)
-    return failure("Quotation not found", 404);
+      if (!booking || booking.customer_id !== actor)
+        return serviceError("Quotation not found", 404);
 
-  return customerDto(row);
+      return quotationDto(row);
+    });
 }
