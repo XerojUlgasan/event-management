@@ -321,47 +321,23 @@ test("two independent days retain IDs and selections across restore and submit",
   assert.match(container.textContent, /Use blue flowers/);
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
-  assert.deepEqual(
-    posts[0].requestedDays.map(
-      ({
-        eventDayId,
-        date,
-        guestCount,
-        notes,
-        packageId,
-        venueId,
-        services,
-      }) => ({
-        eventDayId,
-        date,
-        guestCount,
-        notes,
-        packageId,
-        venueId,
-        services,
-      }),
-    ),
-    [
-      {
-        eventDayId: ids[0],
-        date: "2099-08-19",
-        guestCount: 80,
-        notes: undefined,
-        packageId: listing.id,
-        venueId: null,
-        services: [],
-      },
-      {
-        eventDayId: ids[1],
-        date: "2099-08-17",
-        guestCount: 40,
-        notes: "Second day setup note",
-        packageId: null,
-        venueId: venue.id,
-        services: [{ serviceId: serviceItem.id, notes: "Use blue flowers" }],
-      },
-    ],
-  );
+  assert.deepEqual(posts[0].requestedDays, [
+    {
+      date: "2099-08-19",
+      guestCount: 80,
+      packageId: listing.id,
+      venueId: null,
+      services: [],
+    },
+    {
+      date: "2099-08-17",
+      guestCount: 40,
+      notes: "Second day setup note",
+      packageId: null,
+      venueId: venue.id,
+      services: [{ serviceId: serviceItem.id, notes: "Use blue flowers" }],
+    },
+  ]);
   assert.equal(posts[0].expectedCustomerId, profile.id);
   assert.doesNotMatch(container.textContent, /BR-SAVED|Reference/);
   assert.equal(service.readStorefrontInquiryDraft(context), null);

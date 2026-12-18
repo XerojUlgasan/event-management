@@ -1418,7 +1418,12 @@ for (const storefront of [false, true]) {
 
     try {
       if (storefront) {
+        const session = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/v1/me",
+        );
+
         await page.goto("/o/styled-by-amac");
+        expect((await session).ok()).toBe(true);
         await page
           .getByRole("button", { name: "Plan a custom event" })
           .first()

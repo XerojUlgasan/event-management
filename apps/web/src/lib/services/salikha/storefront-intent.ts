@@ -300,8 +300,8 @@ export function inquiryPayload(
     timeZone: fields.timeZone,
     budget: fields.budget.trim() || undefined,
     notes: fields.details.trim() || undefined,
-    requestedDays: days.map(({ id, date, guestCount, notes, selections }) => ({
-      eventDayId: id,
+    // Browser keys identify unsaved rows only. The server assigns event day IDs.
+    requestedDays: days.map(({ date, guestCount, notes, selections }) => ({
       date,
       guestCount: guestCount ? Number(guestCount) : null,
       ...(notes.trim() ? { notes: notes.trim() } : {}),

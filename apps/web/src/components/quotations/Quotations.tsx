@@ -273,7 +273,11 @@ function QuotationsView({
           result.quotations = [quotation];
       } else if (bookingId) {
         const read = (next?: string) =>
-          getQuotations(bookingId, admin, { eventDayId, cursor: next, organizerId });
+          getQuotations(bookingId, admin, {
+            eventDayId,
+            cursor: next,
+            organizerId,
+          });
 
         result = await read(cursor);
 
@@ -513,7 +517,9 @@ function QuotationsView({
           </section>
         ) : (
           <p className="quotation-lede">
-            {quotationId ? "Quotation unavailable for this event day." : "No quotations yet."}
+            {quotationId
+              ? "Quotation unavailable for this event day."
+              : "No quotations yet."}
           </p>
         ))}
 
@@ -590,6 +596,12 @@ function QuotationsView({
               key={version.id}
               versionSelected={showVersionPicker}
               quotation={version}
+              eventDate={
+                eventDate ??
+                inquiryQuote?.booking.eventDays.find(
+                  (day) => day.id === version.eventDayId,
+                )?.date
+              }
               organizer={admin}
             />
           </div>
