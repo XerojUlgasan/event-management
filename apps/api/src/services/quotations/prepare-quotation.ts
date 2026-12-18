@@ -3,7 +3,7 @@ import {
   type QuotationItemInput,
 } from "@event-management/contracts/quotations";
 import type { Kysely } from "kysely";
-import { quotationItemAmount } from "../../data/quotations/find-quotation.js";
+import { quotationItemAmount } from "@event-management/contracts/quotations";
 import type { DB, EventDaysQuotationsItems } from "../../db/types.js";
 import type { Selectable } from "kysely";
 import { dailyBasis, draftRevision } from "./daily-quotation.js";

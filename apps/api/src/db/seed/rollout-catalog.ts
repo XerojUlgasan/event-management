@@ -4,7 +4,7 @@ import { businessInformationSchema } from "@event-management/contracts/business-
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { canvasServiceIds } from "@event-management/contracts/catalog-canvas";
 import { seedSampleShowcases } from "../seed-showcases.js";
 import { seedAssetUpload } from "./asset-upload.js";
 import { insertIfNew, scenarioId, type SeedDb } from "./context.js";

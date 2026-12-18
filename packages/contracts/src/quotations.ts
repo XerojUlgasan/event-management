@@ -294,3 +294,49 @@ export type SaveQuotationDraftInput = z.infer<typeof saveQuotationDraftSchema>;
 export type SendQuotationInput = z.infer<typeof sendQuotationSchema>;
 
 export type KeepQuotationInput = z.infer<typeof keepQuotationSchema>;
+
+export function quotationItemAmount(
+  item: Pick<
+    QuotationItemInput,
+    | "type"
+    | "fixedPriceMinor"
+    | "includedHours"
+    | "hourlyRateMinor"
+    | "totalHours"
+  >,
+): number | null {
+  const fixed = item.fixedPriceMinor;
+
+  if (fixed === null) return null;
+
+  if (item.type !== "service") {
+    if (
+      item.includedHours !== null ||
+      item.hourlyRateMinor !== null ||
+      item.totalHours !== null
+    )
+      return null;
+
+    return fixed;
+  }
+
+  if (
+    (item.hourlyRateMinor !== null || item.includedHours !== null) &&
+    item.totalHours === null
+  )
+    return null;
+
+  if (
+    item.includedHours !== null &&
+    item.hourlyRateMinor === null &&
+    item.totalHours !== null &&
+    item.totalHours > item.includedHours
+  )
+    return null;
+
+  const extra = Math.max(0, (item.totalHours ?? 0) - (item.includedHours ?? 0));
+  const total =
+    BigInt(fixed) + BigInt(extra) * BigInt(item.hourlyRateMinor ?? 0);
+
+  return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
+}

@@ -1,3 +1,4 @@
+import { quotationItemAmount } from "@event-management/contracts/quotations";
 import type {
   QuotationItem,
   QuotationItemInput,
@@ -17,43 +18,6 @@ function safeInteger(value: string | number | bigint | null): number | null {
     throw new Error("Stored quotation value is outside the supported range");
 
   return converted;
-}
-
-export function quotationItemAmount(item: QuotationItemInput): number | null {
-  const fixed = item.fixedPriceMinor;
-
-  if (fixed === null) return null;
-
-  if (item.type !== "service") {
-    if (
-      item.includedHours !== null ||
-      item.hourlyRateMinor !== null ||
-      item.totalHours !== null
-    )
-      return null;
-
-    return fixed;
-  }
-
-  if (
-    (item.hourlyRateMinor !== null || item.includedHours !== null) &&
-    item.totalHours === null
-  )
-    return null;
-
-  if (
-    item.includedHours !== null &&
-    item.hourlyRateMinor === null &&
-    item.totalHours !== null &&
-    item.totalHours > item.includedHours
-  )
-    return null;
-
-  const extra = Math.max(0, (item.totalHours ?? 0) - (item.includedHours ?? 0));
-  const total =
-    BigInt(fixed) + BigInt(extra) * BigInt(item.hourlyRateMinor ?? 0);
-
-  return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
 }
 
 export function mapQuotationItem(

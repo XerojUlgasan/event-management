@@ -8,7 +8,7 @@ import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas
 import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { canvasServiceIds } from "@event-management/contracts/catalog-canvas";
 
 export type PlanningDay = BookingEventDay;
 
