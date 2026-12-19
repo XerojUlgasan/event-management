@@ -12,7 +12,6 @@ import {
   Button,
   CatalogThumbnail,
   FormField,
-  Icon,
   Input,
 } from "@event-management/ui";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
@@ -22,7 +21,6 @@ import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
 import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
@@ -34,7 +32,9 @@ import {
   formatClockTime,
   formatEnPh,
 } from "../../../../lib/utils/formatting/dates";
+import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+import { InquiryEventDayCard } from "./InquiryEventDayCard";
 import { formatWorkflowValue, type DayCommand } from "./InquiryPlanning";
 import "../../../../styles/workspaces/organizer/inquiry-inline-planning.css";
 
@@ -469,50 +469,6 @@ function CatalogExamples({
   );
 }
 
-function SelectionPhoto({
-  organizerId,
-  inquiryId,
-  id,
-  kind,
-  name,
-  item,
-}: {
-  organizerId: string;
-  inquiryId: string;
-  id: string | null;
-  kind: "venue" | "service";
-  name: string;
-  item?: InquiryCatalogItem;
-}) {
-  const [resolved, setResolved] = useState<InquiryCatalogItem>();
-
-  useEffect(() => {
-    if (!id || item) return;
-
-    let active = true;
-    getInquiryCatalog(
-      organizerId,
-      inquiryId,
-      kind,
-      name.slice(0, MAX_CATALOG_SEARCH_LENGTH),
-    ).then(
-      ({ items }) => {
-        if (active) setResolved(items.find((entry) => entry.id === id));
-      },
-      () => undefined,
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [id, inquiryId, item, kind, name, organizerId]);
-
-  const photo =
-    item?.photoUrl ?? (resolved?.id === id ? resolved?.photoUrl : null);
-
-  return <CatalogThumbnail src={photo && catalogMediaSrc(photo)} />;
-}
-
 export function InquiryInlinePlanning({
   state,
   organizerId,
@@ -704,37 +660,15 @@ export function InquiryInlinePlanning({
 
     return (
       <li key={item.id}>
-        <Button
-          variant="plain"
-          className="inquiry-inline-day"
-          aria-pressed={day?.id === item.id}
-          aria-controls={editorId}
-          aria-label={`${dateLabel(item.date)}, ${status}`}
-          onClick={() => selectDay(item.id)}
-        >
-          <time dateTime={item.date}>
-            <small>
-              {formatEnPh(new Date(item.date), {
-                timeZone: "UTC",
-                month: "short",
-              })}
-            </small>
-            {Number(item.date.slice(-2))}
-          </time>
-          <span>
-            <strong>
-              {formatEnPh(new Date(item.date), {
-                timeZone: "UTC",
-                weekday: "long",
-              })}
-            </strong>
-            <small data-ready={complete || item.status === "scheduled"}>
-              {complete && <Icon name="check" size={14} />}
-              {status}
-            </small>
-          </span>
-          <Icon name="chevron" size={16} />
-        </Button>
+        <InquiryEventDayCard
+          date={item.date}
+          status={status}
+          selected={day?.id === item.id}
+          controls={editorId}
+          onSelect={() => selectDay(item.id)}
+          positive={complete || item.status === "scheduled"}
+          showCheck={complete}
+        />
       </li>
     );
   }
@@ -765,7 +699,7 @@ export function InquiryInlinePlanning({
           </header>
           {venueName ? (
             <div className="inquiry-inline-tile">
-              <SelectionPhoto
+              <InquiryCatalogThumbnail
                 key={selectedVenue.venueId ?? venueName}
                 organizerId={organizerId}
                 inquiryId={inquiryId}
@@ -844,7 +778,7 @@ export function InquiryInlinePlanning({
             >
               {services.map((service) => (
                 <li key={serviceKey(service)} className="inquiry-inline-tile">
-                  <SelectionPhoto
+                  <InquiryCatalogThumbnail
                     organizerId={organizerId}
                     inquiryId={inquiryId}
                     id={service.serviceId}

@@ -1,10 +1,21 @@
 import "../../styles/booking-requests/booking-request.css";
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  Badge,
   Button,
+  CatalogThumbnail,
+  Dialog,
   FormField,
   Input,
   Pagination,
+  notificationErrorMessage,
   useNotifications,
 } from "@event-management/ui";
 import {
@@ -16,6 +27,7 @@ import {
   type PackageHistoryEntry,
 } from "../../lib/data/booking-requests/packages";
 import { usePagination } from "../../lib/pagination/use-pagination";
+import { packageImageSrc } from "../../lib/data/catalog/packages";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
   centavosToPesos,
@@ -27,6 +39,8 @@ import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/cata
 import { MAX_QUOTATION_AMOUNT_MINOR } from "@event-management/contracts/quotations";
 import { ApiError } from "../../lib/http/request";
 
+type ProposalField = "name" | "maxGuests" | "price";
+
 export function BookingPackage({
   id,
   eventDayId,
@@ -35,6 +49,10 @@ export function BookingPackage({
   onChanged,
   editable = true,
   refreshBooking,
+  presentation = "full",
+  quotationPrice,
+  bookingRevision,
+  planningRevision,
 }: {
   id: string;
   eventDayId: string;
@@ -43,14 +61,28 @@ export function BookingPackage({
   editable?: boolean;
   onChanged?: () => void;
   refreshBooking?: () => Promise<void>;
+  presentation?: "full" | "quotation";
+  quotationPrice?: ReactNode;
+  bookingRevision?: string;
+  planningRevision?: number;
 }) {
   const { notifyError } = useNotifications();
+  const compact = presentation === "quotation";
   const organizerId = organizer?.id;
   const generation = useRequestGeneration();
   const [loaded, setLoaded] = useState<BookingPackageResult | null>(null);
   const [history, setHistory] = useState<PackageHistoryEntry[]>([]);
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [message, setMessage] = useState("");
+  const [invalidField, setInvalidField] = useState<{
+    field: ProposalField;
+    message: string;
+  }>();
+  const proposalName = useRef<HTMLInputElement>(null);
+  const detailsHeading = useRef<HTMLSpanElement>(null);
+  const historyHeading = useRef<HTMLElement>(null);
   const creatingRequest = useRef(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const canEdit = admin && editable && !needsRefresh;
@@ -74,6 +106,8 @@ export function BookingPackage({
     admin,
     organizerId,
     pagination.cursor ?? null,
+    bookingRevision,
+    planningRevision,
   ]);
   const keyRef = useRef(key);
   keyRef.current = key;
@@ -140,7 +174,15 @@ export function BookingPackage({
     return () => {
       generation.bump();
     };
-  }, [id, eventDayId, admin, organizerId, pagination.cursor]);
+  }, [
+    id,
+    eventDayId,
+    admin,
+    organizerId,
+    pagination.cursor,
+    bookingRevision,
+    planningRevision,
+  ]);
 
   const customPackage = loaded?.customPackage ?? null;
 
@@ -148,6 +190,7 @@ export function BookingPackage({
     event.preventDefault();
 
     if (
+      !canEditRef.current ||
       !organizerId ||
       !loaded ||
       customPackage ||
@@ -156,27 +199,45 @@ export function BookingPackage({
     )
       return;
 
-    const ticket = generation.current();
-    const fields = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const fields = new FormData(form);
     const name = String(fields.get("name") ?? "").trim();
     const maxGuests = Number(fields.get("maxGuests"));
     const amountMinor = pesosToCentavos(Number(fields.get("price")));
 
-    creatingRequest.current = true;
-    setBusy(true);
+    setInvalidField(undefined);
     setError("");
 
-    try {
-      if (
-        !name ||
-        !Number.isInteger(maxGuests) ||
-        maxGuests < 1 ||
-        !Number.isSafeInteger(amountMinor) ||
-        amountMinor <= 0 ||
-        amountMinor > MAX_QUOTATION_AMOUNT_MINOR
-      )
-        throw new Error("Enter a package name, guest capacity and price.");
+    function showFieldError(field: ProposalField, message: string) {
+      setInvalidField({ field, message });
+      const input = form.elements.namedItem(field);
 
+      if (input instanceof HTMLInputElement) {
+        window.requestAnimationFrame(() => input.focus());
+      }
+    }
+
+    if (!name) return showFieldError("name", "Enter a proposal name.");
+
+    if (!Number.isInteger(maxGuests) || maxGuests < 1)
+      return showFieldError("maxGuests", "Enter a whole number of guests.");
+
+    if (
+      !Number.isSafeInteger(amountMinor) ||
+      amountMinor <= 0 ||
+      amountMinor > MAX_QUOTATION_AMOUNT_MINOR
+    )
+      return showFieldError(
+        "price",
+        "Enter a base price within the accepted range.",
+      );
+
+    const ticket = generation.current();
+    creatingRequest.current = true;
+    setBusy(true);
+    setMessage("");
+
+    try {
       await createInquiryProposal(organizerId, id, eventDayId, {
         name,
         maxGuests,
@@ -187,6 +248,10 @@ export function BookingPackage({
       if (!generation.isCurrent(ticket)) return;
 
       setCreating(false);
+
+      if (compact)
+        setMessage("Private proposal created. Select it in Planning.");
+
       await load();
       onChanged?.();
     } catch (cause) {
@@ -197,7 +262,8 @@ export function BookingPackage({
         setNeedsRefresh(true);
       }
 
-      setError(notifyError(cause, "Unable to create the private proposal."));
+      const reportError = compact ? notificationErrorMessage : notifyError;
+      setError(reportError(cause, "Unable to create the private proposal."));
     } finally {
       creatingRequest.current = false;
 
@@ -205,9 +271,186 @@ export function BookingPackage({
     }
   }
 
+  const selectedPackage = loadedIdentity === identity ? loaded?.package : null;
+  const separateProposal =
+    customPackage && customPackage.id !== selectedPackage?.id
+      ? customPackage
+      : null;
+  const actionLabel = customPackage
+    ? "Edit private package"
+    : organizerId
+      ? "Create private proposal"
+      : "Create custom package";
+
+  function openEditor() {
+    if (!canEdit || busy) return;
+
+    setMessage("");
+    setError("");
+    setInvalidField(undefined);
+
+    if (organizerId && !customPackage) setCreating(true);
+    else setEditing(true);
+  }
+
+  function closeCreate() {
+    if (!creatingRequest.current) setCreating(false);
+  }
+
+  function fieldError(field: ProposalField) {
+    return invalidField?.field === field ? invalidField.message : undefined;
+  }
+
+  const packageLoaded = loadedIdentity === identity && !!loaded;
+  const packageAction = compact && admin && editable && (
+    <Button
+      variant={separateProposal ? "secondary" : "link"}
+      size="small"
+      aria-haspopup="dialog"
+      aria-disabled={busy || !canEdit ? true : undefined}
+      onClick={openEditor}
+    >
+      {actionLabel}
+    </Button>
+  );
+
+  const proposalForm = (
+    <form className="quotation-stack" onSubmit={createProposal}>
+      <FormField label="Proposal name" error={fieldError("name")}>
+        {(field) => (
+          <Input
+            {...field}
+            ref={proposalName}
+            name="name"
+            maxLength={MAX_CATALOG_TEXT_LENGTH}
+            required
+          />
+        )}
+      </FormField>
+      <FormField label="Maximum guests" error={fieldError("maxGuests")}>
+        {(field) => (
+          <Input
+            {...field}
+            name="maxGuests"
+            type="number"
+            min="1"
+            max="2147483647"
+            required
+          />
+        )}
+      </FormField>
+      <FormField label="Base price (PHP)" error={fieldError("price")}>
+        {(field) => (
+          <Input
+            {...field}
+            name="price"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+          />
+        )}
+      </FormField>
+      {compact && error && <p role="alert">{error}</p>}
+      <div className="booking-actions">
+        <Button
+          type="submit"
+          pending={!compact && busy}
+          aria-disabled={compact && busy ? true : undefined}
+          aria-busy={compact && busy ? true : undefined}
+        >
+          {compact && busy
+            ? "Saving private proposal…"
+            : "Save private proposal"}
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={closeCreate}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+
+  const packageHistory = admin &&
+    (compact ? loadedIdentity === identity : loadedKey === key) &&
+    (history.length > 0 || pagination.page > 1 || !!nextCursor) &&
+    !editing && (
+      <details>
+        <summary ref={historyHeading}>Private package edit history</summary>
+        {history.map((entry) => (
+          <details key={entry.id}>
+            <summary>
+              {new Date(entry.createdAt).toLocaleString()} ·{" "}
+              {entry.action === "booking.custom_package_created"
+                ? "Created"
+                : "Updated"}{" "}
+              · {entry.actorName?.trim() || "Unknown administrator"}
+            </summary>
+            <p>
+              Previous:{" "}
+              {entry.before
+                ? `${entry.before.name} · ${entry.before.maxGuests} guests · ${centavosToPesos(entry.before.price.amountMinor)} PHP`
+                : "No package"}
+            </p>
+            <p>
+              Saved: {entry.after.name} · {entry.after.maxGuests} guests ·{" "}
+              {centavosToPesos(entry.after.price.amountMinor)} PHP
+            </p>
+            <p>
+              Historical media may no longer be available unless retained in a
+              quotation.
+            </p>
+            {entry.before && (
+              <details>
+                <summary>Previous content</summary>
+                <p>{entry.before.description}</p>
+                <PackageCanvas
+                  item={entry.before}
+                  historicalAddons={entry.before.addonServices}
+                />
+              </details>
+            )}
+            <details>
+              <summary>Saved content</summary>
+              <p>{entry.after.description}</p>
+              <PackageCanvas
+                item={entry.after}
+                historicalAddons={entry.after.addonServices}
+              />
+            </details>
+          </details>
+        ))}
+        <Pagination
+          page={pagination.page}
+          hasNextPage={!!nextCursor}
+          onPrevious={() => {
+            if (compact) historyHeading.current?.focus();
+
+            pagination.previous();
+          }}
+          onNext={() => {
+            if (compact) historyHeading.current?.focus();
+
+            pagination.next(nextCursor);
+          }}
+          pending={busy}
+          label="Package history"
+        />
+      </details>
+    );
+
   return (
-    <section aria-label="Package" className="booking-current-package">
-      {busy && <p role="status">Loading package…</p>}
+    <section
+      aria-label="Package"
+      className={compact ? "quotation-package" : "booking-current-package"}
+    >
+      {busy && (!compact || loadedIdentity !== identity) && (
+        <p role="status">Loading package…</p>
+      )}
+      {compact && (
+        <p className="quotation-status" role="status">
+          {message}
+        </p>
+      )}
       {needsRefresh && (
         <p role="alert">
           Refresh the booking before retrying.{" "}
@@ -232,7 +475,7 @@ export function BookingPackage({
           </Button>
         </p>
       )}
-      {error && (
+      {error && !(compact && creating) && (
         <p role="alert">
           {error}{" "}
           <Button variant="secondary" onClick={() => void load()}>
@@ -240,76 +483,60 @@ export function BookingPackage({
           </Button>
         </p>
       )}
-      {loadedIdentity === identity && loaded && !editing && (
+      {compact && (packageLoaded || quotationPrice) && (
+        <div className="quotation-package-row">
+          {packageLoaded && (
+            <div className="quotation-package-main">
+              {selectedPackage && (
+                <CatalogThumbnail
+                  src={packageImageSrc(selectedPackage.imageUrl)}
+                />
+              )}
+              <div className="quotation-package-label">
+                <div className="quotation-package-name">
+                  <h3>{selectedPackage?.name ?? "No package selected"}</h3>
+                  {selectedPackage?.packageType === "custom" && (
+                    <Badge>Private</Badge>
+                  )}
+                </div>
+                <p>Selected package</p>
+                {selectedPackage && (
+                  <Button
+                    variant="link"
+                    aria-haspopup="dialog"
+                    onClick={() => setShowDetails(true)}
+                  >
+                    View package details
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {quotationPrice}
+        </div>
+      )}
+      {compact && packageLoaded && (separateProposal || packageAction) && (
+        <div className="quotation-package-management">
+          {separateProposal && (
+            <p>
+              Private proposal <strong>{separateProposal.name}</strong>
+              <span>Available in Planning</span>
+            </p>
+          )}
+          {packageAction}
+        </div>
+      )}
+      {!compact && loadedIdentity === identity && loaded && !editing && (
         <>
           {!loaded.package && <p>No package selected for this day.</p>}
           {canEdit && !creating && (
             <div className="booking-actions">
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  if (organizerId && !customPackage) setCreating(true);
-                  else setEditing(true);
-                }}
-              >
-                {customPackage
-                  ? "Edit private package"
-                  : organizerId
-                    ? "Create private proposal"
-                    : "Create custom package"}
+              <Button disabled={busy} onClick={openEditor}>
+                {actionLabel}
               </Button>
             </div>
           )}
-          {canEdit && creating && (
-            <form className="quotation-stack" onSubmit={createProposal}>
-              <FormField label="Proposal name">
-                {(field) => (
-                  <Input
-                    {...field}
-                    name="name"
-                    maxLength={MAX_CATALOG_TEXT_LENGTH}
-                    required
-                  />
-                )}
-              </FormField>
-              <FormField label="Maximum guests">
-                {(field) => (
-                  <Input
-                    {...field}
-                    name="maxGuests"
-                    type="number"
-                    min="1"
-                    max="2147483647"
-                    required
-                  />
-                )}
-              </FormField>
-              <FormField label="Base price (PHP)">
-                {(field) => (
-                  <Input
-                    {...field}
-                    name="price"
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    required
-                  />
-                )}
-              </FormField>
-              <div className="booking-actions">
-                <Button type="submit" pending={busy}>
-                  Save private proposal
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => setCreating(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          )}
+          {canEdit && creating && proposalForm}
           {canEdit &&
             customPackage &&
             customPackage.id !== loaded.package?.id && (
@@ -321,65 +548,41 @@ export function BookingPackage({
           {loaded.package && <PackageCanvas item={loaded.package} />}
         </>
       )}
-      {admin &&
-        loadedKey === key &&
-        (history.length > 0 || pagination.page > 1 || !!nextCursor) &&
-        !editing && (
-          <details>
-            <summary>Private package edit history</summary>
-            {history.map((entry) => (
-              <details key={entry.id}>
-                <summary>
-                  {new Date(entry.createdAt).toLocaleString()} ·{" "}
-                  {entry.action === "booking.custom_package_created"
-                    ? "Created"
-                    : "Updated"}{" "}
-                  · {entry.actorName?.trim() || "Unknown administrator"}
-                </summary>
-                <p>
-                  Previous:{" "}
-                  {entry.before
-                    ? `${entry.before.name} · ${entry.before.maxGuests} guests · ${centavosToPesos(entry.before.price.amountMinor)} PHP`
-                    : "No package"}
-                </p>
-                <p>
-                  Saved: {entry.after.name} · {entry.after.maxGuests} guests ·{" "}
-                  {centavosToPesos(entry.after.price.amountMinor)} PHP
-                </p>
-                <p>
-                  Historical media may no longer be available unless retained in
-                  a quotation.
-                </p>
-                {entry.before && (
-                  <details>
-                    <summary>Previous content</summary>
-                    <p>{entry.before.description}</p>
-                    <PackageCanvas
-                      item={entry.before}
-                      historicalAddons={entry.before.addonServices}
-                    />
-                  </details>
-                )}
-                <details>
-                  <summary>Saved content</summary>
-                  <p>{entry.after.description}</p>
-                  <PackageCanvas
-                    item={entry.after}
-                    historicalAddons={entry.after.addonServices}
-                  />
-                </details>
-              </details>
-            ))}
-            <Pagination
-              page={pagination.page}
-              hasNextPage={!!nextCursor}
-              onPrevious={pagination.previous}
-              onNext={() => pagination.next(nextCursor)}
-              pending={busy}
-              label="Package history"
-            />
-          </details>
+      {compact &&
+        canEdit &&
+        creating &&
+        createPortal(
+          <Dialog
+            title="Create private proposal"
+            intro="All fields are required. Select the proposal in Planning after saving."
+            initialFocus={proposalName}
+            className="quotation-package-dialog"
+            onClose={closeCreate}
+          >
+            {proposalForm}
+          </Dialog>,
+          document.body,
         )}
+      {compact &&
+        showDetails &&
+        selectedPackage &&
+        createPortal(
+          <Dialog
+            title={
+              <span ref={detailsHeading} tabIndex={-1}>
+                Package details
+              </span>
+            }
+            initialFocus={detailsHeading}
+            className="quotation-package-dialog"
+            onClose={() => setShowDetails(false)}
+          >
+            <PackageCanvas item={selectedPackage} titleAs="h3" />
+            {packageHistory}
+          </Dialog>,
+          document.body,
+        )}
+      {(!compact || !selectedPackage) && packageHistory}
       {loadedIdentity === identity && editing && canEdit && loaded && (
         <PackageEditor
           initial={customPackage ?? loaded.package}

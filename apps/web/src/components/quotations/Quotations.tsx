@@ -6,7 +6,14 @@ import type {
   QuotationHistory,
   QuotationStatus,
 } from "@event-management/contracts/quotations";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import {
   Badge,
   Button,
@@ -39,7 +46,10 @@ import {
   InquiryQuoteSummary,
   type InquiryQuoteContext,
 } from "./InquiryQuoteSummary";
-import { QuotationComposer } from "./QuotationComposer";
+import {
+  QuotationComposer,
+  type QuotationDraftNavigation,
+} from "./QuotationComposer";
 
 const formatWhen = (value: string) => formatEnPhDateTime(new Date(value));
 
@@ -64,6 +74,7 @@ export function QuotationSummaryRead({
   eventDate,
   organizer = false,
   inquiryQuote,
+  catalogContext,
   revise,
   versionSelected = false,
 }: {
@@ -71,12 +82,28 @@ export function QuotationSummaryRead({
   eventDate?: string;
   organizer?: boolean;
   inquiryQuote?: InquiryQuoteContext;
+  catalogContext?: InquiryQuoteContext;
   revise?: React.ReactNode;
   versionSelected?: boolean;
 }) {
   const total = formatPesosFromMinor(quotation.totalAmountMinor);
   const badge = <QuotationStatusBadge status={quotation.status} />;
-  const details = <QuotationItems items={quotation.items} />;
+  const context = catalogContext ?? inquiryQuote;
+  const details = (
+    <QuotationItems
+      items={quotation.items}
+      catalog={
+        organizer && context?.arrangementEditor
+          ? {
+              organizerId: context.organizer.id,
+              inquiryId: context.booking.id,
+              eventDayId: quotation.eventDayId,
+              preview: context.catalogPreview,
+            }
+          : undefined
+      }
+    />
+  );
 
   if (inquiryQuote)
     return (
@@ -138,6 +165,8 @@ type QuotationsProps = {
   organizerId?: string;
   bookingRevision?: string;
   planningRevision?: number;
+  renderPackageControls?: (price?: ReactNode) => ReactNode;
+  draftNavigationRef?: Ref<QuotationDraftNavigation>;
 };
 
 export function Quotations(props: QuotationsProps) {
@@ -168,6 +197,8 @@ function QuotationsView({
   organizerId,
   bookingRevision,
   planningRevision,
+  renderPackageControls,
+  draftNavigationRef,
 }: QuotationsProps) {
   const { notifyError } = useNotifications();
   const [loadedStatus, setLoadedStatus] = useState<{
@@ -353,7 +384,7 @@ function QuotationsView({
 
   const versionAction = currentOffer && (
     <Button
-      variant="secondary"
+      variant={deskEditor ? "link" : "secondary"}
       aria-haspopup="dialog"
       onClick={() => {
         setSelectedVersion(currentOffer.id);
@@ -548,6 +579,8 @@ function QuotationsView({
           onSent={showSent}
           onDraftSaved={onDraftSaved}
           versionAction={arrangementEditor ? versionAction : undefined}
+          renderPackageControls={renderPackageControls}
+          draftNavigationRef={draftNavigationRef}
           onBusyChange={setComposerBusy}
           onRefresh={async () => {
             await loadBooking();
@@ -603,6 +636,7 @@ function QuotationsView({
                 )?.date
               }
               organizer={admin}
+              catalogContext={inquiryQuote}
             />
           </div>
         </Dialog>

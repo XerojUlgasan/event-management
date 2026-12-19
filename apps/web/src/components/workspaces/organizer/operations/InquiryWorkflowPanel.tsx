@@ -42,7 +42,7 @@ type WorkflowProps = {
   inquiryId: string;
   eventType: string;
   planningActive: boolean;
-  planningRequest?: { dayId?: string };
+  planningRequest: number;
   selectedDayId?: string;
   onSelectDay: (id: string) => void;
   refreshVersion: number | string;
@@ -103,12 +103,8 @@ function WorkflowContent({
   const planning = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
-    if (!planningRequest) return;
-
     setDayCommand(undefined);
-
-    if (planningRequest.dayId) onSelectDay(planningRequest.dayId);
-  }, [planningRequest, onSelectDay]);
+  }, [planningRequest]);
 
   useLayoutEffect(() => {
     const panel = planning.current;

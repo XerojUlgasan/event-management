@@ -8,7 +8,7 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-.catalog-detail-intro h1 {
+.catalog-detail-intro > :is(h1, h3) {
   font-family: var(--font-serif);
   font-size: clamp(36px, 5cqw, 58px);
   line-height: 1.2;

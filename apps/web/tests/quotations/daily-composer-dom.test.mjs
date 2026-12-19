@@ -31,6 +31,7 @@ const offer = {
   version: 1,
   updatedAt: "revision",
   status: "sent",
+  totalAmountMinor: 3000000,
 };
 
 const review = {
@@ -87,10 +88,13 @@ before(async () => {
   globalThis.fetch = async (url, options) => {
     calls.push({ url: String(url), ...options });
 
+    if (new URL(String(url)).pathname.endsWith("/catalog"))
+      return response({ items: [], nextCursor: null });
+
     if (options.method === "GET")
       return response(
         String(url).includes("comparison")
-          ? comparison
+          ? (scenario.comparison ?? comparison)
           : { preparation: scenario.preparation ?? preparation },
       );
 
@@ -187,8 +191,8 @@ async function render(config = {}, overrides = {}) {
   return rerender;
 }
 
-function findButton(text) {
-  const button = [...container.querySelectorAll("button")].find(
+function findButton(text, scope = container) {
+  const button = [...scope.querySelectorAll("button")].find(
     (el) => el.textContent.trim() === text,
   );
 
@@ -197,21 +201,26 @@ function findButton(text) {
   return button;
 }
 
-async function click(text) {
-  const button = findButton(text);
+async function click(text, scope = container) {
+  const button = findButton(text, scope);
   assert.equal(button.disabled, false);
   await act(async () =>
     button.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
   );
 }
 
-async function change(label, value) {
-  const node = [...container.querySelectorAll("label")].find(
+async function change(label, value, scope = container) {
+  const node = [...scope.querySelectorAll("label")].find(
     (el) => el.textContent.trim() === label,
   );
 
   assert.ok(node);
   const input = document.getElementById(node.htmlFor);
+  const details = input.closest("details");
+
+  if (details && !details.open)
+    await act(async () => details.querySelector("summary").click());
+
   const setter = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(input),
     "value",
@@ -236,12 +245,20 @@ test("draft saves despite readiness blocker and preserves null unknown price on 
   assert.equal(JSON.parse(calls.at(-1).body).items[0].fixedPriceMinor, 5025);
   assert.match(container.textContent, /Draft saved/);
 });
-test("keep submits pending review and comparison shows both venue snapshots", async () => {
+test("keep submits pending review and comparison shows labeled venue changes", async () => {
   await render();
-  assert.match(container.textContent, /Hall A/);
-  assert.match(container.textContent, /Hall B/);
-  assert.match(container.textContent, /Changed fields: name/);
-  assert.match(container.textContent, /Venue price difference: \+₱10,000/);
+  const table = container.querySelector('[aria-label="Quotation changes"]');
+  assert.deepEqual(
+    [...table.querySelectorAll("thead th")].map((cell) => cell.textContent),
+    ["Change", "Before", "After"],
+  );
+  const [venue, price] = table.querySelectorAll("tbody tr");
+  assert.deepEqual(
+    [...venue.cells].map((cell) => cell.textContent),
+    ["Venue", "Hall A", "Hall B"],
+  );
+  assert.match(price.textContent, /Venue price difference \+₱10,000/);
+  assert.equal(table.querySelector("pre"), null);
   await click("Keep current quote");
   assert.deepEqual(JSON.parse(calls.at(-1).body), {
     eventDayId: "day-1",
@@ -250,6 +267,128 @@ test("keep submits pending review and comparison shows both venue snapshots", as
     expectedPendingReviewIds: ["review-1"],
   });
   assert.match(container.textContent, /Current quote kept/);
+});
+
+test("added and removed services identify the service on each changed detail", async () => {
+  await render({
+    comparison: {
+      ...comparison,
+      reviews: [
+        {
+          ...review,
+          changeType: "service",
+          previousSnapshot: {},
+          currentSnapshot: { name: "Interpreter", requestedHours: 2 },
+        },
+        {
+          ...review,
+          id: "review-2",
+          changeType: "service",
+          previousSnapshot: { name: "Photographer", requestedHours: 3 },
+          currentSnapshot: {},
+        },
+      ],
+    },
+  });
+  const groups = container.querySelectorAll(".quotation-change-table tbody");
+
+  const subjects = [...groups].map(
+    (group) => group.querySelector("th small").textContent,
+  );
+
+  assert.deepEqual(subjects, ["Interpreter", "Photographer"]);
+});
+
+test("leaving a day with edits requires a decision and only proceeds after a successful save", async () => {
+  const draftNavigationRef = React.createRef();
+  let departures = 0;
+
+  const requestLeave = () =>
+    act(async () =>
+      draftNavigationRef.current.requestLeave(() => departures++),
+    );
+
+  await render(
+    {},
+    {
+      draftNavigationRef,
+      inquiryQuote: {
+        arrangementEditor: true,
+        booking: { eventDays: [], timeZone: "Asia/Manila" },
+      },
+    },
+  );
+  await change("Terms", "Revised payment terms");
+  await requestLeave();
+  let dialog = document.querySelector("dialog");
+
+  assert.equal(departures, 0);
+  assert.equal(document.activeElement, findButton("Keep editing", dialog));
+  await click("Keep editing", dialog);
+  assert.equal(document.querySelector("dialog"), null);
+  assert.match(
+    container.querySelector("textarea").value,
+    /Revised payment terms/,
+  );
+
+  await requestLeave();
+  dialog = document.querySelector("dialog");
+  scenario.draftResponse = response({ error: "Try again" }, 503);
+  await click("Save draft and continue", dialog);
+  assert.equal(departures, 0);
+  assert.match(dialog.querySelector('[role="alert"]').textContent, /Try again/);
+  scenario.draftResponse = undefined;
+  await click("Save draft and continue", dialog);
+  assert.equal(departures, 1);
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(JSON.parse(calls.at(-1).body).terms, "Revised payment terms");
+});
+
+test("discarding quotation edits restores the saved or prepared values", async () => {
+  const draftNavigationRef = React.createRef();
+  let departures = 0;
+
+  await render(
+    {},
+    {
+      draftNavigationRef,
+      inquiryQuote: {
+        arrangementEditor: true,
+        booking: { eventDays: [], timeZone: "Asia/Manila" },
+      },
+    },
+  );
+  await change("Terms", "Unsaved payment terms");
+  await click("Discard edits");
+  await click("Discard edits", document.querySelector("dialog"));
+  assert.equal(container.querySelector("textarea").value, "");
+  assert.equal(findButton("Discard edits").disabled, true);
+  await act(async () =>
+    draftNavigationRef.current.requestLeave(() => departures++),
+  );
+  assert.equal(departures, 1);
+  assert.ok(calls.every((request) => request.method === "GET"));
+});
+
+test("invalid prices identify the exact charge even when fee names match", async () => {
+  await render();
+  await click("Add fee");
+  await click("Add fee");
+  const editors = container.querySelectorAll(".quotation-inline-editor");
+  const secondFee = editors[2];
+
+  await change("Fixed price (PHP)", "invalid", secondFee);
+  await click("Save draft");
+  const invalidFields = container.querySelectorAll('[aria-invalid="true"]');
+
+  assert.equal(invalidFields.length, 1);
+  assert.ok(secondFee.contains(invalidFields[0]));
+  const description = document.getElementById(
+    invalidFields[0].getAttribute("aria-describedby"),
+  );
+
+  assert.match(description.textContent, /enter a non-negative amount/);
+  assert.ok(calls.every((request) => request.method === "GET"));
 });
 test("uncertain send retries the same request ID and retains review evidence", async () => {
   await render();
@@ -296,7 +435,18 @@ test("new daily fee uses a stable input ID across an uncertain send retry", asyn
   assert.equal(first.items[1].id, second.items[1].id);
 });
 test("successful replacement sends the supplied review IDs for the selected day", async () => {
-  await render();
+  await render(
+    {},
+    {
+      inquiryQuote: {
+        arrangementEditor: true,
+        booking: { eventDays: [], timeZone: "Asia/Manila" },
+      },
+    },
+  );
+  const status = container.querySelector(".quotation-status");
+
+  assert.equal(status.textContent, "");
   scenario.sendResponse = () =>
     response({ quotation: { ...offer, id: "quote-2", version: 2 } });
   await click("Send");
@@ -304,6 +454,8 @@ test("successful replacement sends the supplied review IDs for the selected day"
   assert.equal(request.eventDayId, "day-1");
   assert.deepEqual(request.expectedPendingReviewIds, ["review-1"]);
   assert.equal(request.currentOffer.id, "quote-1");
+  assert.equal(status, container.querySelector(".quotation-status"));
+  assert.equal(status.textContent, "Quotation version 2 sent.");
 });
 test("a saved draft never displays an estimate for different prepared prices", async () => {
   const drafted = { ...item, fixedPriceMinor: 10000 };

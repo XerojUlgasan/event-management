@@ -1,0 +1,70 @@
+.inquiry-event-day-card {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: 0.625rem;
+  align-items: center;
+  width: 100%;
+  min-height: 3.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-base);
+  text-align: start;
+}
+
+.inquiry-event-day-card > time {
+  display: grid;
+  place-content: center;
+  min-height: 2.5rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.inquiry-event-day-card > time small {
+  font-size: 0.625rem;
+  text-transform: uppercase;
+}
+
+.inquiry-event-day-card > span,
+.inquiry-event-day-card > span small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.25rem;
+}
+
+.inquiry-event-day-card > span {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.inquiry-event-day-card > span small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.inquiry-event-day-card > span small[data-ready="true"] {
+  color: var(--status-success-text);
+}
+
+.inquiry-event-day-card:hover:enabled,
+.inquiry-event-day-card[aria-pressed="true"] {
+  border-color: var(--border-emphasis);
+  background: var(--surface-muted);
+}
+
+.inquiry-event-day-card[aria-pressed="true"] time {
+  background: var(--accent);
+  color: var(--surface-base);
+}
+
+.inquiry-event-day-card[aria-pressed="true"] time small {
+  color: inherit;
+}
