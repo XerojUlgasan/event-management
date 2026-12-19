@@ -344,3 +344,19 @@ export const storedSectionsSchema = z
         });
     }
   });
+
+export function canvasServiceIds(
+  sections: Array<{
+    widgets: Array<{ type: string; serviceId?: string | null }>;
+  }>,
+) {
+  return new Set(
+    sections.flatMap((section) =>
+      section.widgets.flatMap((widget) =>
+        widget.type === "service" && widget.serviceId
+          ? [widget.serviceId.toLowerCase()]
+          : [],
+      ),
+    ),
+  );
+}

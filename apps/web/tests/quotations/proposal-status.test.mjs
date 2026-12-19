@@ -1033,46 +1033,65 @@ test("manual request requires distinct dates and submits each selected day", asy
     conversationId: "manual",
     onClose() {},
   });
-  await change("Event type", "Wedding");
-  assert.equal(document.querySelector('[type="date"]').required, true);
-  await click("Continue");
-  assert.match(document.body.textContent, /date/i);
+  await click("Plan a custom event");
+  await click("Multi-day event");
+  await click("Next month");
+  const { earliestSelectableEventDate } = await server.ssrLoadModule(
+    "/src/lib/utils/booking-requests/booking-dates.ts",
+  );
+  const [year, month] = earliestSelectableEventDate().split("-").map(Number);
+
+  const dateEntries = [1, 3].map(
+    (day) => new Date(Date.UTC(year, month, day, 12)),
+  );
+
+  const label = new Intl.DateTimeFormat("en-PH", { dateStyle: "full" });
+  await click(label.format(dateEntries[0]));
+  assert.equal(
+    document.querySelectorAll('.ui-month-calendar-day[aria-pressed="true"]')
+      .length,
+    1,
+  );
+  await click(label.format(dateEntries[0]));
+  const confirmation = [...document.querySelectorAll("dialog[open]")].at(-1);
+  assert.match(confirmation.textContent, /Remove/);
+
+  const cancel = [...confirmation.querySelectorAll("button")].find(
+    (item) => item.textContent.trim() === "Cancel",
+  );
+
+  await act(async () => cancel.click());
+  assert.equal(
+    document.querySelectorAll('.ui-month-calendar-day[aria-pressed="true"]')
+      .length,
+    1,
+  );
   assert.deepEqual(writes(), []);
-  await change("Event date", "2099-05-23");
-  await click("Add another day");
-  const dates = [...document.querySelectorAll('[type="date"]')];
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(dates[1], "2099-05-23");
-    dates[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-    dates[1].dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-  await click("Continue");
-  assert.match(document.body.textContent, /different date/i);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(dates[1], "2099-05-21");
-    dates[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-    dates[1].dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-  await click("Continue");
-  await change("Mobile number", "9171234567");
-  await click("Continue");
-  await click("Submit request");
+
+  await click(label.format(dateEntries[1]));
+  await change("Event type", "Wedding");
+  assert.equal((await change("Event type", "Wedding 2026")).value, "Wedding");
+  await change("Contact name", "");
+  await change("Phone number", "");
+  assert.equal((await change("Contact name", "Ana 123")).value, "");
+  assert.equal((await change("Phone number", "091712345678")).value, "");
+  await click("Go to extras");
+  assert.match(document.body.textContent, /Enter a contact name/);
+  assert.match(document.body.textContent, /Enter a phone number/);
+  assert.deepEqual(writes(), []);
+  await change("Contact name", "Ana Reyes");
+  await change("Phone number", "9171234567");
+  await click("Go to extras");
+  await click("Go to review");
+  await click("Submit booking request");
   const body = JSON.parse(writes()[0].body);
   assert.deepEqual(
     body.requestedDays.map(({ date }) => date),
-    ["2099-05-23", "2099-05-21"],
+    dateEntries.map((date) => date.toISOString().slice(0, 10)),
   );
   assert.equal(body.conversationId, "manual");
-  assert.match(
-    document.body.textContent,
-    /Your booking request has been submitted/,
-  );
+  assert.equal(body.phoneNumber, "+63 917 123 4567");
+  assert.match(document.body.textContent, /Booking request sent/);
 });
 
 test("missing daily proposal prevents quotation preparation", async () => {

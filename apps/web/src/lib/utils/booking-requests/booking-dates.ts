@@ -63,3 +63,16 @@ export function requestedDateErrors(
 
   return errors;
 }
+
+export function bookingDateLabel(date: string, full = false) {
+  const value = new Date(`${date}T12:00:00Z`);
+
+  return Number.isNaN(value.getTime())
+    ? "Date to be selected"
+    : new Intl.DateTimeFormat("en-PH", {
+        timeZone: "UTC",
+        month: full ? "long" : "short",
+        day: "numeric",
+        ...(full ? { weekday: "long", year: "numeric" } : {}),
+      }).format(value);
+}

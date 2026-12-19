@@ -1,3 +1,4 @@
+import { quotationItemAmount } from "@event-management/contracts/quotations";
 import { createHash, randomUUID } from "node:crypto";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type {
@@ -6,12 +7,9 @@ import type {
 } from "@event-management/contracts/quotations";
 import { sql, type Transaction } from "kysely";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { canvasServiceIds } from "@event-management/contracts/catalog-canvas";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
-import {
-  findLatestSentQuotation,
-  quotationItemAmount,
-} from "../../data/quotations/find-quotation.js";
+import { findLatestSentQuotation } from "../../data/quotations/find-quotation.js";
 import type { Database } from "../../data/quotations/quotation-revision.js";
 import type { DB } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";

@@ -4,7 +4,7 @@ import {
   quotationSchema,
   type QuotationItemInput,
 } from "@event-management/contracts/quotations";
-import { quotationItemAmount } from "../src/data/quotations/find-quotation.js";
+import { quotationItemAmount } from "@event-management/contracts/quotations";
 import { draftRevision } from "../src/services/quotations/daily-quotation.js";
 import { z } from "zod";
 

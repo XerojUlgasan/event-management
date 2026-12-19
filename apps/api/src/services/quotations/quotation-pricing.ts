@@ -1,2 +1,2 @@
-export { quotationItemAmount } from "../../data/quotations/find-quotation.js";
+export { quotationItemAmount } from "@event-management/contracts/quotations";
 export { validateSendItems } from "./daily-quotation.js";

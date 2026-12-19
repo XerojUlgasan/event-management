@@ -7,6 +7,9 @@ export type MonthCalendarProps = {
   month: string;
   onMonthChange: (month: string) => void;
   selectedDate?: string;
+  selectedDates?: readonly string[];
+  minDate?: string;
+  showCounts?: boolean;
   onDateSelect: (date: string) => void;
   counts?: Record<string, number>;
   countLabel?: string;
@@ -23,6 +26,9 @@ export function MonthCalendar({
   month,
   onMonthChange,
   selectedDate,
+  selectedDates,
+  minDate,
+  showCounts = true,
   onDateSelect,
   counts = {},
   countLabel = "event day",
@@ -58,6 +64,7 @@ export function MonthCalendar({
           size="icon"
           variant="light"
           aria-label="Previous month"
+          disabled={Boolean(minDate && month <= minDate.slice(0, 7))}
           onClick={() => moveMonth(-1)}
         >
           <Icon name="chevron" className="ui-month-calendar-previous" />
@@ -73,20 +80,22 @@ export function MonthCalendar({
         </Button>
       </div>
       {caption && <div className="ui-month-calendar-caption">{caption}</div>}
-      <div
-        className="ui-month-calendar-legend"
-        aria-label={`Color scale: fewer to more ${countLabel}s`}
-      >
-        <span>Fewer</span>
-        {[0, 1, 2, 3, 4].map((level) => (
-          <i
-            key={level}
-            className={`ui-month-calendar-heat-${level}`}
-            aria-hidden="true"
-          />
-        ))}
-        <span>More</span>
-      </div>
+      {showCounts && (
+        <div
+          className="ui-month-calendar-legend"
+          aria-label={`Color scale: fewer to more ${countLabel}s`}
+        >
+          <span>Fewer</span>
+          {[0, 1, 2, 3, 4].map((level) => (
+            <i
+              key={level}
+              className={`ui-month-calendar-heat-${level}`}
+              aria-hidden="true"
+            />
+          ))}
+          <span>More</span>
+        </div>
+      )}
       {loading && (
         <p className="ui-month-calendar-status" role="status">
           Loading calendar…
@@ -112,14 +121,17 @@ export function MonthCalendar({
           const label = new Intl.DateTimeFormat("en-PH", {
             dateStyle: "full",
           }).format(new Date(year, monthNumber - 1, index + 1));
-          const showCount = !loading && !error;
+          const showCount = showCounts && !loading && !error;
 
           return (
             <Button
               variant="plain"
               key={date}
               className={`ui-month-calendar-day ui-month-calendar-heat-${showCount ? Math.min(count, 4) : 0}`}
-              aria-pressed={selectedDate === date}
+              aria-pressed={
+                selectedDates?.includes(date) ?? selectedDate === date
+              }
+              disabled={Boolean(minDate && date < minDate)}
               aria-current={date === today ? "date" : undefined}
               aria-label={`${label}${showCount ? `, ${count} ${countLabel}${count === 1 ? "" : "s"}` : ""}`}
               onClick={() => onDateSelect(date)}

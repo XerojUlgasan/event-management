@@ -53,7 +53,7 @@
   overflow: auto;
   scrollbar-width: thin;
   overscroll-behavior: contain;
-  scroll-padding-block: 12px;
+  scroll-padding-block: 120px 12px;
 }
 
 .salikha-inquiry-body p,
@@ -228,21 +228,6 @@
   min-width: 0;
 }
 
-.salikha-inquiry-picker .segmented-tabs {
-  flex-wrap: nowrap;
-  background: var(--surface-muted);
-}
-
-.salikha-inquiry-picker .segmented-tabs > button {
-  min-height: 36px;
-  padding-inline: 4px;
-  font-size: 0.875rem;
-}
-
-.salikha-inquiry-picker .segmented-tabs > button:hover {
-  color: var(--text-primary);
-}
-
 .salikha-inquiry-picker {
   display: grid;
   gap: 12px;
@@ -306,8 +291,7 @@
   background: var(--status-success-surface);
 }
 
-.salikha-inquiry-offering-art,
-.salikha-inquiry-category-art {
+.salikha-inquiry-offering-art {
   display: grid;
   place-items: center;
   width: 100%;
@@ -319,8 +303,7 @@
   background: var(--surface-muted);
 }
 
-.salikha-inquiry-offering-art .ui-catalog-thumbnail,
-.salikha-inquiry-category-art .ui-catalog-thumbnail {
+.salikha-inquiry-offering-art .ui-catalog-thumbnail {
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -375,86 +358,9 @@
   text-align: left;
 }
 
-.salikha-inquiry-category-art {
-  border-radius: 0;
-  aspect-ratio: 1.55;
-}
-
-.salikha-inquiry-category-copy {
-  display: grid;
-  gap: 6px;
-  padding: 14px;
-  color: var(--text-muted);
-  font-size: 0.875rem;
-}
-
-.salikha-inquiry-category-copy strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-primary);
-  font: 500 clamp(1.125rem, 3vw, 1.5rem) / 1.15 var(--font-serif);
-}
-
-.salikha-inquiry-category-copy strong .icon {
-  flex-shrink: 0;
-  color: var(--status-success-dark);
-}
-
-.salikha-inquiry-category-copy strong > :last-child {
-  margin-inline-start: auto;
-}
-
-.salikha-inquiry-review-section {
-  display: grid;
-  gap: 8px;
-  padding-block-end: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.salikha-inquiry-review-section:last-child {
-  border-bottom: 0;
-}
-
-.salikha-inquiry-section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.salikha-inquiry-section-heading h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.salikha-inquiry-section-heading .button {
-  min-height: 44px;
-  color: var(--status-success-dark);
-}
-
 .salikha-inquiry-display-item {
   grid-template-columns: 58px minmax(0, 1fr) auto;
   min-height: 53px;
-}
-
-.salikha-inquiry-display-notes {
-  grid-column: 2 / -1;
-}
-
-.salikha-inquiry .salikha-inquiry-quote {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-}
-
-.salikha-inquiry-quote svg {
-  flex: none;
-  color: var(--status-success-dark);
 }
 
 .salikha-inquiry-more > summary {
@@ -477,30 +383,11 @@
   font-size: 0.875rem;
 }
 
-.salikha-inquiry-form,
-.salikha-inquiry-field-review {
+.salikha-inquiry-form {
   display: grid;
   gap: 12px;
   min-width: 0;
   margin: 0;
-}
-
-.salikha-inquiry-field-review > div {
-  display: grid;
-  grid-template-columns: 8.25rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-}
-
-.salikha-inquiry-field-review dt {
-  color: var(--text-muted);
-  font-size: 0.875rem;
-}
-
-.salikha-inquiry-field-review dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .salikha-inquiry-pair {
@@ -509,37 +396,10 @@
   gap: 12px;
 }
 
-.salikha-inquiry-dates {
-  display: grid;
-  min-width: 0;
-  gap: 10px;
-  margin: 0;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-}
-
-.salikha-inquiry-dates > .button {
-  justify-self: start;
-}
-
 .salikha-inquiry-date {
   display: flex;
   align-items: end;
   gap: 8px;
-}
-
-.salikha-inquiry-date .ui-field {
-  flex: 1;
-}
-
-.salikha-inquiry-reference {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  color: var(--text-muted);
-  font-size: 0.875rem;
 }
 
 @media (max-width: 600px) {
@@ -578,11 +438,6 @@
     grid-template-columns: 1fr;
   }
 
-  .salikha-inquiry-field-review > div {
-    grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr);
-    gap: 6px;
-  }
-
   .salikha-inquiry-actions {
     flex-basis: 100%;
   }
@@ -606,22 +461,6 @@
     align-items: stretch;
     align-content: stretch;
     min-height: 98px;
-  }
-
-  .salikha-inquiry-category-art {
-    aspect-ratio: auto;
-    height: 100%;
-    position: relative;
-  }
-
-  .salikha-inquiry-category-art .ui-catalog-thumbnail {
-    position: absolute;
-    inset: 0;
-  }
-
-  .salikha-inquiry-category-copy {
-    align-content: center;
-    padding: 10px;
   }
 
   .salikha-inquiry-progress li {
@@ -667,5 +506,284 @@
       opacity: 1;
       transform: translateY(0);
     }
+  }
+}
+
+.modal.booking-flow {
+  width: min(100%, 38rem);
+  min-width: 0;
+}
+
+.booking-flow > .modal-title {
+  font-family: var(--font-sans);
+  font-size: clamp(1.375rem, 4vw, 1.875rem);
+  font-weight: 650;
+}
+
+.booking-flow .salikha-inquiry-progress li {
+  position: relative;
+  display: grid;
+}
+
+.booking-flow .salikha-inquiry-progress li::after {
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 21px);
+  width: calc(100% - 36px);
+}
+
+.booking-flow .salikha-inquiry-progress button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+  padding: 0;
+  min-height: 48px;
+  font-size: 0.8125rem;
+  opacity: 1;
+}
+
+.booking-flow .salikha-inquiry-progress button > span {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+}
+
+.booking-flow .salikha-inquiry-progress button[aria-current="step"] > span {
+  background: var(--text-primary);
+  color: var(--surface-base);
+  border-color: var(--text-primary);
+}
+
+.booking-flow .salikha-inquiry-progress button[data-complete] > span {
+  background: var(--surface-muted);
+}
+
+.booking-flow .salikha-inquiry-categories {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 27rem);
+  margin-inline: auto;
+  gap: 12px;
+}
+
+.booking-flow .salikha-inquiry-category {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100px;
+  gap: 4px;
+  padding: 12px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.booking-flow .salikha-inquiry-category > span,
+.booking-flow small {
+  color: var(--text-muted);
+}
+
+.booking-flow .salikha-inquiry-category > strong {
+  font-size: 1.05rem;
+}
+
+.booking-flow-custom,
+.booking-flow-apply {
+  justify-self: center;
+  min-height: 44px;
+}
+
+.booking-flow .salikha-inquiry-search {
+  position: static;
+}
+
+.booking-flow .salikha-inquiry-catalog-cards > li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 92px;
+}
+
+.booking-flow .ui-month-calendar-day {
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+}
+
+.booking-flow-daybar {
+  position: sticky;
+  top: -1px;
+  z-index: 2;
+  min-width: 0;
+  padding: 4px 0;
+  background: var(--surface-base);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.booking-flow-day-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  overflow-x: auto;
+}
+
+.booking-flow-day-tabs > .button {
+  display: grid;
+  flex: 1 0 auto;
+  justify-items: center;
+  gap: 0;
+  min-width: 76px;
+  min-height: 44px;
+  padding: 4px 8px;
+}
+
+.booking-flow-day-tabs small {
+  color: inherit;
+}
+
+.booking-flow-current {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 44px;
+}
+
+.booking-flow-current > strong {
+  font-size: 1rem;
+}
+
+.booking-flow-current .button {
+  min-height: 40px;
+  padding-inline: 0;
+}
+
+.booking-flow-dates,
+.booking-flow-selections,
+.booking-flow-keep-dates {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.booking-flow-dates {
+  width: min(100%, 29rem);
+  margin-inline: auto;
+}
+
+.booking-flow-date-edits {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.booking-flow-date-edits li,
+.booking-flow-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.booking-flow-date-edits .button,
+.booking-flow-selections > .button,
+.booking-flow-line .button {
+  min-height: 44px;
+}
+
+.booking-flow .ui-month-calendar-day[aria-pressed="true"] {
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+  color: var(--surface-base);
+}
+
+.booking-flow .ui-month-calendar-day:disabled {
+  opacity: 0.4;
+}
+
+.booking-flow-review {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.booking-flow-review small {
+  display: block;
+}
+
+.booking-flow-shared,
+.booking-flow-estimate {
+  display: grid;
+  gap: 8px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-panel);
+  padding: 12px;
+  margin-block: 8px;
+}
+
+.booking-flow-disclosure {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.booking-flow-disclosure > summary {
+  display: grid;
+  grid-template-columns: minmax(3.45rem, auto) minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px 2px;
+  cursor: pointer;
+}
+
+.booking-flow-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.booking-flow-disclosure[open] > summary > .icon {
+  transform: rotate(90deg);
+}
+
+.booking-flow-disclosure > summary:hover {
+  background: var(--surface-subtle);
+}
+
+.booking-flow-disclosure-content {
+  display: grid;
+  gap: 7px;
+  padding: 2px 4px 10px;
+  white-space: pre-line;
+}
+
+.booking-flow-contact > summary {
+  grid-template-columns: auto minmax(0, 1fr) 16px;
+}
+
+.booking-flow-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.booking-flow-total {
+  text-align: right;
+  font-size: clamp(1.125rem, 4vw, 1.625rem);
+}
+
+@media (max-width: 450px) {
+  .booking-flow
+    .salikha-inquiry-catalog-cards
+    .salikha-inquiry-offering-state
+    > span {
+    display: none;
+  }
+
+  .booking-flow-disclosure > summary {
+    font-size: 0.8125rem;
   }
 }

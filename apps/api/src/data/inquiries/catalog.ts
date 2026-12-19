@@ -5,7 +5,7 @@ import type {
 } from "@event-management/contracts/inquiry-desk";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { canvasServiceIds } from "@event-management/contracts/catalog-canvas";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type CatalogKind = InquiryCatalogItem["kind"];

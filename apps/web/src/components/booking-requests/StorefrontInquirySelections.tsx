@@ -6,12 +6,10 @@ import {
   Icon,
   Input,
   SearchField,
-  Tabs,
   type IconName,
 } from "@event-management/ui";
 import { catalogCollections } from "@event-management/contracts/organizer-catalog";
 import {
-  MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
@@ -19,7 +17,6 @@ import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
   inquiryChoices,
-  inquiryCollections,
   type InquiryCollection,
   type InquirySelections,
   type InquiryValidationErrors,
@@ -52,47 +49,27 @@ function artwork(item?: StorefrontListing) {
 }
 
 export function InquiryCategoryCards({
-  items,
+  collections,
   onChoose,
 }: {
-  items: readonly StorefrontListing[];
+  collections: readonly InquiryCollection[];
   onChoose: (collection: InquiryCollection) => void;
 }) {
-  const descriptionId = useId();
-
   return (
     <div className="salikha-inquiry-categories">
-      {inquiryCollections.map((collection) => {
+      {collections.map((collection) => {
         const { icon, description } = categoryInfo[collection];
-
-        const image = artwork(
-          items.find((item) => item.collection === collection && item.imageUrl),
-        );
 
         return (
           <Button
             variant="plain"
             key={collection}
             className="salikha-inquiry-category"
-            aria-label={catalogCollections[collection]}
-            aria-describedby={`${descriptionId}-${collection}`}
             onClick={() => onChoose(collection)}
           >
-            <span className="salikha-inquiry-category-art" aria-hidden="true">
-              {image ? (
-                <CatalogThumbnail src={image} />
-              ) : (
-                <Icon name={icon} size={32} />
-              )}
-            </span>
-            <span className="salikha-inquiry-category-copy">
-              <strong>
-                <Icon name={icon} size={19} />
-                {catalogCollections[collection]}
-                <Icon name="arrow" size={16} />
-              </strong>
-              <span id={`${descriptionId}-${collection}`}>{description}</span>
-            </span>
+            <Icon name={icon} size={29} />
+            <strong>{catalogCollections[collection]}</strong>
+            <span>{description}</span>
           </Button>
         );
       })}
@@ -105,11 +82,13 @@ export function InquiryOffering({
   listing,
   collection,
   description = false,
+  showPrice = true,
 }: {
   item: { name: string };
   listing?: StorefrontListing;
   collection: InquiryCollection;
   description?: boolean;
+  showPrice?: boolean;
 }) {
   const image = artwork(listing);
   const price = listing && organizerListingPrice(listing);
@@ -136,9 +115,11 @@ export function InquiryOffering({
             {listing.description}
           </span>
         )}
-        <span className="salikha-inquiry-offering-price">
-          {price ?? "Price on request"}
-        </span>
+        {showPrice && (
+          <span className="salikha-inquiry-offering-price">
+            {price ?? "Price on request"}
+          </span>
+        )}
       </span>
     </>
   );
@@ -147,22 +128,17 @@ export function InquiryOffering({
 export function StorefrontInquirySelections({
   items,
   selections,
-  collections,
-  primary = false,
-  replacingService = false,
+  collection,
+  pending,
   onSelect,
 }: {
   items: readonly StorefrontListing[];
   selections: InquirySelections;
-  collections: readonly InquiryCollection[];
-  primary?: boolean;
-  replacingService?: boolean;
+  collection: InquiryCollection;
+  pending?: boolean;
   onSelect: (item: StorefrontListing) => void;
 }) {
-  const [active, setActive] = useState<InquiryCollection>();
   const [search, setSearch] = useState("");
-  const collection =
-    active && collections.includes(active) ? active : collections[0];
   const label = catalogCollections[collection];
   const searchQuery = search.trim().toLowerCase();
 
@@ -177,36 +153,15 @@ export function StorefrontInquirySelections({
   const selected = inquiryChoices(selections, collection);
   const atServiceLimit =
     collection === "services" &&
-    !replacingService &&
     selections.services.length >= MAX_BOOKING_ADDON_SERVICES;
 
   return (
     <section aria-label="Organizer catalog" className="salikha-inquiry-picker">
-      {collections.length > 1 && (
-        <Tabs
-          aria-label="Additional categories"
-          variant="segmented"
-          items={collections.map((value) => {
-            const count = inquiryChoices(selections, value).length;
-
-            return {
-              value,
-              label: count
-                ? `${catalogCollections[value]} (${count})`
-                : catalogCollections[value],
-            };
-          })}
-          active={collection}
-          onChange={(value) => {
-            setActive(collections.find((category) => category === value));
-            setSearch("");
-          }}
-        />
-      )}
       <div className="salikha-inquiry-search">
         <SearchField
           type="search"
-          placeholder={`Search ${label.toLowerCase()}`}
+          ariaLabel={`Search ${label.toLowerCase()}`}
+          placeholder={`Search ${label.toLowerCase()}…`}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -222,23 +177,15 @@ export function StorefrontInquirySelections({
           {results.map((item) => {
             const picked = selected.some(({ id }) => id === item.id);
 
-            const action = primary
-              ? "Select"
-              : picked
-                ? "Remove"
-                : collection !== "services" && selected.length
-                  ? "Replace"
-                  : "Add";
-
             return (
               <li key={item.id}>
                 <Button
                   variant="plain"
                   className="salikha-inquiry-offering"
-                  aria-label={`${action} ${item.name}`}
+                  aria-label={item.name}
                   aria-pressed={picked}
                   onClick={() => onSelect(item)}
-                  disabled={atServiceLimit && !picked}
+                  disabled={pending || (atServiceLimit && !picked)}
                 >
                   <InquiryOffering
                     item={item}
@@ -249,7 +196,13 @@ export function StorefrontInquirySelections({
                   <span className="salikha-inquiry-offering-state">
                     {picked && <span>Selected</span>}
                     <Icon
-                      name={picked ? "check" : primary ? "chevron" : "plus"}
+                      name={
+                        picked
+                          ? "check"
+                          : collection === "services"
+                            ? "plus"
+                            : "chevron"
+                      }
                       size={17}
                     />
                   </span>
@@ -272,13 +225,11 @@ export function StorefrontInquirySelections({
 export function InquirySelectionSummary({
   selections,
   heading = "Your selections",
-  protectedService,
   errors,
   onChange,
 }: {
   selections: InquirySelections;
   heading?: string;
-  protectedService?: string;
   errors?: InquiryValidationErrors;
   onChange?: (selections: InquirySelections) => void;
 }) {
@@ -302,6 +253,11 @@ export function InquirySelectionSummary({
   return (
     <section className="salikha-inquiry-selections" aria-labelledby={headerId}>
       <h3 id={headerId}>{heading}</h3>
+      {errors?.services && (
+        <p className="ui-field-error" role="alert">
+          {errors.services}
+        </p>
+      )}
       {!pkg && !venue && !services.length ? (
         <p className="salikha-note">No catalog selections for this day.</p>
       ) : (
@@ -332,11 +288,16 @@ export function InquirySelectionSummary({
               )}
             </li>
           )}
-          {services.map(({ id, name, requestedHours, notes }) => (
-            <li key={id}>
+          {services.map(({ id, name, requestedHours, notes }, index) => (
+            <li key={`${id}-${index}`}>
               <span className="salikha-inquiry-kind">Service</span>
               <div>
                 <strong>{name}</strong>
+                {errors?.[`service-${id}`] && (
+                  <p className="ui-field-error" role="alert">
+                    {errors[`service-${id}`]}
+                  </p>
+                )}
                 {onChange ? (
                   <>
                     <FormField
@@ -357,16 +318,16 @@ export function InquirySelectionSummary({
                           {...props}
                           name={`requestedHours-${id}`}
                           autoComplete="off"
-                          type="number"
-                          min={1}
-                          max={MAX_BOOKING_ADDON_HOURS}
-                          step={1}
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
                           value={requestedHours ?? ""}
-                          onChange={(event) =>
-                            updateService(id, {
-                              requestedHours: event.target.value,
-                            })
-                          }
+                          onChange={(event) => {
+                            const requestedHours = event.target.value;
+
+                            if (/^[0-9]*$/.test(requestedHours))
+                              updateService(id, { requestedHours });
+                          }}
                         />
                       )}
                     </FormField>
@@ -405,7 +366,7 @@ export function InquirySelectionSummary({
                   </>
                 )}
               </div>
-              {onChange && protectedService !== id && (
+              {onChange && (
                 <Remove
                   name={name.trim() || "service"}
                   onClick={() =>

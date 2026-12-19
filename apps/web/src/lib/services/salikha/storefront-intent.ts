@@ -1,4 +1,13 @@
-import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
+import { zonedInstant } from "../../utils/event-days/event-day-time";
+import {
+  bookingDraftFieldsSchema,
+  requestedDaySchema,
+  requestedDayServiceSchema,
+} from "@event-management/contracts/booking-draft";
+import {
+  formatPhilippineMobileStorage,
+  philippineMobileValidationMessage,
+} from "@event-management/contracts/philippine-mobile";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
@@ -44,7 +53,7 @@ export type InquiryFields = {
   [Field in keyof typeof inquiryFieldLimits]: string;
 } & { timeZone: string };
 
-export type InquirySelection = { id: string; name: string };
+export type InquirySelection = { id: string; name: string; updatedAt?: string };
 
 export type InquirySelections = {
   package?: InquirySelection;
@@ -56,6 +65,7 @@ export type InquiryDay = {
   id: string;
   date: string;
   guestCount: string;
+  startTime?: string;
   notes: string;
   selections: InquirySelections;
 };
@@ -65,6 +75,8 @@ export type InquiryDraft = {
   days: InquiryDay[];
   attempt?: { submissionKey: string; customerId: string };
   rejection?: string;
+  ownerId?: string | null;
+  progress?: BookingProgress;
 };
 
 export type InquiryValidationErrors = Partial<Record<string, string>>;
@@ -73,7 +85,44 @@ export const inquiryCollections = ["packages", "venues", "services"] as const;
 
 export type InquiryCollection = (typeof inquiryCollections)[number];
 
-export const maxInquiryGuests = 2147483647;
+export type BookingStep = "choose" | "details" | "extras" | "review";
+
+export type BookingProgress = {
+  step: BookingStep;
+  activeDayId?: string;
+  primary: InquiryCollection | null;
+  startingSelections: InquirySelections;
+  multi: boolean;
+};
+
+export function validBookingProgress(progress: BookingProgress) {
+  return (
+    progress &&
+    ["choose", "details", "extras", "review"].includes(progress.step) &&
+    (progress.activeDayId === undefined ||
+      typeof progress.activeDayId === "string") &&
+    (progress.primary === null || isInquiryCollection(progress.primary)) &&
+    typeof progress.multi === "boolean" &&
+    progress.startingSelections &&
+    Array.isArray(progress.startingSelections.services) &&
+    progress.startingSelections.services.length <= MAX_BOOKING_ADDON_SERVICES &&
+    [
+      progress.startingSelections.package,
+      progress.startingSelections.venue,
+      ...progress.startingSelections.services,
+    ].every(
+      (item) =>
+        item === undefined ||
+        (typeof item?.id === "string" && typeof item.name === "string"),
+    )
+  );
+}
+
+export const inquiryGuestInputPattern = "[0-9]{0,4}";
+
+export const inquiryGuestInput = new RegExp(`^${inquiryGuestInputPattern}$`);
+
+export const inquiryLetterInput = /^(?:\p{L}\p{M}*| )*$/u;
 
 export function isInquiryCollection(
   collection: string,
@@ -201,94 +250,205 @@ export function newInquiryDay(): InquiryDay {
 export function inquiryFieldErrors(
   fields: InquiryFields,
   days: InquiryDay[],
-  now = new Date(),
+  { now = new Date(), multi = days.length > 1 } = {},
 ) {
-  const errors: InquiryValidationErrors = {};
+  const dates = inquiryDateErrors(days, multi, now);
+  const errors: InquiryValidationErrors = {
+    ...dates,
+    eventType: fieldTextError(
+      fields.eventType,
+      inquiryFieldLimits.eventType,
+      "Enter an event type.",
+    ),
+    contactName: fieldTextError(
+      fields.contactName,
+      inquiryFieldLimits.contactName,
+      "Enter a contact name.",
+    ),
+    phoneNumber: fieldTextError(
+      fields.phoneNumber,
+      inquiryFieldLimits.phoneNumber,
+      "Enter a phone number.",
+    ),
+    budget: fieldTextError(fields.budget, inquiryFieldLimits.budget),
+    details: fieldTextError(
+      fields.details,
+      inquiryFieldLimits.details,
+      undefined,
+      true,
+    ),
+  };
 
-  if (!fields.eventType.trim()) errors.eventType = "Enter an event type.";
-
-  if (!fields.contactName.trim()) errors.contactName = "Enter a contact name.";
-
-  if (!isValidPhoneNumber(fields.phoneNumber))
-    errors.phoneNumber = "Enter a phone number with 7 to 15 digits.";
-
-  for (const [key, max] of Object.entries(inquiryFieldLimits)) {
-    const value = fields[key as keyof typeof inquiryFieldLimits];
-
-    if (value.length > max || value.includes("\0"))
-      errors[key] = `Use ${max} characters or fewer.`;
+  for (const field of ["eventType", "contactName"] as const) {
+    if (!errors[field] && !inquiryLetterInput.test(fields[field]))
+      errors[field] = "Use letters and spaces only.";
   }
 
-  if (!days.length || days.length > maxInquiryDates)
-    errors.days = `Choose between 1 and ${maxInquiryDates} event days.`;
+  if (!errors.phoneNumber)
+    errors.phoneNumber =
+      philippineMobileValidationMessage(
+        normalizeBookingMobile(fields.phoneNumber),
+      ) || undefined;
 
-  const dates = days.map((day) => day.date);
+  const validTimeZone = bookingDraftFieldsSchema.shape.timeZone.safeParse(
+    fields.timeZone,
+  ).success;
 
-  const earliest = earliestSelectableEventDate(now);
-  days.forEach((day, index) => {
-    const error = dateError(day.date, index, dates, earliest);
+  if (!validTimeZone)
+    errors.timeZone = "Close and reopen the draft to refresh your time zone.";
 
-    if (error) errors[`date-${day.id}`] = error;
-
-    const guests = Number(day.guestCount);
+  for (const day of days) {
+    if (day.startTime && !dates[`date-${day.id}`] && validTimeZone) {
+      try {
+        zonedInstant(`${day.date}T${day.startTime}`, fields.timeZone);
+      } catch (cause) {
+        errors[`startTime-${day.id}`] =
+          cause instanceof Error ? cause.message : "Check the start time.";
+      }
+    }
 
     if (
       day.guestCount &&
-      (!Number.isInteger(guests) || guests < 1 || guests > maxInquiryGuests)
+      (!inquiryGuestInput.test(day.guestCount) || Number(day.guestCount) < 1)
     )
-      errors[`guestCount-${day.id}`] =
-        `Enter a whole number from 1 to ${maxInquiryGuests}.`;
+      errors[`guestCount-${day.id}`] = "Enter a whole number from 1 to 9,999.";
 
-    if (
-      day.notes.includes("\0") ||
-      day.notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH
-    )
-      errors[`notes-${day.id}`] =
-        `Use ${MAX_SPECIAL_REQUESTS_LENGTH} characters or fewer.`;
+    errors[`notes-${day.id}`] = fieldTextError(
+      day.notes,
+      MAX_SPECIAL_REQUESTS_LENGTH,
+      undefined,
+      true,
+    );
 
     for (const [key, value] of Object.entries(
       inquirySelectionErrors(day.selections),
     ))
       errors[`${key}-${day.id}`] = value;
+  }
+
+  return Object.fromEntries(
+    Object.entries(errors).filter(([, message]) => message),
+  );
+}
+
+function fieldTextError(
+  value: string,
+  max: number,
+  required?: string,
+  multiline = false,
+) {
+  const checked = multiline ? value.replace(/[\t\n\r]/g, "") : value;
+
+  if (/\p{Cc}/u.test(checked))
+    return "Remove invalid characters from this field.";
+
+  if (value.trim().length > max) return `Use ${max} characters or fewer.`;
+
+  if (!value.trim()) return required;
+}
+
+function wholeNumberError(value: string | undefined, maximum: number) {
+  if (
+    value &&
+    (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > maximum)
+  )
+    return `Enter a whole number from 1 to ${maximum}.`;
+}
+
+export function inquiryDateErrors(
+  days: InquiryDay[],
+  multi: boolean,
+  now = new Date(),
+) {
+  const errors: InquiryValidationErrors = {};
+
+  const dates = days.map(({ date }) => date);
+
+  const count = dates.filter(Boolean).length;
+  const earliest = earliestSelectableEventDate(now);
+
+  if (days.length > maxInquiryDates)
+    errors.days = `Choose at most ${maxInquiryDates} event days.`;
+  else if (multi && count < 2)
+    errors.days = "Choose at least two dates for a multi-day event.";
+  else if (!multi && count !== 1)
+    errors.days = "Choose one date for a one-day event.";
+
+  days.forEach(({ id, date }, index) => {
+    const error = dateError(date, index, dates, earliest);
+
+    if (error) errors[`date-${id}`] = error;
   });
 
   return errors;
 }
 
-export function inquirySelectionErrors({ services }: InquirySelections) {
+export function bookingTimeZone(saved?: string) {
+  const valid = bookingDraftFieldsSchema.shape.timeZone.safeParse(saved);
+
+  return valid.success && valid.data
+    ? valid.data
+    : Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Manila";
+}
+
+/** Keep invalid or overlong numbers available for correction instead of truncating them. */
+export function normalizeBookingMobile(value: string) {
+  const compact = value.replace(/[\s().-]/g, "");
+
+  if (!/^(?:\+63)?\d*$/.test(compact)) return value;
+
+  return compact.replace(/^(?:\+63|63|0)/, "");
+}
+
+export function inquirySelectionErrors({
+  package: selectedPackage,
+  venue,
+  services,
+}: InquirySelections) {
   const errors: InquiryValidationErrors = {};
   const ids = new Set<string>();
 
   if (services.length > MAX_BOOKING_ADDON_SERVICES)
     errors.services = `Choose at most ${MAX_BOOKING_ADDON_SERVICES} services.`;
 
+  if (
+    selectedPackage &&
+    !requestedDaySchema.shape.packageId.safeParse(selectedPackage.id).success
+  )
+    errors.package = "Remove this package and choose it again.";
+
+  if (venue && !requestedDaySchema.shape.venueId.safeParse(venue.id).success)
+    errors.venue = "Remove this venue and choose it again.";
+
   for (const { id, requestedHours, notes } of services) {
-    if (ids.has(id.toLowerCase()))
+    if (!requestedDayServiceSchema.shape.serviceId.safeParse(id).success)
+      errors[`service-${id}`] = "Remove this service and choose it again.";
+    else if (ids.has(id.toLowerCase()))
       errors[`service-${id}`] = "Choose each service only once per day.";
 
     ids.add(id.toLowerCase());
-    const hours = Number(requestedHours);
 
-    if (
-      requestedHours &&
-      (!Number.isInteger(hours) || hours < 1 || hours > MAX_BOOKING_ADDON_HOURS)
-    )
-      errors[`requestedHours-${id}`] =
-        `Enter a whole number from 1 to ${MAX_BOOKING_ADDON_HOURS}.`;
+    const hoursError = wholeNumberError(
+      requestedHours,
+      MAX_BOOKING_ADDON_HOURS,
+    );
+    const notesError = fieldTextError(
+      notes ?? "",
+      MAX_SPECIAL_REQUESTS_LENGTH,
+      undefined,
+      true,
+    );
 
-    if (
-      notes &&
-      (notes.includes("\0") ||
-        notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH)
-    )
-      errors[`serviceNotes-${id}`] = "Check the service notes.";
+    if (hoursError) errors[`requestedHours-${id}`] = hoursError;
+
+    if (notesError) errors[`serviceNotes-${id}`] = notesError;
   }
 
   return errors;
 }
 
 export function inquiryPayload(
-  { fields, days }: InquiryDraft,
+  { fields, days, attempt: savedAttempt }: InquiryDraft,
   attempt: NonNullable<InquiryDraft["attempt"]>,
 ): OrganizerInquiryInput {
   return {
@@ -296,25 +456,39 @@ export function inquiryPayload(
     expectedCustomerId: attempt.customerId,
     eventType: fields.eventType.trim(),
     contactName: fields.contactName.trim(),
-    phoneNumber: fields.phoneNumber.trim(),
+    phoneNumber: savedAttempt
+      ? fields.phoneNumber.trim()
+      : formatPhilippineMobileStorage(
+          normalizeBookingMobile(fields.phoneNumber),
+        ),
     timeZone: fields.timeZone,
     budget: fields.budget.trim() || undefined,
     notes: fields.details.trim() || undefined,
-    // Browser keys identify unsaved rows only. The server assigns event day IDs.
-    requestedDays: days.map(({ date, guestCount, notes, selections }) => ({
-      date,
-      guestCount: guestCount ? Number(guestCount) : null,
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
-      packageId: selections.package?.id ?? null,
-      venueId: selections.venue?.id ?? null,
-      services: selections.services.map(
-        ({ id: serviceId, requestedHours, notes }) => ({
-          serviceId,
-          ...(requestedHours ? { requestedHours: Number(requestedHours) } : {}),
-          ...(notes?.trim() ? { notes: notes.trim() } : {}),
-        }),
-      ),
-    })),
+    requestedDays: days.map((day) => inquiryDayPayload(day, fields.timeZone)),
+  };
+}
+
+export function inquiryDayPayload(
+  { date, guestCount, notes, startTime, selections }: InquiryDay,
+  timeZone: string,
+): OrganizerInquiryInput["requestedDays"][number] {
+  // Browser keys identify unsaved rows only. The server assigns event day IDs.
+  return {
+    date,
+    guestCount: guestCount ? Number(guestCount) : null,
+    ...(startTime
+      ? { startsAt: zonedInstant(`${date}T${startTime}`, timeZone) }
+      : {}),
+    ...(notes.trim() ? { notes: notes.trim() } : {}),
+    packageId: selections.package?.id ?? null,
+    venueId: selections.venue?.id ?? null,
+    services: selections.services.map(
+      ({ id: serviceId, requestedHours, notes }) => ({
+        serviceId,
+        ...(requestedHours ? { requestedHours: Number(requestedHours) } : {}),
+        ...(notes?.trim() ? { notes: notes.trim() } : {}),
+      }),
+    ),
   };
 }
 
@@ -350,6 +524,8 @@ function readStoredDraft(
     !validSlug(context.organizerSlug) ||
     key !== storageKey(context) ||
     !draft?.fields ||
+    (draft.ownerId != null && typeof draft.ownerId !== "string") ||
+    (draft.progress !== undefined && !validBookingProgress(draft.progress)) ||
     !Object.keys(inquiryFieldLimits).every(
       (field) => typeof draft.fields[field] === "string",
     ) ||
@@ -372,6 +548,7 @@ function readStoredDraft(
       ids.has(day.id) ||
       typeof day.date !== "string" ||
       typeof day.guestCount !== "string" ||
+      (day.startTime !== undefined && typeof day.startTime !== "string") ||
       typeof day.notes !== "string" ||
       !day.selections ||
       !Array.isArray(day.selections.services) ||

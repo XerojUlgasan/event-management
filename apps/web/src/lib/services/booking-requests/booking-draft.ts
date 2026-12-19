@@ -1,3 +1,7 @@
+import {
+  validBookingProgress,
+  type BookingProgress,
+} from "../salikha/storefront-intent";
 import type { PublicPackage } from "../../data/catalog/packages";
 import type { PublicService } from "../../data/catalog/services";
 
@@ -6,9 +10,14 @@ export type BookingDraftDay = {
   date: string;
   guestCount: string;
   notes: string;
-  package: PublicPackage | null;
+  startTime?: string;
+  package: Pick<PublicPackage, "id" | "name" | "updatedAt"> | null;
   venue: { id: string; name: string } | null;
-  services: { service: PublicService; hours: string; notes: string }[];
+  services: {
+    service: Pick<PublicService, "id" | "name" | "updatedAt">;
+    hours: string;
+    notes: string;
+  }[];
 };
 
 export type BookingDraftFields = {
@@ -21,7 +30,9 @@ export type BookingDraftFields = {
   timeZone: string;
   submissionKey: string;
   attemptCustomerId?: string;
+  ownerId?: string | null;
   days: BookingDraftDay[];
+  progress?: BookingProgress;
 };
 
 export type BookingDraft = {
@@ -31,12 +42,12 @@ export type BookingDraft = {
 
 const KEY = "clemora-booking-draft-v2";
 
-function validPackage(item: PublicPackage | null) {
+function validPackage(item: BookingDraftDay["package"]) {
   return (
     item === null ||
     (typeof item?.id === "string" &&
       typeof item.updatedAt === "string" &&
-      Number.isInteger(item.maxGuests))
+      typeof item.name === "string")
   );
 }
 
@@ -45,7 +56,8 @@ function validFields(fields: BookingDraftFields | undefined) {
     !fields ||
     !Array.isArray(fields.days) ||
     fields.days.length < 1 ||
-    fields.days.length > 366
+    fields.days.length > 366 ||
+    (fields.progress !== undefined && !validBookingProgress(fields.progress))
   )
     return false;
 
@@ -64,8 +76,9 @@ function validFields(fields: BookingDraftFields | undefined) {
     return false;
 
   if (
-    fields.attemptCustomerId !== undefined &&
-    typeof fields.attemptCustomerId !== "string"
+    (fields.attemptCustomerId !== undefined &&
+      typeof fields.attemptCustomerId !== "string") ||
+    (fields.ownerId != null && typeof fields.ownerId !== "string")
   )
     return false;
 
@@ -79,6 +92,7 @@ function validFields(fields: BookingDraftFields | undefined) {
       ids.has(day.key) ||
       typeof day.date !== "string" ||
       typeof day.guestCount !== "string" ||
+      (day.startTime !== undefined && typeof day.startTime !== "string") ||
       typeof day.notes !== "string" ||
       !validPackage(day.package) ||
       !Array.isArray(day.services)
@@ -97,19 +111,30 @@ function validFields(fields: BookingDraftFields | undefined) {
       ({ service, hours, notes }) =>
         typeof service?.id === "string" &&
         typeof service.name === "string" &&
+        (service.updatedAt === undefined ||
+          typeof service.updatedAt === "string") &&
         typeof hours === "string" &&
         typeof notes === "string",
     );
   });
 }
 
-export function readBookingDraft(): BookingDraft | null {
+function storageKey(conversationId?: string) {
+  return conversationId ? `${KEY}:${conversationId}` : KEY;
+}
+
+export function readBookingDraft(conversationId?: string): BookingDraft | null {
   try {
     const draft = JSON.parse(
-      sessionStorage.getItem(KEY) || "null",
+      sessionStorage.getItem(storageKey(conversationId)) || "null",
     ) as BookingDraft | null;
 
-    if (!draft || !validPackage(draft.item) || !validFields(draft.fields))
+    if (
+      !draft ||
+      !validPackage(draft.item) ||
+      (draft.item !== null && !Number.isInteger(draft.item.maxGuests)) ||
+      !validFields(draft.fields)
+    )
       return null;
 
     return draft;
@@ -118,10 +143,10 @@ export function readBookingDraft(): BookingDraft | null {
   }
 }
 
-export function clearBookingDraft() {
-  sessionStorage.removeItem(KEY);
+export function clearBookingDraft(conversationId?: string) {
+  sessionStorage.removeItem(storageKey(conversationId));
 }
 
-export function saveBookingDraft(draft: BookingDraft) {
-  sessionStorage.setItem(KEY, JSON.stringify(draft));
+export function saveBookingDraft(draft: BookingDraft, conversationId?: string) {
+  sessionStorage.setItem(storageKey(conversationId), JSON.stringify(draft));
 }

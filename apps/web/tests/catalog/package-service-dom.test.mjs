@@ -954,28 +954,50 @@ test("Messages keeps the chosen storefront package across searches and submits t
 
   await click("Create booking request");
   assert.match(document.querySelector("dialog").textContent, /To Test Events/);
-  const day = container.querySelector('[aria-label="Event day 1"]');
-  await act(async () => day.querySelector("summary").click());
-  await click("Packages");
-  await click(`Add ${packageItem.name}`);
+  await click("PackagesFind a package for your celebration.");
+  await change("Search packages", "no match");
+  assert.match(document.body.textContent, /No packages match your search/);
+  await change("Search packages", packageItem.name);
+  await click(packageItem.name);
+
+  const { earliestSelectableEventDate } = await server.ssrLoadModule(
+    "/src/lib/utils/booking-requests/booking-dates.ts",
+  );
+  const eventDate = earliestSelectableEventDate();
+  const dateButton = document.querySelector(
+    ".ui-month-calendar-day:not(:disabled)",
+  );
+  assert.ok(dateButton);
+  await act(async () => dateButton.click());
+  await click("Change package");
   await change("Search packages", "no match");
   assert.equal(catalogLoads, 1);
   assert.match(document.body.textContent, /No packages match your search/);
-  assert.match(day.textContent, /Celebration/);
+  await act(async () => {
+    const activeDialog = document.querySelector("dialog[open]");
+    [...activeDialog.querySelectorAll("button")]
+      .find(({ textContent }) => textContent.trim() === "Back")
+      .click();
+  });
+
+  assert.match(
+    document.querySelector("dialog[open]").textContent,
+    /Celebration/,
+  );
   await change("Event type", "Wedding");
   await change("Contact name", "Test Customer");
   await change("Phone number", "09123456789");
-  await change("Event date 1", "2099-07-08");
-  await click("Review booking request");
-  assert.match(document.body.textContent, /Review your booking request/);
+  await click("Continue to extras");
+  await click("Review booking");
+  assert.match(document.body.textContent, /Review your request/);
   assert.match(document.body.textContent, /Celebration/);
   assert.deepEqual(posts, []);
   assert.deepEqual(submitted, []);
-  await click("Submit Booking Request");
+  await click("Submit booking request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].conversationId, conversation.id);
   assert.equal(posts[0].requestedDays.length, 1);
-  assert.equal(posts[0].requestedDays[0].date, "2099-07-08");
+  assert.equal(posts[0].requestedDays[0].date, eventDate);
   assert.equal(posts[0].requestedDays[0].packageId, packageItem.id);
   assert.deepEqual(submitted, [conversation.id]);
 });
