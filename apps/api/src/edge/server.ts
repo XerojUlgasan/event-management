@@ -88,10 +88,26 @@ const bodyLimits: Partial<
   packages: [
     { path: "/admin/packages", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
     { path: "/admin/packages/*", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
+    {
+      path: "/admin/organizer-catalog/packages",
+      maxSize: CATALOG_JSON_BODY_LIMIT_BYTES,
+    },
+    {
+      path: "/admin/organizer-catalog/packages/*",
+      maxSize: CATALOG_JSON_BODY_LIMIT_BYTES,
+    },
   ],
   services: [
     { path: "/admin/services", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
     { path: "/admin/services/*", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },
+    {
+      path: "/admin/organizer-catalog/services",
+      maxSize: CATALOG_JSON_BODY_LIMIT_BYTES,
+    },
+    {
+      path: "/admin/organizer-catalog/services/*",
+      maxSize: CATALOG_JSON_BODY_LIMIT_BYTES,
+    },
   ],
   venues: [
     { path: "/admin/venues", maxSize: CATALOG_JSON_BODY_LIMIT_BYTES },

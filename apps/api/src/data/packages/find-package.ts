@@ -3,11 +3,18 @@ import type { DB } from "../../db/types.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
-export function findPackageData(db: Database, id: string) {
+export function findPackageData(
+  db: Database,
+  id: string,
+  organizerId?: string,
+) {
   return db
     .selectFrom("packages")
     .selectAll()
     .where("package_type", "=", "catalog")
     .where("id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("organizer_id", "=", organizerId!),
+    )
     .executeTakeFirst();
 }

@@ -7,9 +7,13 @@ export const createServiceData = (
   db: Transaction<DB>,
   data: ServiceContent,
   slug: string,
+  organizerId?: string,
 ) =>
   db
     .insertInto("services")
-    .values(columns(data, slug))
+    .values({
+      ...columns(data, slug),
+      ...(organizerId ? { organizer_id: organizerId } : {}),
+    })
     .returningAll()
     .executeTakeFirstOrThrow();

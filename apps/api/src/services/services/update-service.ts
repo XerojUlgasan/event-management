@@ -23,12 +23,13 @@ export async function updateServiceService(
   id: string,
   data: ServiceContent & { expectedUpdatedAt: string },
   actorId: string,
+  organizerId?: string,
 ) {
   let previousMedia: string[] = [];
 
   try {
     const outcome = await db.transaction().execute(async (trx) => {
-      const current = await lockServiceData(trx, id);
+      const current = await lockServiceData(trx, id, organizerId);
 
       if (!current) return error("Service not found", 404);
 
@@ -40,7 +41,12 @@ export async function updateServiceService(
 
       const sections =
         data.sections ??
-        (await readCatalogSectionsService(trx, { kind: "service", id }));
+        (await readCatalogSectionsService(
+          trx,
+          { kind: "service", id },
+          organizerId,
+          organizerId ? { includeDrafts: true } : undefined,
+        ));
 
       if (
         !sections.some((s) =>
@@ -50,13 +56,21 @@ export async function updateServiceService(
         return error("A service photo is required", 400);
 
       const title = catalogTitle(data.name);
+      if (organizerId) title.slug = current.slug;
 
-      if (await findCatalogTitleData(trx, "services", title, id))
+      if (await findCatalogTitleData(trx, "services", title, id, organizerId))
         return error("A service with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      await validateCatalogThumbnail(trx, actorId, data, current);
-      const row = await updateServiceData(trx, id, data, title.slug, now);
+      await validateCatalogThumbnail(trx, actorId, data, current, organizerId);
+      const row = await updateServiceData(
+        trx,
+        id,
+        data,
+        title.slug,
+        now,
+        organizerId,
+      );
 
       if (data.sections !== undefined)
         previousMedia = await replaceCatalogSectionsService(
@@ -69,6 +83,8 @@ export async function updateServiceService(
           },
           { sections },
           actorId,
+          undefined,
+          organizerId ? { enforceOrganizerScope: true } : undefined,
         );
 
       if (current.thumbnail_media_id)
@@ -81,7 +97,13 @@ export async function updateServiceService(
           serviceId: id,
         });
 
-      return serviceAdminDto(trx, row);
+      return serviceAdminDto(
+        trx,
+        row,
+        false,
+        undefined,
+        organizerId ? { organizerId, includeDrafts: true } : undefined,
+      );
     });
 
     if (!("status" in outcome)) {

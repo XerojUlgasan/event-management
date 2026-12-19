@@ -4,8 +4,20 @@ import { findServiceData } from "../../data/services/find-service.js";
 import { error } from "../packages/package-rules.js";
 import { serviceAdminDto } from "./service-response.js";
 
-export async function getAdminServiceService(db: Kysely<DB>, id: string) {
-  const s = await findServiceData(db, id);
+export async function getAdminServiceService(
+  db: Kysely<DB>,
+  id: string,
+  organizerId?: string,
+) {
+  const s = await findServiceData(db, id, organizerId);
 
-  return s ? serviceAdminDto(db, s) : error("Service not found", 404);
+  return s
+    ? serviceAdminDto(
+        db,
+        s,
+        false,
+        undefined,
+        organizerId ? { organizerId, includeDrafts: true } : undefined,
+      )
+    : error("Service not found", 404);
 }

@@ -2,6 +2,7 @@ import type { Kysely, Selectable, Transaction } from "kysely";
 import type { DB, Services } from "../../db/types.js";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
+import type { CatalogResponseOptions } from "../packages/package-response.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
@@ -10,7 +11,10 @@ export async function serviceAdminDto(
   s: Selectable<Services>,
   publicRead = false,
   resolvedSections?: Awaited<ReturnType<typeof readCatalogSectionsService>>,
+  options?: CatalogResponseOptions,
 ) {
+  const organizerId =
+    options?.organizerId ?? (publicRead ? s.organizer_id : undefined);
   const sections =
     resolvedSections ??
     (await readCatalogSectionsService(
@@ -19,7 +23,8 @@ export async function serviceAdminDto(
         kind: "service",
         id: s.id,
       },
-      publicRead ? s.organizer_id : undefined,
+      organizerId,
+      options?.includeDrafts ? { includeDrafts: true } : undefined,
     ));
   const thumbnailUrl = s.thumbnail_media_id
     ? `/v1/catalog-media/${s.thumbnail_media_id}`
