@@ -1,7 +1,6 @@
 import { sql, type Transaction } from "kysely";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import type { DB } from "../../db/types.js";
-import { canvasContainsMedia } from "../catalog-media/canvas-reference.js";
 import type { CanvasOwner, Database } from "./catalog-canvas-types.js";
 
 export async function readStoredCanvasData(db: Database, owner: CanvasOwner) {
@@ -85,25 +84,6 @@ export const lockCanvasPackageData = (db: Transaction<DB>, id: string) =>
     .where("id", "=", id)
     .forUpdate()
     .executeTakeFirst();
-
-export async function findCanvasMediaOwnersData(
-  db: Transaction<DB>,
-  id: string,
-) {
-  const ref = sql`${id}`;
-  const packageRefs = await db
-    .selectFrom("packages as p")
-    .select("p.id")
-    .where(canvasContainsMedia(sql.ref("p.canvas"), ref))
-    .execute();
-  const serviceRefs = await db
-    .selectFrom("services as s")
-    .select("s.id")
-    .where(canvasContainsMedia(sql.ref("s.canvas"), ref))
-    .execute();
-
-  return { packageRefs, serviceRefs };
-}
 
 export async function updateStoredCanvasData(
   db: Transaction<DB>,

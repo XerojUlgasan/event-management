@@ -3,10 +3,10 @@ import { useRef, useState } from "react";
 import type { PointerEvent } from "react";
 
 const widgetTools = [
-  { type: "photo", icon: "image", label: "Add photo" },
-  { type: "markdown", icon: "text", label: "Add Markdown" },
-  { type: "video", icon: "video", label: "Add video" },
-  { type: "service", icon: "box", label: "Add service" },
+  { type: "photo", icon: "image", label: "Add photo", title: "Photo" },
+  { type: "markdown", icon: "text", label: "Add Markdown", title: "Text" },
+  { type: "video", icon: "video", label: "Add video", title: "Video" },
+  { type: "service", icon: "box", label: "Add service", title: "Service" },
 ] as const;
 
 export type PaletteWidget = (typeof widgetTools)[number]["type"];
@@ -63,11 +63,10 @@ export function CatalogWidgetPalette({
 
   return (
     <aside className="pe-sidebar" aria-label="Widget palette">
-      {tools.map(({ type, icon, label }) => (
+      {tools.map(({ type, icon, label, title }) => (
         <Button
           key={type}
           variant="secondary"
-          size="icon"
           icon={icon}
           aria-label={label}
           title={label}
@@ -120,7 +119,9 @@ export function CatalogWidgetPalette({
           onClick={(event) => {
             if (event.detail === 0 || !suppressClick.current) onAdd(type);
           }}
-        />
+        >
+          {title}
+        </Button>
       ))}
     </aside>
   );

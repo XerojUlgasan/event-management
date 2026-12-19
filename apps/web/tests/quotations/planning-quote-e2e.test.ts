@@ -288,7 +288,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
       new URL("../../public/images/wedding.jpg", import.meta.url),
     );
     async function venue(name: string, price: number) {
-      const media = await read<object>(
+      const media = await read<{ id: string }>(
         await page.request.post(adminApi("admin/catalog-media"), {
           headers: catalogHeaders,
           multipart: {
@@ -310,6 +310,7 @@ test("daily quotes preserve selections, prices, revisions and the confirmed vers
             location: "Davao",
             maxGuests: 100,
             fixedPricePesos: price,
+            thumbnailMediaId: media.id,
             published: true,
             sections: [
               {

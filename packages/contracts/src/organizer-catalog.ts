@@ -83,6 +83,7 @@ export const venueInputSchema = z
       .nullable()
       .optional(),
     published: z.boolean(),
+    thumbnailMediaId: z.string().uuid().nullable().optional(),
     sections: sectionsSchema,
   })
   .strict()

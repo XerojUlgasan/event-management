@@ -215,7 +215,12 @@ test("recovers from a load failure and distinguishes an empty workspace", async 
 });
 
 test("keeps private thumbnails and venue editing available and reopens the saved section order", async (t) => {
-  let savedVenue = { ...venue, updatedAt: publishedAt, sections };
+  let savedVenue = {
+    ...venue,
+    fixedPricePesos: 12500,
+    updatedAt: publishedAt,
+    sections,
+  };
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(request.headers["X-Organizer-Slug"], organizerSlug);
 
@@ -228,6 +233,8 @@ test("keeps private thumbnails and venue editing available and reopens the saved
     if (request.method === "PUT") {
       const payload = JSON.parse(request.body);
       assert.equal(payload.expectedUpdatedAt, savedVenue.updatedAt);
+      assert.equal(payload.fixedPricePesos, 12500);
+      assert.equal(payload.thumbnailMediaId, undefined);
       assert.deepEqual(
         payload.sections.map(({ title }) => title),
         ["Garden", "Hall"],

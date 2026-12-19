@@ -5,7 +5,7 @@ import {
   CatalogSections,
   FormField,
   Input,
-  Select,
+  Tabs,
   Textarea,
 } from "@event-management/ui";
 import type {
@@ -13,13 +13,12 @@ import type {
   VenueInput,
 } from "@event-management/contracts/organizer-catalog";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
-import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { saveAdminVenue } from "../../../../lib/data/catalog/organizer-catalog";
 import { priceLabel } from "../../../../lib/utils/formatting/money";
 import { capacityLabel } from "../../../../lib/utils/catalog/organizer-catalog";
 import { CatalogCard } from "../../../catalog/CatalogCard";
 import { resolveSections } from "../../../catalog/CatalogContent";
-import { CatalogCreateDialog } from "../../../catalog/CatalogCreateDialog";
+import { useThumbnail } from "../../../../lib/services/catalog/use-thumbnail";
 import {
   CatalogEditor,
   newCatalogSection,
@@ -71,7 +70,10 @@ function venueFields(draft: VenueInput, change: (draft: VenueInput) => void) {
             maxLength={MAX_CATALOG_TEXT_LENGTH}
             value={draft.location ?? ""}
             onChange={(event) =>
-              change({ ...draft, location: event.target.value || null })
+              change({
+                ...draft,
+                location: event.target.value || null,
+              })
             }
           />
         )}
@@ -117,25 +119,35 @@ function venueFields(draft: VenueInput, change: (draft: VenueInput) => void) {
           />
         )}
       </FormField>
-      <FormField className="full" label="Visibility">
-        {(field) => (
-          <Select
-            {...field}
-            value={draft.published ? "published" : "draft"}
-            onChange={(event) =>
-              change({
-                ...draft,
-                published: event.target.value === "published",
-              })
-            }
-          >
-            <option value="draft">Draft</option>
-            <option value="published">Published</option>
-          </Select>
-        )}
-      </FormField>
+      <div className="full catalog-options">
+        <span>Visibility</span>
+        <Tabs
+          variant="segmented"
+          aria-label="Visibility"
+          active={draft.published ? "published" : "draft"}
+          items={[
+            { value: "draft", label: "Draft" },
+            { value: "published", label: "Published" },
+          ]}
+          onChange={(value) =>
+            change({ ...draft, published: value === "published" })
+          }
+        />
+      </div>
     </div>
   );
+}
+
+function venuePriceLabel(price: VenueInput["fixedPricePesos"]) {
+  return price != null ? priceLabel({ amountMinor: price * 100 }) : undefined;
+}
+
+function venueCardMetadata(draft: VenueInput) {
+  return [
+    { label: "Location", value: draft.location },
+    { label: "Capacity", value: capacityLabel(draft.maxGuests) },
+    { label: "Price", value: venuePriceLabel(draft.fixedPricePesos) },
+  ];
 }
 
 export function VenueEditor({
@@ -149,7 +161,7 @@ export function VenueEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [initial, setInitial] = useState<VenueInput>(() => ({
+  const [initial] = useState<VenueInput>(() => ({
     name: venue?.name ?? "",
     description: venue?.description ?? "",
     location: venue?.location ?? null,
@@ -159,26 +171,21 @@ export function VenueEditor({
     sections: venue?.sections.length ? venue.sections : [newCatalogSection()],
   }));
 
-  const [editing, setEditing] = useState(Boolean(venue));
-
-  if (!editing)
-    return (
-      <CatalogCreateDialog
-        entity="venue"
-        initial={initial}
-        onClose={onClose}
-        onContinue={(draft) => {
-          setInitial(draft);
-          setEditing(true);
-        }}
-        validate={validateVenue}
-        renderDetails={venueFields}
-      />
-    );
+  const thumbnail = useThumbnail(venue?.imageUrl, organizerSlug);
 
   return (
     <CatalogEditor
       entity="venue"
+      thumbnail={thumbnail}
+      setupMetadata={
+        venue
+          ? undefined
+          : (draft) =>
+              venueCardMetadata(draft).map(({ label, value }) => ({
+                label,
+                value: value || "—",
+              }))
+      }
       organizerSlug={organizerSlug}
       initial={initial}
       saveLabel="Save venue"
@@ -201,7 +208,11 @@ export function VenueEditor({
       onSave={async (draft) => {
         await saveAdminVenue(
           organizerSlug,
-          { ...draft, location: draft.location?.trim() || null },
+          {
+            ...draft,
+            thumbnailMediaId: thumbnail.mediaId,
+            location: draft.location?.trim() || null,
+          },
           venue
             ? { id: venue.id, expectedUpdatedAt: venue.updatedAt }
             : undefined,
@@ -209,31 +220,22 @@ export function VenueEditor({
       }}
       renderDetails={venueFields}
       renderPreview={(draft, mode) => {
+        if (mode === "card") {
+          return (
+            <CatalogCard
+              title={draft.name}
+              description={draft.description}
+              image={thumbnail.previewUrl ?? undefined}
+              eyebrow="Venue"
+              metadata={venueCardMetadata(draft).filter(({ value }) => value)}
+            />
+          );
+        }
+
         const capacity = capacityLabel(draft.maxGuests);
-        const price =
-          draft.fixedPricePesos != null
-            ? priceLabel({ amountMinor: draft.fixedPricePesos * 100 })
-            : undefined;
+        const price = venuePriceLabel(draft.fixedPricePesos);
 
-        const photo = draft.sections
-          .flatMap(({ widgets }) => widgets)
-          .find(({ type }) => type === "photo")?.media?.url;
-
-        return mode === "card" ? (
-          <CatalogCard
-            title={draft.name}
-            description={draft.description}
-            image={photo ? catalogMediaSrc(photo) : undefined}
-            eyebrow="Venue"
-            metadata={[
-              ...(draft.location
-                ? [{ label: "Location", value: draft.location }]
-                : []),
-              ...(capacity ? [{ label: "Capacity", value: capacity }] : []),
-              ...(price ? [{ label: "Price", value: price }] : []),
-            ]}
-          />
-        ) : (
+        return (
           <CatalogCanvas>
             <div className="catalog-detail-intro">
               <h2>{draft.name}</h2>

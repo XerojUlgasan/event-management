@@ -12,21 +12,85 @@ import {
   readStoredCanvasData,
   lockCanvasServiceData,
   lockCanvasPackageData,
-  findCanvasMediaOwnersData,
   updateStoredCanvasData,
 } from "../../data/catalog-canvas/catalog-canvas-queries.js";
-import { findVenueMediaOwnersData } from "../../data/venues/venue-queries.js";
-import { lockCatalogMediaData } from "../../data/catalog-media/lock-catalog-media.js";
+import { initialOrganizerId } from "../../constants/organizers.js";
+import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
+import { lockCatalogMediaSetData } from "../../data/catalog-media/lock-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
-import { storedCanvasWidget } from "../../utils/catalog-canvas.js";
+import {
+  canvasMediaIds,
+  storedCanvasWidget,
+} from "../../utils/catalog-canvas.js";
 import { listCatalogMediaIdsService } from "./read-catalog-sections.js";
-import { listOwnerMediaIdsData } from "../../data/catalog-media/catalog-media-ownership.js";
+import {
+  findMediaOwnersData,
+  listOwnerMediaIdsData,
+} from "../../data/catalog-media/catalog-media-ownership.js";
 
 export class InvalidCatalogMedia extends Error {}
 
+function canvasUploadIds(sections: z.infer<typeof sectionsSchema>) {
+  return [
+    ...new Set(
+      sections.flatMap((section) =>
+        section.widgets.flatMap((widget) =>
+          widget.media?.source === "upload" && widget.media.id
+            ? [widget.media.id.toLowerCase()]
+            : [],
+        ),
+      ),
+    ),
+  ].sort();
+}
+
+// Legacy package and service writes run under the initial organizer.
+export async function validateCatalogThumbnail(
+  db: Transaction<DB>,
+  actorId: string,
+  content: {
+    thumbnailMediaId?: string | null;
+    sections?: z.infer<typeof sectionsSchema>;
+  },
+  current?: {
+    organizer_id: string;
+    thumbnail_media_id: string | null;
+    canvas: unknown;
+  },
+) {
+  const id = content.thumbnailMediaId?.toLowerCase();
+
+  if (!id || id === current?.thumbnail_media_id) return;
+
+  // Lock all affected uploads in the same order before the thumbnail FK is written.
+  const previous = current
+    ? canvasMediaIds(storedSectionsSchema.parse(current.canvas))
+    : [];
+  const ids = [id, ...previous, ...canvasUploadIds(content.sections ?? [])];
+
+  if (current?.thumbnail_media_id) ids.push(current.thumbnail_media_id);
+
+  const assets = await lockCatalogMediaSetData(
+    db,
+    ids,
+    current?.organizer_id ?? initialOrganizerId,
+  );
+  const asset = assets.get(id);
+
+  if (
+    !asset ||
+    asset.kind !== "image" ||
+    asset.source !== "upload" ||
+    (!previous.includes(id) &&
+      (asset.created_by !== actorId ||
+        (await hasCatalogMediaReferenceData(db, id))))
+  )
+    throw new InvalidCatalogMedia("Selected thumbnail is unavailable");
+}
+
 export async function replaceCatalogSectionsService(
   db: Transaction<DB>,
-  owner: CanvasOwner,
+  owner: CanvasOwner & { previousThumbnailId?: string | null },
   content: {
     sections: z.infer<typeof sectionsSchema>;
   },
@@ -122,39 +186,29 @@ export async function replaceCatalogSectionsService(
 
   const previousMediaIds = await listCatalogMediaIdsService(db, owner);
 
-  const uploadIds = [
-    ...new Set(
-      content.sections.flatMap((section) =>
-        section.widgets.flatMap((widget) =>
-          widget.media?.source === "upload" && widget.media.id
-            ? [widget.media.id.toLowerCase()]
-            : [],
-        ),
-      ),
-    ),
-  ].sort();
+  const uploadIds = canvasUploadIds(content.sections);
 
   // Include the existing canvas and dedicated thumbnail before taking any
   // media lock, so attachment, relocation and cleanup acquire them in ID order.
   const ownerMediaIds = await listOwnerMediaIdsData(db, owner);
 
-  for (const id of [...new Set([...uploadIds, ...ownerMediaIds])].sort())
-    await lockCatalogMediaData(db, id);
+  const assets = await lockCatalogMediaSetData(
+    db,
+    [...uploadIds, ...ownerMediaIds],
+    owner.organizerId,
+  );
 
   for (const id of uploadIds) {
-    const media = await lockCatalogMediaData(db, id);
+    const media = assets.get(id);
 
     if (!media || media.source !== "upload")
       throw new InvalidCatalogMedia("Uploaded media is unavailable");
 
-    const { packageRefs, serviceRefs } = await findCanvasMediaOwnersData(
-      db,
-      id,
-    );
+    const { packages, services, venues } = await findMediaOwnersData(db, id);
 
     if (
-      !packageRefs.length &&
-      !serviceRefs.length &&
+      !previousMediaIds.includes(id) &&
+      owner.previousThumbnailId !== id &&
       media.created_by !== actorId
     )
       throw new InvalidCatalogMedia(
@@ -162,9 +216,9 @@ export async function replaceCatalogSectionsService(
       );
 
     if (
-      (await findVenueMediaOwnersData(db, id)).length ||
-      packageRefs.some((r) => owner.kind !== "package" || r.id !== owner.id) ||
-      serviceRefs.some((r) => owner.kind !== "service" || r.id !== owner.id)
+      venues.length ||
+      packages.some((r) => owner.kind !== "package" || r.id !== owner.id) ||
+      services.some((r) => owner.kind !== "service" || r.id !== owner.id)
     )
       throw new InvalidCatalogMedia(
         "Uploaded media already belongs to another catalog canvas",

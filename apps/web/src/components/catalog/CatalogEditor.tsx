@@ -49,6 +49,9 @@ import {
 } from "./PackageMediaSettings";
 import { ServiceTermsDialog } from "./ServiceTermsDialog";
 import { CatalogReferencePickerDialog } from "./CatalogReferencePickerDialog";
+import { CatalogCreateDialog } from "./CatalogCreateDialog";
+import { ThumbnailField, type ThumbnailFieldProps } from "./ThumbnailField";
+import type { useThumbnail } from "../../lib/services/catalog/use-thumbnail";
 import { CatalogWidgetPalette } from "./CatalogWidgetPalette";
 import type { PalettePoint, PaletteWidget } from "./CatalogWidgetPalette";
 import "react-grid-layout/css/styles.css";
@@ -275,7 +278,9 @@ export function CatalogEditor<T extends CanvasContent>({
   renderDetails,
   renderPreview,
   saveLabel = "Save changes",
-  uploadingThumbnail = false,
+  thumbnail,
+  setupMetadata,
+  uploadingThumbnail = thumbnail?.uploading ?? false,
   nameMaxLength = MAX_CATALOG_TEXT_LENGTH,
   privateProposal = false,
   nameBadge,
@@ -297,6 +302,10 @@ export function CatalogEditor<T extends CanvasContent>({
   nameMaxLength?: number;
   saveLabel?: string;
   uploadingThumbnail?: boolean;
+  thumbnail?: ReturnType<typeof useThumbnail>;
+  setupMetadata?: (
+    content: T,
+  ) => NonNullable<ThumbnailFieldProps["card"]>["metadata"];
   /** Optional small badge shown beside the name in the editor header. */
   nameBadge?: (content: T) => ReactNode;
   privateProposal?: boolean;
@@ -308,6 +317,10 @@ export function CatalogEditor<T extends CanvasContent>({
   const title = privateProposal
     ? "Private package"
     : entity[0].toUpperCase() + entity.slice(1);
+
+  const [setup, setSetup] = useState<"new" | "back" | null>(
+    setupMetadata ? "new" : null,
+  );
 
   const [content, setContentState] = useState<T>(() => {
     const draft = structuredClone(initial);
@@ -552,7 +565,7 @@ export function CatalogEditor<T extends CanvasContent>({
     observer.observe(node);
 
     return () => observer.disconnect();
-  }, [preview]);
+  }, [preview, setup]);
   useEffect(
     () => () => {
       objectUrls.current.forEach(URL.revokeObjectURL);
@@ -582,6 +595,7 @@ export function CatalogEditor<T extends CanvasContent>({
     type: PaletteWidget,
     x: number,
     y: number,
+    media?: CatalogWidget["media"],
   ) => {
     if (paletteDisabled) return;
 
@@ -592,6 +606,9 @@ export function CatalogEditor<T extends CanvasContent>({
     }
 
     const next = widget(type, x, y);
+
+    if (media) next.media = media;
+
     const sample = type === "photo" && samplePhotos?.[0];
 
     if (sample) {
@@ -603,6 +620,20 @@ export function CatalogEditor<T extends CanvasContent>({
       widgets: [...section.widgets, next],
     }));
     setTargetSection(sectionId);
+  };
+
+  const appendWidget = (
+    type: PaletteWidget,
+    media?: CatalogWidget["media"],
+  ) => {
+    if (addSectionTarget)
+      addWidget(
+        addSectionTarget.id,
+        type,
+        0,
+        sectionRows(addSectionTarget.widgets),
+        media,
+      );
   };
 
   const findDropTarget = ({ x, y }: PalettePoint): DropTarget | null => {
@@ -847,10 +878,13 @@ export function CatalogEditor<T extends CanvasContent>({
     void Promise.allSettled(
       pending.current.map((id) => deleteCatalogMedia(id, organizerSlug)),
     );
+    thumbnail?.cancelAndCleanup();
     onClose();
   };
 
   useEffect(() => {
+    if (setup) return;
+
     const trigger = document.activeElement as HTMLElement | null;
     const unlockScroll = lockCatalogScroll();
     dialogRef.current?.showModal();
@@ -861,7 +895,7 @@ export function CatalogEditor<T extends CanvasContent>({
       unlockScroll();
       trigger?.focus();
     };
-  }, []);
+  }, [setup]);
   useEffect(() => {
     const dialog = dialogRef.current;
 
@@ -901,7 +935,7 @@ export function CatalogEditor<T extends CanvasContent>({
     dialog?.addEventListener("keydown", trap);
 
     return () => dialog?.removeEventListener("keydown", trap);
-  }, []);
+  }, [setup]);
 
   const save = async () => {
     if (busy || uploadingThumbnail) return;
@@ -915,7 +949,12 @@ export function CatalogEditor<T extends CanvasContent>({
       return;
     }
 
-    const validationError = validate?.(content);
+    const validationError =
+      validate?.(content) ||
+      thumbnail?.error ||
+      (setupMetadata && !thumbnail?.mediaId
+        ? "Add a card thumbnail."
+        : undefined);
 
     if (validationError) {
       setError(notifyError(validationError));
@@ -970,6 +1009,7 @@ export function CatalogEditor<T extends CanvasContent>({
       if (uploadedCanvasError) throw new Error(uploadedCanvasError);
 
       await onSave(next);
+      thumbnail?.finish(next.sections);
       void Promise.allSettled(
         unreferencedUploadIds(next.sections, pending.current).map((id) =>
           deleteCatalogMedia(id, organizerSlug),
@@ -984,6 +1024,30 @@ export function CatalogEditor<T extends CanvasContent>({
       setBusy(false);
     }
   };
+
+  if (setup && setupMetadata && thumbnail)
+    return (
+      <CatalogCreateDialog
+        entity={entity}
+        initial={content}
+        validate={(draft) => validate?.(draft)}
+        renderDetails={renderDetails}
+        thumbnail={thumbnail}
+        metadata={setupMetadata}
+        onClose={() => {
+          if (setup === "back") return cancel();
+
+          thumbnail.cancelAndCleanup();
+          onClose();
+        }}
+        onContinue={(draft) => {
+          if (setup === "back") setContent(draft);
+          else applyContent(draft);
+
+          setSetup(null);
+        }}
+      />
+    );
 
   return createPortal(
     <NativeDialog
@@ -1074,14 +1138,15 @@ export function CatalogEditor<T extends CanvasContent>({
               disabled={busy}
             />
             <Button
-              size="icon"
               icon="save"
               aria-label={busy ? "Saving…" : saveLabel}
               title={busy ? "Saving…" : saveLabel}
               pending={busy}
               disabled={uploadingThumbnail}
               onClick={() => void save()}
-            />
+            >
+              Save
+            </Button>
           </div>
         </header>
         {error && (
@@ -1120,15 +1185,7 @@ export function CatalogEditor<T extends CanvasContent>({
                     ? sampleWidgetTypes
                     : undefined
               }
-              onAdd={(type) => {
-                if (addSectionTarget)
-                  addWidget(
-                    addSectionTarget.id,
-                    type,
-                    0,
-                    sectionRows(addSectionTarget.widgets),
-                  );
-              }}
+              onAdd={appendWidget}
               onDrag={(point) =>
                 setPaletteTarget(point ? findDropTarget(point) : null)
               }
@@ -1146,6 +1203,28 @@ export function CatalogEditor<T extends CanvasContent>({
             >
               <div className="pe-canvas-heading">
                 <h2>{title} content</h2>
+                {thumbnail?.photo && thumbnail.previewUrl && (
+                  <Button
+                    variant="secondary"
+                    className="pe-use-thumbnail"
+                    disabled={
+                      paletteDisabled || uploadingThumbnail || !addSectionTarget
+                    }
+                    onClick={() => appendWidget("photo", thumbnail.photo)}
+                  >
+                    <img src={thumbnail.previewUrl} alt="" />
+                    Use thumbnail
+                  </Button>
+                )}
+                {setupMetadata && (
+                  <Button
+                    variant="plain"
+                    className="pe-setup-link"
+                    onClick={() => setSetup("back")}
+                  >
+                    Back to setup
+                  </Button>
+                )}
               </div>
               {content.sections.map((section, index) => {
                 const live =
@@ -1526,7 +1605,12 @@ export function CatalogEditor<T extends CanvasContent>({
             onClose={() => setSettings(false)}
             actions={<Button onClick={() => setSettings(false)}>Done</Button>}
           >
-            <div ref={detailsRef}>{renderDetails(content, setContent)}</div>
+            <div ref={detailsRef}>
+              {renderDetails(content, setContent)}
+              {thumbnail && (
+                <ThumbnailField {...thumbnail} required={!!setupMetadata} />
+              )}
+            </div>
           </Dialog>,
           document.body,
         )}
