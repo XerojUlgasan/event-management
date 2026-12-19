@@ -164,8 +164,8 @@ export function AuthForm({
             {mode === "register" ? "Create your account" : "Sign in to SALIKHA"}
           </h1>
           <p className="login-intro">
-            {destinationLabel
-              ? `${mode === "register" ? "Create an account" : "Sign in"} to continue to ${destinationLabel}.`
+            {mode === "signin" && destinationLabel
+              ? `Sign in to continue to ${destinationLabel}.`
               : organizerLogin
                 ? "Use your SALIKHA account to open or set up a workspace."
                 : mode === "register"

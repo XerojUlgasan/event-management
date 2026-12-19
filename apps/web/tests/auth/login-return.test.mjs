@@ -138,28 +138,12 @@ test("targeted login composes the shared form with destination instructions", as
     assert.equal(browser.document.activeElement?.id, "login-main");
     assert.equal(browser.location.hash, "#original");
 
-    const register = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Create an account",
-    );
-
-    assert.ok(register);
-    await act(async () => register.click());
-    assert.match(
-      container.textContent,
-      /create an account to continue to messages/i,
-    );
-    assert.doesNotMatch(
-      container.textContent,
-      /sign in to continue to messages/i,
-    );
-    assert.ok(container.querySelector('input[name="name"]'));
-
     for (const [path, expected] of [
       ["/app/home", /continue to home/i],
       ["/app/organizers/private-id/settings", /organizer workspace/i],
-      ["/app/platform/cases/private-id", /platform workspace/i],
       ["https://example.com/private-id", /requested page/i],
       ["/app/unknown/private-id", /requested page/i],
+      ["/app/platform/cases", /platform workspace/i],
     ]) {
       const nextSearch = `?next=${encodeURIComponent(path)}`;
       await act(async () => {
@@ -172,6 +156,30 @@ test("targeted login composes the shared form with destination instructions", as
         /Open My Events|private-id|example\.com/,
       );
     }
+
+    const register = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Create an account",
+    );
+    assert.ok(register);
+    await act(async () => register.click());
+    assert.ok(container.querySelector('input[name="name"]'));
+    assert.match(
+      container.textContent,
+      /Use one account for your events and your business/i,
+    );
+    assert.doesNotMatch(
+      container.textContent,
+      /continue to the platform workspace/i,
+    );
+    const signIn = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Sign in",
+    );
+    assert.ok(signIn);
+    await act(async () => signIn.click());
+    assert.match(
+      container.textContent,
+      /sign in to continue to the platform workspace/i,
+    );
 
     await act(async () => {
       globalThis.loginProfile = { role: "customer" };
