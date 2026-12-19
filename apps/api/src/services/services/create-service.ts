@@ -43,9 +43,6 @@ export async function createServiceService(
       )
         return error("A service with this title already exists", 409);
 
-      if (organizerId && !data.thumbnailMediaId)
-        return error("Choose a card thumbnail.", 400);
-
       await validateCatalogThumbnail(
         trx,
         actorId,

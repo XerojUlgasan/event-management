@@ -5082,7 +5082,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     await organizerCall(
       "/admin/organizer-catalog/packages",
       "POST",
-      packageBody(sharedPackageName.toUpperCase(), null, []),
+      packageBody(sharedPackageName.toUpperCase(), linkedPackageThumb.id, []),
       firstAdmin,
       first.slug,
     ),

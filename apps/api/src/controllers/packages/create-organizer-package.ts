@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { contentSchema } from "./schemas.js";
@@ -9,7 +9,13 @@ export const createOrganizerPackageRoute = createRoute({
   method: "post",
   path: "/admin/organizer-catalog/packages",
   tags: ["Organizer catalog"],
-  request: { body: body(contentSchema) },
+  request: {
+    body: body(
+      contentSchema.safeExtend({
+        thumbnailMediaId: z.uuid({ error: "Choose a valid card thumbnail." }),
+      }),
+    ),
+  },
   responses: { 201: result, ...errors },
 });
 

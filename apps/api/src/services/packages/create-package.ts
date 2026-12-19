@@ -36,9 +36,6 @@ export async function createPackageService(
       )
         return error("A package with this title already exists", 409);
 
-      if (organizerId && !content.thumbnailMediaId)
-        return error("Choose a card thumbnail.", 400);
-
       const now = new Date();
       await validateCatalogThumbnail(
         trx,
