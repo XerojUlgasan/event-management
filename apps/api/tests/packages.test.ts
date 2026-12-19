@@ -4682,6 +4682,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   );
   assert.equal(saved.fixedPricePesos, 12500);
   assert.equal(saved.imageUrl, thumbnail.url);
+  assert.equal(saved.publishedAt, null);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
   await read(
@@ -4794,6 +4795,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   );
   assert.equal(reset.fixedPricePesos, null);
   assert.equal(reset.imageUrl, null);
+  assert.equal(reset.publishedAt, null);
   assert.equal(reset.sections[0].widgets[0].media.url, ownPhoto.url);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
@@ -5557,12 +5559,52 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     new Set([secondPackage.id, secondService.id]),
   );
 
+  const publicListings = [
+    {
+      collection: "packages",
+      own: updatedPackage,
+      other: secondPackage,
+    },
+    {
+      collection: "services",
+      own: savedWithoutSections,
+      other: secondService,
+    },
+  ];
+
+  for (const { collection, own, other } of publicListings) {
+    assert.equal(own.slug, other.slug);
+
+    for (const [listing, organizer] of [
+      [own, first],
+      [other, second],
+    ] as const) {
+      const scoped = await read(
+        await organizerCall(
+          `/organizers/${organizer.slug}/catalog/${collection}/${listing.slug}`,
+          "GET",
+          undefined,
+        ),
+        200,
+      );
+      assert.equal(scoped.id, listing.id);
+
+      const byId = await read(
+        await organizerCall(`/${collection}/${listing.id}`, "GET", undefined),
+        200,
+      );
+      assert.equal(byId.id, listing.id);
+      assert.equal(byId.name, listing.name);
+    }
+  }
+
   await db
-    .updateTable("packages")
+    .updateTable("organizers")
     .set({ published_at: null })
-    .where("id", "=", created.id)
+    .where("id", "=", first.id)
     .executeTakeFirstOrThrow();
-  const draft = await read(
+
+  const privatePackage = await read(
     await organizerCall(
       `/admin/organizer-catalog/packages/${created.id}`,
       "GET",
@@ -5572,29 +5614,45 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     ),
     200,
   );
-  assert.equal(draft.publishedAt, null);
-  const savedDraft = await read(
+  assert.equal(privatePackage.publishedAt, created.publishedAt);
+  assert.equal(privatePackage.imageUrl, created.imageUrl);
+
+  const savedPrivatePackage = await read(
     await organizerCall(
       `/admin/organizer-catalog/packages/${created.id}`,
       "PUT",
       {
         ...stalePackageEdit,
-        name: draft.name,
-        expectedUpdatedAt: draft.updatedAt,
+        name: privatePackage.name,
+        maxGuests: 90,
+        expectedUpdatedAt: privatePackage.updatedAt,
       },
       firstAdmin,
       first.slug,
     ),
     200,
   );
-  assert.equal(savedDraft.id, created.id);
-  assert.equal(savedDraft.publishedAt, null);
-  await read(
-    await organizerCall(
-      `/organizers/${first.slug}/catalog/packages/${created.slug}`,
-      "GET",
-      undefined,
-    ),
-    404,
-  );
+  assert.equal(savedPrivatePackage.id, created.id);
+  assert.equal(savedPrivatePackage.maxGuests, 90);
+  assert.equal(savedPrivatePackage.publishedAt, created.publishedAt);
+
+  for (const { collection, own, other } of publicListings) {
+    await read(
+      await organizerCall(
+        `/organizers/${first.slug}/catalog/${collection}/${own.slug}`,
+        "GET",
+        undefined,
+      ),
+      404,
+    );
+    await read(
+      await organizerCall(`/${collection}/${own.id}`, "GET", undefined),
+      404,
+    );
+    const publicNeighbor = await read(
+      await organizerCall(`/${collection}/${other.id}`, "GET", undefined),
+      200,
+    );
+    assert.equal(publicNeighbor.id, other.id);
+  }
 });
