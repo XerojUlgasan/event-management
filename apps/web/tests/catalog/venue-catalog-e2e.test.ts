@@ -7,6 +7,8 @@ import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "j
 test("organizer creates and updates a venue with its own card thumbnail", async ({
   page,
 }) => {
+  // The shared editor asks to confirm discarding unsaved changes.
+  page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("/login");
   await page
     .getByLabel("Email address")
@@ -159,6 +161,16 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
       imageUrl: venue.imageUrl,
       sections: venue.sections,
     });
+
+    // The same venue also opens for editing from All, not only from Venues.
+    await categories.getByRole("button", { name: "All" }).click();
+    await edit.click();
+    await editor.getByRole("button", { name: "Venue details" }).click();
+    await expect(details.getByLabel("Capacity")).toHaveValue("140");
+    await expect(details.getByLabel("Fixed price (PHP)")).toHaveValue("15000");
+    await details.getByRole("button", { name: "Done" }).click();
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toBeHidden();
   } finally {
     await page.request.post(new URL("auth/logout", api).href);
   }
