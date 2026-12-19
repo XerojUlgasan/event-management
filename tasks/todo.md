@@ -2,7 +2,7 @@
 
 ## Task 1 — Standardize general sign-in
 
-- [ ] Implement and verify task 1.
+- [x] Implement and verify task 1.
 - **Dependencies** — None.
 - **Acceptance** — The homepage dialog and `/login` share the existing form and workspace choices. An eligible Customer opens My Events on either path. An eligible Organizer opens the picker. Verify existing role fallbacks and storefront-specific entries.
 - **Verification** — Extend the closest existing route tests and exercise both entry points on the verified seeded stack with Playwright. Confirm each fixture's active role in the same session. Check dialog cancellation, keyboard focus, and desktop/mobile rendering.

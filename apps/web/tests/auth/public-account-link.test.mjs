@@ -95,15 +95,13 @@ test("public sign-in uses the selected workspace destination and preserves store
         root.render(createElement(AccountLink, props));
       });
       await act(async () => {
-        container
-          .querySelector("a")
-          .dispatchEvent(
-            new browser.MouseEvent("click", {
-              bubbles: true,
-              cancelable: true,
-              button: 0,
-            }),
-          );
+        container.querySelector("a").dispatchEvent(
+          new browser.MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+          }),
+        );
       });
       assert.ok(globalThis.accountDialog);
     }
