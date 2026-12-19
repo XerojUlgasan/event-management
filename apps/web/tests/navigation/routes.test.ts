@@ -10,6 +10,7 @@ import {
   customerPaths,
   customerTab,
   isStorefrontInquiryLogin,
+  loginDestinationLabel,
   loginReturnPath,
   organizerEntryPath,
   organizerLoginHref,
@@ -530,4 +531,48 @@ test("setup session recovery preserves context on the exact local route", () => 
     "/app/home/../../organizers/start",
   ])
     assert.equal(workspaceReturnPath(customer, path), null, path);
+});
+
+test("Starter intent preserves protected returns and existing login precedence", () => {
+  const profile = { role: "customer", organizerMemberships: [membership] };
+  const setup = "/app/organizers?setup=1&plan=starter#details";
+  assert.equal(
+    loginReturnPath(profile, `?next=${encodeURIComponent(setup)}`),
+    setup,
+  );
+  assert.equal(loginDestinationLabel("?starter=1"), "your organizer workspace");
+  assert.equal(showsWorkspaceLoginToggle("?starter=1"), false);
+  assert.equal(loginReturnPath(profile, "?starter=1&starter=1"), "/app/events");
+  assert.equal(loginReturnPath(profile, "?starter=unknown"), "/app/events");
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&next=%2Fapp%2Fhome"),
+    "/app/home",
+  );
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&organizer=create&plan=starter"),
+    "/app/organizers?setup=1&plan=starter",
+  );
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&booking=resume"),
+    "/app/home?booking=resume",
+  );
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&workspace=organizer"),
+    "/app/organizers",
+  );
+  assert.equal(
+    loginReturnPath(
+      profile,
+      "?starter=1&storefront=test",
+      "/app/home?organizer=test",
+    ),
+    "/app/home?organizer=test",
+  );
+  assert.equal(
+    loginReturnPath(
+      profile,
+      "?next=%2Fapp%2Fhome%3Fcheckout%3Dstarter%26return%3Dpayment",
+    ),
+    "/app/organizers?setup=1&return=payment",
+  );
 });

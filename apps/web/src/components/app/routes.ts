@@ -8,12 +8,15 @@ import {
 import {
   legacyOrganizerStartPath,
   legacyStarterSetupPath,
+  organizerBillingHref,
   organizerInboxPath,
+  organizerSetupHref,
   organizerSetupDialogHref,
   organizerSetupLocation,
   organizerWorkspaceSegments,
   organizerWorkspacesPath,
   platformPath,
+  starterSetupPath,
 } from "../../lib/navigation/salikha-routes.ts";
 
 type WorkspaceProfile = {
@@ -230,6 +233,22 @@ export function workspaceReturnPath(
   }
 }
 
+export const starterLoginHref = "/login?starter=1";
+
+function isStarterLogin(params: URLSearchParams) {
+  return params.size === 1 && params.get("starter") === "1";
+}
+
+export function starterEntryPath(profile: WorkspaceProfile) {
+  if (profile.role === "super_admin") return platformPath;
+
+  const organizer = profile.organizerMemberships?.[0];
+
+  if (organizer?.setupRequired) return organizerSetupHref(organizer.id);
+
+  return organizer ? organizerBillingHref(organizer.id) : starterSetupPath;
+}
+
 function hasLegacyLoginIntent(params: URLSearchParams) {
   return (
     !!params.get("guest") ||
@@ -262,6 +281,7 @@ export function showsWorkspaceLoginToggle(search: string) {
   return (
     !params.has("storefront") &&
     !params.has("organizer") &&
+    !isStarterLogin(params) &&
     !hasLegacyLoginIntent(params)
   );
 }
@@ -326,6 +346,8 @@ export function loginReturnPath(
   const params = new URLSearchParams(search);
   const mode = workspaceLoginMode(search);
 
+  if (isStarterLogin(params)) return starterEntryPath(profile);
+
   if (mode === "organizer" && profile.role !== "super_admin")
     return organizerWorkspacesPath;
 
@@ -373,6 +395,8 @@ export function loginReturnPath(
 export function loginDestinationLabel(search: string): string | undefined {
   const params = new URLSearchParams(search);
   const next = params.get("next");
+
+  if (isStarterLogin(params)) return "your organizer workspace";
 
   if (
     !next ||
