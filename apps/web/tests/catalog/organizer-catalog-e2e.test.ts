@@ -247,9 +247,9 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
 
     await save.click();
     expect((await failedResponse).status()).toBe(500);
-    await expect(editor.getByRole("alert")).toContainText(
-      "Simulated save failure. Please retry.",
-    );
+    await expect(
+      editor.getByRole("alert").and(editor.locator(".pe-error")),
+    ).toHaveText("Simulated save failure. Please retry.");
     const saved = await page.request.get(packageUrl.href, {
       headers: { "X-Organizer-Slug": organizer.slug },
     });
