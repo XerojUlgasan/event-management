@@ -41,7 +41,29 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
     const name = `Catalog test venue ${randomUUID().slice(0, 8)}`;
 
     await page.goto(catalogUrl);
-    await page.getByRole("button", { name: "Add venue" }).click();
+    const categories = page.getByRole("group", { name: "Catalog categories" });
+    const addVenue = page.getByRole("button", {
+      name: "Add venue",
+      exact: true,
+    });
+
+    await expect(addVenue).toBeEnabled();
+
+    for (const category of ["Packages", "Services", "Showcases"]) {
+      const tab = categories.getByRole("button", {
+        name: category,
+        exact: true,
+      });
+
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+      await expect(addVenue).toHaveCount(0);
+    }
+
+    await categories
+      .getByRole("button", { name: "Venues", exact: true })
+      .click();
+    await addVenue.click();
     const setup = page.getByRole("dialog", { name: "Create venue" });
     const continueToEditor = setup.getByRole("button", {
       name: "Continue to editor",

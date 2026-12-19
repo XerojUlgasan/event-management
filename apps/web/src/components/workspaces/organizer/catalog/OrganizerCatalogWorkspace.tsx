@@ -107,6 +107,8 @@ function OrganizerCatalogContent({
     }
   }
 
+  const showAddVenue = category === "all" || category === "venues";
+
   const categoryItems =
     category === "all"
       ? items
@@ -140,13 +142,15 @@ function OrganizerCatalogContent({
           onChange={setCategory}
           items={categories}
         />
-        <Button
-          icon="plus"
-          disabled={!items || !!editingId || !!error}
-          onClick={() => setEdit("create")}
-        >
-          Add venue
-        </Button>
+        {showAddVenue && (
+          <Button
+            icon="plus"
+            disabled={!items || !!editingId || !!error}
+            onClick={() => setEdit("create")}
+          >
+            Add venue
+          </Button>
+        )}
       </div>
       <div className="organizer-catalog-filters">
         <FormField label="Publication status">
@@ -285,7 +289,7 @@ function OrganizerCatalogContent({
               <>
                 <h2>No {categoryLabel} yet</h2>
                 <p>
-                  {!items?.length || category === "venues"
+                  {showAddVenue
                     ? "Use Add venue to create a venue listing for this workspace."
                     : "Choose All to browse the rest of this workspace’s catalog."}
                 </p>
