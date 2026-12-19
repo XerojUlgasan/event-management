@@ -36,6 +36,70 @@ const membership = {
 
 const detail = `/app/bookings/${id}`;
 
+test("login returns only authorized destinations with their query and fragment", () => {
+  const organizer = { role: "customer", organizerMemberships: [membership] };
+  const messages = "/app/messages?conversation=abc";
+  const org = `/app/organizers/${id}/messages?conversation=abc`;
+
+  const search = (value: string) => `?next=${encodeURIComponent(value)}`;
+
+  assert.equal(
+    loginReturnPath(customer, search(messages), null, "#message"),
+    `${messages}#message`,
+  );
+  assert.equal(
+    loginReturnPath(customer, search("/app/home/?filter=recent#bookings")),
+    "/app/home/?filter=recent#bookings",
+  );
+  assert.equal(
+    loginReturnPath(
+      customer,
+      search(`${messages}#embedded`),
+      null,
+      "#inherited",
+    ),
+    `${messages}#embedded`,
+  );
+  assert.equal(
+    loginReturnPath(organizer, search(org), null, "#inquiry"),
+    `${org}#inquiry`,
+  );
+  assert.equal(
+    loginReturnPath(
+      { role: "super_admin" },
+      search("/app/platform/cases?filter=open"),
+      null,
+      "#case",
+    ),
+    "/app/platform/cases?filter=open#case",
+  );
+  assert.equal(
+    loginReturnPath(customer, search(org), null, "#private"),
+    "/app/home",
+  );
+  assert.equal(
+    loginReturnPath(
+      customer,
+      search("//example.com/app/home"),
+      null,
+      "#private",
+    ),
+    "/app/home",
+  );
+  assert.equal(
+    loginReturnPath(customer, search(messages), null, "#login-main"),
+    `${messages}#login-main`,
+  );
+});
+
+test("empty next keeps the existing general sign-in choices", () => {
+  assert.equal(showsWorkspaceLoginToggle("?next="), true);
+  assert.equal(
+    loginReturnPath(customer, "?next=", null, "#private"),
+    "/app/events",
+  );
+});
+
 test("plain login and return paths follow saved platform and organizer access", () => {
   const platform = { role: "super_admin" };
   const workspace = `/app/organizers/${id}`;
@@ -254,6 +318,26 @@ test("organizer inbox return can be authorized by a saved membership", () => {
   assert.equal(workspaceReturnPath(admin, inbox), null);
   assert.equal(workspaceReturnPath(customer, inbox), null);
   assert.equal(workspaceReturnPath(staff, inbox), null);
+});
+
+test("inbox links require a current membership for the selected organizer", () => {
+  const profile = {
+    ...customer,
+    organizerInquiryMemberships: [{ ...membership, role: "customer" as const }],
+  };
+  const search = (organizer: string) =>
+    `?next=${encodeURIComponent(`/app/organizers/inbox/?organizer=${organizer}`)}`;
+
+  for (const key of [id, membership.slug]) {
+    assert.equal(
+      loginReturnPath(profile, search(key), null, "#thread"),
+      `/app/organizers/inbox/?organizer=${key}#thread`,
+    );
+  }
+  assert.equal(
+    loginReturnPath(profile, search("former-organizer"), null, "#thread"),
+    "/app/home",
+  );
 });
 
 test("customer storefront continuation preserves existing sign-in destinations", () => {
