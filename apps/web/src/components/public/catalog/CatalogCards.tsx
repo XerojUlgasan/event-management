@@ -9,7 +9,7 @@ export function PackageCards({ items }: { items: PublicPackage[] }) {
         <PackageCard
           key={item.id}
           item={item}
-          href={`/packages/${item.slug}`}
+          href={`/packages/${encodeURIComponent(item.slug)}?catalogId=${encodeURIComponent(item.id)}`}
         />
       ))}
     </div>
@@ -23,7 +23,7 @@ export function ServiceCards({ items }: { items: PublicService[] }) {
         <ServiceCard
           key={item.id}
           item={item}
-          href={`/services/${item.slug}`}
+          href={`/services/${encodeURIComponent(item.slug)}?catalogId=${encodeURIComponent(item.id)}`}
         />
       ))}
     </div>

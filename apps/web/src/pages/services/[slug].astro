@@ -24,9 +24,6 @@ try {
 
 if (!unavailable && !item) Astro.response.status = 404;
 
-if (catalogId && item && !autoOpen)
-  return Astro.redirect(`/services/${encodeURIComponent(item.slug)}`);
-
 const inquiry = item ? await loadCatalogInquiry("services", item.id) : null;
 
 const title = item ? `${item.name} | SALIKHA` : "Service not found | SALIKHA";
