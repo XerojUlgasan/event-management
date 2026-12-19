@@ -4809,6 +4809,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     "/v1/admin/organizer-catalog/services/{id}",
   ])
     assert.ok(spec.paths[path], path);
+
   assert.ok(spec.paths["/v1/admin/organizer-catalog/packages/{id}"].put);
   assert.ok(spec.paths["/v1/admin/organizer-catalog/services/{id}"].put);
 
@@ -4865,6 +4866,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
   const firstAdmin = await organizerSession(first.id);
   const firstEditor = await organizerSession(first.id);
   const otherAdmin = await organizerSession(second.id);
+
   const organizerCall = (
     path: string,
     method: string,
@@ -4883,8 +4885,10 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     });
 
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+
   const upload = async (cookie: string, slug: string) =>
     read(await uploadCanvas(png, "image/png", cookie, slug), 201);
+
   const firstThumb = await upload(firstAdmin, first.slug);
   const firstCanvasPhoto = await upload(firstAdmin, first.slug);
   const firstServicePhoto = await upload(firstAdmin, first.slug);
@@ -4905,6 +4909,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     alt: "Photo",
     caption: "",
   });
+
   const serviceWidget = (serviceId: string) => ({
     id: randomUUID(),
     type: "service",
@@ -4918,12 +4923,14 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     caption: "",
     serviceId,
   });
+
   const uploadMedia = (media: { id: string; url: string }) => ({
     id: media.id,
     kind: "image",
     source: "upload",
     url: media.url,
   });
+
   const packageBody = (
     name: string,
     thumbnailMediaId: string | null | undefined,
@@ -4936,6 +4943,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     sections,
     thumbnailMediaId,
   });
+
   const serviceBody = (
     name: string,
     media: { id: string; url: string } | null,

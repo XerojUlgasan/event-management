@@ -75,6 +75,7 @@ const showcaseListing = {
 };
 
 const mediaId = "88888888-8888-4888-8888-888888888888";
+
 const mediaUrl = `/v1/catalog-media/${mediaId}`;
 
 const sections = [
@@ -193,10 +194,12 @@ before(async () => {
   };
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.confirm = () => true;
+
   if (!globalThis.URL.createObjectURL) {
     globalThis.URL.createObjectURL = () => "blob:fixture";
     globalThis.URL.revokeObjectURL = () => {};
   }
+
   ({ act, createElement } = await import("react"));
   ({ createRoot } = await import("react-dom/client"));
   cache = await mkdtemp(join(tmpdir(), "organizer-catalog-"));
@@ -286,6 +289,7 @@ async function typeField(labelText, value, scope = document) {
   const label = [...scope.querySelectorAll("label")].find((el) =>
     el.textContent.trim().startsWith(labelText),
   );
+
   assert.ok(label, `Missing label ${labelText}`);
   const control =
     document.getElementById(label.getAttribute("for")) ??
@@ -419,6 +423,7 @@ test("recovers from a load failure and distinguishes empty workspace add actions
     container.querySelector('[role="alert"]').textContent,
     /temporarily unavailable/,
   );
+
   for (const button of container.querySelectorAll(
     ".organizer-catalog-toolbar-actions button",
   )) {
@@ -565,6 +570,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
         pricePesos: 25000,
       };
       items.push(created);
+
       return Response.json({
         ...created,
         price: body.price,
@@ -599,6 +605,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
         includedHours: null,
       };
       items.push(created);
+
       return Response.json({
         ...created,
         sections: body.sections,
@@ -697,6 +704,7 @@ test("edits package and service, recovers inline on failed save, retries without
 
         if (failPackageSave) {
           failPackageSave = false;
+
           return Response.json(
             { error: "Temporary save failure." },
             { status: 500 },
@@ -709,6 +717,7 @@ test("edits package and service, recovers inline on failed save, retries without
           sections: payload.sections,
           updatedAt: "2026-12-01T02:00:00.000Z",
         };
+
         return Response.json(pkgRecord);
       }
     }
@@ -725,6 +734,7 @@ test("edits package and service, recovers inline on failed save, retries without
           name: payload.name,
           updatedAt: "2026-12-01T03:00:00.000Z",
         };
+
         return Response.json(svcRecord);
       }
     }
@@ -753,9 +763,11 @@ test("edits package and service, recovers inline on failed save, retries without
   // Open reference picker -> must use /admin/organizer-catalog and filter archived
   await click("Change featured service");
   await act(() => browser.happyDOM.waitUntilComplete());
+
   const picker = [...document.querySelectorAll("dialog")].find((d) =>
     d.textContent.includes("Choose a service"),
   );
+
   assert.ok(picker, "Missing reference picker dialog");
   assert.match(picker.textContent, /Lights and Sound/);
   assert.doesNotMatch(picker.textContent, /Archived Audio/);
@@ -881,9 +893,11 @@ test("keeps legacy admin and private proposal PackageEditor reference pickers on
     seenUrls.every((url) => !url.includes("/admin/organizer-catalog")),
     `Private proposal unexpectedly hit organizer catalog: ${seenUrls.join(", ")}`,
   );
+
   const picker = [...document.querySelectorAll("dialog")].find((d) =>
     d.textContent.includes("Choose a service"),
   );
+
   await click("Done", picker);
   await click("Included service settings");
   await click("Reset to defaults");

@@ -56,6 +56,7 @@ export async function updateServiceService(
         return error("A service photo is required", 400);
 
       const title = catalogTitle(data.name);
+
       if (organizerId) title.slug = current.slug;
 
       if (await findCatalogTitleData(trx, "services", title, id, organizerId))

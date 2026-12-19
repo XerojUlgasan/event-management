@@ -39,6 +39,7 @@ export async function updatePackageService(
         return error("Package changed. Refresh and try again", 409);
 
       const title = catalogTitle(content.name);
+
       if (organizerId) title.slug = current.slug;
 
       if (await findCatalogTitleData(trx, "packages", title, id, organizerId))
