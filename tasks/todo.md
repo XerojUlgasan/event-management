@@ -24,7 +24,7 @@
 
 ## Task 3 — Unify Starter sign-in routing
 
-- [ ] Implement and verify task 3.
+- [x] Implement and verify task 3.
 - **Dependencies** — Task 2.
 - **Acceptance** — Signing in through the Starter dialog or its full-page link gives the same destination for new accounts, unfinished setup, and existing organizer billing. Organizer access and payment behavior stay as specified.
 - **Verification** — Check the shared destination behavior and open the pricing CTA through both paths in Playwright with the corresponding fixture accounts. Verify the destination after authentication on the seeded stack.
