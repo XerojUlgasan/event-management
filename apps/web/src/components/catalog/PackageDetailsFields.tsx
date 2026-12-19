@@ -17,30 +17,10 @@ export function PackageDetailsFields({
   privateProposal?: boolean;
   content: PackageContent;
   onChange: (content: PackageContent) => void;
-  thumbnail: ThumbnailFieldProps;
+  thumbnail?: ThumbnailFieldProps;
 }) {
   return (
     <div className="form-grid">
-      <FormField
-        className="full"
-        label={privateProposal ? "Package description" : "Catalog description"}
-        description={
-          privateProposal
-            ? "Optional. A short introduction for this package."
-            : "Optional. A short introduction for the catalog card."
-        }
-      >
-        {(field) => (
-          <Textarea
-            {...field}
-            maxLength={MAX_CATALOG_TEXT_LENGTH}
-            value={content.description}
-            onChange={(e) =>
-              onChange({ ...content, description: e.target.value })
-            }
-          />
-        )}
-      </FormField>
       <FormField label="Maximum guests *">
         {(field) => (
           <Input
@@ -58,8 +38,9 @@ export function PackageDetailsFields({
         )}
       </FormField>
       <FormField
-        label="Package price (PHP) *"
-        description="Enter the total price in whole pesos."
+        label={
+          privateProposal ? "Package price (PHP) *" : "Total price (PHP) *"
+        }
       >
         {(field) => (
           <Input
@@ -88,10 +69,31 @@ export function PackageDetailsFields({
       </FormField>
       <EventTypeField
         allowNull
+        options={!privateProposal}
         value={content.eventType ?? null}
         onChange={(v) => onChange({ ...content, eventType: v })}
       />
-      <ThumbnailField {...thumbnail} />
+      <FormField
+        className="full"
+        label={privateProposal ? "Package description" : "Description"}
+        description={
+          privateProposal
+            ? "Optional. A short introduction for this package."
+            : undefined
+        }
+      >
+        {(field) => (
+          <Textarea
+            {...field}
+            maxLength={MAX_CATALOG_TEXT_LENGTH}
+            value={content.description}
+            onChange={(e) =>
+              onChange({ ...content, description: e.target.value })
+            }
+          />
+        )}
+      </FormField>
+      {thumbnail && <ThumbnailField {...thumbnail} />}
     </div>
   );
 }

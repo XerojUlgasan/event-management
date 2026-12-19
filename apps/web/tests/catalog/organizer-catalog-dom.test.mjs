@@ -210,12 +210,21 @@ test("recovers from a load failure and distinguishes an empty workspace", async 
   await click("Retry");
   assert.match(container.textContent, /No listings yet/);
   assert.equal(container.querySelector('[role="alert"]'), null);
+  await click("Packages");
+  assert.match(container.textContent, /No packages yet/);
+  assert.doesNotMatch(container.textContent, /Add venue/);
+  await click("All");
   await click("Add venue");
   assert.match(document.querySelector("dialog").textContent, /Create venue/);
 });
 
 test("keeps private thumbnails and venue editing available and reopens the saved section order", async (t) => {
-  let savedVenue = { ...venue, updatedAt: publishedAt, sections };
+  let savedVenue = {
+    ...venue,
+    fixedPricePesos: 12500,
+    updatedAt: publishedAt,
+    sections,
+  };
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(request.headers["X-Organizer-Slug"], organizerSlug);
 
@@ -228,6 +237,8 @@ test("keeps private thumbnails and venue editing available and reopens the saved
     if (request.method === "PUT") {
       const payload = JSON.parse(request.body);
       assert.equal(payload.expectedUpdatedAt, savedVenue.updatedAt);
+      assert.equal(payload.fixedPricePesos, 12500);
+      assert.equal(payload.thumbnailMediaId, undefined);
       assert.deepEqual(
         payload.sections.map(({ title }) => title),
         ["Garden", "Hall"],

@@ -5,6 +5,7 @@ import { lockPackageData } from "../../data/packages/lock-package.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   InvalidCatalogMedia,
+  validateCatalogThumbnail,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -42,10 +43,16 @@ export async function updatePackageService(
         return error("A package with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
+      await validateCatalogThumbnail(trx, actorId, content, current);
       const row = await updatePackageData(trx, id, content, title.slug, now);
       previousMediaIds = await replaceCatalogSectionsService(
         trx,
-        { kind: "package", id },
+        {
+          kind: "package",
+          id,
+          organizerId: current.organizer_id,
+          previousThumbnailId: current.thumbnail_media_id,
+        },
         content,
         actorId,
       );

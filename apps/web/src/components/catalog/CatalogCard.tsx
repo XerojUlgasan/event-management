@@ -7,6 +7,7 @@ type CardAction = { label: string; onSelect: () => void };
 
 export function CatalogCard({
   image,
+  media,
   eyebrow,
   title,
   description,
@@ -16,6 +17,7 @@ export function CatalogCard({
   variant = "management",
 }: {
   image?: string;
+  media?: ReactNode;
   eyebrow: string;
   title: string;
   description: string;
@@ -28,6 +30,7 @@ export function CatalogCard({
     <ListingCard
       variant={variant}
       image={image}
+      media={media}
       eyebrow={eyebrow}
       title={title}
       titleAs="h2"
