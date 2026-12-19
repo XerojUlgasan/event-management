@@ -5548,4 +5548,45 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     new Set(otherCatalog.items.map(({ id }: { id: string }) => id)),
     new Set([secondPackage.id, secondService.id]),
   );
+
+  await db
+    .updateTable("packages")
+    .set({ published_at: null })
+    .where("id", "=", created.id)
+    .executeTakeFirstOrThrow();
+  const draft = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(draft.publishedAt, null);
+  const savedDraft = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      {
+        ...stalePackageEdit,
+        name: draft.name,
+        expectedUpdatedAt: draft.updatedAt,
+      },
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(savedDraft.id, created.id);
+  assert.equal(savedDraft.publishedAt, null);
+  await read(
+    await organizerCall(
+      `/organizers/${first.slug}/catalog/packages/${created.slug}`,
+      "GET",
+      undefined,
+    ),
+    404,
+  );
 });
