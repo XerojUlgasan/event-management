@@ -11,7 +11,7 @@
 
 ## Task 2 — Restore the protected page after sign-in
 
-- [ ] Implement and verify task 2.
+- [x] Implement and verify task 2.
 - **Dependencies** — Task 1.
 - **Acceptance** — Signed-out or expired sessions see the shared form and destination-specific instructions. Authorized Home, Messages, and organizer URLs resume with their available context. Destinations outside the user's access use the existing fallback.
 - **Verification** — Check route behavior and exercise direct address entry, session expiry, and eligible and ineligible roles on the local stack. Cover a Messages link with a conversation query and a route with a fragment.
@@ -20,7 +20,7 @@
 
 ### Checkpoint after task 2
 
-- [ ] Verify direct links, expiry, and role-specific returns on the integrated revision.
+- [x] Verify direct links, expiry, and role-specific returns on the integrated revision.
 
 ## Task 3 — Unify Starter sign-in routing
 
