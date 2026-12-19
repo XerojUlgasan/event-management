@@ -176,10 +176,15 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     const viewListing = card.getByRole("link", { name: /View listing/ });
 
     if (organizer.isPublic) {
-      await expect(viewListing).toHaveAttribute(
-        "href",
-        `/o/${organizer.slug}/packages/${createdPackage.slug}`,
-      );
+      const listingPath = `/o/${organizer.slug}/packages/${createdPackage.slug}`;
+      await expect(viewListing).toHaveAttribute("href", listingPath);
+      await viewListing.click();
+      await expect(page).toHaveURL((url) => url.pathname === listingPath);
+      await expect(
+        page.getByRole("heading", { name, exact: true }),
+      ).toBeVisible();
+      await page.goto(catalogUrl);
+      await categories.getByRole("button", { name: "Packages" }).click();
     } else {
       await expect(viewListing).toHaveCount(0);
       await expect(page.getByText("Your storefront is private")).toBeVisible();
@@ -189,12 +194,13 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
       card.getByRole("button", { name: `Edit ${name}` }),
     ).toBeEnabled();
 
-    // Another organizer cannot load this listing by ID under its own slug.
-    const foreign = await page.request.get(
-      new URL(`admin/organizer-catalog/packages/${createdPackage.id}`, api)
-        .href,
-      { headers: { "X-Organizer-Slug": "dapithapon-coastal-events" } },
+    const packageUrl = new URL(
+      `admin/organizer-catalog/packages/${createdPackage.id}`,
+      api,
     );
+    const foreign = await page.request.get(packageUrl.href, {
+      headers: { "X-Organizer-Slug": "dapithapon-coastal-events" },
+    });
     expect([403, 404]).toContain(foreign.status());
 
     // Edit in place: details and thumbnail load, a simulated failed save
@@ -204,8 +210,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     const loaded = page.waitForResponse(
       (response) =>
         response.request().method() === "GET" &&
-        new URL(response.url()).pathname ===
-          `/v1/admin/organizer-catalog/packages/${createdPackage.id}`,
+        new URL(response.url()).pathname === packageUrl.pathname,
     );
 
     await edit.click();
@@ -237,8 +242,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     const failedResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "PUT" &&
-        new URL(response.url()).pathname ===
-          `/v1/admin/organizer-catalog/packages/${createdPackage.id}`,
+        new URL(response.url()).pathname === packageUrl.pathname,
     );
 
     await save.click();
@@ -246,6 +250,15 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await expect(editor.getByRole("alert")).toContainText(
       "Simulated save failure. Please retry.",
     );
+    const saved = await page.request.get(packageUrl.href, {
+      headers: { "X-Organizer-Slug": organizer.slug },
+    });
+    expect(saved.ok()).toBe(true);
+    expect(await saved.json()).toMatchObject({
+      id: createdPackage.id,
+      maxGuests: 80,
+      price: { amountMinor: 20000 * 100 },
+    });
     await editor.getByRole("button", { name: "Package details" }).click();
     await expect(details.getByLabel("Total price (PHP)")).toHaveValue("21000");
     await details.getByRole("button", { name: "Done" }).click();
@@ -254,8 +267,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     const updatedResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "PUT" &&
-        new URL(response.url()).pathname ===
-          `/v1/admin/organizer-catalog/packages/${createdPackage.id}`,
+        new URL(response.url()).pathname === packageUrl.pathname,
     );
 
     await save.click();
