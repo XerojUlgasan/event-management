@@ -18,6 +18,7 @@ export const listCanvasPackagesData = (
   db: Database,
   ids: string[],
   organizerId?: string,
+  includeDrafts = false,
 ) =>
   ids.length
     ? db
@@ -27,9 +28,10 @@ export const listCanvasPackagesData = (
         .where("package_type", "=", "catalog")
         .where("archived_at", "is", null)
         .$if(organizerId !== undefined, (query) =>
-          query
-            .where("organizer_id", "=", organizerId!)
-            .where("published_at", "is not", null),
+          query.where("organizer_id", "=", organizerId!),
+        )
+        .$if(organizerId !== undefined && !includeDrafts, (query) =>
+          query.where("published_at", "is not", null),
         )
         .execute()
     : Promise.resolve([]);
@@ -38,6 +40,7 @@ export const listCanvasServicesData = (
   db: Database,
   ids: string[],
   organizerId?: string,
+  includeDrafts = false,
 ) =>
   ids.length
     ? db
@@ -46,9 +49,10 @@ export const listCanvasServicesData = (
         .where("id", "in", ids)
         .where("archived_at", "is", null)
         .$if(organizerId !== undefined, (query) =>
-          query
-            .where("organizer_id", "=", organizerId!)
-            .where("published_at", "is not", null),
+          query.where("organizer_id", "=", organizerId!),
+        )
+        .$if(organizerId !== undefined && !includeDrafts, (query) =>
+          query.where("published_at", "is not", null),
         )
         .execute()
     : Promise.resolve([]);
@@ -69,19 +73,33 @@ export const listCanvasAssetsData = (
         .execute()
     : Promise.resolve([]);
 
-export const lockCanvasServiceData = (db: Transaction<DB>, id: string) =>
+export const lockCanvasServiceData = (
+  db: Transaction<DB>,
+  id: string,
+  organizerId?: string,
+) =>
   db
     .selectFrom("services")
     .select(["id", "archived_at"])
     .where("id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("organizer_id", "=", organizerId!),
+    )
     .forUpdate()
     .executeTakeFirst();
 
-export const lockCanvasPackageData = (db: Transaction<DB>, id: string) =>
+export const lockCanvasPackageData = (
+  db: Transaction<DB>,
+  id: string,
+  organizerId?: string,
+) =>
   db
     .selectFrom("packages")
     .select(["id", "archived_at", "package_type"])
     .where("id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("organizer_id", "=", organizerId!),
+    )
     .forUpdate()
     .executeTakeFirst();
 

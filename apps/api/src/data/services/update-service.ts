@@ -9,10 +9,14 @@ export const updateServiceData = (
   data: ServiceContent,
   slug: string,
   now: Date,
+  organizerId?: string,
 ) =>
   db
     .updateTable("services")
     .set({ ...columns(data, slug), updated_at: now })
     .where("id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("organizer_id", "=", organizerId!),
+    )
     .returningAll()
     .executeTakeFirstOrThrow();

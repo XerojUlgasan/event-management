@@ -9,11 +9,15 @@ export function updatePackageData(
   content: Content,
   slug: string,
   now: Date,
+  organizerId?: string,
 ) {
   return db
     .updateTable("packages")
     .set({ ...packageColumns(content, slug), updated_at: now })
     .where("id", "=", id)
+    .$if(organizerId !== undefined, (query) =>
+      query.where("organizer_id", "=", organizerId!),
+    )
     .returningAll()
     .executeTakeFirstOrThrow();
 }

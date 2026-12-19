@@ -127,6 +127,23 @@ test("route families follow the longest owned prefix", () => {
   assert.equal(matchRouteFamily("/v1/admin/users"), "users");
   assert.equal(matchRouteFamily("/v1/admin/packages/pkg"), "packages");
   assert.equal(matchRouteFamily("/v1/packages"), "packages");
+  assert.equal(matchRouteFamily("/v1/admin/organizer-catalog"), "venues");
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/packages"),
+    "packages",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/packages/pkg"),
+    "packages",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/services"),
+    "services",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/services/svc"),
+    "services",
+  );
   assert.equal(
     matchRouteFamily("/v1/admin/booking-requests/calendar"),
     "booking-requests",

@@ -22,12 +22,13 @@ export async function updatePackageService(
   id: string,
   content: Content & { expectedUpdatedAt: string },
   actorId: string,
+  organizerId?: string,
 ) {
   try {
     let previousMediaIds: string[] = [];
 
     const outcome = await db.transaction().execute(async (trx) => {
-      const current = await lockPackageData(trx, id);
+      const current = await lockPackageData(trx, id, organizerId);
 
       if (!current) return error("Package not found", 404);
 
@@ -39,12 +40,27 @@ export async function updatePackageService(
 
       const title = catalogTitle(content.name);
 
-      if (await findCatalogTitleData(trx, "packages", title, id))
+      if (organizerId) title.slug = current.slug;
+
+      if (await findCatalogTitleData(trx, "packages", title, id, organizerId))
         return error("A package with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      await validateCatalogThumbnail(trx, actorId, content, current);
-      const row = await updatePackageData(trx, id, content, title.slug, now);
+      await validateCatalogThumbnail(
+        trx,
+        actorId,
+        content,
+        current,
+        organizerId,
+      );
+      const row = await updatePackageData(
+        trx,
+        id,
+        content,
+        title.slug,
+        now,
+        organizerId,
+      );
       previousMediaIds = await replaceCatalogSectionsService(
         trx,
         {
@@ -55,6 +71,8 @@ export async function updatePackageService(
         },
         content,
         actorId,
+        undefined,
+        organizerId ? { enforceOrganizerScope: true } : undefined,
       );
 
       if (current.thumbnail_media_id)
@@ -67,7 +85,13 @@ export async function updatePackageService(
           packageId: id,
         });
 
-      return packageDto(trx, row);
+      return packageDto(
+        trx,
+        row,
+        false,
+        undefined,
+        organizerId ? { organizerId, includeDrafts: true } : undefined,
+      );
     });
 
     if (!("status" in outcome)) {

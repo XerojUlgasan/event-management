@@ -1,5 +1,9 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
+import {
+  requireOrganizerAdmin,
+  requireSession,
+  requireSystemAdmin,
+} from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import {
   listPublicPackagesRoute,
@@ -37,6 +41,18 @@ import {
   deletePackageRoute,
   deletePackageRouteHandler,
 } from "./delete-package.js";
+import {
+  getOrganizerPackageRoute,
+  getOrganizerPackageRouteHandler,
+} from "./get-organizer-package.js";
+import {
+  createOrganizerPackageRoute,
+  createOrganizerPackageRouteHandler,
+} from "./create-organizer-package.js";
+import {
+  updateOrganizerPackageRoute,
+  updateOrganizerPackageRouteHandler,
+} from "./update-organizer-package.js";
 
 const routes = new OpenAPIHono<HonoEnv>({
   defaultHook: (result, c) => {
@@ -56,6 +72,16 @@ const admin = requireSystemAdmin;
 
 routes.use("/admin/packages", requireSession, admin);
 routes.use("/admin/packages/*", requireSession, admin);
+routes.use(
+  "/admin/organizer-catalog/packages",
+  requireSession,
+  requireOrganizerAdmin,
+);
+routes.use(
+  "/admin/organizer-catalog/packages/*",
+  requireSession,
+  requireOrganizerAdmin,
+);
 
 routes.openapi(listPublicPackagesRoute, listPublicPackagesRouteHandler);
 routes.openapi(getPublicPackageBySlugRoute, getPublicPackageBySlugRouteHandler);
@@ -66,5 +92,8 @@ routes.openapi(createPackageRoute, createPackageRouteHandler);
 routes.openapi(updatePackageRoute, updatePackageRouteHandler);
 routes.openapi(archivePackageRoute, archivePackageRouteHandler);
 routes.openapi(deletePackageRoute, deletePackageRouteHandler);
+routes.openapi(getOrganizerPackageRoute, getOrganizerPackageRouteHandler);
+routes.openapi(createOrganizerPackageRoute, createOrganizerPackageRouteHandler);
+routes.openapi(updateOrganizerPackageRoute, updateOrganizerPackageRouteHandler);
 
 export default routes;

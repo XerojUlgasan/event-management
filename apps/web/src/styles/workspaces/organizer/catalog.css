@@ -34,6 +34,17 @@
   font-size: var(--font-size-control);
 }
 
+.organizer-catalog-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.organizer-catalog-toolbar-actions .button {
+  min-height: 44px;
+}
+
 .organizer-catalog-filters select {
   min-height: 44px;
 }
@@ -87,6 +98,13 @@
   gap: 8px;
   width: 100%;
   min-height: 44px;
+}
+
+.organizer-catalog-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .organizer-catalog-card-footer :is(.button, .cl-action-link) {

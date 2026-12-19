@@ -1818,13 +1818,17 @@ async function uploadCanvas(
   bytes: Uint8Array,
   mime: string,
   cookie = adminCookie,
+  organizerSlug?: string,
 ) {
   const form = new FormData();
   form.set("file", new Blob([Buffer.from(bytes)], { type: mime }), "media");
 
   return app.request("/v1/admin/catalog-media", {
     method: "POST",
-    headers: { Cookie: cookie },
+    headers: {
+      Cookie: cookie,
+      ...(organizerSlug ? { "X-Organizer-Slug": organizerSlug } : {}),
+    },
     body: form,
   });
 }
@@ -4678,6 +4682,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   );
   assert.equal(saved.fixedPricePesos, 12500);
   assert.equal(saved.imageUrl, thumbnail.url);
+  assert.equal(saved.publishedAt, null);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
   await read(
@@ -4790,7 +4795,864 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   );
   assert.equal(reset.fixedPricePesos, null);
   assert.equal(reset.imageUrl, null);
+  assert.equal(reset.publishedAt, null);
   assert.equal(reset.sections[0].widgets[0].media.url, ownPhoto.url);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
+});
+
+test("organizer catalog packages and services are organizer-membership scoped", async () => {
+  const spec: any = await (await app.request("/openapi.json")).json();
+
+  for (const path of [
+    "/v1/admin/organizer-catalog/packages",
+    "/v1/admin/organizer-catalog/packages/{id}",
+    "/v1/admin/organizer-catalog/services",
+    "/v1/admin/organizer-catalog/services/{id}",
+  ])
+    assert.ok(spec.paths[path], path);
+
+  assert.ok(spec.paths["/v1/admin/organizer-catalog/packages/{id}"].put);
+  assert.ok(spec.paths["/v1/admin/organizer-catalog/services/{id}"].put);
+
+  const organizers = await db
+    .insertInto("organizers")
+    .values([
+      {
+        name: "Catalog Organizer A",
+        slug: "catalog-organizer-a",
+        published_at: new Date(),
+      },
+      {
+        name: "Catalog Organizer B",
+        slug: "catalog-organizer-b",
+        published_at: new Date(),
+      },
+    ])
+    .returning(["id", "slug"])
+    .execute();
+  const [first, second] = organizers;
+  assert.ok(first && second);
+
+  async function organizerSession(organizerId: string) {
+    const token = randomUUID();
+    const actor = await db
+      .insertInto("users")
+      .values({
+        email: `${token}@example.test`,
+        password_hash: "unused",
+        role: "admin",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("organizer_memberships")
+      .values({
+        organizer_id: organizerId,
+        user_id: actor.id,
+        role: "admin",
+      })
+      .execute();
+    await db
+      .insertInto("sessions")
+      .values({
+        user_id: actor.id,
+        token_hash: hashSessionToken(token),
+        expires_at: new Date(Date.now() + 3600000),
+      })
+      .execute();
+
+    return `em_session=${token}`;
+  }
+
+  const firstAdmin = await organizerSession(first.id);
+  const firstEditor = await organizerSession(first.id);
+  const otherAdmin = await organizerSession(second.id);
+
+  const organizerCall = (
+    path: string,
+    method: string,
+    body: unknown,
+    cookie?: string,
+    slug?: string,
+  ) =>
+    app.request(`/v1${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...(slug ? { "X-Organizer-Slug": slug } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+
+  const upload = async (cookie: string, slug: string) =>
+    read(await uploadCanvas(png, "image/png", cookie, slug), 201);
+
+  const firstThumb = await upload(firstAdmin, first.slug);
+  const firstCanvasPhoto = await upload(firstAdmin, first.slug);
+  const firstServicePhoto = await upload(firstAdmin, first.slug);
+  const linkedPackageThumb = await upload(firstAdmin, first.slug);
+  const firstEditorPhoto = await upload(firstEditor, first.slug);
+  const secondPhoto = await upload(otherAdmin, second.slug);
+  const secondServicePhoto = await upload(otherAdmin, second.slug);
+
+  const photoWidget = (media: unknown) => ({
+    id: randomUUID(),
+    type: "photo",
+    x: 0,
+    y: 0,
+    w: 6,
+    h: 6,
+    markdown: "",
+    media,
+    alt: "Photo",
+    caption: "",
+  });
+
+  const serviceWidget = (serviceId: string) => ({
+    id: randomUUID(),
+    type: "service",
+    x: 0,
+    y: 0,
+    w: 6,
+    h: 6,
+    markdown: "",
+    media: null,
+    alt: "",
+    caption: "",
+    serviceId,
+  });
+
+  const uploadMedia = (media: { id: string; url: string }) => ({
+    id: media.id,
+    kind: "image",
+    source: "upload",
+    url: media.url,
+  });
+
+  const packageBody = (
+    name: string,
+    thumbnailMediaId: string | null | undefined,
+    sections: unknown[],
+  ) => ({
+    name,
+    description: "Organizer catalog package",
+    maxGuests: 60,
+    price: { kind: "fixed", currency: "PHP", amountMinor: 250000 },
+    sections,
+    thumbnailMediaId,
+  });
+
+  const serviceBody = (
+    name: string,
+    media: { id: string; url: string } | null,
+    sections?: unknown[],
+  ) => ({
+    name,
+    description: "Organizer catalog service",
+    hourlyRatePesos: 1200,
+    fixedPricePesos: null,
+    includedHours: null,
+    sections:
+      sections ??
+      (media
+        ? [
+            {
+              id: randomUUID(),
+              title: "",
+              widgets: [photoWidget(uploadMedia(media))],
+            },
+          ]
+        : []),
+    thumbnailMediaId: media?.id ?? null,
+  });
+
+  const sharedPackageName = `Shared package ${randomUUID().slice(0, 8)}`;
+  const packageSections = [
+    {
+      id: randomUUID(),
+      title: "Gallery",
+      widgets: [
+        photoWidget(uploadMedia(firstCanvasPhoto)),
+        photoWidget({
+          kind: "image",
+          source: "sample",
+          url: "/images/wedding.jpg",
+        }),
+      ],
+    },
+  ];
+
+  const missingThumbnail = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, null, packageSections),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+  assert.match(missingThumbnail.error, /card thumbnail/);
+
+  await read(
+    await app.request("/v1/admin/organizer-catalog/packages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Organizer-Slug": first.slug,
+      },
+      body: JSON.stringify(
+        packageBody(sharedPackageName, firstThumb.id, packageSections),
+      ),
+    }),
+    401,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, firstThumb.id, packageSections),
+      customerCookie,
+      first.slug,
+    ),
+    403,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, firstThumb.id, packageSections),
+      firstAdmin,
+      second.slug,
+    ),
+    403,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, secondPhoto.id, packageSections),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, firstEditorPhoto.id, packageSections),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+
+  const created = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, firstThumb.id, packageSections),
+      firstAdmin,
+      first.slug,
+    ),
+    201,
+  );
+  assert.equal(created.name, sharedPackageName);
+  assert.equal(created.imageUrl, firstThumb.url);
+  assert.equal(created.sections[0].widgets[0].media.url, firstCanvasPhoto.url);
+  assert.equal(created.sections[0].widgets[1].media.url, "/images/wedding.jpg");
+  const packageRow = (
+    await pool.query(
+      "SELECT organizer_id, published_at FROM packages WHERE id=$1",
+      [created.id],
+    )
+  ).rows[0];
+  assert.equal(packageRow.organizer_id, first.id);
+  assert.ok(packageRow.published_at);
+  const sampleRow = await pool.query(
+    "SELECT id FROM media_assets WHERE organizer_id=$1 AND source='sample' AND url=$2",
+    [first.id, "/images/wedding.jpg"],
+  );
+  assert.equal(sampleRow.rowCount, 1);
+
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName.toUpperCase(), linkedPackageThumb.id, []),
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
+
+  const secondPackage = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(sharedPackageName, secondPhoto.id, []),
+      otherAdmin,
+      second.slug,
+    ),
+    201,
+  );
+  assert.notEqual(secondPackage.id, created.id);
+  assert.equal(
+    (
+      await pool.query("SELECT organizer_id FROM packages WHERE id=$1", [
+        secondPackage.id,
+      ])
+    ).rows[0].organizer_id,
+    second.id,
+  );
+
+  const ownPackage = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(ownPackage.id, created.id);
+  assert.equal(ownPackage.imageUrl, firstThumb.url);
+  assert.equal(ownPackage.sections[0].widgets.length, 2);
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "GET",
+      undefined,
+      otherAdmin,
+      second.slug,
+    ),
+    404,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      second.slug,
+    ),
+    403,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "GET",
+      undefined,
+      customerCookie,
+      first.slug,
+    ),
+    403,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${secondPackage.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    404,
+  );
+
+  const stalePackageEdit = {
+    ...packageBody(sharedPackageName, firstThumb.id, [
+      {
+        id: randomUUID(),
+        title: "Updated gallery",
+        widgets: [photoWidget(uploadMedia(firstCanvasPhoto))],
+      },
+    ]),
+    expectedUpdatedAt: "2000-01-01T00:00:00.000Z",
+  };
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      stalePackageEdit,
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      { ...stalePackageEdit, expectedUpdatedAt: created.updatedAt },
+      otherAdmin,
+      second.slug,
+    ),
+    404,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      { ...stalePackageEdit, expectedUpdatedAt: created.updatedAt },
+      firstAdmin,
+      second.slug,
+    ),
+    403,
+  );
+
+  const updatedPackage = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      {
+        ...stalePackageEdit,
+        name: `${sharedPackageName} renamed`,
+        maxGuests: 80,
+        price: { kind: "fixed", currency: "PHP", amountMinor: 300000 },
+        expectedUpdatedAt: created.updatedAt,
+      },
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(updatedPackage.id, created.id);
+  assert.equal(updatedPackage.slug, created.slug);
+  assert.equal(updatedPackage.name, `${sharedPackageName} renamed`);
+  assert.equal(updatedPackage.maxGuests, 80);
+  assert.equal(updatedPackage.price.amountMinor, 300000);
+  assert.equal(updatedPackage.imageUrl, firstThumb.url);
+  assert.equal(
+    updatedPackage.sections[0].widgets[0].media.url,
+    firstCanvasPhoto.url,
+  );
+  assert.notEqual(updatedPackage.updatedAt, created.updatedAt);
+  assert.equal(
+    (
+      await pool.query("SELECT organizer_id FROM packages WHERE id=$1", [
+        created.id,
+      ])
+    ).rows[0].organizer_id,
+    first.id,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      { ...stalePackageEdit, expectedUpdatedAt: created.updatedAt },
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
+
+  const sharedServiceName = `Shared service ${randomUUID().slice(0, 8)}`;
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName, null, []),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName, secondServicePhoto),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName, firstEditorPhoto),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName, firstServicePhoto),
+      customerCookie,
+      first.slug,
+    ),
+    403,
+  );
+
+  const createdService = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName, firstServicePhoto),
+      firstAdmin,
+      first.slug,
+    ),
+    201,
+  );
+  assert.equal(createdService.name, sharedServiceName);
+  assert.equal(createdService.imageUrl, firstServicePhoto.url);
+  assert.equal(
+    createdService.sections[0].widgets[0].media.url,
+    firstServicePhoto.url,
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT organizer_id FROM services WHERE id=$1", [
+        createdService.id,
+      ])
+    ).rows[0].organizer_id,
+    first.id,
+  );
+  await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName.toUpperCase(), secondServicePhoto),
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
+
+  const secondService = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/services",
+      "POST",
+      serviceBody(sharedServiceName, secondServicePhoto),
+      otherAdmin,
+      second.slug,
+    ),
+    201,
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT organizer_id FROM services WHERE id=$1", [
+        secondService.id,
+      ])
+    ).rows[0].organizer_id,
+    second.id,
+  );
+
+  const ownService = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(ownService.id, createdService.id);
+  assert.equal(ownService.imageUrl, firstServicePhoto.url);
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "GET",
+      undefined,
+      otherAdmin,
+      second.slug,
+    ),
+    404,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      second.slug,
+    ),
+    403,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${secondService.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    404,
+  );
+
+  const crossTenantPackage = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(
+        `Cross-tenant reference ${randomUUID().slice(0, 8)}`,
+        linkedPackageThumb.id,
+        [
+          {
+            id: randomUUID(),
+            title: "Linked service",
+            widgets: [serviceWidget(secondService.id)],
+          },
+        ],
+      ),
+      firstAdmin,
+      first.slug,
+    ),
+    400,
+  );
+  assert.match(crossTenantPackage.error, /unavailable/);
+
+  const linkedPackage = await read(
+    await organizerCall(
+      "/admin/organizer-catalog/packages",
+      "POST",
+      packageBody(
+        `Linked package ${randomUUID().slice(0, 8)}`,
+        linkedPackageThumb.id,
+        [
+          {
+            id: randomUUID(),
+            title: "Linked service",
+            widgets: [serviceWidget(createdService.id)],
+          },
+        ],
+      ),
+      firstAdmin,
+      first.slug,
+    ),
+    201,
+  );
+  assert.equal(
+    linkedPackage.sections[0].widgets[0].service.id,
+    createdService.id,
+  );
+
+  const staleServiceEdit = {
+    ...serviceBody(sharedServiceName, firstServicePhoto),
+    expectedUpdatedAt: "2000-01-01T00:00:00.000Z",
+  };
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "PUT",
+      staleServiceEdit,
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "PUT",
+      { ...staleServiceEdit, expectedUpdatedAt: createdService.updatedAt },
+      otherAdmin,
+      second.slug,
+    ),
+    404,
+  );
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "PUT",
+      { ...staleServiceEdit, expectedUpdatedAt: createdService.updatedAt },
+      firstAdmin,
+      second.slug,
+    ),
+    403,
+  );
+
+  const updatedService = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "PUT",
+      {
+        ...serviceBody(`${sharedServiceName} renamed`, firstServicePhoto),
+        hourlyRatePesos: 1500,
+        expectedUpdatedAt: createdService.updatedAt,
+      },
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(updatedService.id, createdService.id);
+  assert.equal(updatedService.slug, createdService.slug);
+  assert.equal(updatedService.name, `${sharedServiceName} renamed`);
+  assert.equal(updatedService.hourlyRatePesos, 1500);
+  assert.equal(updatedService.imageUrl, firstServicePhoto.url);
+  assert.equal(
+    updatedService.sections[0].widgets[0].media.url,
+    firstServicePhoto.url,
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT organizer_id FROM services WHERE id=$1", [
+        createdService.id,
+      ])
+    ).rows[0].organizer_id,
+    first.id,
+  );
+
+  const priceOnlyEdit = serviceBody(
+    `${sharedServiceName} renamed`,
+    firstServicePhoto,
+  );
+  delete (priceOnlyEdit as { sections?: unknown[] }).sections;
+  const savedWithoutSections = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${createdService.id}`,
+      "PUT",
+      {
+        ...priceOnlyEdit,
+        hourlyRatePesos: 1750,
+        expectedUpdatedAt: updatedService.updatedAt,
+      },
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(savedWithoutSections.hourlyRatePesos, 1750);
+  assert.equal(
+    savedWithoutSections.sections[0].widgets[0].media.url,
+    firstServicePhoto.url,
+  );
+
+  const ownCatalog = await read(
+    await organizerCall(
+      "/admin/organizer-catalog",
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.deepEqual(
+    new Set(ownCatalog.items.map(({ id }: { id: string }) => id)),
+    new Set([created.id, linkedPackage.id, createdService.id]),
+  );
+  const otherCatalog = await read(
+    await organizerCall(
+      "/admin/organizer-catalog",
+      "GET",
+      undefined,
+      otherAdmin,
+      second.slug,
+    ),
+    200,
+  );
+  assert.deepEqual(
+    new Set(otherCatalog.items.map(({ id }: { id: string }) => id)),
+    new Set([secondPackage.id, secondService.id]),
+  );
+
+  const publicListings = [
+    {
+      collection: "packages",
+      own: updatedPackage,
+      other: secondPackage,
+    },
+    {
+      collection: "services",
+      own: savedWithoutSections,
+      other: secondService,
+    },
+  ];
+
+  for (const { collection, own, other } of publicListings) {
+    assert.equal(own.slug, other.slug);
+
+    for (const [listing, organizer] of [
+      [own, first],
+      [other, second],
+    ] as const) {
+      const scoped = await read(
+        await organizerCall(
+          `/organizers/${organizer.slug}/catalog/${collection}/${listing.slug}`,
+          "GET",
+          undefined,
+        ),
+        200,
+      );
+      assert.equal(scoped.id, listing.id);
+
+      const byId = await read(
+        await organizerCall(`/${collection}/${listing.id}`, "GET", undefined),
+        200,
+      );
+      assert.equal(byId.id, listing.id);
+      assert.equal(byId.name, listing.name);
+    }
+  }
+
+  await db
+    .updateTable("organizers")
+    .set({ published_at: null })
+    .where("id", "=", first.id)
+    .executeTakeFirstOrThrow();
+
+  const privatePackage = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(privatePackage.publishedAt, created.publishedAt);
+  assert.equal(privatePackage.imageUrl, created.imageUrl);
+
+  const savedPrivatePackage = await read(
+    await organizerCall(
+      `/admin/organizer-catalog/packages/${created.id}`,
+      "PUT",
+      {
+        ...stalePackageEdit,
+        name: privatePackage.name,
+        maxGuests: 90,
+        expectedUpdatedAt: privatePackage.updatedAt,
+      },
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  assert.equal(savedPrivatePackage.id, created.id);
+  assert.equal(savedPrivatePackage.maxGuests, 90);
+  assert.equal(savedPrivatePackage.publishedAt, created.publishedAt);
+
+  for (const { collection, own, other } of publicListings) {
+    await read(
+      await organizerCall(
+        `/organizers/${first.slug}/catalog/${collection}/${own.slug}`,
+        "GET",
+        undefined,
+      ),
+      404,
+    );
+    await read(
+      await organizerCall(`/${collection}/${own.id}`, "GET", undefined),
+      404,
+    );
+    const publicNeighbor = await read(
+      await organizerCall(`/${collection}/${other.id}`, "GET", undefined),
+      200,
+    );
+    assert.equal(publicNeighbor.id, other.id);
+  }
 });

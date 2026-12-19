@@ -6,12 +6,20 @@ import type { Packages } from "../../db/types.js";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
 
+export type CatalogResponseOptions = {
+  organizerId?: string;
+  includeDrafts?: boolean;
+};
+
 export async function packageDto(
   db: Database,
   row: Selectable<Packages>,
   publicRead = false,
   resolvedSections?: Awaited<ReturnType<typeof readCatalogSectionsService>>,
+  options?: CatalogResponseOptions,
 ) {
+  const organizerId =
+    options?.organizerId ?? (publicRead ? row.organizer_id : undefined);
   const sections =
     resolvedSections ??
     (await readCatalogSectionsService(
@@ -20,7 +28,8 @@ export async function packageDto(
         kind: "package",
         id: row.id,
       },
-      publicRead ? row.organizer_id : undefined,
+      organizerId,
+      options?.includeDrafts ? { includeDrafts: true } : undefined,
     ));
   const thumbnailUrl = row.thumbnail_media_id
     ? `/v1/catalog-media/${row.thumbnail_media_id}`

@@ -6,6 +6,7 @@ export function findCatalogTitleData(
   table: "packages" | "services",
   title: { name: string; slug: string },
   exceptId?: string,
+  organizerId?: string,
 ) {
   let query = db
     .selectFrom(table)
@@ -18,6 +19,8 @@ export function findCatalogTitleData(
     query = query.where(sql<SqlBool>`package_type = 'catalog'`);
 
   if (exceptId) query = query.where("id", "!=", exceptId);
+
+  if (organizerId) query = query.where("organizer_id", "=", organizerId);
 
   return query.executeTakeFirst();
 }

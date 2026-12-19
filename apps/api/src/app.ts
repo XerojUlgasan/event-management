@@ -81,6 +81,14 @@ app.use(
   "/v1/admin/packages",
   bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
 );
+app.use(
+  "/v1/admin/organizer-catalog/packages/*",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
+app.use(
+  "/v1/admin/organizer-catalog/packages",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
 app.route("/v1", healthRoutes);
 app.route("/v1", webhookRoutes);
 app.route("/v1", organizerRoutes);
@@ -114,6 +122,14 @@ app.use(
 );
 app.use(
   "/v1/admin/services/*",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
+app.use(
+  "/v1/admin/organizer-catalog/services",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
+app.use(
+  "/v1/admin/organizer-catalog/services/*",
   bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
 );
 app.route("/v1", serviceRoutes);

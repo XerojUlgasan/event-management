@@ -57,6 +57,7 @@ export async function validateCatalogThumbnail(
     thumbnail_media_id: string | null;
     canvas: unknown;
   },
+  organizerId?: string,
 ) {
   const id = content.thumbnailMediaId?.toLowerCase();
 
@@ -73,7 +74,7 @@ export async function validateCatalogThumbnail(
   const assets = await lockCatalogMediaSetData(
     db,
     ids,
-    current?.organizer_id ?? initialOrganizerId,
+    organizerId ?? current?.organizer_id ?? initialOrganizerId,
   );
   const asset = assets.get(id);
 
@@ -88,6 +89,10 @@ export async function validateCatalogThumbnail(
     throw new InvalidCatalogMedia("Selected thumbnail is unavailable");
 }
 
+export type ReplaceCatalogSectionsOptions = {
+  enforceOrganizerScope?: boolean;
+};
+
 export async function replaceCatalogSectionsService(
   db: Transaction<DB>,
   owner: CanvasOwner & { previousThumbnailId?: string | null },
@@ -96,7 +101,15 @@ export async function replaceCatalogSectionsService(
   },
   actorId: string,
   sourcePackageId?: string,
+  options?: ReplaceCatalogSectionsOptions,
 ) {
+  const scopedOrganizerId = options?.enforceOrganizerScope
+    ? owner.organizerId
+    : undefined;
+
+  if (options?.enforceOrganizerScope && !scopedOrganizerId)
+    throw new Error("Organizer scope is required for catalog writes");
+
   const previous = await readStoredCanvasData(db, owner);
   const baseline = sourcePackageId
     ? await readStoredCanvasData(db, { kind: "package", id: sourcePackageId })
@@ -133,7 +146,10 @@ export async function replaceCatalogSectionsService(
   ].sort();
 
   for (const id of serviceIds) {
-    const service = await lockCanvasServiceData(db, id);
+    const service = await lockCanvasServiceData(db, id, scopedOrganizerId);
+
+    if (scopedOrganizerId !== undefined && !service)
+      throw new InvalidCatalogMedia("Selected service is unavailable");
 
     if (
       (!service || service.archived_at) &&
@@ -171,7 +187,10 @@ export async function replaceCatalogSectionsService(
   ].sort();
 
   for (const id of packageIds) {
-    const item = await lockCanvasPackageData(db, id);
+    const item = await lockCanvasPackageData(db, id, scopedOrganizerId);
+
+    if (scopedOrganizerId !== undefined && !item)
+      throw new InvalidCatalogMedia("Selected package is unavailable");
 
     if (
       (!item || item.archived_at || item.package_type !== "catalog") &&
@@ -261,6 +280,7 @@ export async function replaceCatalogSectionsService(
           source: media.source,
           url: media.url,
           created_by: actorId,
+          ...(owner.organizerId ? { organizer_id: owner.organizerId } : {}),
         });
       }
 

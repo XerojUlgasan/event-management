@@ -19,6 +19,7 @@ export async function createServiceService(
   db: Kysely<DB>,
   data: ServiceContent,
   actorId: string,
+  organizerId?: string,
 ) {
   if (
     !data.sections?.some((s) =>
@@ -31,16 +32,32 @@ export async function createServiceService(
     const outcome = await db.transaction().execute(async (trx) => {
       const title = catalogTitle(data.name);
 
-      if (await findCatalogTitleData(trx, "services", title))
+      if (
+        await findCatalogTitleData(
+          trx,
+          "services",
+          title,
+          undefined,
+          organizerId,
+        )
+      )
         return error("A service with this title already exists", 409);
 
-      await validateCatalogThumbnail(trx, actorId, data);
-      const row = await createServiceData(trx, data, title.slug);
+      await validateCatalogThumbnail(
+        trx,
+        actorId,
+        data,
+        undefined,
+        organizerId,
+      );
+      const row = await createServiceData(trx, data, title.slug, organizerId);
       await replaceCatalogSectionsService(
         trx,
         { kind: "service", id: row.id, organizerId: row.organizer_id },
         { sections: data.sections ?? [] },
         actorId,
+        undefined,
+        organizerId ? { enforceOrganizerScope: true } : undefined,
       );
       const chunks = await syncCatalogKnowledge(trx, {
         kind: "service",
@@ -52,7 +69,13 @@ export async function createServiceService(
           serviceId: row.id,
         });
 
-      return serviceAdminDto(trx, row);
+      return serviceAdminDto(
+        trx,
+        row,
+        false,
+        undefined,
+        organizerId ? { organizerId, includeDrafts: true } : undefined,
+      );
     });
 
     if (!("status" in outcome)) {

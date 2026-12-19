@@ -57,13 +57,20 @@ export function PackageEditor({
   initial,
   onClose,
   onSaved,
+  onSave,
   saveCustom,
   organizerSlug,
+  catalogScope,
 }: {
   initial: AdminPackage | null;
   organizerSlug?: string;
+  catalogScope?: "organizer";
   onClose: () => void;
   onSaved: () => void;
+  onSave?: (
+    content: PackageContent,
+    thumbnailMediaId: string | null | undefined,
+  ) => Promise<void>;
   saveCustom?: (
     content: PackageContent,
     thumbnailMediaId?: string | null,
@@ -123,6 +130,7 @@ export function PackageEditor({
       }
       entity="package"
       organizerSlug={organizerSlug}
+      catalogScope={saveCustom ? undefined : catalogScope}
       thumbnail={saveCustom ? undefined : thumbnail}
       setupMetadata={
         !initial && !saveCustom
@@ -156,6 +164,8 @@ export function PackageEditor({
 
             throw error;
           }
+        } else if (onSave) {
+          await onSave(content, thumbnailId);
         } else if (initial)
           await updatePackage(
             initial.id,

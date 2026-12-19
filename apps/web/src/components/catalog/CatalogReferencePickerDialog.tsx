@@ -1,9 +1,14 @@
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button, Dialog, FormField, Input } from "@event-management/ui";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
+import type { OrganizerCatalogItem } from "@event-management/contracts/organizer-catalog";
 import { getAdminServices } from "../../lib/data/catalog/services";
 import { getAdminPackages } from "../../lib/data/catalog/packages";
+import {
+  listAdminOrganizerCatalog,
+  organizerServicePricing,
+} from "../../lib/data/catalog/organizer-catalog";
 import type {
   CatalogServicePreview,
   ServicePricing,
@@ -47,6 +52,28 @@ async function loadServices(search: string, cursor?: string) {
   };
 }
 
+function toOrganizerReference(
+  item: OrganizerCatalogItem,
+): CatalogServicePreview & { pricing?: ServicePricing } {
+  return {
+    ...preview(item),
+    ...(item.collection === "services"
+      ? { pricing: organizerServicePricing(item) }
+      : {}),
+  };
+}
+
+function matchesReferenceSearch(item: OrganizerCatalogItem, search: string) {
+  const query = search.trim().toLowerCase();
+
+  if (!query) return true;
+
+  return (
+    item.name.toLowerCase().includes(query) ||
+    item.description.toLowerCase().includes(query)
+  );
+}
+
 export function CatalogReferencePickerDialog({
   kind,
   selectedId,
@@ -55,10 +82,12 @@ export function CatalogReferencePickerDialog({
   onSelect,
   onClose,
   hideCaption = false,
-  loadServicePage = loadServices,
+  loadServicePage,
+  organizerSlug,
 }: {
   hideCaption?: boolean;
   loadServicePage?: typeof loadServices;
+  organizerSlug?: string;
   kind: "service" | "package";
   selectedId?: string | null;
   caption: string;
@@ -71,6 +100,32 @@ export function CatalogReferencePickerDialog({
   const plural = kind === "package" ? "packages" : "services";
 
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const loadOrganizerPage = useCallback(
+    async (search: string) => {
+      const { items } = await listAdminOrganizerCatalog(organizerSlug!);
+
+      return {
+        items: items
+          .filter(
+            (item) =>
+              item.collection === plural &&
+              !item.archivedAt &&
+              matchesReferenceSearch(item, search),
+          )
+          .map(toOrganizerReference),
+        nextCursor: null,
+      };
+    },
+    [organizerSlug, plural],
+  );
+
+  const loadPage =
+    kind === "package"
+      ? organizerSlug
+        ? loadOrganizerPage
+        : loadPackages
+      : (loadServicePage ?? (organizerSlug ? loadOrganizerPage : loadServices));
 
   return createPortal(
     <Dialog
@@ -91,7 +146,7 @@ export function CatalogReferencePickerDialog({
     >
       <CatalogPicker<CatalogServicePreview & { pricing?: ServicePricing }>
         plural={plural}
-        loadPage={kind === "package" ? loadPackages : loadServicePage}
+        loadPage={loadPage}
         searchRef={searchRef}
         selectedId={selectedId}
         onSelect={onSelect}
