@@ -160,6 +160,7 @@ test("targeted login composes the shared form with destination instructions", as
     const register = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Create an account",
     );
+
     assert.ok(register);
     await act(async () => register.click());
     assert.ok(container.querySelector('input[name="name"]'));
@@ -171,9 +172,11 @@ test("targeted login composes the shared form with destination instructions", as
       container.textContent,
       /continue to the platform workspace/i,
     );
+
     const signIn = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Sign in",
     );
+
     assert.ok(signIn);
     await act(async () => signIn.click());
     assert.match(

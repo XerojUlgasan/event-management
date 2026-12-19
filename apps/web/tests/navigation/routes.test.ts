@@ -325,6 +325,7 @@ test("inbox links require a current membership for the selected organizer", () =
     ...customer,
     organizerInquiryMemberships: [{ ...membership, role: "customer" as const }],
   };
+
   const search = (organizer: string) =>
     `?next=${encodeURIComponent(`/app/organizers/inbox/?organizer=${organizer}`)}`;
 
@@ -334,6 +335,7 @@ test("inbox links require a current membership for the selected organizer", () =
       `/app/organizers/inbox/?organizer=${key}#thread`,
     );
   }
+
   assert.equal(
     loginReturnPath(profile, search("former-organizer"), null, "#thread"),
     "/app/home",

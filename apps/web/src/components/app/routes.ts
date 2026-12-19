@@ -373,6 +373,7 @@ export function loginReturnPath(
 export function loginDestinationLabel(search: string): string | undefined {
   const params = new URLSearchParams(search);
   const next = params.get("next");
+
   if (
     !next ||
     params.get("guest") ||
@@ -393,6 +394,7 @@ export function loginDestinationLabel(search: string): string | undefined {
     const path = normalizePath(url.pathname);
 
     if (path === customerPaths.Home) return "Home";
+
     if (path === customerPaths["My events"]) return "My Events";
 
     if (
