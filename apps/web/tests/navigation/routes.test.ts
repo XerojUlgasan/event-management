@@ -10,6 +10,7 @@ import {
   customerPaths,
   customerTab,
   isStorefrontInquiryLogin,
+  loginDestinationLabel,
   loginReturnPath,
   organizerEntryPath,
   organizerLoginHref,
@@ -35,6 +36,70 @@ const membership = {
 } as const;
 
 const detail = `/app/bookings/${id}`;
+
+test("login returns only authorized destinations with their query and fragment", () => {
+  const organizer = { role: "customer", organizerMemberships: [membership] };
+  const messages = "/app/messages?conversation=abc";
+  const org = `/app/organizers/${id}/messages?conversation=abc`;
+
+  const search = (value: string) => `?next=${encodeURIComponent(value)}`;
+
+  assert.equal(
+    loginReturnPath(customer, search(messages), null, "#message"),
+    `${messages}#message`,
+  );
+  assert.equal(
+    loginReturnPath(customer, search("/app/home/?filter=recent#bookings")),
+    "/app/home/?filter=recent#bookings",
+  );
+  assert.equal(
+    loginReturnPath(
+      customer,
+      search(`${messages}#embedded`),
+      null,
+      "#inherited",
+    ),
+    `${messages}#embedded`,
+  );
+  assert.equal(
+    loginReturnPath(organizer, search(org), null, "#inquiry"),
+    `${org}#inquiry`,
+  );
+  assert.equal(
+    loginReturnPath(
+      { role: "super_admin" },
+      search("/app/platform/cases?filter=open"),
+      null,
+      "#case",
+    ),
+    "/app/platform/cases?filter=open#case",
+  );
+  assert.equal(
+    loginReturnPath(customer, search(org), null, "#private"),
+    "/app/home",
+  );
+  assert.equal(
+    loginReturnPath(
+      customer,
+      search("//example.com/app/home"),
+      null,
+      "#private",
+    ),
+    "/app/home",
+  );
+  assert.equal(
+    loginReturnPath(customer, search(messages), null, "#login-main"),
+    `${messages}#login-main`,
+  );
+});
+
+test("empty next keeps the existing general sign-in choices", () => {
+  assert.equal(showsWorkspaceLoginToggle("?next="), true);
+  assert.equal(
+    loginReturnPath(customer, "?next=", null, "#private"),
+    "/app/events",
+  );
+});
 
 test("plain login and return paths follow saved platform and organizer access", () => {
   const platform = { role: "super_admin" };
@@ -256,6 +321,28 @@ test("organizer inbox return can be authorized by a saved membership", () => {
   assert.equal(workspaceReturnPath(staff, inbox), null);
 });
 
+test("inbox links require a current membership for the selected organizer", () => {
+  const profile = {
+    ...customer,
+    organizerInquiryMemberships: [{ ...membership, role: "customer" as const }],
+  };
+
+  const search = (organizer: string) =>
+    `?next=${encodeURIComponent(`/app/organizers/inbox/?organizer=${organizer}`)}`;
+
+  for (const key of [id, membership.slug]) {
+    assert.equal(
+      loginReturnPath(profile, search(key), null, "#thread"),
+      `/app/organizers/inbox/?organizer=${key}#thread`,
+    );
+  }
+
+  assert.equal(
+    loginReturnPath(profile, search("former-organizer"), null, "#thread"),
+    "/app/home",
+  );
+});
+
 test("customer storefront continuation preserves existing sign-in destinations", () => {
   const storefront =
     "?storefront=styled-by-amac&collection=packages&listing=garden";
@@ -444,4 +531,48 @@ test("setup session recovery preserves context on the exact local route", () => 
     "/app/home/../../organizers/start",
   ])
     assert.equal(workspaceReturnPath(customer, path), null, path);
+});
+
+test("Starter intent preserves protected returns and existing login precedence", () => {
+  const profile = { role: "customer", organizerMemberships: [membership] };
+  const setup = "/app/organizers?setup=1&plan=starter#details";
+  assert.equal(
+    loginReturnPath(profile, `?next=${encodeURIComponent(setup)}`),
+    setup,
+  );
+  assert.equal(loginDestinationLabel("?starter=1"), "your organizer workspace");
+  assert.equal(showsWorkspaceLoginToggle("?starter=1"), false);
+  assert.equal(loginReturnPath(profile, "?starter=1&starter=1"), "/app/events");
+  assert.equal(loginReturnPath(profile, "?starter=unknown"), "/app/events");
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&next=%2Fapp%2Fhome"),
+    "/app/home",
+  );
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&organizer=create&plan=starter"),
+    "/app/organizers?setup=1&plan=starter",
+  );
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&booking=resume"),
+    "/app/home?booking=resume",
+  );
+  assert.equal(
+    loginReturnPath(profile, "?starter=1&workspace=organizer"),
+    "/app/organizers",
+  );
+  assert.equal(
+    loginReturnPath(
+      profile,
+      "?starter=1&storefront=test",
+      "/app/home?organizer=test",
+    ),
+    "/app/home?organizer=test",
+  );
+  assert.equal(
+    loginReturnPath(
+      profile,
+      "?next=%2Fapp%2Fhome%3Fcheckout%3Dstarter%26return%3Dpayment",
+    ),
+    "/app/organizers?setup=1&return=payment",
+  );
 });

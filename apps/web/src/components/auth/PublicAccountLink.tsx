@@ -73,9 +73,9 @@ export function AccountLink({
               return;
             }
 
-            if (workspace === "organizer") {
+            if (workspace) {
               window.location.assign(
-                loginReturnPath(profile, "?workspace=organizer"),
+                loginReturnPath(profile, `?workspace=${workspace}`),
               );
 
               return;

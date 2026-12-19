@@ -8,12 +8,15 @@ import {
 import {
   legacyOrganizerStartPath,
   legacyStarterSetupPath,
+  organizerBillingHref,
   organizerInboxPath,
+  organizerSetupHref,
   organizerSetupDialogHref,
   organizerSetupLocation,
   organizerWorkspaceSegments,
   organizerWorkspacesPath,
   platformPath,
+  starterSetupPath,
 } from "../../lib/navigation/salikha-routes.ts";
 
 type WorkspaceProfile = {
@@ -143,7 +146,11 @@ export function appHome(profile: WorkspaceProfile) {
   return profile.role === "customer" ? "/app/home" : "/app/overview";
 }
 
-export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
+export function allowedWorkspacePath(
+  profile: WorkspaceProfile,
+  path: string,
+  requestedOrganizer?: string | null,
+) {
   if (canUseCustomerWorkspace(profile) && isCustomerWorkspacePath(path))
     return true;
 
@@ -152,7 +159,13 @@ export function allowedWorkspacePath(profile: WorkspaceProfile, path: string) {
     ...(profile.organizerInquiryMemberships ?? []),
   ];
 
-  if (path === organizerInboxPath) return memberships.length > 0;
+  if (path === organizerInboxPath)
+    return memberships.some(
+      ({ id, slug }) =>
+        !requestedOrganizer ||
+        id === requestedOrganizer ||
+        slug === requestedOrganizer,
+    );
 
   if (path === organizerWorkspacesPath) return profile.role !== "super_admin";
 
@@ -202,7 +215,13 @@ export function workspaceReturnPath(
         ? organizerSetupDialogHref(organizerSetupLocation(url.searchParams))
         : null;
 
-    if (!allowedWorkspacePath(profile, normalizePath(url.pathname)))
+    if (
+      !allowedWorkspacePath(
+        profile,
+        normalizePath(url.pathname),
+        url.searchParams.get("organizer"),
+      )
+    )
       return null;
 
     return (
@@ -212,6 +231,22 @@ export function workspaceReturnPath(
   } catch {
     return null;
   }
+}
+
+export const starterLoginHref = "/login?starter=1";
+
+function isStarterLogin(params: URLSearchParams) {
+  return params.size === 1 && params.get("starter") === "1";
+}
+
+export function starterEntryPath(profile: WorkspaceProfile) {
+  if (profile.role === "super_admin") return platformPath;
+
+  const organizer = profile.organizerMemberships?.[0];
+
+  if (organizer?.setupRequired) return organizerSetupHref(organizer.id);
+
+  return organizer ? organizerBillingHref(organizer.id) : starterSetupPath;
 }
 
 function hasLegacyLoginIntent(params: URLSearchParams) {
@@ -246,6 +281,7 @@ export function showsWorkspaceLoginToggle(search: string) {
   return (
     !params.has("storefront") &&
     !params.has("organizer") &&
+    !isStarterLogin(params) &&
     !hasLegacyLoginIntent(params)
   );
 }
@@ -305,9 +341,12 @@ export function loginReturnPath(
   profile: WorkspaceProfile,
   search: string,
   storefrontReturnHref: string | null = null,
+  inheritedHash = "",
 ) {
   const params = new URLSearchParams(search);
   const mode = workspaceLoginMode(search);
+
+  if (isStarterLogin(params)) return starterEntryPath(profile);
 
   if (mode === "organizer" && profile.role !== "super_admin")
     return organizerWorkspacesPath;
@@ -345,7 +384,63 @@ export function loginReturnPath(
       return organizerEntryPath(organizerIntent);
   }
 
-  return workspaceReturnPath(profile, params.get("next")) ?? appHome(profile);
+  let next = params.get("next");
+
+  if (next && !next.includes("#") && inheritedHash.startsWith("#"))
+    next += inheritedHash;
+
+  return workspaceReturnPath(profile, next) ?? appHome(profile);
+}
+
+export function loginDestinationLabel(search: string): string | undefined {
+  const params = new URLSearchParams(search);
+  const next = params.get("next");
+
+  if (isStarterLogin(params)) return "your organizer workspace";
+
+  if (
+    !next ||
+    params.get("guest") ||
+    params.get("book") ||
+    params.get("booking") === "resume"
+  )
+    return undefined;
+
+  const fallback = "your requested page";
+
+  if (!next.startsWith("/app/") || next.includes("\\")) return fallback;
+
+  try {
+    const url = new URL(next, "https://clemora.invalid");
+
+    if (url.origin !== "https://clemora.invalid") return fallback;
+
+    const path = normalizePath(url.pathname);
+
+    if (path === customerPaths.Home) return "Home";
+
+    if (path === customerPaths["My events"]) return "My Events";
+
+    if (
+      path === customerPaths.Messages ||
+      path === organizerInboxPath ||
+      /^\/app\/organizers\/[^/]+\/messages$/.test(path)
+    )
+      return "Messages";
+
+    if (
+      path === organizerWorkspacesPath ||
+      path.startsWith(`${organizerWorkspacesPath}/`)
+    )
+      return "your organizer workspace";
+
+    if (path === platformPath || path.startsWith(`${platformPath}/`))
+      return "the platform workspace";
+  } catch {
+    return fallback;
+  }
+
+  return fallback;
 }
 
 export function normalizePath(path: string) {

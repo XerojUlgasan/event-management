@@ -13,6 +13,7 @@ export function AuthPage({
   organizerIntent,
   workspaceMode,
   onWorkspaceChange,
+  destinationLabel,
 }: {
   onBack: () => void;
   brandName: string;
@@ -21,6 +22,7 @@ export function AuthPage({
   organizerIntent?: OrganizerLoginIntent;
   workspaceMode?: WorkspaceMode;
   onWorkspaceChange: (workspace: WorkspaceMode) => void;
+  destinationLabel?: string;
 }) {
   const [submitting, setSubmitting] = useState(false);
 
@@ -29,6 +31,10 @@ export function AuthPage({
       <a
         className="button button-secondary sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-10"
         href="#login-main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("login-main")?.focus();
+        }}
       >
         Skip to sign-in
       </a>
@@ -73,6 +79,7 @@ export function AuthPage({
           <AuthForm
             initialMode={initialMode}
             showPageIntro
+            destinationLabel={destinationLabel}
             organizerLogin={
               workspaceMode === "organizer" || Boolean(organizerIntent)
             }

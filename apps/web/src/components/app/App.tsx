@@ -32,6 +32,7 @@ import {
   isCustomerWorkspacePath,
   isStorefrontInquiryLogin,
   isSystemAdmin,
+  loginDestinationLabel,
   loginReturnPath,
   normalizePath,
   parseOrganizerLoginIntent,
@@ -135,7 +136,7 @@ export default function App({
     <NotificationProvider>
       <AuthProvider>
         <Workspace
-          path={normalizePath(location.path)}
+          pathname={location.path}
           search={location.search}
           hash={location.hash}
           brandName={brandName}
@@ -146,17 +147,18 @@ export default function App({
 }
 
 function Workspace({
-  path,
+  pathname,
   search,
   hash,
   brandName,
 }: {
-  path: string;
+  pathname: string;
   search: string;
   hash: string;
   brandName: string;
 }) {
   const { status, profile, signOut } = useAuth();
+  const path = normalizePath(pathname);
   const guestId =
     path === "/login" ? new URLSearchParams(search).get("guest") : null;
   const storefrontLogin = path === "/login" && isStorefrontInquiryLogin(search);
@@ -230,7 +232,7 @@ function Workspace({
         storefrontReturnHref = storefrontInquiryHref;
 
       window.location.replace(
-        loginReturnPath(profile, search, storefrontReturnHref),
+        loginReturnPath(profile, search, storefrontReturnHref, hash),
       );
 
       return;
@@ -273,7 +275,7 @@ function Workspace({
 
   if (status !== "signed-in" || !profile) {
     if (path !== "/login") {
-      const next = `${path}${search}${hash}`;
+      const next = `${pathname}${search}${hash}`;
       window.location.replace(`/login?next=${encodeURIComponent(next)}`);
 
       return (
@@ -287,6 +289,7 @@ function Workspace({
     return (
       <AuthPage
         brandName={brandName}
+        destinationLabel={loginDestinationLabel(search)}
         initialMode={mode}
         workspaceMode={
           showsWorkspaceLoginToggle(search)
