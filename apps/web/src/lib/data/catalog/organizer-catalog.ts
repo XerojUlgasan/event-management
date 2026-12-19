@@ -6,6 +6,8 @@ import type {
   VenueInput,
 } from "@event-management/contracts/organizer-catalog";
 import { request } from "../../http/request";
+import type { AdminPackage, PackageContent } from "./packages";
+import type { AdminService, ServiceContent } from "./services";
 
 const scope = (slug: string) => ({ "X-Organizer-Slug": slug });
 
@@ -73,3 +75,91 @@ export const saveAdminVenue = (
         "POST",
         scope(slug),
       );
+
+export const getAdminOrganizerPackage = (slug: string, id: string) =>
+  request<AdminPackage>(
+    `/admin/organizer-catalog/packages/${encodeURIComponent(id)}`,
+    undefined,
+    undefined,
+    "GET",
+    scope(slug),
+  );
+
+export const createAdminOrganizerPackage = (
+  slug: string,
+  content: PackageContent,
+  thumbnailMediaId?: string | null,
+) =>
+  request<AdminPackage>(
+    "/admin/organizer-catalog/packages",
+    {
+      ...content,
+      ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
+    },
+    undefined,
+    "POST",
+    scope(slug),
+  );
+
+export const updateAdminOrganizerPackage = (
+  slug: string,
+  id: string,
+  content: PackageContent,
+  expectedUpdatedAt: string,
+  thumbnailMediaId?: string | null,
+) =>
+  request<AdminPackage>(
+    `/admin/organizer-catalog/packages/${encodeURIComponent(id)}`,
+    {
+      ...content,
+      expectedUpdatedAt,
+      ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
+    },
+    undefined,
+    "PUT",
+    scope(slug),
+  );
+
+export const getAdminOrganizerService = (slug: string, id: string) =>
+  request<AdminService>(
+    `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
+    undefined,
+    undefined,
+    "GET",
+    scope(slug),
+  );
+
+export const createAdminOrganizerService = (
+  slug: string,
+  content: ServiceContent,
+  thumbnailMediaId?: string | null,
+) =>
+  request<AdminService>(
+    "/admin/organizer-catalog/services",
+    {
+      ...content,
+      ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
+    },
+    undefined,
+    "POST",
+    scope(slug),
+  );
+
+export const updateAdminOrganizerService = (
+  slug: string,
+  id: string,
+  content: ServiceContent,
+  expectedUpdatedAt: string,
+  thumbnailMediaId?: string | null,
+) =>
+  request<AdminService>(
+    `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
+    {
+      ...content,
+      expectedUpdatedAt,
+      ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
+    },
+    undefined,
+    "PUT",
+    scope(slug),
+  );

@@ -4,15 +4,18 @@ import { Button, Dialog, FormField, Input } from "@event-management/ui";
 import type { IncludedServiceTerms } from "@event-management/contracts/catalog";
 import { includedServiceTermsSchema } from "@event-management/contracts/catalog-service-terms";
 import { getAdminService } from "../../lib/data/catalog/services";
+import { getOrganizerServicePricing } from "../../lib/data/catalog/organizer-catalog";
 
 export function ServiceTermsDialog({
   serviceId,
   terms,
+  organizerSlug,
   onSave,
   onClose,
 }: {
   serviceId: string;
   terms: IncludedServiceTerms;
+  organizerSlug?: string;
   onSave: (terms: IncludedServiceTerms) => void;
   onClose: () => void;
 }) {
@@ -25,7 +28,9 @@ export function ServiceTermsDialog({
     setError("");
 
     try {
-      const service = await getAdminService(serviceId);
+      const service = organizerSlug
+        ? await getOrganizerServicePricing(organizerSlug, serviceId)
+        : await getAdminService(serviceId);
       setValue({
         includedHours: service.includedHours,
         hourlyRatePesos: service.hourlyRatePesos,

@@ -286,6 +286,7 @@ export function CatalogEditor<T extends CanvasContent>({
   nameBadge,
   samplePhotos,
   organizerSlug,
+  catalogScope,
 }: {
   initial: T;
   entity: "package" | "service" | "listing" | "venue";
@@ -312,8 +313,14 @@ export function CatalogEditor<T extends CanvasContent>({
   /** Use built-in art for canvases saved outside the catalog media API. */
   samplePhotos?: readonly CatalogSamplePhoto[];
   organizerSlug?: string;
+  /** Scope reference pickers and service defaults to organizer catalog routes. */
+  catalogScope?: "organizer";
 }) {
   const { notify, notifyError } = useNotifications();
+  const scopedReferences =
+    catalogScope === "organizer" && !privateProposal
+      ? organizerSlug
+      : undefined;
   const title = privateProposal
     ? "Private package"
     : entity[0].toUpperCase() + entity.slice(1);
@@ -1636,6 +1643,7 @@ export function CatalogEditor<T extends CanvasContent>({
           <CatalogReferencePickerDialog
             key={editingReference.id}
             kind={editingReference.type}
+            organizerSlug={scopedReferences}
             selectedId={
               editingReference.type === "package"
                 ? editingReference.packageId
@@ -1675,6 +1683,7 @@ export function CatalogEditor<T extends CanvasContent>({
       {termsEditing && editingTerms?.serviceId && (
         <ServiceTermsDialog
           serviceId={editingTerms.serviceId}
+          organizerSlug={scopedReferences}
           terms={
             editingTerms.serviceTerms ?? {
               includedHours: null,

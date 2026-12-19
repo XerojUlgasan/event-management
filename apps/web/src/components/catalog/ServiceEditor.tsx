@@ -62,9 +62,11 @@ export function ServiceEditor({
   onClose,
   onSaved,
   organizerSlug,
+  catalogScope,
 }: {
   initial: AdminService | null;
   organizerSlug?: string;
+  catalogScope?: "organizer";
   onSave: (
     form: ServiceContent,
     thumbnailId: string | null | undefined,
@@ -85,6 +87,7 @@ export function ServiceEditor({
       onSave={(form) => onSave(form, thumbnail.mediaId)}
       thumbnail={thumbnail}
       organizerSlug={organizerSlug}
+      catalogScope={catalogScope}
       setupMetadata={initial ? undefined : serviceMetadata}
       onSaved={onSaved}
       validate={validateServiceDetails}
