@@ -161,6 +161,9 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
       imageUrl: venue.imageUrl,
       sections: venue.sections,
     });
+    await details.getByRole("button", { name: "Done" }).click();
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toBeHidden();
 
     // The same venue also opens for editing from All, not only from Venues.
     await categories.getByRole("button", { name: "All" }).click();
