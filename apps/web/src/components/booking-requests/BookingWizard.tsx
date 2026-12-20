@@ -1,0 +1,800 @@
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  Button,
+  Icon,
+  Input,
+  NativeDialog,
+  Select,
+} from "@event-management/ui";
+import {
+  zonedFormat,
+  zonedPartValues,
+} from "@event-management/contracts/calendar-date";
+import type { StorefrontListing } from "../../lib/data/salikha/storefront";
+import {
+  newInquiryDay,
+  type InquiryDay,
+  type InquiryDraft,
+  type InquirySelections,
+} from "../../lib/services/salikha/storefront-intent";
+import { maxInquiryDates } from "../../lib/utils/booking-requests/booking-dates";
+import {
+  BookingWizardInformation,
+  infoError,
+} from "./BookingWizardInformation";
+import {
+  BookingWizardSchedule,
+  dayError,
+  scheduleLabel,
+  type Day,
+} from "./BookingWizardSchedule";
+import {
+  BookingWizardChoices,
+  bookingChoiceError,
+  prepareBookingChoice,
+} from "./BookingWizardChoices";
+import "../../styles/booking-requests/booking-wizard.css";
+
+const timeZone = "Asia/Manila";
+
+const steps = ["Details", "Event days", "Schedule", "Selections", "Review"];
+
+const titles = [
+  "Tell us about your event",
+  "How many event days?",
+  "Set your schedule",
+  "Choose your package, venue and services",
+  "Review your booking request",
+];
+
+function localParts(value?: string) {
+  const instant = value ? new Date(value) : null;
+
+  if (!instant || !Number.isFinite(instant.getTime()))
+    return { date: "", time: "" };
+
+  const { year, month, day, hour, minute } = zonedPartValues(
+    zonedFormat(timeZone, "minute"),
+    instant,
+  );
+
+  return { date: `${year}-${month}-${day}`, time: `${hour}:${minute}` };
+}
+
+function scheduleOf(day: InquiryDay): Day {
+  const start = localParts(day.startsAt);
+  const end = localParts(day.endsAt);
+
+  return {
+    startDate: start.date || day.date,
+    startTime: start.time,
+    endDate: end.date || day.date,
+    endTime: end.time,
+    ...day.schedule,
+    guestCount: day.guestCount,
+    notes: day.notes,
+  };
+}
+
+function applySchedule(day: InquiryDay, value: Day): InquiryDay {
+  const { startDate, startTime, endDate, endTime, guestCount, notes } = value;
+  const complete = startDate && startTime && endDate && endTime;
+
+  return {
+    ...day,
+    date: startDate,
+    guestCount,
+    notes,
+    schedule: { startDate, startTime, endDate, endTime },
+    startsAt: complete ? `${startDate}T${startTime}:00+08:00` : undefined,
+    endsAt: complete ? `${endDate}T${endTime}:00+08:00` : undefined,
+  };
+}
+
+export function BookingWizard({
+  draft,
+  onChange,
+  items,
+  organizerName,
+  onClose,
+  initialReview,
+  readOnly,
+  pending,
+  error,
+  reviewAction,
+  selectionStatus,
+}: {
+  draft: InquiryDraft;
+  onChange: (draft: InquiryDraft) => void;
+  items: readonly StorefrontListing[];
+  organizerName: string;
+  onClose: () => void;
+  initialReview?: boolean;
+  readOnly?: boolean;
+  pending?: boolean;
+  error?: string;
+  reviewAction: ReactNode;
+  selectionStatus?: ReactNode;
+}) {
+  const [step, setStep] = useState(initialReview || readOnly ? 4 : 0);
+  const [count, setCount] = useState(String(draft.days.length));
+  const [openDay, setOpenDay] = useState<number | null>(null);
+  const [choiceDay, setChoiceDay] = useState(0);
+  const [issue, setIssue] = useState("");
+  const [editingReview, setEditingReview] = useState(false);
+  const [focusVersion, setFocusVersion] = useState(0);
+  const [individualChoices, setIndividualChoices] = useState<
+    InquirySelections[] | null
+  >(null);
+  const reviewDraft = useRef<InquiryDraft | null>(null);
+  const root = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const title = useId();
+  const days = draft.days;
+  const schedule = days.map(scheduleOf);
+  const firstChoice = days[0].selections;
+
+  const shared =
+    draft.applyToAll ??
+    days.every(
+      (day) => JSON.stringify(day.selections) === JSON.stringify(firstChoice),
+    );
+
+  const currentChoice = shared ? firstChoice : days[choiceDay].selections;
+  const { fields } = draft;
+  const presetEvent = ["Birthday", "Wedding", "Corporate"].includes(
+    fields.eventType,
+  );
+  const info = {
+    contactName: fields.contactName,
+    eventType:
+      presetEvent || !fields.eventType ? fields.eventType : "__other__",
+    customEventType: presetEvent ? "" : fields.eventType,
+    phoneNumber: fields.phoneNumber,
+    budget: fields.budget,
+    specialRequests: fields.details,
+  };
+  // Keep the Other option selected while its editable value is empty or matches a preset.
+  const [chooseOther, setChooseOther] = useState(
+    info.eventType === "__other__",
+  );
+
+  if (chooseOther) {
+    info.eventType = "__other__";
+    info.customEventType = fields.eventType;
+  }
+
+  useLayoutEffect(() => {
+    const dialog = root.current;
+    const trigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    dialog?.showModal();
+
+    return () => {
+      dialog?.close();
+      trigger?.focus();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+
+    heading.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  useLayoutEffect(() => {
+    if (!focusVersion) return;
+
+    scroll.current
+      ?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')
+      ?.focus();
+  }, [focusVersion]);
+
+  function go(target: number, edit = false) {
+    setIssue("");
+    setEditingReview(edit);
+    setStep(target);
+
+    if (target === 4) reviewDraft.current = null;
+  }
+  function fail(message: string) {
+    setIssue(message);
+    setFocusVersion((version) => version + 1);
+  }
+  function saveDays(nextDays: InquiryDay[]) {
+    onChange({ ...draft, fields: { ...fields, timeZone }, days: nextDays });
+  }
+  function updateChoice(choice: InquirySelections) {
+    setIssue("");
+    saveDays(
+      days.map((day, index) =>
+        shared || index === choiceDay ? { ...day, selections: choice } : day,
+      ),
+    );
+  }
+  function toggleShared(value: boolean) {
+    setIssue("");
+
+    if (value) setIndividualChoices(days.map((day) => day.selections));
+
+    const choices = days.map((day, index) => ({
+      ...day,
+      selections: value
+        ? currentChoice
+        : (individualChoices?.[index] ?? firstChoice),
+    }));
+
+    onChange({ ...draft, applyToAll: value, days: choices });
+  }
+  function selectChoiceDay(index: number) {
+    setIssue("");
+    setChoiceDay(index);
+
+    if (scroll.current) scroll.current.scrollTop = 0;
+
+    requestAnimationFrame(() =>
+      scroll.current
+        ?.querySelector<HTMLElement>(
+          ".wizard-day-switch [aria-pressed=true], .wizard-day-switch select",
+        )
+        ?.focus({ preventScroll: true }),
+    );
+  }
+  function advance() {
+    if (step === 0) {
+      const invalid = infoError(info);
+
+      if (invalid) return fail(invalid);
+
+      go(editingReview ? 4 : 1);
+
+      return;
+    }
+
+    if (step === 1) {
+      const value = Number(count);
+
+      if (!Number.isInteger(value) || value < 1 || value > maxInquiryDates)
+        return fail(`Enter a whole number from 1 to ${maxInquiryDates}.`);
+
+      const resized = Array.from(
+        { length: value },
+        (_, index) =>
+          days[index] ?? {
+            ...newInquiryDay(),
+            selections: shared ? firstChoice : { services: [] },
+          },
+      );
+
+      const ranges = resized.map(scheduleOf);
+
+      const missing = ranges.findIndex((day, index) =>
+        dayError(day, ranges, index),
+      );
+
+      saveDays(resized);
+      setChoiceDay(Math.min(choiceDay, value - 1));
+      setOpenDay(missing < 0 ? null : missing);
+      go(2, editingReview);
+
+      return;
+    }
+
+    if (step === 2) {
+      const missing = schedule.findIndex((day, index) =>
+        dayError(day, schedule, index),
+      );
+
+      if (missing >= 0) {
+        setOpenDay(missing);
+
+        return fail(dayError(schedule[missing], schedule, missing));
+      }
+
+      setChoiceDay(0);
+
+      const allSelected = days.every(
+        (day) => !bookingChoiceError(day.selections, items),
+      );
+
+      go(editingReview && allSelected ? 4 : 3);
+
+      return;
+    }
+
+    const invalid = bookingChoiceError(currentChoice, items);
+
+    if (invalid) return fail(invalid);
+
+    if (!shared && !editingReview && choiceDay < days.length - 1) {
+      selectChoiceDay(choiceDay + 1);
+
+      return;
+    }
+
+    if (!shared) {
+      const missing = days.findIndex((day) =>
+        bookingChoiceError(day.selections, items),
+      );
+
+      if (missing >= 0) {
+        selectChoiceDay(missing);
+
+        return fail("Complete the selections for every event day.");
+      }
+    }
+
+    saveDays(
+      days.map((day) => ({
+        ...day,
+        selections: prepareBookingChoice(
+          shared ? firstChoice : day.selections,
+          items,
+        ),
+      })),
+    );
+    go(4);
+  }
+
+  function changeStep(target: number, index?: number) {
+    if (target === 1) setCount(String(days.length));
+
+    if (target === 2) setOpenDay(index ?? null);
+
+    if (target === 3 && index !== undefined) setChoiceDay(index);
+
+    if (step === 4) reviewDraft.current = draft;
+
+    go(target, step === 4);
+  }
+
+  function back() {
+    if (editingReview && reviewDraft.current) {
+      onChange(reviewDraft.current);
+      setCount(String(reviewDraft.current.days.length));
+      setChooseOther(
+        !["Birthday", "Wedding", "Corporate", ""].includes(
+          reviewDraft.current.fields.eventType,
+        ),
+      );
+      setIndividualChoices(null);
+      setChoiceDay(0);
+      go(4);
+
+      return;
+    }
+
+    if (step === 3 && !shared && choiceDay > 0) selectChoiceDay(choiceDay - 1);
+    else changeStep(step - 1);
+  }
+
+  const reviewScheduleDay =
+    step === 4 && !readOnly
+      ? schedule.findIndex((day, index) => dayError(day, schedule, index))
+      : -1;
+
+  const reviewChoiceDay =
+    step === 4 && !readOnly
+      ? days.findIndex((day) => bookingChoiceError(day.selections, items))
+      : -1;
+
+  const reviewIssue =
+    step === 4 &&
+    !readOnly &&
+    (infoError(info)
+      ? { target: 0, label: "Complete the event details" }
+      : reviewScheduleDay >= 0
+        ? {
+            target: 2,
+            index: reviewScheduleDay,
+            label: "Complete the schedule",
+          }
+        : reviewChoiceDay >= 0
+          ? {
+              target: 3,
+              index: reviewChoiceDay,
+              label: "Complete the selections",
+            }
+          : null);
+
+  const nextDay =
+    !shared &&
+    ((!editingReview && choiceDay < days.length - 1) ||
+      days.some(
+        (day, index) =>
+          index !== choiceDay && bookingChoiceError(day.selections, items),
+      ));
+
+  return createPortal(
+    <NativeDialog
+      ref={root}
+      className="booking-wizard"
+      aria-labelledby={title}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+
+        event.preventDefault();
+
+        if (!pending) onClose();
+      }}
+    >
+      <header className="wizard-bar">
+        <div>
+          <strong>Booking request</strong>
+          <span>{organizerName}</span>
+        </div>
+        <Button
+          variant="plain"
+          size="icon"
+          icon="close"
+          aria-label="Close booking request"
+          disabled={pending}
+          onClick={onClose}
+        />
+      </header>
+      <nav aria-label="Booking progress">
+        <ol className="wizard-progress">
+          {steps.map((label, index) => (
+            <li key={label} data-done={index < step || undefined}>
+              <Button
+                variant="plain"
+                aria-current={index === step ? "step" : undefined}
+                disabled={index >= step || readOnly || pending}
+                onClick={() => changeStep(index)}
+              >
+                <span>
+                  {index < step ? <Icon name="check" size={15} /> : index + 1}
+                </span>
+                {label}
+              </Button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div className="wizard-scroll" ref={scroll}>
+        <h2 id={title} ref={heading} tabIndex={-1}>
+          {titles[step]}
+        </h2>
+        {step === 0 && (
+          <form
+            id="booking-wizard-info"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              advance();
+            }}
+          >
+            <BookingWizardInformation
+              data={info}
+              validate={Boolean(issue)}
+              onChange={(value) => {
+                setChooseOther(value.eventType === "__other__");
+                onChange({
+                  ...draft,
+                  fields: {
+                    ...fields,
+                    eventType:
+                      value.eventType === "__other__"
+                        ? value.customEventType
+                        : value.eventType,
+                    contactName: value.contactName,
+                    phoneNumber: value.phoneNumber,
+                    budget: value.budget,
+                    details: value.specialRequests,
+                  },
+                });
+              }}
+            />
+          </form>
+        )}
+        {step === 1 && (
+          <div className="wizard-count">
+            <p>
+              Count each separate start date once. A continuous event can last
+              several days.
+            </p>
+            <div className="wizard-counter">
+              <Button
+                variant="secondary"
+                size="icon"
+                icon="minus"
+                aria-label="Remove one event day"
+                disabled={Number(count) <= 1}
+                onClick={() =>
+                  setCount(String(Math.max(1, Math.floor(Number(count)) - 1)))
+                }
+              />
+              <Input
+                aria-label="Number of event days"
+                type="number"
+                min={1}
+                max={maxInquiryDates}
+                inputMode="numeric"
+                value={count}
+                aria-invalid={Boolean(issue)}
+                onChange={(event) => {
+                  setIssue("");
+                  setCount(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") advance();
+                }}
+              />
+              <Button
+                variant="secondary"
+                size="icon"
+                icon="plus"
+                aria-label="Add one event day"
+                disabled={Number(count) >= maxInquiryDates}
+                onClick={() =>
+                  setCount(
+                    String(
+                      Math.min(maxInquiryDates, Math.floor(Number(count)) + 1),
+                    ),
+                  )
+                }
+              />
+            </div>
+            {issue && (
+              <p role="alert" tabIndex={-1}>
+                {issue}
+              </p>
+            )}
+            <div className="wizard-examples">
+              <p>
+                <strong>1 event day</strong> Friday evening through Sunday
+                morning, without a break.
+              </p>
+              <p>
+                <strong>2 event days</strong> A Friday rehearsal and a separate
+                Sunday reception.
+              </p>
+            </div>
+          </div>
+        )}
+        {step === 2 && (
+          <BookingWizardSchedule
+            days={schedule}
+            active={openDay}
+            issue={issue}
+            onChange={(values) => {
+              setIssue("");
+              saveDays(
+                days.map((day, index) => applySchedule(day, values[index])),
+              );
+            }}
+            onActive={(index) => {
+              setIssue("");
+              setOpenDay(index);
+            }}
+            onFinished={() =>
+              requestAnimationFrame(() => next.current?.focus())
+            }
+          />
+        )}
+        {step === 3 && (
+          <>
+            {days.length > 1 && (
+              <label className="wizard-share">
+                <Input
+                  type="checkbox"
+                  variant="plain"
+                  checked={shared}
+                  onChange={(event) => toggleShared(event.target.checked)}
+                />
+                Apply to all event days
+              </label>
+            )}
+            {!shared && days.length > 1 && (
+              <div className="wizard-day-switch">
+                {days.length <= 4 ? (
+                  days.map((day, index) => (
+                    <Button
+                      key={day.id}
+                      variant="secondary"
+                      aria-pressed={index === choiceDay}
+                      onClick={() => selectChoiceDay(index)}
+                    >
+                      Day {index + 1}
+                      <small>{day.date}</small>
+                    </Button>
+                  ))
+                ) : (
+                  <Select
+                    aria-label="Event day"
+                    value={choiceDay}
+                    onChange={(event) =>
+                      selectChoiceDay(Number(event.target.value))
+                    }
+                  >
+                    {days.map((day, index) => (
+                      <option value={index} key={day.id}>
+                        Day {index + 1} · {day.date}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </div>
+            )}
+            {selectionStatus ?? (
+              <BookingWizardChoices
+                key={shared ? "shared" : days[choiceDay].id}
+                items={items}
+                choice={currentChoice}
+                onChange={updateChoice}
+                issue={issue}
+              />
+            )}
+          </>
+        )}
+        {step === 4 && (
+          <div className="wizard-review">
+            {readOnly && (
+              <p role="status">
+                Submit again to check whether your previous attempt went
+                through.
+              </p>
+            )}
+            <section>
+              <div className="wizard-review-heading">
+                <h3>{fields.eventType}</h3>
+                {!readOnly && !pending && (
+                  <Button
+                    variant="plain"
+                    icon="edit"
+                    size="icon"
+                    aria-label="Edit event details"
+                    onClick={() => changeStep(0)}
+                  />
+                )}
+              </div>
+              <p>
+                {fields.contactName} · {fields.phoneNumber}
+              </p>
+              {fields.budget && <p>Budget · {fields.budget}</p>}
+              {fields.details && <p>{fields.details}</p>}
+            </section>
+            <div className="wizard-review-heading">
+              <h3>
+                {days.length} event {days.length === 1 ? "day" : "days"}
+              </h3>
+              {!readOnly && !pending && (
+                <Button
+                  variant="plain"
+                  icon="edit"
+                  size="icon"
+                  aria-label="Edit number of event days"
+                  onClick={() => changeStep(1)}
+                />
+              )}
+            </div>
+            {days.map((day, index) => {
+              const label = scheduleLabel(schedule[index]);
+
+              return (
+                <article key={day.id}>
+                  <div className="wizard-review-heading">
+                    <h4>Day {index + 1}</h4>
+                    {!readOnly && !pending && (
+                      <Button
+                        variant="plain"
+                        icon="calendar"
+                        size="icon"
+                        aria-label={`Edit schedule for day ${index + 1}`}
+                        onClick={() => changeStep(2, index)}
+                      />
+                    )}
+                  </div>
+                  <p>
+                    <strong>
+                      {label === "Schedule incomplete" && day.date
+                        ? day.date
+                        : label}
+                    </strong>
+                  </p>
+                  {day.guestCount && <p>{day.guestCount} guests</p>}
+                  {day.notes && <p>{day.notes}</p>}
+                  <div className="wizard-review-heading">
+                    <h4>Package, venue and services</h4>
+                    {!readOnly && !pending && (
+                      <Button
+                        variant="plain"
+                        icon="edit"
+                        size="icon"
+                        aria-label={`Edit selections for day ${index + 1}`}
+                        onClick={() => changeStep(3, index)}
+                      />
+                    )}
+                  </div>
+                  {day.selections.package && (
+                    <p>
+                      <Icon name="box" /> {day.selections.package.name}
+                    </p>
+                  )}
+                  {day.selections.venue && (
+                    <p>
+                      <Icon name="location" /> {day.selections.venue.name}
+                    </p>
+                  )}
+                  {day.selections.services.map((service) => (
+                    <p key={service.id}>
+                      <Icon name="check" /> {service.name}
+                    </p>
+                  ))}
+                </article>
+              );
+            })}
+            <p>
+              The organizer will check availability and send a quote. Your
+              request doesn’t reserve a date.
+            </p>
+          </div>
+        )}
+      </div>
+      <footer className="wizard-footer">
+        {error && <p role="alert">{error}</p>}
+        <div className="wizard-actions">
+          {step > 0 && !readOnly && (
+            <Button
+              variant="plain"
+              className="wizard-back"
+              disabled={pending}
+              onClick={back}
+            >
+              <Icon name="arrow" /> {editingReview ? "Cancel edit" : "Back"}
+            </Button>
+          )}
+          {step === 4 ? (
+            reviewIssue ? (
+              <Button
+                onClick={() =>
+                  changeStep(reviewIssue.target, reviewIssue.index)
+                }
+              >
+                {reviewIssue.label}
+              </Button>
+            ) : (
+              reviewAction
+            )
+          ) : step === 2 && openDay !== null ? (
+            <Button
+              key="finish"
+              type="submit"
+              id="finish-day"
+              form="schedule-form"
+            >
+              Done <Icon name="check" />
+            </Button>
+          ) : (
+            <Button
+              ref={next}
+              type={step === 0 ? "submit" : "button"}
+              form={step === 0 ? "booking-wizard-info" : undefined}
+              onClick={step === 0 ? undefined : advance}
+              disabled={step === 3 && Boolean(selectionStatus)}
+            >
+              {step === 3
+                ? nextDay
+                  ? "Next day"
+                  : "Review request"
+                : "Continue"}{" "}
+              <Icon name="arrow" />
+            </Button>
+          )}
+        </div>
+      </footer>
+    </NativeDialog>,
+    document.body,
+  );
+}

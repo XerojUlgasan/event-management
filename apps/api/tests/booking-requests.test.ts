@@ -146,7 +146,15 @@ test("manual requests enforce roles, daily package availability, ownership and s
     contactName: "Customer",
     phoneNumber: "09123456789",
     specialRequests: "Music",
-    requestedDays: [{ date: "2099-01-02", guestCount: 120, packageId: pkg.id }],
+    requestedDays: [
+      {
+        date: "2099-01-02",
+        guestCount: 120,
+        packageId: pkg.id,
+        startsAt: "2099-01-02T20:00:00+08:00",
+        endsAt: "2099-01-04T09:00:00+08:00",
+      },
+    ],
   };
   await read(await call("/booking-requests", "POST", input), 401);
   await read(
@@ -183,6 +191,16 @@ test("manual requests enforce roles, daily package availability, ownership and s
     { requestedDays: [] },
     { dateFlexible: true },
     { requestedDays: [input.requestedDays[0], input.requestedDays[0]] },
+    {
+      requestedDays: [
+        { ...input.requestedDays[0], startsAt: "2099-01-03T20:00:00+08:00" },
+      ],
+    },
+    {
+      requestedDays: [
+        { ...input.requestedDays[0], endsAt: "2099-01-02T19:00:00+08:00" },
+      ],
+    },
     { packageId: pkg.id },
   ])
     await read(
@@ -231,6 +249,9 @@ test("manual requests enforce roles, daily package availability, ownership and s
   assert.equal(created.eventDays[0].packageId, pkg.id);
   assert.equal(created.eventDays[0].packageName, "Garden");
   assert.equal(created.eventDays[0].guestCount, 120);
+  assert.equal(created.eventDays[0].startsAt, "2099-01-02T12:00:00.000Z");
+  assert.equal(created.eventDays[0].endsAt, "2099-01-04T01:00:00.000Z");
+  assert.equal(created.eventDays[0].endDate, "2099-01-04");
   assert.equal(created.eventDays[0].packageMaxGuests, 100);
   assert.equal(created.customerId, customerId);
   assert.equal(created.status, "under_review");
@@ -973,7 +994,7 @@ test("owner saves independent per-day times with exact revisions; roles, state a
     { endsAt: undefined },
     { endsAt: sampleTimes.startsAt },
     { startsAt: "2099-12-04T23:00:00+08:00" },
-    { endsAt: "2099-12-07T02:00:00+08:00" },
+    { endsAt: "2099-12-04T02:00:00+08:00" },
     { eventDayId: randomUUID() },
   ])
     await read(
@@ -1114,13 +1135,18 @@ test("owner saves independent per-day times with exact revisions; roles, state a
       await call(
         path,
         "PATCH",
-        { ...input, expectedUpdatedAt: needs.updatedAt },
+        {
+          ...input,
+          endsAt: "2099-12-07T02:00:00+08:00",
+          expectedUpdatedAt: needs.updatedAt,
+        },
         customerCookie,
       ),
       200,
     )
   ).bookingRequest;
   assert.equal(editable.status, "needs_details");
+  assert.equal(editable.eventDays[0].endDate, "2099-12-07");
 
   for (const status of ["declined", "cancelled"]) {
     const terminal = await createDatesBooking();

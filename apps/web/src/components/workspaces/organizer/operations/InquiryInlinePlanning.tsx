@@ -47,6 +47,7 @@ type Venue = { venueId: string | null; venueName: string | null };
 type Clocks = { start: string; end: string };
 
 type DayFields = Partial<Clocks> & {
+  endDate?: string;
   venue?: Venue;
   services?: Record<string, Service | null>;
 };
@@ -116,20 +117,18 @@ function readInstant(
 }
 
 function resolveTimes(day: Day, zone: string, fields: DayFields) {
-  if (fields.start === undefined && fields.end === undefined)
+  if (
+    fields.start === undefined &&
+    fields.end === undefined &&
+    fields.endDate === undefined
+  )
     return { startsAt: day.startsAt, endsAt: day.endsAt };
 
   const { start, end } = { ...readClocks(day, zone), ...fields };
-
-  if (start && start === end)
-    throw new Error("Start and end times must differ.");
-
   const endDate =
-    start && end && end < start
-      ? followingDate(day.date)
-      : fields.end === undefined
-        ? (day.endDate ?? day.date)
-        : day.date;
+    fields.endDate ??
+    day.endDate ??
+    (start && end && end < start ? followingDate(day.date) : day.date);
 
   const startsAt = readInstant(day.date, start, zone, day.startsAt);
   const endsAt = readInstant(endDate, end, zone, day.endsAt);
@@ -552,8 +551,10 @@ export function InquiryInlinePlanning({
   const validation =
     day && draft ? validateDraft(day, zone, draft.fields) : undefined;
   const endsAt = validation?.plan ? validation.plan.endsAt : day?.endsAt;
-  const endsNextDay =
-    !!day && !!endsAt && localInput(endsAt, zone).slice(0, 10) > day.date;
+  const endDate =
+    draft?.fields.endDate ??
+    (endsAt ? localInput(endsAt, zone).slice(0, 10) : day?.date) ??
+    "";
 
   const blockedReasons = [
     ...new Set(
@@ -937,6 +938,23 @@ export function InquiryInlinePlanning({
                   }}
                 />
               ))}
+              <FormField label="End date">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="date"
+                    min={day.date}
+                    value={endDate}
+                    readOnly={!editable}
+                    onChange={(event) =>
+                      edit(day.id, { endDate: event.currentTarget.value })
+                    }
+                  />
+                )}
+              </FormField>
+              {endDate === followingDate(day.date) && (
+                <p className="inquiry-inline-duration">Ends the next day.</p>
+              )}
               {editable && validClock(clocks.start) && (
                 <div
                   className="inquiry-inline-options inquiry-inline-duration"
@@ -946,6 +964,8 @@ export function InquiryInlinePlanning({
                   <span>Duration</span>
                   {durations.map((hours) => {
                     const end = endAfter(clocks.start, hours);
+                    const durationEndDate =
+                      end < clocks.start ? followingDate(day.date) : day.date;
 
                     return (
                       <Button
@@ -953,15 +973,11 @@ export function InquiryInlinePlanning({
                         size="small"
                         variant="secondary"
                         aria-pressed={
-                          clocks.end === end &&
-                          endsNextDay === end < clocks.start
+                          clocks.end === end && endDate === durationEndDate
                         }
                         onClick={() => {
-                          if (
-                            clocks.end !== end ||
-                            endsNextDay !== end < clocks.start
-                          )
-                            edit(day.id, { end });
+                          if (clocks.end !== end || endDate !== durationEndDate)
+                            edit(day.id, { end, endDate: durationEndDate });
                         }}
                       >
                         {hours} hr
@@ -969,9 +985,6 @@ export function InquiryInlinePlanning({
                     );
                   })}
                 </div>
-              )}
-              {endsNextDay && (
-                <p className="inquiry-inline-duration">Ends the next day.</p>
               )}
             </div>
             {renderCatalog(day, venue)}
