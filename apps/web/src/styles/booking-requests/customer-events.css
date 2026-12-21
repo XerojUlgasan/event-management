@@ -255,3 +255,246 @@
     white-space: normal;
   }
 }
+
+.customer-booking-timeline {
+  --timeline-rail: 12px;
+  --timeline-indent: 32px;
+  position: relative;
+  gap: 24px;
+}
+
+.customer-booking-timeline::before {
+  content: "";
+  position: absolute;
+  inset-block: 16px 0;
+  inset-inline-start: var(--timeline-rail);
+  width: 1px;
+  background: var(--border-default);
+}
+
+.customer-itinerary {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-inline-start: var(--timeline-indent);
+}
+
+.customer-booking-flag {
+  position: relative;
+  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 12px;
+  background: var(--accent-faint);
+  color: var(--ink);
+  border-radius: var(--radius-control);
+}
+
+.customer-booking-flag::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--timeline-rail) - var(--timeline-indent));
+  top: 50%;
+  translate: -50% -50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.customer-booking-flag h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.customer-booking-flag span,
+.customer-booking-empty,
+.customer-day-copy > span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.customer-booking-days {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-booking-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.customer-day {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px 8px 14px;
+  background: var(--surface-base);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+}
+
+.customer-day::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--timeline-rail) - var(--timeline-indent) - 1px);
+  top: 50%;
+  translate: -50% -50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.customer-day-copy {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.customer-day-link {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.customer-day-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.customer-day-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.customer-day-actions > button,
+.customer-day-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--ink);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.customer-day-menu {
+  position: relative;
+}
+.customer-day-menu summary {
+  list-style: none;
+}
+.customer-day-menu summary:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+.customer-day-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.customer-day-menu > div {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  min-width: 180px;
+  padding: 6px;
+  background: var(--surface-base);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow);
+}
+
+.customer-day-menu > div button {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  text-align: start;
+}
+
+.customer-day-actions > button:hover,
+.customer-day-menu summary:hover,
+.customer-day-menu[open] summary,
+.customer-day-menu button:hover {
+  background: var(--surface-warm);
+  border-radius: var(--radius-control);
+}
+
+@media (max-width: 600px) {
+  .customer-booking-timeline {
+    --timeline-rail: 6px;
+    --timeline-indent: 22px;
+  }
+
+  .customer-day {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding-inline-start: 10px;
+  }
+
+  .customer-day > .badge {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .customer-day-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.day-change-form,
+.day-change-form fieldset {
+  display: grid;
+  gap: 1rem;
+}
+.day-change-form fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.day-change-form legend {
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+.day-change-form fieldset > label:has(input[type="radio"]) {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  border: 1px solid var(--border-default);
+  padding: 0.9rem;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.day-change-form label:has(input[type="radio"]:checked) {
+  border-color: currentColor;
+  background: var(--surface-parchment);
+}
+.day-change-form input[type="radio"] {
+  accent-color: var(--ink);
+  width: 1rem;
+  height: 1rem;
+}
+.day-change-form .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}

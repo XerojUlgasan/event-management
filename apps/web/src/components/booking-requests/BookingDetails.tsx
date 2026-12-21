@@ -38,7 +38,6 @@ import {
   bookingRequestLabel,
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
-import { BookingStatusHistory } from "./BookingStatusHistory";
 
 const sections = [
   { value: "overview", label: "Overview" },
@@ -53,6 +52,7 @@ const sections = [
 export function BookingDetails({
   item,
   initialSection = "overview",
+  initialDayId,
   onClose,
   onRestoreFocus,
   onOpenChat,
@@ -61,6 +61,7 @@ export function BookingDetails({
 }: {
   item: BookingRequest;
   initialSection?: "overview" | "quotation";
+  initialDayId?: string;
   onClose: () => void;
   onRestoreFocus: () => void;
   onOpenChat?: (bookingId: string) => void;
@@ -71,6 +72,7 @@ export function BookingDetails({
 
   const [selectedDayId, setSelectedDayId] = useState(
     () =>
+      initialDayId ??
       [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
       "",
   );
@@ -287,7 +289,12 @@ export function BookingDetails({
                     ></BookingEventDate>
                   )}
                 </section>
-                <BookingOverview item={item} />
+                <BookingOverview
+                  item={{
+                    ...item,
+                    eventDays: selectedDay ? [selectedDay] : [],
+                  }}
+                />
                 <CurrentPackage booking={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
@@ -317,19 +324,6 @@ export function BookingDetails({
                       </dl>
                     </div>
                   </details>
-                  <BookingStatusHistory
-                    id={item.id}
-                    admin={false}
-                    revision={item.updatedAt}
-                    timeZone={item.timeZone}
-                    className="inquiry-brief-details booking-history"
-                    summary={
-                      <>
-                        <Icon name="clock" size={17} /> Request history{" "}
-                        <Icon name="chevron" size={16} />
-                      </>
-                    }
-                  />
                 </div>
               </div>
               <p className="booking-details-record">

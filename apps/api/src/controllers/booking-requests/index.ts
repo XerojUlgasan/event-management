@@ -1,4 +1,9 @@
 import {
+  changeRequestedDayRoute,
+  changeRequestedDayRouteHandler,
+} from "./change-requested-day.js";
+import { registerBookingDayChangeRoutes } from "./day-change-requests.js";
+import {
   getMyStatusHistoryRoute,
   getMyStatusHistoryRouteHandler,
   getAdminStatusHistoryRoute,
@@ -87,6 +92,7 @@ routes.use("/booking-requests/*", requireSession, customer);
 routes.use("/admin/booking-requests", requireSession, requireSystemAdmin);
 routes.use("/admin/booking-requests/*", requireSession, requireSystemAdmin);
 routes.openapi(saveRequestedDayTimesRoute, saveRequestedDayTimesRouteHandler);
+routes.openapi(changeRequestedDayRoute, changeRequestedDayRouteHandler);
 routes.openapi(createBookingRequestRoute, createBookingRequestRouteHandler);
 routes.openapi(cancelBookingRequestRoute, cancelBookingRequestRouteHandler);
 routes.openapi(listMyBookingRequestsRoute, listMyBookingRequestsRouteHandler);
@@ -114,6 +120,7 @@ routes.openapi(
   updateBookingCustomPackageRoute,
   updateBookingCustomPackageRouteHandler,
 );
+registerBookingDayChangeRoutes(routes);
 routes.route("/", quotationRoutes);
 
 export default routes;

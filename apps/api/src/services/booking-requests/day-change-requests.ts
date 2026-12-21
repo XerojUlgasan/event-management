@@ -1,0 +1,337 @@
+import type { ReplacementSelections } from "@event-management/contracts/inquiry-workflow";
+import type {
+  BookingEventDay,
+  DayChangeRequest,
+} from "@event-management/contracts/booking-requests";
+import type { Kysely, Transaction } from "kysely";
+import { sql } from "kysely";
+import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
+import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
+import {
+  dayChangeResponse,
+  selectDayChangeRequests,
+  sourceDayRevision,
+} from "../../data/booking-requests/day-change-requests.js";
+import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
+import type { DB } from "../../db/types.js";
+import { applyInquiryDayAction } from "./inquiry-day-actions.js";
+import { recordApprovedChange } from "./inquiry-workflow.js";
+import { localClockInstant, localParts } from "./requested-day-times.js";
+
+type SubmitChange = Pick<DayChangeRequest, "kind" | "proposedDate">;
+
+type DecideChange = {
+  decision: "approve" | "decline";
+  availabilityConfirmed?: boolean;
+  selections?: ReplacementSelections;
+};
+
+const conflict = (error: string) => ({ error, status: 409 as const });
+
+const notFound = (error: string) => ({ error, status: 404 as const });
+
+export async function listDayChangeRequests(
+  db: Kysely<DB>,
+  scope: { customerId: string } | { organizerId: string },
+) {
+  const requests = await selectDayChangeRequests(db)
+    .where(
+      "customerId" in scope ? "b.customer_id" : "b.organizer_id",
+      "=",
+      "customerId" in scope ? scope.customerId : scope.organizerId,
+    )
+    .orderBy("r.created_at", "desc")
+    .orderBy("r.id", "desc")
+    .execute();
+
+  return requests.map(dayChangeResponse);
+}
+
+function lockDay(trx: Transaction<DB>, bookingId: string, dayId: string) {
+  return trx
+    .selectFrom("event_days")
+    .select([
+      "status",
+      sql<string>`event_date::text`.as("date"),
+      sourceDayRevision.as("revision"),
+    ])
+    .where("booking_request_id", "=", bookingId)
+    .where("id", "=", dayId)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+export async function submitDayChangeRequest(
+  db: Kysely<DB>,
+  customerId: string,
+  bookingId: string,
+  dayId: string,
+  input: SubmitChange,
+): Promise<
+  | { request: DayChangeRequest; status: 200 | 201 }
+  | { error: string; status: 400 | 404 | 409 }
+> {
+  return db.transaction().execute(async (trx) => {
+    const booking = await trx
+      .selectFrom("booking_requests")
+      .select("id")
+      .where("id", "=", bookingId)
+      .where("customer_id", "=", customerId)
+      .where("submitted_at", "is not", null)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!booking) return notFound("Event day not found");
+
+    const day = await lockDay(trx, bookingId, dayId);
+
+    if (!day) return notFound("Event day not found");
+
+    if (day.status !== "scheduled")
+      return conflict("Only scheduled event days can be changed");
+
+    if (input.proposedDate === day.date)
+      return { error: "Choose a different date", status: 400 as const };
+
+    const pending = await selectDayChangeRequests(trx)
+      .where("r.event_day_id", "=", dayId)
+      .where("r.status", "=", "pending")
+      .executeTakeFirst();
+
+    if (pending) {
+      if (
+        pending.kind === input.kind &&
+        pending.proposedDate === input.proposedDate
+      )
+        return { request: dayChangeResponse(pending), status: 200 as const };
+
+      return conflict("This day already has a pending change request");
+    }
+
+    const { id } = await trx
+      .insertInto("event_day_change_requests")
+      .values({
+        booking_request_id: bookingId,
+        event_day_id: dayId,
+        source_day_updated_at: day.revision,
+        kind: input.kind,
+        proposed_date: input.proposedDate,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const request = await selectDayChangeRequests(trx)
+      .where("r.id", "=", id)
+      .executeTakeFirstOrThrow();
+
+    return { request: dayChangeResponse(request), status: 201 as const };
+  });
+}
+
+function moveSchedule(day: BookingEventDay, date: string, zone: string) {
+  if (!day.startsAt || !day.endsAt) return null;
+
+  const daysOffset = Date.parse(date) - Date.parse(day.date);
+
+  const relocate = (value: string) => {
+    const original = new Date(value);
+    const local = localParts(original, zone);
+    const dest = new Date(Date.parse(local.date) + daysOffset);
+    const destDate = dest.toISOString().split("T")[0]!;
+
+    if (!/^\d{4}-/.test(destDate)) return null;
+
+    const time = localClockInstant(destDate, local.clock, zone);
+
+    if (!time) return null;
+
+    time.setUTCMilliseconds(original.getUTCMilliseconds());
+
+    return time.toISOString();
+  };
+
+  const startsAt = relocate(day.startsAt);
+  const endsAt = relocate(day.endsAt);
+
+  return startsAt && endsAt ? { startsAt, endsAt } : null;
+}
+
+export async function decideDayChangeRequest(
+  db: Kysely<DB>,
+  organizerId: string,
+  actorId: string,
+  requestId: string,
+  input: DecideChange,
+): Promise<
+  | { request: DayChangeRequest }
+  | { error: string; status: 400 | 403 | 404 | 409 }
+> {
+  return db.transaction().execute(async (trx) => {
+    const query = selectDayChangeRequests(trx)
+      .where("r.id", "=", requestId)
+      .where("b.organizer_id", "=", organizerId);
+    const reference = await query.executeTakeFirst();
+
+    if (!reference) return notFound("Change request not found");
+
+    // Organizer workflow edits and customer submissions also lock the booking first.
+    const booking = await trx
+      .selectFrom("booking_requests")
+      .selectAll()
+      .where("id", "=", reference.bookingId)
+      .where("organizer_id", "=", organizerId)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!booking) return notFound("Change request not found");
+
+    const membership = await trx
+      .selectFrom("organizer_memberships")
+      .select("role")
+      .where("organizer_id", "=", organizerId)
+      .where("user_id", "=", actorId)
+      .where(activeOrganizerManager("organizer_memberships"))
+      .forShare()
+      .executeTakeFirst();
+
+    if (!membership)
+      return { error: "Organizer admin access required", status: 403 as const };
+
+    const request = await query.executeTakeFirstOrThrow();
+    const status = input.decision === "approve" ? "approved" : "declined";
+
+    if (
+      input.selections &&
+      (request.kind !== "reschedule" || status !== "approved")
+    )
+      return {
+        error: "Selections apply only to an approved move",
+        status: 400 as const,
+      };
+
+    if (request.status === status)
+      return { request: dayChangeResponse(request) };
+
+    if (request.status !== "pending")
+      return conflict("This request was already decided");
+
+    let replacementDayId: string | null = null;
+
+    if (status === "approved") {
+      const day = await lockDay(trx, booking.id, request.eventDayId);
+
+      if (
+        day?.status !== "scheduled" ||
+        day.revision !== request.sourceDayRevision
+      )
+        return conflict(
+          "The event day changed after this request was submitted",
+        );
+
+      const zone = booking.time_zone;
+
+      if (!zone)
+        throw new Error("A scheduled day requires a booking time zone");
+
+      const days =
+        (await listBookingEventDaysData(trx, [booking.id])).get(booking.id) ??
+        [];
+      const at = new Date().toISOString();
+      const state = { days, bookingTimeZone: zone };
+      let action: Parameters<typeof recordApprovedChange>[4];
+
+      if (request.kind === "reschedule") {
+        if (input.availabilityConfirmed !== true)
+          return {
+            error: "Confirm availability for the replacement day",
+            status: 400 as const,
+          };
+
+        const original = days.find(({ id }) => id === request.eventDayId)!;
+
+        const date = request.proposedDate!;
+        const times = moveSchedule(original, date, zone);
+
+        if (!times)
+          return conflict(
+            "The original times cannot be used on the new date in this time zone",
+          );
+
+        const selections = {
+          venueId: original.venueId,
+          packageId: original.packageId,
+          ...input.selections,
+        };
+        const check = { status: "works", note: null } as const;
+        action = {
+          kind: "move_day",
+          eventDayId: original.id,
+          day: {
+            date,
+            ...times,
+            guestCount: original.guestCount,
+            setup: original.setup,
+            notes: original.notes,
+            ...selections,
+          },
+          checks: {
+            date_and_crew: check,
+            ...(selections.venueId !== null && { venue_and_setup: check }),
+            ...((selections.services ?? original.services).length > 0 && {
+              services: check,
+            }),
+          },
+        };
+      } else {
+        action = { kind: "cancel_day", eventDayId: request.eventDayId };
+      }
+
+      const result = await applyInquiryDayAction(
+        trx,
+        booking,
+        state,
+        actorId,
+        action,
+        at,
+      );
+
+      if (!result) throw new Error("Approved change did not update the day");
+
+      if ("error" in result) return result;
+
+      if (action.kind === "move_day") {
+        const moved = await trx
+          .selectFrom("event_days")
+          .select("replacement_event_day_id")
+          .where("id", "=", request.eventDayId)
+          .executeTakeFirstOrThrow();
+        replacementDayId = moved.replacement_event_day_id;
+      }
+
+      await touchBookingRevisionData(trx, booking.id);
+      await recordApprovedChange(
+        trx,
+        booking.id,
+        actorId,
+        request.id,
+        action,
+        result,
+      );
+    }
+
+    await trx
+      .updateTable("event_day_change_requests")
+      .set({
+        status,
+        replacement_day_id: replacementDayId,
+        decided_at: sql<Date>`clock_timestamp()`,
+        decided_by: actorId,
+      })
+      .where("id", "=", requestId)
+      .execute();
+
+    return {
+      request: dayChangeResponse(await query.executeTakeFirstOrThrow()),
+    };
+  });
+}

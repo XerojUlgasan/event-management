@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NotificationProvider, PageHeader } from "@event-management/ui";
 import { organizerSupportingDocumentsClient } from "../../../lib/data/ai/supporting-documents";
 import { SupportingDocumentsPage } from "../../salikha/SupportingDocumentsPage";
@@ -16,6 +16,11 @@ import {
 import { OrganizerDetailsPage } from "./settings/OrganizerDetailsPage";
 import { OrganizerBilling } from "./settings/OrganizerBilling";
 import { NotificationBell } from "../../notifications/NotificationBell";
+import {
+  listOrganizerChangeRequests,
+  type DayChangeRequest,
+} from "../../../lib/data/booking-requests/change-requests";
+import { OrganizerChangeRequestsPage } from "./operations/OrganizerChangeRequestsPage";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
 const sections = {
@@ -23,6 +28,7 @@ const sections = {
   catalog: { label: "Catalog", icon: "box" },
   messages: { label: "Messages", icon: "message" },
   quotations: { label: "Quotations", icon: "clipboard" },
+  "change-requests": { label: "Change requests", icon: "clipboard" },
   calendar: { label: "Schedule", icon: "calendar" },
   "supporting-documents": { label: "Supporting Documents", icon: "clipboard" },
   details: { label: "Organizer Details", icon: "settings" },
@@ -56,6 +62,41 @@ export function OrganizerShell({
   conversationId?: string;
 }) {
   const [name, setName] = useState(organizer.name);
+  const [requests, setRequests] = useState<DayChangeRequest[]>([]);
+  const [requestError, setRequestError] = useState("");
+  const [requestLoading, setRequestLoading] = useState(true);
+
+  useEffect(() => {
+    if (organizer.role === "customer" || organizer.setupRequired) return;
+
+    let active = true;
+
+    const load = () =>
+      listOrganizerChangeRequests(organizer.slug)
+        .then((items) => {
+          if (active) {
+            setRequests(items);
+            setRequestError("");
+            setRequestLoading(false);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setRequestError(
+              "Could not load change requests. Please try again.",
+            );
+            setRequestLoading(false);
+          }
+        });
+
+    void load();
+    window.addEventListener("focus", load);
+
+    return () => {
+      active = false;
+      window.removeEventListener("focus", load);
+    };
+  }, [organizer.slug, organizer.role, organizer.setupRequired]);
 
   const documentsClient = useMemo(
     () => organizerSupportingDocumentsClient(organizer.slug),
@@ -81,6 +122,12 @@ export function OrganizerShell({
     )
     .map(([key, item]) => ({
       ...item,
+      ...(key === "change-requests" && !requestError && !requestLoading
+        ? {
+            count: requests.filter((request) => request.status === "pending")
+              .length,
+          }
+        : {}),
       href: key === "overview" ? base : `${base}/${key}`,
     }));
 
@@ -102,6 +149,7 @@ export function OrganizerShell({
       >
         {!isOverview &&
           section !== "calendar" &&
+          section !== "change-requests" &&
           section !== "supporting-documents" &&
           section !== "preparation" && (
             <PageHeader
@@ -145,6 +193,16 @@ export function OrganizerShell({
             key={organizer.slug}
             client={documentsClient}
             organizer
+          />
+        ) : section === "change-requests" ? (
+          <OrganizerChangeRequestsPage
+            organizerId={organizer.id}
+            slug={organizer.slug}
+            workspaceHref={base}
+            requests={requests}
+            setRequests={setRequests}
+            error={requestError}
+            loading={requestLoading}
           />
         ) : section === "catalog" ? (
           <OrganizerCatalogWorkspace

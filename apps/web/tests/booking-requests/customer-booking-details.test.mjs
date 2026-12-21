@@ -225,6 +225,8 @@ test("My events shows public day arrangements and restores focus after viewing d
           return Response.json({ imageUrl: null });
         case "/v1/services/archived":
           return Response.json({ error: "Archived" }, { status: 404 });
+        case "/v1/booking-requests/mine/change-requests":
+          return Response.json({ requests: [] });
         case "/v1/booking-requests/mine": {
           const cursor = url.searchParams.get("cursor");
           pages.push(cursor);
@@ -250,12 +252,21 @@ test("My events shows public day arrangements and restores focus after viewing d
           if (url.pathname.includes("/inquiry/")) await offer.promise;
 
           return Response.json({
-            eventDayId: url.searchParams.get("eventDayId"),
+            bookingRequestId: url.pathname.split("/")[3],
             quotations: [],
             currentOffer: url.pathname.includes("/inquiry/")
               ? {
                   id: "sent-quote",
-                  eventDayId: url.searchParams.get("eventDayId"),
+                  bookingRequestId: "inquiry",
+                  days: [
+                    {
+                      id: "day",
+                      eventDate: eventDay.date,
+                      totalAmountMinor: 6850000,
+                      items: [],
+                    },
+                  ],
+                  downPaymentMinor: null,
                   version: 1,
                   items: [],
                   totalAmountMinor: 6850000,
@@ -351,9 +362,9 @@ test("My events shows public day arrangements and restores focus after viewing d
       popup.querySelector(".booking-overview-note").textContent,
       /guest book/,
     );
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 1);
     assert.match(rows[0].textContent, /Request details/);
-    assert.match(rows[1].textContent, /Request history/);
+    assert.doesNotMatch(popup.textContent, /Request history/);
     assert.ok([...rows].every((row) => row.querySelector("svg")));
     assert.equal(rows[0].parentElement.open, false);
     await act(async () => rows[0].click());
@@ -366,7 +377,7 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.ok(
       document.activeElement === popup.querySelector('[role="tabpanel"]'),
     );
-    assert.match(popup.textContent, /Quote total/);
+    assert.match(popup.textContent, /Booking total/);
 
     const previousTab = () =>
       act(async () => {

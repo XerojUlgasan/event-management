@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  zonedFormat,
-  zonedPartValues,
-} from "@event-management/contracts/calendar-date";
+import { localClockInstant } from "./requested-day-times.js";
 import type {
   InquiryConsultation,
   InquiryWorkflow,
@@ -27,38 +24,6 @@ export const conflict = (error: string) => ({ error, status: 409 as const });
 
 export function detailText(details: WorkflowScopeDetail[]) {
   return details.map(({ label, value }) => `${label}: ${value}`).join("\n");
-}
-
-// Resolve wall time in the appointment's zone. A gap has no matching instant,
-// and a repeated clock has two. Neither can be silently moved to another time.
-export function consultationInstant(
-  date: string,
-  time: string,
-  timeZone: string,
-) {
-  const format = zonedFormat(timeZone, "second");
-  const wall = Date.parse(`${date}T${time}:00Z`);
-
-  const localTime = (instant: number) => {
-    const p = zonedPartValues(format, new Date(instant));
-
-    return Date.parse(
-      `${p.year.padStart(4, "0")}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`,
-    );
-  };
-
-  const offsets = new Set<number>();
-
-  for (const hours of [-36, 0, 36]) {
-    const sample = wall + hours * 3_600_000;
-    offsets.add(localTime(sample) - sample);
-  }
-
-  const matches = [...offsets]
-    .map((offset) => wall - offset)
-    .filter((instant) => localTime(instant) === wall);
-
-  return matches.length === 1 ? new Date(matches[0]!) : null;
 }
 
 function consultationScope(consultation: InquiryConsultation) {
@@ -117,9 +82,9 @@ export function applyConsultation(
 
     if (isDeepStrictEqual(previous, appointment)) return null;
 
-    const scheduledAt = consultationInstant(
+    const scheduledAt = localClockInstant(
       appointment.date,
-      appointment.time,
+      `${appointment.time}:00`,
       appointment.timeZone,
     );
 

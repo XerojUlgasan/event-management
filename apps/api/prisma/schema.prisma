@@ -3,6 +3,7 @@ datasource db {
 }
 
 model User {
+  decidedDayChanges EventDayChangeRequest[]
   confirmedInquiryBriefs InquiryEventBrief[]
   feasibilityChecks InquiryFeasibilityCheck[]
   createdConsultations InquiryConsultation[]
@@ -547,6 +548,8 @@ model EventDay {
   bookingRequest BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   replacementEventDay EventDay? @relation("EventDayReplacement", fields: [replacementEventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "event_days_replacement_same_booking_fkey")
   replacedEventDays EventDay[] @relation("EventDayReplacement")
+  changeRequests EventDayChangeRequest[] @relation("DayChangeSource")
+  replacementRequests EventDayChangeRequest[] @relation("DayChangeReplacement")
   timelineItems EventTimelineItem[]
   venue EventDayVenue?
   package EventDayPackage?
@@ -559,6 +562,27 @@ model EventDay {
   @@index([bookingRequestId, eventDate, createdAt, id], map: "event_days_booking_date_created_id_idx")
   @@index([replacementEventDayId, bookingRequestId])
   @@map("event_days")
+}
+
+// SQL enforces decision state and one pending request per source day.
+model EventDayChangeRequest {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingRequestId String @map("booking_request_id") @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
+  sourceDayUpdatedAt DateTime @map("source_day_updated_at") @db.Timestamptz(6)
+  kind EventDayChangeKind
+  proposedDate DateTime? @map("proposed_date") @db.Date
+  status EventDayChangeStatus @default(pending)
+  replacementDayId String? @map("replacement_day_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy String? @map("decided_by") @db.Uuid
+  source EventDay @relation("DayChangeSource", fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "day_change_source_fkey")
+  replacement EventDay? @relation("DayChangeReplacement", fields: [replacementDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "day_change_replacement_fkey")
+  decider User? @relation(fields: [decidedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([bookingRequestId, createdAt, id], map: "event_day_change_booking_idx")
+  @@map("event_day_change_requests")
 }
 
 model EventDayVenue {
@@ -729,6 +753,21 @@ enum EventDayStatus {
   cancelled
 
   @@map("event_day_status")
+}
+
+enum EventDayChangeKind {
+  cancel
+  reschedule
+
+  @@map("event_day_change_kind")
+}
+
+enum EventDayChangeStatus {
+  pending
+  approved
+  declined
+
+  @@map("event_day_change_status")
 }
 
 enum SelectionAddedBy {

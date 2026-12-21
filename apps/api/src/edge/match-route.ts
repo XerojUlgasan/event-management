@@ -88,7 +88,11 @@ function matchesPrefix(pathname: string, prefix: string) {
 }
 
 export function matchRouteFamily(pathname: string): RouteFamilyId | null {
-  if (/^\/v1\/organizers\/[^/]+\/inquiries\/?$/.test(pathname))
+  if (
+    /^\/v1\/organizers\/[^/]+\/(?:inquiries|change-requests(?:\/[^/]+\/decision)?)\/?$/.test(
+      pathname,
+    )
+  )
     return "organizers";
 
   return (

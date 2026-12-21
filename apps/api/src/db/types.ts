@@ -19,6 +19,10 @@ export type CurrencyCode = "PHP";
 
 export type DocumentExtractionStatus = "complete" | "failed" | "needs_review" | "pending";
 
+export type EventDayChangeKind = "cancel" | "reschedule";
+
+export type EventDayChangeStatus = "approved" | "declined" | "pending";
+
 export type EventDayStatus = "cancelled" | "moved" | "postponed" | "requested" | "scheduled";
 
 export type EventTimelineStatus = "completed" | "pending";
@@ -248,6 +252,20 @@ export interface EventCustomerRequirements {
   received_via: string | null;
   requirement: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface EventDayChangeRequests {
+  booking_request_id: string;
+  created_at: Generated<Timestamp>;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  event_day_id: string;
+  id: Generated<string>;
+  kind: EventDayChangeKind;
+  proposed_date: Timestamp | null;
+  replacement_day_id: string | null;
+  source_day_updated_at: Timestamp;
+  status: Generated<EventDayChangeStatus>;
 }
 
 export interface EventDays {
@@ -657,6 +675,7 @@ export interface DB {
   conversations: Conversations;
   event_checklist_items: EventChecklistItems;
   event_customer_requirements: EventCustomerRequirements;
+  event_day_change_requests: EventDayChangeRequests;
   event_days: EventDays;
   event_days_package: EventDaysPackage;
   event_days_quotation_reviews: EventDaysQuotationReviews;

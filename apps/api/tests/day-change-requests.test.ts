@@ -1,0 +1,657 @@
+import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
+import { serve } from "@hono/node-server";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import { after, before, test } from "node:test";
+import { sql } from "kysely";
+import { Pool } from "pg";
+import { hashSessionToken } from "../src/utils/session.js";
+import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+
+const database = `em_day_changes_${randomUUID().replaceAll("-", "")}`;
+
+const mine = "/booking-requests/mine/change-requests";
+
+const cancel = { kind: "cancel", proposedDate: null };
+
+const approve = { decision: "approve" };
+
+const decline = { decision: "decline" };
+
+const confirmMove = { ...approve, availabilityConfirmed: true };
+
+let adminPool: Pool;
+let pool: Pool;
+let db: typeof import("../src/db/client.js").db;
+let server: ReturnType<typeof serve>;
+let edge: typeof import("../src/edge/server.js").app;
+let origin: string;
+
+before(async () => {
+  const url = new URL(testDatabaseUrl(process.env.DB_NAME ?? "postgres"));
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+
+  adminPool = new Pool({ connectionString: url.href });
+  await adminPool.query(`CREATE DATABASE "${database}"`);
+  url.pathname = database;
+  pool = new Pool({ connectionString: url.href });
+  const migrations = new URL("../prisma/migrations/", import.meta.url);
+
+  for (const dir of (await readdir(migrations, { withFileTypes: true }))
+    .filter((item) => item.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))) {
+    await pool.query(
+      await readFile(new URL(`${dir.name}/migration.sql`, migrations), "utf8"),
+    );
+  }
+
+  setTestConfig({ SUPABASE_DB_URL: url.href });
+  ({ db } = await import("../src/db/client.js"));
+  const { app } = await import("../src/app.js");
+  ({ app: edge } = await import("../src/edge/server.js"));
+
+  const address = await new Promise<AddressInfo>((resolve, reject) => {
+    server = serve(
+      { fetch: app.fetch, hostname: "127.0.0.1", port: 0 },
+      resolve,
+    );
+    server.once("error", reject);
+  });
+
+  origin = `http://127.0.0.1:${address.port}`;
+});
+
+after(async () => {
+  if (server)
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+
+  await db?.destroy();
+  await pool?.end();
+
+  if (adminPool) {
+    try {
+      await adminPool.query(`DROP DATABASE IF EXISTS "${database}"`);
+    } finally {
+      await adminPool.end();
+    }
+  }
+});
+
+async function call(
+  path: string,
+  cookie?: string,
+  data?: unknown,
+  useEdge = false,
+) {
+  const init = {
+    method: data === undefined ? "GET" : "POST",
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(data === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+    signal: AbortSignal.timeout(10_000),
+  };
+
+  return useEdge
+    ? edge.request(`/v1${path}`, init)
+    : fetch(`${origin}/v1${path}`, init);
+}
+
+async function json<T>(response: Response, expected: number): Promise<T> {
+  assert.equal(response.status, expected, await response.clone().text());
+  assert.match(response.headers.get("content-type") ?? "", /application\/json/);
+
+  return response.json();
+}
+
+const request = (response: Response, status: number) =>
+  json<{ request: DayChangeRequest }>(response, status).then(
+    (body) => body.request,
+  );
+
+const list = (response: Response) =>
+  json<{ requests: DayChangeRequest[] }>(response, 200).then(
+    (body) => body.requests,
+  );
+
+async function account(role: "admin" | "customer" = "customer") {
+  const token = randomUUID();
+  const { id } = await db
+    .insertInto("users")
+    .values({
+      role,
+      email: `${randomUUID()}@example.test`,
+      password_hash: "unused",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("sessions")
+    .values({
+      user_id: id,
+      token_hash: hashSessionToken(token),
+      expires_at: new Date(Date.now() + 3_600_000),
+    })
+    .execute();
+
+  return { id, cookie: `em_session=${token}` };
+}
+
+async function organizer() {
+  const slug = randomUUID();
+  const { id } = await db
+    .insertInto("organizers")
+    .values({
+      slug,
+      name: "Change request test organizer",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const manager = await account("admin");
+  await db
+    .insertInto("organizer_memberships")
+    .values({ organizer_id: id, user_id: manager.id, role: "admin" })
+    .execute();
+
+  return {
+    id,
+    queue: `/organizers/${slug}/change-requests`,
+    manager: manager.cookie,
+  };
+}
+
+async function fixture(
+  start = "2027-03-14T04:30:00Z",
+  end = "2027-03-14T08:30:00Z",
+  date = "2027-03-13",
+) {
+  const owner = await account();
+  const tenant = await organizer();
+  const booking = await db
+    .insertInto("booking_requests")
+    .values({
+      organizer_id: tenant.id,
+      customer_id: owner.id,
+      contact_name: "Test customer",
+      phone_number: "09170000000",
+      event_type: "Wedding",
+      time_zone: "America/New_York",
+      submitted_at: new Date(),
+      status: "accepted",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  const day = await db
+    .insertInto("event_days")
+    .values({
+      booking_request_id: booking.id,
+      status: "scheduled",
+      event_date: date,
+      starts_at: start,
+      ends_at: end,
+      guest_count: 25,
+      setup: "Reception",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const other = await db
+    .insertInto("event_days")
+    .values({
+      booking_request_id: booking.id,
+      status: "scheduled",
+      event_date: "2027-03-11",
+      starts_at: "2027-03-11T17:00:00Z",
+      ends_at: "2027-03-11T18:00:00Z",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: tenant.id,
+      slug: randomUUID(),
+      name: "Package",
+      price: 1000,
+      max_guests: 50,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: tenant.id,
+      slug: randomUUID(),
+      name: "Venue",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const service = await db
+    .insertInto("services")
+    .values({
+      organizer_id: tenant.id,
+      slug: randomUUID(),
+      name: "Service",
+      description: "Service",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("event_days_package")
+    .values({
+      event_day_id: day.id,
+      package_id: pkg.id,
+      added_by: "customer",
+      notes: "Package note",
+    })
+    .execute();
+  await db
+    .insertInto("event_days_venue")
+    .values({
+      event_day_id: day.id,
+      venue_id: venue.id,
+      added_by: "organizer",
+      notes: "Venue note",
+    })
+    .execute();
+  await db
+    .insertInto("event_days_services")
+    .values({
+      event_day_id: day.id,
+      service_id: service.id,
+      added_by: "organizer",
+      requested_hours: 3,
+      notes: "Service note",
+    })
+    .execute();
+
+  return {
+    ...tenant,
+    booking: booking.id,
+    customer: owner.cookie,
+    day: day.id,
+    other: other.id,
+    submit: `/booking-requests/${booking.id}/days/${day.id}/change-requests`,
+    decision: (id: string) => `${tenant.queue}/${id}/decision`,
+  };
+}
+
+function persistedDay(id: string) {
+  return db
+    .selectFrom("event_days")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+}
+
+async function activeSchedule(manager: string) {
+  const body = await json<{ eventDays: { id: string }[] }>(
+    await call("/organizer-operations/schedule?month=2027-03-01", manager),
+    200,
+  );
+
+  return body.eventDays.map(({ id }) => id);
+}
+
+async function selections(bookingId: string) {
+  const result = await sql`
+    SELECT d.id, v.venue_id, v.notes AS venue_notes, p.package_id, p.added_by AS package_added_by,
+           p.notes AS package_notes, s.service_id, s.requested_hours::int, s.notes AS service_notes
+    FROM event_days d
+    JOIN event_days_venue v ON v.event_day_id = d.id
+    JOIN event_days_package p ON p.event_day_id = d.id
+    JOIN event_days_services s ON s.event_day_id = d.id
+    WHERE d.booking_request_id = ${bookingId}
+  `.execute(db);
+
+  return result.rows as { id: string }[];
+}
+
+test("only the booking customer submits and only the scoped manager decides; cancellation is idempotent", async () => {
+  const f = await fixture();
+  const stranger = await account();
+  const otherTenant = await organizer();
+  const original = await persistedDay(f.day);
+  const otherDay = await persistedDay(f.other);
+
+  await json(await call(mine), 401);
+  await json(await call(f.submit, stranger.cookie, cancel), 404);
+  await json(
+    await call(f.submit, f.customer, { ...cancel, proposedDate: "2027-03-20" }),
+    400,
+  );
+  await json(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: null,
+    }),
+    400,
+  );
+  await json(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: "2027-02-30",
+    }),
+    400,
+  );
+  await json(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: "2027-03-13",
+    }),
+    400,
+  );
+
+  const submitted = await Promise.all([
+    call(f.submit, f.customer, cancel),
+    call(f.submit, f.customer, cancel),
+  ]);
+  submitted.sort((a, b) => b.status - a.status);
+  const pending = await request(submitted[0]!, 201);
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.decidedAt, null);
+  assert.deepEqual(await request(submitted[1]!, 200), pending);
+  await json(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: "2027-03-20",
+    }),
+    409,
+  );
+  assert.deepEqual(await persistedDay(f.day), original);
+  assert.deepEqual(await activeSchedule(f.manager), [f.other, f.day]);
+  assert.deepEqual(await list(await call(mine, f.customer)), [pending]);
+  assert.deepEqual(
+    await list(await call(f.queue, f.manager, undefined, true)),
+    [pending],
+  );
+  assert.deepEqual(await list(await call(mine, stranger.cookie)), []);
+  assert.deepEqual(
+    await list(await call(otherTenant.queue, otherTenant.manager)),
+    [],
+  );
+  await json(await call(f.queue, f.customer), 403);
+  await json(await call(f.decision(pending.id), f.customer, approve), 403);
+  await json(
+    await call(
+      `${otherTenant.queue}/${pending.id}/decision`,
+      otherTenant.manager,
+      approve,
+    ),
+    404,
+  );
+
+  const approved = await request(
+    await call(f.decision(pending.id), f.manager, approve, true),
+    200,
+  );
+  assert.equal(approved.status, "approved");
+  assert.equal(approved.replacementDayId, null);
+  assert.ok(approved.decidedAt);
+  assert.deepEqual(
+    await request(await call(f.decision(pending.id), f.manager, approve), 200),
+    approved,
+  );
+  await json(await call(f.decision(pending.id), f.manager, decline), 409);
+  await json(await call(f.submit, f.customer, cancel), 409);
+  assert.equal((await persistedDay(f.day)).status, "cancelled");
+  assert.deepEqual(await activeSchedule(f.manager), [f.other]);
+  assert.deepEqual(await persistedDay(f.other), otherDay);
+  assert.deepEqual(await list(await call(mine, f.customer, undefined, true)), [
+    approved,
+  ]);
+  assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
+  assert.equal((await selections(f.booking)).length, 1);
+});
+
+test("decline preserves the scheduled day and a new request can be submitted", async () => {
+  const f = await fixture();
+  const original = await persistedDay(f.day);
+  const pending = await request(
+    await call(f.submit, f.customer, cancel, true),
+    201,
+  );
+  const closed = await request(
+    await call(f.decision(pending.id), f.manager, decline),
+    200,
+  );
+  assert.equal(closed.status, "declined");
+  assert.deepEqual(await persistedDay(f.day), original);
+  const next = await request(await call(f.submit, f.customer, cancel), 201);
+  assert.notEqual(next.id, pending.id);
+  assert.deepEqual(await list(await call(mine, f.customer)), [next, closed]);
+
+  await db
+    .updateTable("event_days")
+    .set({ updated_at: sql<Date>`updated_at + interval '1 microsecond'` })
+    .where("id", "=", f.day)
+    .execute();
+  await json(await call(f.decision(next.id), f.manager, approve), 409);
+  assert.equal((await persistedDay(f.day)).status, "scheduled");
+  assert.deepEqual(await list(await call(f.queue, f.manager)), [next, closed]);
+});
+
+test("move rolls back fully, then concurrent approvals create one replacement with its own selections", async () => {
+  const f = await fixture();
+  const input = { kind: "reschedule", proposedDate: "2027-03-14" };
+  const original = await persistedDay(f.day);
+  const otherDay = await persistedDay(f.other);
+  const beforeSelections = await selections(f.booking);
+  const pending = await request(await call(f.submit, f.customer, input), 201);
+  assert.deepEqual(await selections(f.booking), beforeSelections);
+  assert.deepEqual(await persistedDay(f.day), original);
+  await json(await call(f.decision(pending.id), f.manager, approve), 400);
+  await json(
+    await call(f.decision(pending.id), f.manager, {
+      ...approve,
+      availabilityConfirmed: false,
+    }),
+    400,
+  );
+
+  // Reject the final decision write after the day and its links have been created.
+  await pool.query(`
+    ALTER TABLE event_day_change_requests ADD CONSTRAINT test_reject_approval CHECK (status <> 'approved') NOT VALID
+  `);
+
+  try {
+    await json(await call(f.decision(pending.id), f.manager, confirmMove), 500);
+    assert.deepEqual(await persistedDay(f.day), original);
+    assert.deepEqual(await selections(f.booking), beforeSelections);
+    assert.deepEqual(await list(await call(f.queue, f.manager)), [pending]);
+    const days = await db
+      .selectFrom("event_days")
+      .select("id")
+      .where("booking_request_id", "=", f.booking)
+      .execute();
+    assert.equal(days.length, 2);
+  } finally {
+    await pool.query(
+      "ALTER TABLE event_day_change_requests DROP CONSTRAINT test_reject_approval",
+    );
+  }
+
+  const [approved, retry] = await Promise.all([
+    call(f.decision(pending.id), f.manager, confirmMove).then((response) =>
+      request(response, 200),
+    ),
+    call(f.decision(pending.id), f.manager, confirmMove).then((response) =>
+      request(response, 200),
+    ),
+  ]);
+
+  assert.deepEqual(approved, retry);
+  const history = await db
+    .selectFrom("audit_events")
+    .select("metadata")
+    .where("inquiry_workflow_booking_id", "=", f.booking)
+    .execute();
+  assert.equal(history.length, 1);
+  assert.equal(
+    (history[0]!.metadata as { summary: string }).summary,
+    "Event day moved",
+  );
+  assert.ok(approved.replacementDayId);
+  assert.equal(approved.status, "approved");
+  const moved = await persistedDay(f.day);
+  const replacement = await persistedDay(approved.replacementDayId);
+  assert.equal(moved.status, "moved");
+  assert.equal(moved.replacement_event_day_id, replacement.id);
+  assert.equal(replacement.booking_request_id, f.booking);
+  assert.equal(replacement.status, "scheduled");
+  assert.deepEqual(await activeSchedule(f.manager), [f.other, replacement.id]);
+  assert.equal(
+    replacement.starts_at?.toISOString(),
+    "2027-03-15T03:30:00.000Z",
+  );
+  assert.equal(replacement.ends_at?.toISOString(), "2027-03-15T08:30:00.000Z");
+  assert.equal(replacement.guest_count, original.guest_count);
+  assert.deepEqual(await persistedDay(f.other), otherDay);
+  const afterSelections = await selections(f.booking);
+  assert.equal(afterSelections.length, 2);
+  assert.deepEqual(
+    afterSelections.find(({ id }) => id === f.day),
+    beforeSelections[0],
+  );
+  assert.deepEqual(
+    afterSelections.find(({ id }) => id === replacement.id),
+    { ...beforeSelections[0], id: replacement.id },
+  );
+  assert.equal(
+    (
+      await db
+        .selectFrom("event_days")
+        .select("id")
+        .where("booking_request_id", "=", f.booking)
+        .execute()
+    ).length,
+    3,
+  );
+  assert.equal(
+    (
+      await db
+        .selectFrom("inquiry_feasibility_checks")
+        .select("id")
+        .where("event_day_id", "=", replacement.id)
+        .execute()
+    ).length,
+    3,
+  );
+  assert.deepEqual(await list(await call(mine, f.customer)), [approved]);
+  assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
+});
+
+test("an agreed venue change preserves the source and carries over package and services", async () => {
+  const f = await fixture();
+  const [original] = await selections(f.booking);
+  const pending = await request(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: "2027-03-14",
+    }),
+    201,
+  );
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: f.id,
+      slug: randomUUID(),
+      name: "New venue",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await json(
+    await call(f.decision(pending.id), f.manager, {
+      ...confirmMove,
+      selections: { venueId: randomUUID() },
+    }),
+    404,
+  );
+  assert.deepEqual(await selections(f.booking), [original]);
+  const approved = await request(
+    await call(f.decision(pending.id), f.manager, {
+      ...confirmMove,
+      selections: { venueId: venue.id },
+    }),
+    200,
+  );
+  const rows = await selections(f.booking);
+  assert.deepEqual(
+    rows.find((row) => row.id === f.day),
+    original,
+  );
+  assert.deepEqual(
+    rows.find((row) => row.id === approved.replacementDayId),
+    {
+      ...original,
+      id: approved.replacementDayId,
+      venue_id: venue.id,
+      venue_notes: null,
+    },
+  );
+});
+
+test("DST gaps reject approval without consuming the original day or pending request", async () => {
+  const f = await fixture(
+    "2027-03-12T07:30:00Z",
+    "2027-03-12T08:30:00Z",
+    "2027-03-12",
+  );
+  const original = await persistedDay(f.day);
+  const pending = await request(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: "2027-03-14",
+    }),
+    201,
+  );
+
+  await json(await call(f.decision(pending.id), f.manager, confirmMove), 409);
+  assert.deepEqual(await persistedDay(f.day), original);
+  assert.deepEqual(await list(await call(mine, f.customer)), [pending]);
+});
+
+test("the request table has RLS and grants neither direct client role access", async () => {
+  const result = await pool.query<{ relrowsecurity: boolean }>(
+    "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.event_day_change_requests'::regclass",
+  );
+  assert.equal(result.rows[0]?.relrowsecurity, true);
+
+  for (const role of ["anon", "authenticated"]) {
+    const grants = await pool.query<{ granted: boolean }>(
+      `SELECT has_table_privilege($1, 'public.event_day_change_requests',
+        'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') AS granted`,
+      [role],
+    );
+    assert.equal(grants.rows[0]?.granted, false, role);
+  }
+});
+
+test("Node and the Edge dispatcher document all four routes", async () => {
+  const paths = [
+    ["/v1/booking-requests/mine/change-requests", "get"],
+    ["/v1/booking-requests/{bookingId}/days/{dayId}/change-requests", "post"],
+    ["/v1/organizers/{slug}/change-requests", "get"],
+    ["/v1/organizers/{slug}/change-requests/{requestId}/decision", "post"],
+  ];
+
+  for (const response of [
+    await fetch(`${origin}/openapi.json`),
+    await edge.request("/openapi.json"),
+  ]) {
+    const doc = await json<{ paths: Record<string, Record<string, unknown>> }>(
+      response,
+      200,
+    );
+
+    for (const [path, method] of paths) assert.ok(doc.paths[path!]?.[method!]);
+  }
+});

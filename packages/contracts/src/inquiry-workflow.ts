@@ -97,6 +97,14 @@ export const eventDayPlanSchema = z
     { message: "End must be after start", path: ["endsAt"] },
   );
 
+export const replacementSelectionsSchema = z.strictObject({
+  venueId: eventDayPlanSchema.shape.venueId.optional(),
+  packageId: eventDayPlanSchema.shape.packageId.optional(),
+  services: eventDayPlanSchema.shape.services.optional(),
+});
+
+export type ReplacementSelections = z.infer<typeof replacementSelectionsSchema>;
+
 export const inquiryClosureReasonSchema = z.enum([
   "date_unavailable",
   "client_declined",

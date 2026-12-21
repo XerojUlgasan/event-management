@@ -26,6 +26,8 @@ type Booking = Selectable<BookingRequests>;
 
 type Day = InquiryWorkflow["days"][number];
 
+type DayState = Pick<InquiryWorkflow, "days" | "bookingTimeZone">;
+
 type DayAction = Extract<
   InquiryWorkflowAction,
   {
@@ -60,7 +62,7 @@ export function isInquiryDayAction(
 async function savePlan(
   trx: Transaction<DB>,
   booking: Booking,
-  state: InquiryWorkflow,
+  state: DayState,
   actorId: string,
   day: EventDayPlan,
   previous: Day | undefined,
@@ -534,7 +536,7 @@ async function savePlan(
 export async function applyInquiryDayAction(
   trx: Transaction<DB>,
   booking: Booking,
-  state: InquiryWorkflow,
+  state: DayState,
   actorId: string,
   action: DayAction,
   at: string,

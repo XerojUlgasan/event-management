@@ -38,10 +38,7 @@ import {
 import { BookingDetails } from "./BookingDetails";
 import { CustomerEventFilters } from "./CustomerEventFilters";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
-import {
-  groupEventsByOrganizer,
-  latestCustomerEvent,
-} from "../../lib/services/booking-requests/customer-event-timeline";
+import { latestCustomerEvent } from "../../lib/services/booking-requests/customer-event-timeline";
 import { adminBookingRequestPath } from "../app/routes";
 
 export function BookingList(props: {
@@ -70,7 +67,7 @@ function BookingCards({
 }) {
   const { notify, notifyError } = useNotifications();
   const eventsPage = useRef<HTMLDivElement>(null);
-  const detailsOpener = useRef<HTMLButtonElement | null>(null);
+  const detailsOpener = useRef<HTMLElement | null>(null);
   const mounted = useRef(true);
   const generation = useRequestGeneration();
   const loadedOptionsRevision = useRef<number | null>(null);
@@ -79,6 +76,7 @@ function BookingCards({
   const [initialSection, setInitialSection] = useState<
     "overview" | "quotation"
   >("overview");
+  const [initialDayId, setInitialDayId] = useState<string | undefined>();
   const [items, setItems] = useState<BookingRequest[]>([]);
   const [manualBooking, setManualBooking] = useState<BookingRequest | null>(
     null,
@@ -198,6 +196,7 @@ function BookingCards({
     setLinkError(null);
     setManualBooking(null);
     setInitialSection("overview");
+    setInitialDayId(undefined);
     setCancelError("");
     getMyBookingRequest(requestedId)
       .then((result) => {
@@ -328,37 +327,23 @@ function BookingCards({
       )}
       {!loading && items.length > 0 && (
         <>
-          <p className="customer-events-caption">
-            Grouped by organizer · {items.length}{" "}
-            {nextCursor
-              ? "requests loaded"
-              : items.length === 1
-                ? "request"
-                : "requests"}
-          </p>
-          {groupEventsByOrganizer(items).map((group, index) => (
-            <section
-              key={group.key}
-              className="customer-events-organizer"
-              aria-labelledby={`organizer-events-${index}`}
-            >
-              <h2 id={`organizer-events-${index}`}>{group.name}</h2>
-              <CustomerEventTimeline
-                items={group.items}
-                now={now}
-                onDetails={(item, opener, section) => {
-                  detailsOpener.current = opener;
-                  setCancelError("");
-                  setInitialSection(section);
+          <CustomerEventTimeline
+            items={items}
+            now={now}
+            onSaved={saveItem}
+            onDetails={(item, opener, section, dayId) => {
+              setInitialDayId(dayId);
+              detailsOpener.current =
+                opener.closest("details")?.querySelector("summary") ?? opener;
+              setCancelError("");
+              setInitialSection(section);
 
-                  if (requestedId) dismissLink();
+              if (requestedId) dismissLink();
 
-                  setManualBooking(item);
-                }}
-                onOpenChat={onOpenChat}
-              />
-            </section>
-          ))}
+              setManualBooking(item);
+            }}
+            onOpenChat={onOpenChat}
+          />
         </>
       )}
       {requestedId && linkError?.id === requestedId && (
@@ -407,6 +392,7 @@ function BookingCards({
           key={selected.id}
           item={selected}
           initialSection={initialSection}
+          initialDayId={initialDayId}
           onRestoreFocus={restoreListFocus}
           onOpenChat={onOpenChat}
           onClose={() => {
