@@ -397,6 +397,7 @@ function WorkflowContent({
                   <p className="inquiry-secondary">{bookingDate(day.date)}</p>
                 )}
                 <InquiryDayEditor
+                  key={`${dayCommand.kind}:${day?.id ?? ""}`}
                   organizerId={organizerId}
                   inquiryId={inquiryId}
                   state={state}

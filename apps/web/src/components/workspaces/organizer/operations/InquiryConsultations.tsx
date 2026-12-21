@@ -20,6 +20,7 @@ import {
   formatEnPh,
   formatEnPhDate,
 } from "../../../../lib/utils/formatting/dates";
+import { InquiryTimePicker } from "./InquiryTimePicker";
 import "../../../../styles/workspaces/organizer/inquiry-consultations.css";
 
 type Save = (action: InquiryWorkflowAction) => Promise<boolean | undefined>;
@@ -94,18 +95,24 @@ export function InquiryDatePicker({
   name,
   label,
   onChange,
+  presentation = "responsive",
+  clearable = false,
 }: {
   date: string;
   today: string;
   name: string;
   label: string;
   onChange: (date: string) => void;
+  presentation?: "responsive" | "inline" | "disclosure";
+  clearable?: boolean;
 }) {
   const monthId = useId();
   const gridId = useId();
-  const [cursor, setCursor] = useState(date);
+  const [cursor, setCursor] = useState(date || today);
   const [expanded, setExpanded] = useState(false);
   const currentDay = useRef<HTMLButtonElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const displayedDate = date ? dateLabel(date) : "Choose a date";
   const focusDay = useRef(false);
   const first = `${cursor.slice(0, 7)}-01`;
   const month = civilDay(first);
@@ -122,8 +129,13 @@ export function InquiryDatePicker({
   }, [cursor]);
 
   function select(next: string) {
-    setCursor(next);
+    setCursor(next || today);
     onChange(next);
+
+    if (presentation === "disclosure") {
+      setExpanded(false);
+      toggle.current?.focus();
+    }
   }
 
   function moveMonth(amount: number) {
@@ -135,135 +147,167 @@ export function InquiryDatePicker({
 
   return (
     <fieldset className="inquiry-consultation-date">
-      <legend>{label}</legend>
+      <legend>
+        {label}
+        {clearable && " (optional)"}
+      </legend>
       <Input variant="plain" name={name} type="hidden" value={date} />
-      <output className="inquiry-consultation-date-value">
-        {dateLabel(date)}
-      </output>
-      <Button
-        className="inquiry-consultation-calendar-toggle"
-        variant="secondary"
-        size="small"
-        icon="calendar"
-        aria-controls={gridId}
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
-        {dateLabel(date)}
-        <Icon name="chevron" size={14} />
-      </Button>
-      <div className="inquiry-consultation-options">
-        {shortcuts.map(({ offset, label }) => {
-          const next = shiftInquiryDate(today, offset);
-
-          return (
-            <Button
-              key={label}
-              size="small"
-              variant="secondary"
-              aria-pressed={date === next}
-              onClick={() => select(next)}
-            >
-              {label}
-            </Button>
-          );
-        })}
-      </div>
+      {presentation !== "disclosure" && (
+        <output className="inquiry-consultation-date-value">
+          {displayedDate}
+        </output>
+      )}
+      {presentation !== "inline" && (
+        <Button
+          ref={toggle}
+          className={
+            presentation === "responsive"
+              ? "inquiry-consultation-calendar-toggle"
+              : undefined
+          }
+          variant="secondary"
+          size="small"
+          icon="calendar"
+          aria-label={`${label}, ${displayedDate}`}
+          aria-controls={gridId}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {displayedDate}
+          <Icon name="chevron" size={14} />
+        </Button>
+      )}
+      {clearable && date && (
+        <Button variant="plain" size="small" onClick={() => select("")}>
+          Clear {label.toLowerCase()}
+        </Button>
+      )}
       <div
-        id={gridId}
-        className="inquiry-consultation-calendar"
-        data-expanded={expanded}
+        id={presentation === "disclosure" ? gridId : undefined}
+        hidden={presentation === "disclosure" && !expanded}
+        onKeyDown={(event) => {
+          if (presentation !== "disclosure" || event.key !== "Escape") return;
+
+          event.stopPropagation();
+          setExpanded(false);
+          toggle.current?.focus();
+        }}
       >
-        <div className="inquiry-consultation-calendar-header">
-          <Button
-            variant="plain"
-            size="icon"
-            aria-label="Previous month"
-            disabled={first === earliestDate}
-            onClick={() => moveMonth(-1)}
-          >
-            <Icon
-              name="chevron"
-              className="inquiry-consultation-previous"
-              size={16}
-            />
-          </Button>
-          <strong id={monthId} aria-live="polite">
-            {formatEnPh(month, {
-              month: "long",
-              year: "numeric",
-              timeZone: "UTC",
-            })}
-          </strong>
-          <Button
-            variant="plain"
-            size="icon"
-            aria-label="Next month"
-            disabled={first === "9999-12-01"}
-            onClick={() => moveMonth(1)}
-          >
-            <Icon name="chevron" size={16} />
-          </Button>
+        <div className="inquiry-consultation-options">
+          {shortcuts.map(({ offset, label }) => {
+            const next = shiftInquiryDate(today, offset);
+
+            return (
+              <Button
+                key={label}
+                size="small"
+                variant="secondary"
+                aria-pressed={date === next}
+                disabled={next < earliestDate || next > latestDate}
+                onClick={() => select(next)}
+              >
+                {label}
+              </Button>
+            );
+          })}
         </div>
-        <table role="grid" aria-labelledby={monthId}>
-          <thead>
-            <tr>
-              {weekdays.map((day) => (
-                <th key={day} scope="col" abbr={day}>
-                  {day.slice(0, 2)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from(
-              { length: Math.ceil((offset + dayCount) / 7) },
-              (_, week) => (
-                <tr key={week}>
-                  {weekdays.map((weekday, index) => {
-                    const day = week * 7 + index - offset + 1;
+        <div
+          id={presentation === "responsive" ? gridId : undefined}
+          className="inquiry-consultation-calendar"
+          data-expanded={presentation !== "responsive" || expanded}
+        >
+          <div className="inquiry-consultation-calendar-header">
+            <Button
+              variant="plain"
+              size="icon"
+              aria-label="Previous month"
+              disabled={first === earliestDate}
+              onClick={() => moveMonth(-1)}
+            >
+              <Icon
+                name="chevron"
+                className="inquiry-consultation-previous"
+                size={16}
+              />
+            </Button>
+            <strong id={monthId} aria-live="polite">
+              {formatEnPh(month, {
+                month: "long",
+                year: "numeric",
+                timeZone: "UTC",
+              })}
+            </strong>
+            <Button
+              variant="plain"
+              size="icon"
+              aria-label="Next month"
+              disabled={first === "9999-12-01"}
+              onClick={() => moveMonth(1)}
+            >
+              <Icon name="chevron" size={16} />
+            </Button>
+          </div>
+          <table role="grid" aria-labelledby={monthId}>
+            <thead>
+              <tr>
+                {weekdays.map((day) => (
+                  <th key={day} scope="col" abbr={day}>
+                    {day.slice(0, 2)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from(
+                { length: Math.ceil((offset + dayCount) / 7) },
+                (_, week) => (
+                  <tr key={week}>
+                    {weekdays.map((weekday, index) => {
+                      const day = week * 7 + index - offset + 1;
 
-                    if (day < 1 || day > dayCount) return <td key={weekday} />;
+                      if (day < 1 || day > dayCount)
+                        return <td key={weekday} />;
 
-                    const key = shiftInquiryDate(first, day - 1);
+                      const key = shiftInquiryDate(first, day - 1);
 
-                    return (
-                      <td key={weekday} aria-selected={key === date}>
-                        <Button
-                          variant="plain"
-                          tabIndex={key === cursor ? 0 : -1}
-                          ref={key === cursor ? currentDay : undefined}
-                          aria-label={formatEnPh(civilDay(key), {
-                            dateStyle: "full",
-                            timeZone: "UTC",
-                          })}
-                          aria-current={key === today ? "date" : undefined}
-                          onClick={() => select(key)}
-                          onKeyDown={(event) => {
-                            const delta = dayOffsets[event.key];
+                      return (
+                        <td key={weekday} aria-selected={key === date}>
+                          <Button
+                            variant="plain"
+                            tabIndex={key === cursor ? 0 : -1}
+                            ref={key === cursor ? currentDay : undefined}
+                            aria-label={formatEnPh(civilDay(key), {
+                              dateStyle: "full",
+                              timeZone: "UTC",
+                            })}
+                            aria-current={key === today ? "date" : undefined}
+                            onClick={() => select(key)}
+                            onKeyDown={(event) => {
+                              const delta = dayOffsets[event.key];
 
-                            if (delta === undefined) return;
+                              if (delta === undefined) return;
 
-                            event.preventDefault();
-                            const next = shiftInquiryDate(key, delta);
+                              event.preventDefault();
+                              const next = shiftInquiryDate(key, delta);
 
-                            if (next < earliestDate || next > latestDate)
-                              return;
+                              if (next < earliestDate || next > latestDate)
+                                return;
 
-                            focusDay.current = true;
-                            setCursor(next);
-                          }}
-                        >
-                          {day}
-                        </Button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ),
-            )}
-          </tbody>
-        </table>
+                              focusDay.current = true;
+                              setCursor(next);
+                            }}
+                          >
+                            {day}
+                          </Button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </fieldset>
   );
@@ -374,34 +418,14 @@ function AppointmentForm({
                 {(field) => <Textarea {...field} {...locationProps} rows={2} />}
               </FormField>
             )}
-            <fieldset>
-              <legend>Time ({timeZone})</legend>
-              <div className="inquiry-consultation-options inquiry-consultation-slots">
-                {timeSlots.map((slot) => (
-                  <Button
-                    key={slot}
-                    size="small"
-                    variant="secondary"
-                    aria-pressed={slot === time}
-                    onClick={() => setTime(slot)}
-                  >
-                    {formatClockTime(slot)}
-                  </Button>
-                ))}
-              </div>
-              <FormField label="Exact time">
-                {(field) => (
-                  <Input
-                    {...field}
-                    name="time"
-                    type="time"
-                    required
-                    value={time}
-                    onChange={(event) => setTime(event.target.value)}
-                  />
-                )}
-              </FormField>
-            </fieldset>
+            <InquiryTimePicker
+              label={`Time (${timeZone})`}
+              name="time"
+              time={time}
+              choices={timeSlots}
+              required
+              onChange={setTime}
+            />
           </div>
         </div>
         <p className="inquiry-secondary">

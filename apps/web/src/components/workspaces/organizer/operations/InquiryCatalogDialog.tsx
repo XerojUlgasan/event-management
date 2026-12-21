@@ -13,6 +13,7 @@ import {
   FormField,
   Icon,
   Input,
+  InputGroup,
   Pagination,
   Tabs,
 } from "@event-management/ui";
@@ -23,6 +24,7 @@ import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
+import "../../../../styles/workspaces/organizer/inquiry-planning-picker.css";
 
 const kinds = [
   { value: "package", label: "Packages" },
@@ -32,7 +34,7 @@ const kinds = [
 
 type DaySelection =
   | {
-      kind: "venue";
+      kind: InquiryCatalogItem["kind"];
       selectedId: string | null;
       select: (item: InquiryCatalogItem) => void;
     }
@@ -73,8 +75,11 @@ export function InquiryCatalogDialog({
   const [kind, setKind] = useState<InquiryCatalogItem["kind"] | undefined>(
     fixedKind,
   );
+  const singleSelection =
+    daySelection && "select" in daySelection ? daySelection : undefined;
+
   const serviceSelection =
-    daySelection?.kind === "service" ? daySelection : undefined;
+    daySelection && "apply" in daySelection ? daySelection : undefined;
 
   const [originalServiceIds] = useState(
     () => serviceSelection?.selectedIds ?? [],
@@ -168,8 +173,8 @@ export function InquiryCatalogDialog({
   const response = result?.key === key ? result : undefined;
 
   function chooseItem(item: InquiryCatalogItem) {
-    if (daySelection?.kind === "venue") {
-      daySelection.select(item);
+    if (singleSelection) {
+      singleSelection.select(item);
     } else if (serviceSelection) {
       setSelectedServices((previous) => {
         const next = new Map(previous);
@@ -189,13 +194,13 @@ export function InquiryCatalogDialog({
   return (
     <Dialog
       title={
-        daySelection
-          ? daySelection.kind === "venue"
-            ? "Choose a venue"
-            : "Choose services"
-          : pickKind
-            ? `Choose a catalog ${pickKind}`
-            : "Share from catalog"
+        singleSelection
+          ? `Choose a ${singleSelection.kind}`
+          : serviceSelection
+            ? "Choose services"
+            : pickKind
+              ? `Choose a catalog ${pickKind}`
+              : "Share from catalog"
       }
       intro={dayLabel}
       className={daySelection ? "inquiry-planning-picker" : undefined}
@@ -258,24 +263,36 @@ export function InquiryCatalogDialog({
                 <FormField
                   label={
                     daySelection
-                      ? daySelection.kind === "venue"
-                        ? "Search venues"
-                        : "Search services"
+                      ? `Search ${daySelection.kind}s`
                       : "Find a published listing"
                   }
                 >
-                  {(field) => (
-                    <Input
-                      {...field}
-                      type="search"
-                      name="catalog-search"
-                      autoComplete="off"
-                      ref={searchInput}
-                      maxLength={MAX_CATALOG_SEARCH_LENGTH}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
+                  {(field) => {
+                    const input = (
+                      <Input
+                        {...field}
+                        variant={daySelection ? "plain" : undefined}
+                        type="search"
+                        name="catalog-search"
+                        placeholder={
+                          daySelection ? "Search by name…" : undefined
+                        }
+                        autoComplete="off"
+                        ref={searchInput}
+                        maxLength={MAX_CATALOG_SEARCH_LENGTH}
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                    );
+
+                    return daySelection ? (
+                      <InputGroup leading={<Icon name="search" size={18} />}>
+                        {input}
+                      </InputGroup>
+                    ) : (
+                      input
+                    );
+                  }}
                 </FormField>
                 {!daySelection && (
                   <Button variant="secondary" type="submit">
@@ -283,9 +300,19 @@ export function InquiryCatalogDialog({
                   </Button>
                 )}
               </form>
-              {!response && <p role="status">Loading catalog…</p>}
+              {!response && (
+                <p
+                  className={daySelection ? "inquiry-picker-state" : undefined}
+                  role="status"
+                >
+                  Loading catalog…
+                </p>
+              )}
               {response?.error && (
-                <div role="alert">
+                <div
+                  className={daySelection ? "inquiry-picker-state" : undefined}
+                  role="alert"
+                >
                   <p>{response.error}</p>
                   <Button
                     variant="secondary"
@@ -306,10 +333,9 @@ export function InquiryCatalogDialog({
                       }
                     >
                       {response.data.items.map((item) => {
-                        const selected =
-                          daySelection?.kind === "venue"
-                            ? daySelection.selectedId === item.id
-                            : selectedServices.has(item.id);
+                        const selected = singleSelection
+                          ? singleSelection.selectedId === item.id
+                          : selectedServices.has(item.id);
 
                         return (
                           <li key={item.id}>
@@ -331,17 +357,18 @@ export function InquiryCatalogDialog({
                                     catalogMediaSrc(item.photoUrl)
                                   }
                                 />
-                                <span>
+                                <span className="inquiry-picker-copy">
                                   <strong>{item.name}</strong>
                                   {item.summary && (
                                     <small>{item.summary}</small>
                                   )}
                                 </span>
                                 <Icon
+                                  className="inquiry-picker-result-icon"
                                   name={
                                     selected
                                       ? "check"
-                                      : daySelection.kind === "venue"
+                                      : singleSelection
                                         ? "chevron"
                                         : "plus"
                                   }
@@ -366,7 +393,14 @@ export function InquiryCatalogDialog({
                       })}
                     </ul>
                   ) : (
-                    <p>No published listings match your search.</p>
+                    <p
+                      className={
+                        daySelection ? "inquiry-picker-state" : undefined
+                      }
+                      role="status"
+                    >
+                      No published listings match your search.
+                    </p>
                   )}
                   {(page.page > 1 || response.data.nextCursor) && (
                     <Pagination
