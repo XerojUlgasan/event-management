@@ -135,8 +135,10 @@
   margin-inline-end: 5px;
 }
 .event-timeline-list .ui-listing-card-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 9rem;
   justify-content: flex-end;
-  gap: 8px;
   padding: 0;
   border: 0;
 }
@@ -201,8 +203,7 @@
 }
 @media (701px <= width <= 840px) {
   .event-timeline-list .ui-listing-card-actions {
-    flex-direction: column;
-    align-items: stretch;
+    grid-auto-flow: row;
   }
 }
 @media (max-width: 700px) {
@@ -237,14 +238,11 @@
     content: none;
   }
   .event-timeline-list .ui-listing-card-actions {
+    grid-auto-columns: minmax(0, 1fr);
     padding-top: 10px;
     border-top: 1px solid var(--border-subtle);
   }
   .event-timeline-list .ui-listing-card-actions .button {
-    min-width: 0;
     padding-inline: 10px;
-  }
-  .event-timeline-list .ui-listing-card-actions .button-primary {
-    flex: 1 1 auto;
   }
 }

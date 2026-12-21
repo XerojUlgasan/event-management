@@ -111,7 +111,6 @@ export function CustomerEventTimeline({
 
         const showChat =
           !terminal && item.status === "needs_details" && onOpenChat;
-        const hasFollowUp = showQuotation || Boolean(showChat);
         const selections = [day?.packageName, day?.venueName]
           .filter(Boolean)
           .join(" · ");
@@ -199,7 +198,7 @@ export function CustomerEventTimeline({
                     )
                   )}
                   <Button
-                    variant={hasFollowUp ? "light" : "primary"}
+                    variant="secondary"
                     aria-haspopup="dialog"
                     onClick={(event) =>
                       onDetails(item, event.currentTarget, "overview")
