@@ -88,7 +88,9 @@ async function signIn(page: Page, email: string) {
 
   const signedIn = authResponse(page, "login");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  expect((await signedIn).ok()).toBe(true);
+  const login = await signedIn;
+  expect(login.ok()).toBe(true);
+  return new URL("/v1/", login.url());
 }
 
 async function registerCustomer(page: Page) {
@@ -112,13 +114,6 @@ async function registerCustomer(page: Page) {
 
 async function openNewChat(page: Page) {
   const newChat = page.getByRole("button", { name: "New chat", exact: true });
-  const showConversations = page.getByRole("button", {
-    name: /^(Show conversations|Keep conversations open)$/,
-  });
-  await expect(newChat.or(showConversations).first()).toBeVisible();
-
-  if (await showConversations.isVisible()) await showConversations.click();
-
   await expect(newChat).toBeVisible();
   await newChat.click();
 }
@@ -412,11 +407,13 @@ test("a mobile booking conversation keeps the organizer name above the controls"
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
-  await signIn(page, fixtures.customerEmails[0]!);
+  const api = await signIn(page, fixtures.customerEmails[0]!);
   await page.waitForURL((url) => url.pathname.startsWith("/app/"));
 
   try {
-    const response = await page.request.get("/v1/messages/conversations");
+    const response = await page.request.get(
+      new URL("messages/conversations", api).href,
+    );
     expect(response.ok()).toBe(true);
     const { conversations } = await response.json();
 
@@ -457,7 +454,7 @@ test("a mobile booking conversation keeps the organizer name above the controls"
       thread.getByRole("button", { name: "Event details" }),
     ).toHaveAttribute("aria-expanded", "true");
   } finally {
-    await page.request.post("/v1/auth/logout");
+    await page.request.post(new URL("auth/logout", api).href);
   }
 });
 

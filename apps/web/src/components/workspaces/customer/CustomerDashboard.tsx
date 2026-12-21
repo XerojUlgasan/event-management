@@ -403,9 +403,9 @@ export function CustomerDashboard({
   const newChatOrganizer = newChatRecipient?.organizer;
   const pickerStorefrontSlug =
     newConversation && !newChatRecipient ? storefrontSlug : undefined;
-  const conversationOpen =
-    newConversation ||
-    (mobilePane ? mobilePane === "thread" : singleConversation);
+  const conversationOpen = mobilePane
+    ? mobilePane === "thread"
+    : newConversation || singleConversation;
   const threadVisible =
     useThreadVisible(conversationOpen, 768) &&
     !pendingBookingId &&
@@ -846,7 +846,7 @@ export function CustomerDashboard({
     if (requestedConversation || pendingBookingId)
       navigateWorkspace(messagesHref, true);
 
-    if (storefrontSlug && newConversation) {
+    if (newConversation) {
       setDraftRecipient(null);
       setStartingChat(false);
     }

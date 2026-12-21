@@ -529,7 +529,9 @@ async function mount(id, section = "messages", canQuote = false, panel = "") {
 
 function find(selector, text) {
   const node = Array.from(container.querySelectorAll(selector)).find(
-    (element) => element.textContent.includes(text),
+    (element) =>
+      element.textContent.includes(text) ||
+      element.getAttribute("aria-label") === text,
   );
 
   assert.ok(node, `Missing ${selector} containing "${text}"`);
@@ -542,11 +544,15 @@ async function click(selector, text) {
 }
 
 async function changeFilter(filter) {
-  const select = container.querySelector('[aria-label="Filter conversations"]');
-  await act(async () => {
-    select.value = filter;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const trigger = container.querySelector(
+    '[aria-label="Filter conversations"]',
+  );
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    await act(async () => trigger.click());
+  const panel = document.getElementById(trigger.getAttribute("aria-controls"));
+  const button = panel.querySelector(`button[value="${filter}"]`);
+  assert.ok(button, `Missing filter option ${filter}`);
+  await act(async () => button.click());
 }
 
 async function browserBack() {
@@ -916,11 +922,35 @@ test("Overview shows empty day fields and hides edits for closed inquiries", asy
 test("inquiry filters expose counts and open one conversation inside Messages", async () => {
   reset();
   await mount(undefined, "inquiries");
-  const filters = container.querySelector(
+  const trigger = container.querySelector(
     '[aria-label="Filter conversations"]',
   );
-  assert.equal(filters.value, "all_open");
-  assert.match(filters.textContent, /New.*1/);
+  assert.ok(trigger);
+  await act(async () => trigger.click());
+  let filters = document.getElementById(trigger.getAttribute("aria-controls"));
+  assert.ok(filters, "Filter trigger opens the options menu");
+  for (const [value, label, count] of [
+    ["all_open", "All open", "2"],
+    ["new", "New", "1"],
+    ["needs_reply", "Needs reply", "1"],
+    ["waiting", "Waiting on customer", "0"],
+    ["follow_up_due", "Follow-up due", "1"],
+    ["history", "History", "0"],
+  ]) {
+    const option = filters.querySelector(`button[value="${value}"]`);
+    assert.ok(option, `Missing ${label} filter option`);
+    assert.match(option.textContent, new RegExp(label, "i"));
+    assert.match(option.textContent, new RegExp(count));
+  }
+  assert.equal(
+    filters.querySelector('[aria-pressed="true"]').value,
+    "all_open",
+  );
+  await changeFilter("history");
+  assert.equal(filters.hidden, true);
+  await act(async () => trigger.click());
+  filters = document.getElementById(trigger.getAttribute("aria-controls"));
+  assert.equal(filters.querySelector('[aria-pressed="true"]').value, "history");
   assert.equal(container.querySelector('[aria-label="Inbox views"]'), null);
   assert.doesNotMatch(container.textContent, /Date not provided/);
   assert.match(container.textContent, /Latest message/);
@@ -947,7 +977,7 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
     container.querySelector('[role="log"]').textContent,
     /Latest message/,
   );
-  assert.equal(filters.value, "new");
+  assert.equal(filters.querySelector('[aria-pressed="true"]').value, "new");
   assert.equal(requests.filter(({ body }) => body).length, 0);
 });
 
@@ -1003,7 +1033,7 @@ test("form requires catalog preview and retries the same scoped reply after refr
   const options = document.getElementById(toggle.getAttribute("aria-controls"));
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   await act(async () => toggle.click());
-  assert.equal(options.dataset.expanded, "true");
+  assert.equal(options.hidden, false);
   const checkbox = container.querySelector('input[type="checkbox"]');
   assert.equal(checkbox.checked, false);
 
@@ -1030,7 +1060,9 @@ test("form requires catalog preview and retries the same scoped reply after refr
   await click("button", "Preview Garden Hall");
   await click("button", "Attach to reply");
 
+  await act(async () => toggle.click());
   await act(async () => checkbox.click());
+  assert.equal(options.hidden, true);
 
   failReply = true;
   await click("button", "Send reply");
@@ -1077,6 +1109,7 @@ test("form requires catalog preview and retries the same scoped reply after refr
   await click("button", "Clear wait");
   assert.equal(waitingMessageId, null);
   assert.equal(container.querySelector(".inquiry-wait"), null);
+  await act(async () => toggle.click());
 
   await click("button", "Share from catalog");
   assert.match(
