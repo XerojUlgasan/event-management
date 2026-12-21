@@ -83,43 +83,35 @@ export const catalogRecommendationsSchema = z
 
 export type CatalogRecommendation = z.infer<typeof catalogRecommendationSchema>;
 
-export const chatMessageSchema = z
-  .object({
-    id: z.string().uuid(),
-    body: z.string(),
-    images: z.array(messageImageSchema),
-    processing: messageProcessingSchema.nullable(),
-    quotationId: z.string().uuid().nullable(),
-    eventDayId: z.uuid().optional(),
-    inquiryMilestone: z.literal(true).optional(),
-    sharedCatalog: inquiryCatalogItemSchema
-      .extend({
-        withdrawn: z.boolean(),
-        url: z
-          .string()
-          .regex(/^\/o\/[^/]+\/(?:packages|services|venues)\/[^/]+$/)
-          .nullable()
-          .optional(),
-      })
-      .nullable()
-      .optional(),
-    catalogBrowse: catalogBrowseSchema.optional(),
-    catalogRecommendations: catalogRecommendationsSchema.optional(),
-    suggestedReplies: suggestedRepliesSchema.optional(),
-    handoffAcknowledgement: z.literal(true).optional(),
-    replyToMessageId: z.string().uuid().nullable(),
-    senderId: z.string().uuid().nullable(),
-    senderRole: z.enum(["admin", "customer", "assistant"]),
-    senderName: z.string(),
-    createdAt: z.iso.datetime(),
-    readAt: z.iso.datetime().nullable(),
-  })
-  .refine(
-    ({ quotationId, eventDayId }) => !quotationId || Boolean(eventDayId),
-    {
-      message: "A quotation message must identify its event day",
-      path: ["eventDayId"],
-    },
-  );
+export const chatMessageSchema = z.object({
+  id: z.string().uuid(),
+  body: z.string(),
+  images: z.array(messageImageSchema),
+  processing: messageProcessingSchema.nullable(),
+  quotationId: z.string().uuid().nullable(),
+  eventDayId: z.uuid().optional(),
+  inquiryMilestone: z.literal(true).optional(),
+  sharedCatalog: inquiryCatalogItemSchema
+    .extend({
+      withdrawn: z.boolean(),
+      url: z
+        .string()
+        .regex(/^\/o\/[^/]+\/(?:packages|services|venues)\/[^/]+$/)
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
+  catalogBrowse: catalogBrowseSchema.optional(),
+  catalogRecommendations: catalogRecommendationsSchema.optional(),
+  suggestedReplies: suggestedRepliesSchema.optional(),
+  handoffAcknowledgement: z.literal(true).optional(),
+  replyToMessageId: z.string().uuid().nullable(),
+  senderId: z.string().uuid().nullable(),
+  senderRole: z.enum(["admin", "customer", "assistant"]),
+  senderName: z.string(),
+  createdAt: z.iso.datetime(),
+  readAt: z.iso.datetime().nullable(),
+});
 
 export type ChatMessage = z.infer<typeof chatMessageSchema>;

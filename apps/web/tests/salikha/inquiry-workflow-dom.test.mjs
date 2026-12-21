@@ -670,7 +670,9 @@ test("inquiry Overview and Planning workflows", async (t) => {
       async () => {
         await reset();
         assert.doesNotMatch(planning().textContent, /Flexible date/);
-        assert.equal(editor().querySelector('input[type="date"]'), null);
+        const endDate = find('input[type="date"]', editor());
+        assert.equal(endDate.min, plannedDay.date);
+        assert.equal(endDate.value, plannedDay.endDate);
         assert.equal(checkbox("services").checked, true);
         assert.equal(checkbox("venue_and_setup").checked, false);
         assert.equal(editor().querySelector('input[name="budget"]'), null);

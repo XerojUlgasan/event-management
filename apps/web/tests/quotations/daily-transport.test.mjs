@@ -33,21 +33,20 @@ before(async () => {
   };
 });
 
-test("latest offer never returns another day", async () => {
+test("latest offer never returns another booking", async () => {
   let options;
 
   const result = await latest.getLatestSentQuotation(
     "booking",
     false,
-    "day-2",
     async (_id, _admin, input) => {
       options = input;
 
-      return { currentOffer: { eventDayId: "day-1" } };
+      return { currentOffer: { bookingRequestId: "other" } };
     },
   );
 
-  assert.deepEqual(options, { eventDayId: "day-2" });
+  assert.equal(options, undefined);
   assert.equal(result, null);
 });
 after(async () => {
@@ -58,7 +57,6 @@ after(async () => {
 test("daily read routes carry the selected day and organizer scope", async () => {
   calls.length = 0;
   await quotations.getQuotations("inquiry/1", true, {
-    eventDayId: "day-2",
     organizerId: "org-1",
     cursor: "next",
   });
@@ -76,7 +74,10 @@ test("daily read routes carry the selected day and organizer scope", async () =>
   );
 
   for (const call of calls) {
-    assert.equal(new URL(call.url).searchParams.get("eventDayId"), "day-2");
+    assert.equal(
+      new URL(call.url).searchParams.get("eventDayId"),
+      call === calls[0] ? null : "day-2",
+    );
     assert.equal(call.method, "GET");
     assert.equal(call.headers["X-Organizer-Id"], "org-1");
   }

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect as playwrightExpect, test, type Page } from "@playwright/test";
 import {
   quotationHistorySchema,
-  quotationSchema,
+  bookingQuotationSchema,
 } from "@event-management/contracts/quotations";
 import type { DirectoryOrganizer } from "../../src/lib/data/catalog/public-discovery";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
@@ -461,7 +461,7 @@ test("a mobile booking conversation keeps the organizer name above the controls"
   }
 });
 
-test("a customer reopens the exact daily quotation and another customer is denied", async ({
+test("a customer reopens the exact booking quotation and another customer is denied", async ({
   page,
   browser,
   baseURL,
@@ -486,30 +486,18 @@ test("a customer reopens the exact daily quotation and another customer is denie
       conversations: { id: string; bookingRequestId: string | null }[];
     };
     let bookingConversation: (typeof conversations)[number] | undefined;
-    let selected: ReturnType<typeof quotationSchema.parse> | undefined;
+    let selected: ReturnType<typeof bookingQuotationSchema.parse> | undefined;
 
     for (const chat of conversations) {
       if (!chat.bookingRequestId) continue;
 
-      const bookingResponse = await page.request.get(
-        `/v1/booking-requests/${chat.bookingRequestId}`,
+      const response = await page.request.get(
+        `/v1/booking-requests/${chat.bookingRequestId}/quotations`,
       );
-      expect(bookingResponse.ok()).toBe(true);
-      const { bookingRequest } = (await bookingResponse.json()) as {
-        bookingRequest: { eventDays: { id: string }[] };
-      };
-
-      for (const day of bookingRequest.eventDays) {
-        const response = await page.request.get(
-          `/v1/booking-requests/${chat.bookingRequestId}/quotations?eventDayId=${day.id}`,
-        );
-        expect(response.ok()).toBe(true);
-        const history = quotationHistorySchema.parse(await response.json());
-        expect(history.eventDayId).toBe(day.id);
-        selected = history.quotations[0];
-
-        if (selected) break;
-      }
+      expect(response.ok()).toBe(true);
+      const history = quotationHistorySchema.parse(await response.json());
+      expect(history.bookingRequestId).toBe(chat.bookingRequestId);
+      selected = history.quotations[0];
 
       if (selected) bookingConversation = chat;
 
@@ -518,28 +506,33 @@ test("a customer reopens the exact daily quotation and another customer is denie
 
     expect(
       selected,
-      "Seed a sent daily quotation for this booking",
+      "Seed a sent booking quotation for this booking",
     ).toBeTruthy();
     const quotation = selected!;
     const bookingId = bookingConversation!.bookingRequestId!;
     const detail = await page.request.get(`/v1/quotations/${quotation.id}`);
     expect(detail.ok()).toBe(true);
-    expect(quotationSchema.parse((await detail.json()).quotation)).toEqual(
-      quotation,
-    );
+    expect(
+      bookingQuotationSchema.parse((await detail.json()).quotation),
+    ).toEqual(quotation);
 
-    const url = `/app/messages?conversation=${bookingConversation!.id}&quotation=${quotation.id}&eventDayId=${quotation.eventDayId}`;
+    const url = `/app/messages?conversation=${bookingConversation!.id}&quotation=${quotation.id}`;
     await page.goto(url);
     const dialog = page.getByRole("dialog", { name: "Quotation", exact: true });
     const total = new Intl.NumberFormat("en-PH", {
       style: "currency",
       currency: "PHP",
-    }).format(quotation.totalAmountMinor / 100);
+    })
+      .format(quotation.totalAmountMinor / 100)
+      .replace(/\.00$/, "");
     await expect(
       dialog.getByText(total, { exact: true }).first(),
     ).toBeVisible();
 
-    for (const item of quotation.items)
+    for (const summary of await dialog.locator("details summary").all())
+      await summary.click();
+
+    for (const item of quotation.days.flatMap((d) => d.items))
       await expect(
         dialog.getByText(item.name, { exact: true }).first(),
       ).toBeVisible();
@@ -551,9 +544,7 @@ test("a customer reopens the exact daily quotation and another customer is denie
     expect(new URL(page.url()).searchParams.get("quotation")).toBe(
       quotation.id,
     );
-    expect(new URL(page.url()).searchParams.get("eventDayId")).toBe(
-      quotation.eventDayId,
-    );
+    expect(new URL(page.url()).searchParams.has("eventDayId")).toBe(false);
 
     await stranger.goto("/login");
     await signIn(stranger, fixtures.customerEmails[1]!);
@@ -567,7 +558,7 @@ test("a customer reopens the exact daily quotation and another customer is denie
 
     for (const path of [
       `/v1/quotations/${quotation.id}`,
-      `/v1/booking-requests/${bookingId}/quotations?eventDayId=${quotation.eventDayId}`,
+      `/v1/booking-requests/${bookingId}/quotations`,
     ]) {
       const denied = await stranger.request.get(path);
       expect([403, 404]).toContain(denied.status());

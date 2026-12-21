@@ -135,13 +135,72 @@ const draftFields = {
 };
 
 // Saving a draft never resolves pending reviews.
-export const saveQuotationDraftSchema = z.strictObject(draftFields);
+export const saveQuotationDraftSchema = z.strictObject({
+  ...draftFields,
+  reviewed: z.boolean(),
+});
+
+const expiryDays = z
+  .union([
+    z.literal(1),
+    z.literal(3),
+    z.literal(7),
+    z.literal(14),
+    z.literal(21),
+  ])
+  .nullable();
+
+const value = z
+  .number()
+  .positive()
+  .refine(
+    (n) =>
+      Math.abs(n * 100 - Math.round(n * 100)) < 1e-7 &&
+      Number.isSafeInteger(Math.round(n * 100)),
+    "Use at most two decimal places",
+  );
 
 export const sendQuotationSchema = z.strictObject({
-  ...draftFields,
   requestId: id,
-  expectedPendingReviewIds: uniqueIds,
+  days: z
+    .array(
+      z.strictObject({
+        eventDayId: id,
+        expectedDraftRevision: id,
+        expectedPendingReviewIds: uniqueIds,
+      }),
+    )
+    .min(1)
+    .refine(
+      (days) => new Set(days.map((d) => d.eventDayId)).size === days.length,
+      "Each day must appear once",
+    ),
+  terms: draftFields.terms,
+  expiryDays,
+  downPayment: z
+    .discriminatedUnion("type", [
+      z.strictObject({ type: z.literal("percentage"), value: value.max(100) }),
+      z.strictObject({ type: z.literal("fixed"), value }),
+    ])
+    .nullable(),
 });
+
+const customerResponse = z.enum(["accepted", "declined", "changes_requested"]);
+
+export const quotationResponseSchema = z
+  .strictObject({
+    action: customerResponse.or(z.literal("withdraw")),
+    message: draftFields.revisionReason,
+  })
+  .refine(
+    ({ action, message }) =>
+      action === "changes_requested"
+        ? !!message
+        : action === "declined" || message === null,
+    "Describe the change you need",
+  );
+
+export type QuotationResponseInput = z.infer<typeof quotationResponseSchema>;
 
 export const keepQuotationSchema = z.strictObject({
   eventDayId: id,
@@ -153,6 +212,7 @@ export const keepQuotationSchema = z.strictObject({
 export const quotationDraftSchema = z.strictObject({
   eventDayId: id,
   revision: id,
+  reviewedAt: timestamp.nullable(),
   items: quotationInputItemsSchema,
   terms: z.string().nullable(),
   revisionReason: z.string().nullable(),
@@ -210,20 +270,48 @@ export const quotationSchema = z.strictObject({
   totalAmountMinor: amount,
 });
 
+export const bookingQuotationSchema = quotationSchema
+  .omit({ eventDayId: true, revisionReason: true, items: true })
+  .extend({
+    bookingRequestId: id,
+    days: z
+      .array(
+        quotationSchema.extend({
+          eventDate: z.iso.date(),
+          guestCount: z.int().nullable(),
+          startsAt: timestamp.nullable(),
+          endsAt: timestamp.nullable(),
+          setup: z.string().nullable(),
+        }),
+      )
+      .min(1),
+    downPaymentMinor: amount.nullable(),
+    expiryDays,
+    expiresAt: timestamp.nullable(),
+    customerResponse: customerResponse.nullable(),
+    responseMessage: z.string().nullable(),
+    respondedAt: timestamp.nullable(),
+    withdrawnAt: timestamp.nullable(),
+    canRespond: z.boolean(),
+    canWithdraw: z.boolean(),
+  });
+
+export type BookingQuotation = z.infer<typeof bookingQuotationSchema>;
+
 export const quotationHistorySchema = z
   .strictObject({
-    eventDayId: id,
-    quotations: z.array(quotationSchema),
-    currentOffer: quotationSchema.nullable(),
+    bookingRequestId: id,
+    quotations: z.array(bookingQuotationSchema),
+    currentOffer: bookingQuotationSchema.nullable(),
     nextCursor: z.string().nullable(),
   })
   .refine(
-    ({ eventDayId, quotations, currentOffer }) =>
-      quotations.every((quotation) => quotation.eventDayId === eventDayId) &&
+    ({ bookingRequestId, quotations, currentOffer }) =>
+      quotations.every((q) => q.bookingRequestId === bookingRequestId) &&
       (!currentOffer ||
-        (currentOffer.eventDayId === eventDayId &&
+        (currentOffer.bookingRequestId === bookingRequestId &&
           currentOffer.status === "sent")),
-    "Quotation history and current offer must belong to the selected day",
+    "Quotation history must belong to the selected booking",
   );
 
 // Only organizer endpoints may return change snapshots and reviewer identities.

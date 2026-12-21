@@ -37,10 +37,7 @@ import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
 import { registerEventPreparationRoutes } from "./event-preparation.js";
 import { organizerReplyBodySchema } from "../messages/inquiry-reply.js";
 import { registerInquiryWorkflowRoutes } from "./inquiry-workflow.js";
-import {
-  quotationReviewItemSchema,
-  quotationSchema,
-} from "../quotations/schemas.js";
+import { bookingQuotationSchema } from "@event-management/contracts/quotations";
 
 import {
   readOrganizerSubscription,
@@ -277,10 +274,9 @@ routes.openapi(
       200: success(
         quotationSummarySchema.extend({
           conversationId: z.uuid().nullable(),
-          previousVersion: quotationSchema.shape.version.nullable(),
-          revisionReason: quotationSchema.shape.revisionReason,
+          previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
-          items: z.array(quotationReviewItemSchema),
+          days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",
       ),

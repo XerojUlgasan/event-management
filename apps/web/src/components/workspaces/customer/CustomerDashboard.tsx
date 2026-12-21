@@ -1044,11 +1044,7 @@ export function CustomerDashboard({
                   ? requestedQuotation
                   : null
               }
-              requestedQuotationDayId={
-                requestedConversation === selectedConversationId
-                  ? params.get("eventDayId")
-                  : null
-              }
+
               viewerRole="customer"
               modernWorkspace
               newConversation={newConversation}

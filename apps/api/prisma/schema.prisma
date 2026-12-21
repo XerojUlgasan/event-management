@@ -21,7 +21,8 @@ model User {
   sentMessages Message[]     @relation("MessageSender")
   mediaAssets MediaAsset[]
   supportingDocuments SupportingDocument[]
-  quotations EventDayQuotation[]
+  quotations BookingQuotation[] @relation("QuotationCreator")
+  quotationResponses BookingQuotation[] @relation("QuotationResponder")
   changedQuotationReviews EventDayQuotationReview[] @relation("QuotationReviewEditor")
   resolvedQuotationReviews EventDayQuotationReview[] @relation("QuotationReviewer")
   auditEvents AuditEvent[]
@@ -158,7 +159,7 @@ model Message {
   suggestedReplies Json? @map("suggested_replies") @db.JsonB
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User?        @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  quotation      EventDayQuotation?   @relation(fields: [quotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  quotation      BookingQuotation?   @relation(fields: [quotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   images MessageImage[]
   replyToMessageId String? @unique @map("reply_to_message_id") @db.Uuid
   replyToMessage Message? @relation("MessageReply", fields: [replyToMessageId], references: [id], onDelete: SetNull, onUpdate: NoAction)
@@ -504,6 +505,7 @@ model BookingRequest {
   history BookingRequestStatusHistory[]
   conversation Conversation? @relation("BookingRequestConversation")
   eventDays EventDay[]
+  quotations BookingQuotation[]
   checklistItems EventChecklistItem[]
   customerRequirements EventCustomerRequirement[]
 
@@ -605,33 +607,59 @@ model EventDayService {
 }
 
 // SQL enforces one sent version per day and protects delivered content.
-model EventDayQuotation {
+model BookingQuotation {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  eventDayId String @map("event_day_id") @db.Uuid
+  bookingRequestId String @map("booking_request_id") @db.Uuid
   version Int
   status QuotationStatus @default(draft)
   currency CurrencyCode @default(PHP)
   terms String?
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
-  revisionReason String? @map("revision_reason")
+  downPaymentMinor BigInt? @map("down_payment_minor")
+  expiryDays Int? @default(7) @map("expiry_days")
+  customerResponse String? @map("customer_response")
+  responseMessage String? @map("response_message")
+  respondedAt DateTime? @map("responded_at") @db.Timestamptz(6)
+  respondedBy String? @map("responded_by") @db.Uuid
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
   createdBy String @map("created_by") @db.Uuid
   sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
   supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  previousQuotation EventDayQuotation? @relation("DayQuotationRevision", fields: [eventDayId, previousQuotationId], references: [eventDayId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_quotations_previous_same_day_fkey")
-  revisions EventDayQuotation[] @relation("DayQuotationRevision")
-  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  items EventDayQuotationItem[]
-  reviews EventDayQuotationReview[]
+  booking BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  previousQuotation BookingQuotation? @relation("BookingQuotationRevision", fields: [bookingRequestId, previousQuotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_quotations_previous_same_booking_fkey")
+  revisions BookingQuotation[] @relation("BookingQuotationRevision")
+  creator User @relation("QuotationCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  responder User? @relation("QuotationResponder", fields: [respondedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  days EventDayQuotation[]
   message Message?
-  eventBriefs InquiryEventBrief[]
 
-  @@unique([eventDayId, version])
-  @@unique([eventDayId, id])
+  @@unique([bookingRequestId, version])
+  @@unique([bookingRequestId, id])
   @@index([previousQuotationId])
   @@index([createdBy])
+  @@index([respondedBy])
+  @@map("booking_quotations")
+}
+
+model EventDayQuotation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
+  bookingQuotationId String @map("booking_quotation_id") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  daySnapshot Json @map("day_snapshot")
+  revisionReason String? @map("revision_reason")
+  bookingQuotation BookingQuotation @relation(fields: [bookingQuotationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  eventDay EventDay @relation(fields: [eventDayId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  items EventDayQuotationItem[]
+  reviews EventDayQuotationReview[]
+  eventBriefs InquiryEventBrief[]
+
+  @@unique([bookingQuotationId, eventDayId])
+  @@unique([eventDayId, id])
   @@map("event_days_quotations")
 }
 

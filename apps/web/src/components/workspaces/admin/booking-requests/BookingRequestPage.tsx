@@ -1,6 +1,4 @@
 import {
-  inquiryPlanningScope,
-  noInquiryPlanning,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -19,7 +17,6 @@ import {
 import {
   getAdminBookingRequest,
   type BookingRequest,
-  type BookingEventDay,
 } from "../../../../lib/data/booking-requests/requests";
 import {
   getInquiryWorkflow,
@@ -36,43 +33,6 @@ import { InquiryDayEditor } from "../../organizer/operations/InquiryDayEditor";
 import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
 import { AdminEventDays } from "../event-days/AdminEventDays";
-
-function BookingQuotations({
-  booking,
-  day,
-  readOnly,
-  onBookingChanged,
-}: {
-  booking: BookingRequest;
-  day: BookingEventDay;
-  readOnly: boolean;
-  onBookingChanged: (booking: BookingRequest) => void;
-}) {
-  const planning = inquiryPlanningScope(day);
-
-  return (
-    <>
-      {!planning.available && (
-        <div className="quotation-empty">
-          <h2>{noInquiryPlanning}</h2>
-          <p>Select a package, venue or service for this day in Planning.</p>
-        </div>
-      )}
-      <Quotations
-        bookingId={booking.id}
-        organizerId={booking.organizerId}
-        eventDayId={day.id}
-        eventDate={day.date}
-        admin
-        bookingStatus={booking.status}
-        bookingRevision={booking.updatedAt}
-        readOnly={readOnly || day.status !== "requested" || !planning.available}
-        onBookingChanged={onBookingChanged}
-        proposalAvailable={planning.available}
-      />
-    </>
-  );
-}
 
 function AdminDaySelection({
   booking,
@@ -472,7 +432,7 @@ export function BookingRequestPage({
               <AdminEventDays key={item.id} booking={item} />
             </div>
           )}
-          {pageTab !== "details" && day && (
+          {pageTab === "package" && day && (
             <Select
               aria-label="Event day"
               value={day.id}
@@ -531,19 +491,13 @@ export function BookingRequestPage({
               aria-labelledby="booking-tab-quotation"
             >
               {day ? (
-                <BookingQuotations
-                  key={`${day.id}:${proposalRevision}`}
-                  booking={item}
-                  day={day}
+                <Quotations
+                  bookingId={item.id}
+                  admin
+                  organizerId={item.organizerId}
+                  days={item.eventDays}
                   readOnly={readOnly}
-                  onBookingChanged={(booking) => {
-                    setItem((current) =>
-                      current?.id === booking.id &&
-                      current.updatedAt < booking.updatedAt
-                        ? booking
-                        : current,
-                    );
-                  }}
+                  planningRevision={proposalRevision}
                 />
               ) : (
                 <p>No event days are available.</p>

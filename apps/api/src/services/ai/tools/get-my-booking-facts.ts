@@ -130,11 +130,11 @@ export function createGetLatestQuotationTool(context: BookingFactToolContext) {
     ...context,
     toolName: "getLatestQuotation",
     description:
-      "Read the current sent quotation for each event day of the current conversation's booking. Takes no arguments; the server supplies customer and conversation scope. Match each offer to its date. Drafts and revision history are not returned. no_linked_request and no_sent_quotation are explicit normal outcomes. The result is current evidence, not a booking confirmation or payment record.",
+      "Read the current sent quotation for the entire booking, with a subtotal per event day. Takes no arguments; the server supplies customer and conversation scope. Use the booking total for the whole offer. Drafts and revision history are not returned. no_linked_request and no_sent_quotation are explicit normal outcomes. The result is current evidence, not a booking confirmation or payment record.",
     read: getLatestQuotationService,
     audit: (result) =>
-      result.status === "found" && "quotations" in result
-        ? { status: "found", quotationCount: result.quotations.length }
+      result.status === "found" && "quotation" in result
+        ? { status: "found", quotationCount: 1 }
         : { status: result.status },
   });
 }

@@ -1,161 +1,165 @@
-import { useEffect, useState } from "react";
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { ActionLink, Badge, ListingCard } from "@event-management/ui";
-import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
+import { useMemo, useState } from "react";
 import {
-  organizerBookingHref,
-  organizerPreparationHref,
-} from "../../../../lib/navigation/salikha-routes";
-import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
+  Button,
+  Dialog,
+  Icon,
+  MonthCalendar,
+  PageHeader,
+} from "@event-management/ui";
+import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
+import { ScheduleGrid } from "./ScheduleGrid";
 import "../../../../styles/workspaces/organizer/schedule.css";
 
-function ScheduledTime({ day }: { day: OrganizerEventDay }) {
-  const timeZone = day.timeZone ?? "Asia/Manila";
-  const start = new Date(day.startsAt);
-  const end = new Date(day.endsAt);
-  const startDate = calendarDateInTimeZone(start, timeZone);
-  const endDate = calendarDateInTimeZone(end, timeZone);
-  const time = new Intl.DateTimeFormat("en-PH", {
-    timeStyle: "short",
-    timeZone,
+export function ScheduleAgenda({
+  month,
+  today,
+  eventDays,
+  workspaceHref,
+  error,
+  retry,
+  onMonthChange,
+}: {
+  month: string;
+  today: string;
+  eventDays?: OrganizerEventDay[];
+  workspaceHref: string;
+  error?: string;
+  retry: () => void;
+  onMonthChange: (month: string) => void;
+}) {
+  const [picker, setPicker] = useState(false);
+  const [jump, setJump] = useState<{ date: string }>();
+  const first = new Date(month + "-01T00:00:00Z");
+  const label = first.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
   });
 
-  return (
-    <p className="organizer-schedule-time">
-      <time dateTime={day.startsAt}>
-        {startDate !== day.day && `${bookingDate(startDate)}, `}
-        {time.format(start)}
-      </time>
-      {" to "}
-      <time dateTime={day.endsAt}>
-        {endDate !== startDate && `${bookingDate(endDate)}, `}
-        {time.format(end)}
-      </time>
-      {" · "}
-      {timeZone}
-    </p>
+  const scheduled = useMemo(
+    () => eventDays?.filter((day) => day.status === "scheduled") ?? [],
+    [eventDays],
   );
-}
 
-export function ScheduleAgenda({
-  eventDays,
-  selectedDate,
-  workspaceHref,
-}: {
-  eventDays: OrganizerEventDay[];
-  selectedDate: string;
-  workspaceHref: string;
-}) {
-  const [now, setNow] = useState(Date.now);
-  const groups = new Map<string, OrganizerEventDay[]>();
-  let nextId: string | undefined;
-  let nextStart = Infinity;
-  let visibleCount = 0;
+  const counts: Record<string, number> = {};
 
-  // The endpoint orders the rows by civil date, then start time within the day.
-  for (const day of eventDays) {
-    const start = Date.parse(day.startsAt);
+  for (const { day } of scheduled) counts[day] = (counts[day] ?? 0) + 1;
 
-    if (start > now && start < nextStart) {
-      nextStart = start;
-      nextId = day.id;
-    }
-
-    if (selectedDate && selectedDate !== day.day) continue;
-
-    const rows = groups.get(day.day);
-
-    if (rows) rows.push(day);
-    else groups.set(day.day, [day]);
-
-    visibleCount += 1;
+  function moveMonth(offset: number) {
+    const date = new Date(first);
+    date.setUTCMonth(date.getUTCMonth() + offset);
+    setJump(undefined);
+    onMonthChange(date.toISOString().slice(0, 7));
+  }
+  function jumpTo(date: string) {
+    setPicker(false);
+    setJump({ date });
+    onMonthChange(date.slice(0, 7));
   }
 
-  useEffect(() => {
-    if (!Number.isFinite(nextStart)) return;
-
-    // Cap the delay for months beyond the browser's maximum timeout.
-    const timeout = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(0, nextStart - Date.now()), 2_147_483_647),
-    );
-
-    return () => clearTimeout(timeout);
-  }, [nextStart, now]);
-
-  const scope = selectedDate ? bookingDate(selectedDate) : "this month";
+  const goToday = () => jumpTo(today);
 
   return (
-    <>
-      <p className="organizer-schedule-summary" role="status">
-        {visibleCount === 0
-          ? `No events scheduled for ${scope}.`
-          : `${visibleCount} scheduled event ${visibleCount === 1 ? "day" : "days"} ${selectedDate ? "on" : "for"} ${scope}.`}
-      </p>
-      {[...groups].map(([date, rows]) => (
-        <div className="organizer-schedule-group" key={date}>
-          <h3>
-            <time dateTime={date}>{bookingDate(date)}</time>
-          </h3>
-          <ul className="organizer-schedule-list" role="list">
-            {rows.map((day) => {
-              const isNext = day.id === nextId;
-              const eventType = day.eventType?.trim() || "Event inquiry";
-
-              return (
-                <li
-                  key={day.id}
-                  className="organizer-schedule-row"
-                  data-next={isNext || undefined}
-                >
-                  <ListingCard
-                    title={eventType}
-                    titleAs="h4"
-                    link={
-                      day.canPrepare
-                        ? {
-                            href: organizerPreparationHref(
-                              workspaceHref,
-                              day.inquiryId,
-                              day.id,
-                            ),
-                            label: `Open timeline for ${eventType} on ${bookingDate(date)}`,
-                            cue: "Open timeline",
-                          }
-                        : undefined
-                    }
-                    icon="calendar"
-                    description={
-                      day.contactName?.trim() || "Contact not recorded"
-                    }
-                    metadata={<ScheduledTime day={day} />}
-                    badge={
-                      <Badge tone={isNext ? "accent" : "neutral"}>
-                        {isNext ? "Next scheduled this month" : "Scheduled"}
-                      </Badge>
-                    }
-                    actions={
-                      <ActionLink
-                        href={organizerBookingHref(
-                          workspaceHref,
-                          day.inquiryId,
-                          "booking",
-                          day.id,
-                        )}
-                      >
-                        Open inquiry
-                        <span className="sr-only">
-                          {` for ${eventType} on ${bookingDate(date)}`}
-                        </span>
-                      </ActionLink>
-                    }
-                  />
-                </li>
-              );
-            })}
-          </ul>
+    <div className="organizer-schedule">
+      <PageHeader
+        title="Schedule"
+        actions={
+          <div className="event-grid-tools">
+            <Button
+              variant="plain"
+              className="event-grid-ctrl"
+              onClick={goToday}
+            >
+              Today
+            </Button>
+            <div className="event-grid-switch">
+              <Button
+                variant="plain"
+                aria-label="Previous month"
+                onClick={() => moveMonth(-1)}
+              >
+                <Icon name="chevron" className="event-grid-prev" size={16} />
+              </Button>
+              <Button
+                variant="plain"
+                className="event-grid-month"
+                aria-label={"Jump to date, " + label}
+                aria-haspopup="dialog"
+                onClick={() => setPicker(true)}
+              >
+                <Icon name="calendar" size={15} />
+                <span>{label}</span>
+              </Button>
+              <Button
+                variant="plain"
+                aria-label="Next month"
+                onClick={() => moveMonth(1)}
+              >
+                <Icon name="chevron" size={16} />
+              </Button>
+            </div>
+          </div>
+        }
+      />
+      {error ? (
+        <div role="alert" className="event-grid-empty">
+          {error}
+          <Button variant="secondary" onClick={retry}>
+            Try again
+          </Button>
         </div>
-      ))}
-    </>
+      ) : !eventDays ? (
+        <p role="status">Loading calendar…</p>
+      ) : scheduled.length ? (
+        <ScheduleGrid
+          key={month}
+          month={month}
+          today={today}
+          jump={jump}
+          eventDays={scheduled}
+          workspaceHref={workspaceHref}
+        />
+      ) : (
+        <div className="event-grid-board">
+          <div className="event-grid-empty" role="status">
+            <p>No events scheduled for {label}</p>
+            <Button
+              variant="plain"
+              className="event-grid-ctrl"
+              onClick={goToday}
+            >
+              Back to today
+            </Button>
+          </div>
+        </div>
+      )}
+      {picker && (
+        <Dialog
+          className="event-grid-dialog event-grid-picker"
+          onClose={() => setPicker(false)}
+          title={label}
+        >
+          <MonthCalendar
+            month={month}
+            today={today}
+            onMonthChange={onMonthChange}
+            onDateSelect={jumpTo}
+            counts={counts}
+            countLabel="scheduled event day"
+            countDisplay="populated"
+          />
+          <div className="event-grid-picker-foot">
+            <span>Dots mark scheduled dates</span>
+            <Button
+              variant="plain"
+              className="event-grid-ctrl"
+              onClick={goToday}
+            >
+              Today
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
   );
 }

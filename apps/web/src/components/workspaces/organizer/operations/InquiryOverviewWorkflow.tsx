@@ -17,10 +17,10 @@ import {
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { formatEnPhDateTime } from "../../../../lib/utils/formatting/dates";
 import {
-  InquiryConsultations,
   InquiryDatePicker,
   shiftInquiryDate,
-} from "./InquiryConsultations";
+} from "../../../booking-requests/InquiryDatePicker";
+import { InquiryConsultations } from "./InquiryConsultations";
 import { formatWorkflowValue } from "./InquiryPlanning";
 import type { WorkflowSection } from "./InquiryWorkflowPanel";
 

@@ -14,13 +14,12 @@ export function storefrontCustomerPath(path: string, organizerSlug?: string) {
 
 export function customerConversationPath(
   id: string,
-  quote?: { quotationId: string; eventDayId: string },
+  quote?: { quotationId: string },
 ) {
   const params = new URLSearchParams({ conversation: id });
 
   if (quote) {
     params.set("quotation", quote.quotationId);
-    params.set("eventDayId", quote.eventDayId);
   }
 
   return `/app/messages?${params}`;

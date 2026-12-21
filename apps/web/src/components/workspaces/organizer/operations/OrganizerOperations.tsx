@@ -27,7 +27,6 @@ import {
   Icon,
   Input,
   Markdown,
-  MonthCalendar,
   Panel,
   Pagination,
   Textarea,
@@ -96,8 +95,8 @@ import {
   InquiryScopeFacts,
   InquiryStatus,
 } from "./OrganizerInquiryViews";
-import { InquiryEventDayCard } from "./InquiryEventDayCard";
-import { InquiryQuotations, inquiryQuotationsId } from "./InquiryQuotations";
+
+import { InquiryQuotations } from "./InquiryQuotations";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
 import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
@@ -451,34 +450,7 @@ function InquiryDetails({
               )}
               {value === "planning" && visited.has(value) && planning}
               {value === "quotes" && canQuote && visited.has(value) && (
-                <div className="inquiry-quote-workspace">
-                  <section
-                    className="inquiry-quote-days"
-                    aria-label="Event days"
-                  >
-                    <h2>Event days</h2>
-                    {bookingRequest.eventDays.length ? (
-                      <ul>
-                        {bookingRequest.eventDays.map(
-                          ({ id, date, status }) => (
-                            <li key={id}>
-                              <InquiryEventDayCard
-                                date={date}
-                                status={bookingEventDayStatusLabels[status]}
-                                selected={selectedDayId === id}
-                                controls={inquiryQuotationsId}
-                                disabled={saving}
-                                positive={status === "scheduled"}
-                                onSelect={() => selectDay(id)}
-                              />
-                            </li>
-                          ),
-                        )}
-                      </ul>
-                    ) : (
-                      <p>No event days yet.</p>
-                    )}
-                  </section>
+                <div className="booking-quote-workspace">
                   {selectedDayId && (
                     <InquiryQuotations
                       key={inquiryId}
@@ -983,7 +955,6 @@ function OrganizerThreadContent({
   );
   const [selectedQuotation, setSelectedQuotation] = useState<{
     quotationId: string;
-    eventDayId: string;
   } | null>(null);
   const [draft, setDraft] = useState("");
   const [waitForReply, setWaitForReply] = useState(false);
@@ -1309,15 +1280,13 @@ function OrganizerThreadContent({
                 )}
                 {canQuote &&
                   conversation.bookingRequestId &&
-                  message.quotationId &&
-                  message.eventDayId && (
+                  message.quotationId && (
                     <Button
                       variant="secondary"
                       size="small"
                       onClick={() =>
                         setSelectedQuotation({
                           quotationId: message.quotationId!,
-                          eventDayId: message.eventDayId!,
                         })
                       }
                     >
@@ -1497,7 +1466,7 @@ function OrganizerThreadContent({
           <BookingQuotations
             bookingId={conversation.bookingRequestId}
             quotationId={selectedQuotation.quotationId}
-            eventDayId={selectedQuotation.eventDayId}
+
             organizerId={organizerId}
             admin
           />
@@ -1554,7 +1523,11 @@ function QuotationDetail({
                 <div className="organizer-quote-context">
                   <h3>{quote.eventType || "Event inquiry"}</h3>
                   <p>{quote.contactName || "Customer name unavailable"}</p>
-                  <p>Event day · {bookingDate(quote.eventDate)}</p>
+                  <p>
+                    {quote.days.length === 1
+                      ? "1 event day"
+                      : `${quote.days.length} event days`}
+                  </p>
                   <div className="organizer-quote-status">
                     <QuotationStatus status={quote.status} />
                     {quote.sentAt ? (
@@ -1570,7 +1543,18 @@ function QuotationDetail({
                     )}
                   </div>
                 </div>
-                <QuotationItems items={quote.items} />
+                {quote.days.map((day, index) => (
+                  <details key={day.id} open={quote.days.length === 1}>
+                    <summary>
+                      Day {index + 1} · {bookingDate(day.eventDate)} ·{" "}
+                      {formatPesosFromMinor(day.totalAmountMinor)}
+                    </summary>
+                    <QuotationItems items={day.items} />
+                    {day.revisionReason && (
+                      <p>Revision · {day.revisionReason}</p>
+                    )}
+                  </details>
+                ))}
                 <dl className="organizer-quote-amounts">
                   <div>
                     <dt>Quote total</dt>
@@ -1579,15 +1563,12 @@ function QuotationDetail({
                     </dd>
                   </div>
                 </dl>
-                {(quote.previousVersion !== null ||
-                  quote.revisionReason ||
-                  quote.supersededAt) && (
+                {(quote.previousVersion !== null || quote.supersededAt) && (
                   <section className="organizer-quote-context">
                     <h3>Revision history</h3>
                     {quote.previousVersion !== null && (
                       <p>Revision of version {quote.previousVersion}</p>
                     )}
-                    {quote.revisionReason && <p>{quote.revisionReason}</p>}
                     {quote.supersededAt && (
                       <p>
                         Superseded{" "}
@@ -1745,75 +1726,48 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
 }
 
 function Schedule({ organizerSlug, workspaceHref }: Scope) {
-  const agendaId = useId();
+  const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
 
-  const [month, setMonth] = useState(() =>
-    calendarDateInTimeZone(new Date(), "Asia/Manila").slice(0, 7),
-  );
-
-  const [selectedDate, setSelectedDate] = useState("");
+  const [month, setMonth] = useState(() => today.slice(0, 7));
 
   const operation = useOperation(
     () => getOrganizerSchedule(organizerSlug, month),
     `${organizerSlug}:${month}`,
   );
 
-  const counts: Record<string, number> = {};
-
-  const scheduled =
-    operation.data?.eventDays.filter((day) => day.status === "scheduled") ?? [];
-
-  for (const { day } of scheduled) counts[day] = (counts[day] ?? 0) + 1;
-
   return (
-    <div className="organizer-schedule">
-      <div className="organizer-schedule-layout">
-        <MonthCalendar
-          month={month}
-          onMonthChange={(value) => {
-            setMonth(value);
-            setSelectedDate("");
-            // A rapid return to the previous month still needs a fresh result.
-            operation.reload();
-          }}
-          selectedDate={selectedDate}
-          onDateSelect={(value) =>
-            setSelectedDate((current) => (value === current ? "" : value))
-          }
-          counts={counts}
-          countLabel="scheduled event day"
-          caption="Select a date to filter the agenda. Select it again to show the whole month."
-          loading={!operation.data && !operation.error}
-          error={
-            operation.error && (
-              <>
-                {operation.error}{" "}
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={operation.reload}
-                >
-                  Try again
-                </Button>
-              </>
-            )
-          }
-        />
-        <Panel
-          as="section"
-          aria-labelledby={agendaId}
-          title={<h2 id={agendaId}>Agenda</h2>}
-        >
-          {operation.data && (
-            <ScheduleAgenda
-              eventDays={scheduled}
-              selectedDate={selectedDate}
-              workspaceHref={workspaceHref}
-            />
-          )}
-        </Panel>
-      </div>
-    </div>
+    <ScheduleAgenda
+      month={month}
+      today={today}
+      workspaceHref={workspaceHref}
+      eventDays={operation.data?.eventDays}
+      error={operation.error}
+      retry={operation.reload}
+      onMonthChange={(value) => {
+        if (value === month) return;
+
+        setMonth(value);
+        // A rapid return to the previous month still needs a fresh result.
+        operation.reload();
+      }}
+    />
+  );
+}
+
+function OrganizerSchedule(scope: Scope) {
+  const [ready, setReady] = useState(false);
+
+  // Wait for the browser clock so hydration cannot retain a stale Today marker.
+  useEffect(() => setReady(true), []);
+
+  return ready ? (
+    <Schedule {...scope} />
+  ) : (
+    <Panel>
+      <p className="ui-month-calendar-status" role="status">
+        Loading calendar…
+      </p>
+    </Panel>
   );
 }
 
@@ -1848,6 +1802,6 @@ export function OrganizerOperations({
     case "quotations":
       return <Quotations key={organizerSlug} {...scope} />;
     case "calendar":
-      return <Schedule key={organizerSlug} {...scope} />;
+      return <OrganizerSchedule key={organizerSlug} {...scope} />;
   }
 }

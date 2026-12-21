@@ -88,6 +88,8 @@ before(async () => {
     });
   }
 
+  globalThis.requestAnimationFrame =
+    browser.requestAnimationFrame.bind(browser);
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   ({ act, createElement } = await import("react"));
   ({ createRoot } = await import("react-dom/client"));
@@ -216,7 +218,8 @@ async function mount(
 }
 
 async function click(label) {
-  const scope = container.querySelector("dialog[open]") ?? container;
+  const scope =
+    [...document.querySelectorAll("dialog[open]")].at(-1) ?? container;
 
   const button = [...scope.querySelectorAll("button")].find(
     (element) =>
@@ -229,7 +232,7 @@ async function click(label) {
 }
 
 async function enter(selector, value) {
-  const input = container.querySelector(selector);
+  const input = document.querySelector(selector);
   assert.ok(input, `Missing field ${selector}`);
   const set = Object.getOwnPropertyDescriptor(
     input.tagName === "TEXTAREA"
@@ -269,165 +272,258 @@ test("continuation URLs carry only a validated storefront and listing path", () 
     assert.equal(service.parseStorefrontIntent(search), null);
 });
 
-async function fillRequired() {
-  await enter('[name="eventType"]', "Wedding");
-  await enter('[name="contactName"]', "Ana Reyes");
-  await enter('[name="phoneNumber"]', "09171234567");
-}
-
-async function clickWithin(scope, label) {
-  const button = [...scope.querySelectorAll("button")].find(
-    (item) =>
-      item.textContent.trim() === label ||
-      item.getAttribute("aria-label") === label,
+async function selectLabel(text) {
+  const label = [...document.querySelectorAll("label")].find((item) =>
+    item.textContent.includes(text),
   );
 
-  assert.ok(button, `Missing ${label}`);
-  await act(async () => button.click());
+  assert.ok(label, `Missing label ${text}`);
+  const input = label.querySelector("input");
+  assert.ok(input, `Missing input for ${text}`);
+  await act(async () => input.click());
 }
 
-test("two independent days retain IDs and selections across restore and submit", async () => {
-  profile = { id: "77777777-7777-4777-8777-777777777777", role: "customer" };
-  await mount();
+async function field(label, value) {
+  const element = [...document.querySelectorAll("label")].find((item) =>
+    item.textContent.includes(label),
+  );
+
+  assert.ok(element, `Missing field label ${label}`);
+  const input = element.control ?? element.querySelector("input, textarea");
+  assert.ok(input, `Missing field ${label}`);
+  const proto =
+    input.tagName === "TEXTAREA"
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function startWizard(days = 1) {
   await click("Book a package");
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-19");
-  await enter('[name="guestCount-1"]', "80");
-  await click("Add event day");
-  await enter('[name="eventDate-2"]', "2099-08-18");
-  await enter('[name="guestCount-2"]', "40");
-  await enter('[name="dayNotes-2"]', "Second day setup note");
-  const second = container.querySelector('[aria-label="Event day 2"]');
-  await act(async () => second.querySelector("summary").click());
-  await clickWithin(second, "Venues");
-  await clickWithin(second, "Add Hilltop Pavilion");
-  await clickWithin(second, "Services");
-  await clickWithin(second, "Add Styling");
-  await enter(`[name="serviceNotes-${serviceItem.id}"]`, "Use blue flowers");
-  const saved = service.readStorefrontInquiryDraft(context);
-  assert.equal(saved.draft.days.length, 2);
+  await selectLabel("Wedding");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await click("Continue");
+  assert.match(document.body.textContent, /How many event days/);
 
-  const ids = saved.draft.days.map((day) => day.id);
+  if (days > 1)
+    await enter('[aria-label="Number of event days"]', String(days));
 
+  await click("Continue");
+  assert.match(document.body.textContent, /Set your schedule/);
+}
+
+async function scheduleDay(shortcut = "Tomorrow") {
+  await click("Start date: Choose date");
+  await click(shortcut);
+  await click("9:00 AM");
+  await click("9:00 PM");
+  await click("Done");
+}
+
+async function chooseRequired() {
+  await selectLabel("Hilltop Pavilion");
+  await selectLabel("Styling");
+}
+
+async function reviewOneDay() {
+  await startWizard();
+  await scheduleDay();
+  await click("Continue");
+  assert.match(
+    document.body.textContent,
+    /Choose your package, venue and services/,
+  );
+  await chooseRequired();
+  await click("Review request");
+  assert.match(document.body.textContent, /Review your booking request/);
+}
+
+const customer = {
+  id: "77777777-7777-4777-8777-777777777777",
+  role: "customer",
+};
+
+test("two days restore with shared selections and independent overrides", async () => {
+  profile = customer;
+  await mount();
+  await startWizard(2);
+  await scheduleDay();
+  await scheduleDay("In a week");
+  await click("Continue");
+
+  const shared = [...document.querySelectorAll("label")]
+    .find((label) => label.textContent.includes("Apply to all event days"))
+    .querySelector("input");
+
+  assert.equal(shared.checked, true);
+  await chooseRequired();
+  assert.deepEqual(
+    service
+      .readStorefrontInquiryDraft(context)
+      .draft.days.map((day) => day.selections.venue.id),
+    [venue.id, venue.id],
+  );
+  await act(async () => shared.click());
+  await click("Next day");
+  await selectLabel("City Wedding");
+  await selectLabel("Lighting");
+  const saved = service.readStorefrontInquiryDraft(context).draft;
+
+  const ids = saved.days.map((day) => day.id);
+
+  assert.deepEqual(
+    saved.days.map((day) => day.selections.package.id),
+    [listing.id, replacement.id],
+  );
+  await click("Review request");
+  const review = document.querySelector(".wizard-review");
+  assert.match(review.textContent, /Garden Reception/);
+  assert.match(review.textContent, /City Wedding/);
+  assert.match(review.textContent, /Hilltop Pavilion/);
+  assert.match(review.textContent, /Lighting/);
+  assert.doesNotMatch(
+    review.textContent,
+    /Price on request|Total hours|Notes for/,
+  );
   await mount(true);
   assert.deepEqual(
     service.readStorefrontInquiryDraft(context).draft.days.map((day) => day.id),
     ids,
   );
-  await enter('[name="eventDate-2"]', "2099-08-17");
-  await click("Review booking request");
-  assert.match(container.textContent, /Review your booking request/);
-  assert.match(container.textContent, /Second day setup note/);
-  assert.match(container.textContent, /Use blue flowers/);
+  // Resuming an unsent draft starts at Details; retained choices survive navigation.
+  await click("Continue");
+  await click("Continue");
+  await click("Continue");
+  await click("Next day");
+  await click("Review request");
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
-  assert.deepEqual(posts[0].requestedDays, [
-    {
-      date: "2099-08-19",
-      guestCount: 80,
-      packageId: listing.id,
-      venueId: null,
-      services: [],
-    },
-    {
-      date: "2099-08-17",
-      guestCount: 40,
-      notes: "Second day setup note",
-      packageId: null,
-      venueId: venue.id,
-      services: [{ serviceId: serviceItem.id, notes: "Use blue flowers" }],
-    },
-  ]);
-  assert.equal(posts[0].expectedCustomerId, profile.id);
-  assert.doesNotMatch(container.textContent, /BR-SAVED|Reference/);
+  assert.deepEqual(
+    posts[0].requestedDays.map((day) => day.packageId),
+    [listing.id, replacement.id],
+  );
+  assert.deepEqual(
+    posts[0].requestedDays.map((day) => day.venueId),
+    [venue.id, venue.id],
+  );
+  assert.deepEqual(
+    posts[0].requestedDays[1].services.map((item) => item.serviceId),
+    [serviceItem.id, secondService.id],
+  );
+  assert.ok(posts[0].requestedDays.every((day) => day.startsAt && day.endsAt));
+  assert.equal(posts[0].expectedCustomerId, customer.id);
   assert.equal(service.readStorefrontInquiryDraft(context), null);
 });
 
-test("empty and duplicate dates block review", async () => {
+test("canceling an incomplete review edit restores the saved selections", async () => {
+  profile = customer;
   await mount();
-  await click("Book a package");
-  await fillRequired();
-  await click("Review booking request");
-  assert.match(container.textContent, /Choose a valid date/);
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  await click("Add event day");
-  await enter('[name="eventDate-2"]', "2099-08-18");
-  await click("Review booking request");
-  assert.match(container.textContent, /different date/);
+  await reviewOneDay();
+  await click("Edit selections for day 1");
+  await selectLabel("Styling");
+  await click("Review request");
+  assert.match(document.body.textContent, /Choose at least one service/);
+  await click("Cancel edit");
+  assert.match(
+    document.querySelector(".wizard-review")?.textContent ?? "",
+    /Styling/,
+  );
+  await click("Submit Booking Request");
+  assert.deepEqual(
+    posts[0].requestedDays[0].services.map((item) => item.serviceId),
+    [serviceItem.id],
+  );
+});
+
+test("schedule and required selections block progress and recover", async () => {
+  await mount();
+  await startWizard();
+  await click("Done");
+  assert.match(document.body.textContent, /Choose a valid date/);
+  await scheduleDay();
+  await click("Continue");
+  await click("Review request");
+  assert.match(document.body.textContent, /Choose a venue/);
+  await selectLabel("Hilltop Pavilion");
+  await click("Review request");
+  assert.match(document.body.textContent, /Choose at least one service/);
+  await selectLabel("Styling");
+  await field("Total hours for Styling", "0");
+  await click("Review request");
+  assert.match(
+    document.body.textContent,
+    /Enter valid whole hours for Styling/,
+  );
+  await field("Total hours for Styling", "6");
+  await click("Review request");
+  assert.match(document.body.textContent, /Review your booking request/);
   assert.equal(posts.length, 0);
 });
 
-test("service hours are validated for the selected day", async () => {
+test("duplicate start dates are rejected in the calendar", async () => {
   await mount();
-  await click("Book a package");
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  const day = container.querySelector('[aria-label="Event day 1"]');
-  await act(async () => day.querySelector("summary").click());
-  await clickWithin(day, "Services");
-  await clickWithin(day, "Add Styling");
-  assert.doesNotMatch(day.textContent, /Add custom service/);
-  await enter(`[name="requestedHours-${serviceItem.id}"]`, "0");
-  await click("Review booking request");
-  assert.match(container.textContent, /Enter a whole number from 1/);
-  await enter(`[name="requestedHours-${serviceItem.id}"]`, "6");
-  await click("Review booking request");
-  assert.match(container.textContent, /Review your booking request/);
+  await startWizard(2);
+  await scheduleDay();
+  await click("Start date: Choose date");
+  await click("Tomorrow");
+  assert.match(
+    document.body.textContent,
+    /Choose a different date for each day/,
+  );
+  assert.equal(posts.length, 0);
+  await click("In a week");
+  await click("9:00 AM");
+  await click("9:00 PM");
+  await click("Done");
+  await click("Continue");
+  assert.match(
+    document.body.textContent,
+    /Choose your package, venue and services/,
+  );
 });
 
 test("uncertain submission retries the same payload and key", async () => {
-  profile = { id: "77777777-7777-4777-8777-777777777777", role: "customer" };
+  profile = customer;
   sendStatus = 503;
   await mount();
-  await click("Book a package");
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  await click("Review booking request");
+  await reviewOneDay();
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
-  assert.match(container.textContent, /Send again/);
   await mount(true);
-  assert.match(container.textContent, /Send again/);
   sendStatus = 201;
   await click("Submit Booking Request");
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1], posts[0]);
 });
 
-test("an unavailable listing keeps the day editable and retained", async () => {
-  profile = { id: "77777777-7777-4777-8777-777777777777", role: "customer" };
+test("an unavailable listing clears the attempt but retains the draft", async () => {
+  profile = customer;
   sendStatus = 409;
   sendCode = "listing_unavailable";
   await mount();
-  await click("Book a package");
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  await click("Review booking request");
+  await reviewOneDay();
+  const original = service.readStorefrontInquiryDraft(context).draft.days;
   await click("Submit Booking Request");
-  assert.match(container.textContent, /listing is no longer available/);
-  assert.equal(
-    container.querySelector('[name="eventDate-1"]').value,
-    "2099-08-18",
-  );
-  assert.equal(
-    service.readStorefrontInquiryDraft(context).draft.attempt,
-    undefined,
-  );
+  assert.match(document.body.textContent, /listing is no longer available/);
+  const saved = service.readStorefrontInquiryDraft(context).draft;
+  assert.deepEqual(saved.days, original);
+  assert.equal(saved.attempt, undefined);
 });
 
 test("a retry cannot be sent by another customer", async () => {
-  profile = { id: "77777777-7777-4777-8777-777777777777", role: "customer" };
+  profile = customer;
   sendStatus = 503;
   await mount();
-  await click("Book a package");
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  await click("Review booking request");
+  await reviewOneDay();
   await click("Submit Booking Request");
   profile = { id: "88888888-8888-4888-8888-888888888888", role: "customer" };
   await mount(true);
   assert.match(
-    container.textContent,
+    document.body.textContent,
     /Return to the original customer account/,
   );
   assert.equal(posts.length, 1);
@@ -435,18 +531,15 @@ test("a retry cannot be sent by another customer", async () => {
 
 test("sign-in preserves an unsent draft", async () => {
   await mount();
-  await click("Book a package");
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  await click("Review booking request");
+  await reviewOneDay();
   await click("Sign in to continue");
-  assert.ok(container.querySelector(".auth-dialog"));
+  assert.ok(document.querySelector(".auth-dialog"));
   assert.equal(posts.length, 0);
   assert.ok(service.readStorefrontInquiryDraft(context));
 });
 
 test("a conversation inquiry keeps its conversation ID on submission", async () => {
-  profile = { id: "77777777-7777-4777-8777-777777777777", role: "customer" };
+  profile = customer;
   const threadId = "99999999-9999-4999-8999-999999999999";
   const submitted = [];
   await mount(false, listing, undefined, {
@@ -457,9 +550,16 @@ test("a conversation inquiry keeps its conversation ID on submission", async () 
       onSubmitted: (id) => submitted.push(id),
     },
   });
-  await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
-  await click("Review booking request");
+  // Conversation opens the same wizard automatically.
+  await selectLabel("Wedding");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await enter('[name="phoneNumber"]', "09171234567");
+  await click("Continue");
+  await click("Continue");
+  await scheduleDay();
+  await click("Continue");
+  await chooseRequired();
+  await click("Review request");
   await click("Submit Booking Request");
   assert.equal(posts[0].conversationId, threadId);
   assert.deepEqual(submitted, [threadId]);

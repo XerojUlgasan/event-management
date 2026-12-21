@@ -21,6 +21,7 @@ export type StorefrontListing = Pick<
       | "pricePesos"
       | "hourlyRatePesos"
       | "includedHours"
+      | "includedServiceIds"
     >
   >;
 

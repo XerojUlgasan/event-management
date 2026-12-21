@@ -104,6 +104,17 @@ export async function prepareQuotationService(
                 basis.draft.revision_timestamp,
               ),
               terms: basis.draft.terms,
+              reviewedAt: (() => {
+                const snapshot =
+                  typeof basis.draft.day_snapshot === "string"
+                    ? JSON.parse(basis.draft.day_snapshot)
+                    : basis.draft.day_snapshot;
+
+                return snapshot.scopeRevision === basis.scopeRevision &&
+                  snapshot.pricingRevision === basis.pricingRevision
+                  ? (basis.draft.reviewed_at?.toISOString() ?? null)
+                  : null;
+              })(),
               revisionReason: basis.draft.revision_reason,
               items: draftRows.map(draftItem),
             }

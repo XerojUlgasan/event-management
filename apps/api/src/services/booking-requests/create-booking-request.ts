@@ -24,6 +24,7 @@ import {
 import { activeVenues } from "../../data/venues/venue-queries.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { error } from "./booking-request-rules.js";
+import { submittedDayTimesError } from "./requested-day-times.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 
 export async function createBookingRequestService(
@@ -79,6 +80,10 @@ export async function createBookingRequestService(
 
       return (await bookingRequestDtos(trx, [prior]))[0]!;
     }
+
+    const invalid = submittedDayTimesError(input.requestedDays, input.timeZone);
+
+    if (invalid) return error(invalid, 400);
 
     const pending = await trx
       .selectFrom("booking_requests")

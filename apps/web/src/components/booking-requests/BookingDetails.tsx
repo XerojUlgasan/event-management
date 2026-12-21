@@ -12,7 +12,7 @@ import {
   Tabs,
   useNotifications,
 } from "@event-management/ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   getMyBookingRequest,
@@ -71,19 +71,15 @@ export function BookingDetails({
 }) {
   const [pageTab, setPageTab] = useState<string>(initialSection);
 
-  const [selection, setSelection] = useState(() => ({
-    dayId: initialQuotationDayId,
-    findingQuotation:
-      initialSection === "quotation" && item.eventDays.length > 1,
-  }));
-
-  const orderedDays = useMemo(
-    () => [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date)),
-    [item.eventDays],
+  const [selectedDayId, setSelectedDayId] = useState(
+    () =>
+      [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
+      "",
   );
 
   const selectedDay =
-    orderedDays.find((day) => day.id === selection.dayId) ?? orderedDays[0];
+    item.eventDays.find((day) => day.id === selectedDayId) ??
+    [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0];
 
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
@@ -104,47 +100,6 @@ export function BookingDetails({
   }, [onRestoreFocus]);
 
   useEffect(() => {
-    if (!selection.findingQuotation || !selectedDay) return;
-
-    let active = true;
-    const preferredDayId = selectedDay.id;
-
-    async function findQuotationDay() {
-      const dayIds = new Set([
-        preferredDayId,
-        ...orderedDays.map(({ id }) => id),
-      ]);
-
-      let dayId = preferredDayId;
-
-      for (const candidateId of dayIds) {
-        const quote = await getLatestSentQuotation(
-          item.id,
-          false,
-          candidateId,
-        ).catch(() => null);
-
-        if (!active) return;
-
-        if (quote) {
-          dayId = candidateId;
-          break;
-        }
-      }
-
-      setSelection((current) =>
-        current.findingQuotation ? { dayId, findingQuotation: false } : current,
-      );
-    }
-
-    void findQuotationDay();
-
-    return () => {
-      active = false;
-    };
-  }, [item.id, orderedDays, selectedDay, selection.findingQuotation]);
-
-  useEffect(() => {
     if (pageTab !== "overview") return;
 
     let active = true;
@@ -156,7 +111,7 @@ export function BookingDetails({
     }
 
     setQuoteState("loading");
-    void getLatestSentQuotation(item.id, false, selectedDay.id).then(
+    void getLatestSentQuotation(item.id, false).then(
       (quote) => {
         if (active) setQuoteState(quote ? "available" : "missing");
       },
@@ -230,38 +185,25 @@ export function BookingDetails({
           variant="underline"
           className="event-drawer-tabs"
           active={pageTab}
-          onChange={(tab) => {
-            setPageTab(tab);
-
-            if (tab !== "quotation") {
-              setSelection((current) =>
-                current.findingQuotation
-                  ? { ...current, findingQuotation: false }
-                  : current,
-              );
-            }
-          }}
+          onChange={setPageTab}
           aria-label="Booking sections"
           items={sections}
         />
-        {item.eventDays.length > 0 && (
+        {pageTab !== "quotation" && item.eventDays.length > 0 && (
           <FormField label="Event day" className="event-drawer-day">
             {(props) => (
               <Select
                 {...props}
                 value={selectedDay?.id ?? ""}
-                onChange={(event) =>
-                  setSelection({
-                    dayId: event.target.value,
-                    findingQuotation: false,
-                  })
-                }
+                onChange={(event) => setSelectedDayId(event.target.value)}
               >
-                {orderedDays.map((day) => (
-                  <option key={day.id} value={day.id}>
-                    {bookingDate(day.date)}
-                  </option>
-                ))}
+                {[...item.eventDays]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((day) => (
+                    <option key={day.id} value={day.id}>
+                      {bookingDate(day.date)}
+                    </option>
+                  ))}
               </Select>
             )}
           </FormField>
@@ -407,18 +349,13 @@ export function BookingDetails({
               admin={false}
             />
           )}
-          {pageTab === "quotation" &&
-            selectedDay &&
-            (selection.findingQuotation ? (
-              <p role="status">Finding a quotation…</p>
-            ) : (
-              <Quotations
-                bookingId={item.id}
-                eventDayId={selectedDay.id}
-                eventDate={selectedDay.date}
-                admin={false}
-              />
-            ))}
+          {pageTab === "quotation" && selectedDay && (
+            <Quotations
+              bookingId={item.id}
+              admin={false}
+              initialEventDayId={initialQuotationDayId}
+            />
+          )}
         </div>
       </div>
     </NativeDialog>,
@@ -452,9 +389,7 @@ function EditRequestedDayTimes({
     initialEnd = localInput(day.endsAt, item.timeZone);
   const [start, setStart] = useState(initialStart.slice(11));
   const [end, setEnd] = useState(initialEnd.slice(11));
-  const [nextDay, setNextDay] = useState(
-    !!initialEnd && initialEnd.slice(0, 10) !== day.date,
-  );
+  const [endDate, setEndDate] = useState(initialEnd.slice(0, 10) || day.date);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -467,7 +402,7 @@ function EditRequestedDayTimes({
       savedEnd = localInput(saved.endsAt, item.timeZone);
     setStart(savedStart.slice(11));
     setEnd(savedEnd.slice(11));
-    setNextDay(!!savedEnd && savedEnd.slice(0, 10) !== saved.date);
+    setEndDate(savedEnd.slice(0, 10) || saved.date);
     dirty.current = false;
   };
 
@@ -491,22 +426,18 @@ function EditRequestedDayTimes({
     setBusy(true);
 
     try {
-      if (!start || !end) throw new Error("Enter both start and end times.");
-
-      const date = new Date(`${day.date}T00:00:00Z`);
-
-      if (nextDay) date.setUTCDate(date.getUTCDate() + 1);
+      if (!start || !end || !endDate)
+        throw new Error("Enter the start time, end date and end time.");
 
       const startsAt = zonedInstant(`${day.date}T${start}`, item.timeZone),
-        endsAt = zonedInstant(
-          `${date.toISOString().slice(0, 10)}T${end}`,
-          item.timeZone,
-        );
+        endsAt =
+          day.endsAt &&
+          localInput(day.endsAt, item.timeZone) === `${endDate}T${end}`
+            ? day.endsAt
+            : zonedInstant(`${endDate}T${end}`, item.timeZone);
 
-      if (endsAt <= startsAt)
-        throw new Error(
-          "End time must be after start time. Select next day for an overnight event.",
-        );
+      if (Date.parse(endsAt) <= Date.parse(startsAt))
+        throw new Error("End time must be after start time.");
 
       const result = await updateRequestedDayTimes(item.id, day.id, {
         startsAt,
@@ -578,18 +509,21 @@ function EditRequestedDayTimes({
                 )}
               </FormField>
             </div>
-            <label className="requested-day-next">
-              <Input
-                variant="plain"
-                type="checkbox"
-                checked={nextDay}
-                onChange={(e) => {
-                  dirty.current = true;
-                  setNextDay(e.target.checked);
-                }}
-              />{" "}
-              <span>End on the next day</span>
-            </label>
+            <FormField label="End date">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  required
+                  min={day.date}
+                  value={endDate}
+                  onChange={(e) => {
+                    dirty.current = true;
+                    setEndDate(e.target.value);
+                  }}
+                />
+              )}
+            </FormField>
             {error && <p role="alert">{error}</p>}
             {bookingChanged && !error && (
               <p role="status">

@@ -409,6 +409,12 @@ test("booking facts omit private service notes and read each day's saved quotati
     .returning("id")
     .executeTakeFirstOrThrow();
 
+  const header = await db
+    .insertInto("booking_quotations")
+    .values({ booking_request_id: bookingId, version: 1, created_by: otherId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
   for (const [day, hours] of [
     [first, 6],
     [second, 3],
@@ -427,8 +433,15 @@ test("booking facts omit private service notes and read each day's saved quotati
       .insertInto("event_days_quotations")
       .values({
         event_day_id: day.id,
-        version: 1,
-        created_by: otherId,
+        booking_quotation_id: header.id,
+        reviewed_at: new Date(),
+        day_snapshot: JSON.stringify({
+          eventDate: day.id === first.id ? "2099-01-01" : "2099-01-02",
+          guestCount: null,
+          startsAt: null,
+          endsAt: null,
+          setup: null,
+        }),
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -446,12 +459,13 @@ test("booking facts omit private service notes and read each day's saved quotati
         sort_order: 0,
       })
       .execute();
-    await db
-      .updateTable("event_days_quotations")
-      .set({ status: "sent", sent_at: new Date() })
-      .where("id", "=", quote.id)
-      .execute();
   }
+
+  await db
+    .updateTable("booking_quotations")
+    .set({ status: "sent", sent_at: new Date() })
+    .where("id", "=", header.id)
+    .execute();
 
   await db
     .updateTable("services")
@@ -495,12 +509,13 @@ test("booking facts omit private service notes and read each day's saved quotati
     conversationId,
   });
   assert.equal(offers.status, "found");
+  assert.equal(offers.quotation.totalAmountPesos, 11000);
   assert.deepEqual(
-    offers.quotations.map(({ date, quotation }) => [
+    offers.quotation.days.map(({ date, subtotalPesos, items }) => [
       date,
-      quotation.version,
-      quotation.totalAmountPesos,
-      quotation.items[0]?.name,
+      offers.quotation.version,
+      subtotalPesos,
+      items[0]?.name,
     ]),
     [
       ["2099-01-01", 1, 6000, "Original music"],

@@ -1,7 +1,5 @@
 import { request } from "../../http/request";
-import type {
-  Quotation,
-} from "@event-management/contracts/quotations";
+import type { BookingQuotation } from "@event-management/contracts/quotations";
 import type { EventDayStatus } from "@event-management/contracts/booking-requests";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
@@ -25,16 +23,13 @@ export type OrganizerQuotation = {
   status: string;
   amountMinor: number;
   currency: string;
-  sentAt: Quotation["sentAt"];
+  sentAt: BookingQuotation["sentAt"];
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &
-  Pick<
-    Quotation,
-    "revisionReason" | "supersededAt" | "items"
-  > & {
+  Pick<BookingQuotation, "supersededAt" | "days"> & {
     conversationId: string | null;
-    previousVersion: Quotation["version"] | null;
+    previousVersion: BookingQuotation["version"] | null;
   };
 
 export type OrganizerEventDay = {

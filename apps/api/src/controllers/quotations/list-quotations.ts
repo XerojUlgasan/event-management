@@ -9,7 +9,6 @@ import { listResult } from "./responses.js";
 import { idParams } from "./schemas.js";
 
 const querySchema = paginationQuerySchema.extend({
-  eventDayId: z.string().uuid().toLowerCase(),
   quotationId: z.string().uuid().optional(),
 });
 

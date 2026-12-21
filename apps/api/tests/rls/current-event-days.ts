@@ -111,7 +111,10 @@ export async function testCurrentEventDays(t: TestContext) {
       .map((e) => e.name)
       .sort();
 
+    // Keep the independent-event-days assertions against their own migration state.
     for (const name of migrations) {
+      if (name >= "20261221023000_booking_quotations") break;
+
       const migration = await readFile(
         new URL(`${name}/migration.sql`, root),
         "utf8",
@@ -757,9 +760,267 @@ export async function testCurrentEventDays(t: TestContext) {
         message,
       ]);
     });
+    await testBookingQuotationMigration(
+      t,
+      admin,
+      url,
+      migrations,
+      grantees,
+      roles,
+    );
   } finally {
     await db.end();
     await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
+  }
+}
+
+// Replay current migrations separately so the earlier cutover checks retain their exact schema.
+async function testBookingQuotationMigration(
+  t: TestContext,
+  admin: Pool,
+  originalUrl: URL,
+  migrations: string[],
+  grantees: string,
+  roles: string[],
+) {
+  const name = `em_booking_quote_${randomUUID().replaceAll("-", "")}`;
+  const url = new URL(originalUrl.href);
+  url.pathname = name;
+  const db = new Pool({ connectionString: url.href });
+
+  try {
+    await admin.query(`CREATE DATABASE "${name}"`);
+    await db.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${grantees}`,
+    );
+    await db.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO ${grantees}`,
+    );
+    const root = new URL("../../prisma/migrations/", import.meta.url);
+
+    for (const migration of migrations)
+      await db.query(
+        await readFile(new URL(`${migration}/migration.sql`, root), "utf8"),
+      );
+
+    await t.test("booking quotation schema and client access", async () => {
+      const columns = (
+        await db.query(`SELECT column_name, udt_name, is_nullable FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='booking_quotations' ORDER BY column_name`)
+      ).rows;
+      const expected =
+        "id:uuid booking_request_id:uuid version:int4 status:quotation_status currency:currency_code terms:text? previous_quotation_id:uuid? down_payment_minor:int8? expiry_days:int4? customer_response:text? response_message:text? responded_at:timestamptz? responded_by:uuid? withdrawn_at:timestamptz? created_by:uuid sent_at:timestamptz? superseded_at:timestamptz? created_at:timestamptz updated_at:timestamptz";
+      assert.deepEqual(
+        columns
+          .map(
+            ({ column_name, udt_name, is_nullable }) =>
+              `${column_name}:${udt_name}${is_nullable === "YES" ? "?" : ""}`,
+          )
+          .sort(),
+        expected.split(" ").sort(),
+      );
+
+      const sectionColumns = (
+        await db.query(
+          `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='event_days_quotations' ORDER BY column_name`,
+        )
+      ).rows.map((row) => row.column_name);
+
+      assert.deepEqual(sectionColumns, [
+        "booking_quotation_id",
+        "created_at",
+        "day_snapshot",
+        "event_day_id",
+        "id",
+        "reviewed_at",
+        "revision_reason",
+        "updated_at",
+      ]);
+      const protection = (
+        await db.query(
+          `SELECT relrowsecurity, EXISTS (SELECT FROM aclexplode(relacl) WHERE grantee=0) AS public_grant FROM pg_class WHERE oid='public.booking_quotations'::regclass`,
+        )
+      ).rows[0];
+      assert.deepEqual(protection, {
+        relrowsecurity: true,
+        public_grant: false,
+      });
+
+      for (const role of roles) {
+        assert.equal(
+          (
+            await db.query(
+              `SELECT has_table_privilege($1,'public.booking_quotations','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS granted`,
+              [role],
+            )
+          ).rows[0].granted,
+          false,
+        );
+        const client = await db.connect();
+
+        try {
+          await client.query(`SET ROLE "${role}"`);
+          await assert.rejects(
+            client.query("SELECT * FROM public.booking_quotations"),
+            { code: "42501" },
+          );
+        } finally {
+          await client.query("RESET ROLE");
+          client.release();
+        }
+      }
+    });
+
+    await t.test(
+      "booking quotation delivery and response constraints",
+      async () => {
+        const organizer = randomUUID(),
+          customer = randomUUID(),
+          actor = randomUUID(),
+          outsider = randomUUID();
+        const booking = randomUUID(),
+          otherBooking = randomUUID(),
+          day = randomUUID(),
+          second = randomUUID(),
+          otherDay = randomUUID();
+        const header = randomUUID(),
+          section = randomUUID(),
+          secondSection = randomUUID(),
+          item = randomUUID();
+        await db.query(
+          "INSERT INTO organizers(id,slug,name) VALUES($1,$2,'Test')",
+          [organizer, `quote-${organizer}`],
+        );
+        await db.query(
+          "INSERT INTO users(id,email,password_hash) VALUES($1,$4,'unused'),($2,$5,'unused'),($3,$6,'unused')",
+          [
+            customer,
+            actor,
+            outsider,
+            `${customer}@example.test`,
+            `${actor}@example.test`,
+            `${outsider}@example.test`,
+          ],
+        );
+        await db.query(
+          "INSERT INTO organizer_memberships(organizer_id,user_id,role) VALUES($1,$2,'admin')",
+          [organizer, actor],
+        );
+        await db.query(
+          "INSERT INTO booking_requests(id,organizer_id,customer_id,time_zone) VALUES($1,$3,$4,'Asia/Manila'),($2,$3,$4,'Asia/Manila')",
+          [booking, otherBooking, organizer, customer],
+        );
+        await db.query(
+          "INSERT INTO event_days(id,booking_request_id,event_date) VALUES($1,$4,'2099-01-01'),($2,$4,'2099-01-02'),($3,$5,'2099-01-03')",
+          [day, second, otherDay, booking, otherBooking],
+        );
+
+        const reject = async (sql: string, args: unknown[]) =>
+          assert.rejects(db.query(sql, args), (error: unknown) => {
+            assert.ok(
+              ["23503", "23505", "23514", "P0001"].includes(
+                (error as { code: string }).code,
+              ),
+            );
+
+            return true;
+          });
+
+        const insertHeader =
+          "INSERT INTO booking_quotations(id,booking_request_id,version,created_by) VALUES($1,$2,$3,$4)";
+        const insertSection =
+          "INSERT INTO event_days_quotations(id,booking_quotation_id,event_day_id,day_snapshot,reviewed_at) VALUES($1,$2,$3,'{}',now())";
+        await db.query(insertHeader, [header, booking, 1, actor]);
+        await reject(insertHeader, [randomUUID(), booking, 2, actor]);
+        await reject(
+          "UPDATE booking_quotations SET expiry_days=2 WHERE id=$1",
+          [header],
+        );
+        await reject(
+          "UPDATE booking_quotations SET down_payment_minor=0 WHERE id=$1",
+          [header],
+        );
+        await reject(insertSection, [randomUUID(), header, otherDay]);
+        await db.query(insertSection, [section, header, day]);
+        await reject(insertSection, [randomUUID(), header, day]);
+        await reject(
+          "UPDATE booking_quotations SET status='sent',sent_at=now() WHERE id=$1",
+          [header],
+        );
+        await db.query(insertSection, [secondSection, header, second]);
+        await db.query(
+          "INSERT INTO event_days_quotations_items(id,quotation_id,item_type,name,fixed_price_minor,sort_order) VALUES($1,$2,'fee','Fee',100,0)",
+          [item, section],
+        );
+        await db.query(
+          "UPDATE booking_quotations SET status='sent',sent_at=now() WHERE id=$1",
+          [header],
+        );
+        await reject(insertHeader, [randomUUID(), booking, 1, actor]);
+        await reject(
+          "UPDATE booking_quotations SET terms='changed' WHERE id=$1",
+          [header],
+        );
+        await reject(
+          "UPDATE event_days_quotations SET day_snapshot='{}' WHERE id=$1",
+          [section],
+        );
+        await reject(
+          "UPDATE event_days_quotations_items SET fixed_price_minor=200 WHERE id=$1",
+          [item],
+        );
+        await db.query(
+          "UPDATE event_days SET starts_at='2099-01-01 14:00+08',ends_at='2099-01-01 15:00+08',status='scheduled' WHERE id=$1",
+          [day],
+        );
+        const confirm =
+          "INSERT INTO inquiry_event_briefs(booking_request_id,organizer_id,event_day_id,quotation_id,confirmed_by,rule_snapshot,evidence,tasks) VALUES($1,$2,$3,$4,$5,'{}','Agreement','[]')";
+        await reject(confirm, [booking, organizer, day, section, actor]);
+        await reject(
+          "UPDATE booking_quotations SET customer_response='accepted',responded_by=$2,responded_at=now() WHERE id=$1",
+          [header, outsider],
+        );
+        await db.query(
+          "UPDATE booking_quotations SET customer_response='accepted',responded_by=$2,responded_at=now() WHERE id=$1",
+          [header, customer],
+        );
+        await reject(
+          "UPDATE booking_quotations SET customer_response='declined' WHERE id=$1",
+          [header],
+        );
+        const review = randomUUID();
+        await db.query(
+          "INSERT INTO event_days_quotation_reviews(id,quotation_id,change_type,previous_snapshot,current_snapshot,changed_by) VALUES($1,$2,'guest_count','{}','{}',$3)",
+          [review, section, customer],
+        );
+        await reject(confirm, [booking, organizer, day, section, actor]);
+        await db.query(
+          "UPDATE event_days_quotation_reviews SET status='no_revision_needed',reviewed_by=$2,reviewed_at=now() WHERE id=$1",
+          [review, actor],
+        );
+        await db.query(
+          "UPDATE booking_quotations SET withdrawn_at=now() WHERE id=$1",
+          [header],
+        );
+        await reject(confirm, [booking, organizer, day, section, actor]);
+        await reject(
+          "UPDATE booking_quotations SET withdrawn_at=NULL WHERE id=$1",
+          [header],
+        );
+        assert.deepEqual(
+          (
+            await db.query(
+              "SELECT customer_response, withdrawn_at IS NOT NULL AS withdrawn FROM booking_quotations WHERE id=$1",
+              [header],
+            )
+          ).rows,
+          [{ customer_response: "accepted", withdrawn: true }],
+        );
+      },
+    );
+  } finally {
+    await db.end();
+    await admin.query(`DROP DATABASE IF EXISTS "${name}"`);
   }
 }

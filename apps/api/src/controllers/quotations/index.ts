@@ -22,6 +22,13 @@ import {
   sendQuotationRouteHandler,
 } from "./send-quotation.js";
 
+import { createRoute } from "@hono/zod-openapi";
+import { quotationResponseSchema } from "@event-management/contracts/quotations";
+import { respondQuotationService } from "../../services/quotations/respond-quotation.js";
+import { body, errors } from "../booking-requests/http.js";
+import { quoteResult } from "./responses.js";
+import { idParams } from "./schemas.js";
+
 const routes = new OpenAPIHono<HonoEnv>({
   defaultHook: (result, c) =>
     result.success
@@ -52,5 +59,27 @@ routes.openapi(listAdminQuotationsRoute, listAdminQuotationsRouteHandler);
 routes.openapi(listCustomerQuotationsRoute, listCustomerQuotationsRouteHandler);
 routes.openapi(getQuotationRoute, getQuotationRouteHandler);
 routes.openapi(sendQuotationRoute, sendQuotationRouteHandler);
+
+routes.openapi(
+  createRoute({
+    method: "post",
+    path: "/quotations/{id}/response",
+    tags: ["Quotations"],
+    request: { params: idParams, body: body(quotationResponseSchema) },
+    responses: { 200: quoteResult, ...errors },
+  }),
+  async (c) => {
+    const result = await respondQuotationService(
+      c.get("db"),
+      c.req.valid("param").id,
+      c.get("session").user.id,
+      c.req.valid("json"),
+    );
+
+    return "message" in result
+      ? jsonError(c, result.message, result.status)
+      : c.json({ quotation: result }, 200);
+  },
+);
 
 export default routes;

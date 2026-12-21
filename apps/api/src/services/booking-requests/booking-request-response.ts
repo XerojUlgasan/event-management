@@ -45,7 +45,7 @@ export async function bookingRequestDtos(
       when exists (select 1 from inquiry_event_briefs brief where brief.booking_request_id = b.id and brief.confirmed_at is not null) then 'booking_confirmed'
       when b.status in ('declined', 'cancelled') then null
       when w.closed_at is not null then 'inquiry_closed'
-      when exists (select 1 from event_days d join event_days_quotations q on q.event_day_id=d.id where d.booking_request_id=b.id and q.sent_at is not null) then 'quote_sent'
+      when exists (select 1 from booking_quotations q where q.booking_request_id=b.id and q.sent_at is not null) then 'quote_sent'
       end`.as("milestone"),
     ])
     .where(

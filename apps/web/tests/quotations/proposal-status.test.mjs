@@ -25,10 +25,6 @@ let server,
 let root, container, requests, scenario;
 const nativeFetch = globalThis.fetch;
 
-const openStatuses = ["under_review", "needs_details", "accepted"];
-
-const closedStatuses = ["declined", "cancelled"];
-
 const time = "2026-11-19T00:00:00.000Z";
 const laterRevision = "2026-11-19T01:00:00.000Z";
 
@@ -64,7 +60,7 @@ const item = {
 
 const quotation = (status = "sent") => ({
   id: "quote-1",
-  eventDayId: "day-1",
+  bookingRequestId: "booking-1",
   version: 1,
   currency: "PHP",
   totalAmountMinor: 105000,
@@ -72,11 +68,32 @@ const quotation = (status = "sent") => ({
   createdAt: time,
   updatedAt: time,
   sentAt: time,
-  supersededAt: null,
+  supersededAt: status === "superseded" ? laterRevision : null,
   terms: null,
   previousQuotationId: null,
-  revisionReason: null,
-  items: [item],
+  downPaymentMinor: null,
+  expiryDays: null,
+  expiresAt: null,
+  customerResponse: null,
+  responseMessage: null,
+  respondedAt: null,
+  withdrawnAt: null,
+  canRespond: status === "sent",
+  canWithdraw: false,
+  days: [
+    {
+      id: "daily-1",
+      eventDayId: "day-1",
+      eventDate: "2099-07-08",
+      guestCount: 20,
+      startsAt: null,
+      endsAt: null,
+      setup: null,
+      revisionReason: null,
+      totalAmountMinor: 105000,
+      items: [item],
+    },
+  ],
 });
 
 const json = (data, status = 200) =>
@@ -115,7 +132,7 @@ function fakeFetch(url, options = {}) {
 
     return Promise.resolve(
       json({
-        eventDayId: new URL(url).searchParams.get("eventDayId"),
+        bookingRequestId: "booking-1",
         quotations: exact ? rows.filter((line) => line.id === exact) : rows,
         currentOffer: q?.sentAt ? q : null,
         nextCursor: null,
@@ -481,8 +498,8 @@ for (const [status, salesMilestone, badge, editable] of [
   });
 }
 
-for (const sentDayId of ["shown-day", "earlier-day"]) {
-  test(`My events opens a quotation on ${sentDayId} when it holds the sent offer`, async () => {
+for (const includesShownDay of [true, false]) {
+  test(`My events expands ${includesShownDay ? "the card date" : "the first quoted day"} in the booking quotation`, async () => {
     const booking = {
       ...submittedBooking,
       id: "booking-1",
@@ -506,23 +523,26 @@ for (const sentDayId of ["shown-day", "earlier-day"]) {
         },
       ],
     };
+    const quote = quotation();
+    const earlierDay = {
+      ...quote.days[0],
+      eventDayId: "earlier-day",
+      eventDate: "2026-11-20",
+    };
+    const shownDay = {
+      ...quote.days[0],
+      id: "daily-2",
+      eventDayId: "shown-day",
+      eventDate: "2099-12-05",
+    };
     scenario = {
-      intercept(path, _method, _options, query) {
+      quote: {
+        ...quote,
+        days: includesShownDay ? [earlierDay, shownDay] : [earlierDay],
+      },
+      intercept(path) {
         if (path === "/v1/booking-requests/mine")
           return json({ bookingRequests: [booking], nextCursor: null });
-
-        if (path === "/v1/booking-requests/booking-1/quotations") {
-          const eventDayId = query.get("eventDayId");
-          const currentOffer =
-            eventDayId === sentDayId ? { ...quotation(), eventDayId } : null;
-
-          return json({
-            eventDayId,
-            currentOffer,
-            quotations: currentOffer ? [currentOffer] : [],
-            nextCursor: null,
-          });
-        }
       },
     };
     await render(BookingList);
@@ -535,8 +555,17 @@ for (const sentDayId of ["shown-day", "earlier-day"]) {
     await click("View quotation");
 
     const dialog = document.querySelector("dialog[open]");
-    assert.equal(dialog.querySelector("select").value, sentDayId);
-    assert.match(dialog.textContent, /Quote total/);
+    const breakdowns = [...dialog.querySelectorAll(".bq-day")];
+    assert.deepEqual(
+      breakdowns.map((day) => day.open),
+      includesShownDay ? [false, true] : [true],
+    );
+    assert.match(dialog.textContent, /Booking total/);
+    const quoteRequests = requests.filter(({ path }) =>
+      path.endsWith("/quotations"),
+    );
+    assert.equal(quoteRequests.length, 1);
+    assert.equal(quoteRequests[0].search, "");
     assert.equal(
       document.activeElement,
       dialog.querySelector('[role="tabpanel"]'),
@@ -631,102 +660,67 @@ test("admin cancellation requires a customer-visible reason and reveals the save
   assert.equal(button("Load older changes"), undefined);
 });
 
-test("late booking refresh cannot enable writes in a different quotation scope", async () => {
+test("late quotation history cannot replace another booking scope", async () => {
   let resolveOld;
-  let firstBookingCalls = 0;
   scenario = {
-    quote: quotation("sent"),
-    intercept: (path) => {
-      if (path.endsWith("/booking-1")) {
-        firstBookingCalls++;
-
-        if (firstBookingCalls === 1)
-          return Promise.resolve(json({ error: "Unavailable" }, 503));
-
+    intercept(path) {
+      if (path === "/v1/admin/booking-requests/booking-1/quotations")
         return new Promise((resolve) => {
           resolveOld = resolve;
         });
-      }
 
-      if (path.endsWith("/booking-2"))
+      if (path === "/v1/admin/booking-requests/booking-2/quotations")
         return Promise.resolve(
           json({
-            bookingRequest: {
-              id: "booking-2",
-              status: "cancelled",
-              updatedAt: time,
-            },
+            bookingRequestId: "booking-2",
+            quotations: [],
+            currentOffer: null,
+            nextCursor: null,
           }),
         );
-
-      return null;
     },
   };
-  await render(Quotations, {
-    admin: true,
-    bookingId: "booking-1",
-    quotationId: "quote-1",
-  });
-  await click("Refresh booking");
-  await render(
-    Quotations,
-    { admin: true, bookingId: "booking-2", quotationId: "quote-2" },
-    false,
-  );
-  assert.match(container.textContent, /request is cancelled/);
+  await render(Quotations, { admin: true, bookingId: "booking-1" });
+  await render(Quotations, { admin: true, bookingId: "booking-2" }, false);
+  assert.match(container.textContent, /No quotation has been sent/);
   await act(async () =>
     resolveOld(
       json({
-        bookingRequest: {
-          id: "booking-1",
-          status: "under_review",
-          updatedAt: time,
-        },
+        bookingRequestId: "booking-1",
+        quotations: [quotation()],
+        currentOffer: quotation(),
+        nextCursor: null,
       }),
     ),
   );
   await flush();
-  assert.match(container.textContent, /request is cancelled/);
-  assert.equal(button("Revise this offer"), undefined);
+  assert.match(container.textContent, /No quotation has been sent/);
+  assert.doesNotMatch(container.textContent, /Flowers/);
   assert.equal(writes().length, 0);
 });
 
-test("closed booking preserves sent offer and expandable superseded history", async () => {
-  scenario = {
-    quote: quotation("sent"),
-    history: [
-      {
-        ...quotation("superseded"),
-        id: "old-quote",
-        version: 1,
-        sentAt: time,
-        supersededAt: time,
-        items: [{ ...item, name: "Earlier flowers", description: null }],
-      },
-    ],
-  };
+test("closed booking preserves sent offer and selectable superseded history", async () => {
+  const old = quotation("superseded");
+  old.id = "old-quote";
+  old.days[0].items = [{ ...item, name: "Earlier flowers" }];
+  scenario = { quote: { ...quotation(), version: 2 }, history: [old] };
   await render(Quotations, {
     admin: true,
     bookingId: "booking-1",
-    bookingStatus: "declined",
+    readOnly: true,
   });
-  assert.match(container.textContent, /Sent/);
-  assert.match(container.textContent, /Earlier versions/);
-
-  const history = [...container.querySelectorAll("button")].find((element) =>
-    element.textContent.includes("Version 1"),
-  );
-
-  assert.ok(history);
-  await act(async () =>
-    history.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
-  );
+  assert.match(container.textContent, /Version 2/);
+  const select = container.querySelector('[aria-label="Quotation version"]');
+  await act(async () => {
+    select.value = old.id;
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
   assert.match(container.textContent, /Earlier flowers/);
-  assert.equal(button("Revise this offer"), undefined);
+  assert.equal(button("Revise quotation"), undefined);
   assert.equal(writes().length, 0);
 });
 
-test("customer exact-version view uses the requested offer and has no admin writes", async () => {
+test("customer exact-version view uses the requested booking offer without admin writes", async () => {
   scenario = { quote: quotation("sent") };
   await render(Quotations, {
     admin: false,
@@ -734,10 +728,14 @@ test("customer exact-version view uses the requested offer and has no admin writ
     quotationId: "quote-1",
   });
   assert.match(container.textContent, /Flowers/);
-  assert.doesNotMatch(container.textContent, /Discuss this .* in Messages/);
-  assert.equal(button("Revise this offer"), undefined);
-  assert.equal(button("Send"), undefined);
-  assert.ok(requests.some(({ path }) => path === "/v1/quotations/quote-1"));
+  assert.equal(button("Revise quotation"), undefined);
+  assert.equal(button("Send quotation"), undefined);
+  assert.equal(
+    new URLSearchParams(
+      requests.find(({ path }) => path.endsWith("/quotations")).search,
+    ).get("quotationId"),
+    "quote-1",
+  );
   assert.equal(writes().length, 0);
 });
 
@@ -917,9 +915,7 @@ test("refreshing one day cannot submit a second day's draft on the new revision"
   assert.equal(JSON.parse(writes()[0].body).expectedUpdatedAt, time);
 });
 
-// Composer, review, retry and confirmation behavior now belongs to the daily
-// composer and confirmation suites. Booking-wide add-ons and shared-day charges
-// were retired; sent items and history below use the daily quotation contract.
+// Composer behavior is covered in the quotation composer suite.
 test("package editing closes when this day's booking becomes read-only", async () => {
   scenario = {};
   await render(BookingPackage, {
@@ -943,141 +939,101 @@ test("package editing closes when this day's booking becomes read-only", async (
   assert.deepEqual(writes(), []);
 });
 
-for (const status of [...openStatuses, ...closedStatuses]) {
-  test(`quotation availability follows ${status} for the selected day`, async () => {
-    scenario = {};
-    await render(Quotations, {
-      admin: true,
-      bookingId: "booking-1",
-      bookingStatus: status,
-    });
-    assert.equal(!!button("Prepare quotation"), openStatuses.includes(status));
-    assert.equal(
-      new URLSearchParams(
-        requests.find(({ path }) => path.endsWith("/quotations")).search,
-      ).get("eventDayId"),
-      "day-1",
-    );
-    assert.deepEqual(writes(), []);
-  });
-}
+test("booking quotation history does not require an event-day query", async () => {
+  scenario = { quote: quotation() };
+  await render(Quotations, { admin: false, bookingId: "booking-1" });
 
-test("exact customer version displays its saved item, date and server amounts without writes", async () => {
-  const discount = {
-    ...item,
-    id: "discount",
-    type: "discount",
-    name: "Courtesy discount",
-    description: null,
-    fixedPriceMinor: 1000,
-    amountMinor: 1000,
-    sortOrder: 1,
-  };
-  scenario = {
-    exactQuote: {
-      ...quotation("superseded"),
-      version: 1,
-      supersededAt: laterRevision,
-      items: [item, discount],
-      totalAmountMinor: 4000,
+  const query = new URLSearchParams(
+    requests.find(({ path }) => path.endsWith("/quotations")).search,
+  );
+
+  assert.equal(query.has("eventDayId"), false);
+  assert.match(container.textContent, /Whole booking/);
+  assert.deepEqual(writes(), []);
+});
+
+test("customer exact version displays both saved days and amounts", async () => {
+  const old = quotation("superseded");
+  old.id = "old-quote";
+  old.totalAmountMinor = 4000;
+  old.days[0].totalAmountMinor = 4000;
+  old.days[0].items = [
+    item,
+    {
+      ...item,
+      id: "discount",
+      type: "discount",
+      name: "Courtesy discount",
+      amountMinor: 1000,
     },
-  };
-  await render(Quotations, {
-    admin: false,
-    bookingId: "booking-1",
-    quotationId: "old-quote",
-    eventDate: "2099-07-08",
+  ];
+  old.days.push({
+    ...old.days[0],
+    id: "daily-2",
+    eventDayId: "day-2",
+    eventDate: "2099-07-09",
+    items: [{ ...item, id: "second", name: "Second day" }],
   });
-  // The direct endpoint must return the exact requested id.
-  assert.match(container.textContent, /Quotation unavailable/);
-  await act(async () => root.unmount());
-  container.remove();
-  root = null;
-  scenario.exactQuote.id = "old-quote";
+  scenario = { history: [old] };
   await render(Quotations, {
     admin: false,
     bookingId: "booking-1",
-    quotationId: "old-quote",
-    eventDate: "2099-07-08",
+    quotationId: old.id,
   });
   assert.match(container.textContent, /Version 1/);
   assert.match(container.textContent, /Jul 8, 2099/);
   assert.match(container.textContent, /Flowers/);
   assert.match(container.textContent, /Courtesy discount/);
-  assert.match(container.textContent, /₱40\.00/);
-  assert.match(container.textContent, /-₱10\.00/);
-  assert.doesNotMatch(container.textContent, /private-actor|Revise this offer/);
+  assert.match(container.textContent, /Second day/);
+  assert.match(container.textContent, /₱40/);
+  assert.match(container.textContent, /−₱10/);
+  assert.equal(button("Revise quotation"), undefined);
   assert.deepEqual(writes(), []);
 });
 
-test("wrong-day exact quotation and wrong-day history never display private offer data", async () => {
-  const other = {
-    ...quotation(),
-    id: "other-quote",
-    eventDayId: "day-2",
-    items: [{ ...item, name: "Private other day" }],
-  };
-  scenario = { exactQuote: other };
+test("unavailable exact quotation never displays another offer", async () => {
+  scenario = { quote: quotation() };
   await render(Quotations, {
     admin: false,
     bookingId: "booking-1",
-    quotationId: other.id,
+    quotationId: "other-quote",
   });
-  assert.match(container.textContent, /Quotation unavailable/);
-  assert.doesNotMatch(container.textContent, /Private other day/);
-  await act(async () => root.unmount());
-  container.remove();
-  root = null;
-  scenario = { quote: other };
-  await render(Quotations, { admin: false, bookingId: "booking-1" });
-  assert.match(
-    container.textContent,
-    /Quotation history does not match the selected day/,
-  );
-  assert.doesNotMatch(container.textContent, /Private other day/);
+  assert.match(container.textContent, /quotation is unavailable/i);
+  assert.doesNotMatch(container.textContent, /Flowers/);
   assert.deepEqual(writes(), []);
 });
 
-test("current daily quotation refresh shows latest version and historical saved items", async () => {
-  const old = {
-    ...quotation("superseded"),
-    id: "old-quote",
-    version: 1,
-    supersededAt: laterRevision,
-    items: [{ ...item, name: "Old flowers", description: null }],
-  };
-  scenario = {
-    quote: {
-      ...quotation(),
-      id: "new-quote",
-      version: 2,
-      items: [{ ...item, name: "New flowers", description: null }],
-    },
-    history: [old],
-  };
+test("booking quotation history selects the latest and preserves previous items", async () => {
+  const old = quotation("superseded");
+  old.id = "old-quote";
+  old.days[0].items = [{ ...item, name: "Old flowers" }];
+  const latest = quotation();
+  latest.id = "new-quote";
+  latest.version = 2;
+  latest.days[0].items = [{ ...item, name: "New flowers" }];
+  scenario = { quote: latest, history: [old] };
   await render(Quotations, { admin: false, bookingId: "booking-1" });
-  assert.match(container.textContent, /Version 2/);
   assert.match(container.textContent, /New flowers/);
-  await act(async () =>
-    container.querySelector(".quotation-history-item").click(),
-  );
-  assert.match(
-    container.querySelector(".quotation-history-body").textContent,
-    /Old flowers/,
-  );
-  await render(
-    Quotations,
-    { admin: false, bookingId: "booking-1", bookingRevision: laterRevision },
-    false,
-  );
+  const select = container.querySelector('[aria-label="Quotation version"]');
+  await act(async () => {
+    select.value = old.id;
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  assert.match(container.textContent, /Old flowers/);
+  await click("View latest version");
   assert.match(container.textContent, /New flowers/);
-  assert.ok(
-    requests.filter(({ path }) => path.endsWith("/quotations")).length >= 2,
-  );
   assert.deepEqual(writes(), []);
 });
 
 test("manual request requires distinct dates and submits each selected day", async () => {
+  const items = ["packages", "venues", "services"].map((collection) => ({
+    collection,
+    id: crypto.randomUUID(),
+    name: collection,
+    pricePesos: 100,
+    description: "",
+  }));
+
   scenario = {
     intercept(path) {
       if (path === "/v1/me")
@@ -1089,136 +1045,117 @@ test("manual request requires distinct dates and submits each selected day", asy
           }),
         );
 
+      if (path === "/v1/organizer-directory")
+        return Promise.resolve(
+          json({
+            organizers: [
+              { id: "00000000-0000-4000-8000-000000000001", slug: "organizer" },
+            ],
+          }),
+        );
+
+      if (path === "/v1/organizers/organizer/catalog")
+        return Promise.resolve(json({ items }));
+
       if (path === "/v1/booking-requests")
         return Promise.resolve(json({ bookingRequest: { id: "saved" } }));
     },
   };
   sessionStorage.clear();
+  const fields = {
+    eventType: "Wedding",
+    customEventType: "",
+    contactName: "Ana Reyes",
+    phoneNumber: "09171234567",
+    budget: "",
+    details: "",
+    specialRequests: "",
+    timeZone: "Asia/Manila",
+    submissionKey: crypto.randomUUID(),
+  };
+
+  const days = ["2099-05-23", "2099-05-22"].map((date) => ({
+    id: crypto.randomUUID(),
+    date,
+    guestCount: "25",
+    notes: "",
+    startsAt: date + "T09:00:00+08:00",
+    endsAt: date + "T21:00:00+08:00",
+    selections: {
+      package: items[0],
+      venue: items[1],
+      services: [{ ...items[2], requestedHours: "1" }],
+    },
+  }));
+
+  // Resume a prepared two-day request and try to give both days the same date.
+  const { saveBookingDraft } = await server.ssrLoadModule(
+    "/src/lib/services/booking-requests/booking-draft.ts",
+  );
+  saveBookingDraft({
+    item: null,
+    fields: {
+      ...fields,
+      days: days.map((day) => ({
+        key: day.id,
+        date: day.date,
+        guestCount: "25",
+        notes: "",
+        package: null,
+        venue: null,
+        services: [],
+      })),
+    },
+    wizard: { fields, days },
+  });
   await render(BookingRequestDialog, {
     item: null,
     conversationId: "manual",
+    resume: true,
     onClose() {},
   });
-  await change("Event type", "Wedding");
-  assert.equal(document.querySelector('[type="date"]').required, true);
   await click("Continue");
-  assert.match(document.body.textContent, /date/i);
-  assert.deepEqual(writes(), []);
-  await change("Event date", "2099-05-23");
-  await click("Add another day");
-  const dates = [...document.querySelectorAll('[type="date"]')];
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(dates[1], "2099-05-23");
-    dates[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-    dates[1].dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
   await click("Continue");
+  await act(async () =>
+    document.querySelectorAll(".schedule-day-toggle")[1].click(),
+  );
+  await act(async () =>
+    document.querySelector('[aria-label^="Start date:"]').click(),
+  );
+  await click("23");
   assert.match(document.body.textContent, /different date/i);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(dates[1], "2099-05-21");
-    dates[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-    dates[1].dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-  await click("Continue");
-  await change("Mobile number", "9171234567");
-  await click("Continue");
-  await click("Submit request");
+  assert.deepEqual(writes(), []);
+  await click("21");
+  await click("Done");
+
+  if (button("Continue")) await click("Continue");
+
+  await click("Review request");
+  await click("Submit booking request");
   const body = JSON.parse(writes()[0].body);
   assert.deepEqual(
     body.requestedDays.map(({ date }) => date),
     ["2099-05-23", "2099-05-21"],
   );
   assert.equal(body.conversationId, "manual");
-  assert.match(
-    document.body.textContent,
-    /Your booking request has been submitted/,
-  );
+  assert.match(document.body.textContent, /Booking request submitted/);
 });
 
-test("missing daily proposal prevents quotation preparation", async () => {
-  scenario = {};
+test("scheduled event days prevent organizer quotation editing", async () => {
+  scenario = { quote: quotation() };
   await render(Quotations, {
     admin: true,
     bookingId: "booking-1",
-    bookingStatus: "accepted",
-    proposalAvailable: false,
+    organizerId: "org",
+    days: [
+      { id: "day-1", date: "2099-07-08", status: "scheduled" },
+      { id: "day-2", date: "2099-07-09", status: "requested" },
+    ],
   });
-  assert.match(container.textContent, /Prepare or choose a package/);
-  assert.equal(button("Prepare quotation"), undefined);
+  assert.match(container.textContent, /Whole booking/);
+  assert.equal(button("Revise quotation"), undefined);
   assert.deepEqual(writes(), []);
 });
-
-for (const sendResult of ["pending", "stale"]) {
-  test(`daily send handles ${sendResult} without duplicate writes`, async () => {
-    let release;
-    const preparedItem = { ...item };
-    delete preparedItem.amountMinor;
-    scenario = {
-      intercept(path, method) {
-        if (path.endsWith("/quotations/prepare"))
-          return Promise.resolve(
-            json({
-              preparation: {
-                eventDayId: "day-1",
-                bookingRequestId: "booking-1",
-                expectedScopeRevision: "a".repeat(64),
-                expectedPricingRevision: "b".repeat(64),
-                expectedDayUpdatedAt: time,
-                currentOffer: null,
-                draft: null,
-                blockers: [],
-                items: [
-                  { item: preparedItem, amountMinor: 5000, blockers: [] },
-                ],
-              },
-            }),
-          );
-
-        if (path.endsWith("/quotations/send") && method === "POST") {
-          if (sendResult === "stale")
-            return Promise.resolve(json({ error: "Quote changed" }, 409));
-
-          return new Promise((resolve) => {
-            release = () => resolve(json({ quotation: quotation() }));
-          });
-        }
-      },
-    };
-    await render(Quotations, {
-      admin: true,
-      bookingId: "booking-1",
-      bookingStatus: "accepted",
-    });
-    await click("Prepare quotation");
-    await click("Send");
-    assert.equal(writes().length, 1);
-    assert.equal(JSON.parse(writes()[0].body).eventDayId, "day-1");
-    assert.equal(button("Send").disabled, true);
-    await act(async () =>
-      button("Send").dispatchEvent(
-        new window.MouseEvent("click", { bubbles: true }),
-      ),
-    );
-    assert.equal(writes().length, 1);
-
-    if (sendResult === "pending") {
-      await act(async () => release());
-      await flush();
-    } else {
-      assert.match(container.textContent, /Quote changed/);
-      assert.match(
-        container.textContent,
-        /Refresh quotation and discard edits/,
-      );
-    }
-  });
-}
 
 test("stale daily package save requires booking refresh before retry", async () => {
   scenario = { conflict: true };
@@ -1247,32 +1184,24 @@ test("stale daily package save requires booking refresh before retry", async () 
   assert.ok(button("Create custom package"));
 });
 
-test("admin exact version reads history for the selected day", async () => {
-  const previous = {
-    ...quotation("superseded"),
-    id: "old-quote",
-    version: 1,
-    supersededAt: laterRevision,
-    items: [{ ...item, name: "Historical flowers", description: null }],
-  };
+test("admin exact version reads booking history without a day filter", async () => {
+  const previous = quotation("superseded");
+  previous.id = "old-quote";
+  previous.days[0].items = [{ ...item, name: "Historical flowers" }];
   const latest = { ...quotation(), id: "new-quote", version: 2 };
   scenario = { quote: latest, history: [previous] };
   await render(Quotations, {
     admin: true,
     bookingId: "booking-1",
-    bookingStatus: "accepted",
     quotationId: previous.id,
-    eventDate: "2099-07-08",
   });
-  assert.match(container.textContent, /Version 1/);
   assert.match(container.textContent, /Historical flowers/);
-  assert.match(container.textContent, /Jul 8, 2099/);
-  assert.equal(button("Revise this offer"), undefined);
-  assert.equal(
-    new URLSearchParams(
-      requests.find(({ path }) => path.endsWith("/quotations")).search,
-    ).get("eventDayId"),
-    "day-1",
+
+  const query = new URLSearchParams(
+    requests.find(({ path }) => path.endsWith("/quotations")).search,
   );
+
+  assert.equal(query.get("quotationId"), previous.id);
+  assert.equal(query.has("eventDayId"), false);
   assert.deepEqual(writes(), []);
 });

@@ -16,12 +16,12 @@ import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone
 import {
   findLatestSentQuotation,
   findQuoteData,
-  hasPendingQuotationReviews,
 } from "../../data/quotations/find-quotation.js";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
 import { loadInquiryWorkflow } from "../booking-requests/inquiry-workflow.js";
 import { requestedDayReadinessError } from "../booking-requests/requested-day-times.js";
+import { matchesBookingPlan } from "../quotations/booking-quotation.js";
 import { quotationDto } from "../quotations/review-quotation.js";
 
 type Viewer = {
@@ -140,10 +140,24 @@ async function loadReview(
 
     if (!quote)
       blockers.push({ kind: "quote", message: "Send the itemized quote." });
-    else if (await hasPendingQuotationReviews(trx, quote.id))
+    else if (quote.customer_response !== "accepted" || quote.withdrawn_at)
+      blockers.push({
+        kind: "quote",
+        message:
+          "Wait for the customer to accept the current booking quotation.",
+      });
+    else if (
+      !(await matchesBookingPlan(
+        trx,
+        viewer.bookingId,
+        quote.booking_quotation_id,
+        true,
+      ))
+    )
       blockers.push({
         kind: "review",
-        message: "Review the changes to this quotation.",
+        message:
+          "The booking has changed. Review all days and send an updated quotation for acceptance.",
       });
   }
 

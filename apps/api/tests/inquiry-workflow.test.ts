@@ -17,7 +17,7 @@ import type { BookingEventDay } from "@event-management/contracts/booking-reques
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
 import {
   quotationPreparationSchema,
-  quotationSchema,
+  bookingQuotationSchema,
 } from "@event-management/contracts/quotations";
 import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
 import { hashSessionToken } from "../src/utils/session.js";
@@ -143,6 +143,8 @@ async function call(
   return response.json();
 }
 
+const inquiryCustomers = new Map<string, Record<string, string>>();
+
 async function submitInquiry(
   organizerId: string,
   customer: Record<string, string>,
@@ -150,14 +152,22 @@ async function submitInquiry(
     { date: "2099-12-05", guestCount: 22 },
   ],
 ) {
-  return (await call(`/organizers/${organizerId}/inquiries`, 201, customer, {
-    submissionKey: randomUUID(),
-    eventType: "Wedding",
-    contactName: "Ana Luna",
-    phoneNumber: "+63 917 123 4567",
-    timeZone: "Asia/Manila",
-    requestedDays,
-  })) as { inquiryId: string; conversationId: string };
+  const result = (await call(
+    `/organizers/${organizerId}/inquiries`,
+    201,
+    customer,
+    {
+      submissionKey: randomUUID(),
+      eventType: "Wedding",
+      contactName: "Ana Luna",
+      phoneNumber: "+63 917 123 4567",
+      timeZone: "Asia/Manila",
+      requestedDays,
+    },
+  )) as { inquiryId: string; conversationId: string };
+  inquiryCustomers.set(result.inquiryId, customer);
+
+  return result;
 }
 
 const operations = "/organizer-operations";
@@ -307,6 +317,7 @@ async function draftInput(
 
   return {
     eventDayId,
+    reviewed: true,
     expectedScopeRevision: basis.expectedScopeRevision,
     expectedPricingRevision: basis.expectedPricingRevision,
     expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
@@ -325,13 +336,71 @@ async function send(
   revisionReason: string | null = null,
   expectedPendingReviewIds: string[] = [],
 ) {
-  const result = await call(`${inquiryPath(id)}/quotations/send`, 200, member, {
-    ...(await draftInput(id, eventDayId, member, revisionReason)),
-    requestId: randomUUID(),
-    expectedPendingReviewIds,
-  });
+  const workflow = await readWorkflow(id, member);
 
-  return quotationSchema.parse(result.quotation);
+  const activeDays = workflow.days.filter(
+    (day) => day.status === "requested" || day.status === "postponed",
+  );
+
+  const days = [];
+
+  for (const day of activeDays) {
+    const input = await draftInput(
+      id,
+      day.id,
+      member,
+      day.id === eventDayId ? revisionReason : null,
+    );
+    const { draft } = await call(
+      `${inquiryPath(id)}/quotations/draft`,
+      200,
+      member,
+      input,
+    );
+    const comparison = await call(
+      `${inquiryPath(id)}/quotations/comparison?eventDayId=${day.id}`,
+      200,
+      member,
+    );
+    days.push({
+      eventDayId: day.id,
+      expectedDraftRevision: draft.revision,
+      expectedPendingReviewIds:
+        day.id === eventDayId
+          ? expectedPendingReviewIds
+          : (comparison?.reviews
+              .filter((r: { status: string }) => r.status === "pending")
+              .map((r: { id: string }) => r.id) ?? []),
+    });
+  }
+
+  const result = await call(`${inquiryPath(id)}/quotations/send`, 200, member, {
+    requestId: randomUUID(),
+    days,
+    terms: null,
+    expiryDays: null,
+    downPayment: null,
+  });
+  const sent = bookingQuotationSchema.parse(result.quotation);
+  const customer = inquiryCustomers.get(id);
+  assert.ok(customer);
+  const accepted = await call(
+    `/quotations/${sent.id}/response`,
+    200,
+    customer,
+    { action: "accepted", message: null },
+  );
+  const bookingQuote = bookingQuotationSchema.parse(accepted.quotation);
+
+  const daily = bookingQuote.days.find((day) => day.eventDayId === eventDayId);
+
+  assert.ok(daily);
+
+  return {
+    ...daily,
+    bookingQuotationId: bookingQuote.id,
+    allDays: bookingQuote.days,
+  };
 }
 
 async function confirm(
@@ -1091,7 +1160,7 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
 
   const revised = await send(inquiryId, dayId, owner, "New delivery terms");
   assert.equal(revised.version, 2);
-  assert.equal(revised.previousQuotationId, first.id);
+  assert.equal(revised.previousQuotationId, first.bookingQuotationId);
   assert.equal(
     (await confirmation(inquiryId, dayId, owner)).currentQuote?.id,
     revised.id,
@@ -1111,9 +1180,17 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   const blocked = await draftInput(inquiryId, dayId, owner, "Updated scope");
   await call(`${path}/quotations/draft`, 409, owner, blocked);
   await call(`${path}/quotations/send`, 409, owner, {
-    ...blocked,
     requestId: randomUUID(),
-    expectedPendingReviewIds: [],
+    days: [
+      {
+        eventDayId: dayId,
+        expectedDraftRevision: randomUUID(),
+        expectedPendingReviewIds: [],
+      },
+    ],
+    terms: null,
+    expiryDays: null,
+    downPayment: null,
   });
   await call(`${path}/confirmation`, 409, owner, {
     eventDayId: dayId,
@@ -1125,13 +1202,13 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   assert.equal(saved.brief, null);
   assert.equal(saved.currentQuote?.id, revised.id);
   const history = await call(
-    `/booking-requests/${inquiryId}/quotations?eventDayId=${dayId}`,
+    `/booking-requests/${inquiryId}/quotations`,
     200,
     customer,
   );
   assert.deepEqual(
     history.quotations.map(({ id }: { id: string }) => id),
-    [revised.id, first.id],
+    [revised.bookingQuotationId, first.bookingQuotationId],
   );
 });
 
@@ -1290,8 +1367,11 @@ test("day checks, quotation scope and confirmation remain independent across thr
     state = await recordReadyChecks(inquiryId, owner, state, day.id);
 
   const friday = await send(inquiryId, first.id, owner);
-  const saturday = await send(inquiryId, second.id, owner);
-  const sunday = await send(inquiryId, third.id, owner);
+
+  const saturday = friday.allDays.find((day) => day.eventDayId === second.id)!;
+
+  const sunday = friday.allDays.find((day) => day.eventDayId === third.id)!;
+
   assert.deepEqual(
     [friday.version, saturday.version, sunday.version],
     [1, 1, 1],
@@ -1334,15 +1414,6 @@ test("day checks, quotation scope and confirmation remain independent across thr
     eventDayId: second.id,
     quotationId: saturday.id,
   });
-  const confirmedFirst = await confirm(inquiryId, first.id, friday.id, owner);
-  assert.equal(confirmedFirst.brief?.day.status, "scheduled");
-  assert.equal(
-    (await readWorkflow(inquiryId, owner)).days.find(
-      ({ id }) => id === second.id,
-    )?.status,
-    "requested",
-  );
-
   const comparison = await call(
     `${path}/quotations/comparison?eventDayId=${second.id}`,
     200,
@@ -1358,12 +1429,28 @@ test("day checks, quotation scope and confirmation remain independent across thr
   );
 
   assert.equal(revised.totalAmountMinor - saturday.totalAmountMinor, 1000000);
-  assert.equal(revised.previousQuotationId, saturday.id);
+  assert.equal(revised.previousQuotationId, friday.bookingQuotationId);
+
+  const revisedFirst = revised.allDays.find(
+    (day) => day.eventDayId === first.id,
+  )!;
+
+  const revisedThird = revised.allDays.find(
+    (day) => day.eventDayId === third.id,
+  )!;
+
+  const confirmedFirst = await confirm(
+    inquiryId,
+    first.id,
+    revisedFirst.id,
+    owner,
+  );
+  assert.equal(confirmedFirst.brief?.day.status, "scheduled");
   state = await readWorkflow(inquiryId, owner);
   state = await recordReadyChecks(inquiryId, owner, state, second.id);
   await confirm(inquiryId, second.id, revised.id, owner);
   await confirm(inquiryId, second.id, revised.id, owner);
-  await confirm(inquiryId, third.id, sunday.id, owner);
+  await confirm(inquiryId, third.id, revisedThird.id, owner);
   state = await readWorkflow(inquiryId, owner);
   assert.ok(state.days.every(({ status }) => status === "scheduled"));
 
@@ -1442,9 +1529,9 @@ test("day checks, quotation scope and confirmation remain independent across thr
       ]),
     ),
     new Map([
-      [first.id, friday.id],
+      [first.id, revisedFirst.id],
       [second.id, revised.id],
-      [third.id, sunday.id],
+      [third.id, revisedThird.id],
     ]),
   );
   const confirmedMessages = await db
@@ -1494,10 +1581,24 @@ test("a dated inquiry without selections cannot be checked, priced or confirmed"
   );
   assert.equal(denied.error, noInquiryPlanning);
   assert.deepEqual((await prepare(inquiryId, eventDayId, admin)).items, []);
+  const emptyDraft = await call(
+    `${inquiryPath(inquiryId)}/quotations/draft`,
+    200,
+    admin,
+    await draftInput(inquiryId, eventDayId, admin),
+  );
   await call(`${inquiryPath(inquiryId)}/quotations/send`, 400, admin, {
-    ...(await draftInput(inquiryId, eventDayId, admin)),
     requestId: randomUUID(),
-    expectedPendingReviewIds: [],
+    days: [
+      {
+        eventDayId,
+        expectedDraftRevision: emptyDraft.draft.revision,
+        expectedPendingReviewIds: [],
+      },
+    ],
+    terms: null,
+    expiryDays: null,
+    downPayment: null,
   });
   const readiness = await confirmation(inquiryId, eventDayId, admin);
   assert.ok(readiness.blockers.some(({ kind }) => kind === "planning"));
@@ -1661,11 +1762,12 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
     [["package", 19800000]],
   );
   const history = await call(
-    `/booking-requests/${inquiryId}/quotations?eventDayId=${day.id}`,
+    `/booking-requests/${inquiryId}/quotations`,
     200,
     customer,
   );
-  assert.deepEqual(history.currentOffer, quote);
+  assert.equal(history.currentOffer.id, quote.bookingQuotationId);
+  assert.deepEqual(history.currentOffer.days[0], quote.allDays[0]);
   state = await recordReadyChecks(inquiryId, admin, state, day.id);
   assert.equal((await confirmation(inquiryId, day.id, admin)).canConfirm, true);
   await confirm(inquiryId, day.id, quote.id, admin);
@@ -1893,7 +1995,7 @@ test("intake rejects retired date options, incomplete schedules block confirmati
       comparison.reviews.map(({ id }: { id: string }) => id),
     );
 
-    assert.equal(revision.previousQuotationId, quote.id);
+    assert.equal(revision.previousQuotationId, quote.bookingQuotationId);
     await confirm(inquiryId, day.id, revision.id, owner);
   }
 
@@ -1974,14 +2076,41 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
     `insert into event_days_venue (event_day_id, venue_id, added_by) values ($1, $2, 'customer'), ($3, $2, 'customer')`,
     [first!.id, garden!.id, second!.id],
   );
+  const headerId = randomUUID();
+  await pool.query(
+    "insert into booking_quotations (id, booking_request_id, version, created_by) values ($1,$2,1,$3)",
+    [headerId, booking!.id, actor],
+  );
   const { rows: quotes } = await pool.query<{ id: string }>(
-    `insert into event_days_quotations (event_day_id, version, created_by)
-     values ($1, 1, $3), ($2, 1, $3) returning id`,
-    [first!.id, second!.id, actor],
+    `insert into event_days_quotations (event_day_id, booking_quotation_id, reviewed_at, day_snapshot)
+     values ($1, $3, now(), $4), ($2, $3, now(), $5) returning id`,
+    [
+      first!.id,
+      second!.id,
+      headerId,
+      JSON.stringify({
+        eventDate: "2099-12-05",
+        guestCount: 30,
+        setup: null,
+        startsAt: null,
+        endsAt: null,
+        scopeRevision: "fixture",
+        pricingRevision: "fixture",
+      }),
+      JSON.stringify({
+        eventDate: "2099-12-06",
+        guestCount: 60,
+        setup: null,
+        startsAt: null,
+        endsAt: null,
+        scopeRevision: "fixture",
+        pricingRevision: "fixture",
+      }),
+    ],
   );
   await pool.query(
-    "update event_days_quotations set status = 'sent', sent_at = now() where id = $1",
-    [quotes[0]!.id],
+    "update booking_quotations set status='sent', sent_at=now() where id=$1",
+    [headerId],
   );
   const path = workflowPath(booking!.id);
   let state = inquiryWorkflowSchema.parse(await call(path, 200, manager));
@@ -2070,14 +2199,14 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
         [quotes[0]!.id, quotes[1]!.id],
       )
     ).rowCount,
-    0,
+    1,
   );
   state = inquiryWorkflowSchema.parse(
     await call(path, 200, manager, save(first!.id, ballroom!.id)),
   );
   const reviews = await pool.query(
-    `select quotation_id, change_type, previous_snapshot, current_snapshot, status from event_days_quotation_reviews where quotation_id in ($1,$2) order by created_at`,
-    [quotes[0]!.id, quotes[1]!.id],
+    `select quotation_id, change_type, previous_snapshot, current_snapshot, status from event_days_quotation_reviews where quotation_id = $1 order by created_at`,
+    [quotes[0]!.id],
   );
   assert.deepEqual(reviews.rows, [
     {
@@ -2110,7 +2239,7 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
         [quotes[0]!.id, quotes[1]!.id],
       )
     ).rowCount,
-    1,
+    3,
   );
   const origin = await pool.query(
     `select event_day_id, added_by from event_days_venue where event_day_id in ($1, $2) order by event_day_id`,
