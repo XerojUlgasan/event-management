@@ -1349,3 +1349,180 @@ for (const storefront of [false, true]) {
     }
   });
 }
+
+test("customer and organizer can save different selections on each event day", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(75_000);
+  page.setDefaultTimeout(10_000);
+  const slug = "styled-by-amac";
+  const buyerContext = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  });
+  const customer = await buyerContext.newPage();
+  customer.setDefaultTimeout(10_000);
+  const buyer = await login(customer, fixtures.customerEmails[0]!);
+  const admin = await login(page, fixtures.organizerAdminEmails.amac);
+
+  const buyerUrl = (path: string) => new URL(path, buyer.api).href;
+
+  const adminUrl = (path: string) => new URL(path, admin.api).href;
+
+  const { organizer, items } = await read<{
+    organizer: { id: string };
+    items: { id: string; name: string; collection: string }[];
+  }>(await customer.request.get(buyerUrl(`organizers/${slug}/catalog`)));
+
+  const venue = items.find(({ collection }) => collection === "venues")!;
+
+  const pkg = items.find(({ collection }) => collection === "packages")!;
+
+  expect(venue).toBeDefined();
+  expect(pkg).toBeDefined();
+  expect(buyer.profile.role).toBe("customer");
+  expect(admin.profile.organizerMemberships).toContainEqual(
+    expect.objectContaining({ id: organizer.id, role: "admin" }),
+  );
+
+  try {
+    const session = customer.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/v1/me",
+    );
+
+    await customer.goto(`/o/${slug}`);
+    expect((await session).ok()).toBe(true);
+    await customer
+      .getByRole("button", { name: "Plan a custom event" })
+      .first()
+      .click();
+    const wizard = customer.getByRole("dialog");
+
+    const click = (name: string) =>
+      wizard.getByRole("button", { name, exact: true }).click();
+
+    await wizard.getByText("Wedding", { exact: true }).click();
+    await wizard.getByLabel("Contact name").fill("Day selection test");
+    await wizard.getByLabel("Phone number").fill("09171234567");
+    await click("Continue");
+    await click("Continue");
+    await click("Start date: Choose date");
+    await click("Tomorrow");
+    await click("9:00 AM");
+    await click("9:00 PM");
+    await click("Done");
+    await click("Continue");
+    await click("Review request");
+    await expect(wizard.getByRole("alert")).toContainText(
+      "Choose at least one package, venue, or service",
+    );
+    await wizard.getByText(venue.name, { exact: true }).click();
+    await click("Review request");
+
+    const posted = customer.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname ===
+          `/v1/organizers/${organizer.id}/inquiries`,
+    );
+
+    await click("Submit Booking Request");
+    const response = await posted;
+    expect(response.status(), await response.text()).toBe(201);
+    const { inquiryId } = await response.json();
+    await expect(
+      customer.getByRole("heading", { name: "Inquiry sent" }),
+    ).toBeVisible();
+
+    const openPlanning = async () => {
+      await page.goto(
+        `/app/organizers/${organizer.id}/messages?inquiry=${inquiryId}`,
+      );
+      await page
+        .getByRole("button", { name: "Event details", exact: true })
+        .click();
+      await page.getByRole("tab", { name: "Planning", exact: true }).click();
+    };
+
+    await openPlanning();
+    const planning = page.getByRole("region", { name: "Event day planning" });
+    await expect(planning.getByText(venue.name, { exact: true })).toBeVisible();
+    await planning
+      .getByRole("button", { name: "Add day", exact: true })
+      .click();
+    await page.getByRole("button", { name: "In a week", exact: true }).click();
+    await page
+      .getByRole("group", { name: "Quick start time" })
+      .getByRole("button", { name: "9:00 AM" })
+      .click();
+    await page
+      .getByRole("group", { name: "Quick end time" })
+      .getByRole("button", { name: "6:00 PM" })
+      .click();
+    const addedDate = await page
+      .getByLabel("Event date", { exact: true })
+      .inputValue();
+    const save = page.getByRole("button", {
+      name: "Add event day",
+      exact: true,
+    });
+    await save.click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "Choose at least one package, venue, or service" }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Add package", exact: true })
+      .click();
+    const picker = page.getByRole("dialog", {
+      name: "Choose a catalog package",
+    });
+    await picker.getByLabel("Find a published listing").fill(pkg.name);
+    await picker.getByRole("button", { name: "Search", exact: true }).click();
+    await picker
+      .getByRole("button", { name: `Preview ${pkg.name}`, exact: true })
+      .click();
+    await picker
+      .getByRole("button", { name: "Use this package", exact: true })
+      .click();
+    await save.click();
+    await expect(planning.getByText(pkg.name, { exact: true })).toBeVisible();
+
+    await openPlanning();
+    await planning.locator(`button:has(time[datetime="${addedDate}"])`).click();
+    await expect(planning.getByText(pkg.name, { exact: true })).toBeVisible();
+    await expect(
+      planning.getByLabel("Start time", { exact: true }),
+    ).toHaveValue("09:00");
+    await expect(planning.getByLabel("End time", { exact: true })).toHaveValue(
+      "18:00",
+    );
+    const workflow = await read<InquiryWorkflow>(
+      await page.request.get(
+        adminUrl(`organizer-operations/inquiries/${inquiryId}/workflow`),
+        {
+          headers: { "X-Organizer-Id": organizer.id },
+        },
+      ),
+    );
+    expect(
+      workflow.days.map(({ packageId, venueId, services }) => [
+        packageId,
+        venueId,
+        services,
+      ]),
+    ).toEqual([
+      [null, venue.id, []],
+      [pkg.id, null, []],
+    ]);
+  } finally {
+    await Promise.allSettled([
+      customer.request.post(buyerUrl("auth/logout")),
+      page.request.post(adminUrl("auth/logout")),
+    ]);
+    await buyerContext.close();
+  }
+});

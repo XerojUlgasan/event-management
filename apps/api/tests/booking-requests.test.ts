@@ -1353,13 +1353,24 @@ test("customer directory searches and pages customers while keeping population s
 });
 
 test("general conversation submits once and failed linking rolls back all intake writes", async () => {
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Conversation package",
+      slug: "conversation-package",
+      max_guests: 100,
+      price: 1000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
     timeZone: "Asia/Manila",
     contactName: "Customer",
     phoneNumber: "09123456789",
-    requestedDays: [{ date: "2099-04-01" }],
+    requestedDays: [{ date: "2099-04-01", packageId: pkg.id }],
   };
   const thread = await db
     .insertInto("conversations")
@@ -1409,7 +1420,7 @@ test("general conversation submits once and failed linking rolls back all intake
 
   assert.equal(receipts[0].bookingRequest.id, receipts[1].bookingRequest.id);
   const created = receipts[0].bookingRequest;
-  assert.equal(created.eventDays[0].packageId, null);
+  assert.equal(created.eventDays[0].packageId, pkg.id);
   const linked = await db
     .selectFrom("conversations")
     .selectAll()
@@ -1809,15 +1820,18 @@ test("conversational intake preserves partial corrections and rechecks public ca
   assert.deepEqual(incomplete.missingFields.sort(), [
     "contactName",
     "phoneNumber",
+    "selections",
     "timeZone",
   ]);
   assert.equal(incomplete.createInput, null);
-  const selectedId = initial.requestedDays![0]!.eventDayId;
+  const [selected, empty] = initial.requestedDays!;
+  const selectedId = selected!.eventDayId;
   const fields = applyBookingDraftPatch(initial, {
     timeZone: "Asia/Manila",
     contactName: "Fixture Contact",
     phoneNumber: "00000000000",
     upsertDays: [
+      { eventDayId: empty!.eventDayId, packageId: pkg.id },
       {
         eventDayId: selectedId,
         services: [{ serviceId: service.id, requestedHours: 4 }],
@@ -1869,7 +1883,9 @@ test("conversational intake preserves partial corrections and rechecks public ca
       resolveBookingDraft(trx, optional, false, undefined, submissionKey),
     );
 
-  assert.deepEqual(noPackage.missingFields, []);
+  assert.deepEqual(noPackage.missingFields, ["selections"]);
+  assert.equal(noPackage.createInput, null);
+  assert.match(noPackage.warnings.join(" "), /2099-09-06: Choose at least one/);
   assert.equal(noPackage.days[0]!.selectedPackage, null);
   assert.deepEqual(noPackage.days[0]!.selectedServices, []);
   assert.equal(optional.budget, undefined);
@@ -2146,6 +2162,17 @@ test("an unsubmitted request stays out of booking detail, management and calenda
 });
 
 test("manual submission retains separate daily attendance and retries once", async () => {
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Manual attendance package",
+      slug: "manual-attendance-package",
+      max_guests: 100,
+      price: 1000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -2153,8 +2180,8 @@ test("manual submission retains separate daily attendance and retries once", asy
     phoneNumber: "+639171234567",
     timeZone: "Asia/Manila",
     requestedDays: [
-      { date: "2099-09-02", guestCount: 80 },
-      { date: "2099-09-01", guestCount: 30 },
+      { date: "2099-09-02", guestCount: 80, packageId: pkg.id },
+      { date: "2099-09-01", guestCount: 30, packageId: pkg.id },
     ],
   };
   const first = await read(

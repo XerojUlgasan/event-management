@@ -628,6 +628,42 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
 
     await t.test(
+      "an existing empty day is incomplete, and adding one is blocked",
+      async () => {
+        await reset({
+          days: [
+            { ...plannedDay, venueId: null, venueName: null, services: [] },
+          ],
+          checks: [],
+        });
+        assert.match(planning().textContent, /0 of 1 days ready/);
+        assert.match(editor().textContent, /Details needed/);
+        assert.doesNotMatch(editor().textContent, /0 of 0 checked/);
+        await click("Add day", planning());
+        await click("Tomorrow", command());
+        await click(
+          "9:00 AM",
+          find('[aria-label="Quick start time"]', command()),
+        );
+        await click(
+          "6:00 PM",
+          find('[aria-label="Quick end time"]', command()),
+        );
+        const form = command().querySelector("form");
+        assert.ok(form.elements.date.value);
+        assert.equal(form.elements.start.value, "09:00");
+        assert.equal(form.elements.end.value, "18:00");
+        const before = requests.length;
+        await submit(form);
+        assert.equal(requests.length, before);
+        assert.match(
+          command().querySelector('[role="alert"]').textContent,
+          /Choose at least one/,
+        );
+      },
+    );
+
+    await t.test(
       "a saved package-only day needs only the crew check",
       async () => {
         await reset({
@@ -643,12 +679,15 @@ test("inquiry Overview and Planning workflows", async (t) => {
               venueId: null,
               venueName: null,
               setup: null,
+              packageId: "127e6d55-9d7e-41c5-adb2-c40783b92839",
+              packageName: "Reception package",
               services: [],
             },
           ],
           checks: [check(dayId, "date_and_crew")],
         });
         assert.equal(checkbox("date_and_crew").disabled, false);
+        assert.match(editor().textContent, /Reception package/);
         assert.doesNotMatch(
           editor().textContent,
           /Choose a venue|Venue available|Services can be delivered/,
@@ -990,12 +1029,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         for (const group of groups)
           await act(async () => form.elements[group].click());
 
-        await act(async () => {
-          form.elements.date.value = "2099-03-10";
-          form.elements.date.dispatchEvent(
-            new Event("input", { bubbles: true }),
-          );
-        });
+        await changeClock(form.elements.date, "2099-03-10");
 
         for (const group of groups) {
           assert.equal(form.elements[group].checked, false);

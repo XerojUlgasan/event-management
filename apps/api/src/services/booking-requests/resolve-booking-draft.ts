@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { BookingDraftFields } from "@event-management/contracts/booking-draft";
+import {
+  eventDaySelectionRequired,
+  hasEventDaySelection,
+  type BookingDraftFields,
+} from "@event-management/contracts/booking-draft";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
 import type { Transaction } from "kysely";
@@ -113,9 +117,20 @@ export async function resolveBookingDraft(
     for (const issue of result.error.issues) {
       const field = issue.path[0];
 
+      if (field === "requestedDays" && issue.path[2] === "selections") continue;
+
       if (typeof field === "string")
         missingFields.add(field === "notes" ? "specialRequests" : field);
     }
+  }
+
+  const emptyDays = days.filter((day) => !hasEventDaySelection(day));
+
+  if (emptyDays.length) {
+    missingFields.add("selections");
+
+    for (const { date } of emptyDays)
+      warnings.push(`${date}: ${eventDaySelectionRequired}`);
   }
 
   const today = fields.timeZone

@@ -1,3 +1,7 @@
+import {
+  eventDaySelectionRequired,
+  hasEventDaySelection,
+} from "@event-management/contracts/booking-draft";
 import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
 import {
   MAX_BOOKING_ADDON_HOURS,
@@ -264,9 +268,22 @@ export function inquiryFieldErrors(
   return errors;
 }
 
-export function inquirySelectionErrors({ services }: InquirySelections) {
+export function inquirySelectionErrors({
+  package: selectedPackage,
+  venue,
+  services,
+}: InquirySelections) {
   const errors: InquiryValidationErrors = {};
   const ids = new Set<string>();
+
+  if (
+    !hasEventDaySelection({
+      packageId: selectedPackage?.id,
+      venueId: venue?.id,
+      services,
+    })
+  )
+    errors.selections = eventDaySelectionRequired;
 
   if (services.length > MAX_BOOKING_ADDON_SERVICES)
     errors.services = `Choose at most ${MAX_BOOKING_ADDON_SERVICES} services.`;

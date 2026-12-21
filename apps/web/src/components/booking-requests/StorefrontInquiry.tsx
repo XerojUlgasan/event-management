@@ -242,7 +242,10 @@ export function StorefrontInquiry({
           : {}),
       };
 
-      if (!organizerInquirySchema.safeParse(payload).success) {
+      if (
+        !draft.attempt &&
+        !organizerInquirySchema.safeParse(payload).success
+      ) {
         setError("Check the event days and selections before sending.");
         setStage("details");
         resetWizard((value) => value + 1);

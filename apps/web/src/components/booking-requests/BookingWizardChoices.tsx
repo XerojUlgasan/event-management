@@ -15,6 +15,10 @@ import {
 } from "@event-management/contracts/limits/booking-requests";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
+import {
+  eventDaySelectionRequired,
+  hasEventDaySelection,
+} from "@event-management/contracts/booking-draft";
 import type { InquirySelections } from "../../lib/services/salikha/storefront-intent";
 import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
 import { servicePricingLabels } from "../../lib/utils/formatting/money";
@@ -52,11 +56,20 @@ export function bookingChoiceError(
   choice: InquirySelections,
   items: readonly StorefrontListing[],
 ): string {
-  if (!find(items, "packages", choice.package?.id)) return "Choose a package.";
+  if (choice.package && !find(items, "packages", choice.package.id))
+    return "Remove or replace the unavailable package.";
 
-  if (!find(items, "venues", choice.venue?.id)) return "Choose a venue.";
+  if (choice.venue && !find(items, "venues", choice.venue.id))
+    return "Remove or replace the unavailable venue.";
 
-  if (!choice.services.length) return "Choose at least one service.";
+  if (
+    !hasEventDaySelection({
+      packageId: choice.package?.id,
+      venueId: choice.venue?.id,
+      services: choice.services,
+    })
+  )
+    return eventDaySelectionRequired;
 
   if (
     choice.services.length > MAX_BOOKING_ADDON_SERVICES ||
@@ -123,6 +136,9 @@ export function BookingWizardChoices({
 
   return (
     <div className="choice-editor">
+      <p role={error === eventDaySelectionRequired ? "alert" : undefined}>
+        {eventDaySelectionRequired}
+      </p>
       {(["packages", "venues", "services"] as const).map((collection) => {
         const label =
           collection === "packages"
@@ -150,24 +166,33 @@ export function BookingWizardChoices({
             choice.services.some((service) => service.id === item.id),
         );
 
-        const groupError =
+        const single =
           collection === "packages"
-            ? error === "Choose a package."
+            ? "package"
             : collection === "venues"
-              ? error === "Choose a venue."
-              : error === "Choose at least one service." ||
-                error === "Choose valid, unique services.";
+              ? "venue"
+              : undefined;
+        const selectedItem = single && choice[single];
+        const groupError = single
+          ? error === `Remove or replace the unavailable ${single}.`
+          : error === "Choose valid, unique services.";
 
         return (
           <fieldset className="choice-group" key={collection}>
             <legend>
-              {label}{" "}
-              <span>
-                {collection === "services"
-                  ? "Choose at least one"
-                  : "Choose one"}
-              </span>
+              {label} <span>Optional</span>
             </legend>
+            {single && selectedItem && (
+              <div className="choice-current">
+                <span>{selectedItem.name}</span>
+                <Button
+                  variant="link"
+                  onClick={() => onChange({ ...choice, [single]: undefined })}
+                >
+                  Remove {single}
+                </Button>
+              </div>
+            )}
             {available.length > 0 && (
               <SearchField
                 aria-label={`Search ${collection}`}
@@ -201,9 +226,7 @@ export function BookingWizardChoices({
                   </p>
                 ))}
             {!available.length ? (
-              <p role="status">
-                No {collection} listed yet. Contact the organizer to add one.
-              </p>
+              <p role="status">No {collection} listed yet.</p>
             ) : !results.length ? (
               <p role="status">No {collection} match your search.</p>
             ) : (

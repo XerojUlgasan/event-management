@@ -1,4 +1,8 @@
 import {
+  eventDaySelectionRequired,
+  hasEventDaySelection,
+} from "@event-management/contracts/booking-draft";
+import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
@@ -40,6 +44,15 @@ export function manualDayError(days: ManualDay[]): string {
     );
 
     if (date) return `Day ${index + 1}: ${date}`;
+
+    if (
+      !hasEventDaySelection({
+        packageId: day.package?.id,
+        venueId: day.venue?.id,
+        services: day.services,
+      })
+    )
+      return `Day ${index + 1}: ${eventDaySelectionRequired}`;
 
     if (
       day.notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH ||

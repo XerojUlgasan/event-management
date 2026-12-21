@@ -148,10 +148,13 @@ const inquiryCustomers = new Map<string, Record<string, string>>();
 async function submitInquiry(
   organizerId: string,
   customer: Record<string, string>,
-  requestedDays: OrganizerInquiryInput["requestedDays"] = [
-    { date: "2099-12-05", guestCount: 22 },
-  ],
+  requestedDays?: OrganizerInquiryInput["requestedDays"],
 ) {
+  if (!requestedDays) {
+    const place = await venue(organizerId);
+    requestedDays = [{ date: "2099-12-05", guestCount: 22, venueId: place.id }];
+  }
+
   const result = (await call(
     `/organizers/${organizerId}/inquiries`,
     201,
@@ -977,7 +980,7 @@ test("customer time edits flag only previously checked date inputs, under the bo
   const selectedVenue = await venue(business);
   const { inquiryId } = await submitInquiry(business, customer, [
     { date: "2099-12-05", guestCount: 22, venueId: selectedVenue.id },
-    { date: "2099-12-07", guestCount: 30 },
+    { date: "2099-12-07", guestCount: 30, venueId: selectedVenue.id },
   ]);
   const path = workflowPath(inquiryId);
   let state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
@@ -1556,13 +1559,48 @@ test("day checks, quotation scope and confirmation remain independent across thr
   );
 });
 
-test("a dated inquiry without selections cannot be checked, priced or confirmed", async () => {
+test("planning rejects empty saves, and historical empty days cannot be checked, priced or confirmed", async () => {
   const business = await organizer("Empty planning scope");
   const admin = await account(business, "admin");
   const customer = await account();
   const { inquiryId } = await submitInquiry(business, customer);
+  const path = workflowPath(inquiryId);
+  const submitted = await readWorkflow(inquiryId, admin);
+  const eventDayId = submitted.days[0]!.id;
+  const emptyDay = plannedDay(submitted.days[0]!, { venueId: null });
+  const emptyUpdate = await call(
+    path,
+    400,
+    admin,
+    actionPayload(
+      submitted.revision,
+      { kind: "save_day", eventDayId, day: emptyDay },
+      submitted.bookingRevision,
+    ),
+  );
+  assert.match(emptyUpdate.error, /at least one package, venue, or service/);
+  await call(
+    path,
+    400,
+    admin,
+    actionPayload(
+      submitted.revision,
+      {
+        kind: "save_day",
+        eventDayId: null,
+        day: { ...emptyDay, date: "2099-12-06" },
+      },
+      submitted.bookingRevision,
+    ),
+  );
+  const retained = await readWorkflow(inquiryId, admin);
+  assert.deepEqual(retained.days, submitted.days);
+  await db
+    .deleteFrom("event_days_venue")
+    .where("event_day_id", "=", eventDayId)
+    .execute();
   const state = await readWorkflow(inquiryId, admin);
-  const eventDayId = state.days[0]!.id;
+  assert.equal(state.checks.length, 0);
   const denied = await call(
     workflowPath(inquiryId),
     409,

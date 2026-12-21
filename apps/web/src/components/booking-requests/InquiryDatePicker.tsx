@@ -49,16 +49,17 @@ export function InquiryDatePicker({
 }: {
   date: string;
   today: string;
-  name: string;
+  name?: string;
   label: string;
   onChange: (date: string) => void;
 }) {
   const monthId = useId();
   const gridId = useId();
-  const [cursor, setCursor] = useState(date);
+  const [cursor, setCursor] = useState(date || today);
   const [expanded, setExpanded] = useState(false);
   const currentDay = useRef<HTMLButtonElement>(null);
   const focusDay = useRef(false);
+  const selectedLabel = date ? dateLabel(date) : "Choose date";
   const first = `${cursor.slice(0, 7)}-01`;
   const month = civilDay(first);
   const end = civilDay(first);
@@ -72,6 +73,10 @@ export function InquiryDatePicker({
       focusDay.current = false;
     }
   }, [cursor]);
+
+  useEffect(() => {
+    if (date) setCursor(date);
+  }, [date]);
 
   function select(next: string) {
     setCursor(next);
@@ -88,9 +93,9 @@ export function InquiryDatePicker({
   return (
     <fieldset className="inquiry-consultation-date">
       <legend>{label}</legend>
-      <Input variant="plain" name={name} type="hidden" value={date} />
+      {name && <Input variant="plain" name={name} type="hidden" value={date} />}
       <output className="inquiry-consultation-date-value">
-        {dateLabel(date)}
+        {selectedLabel}
       </output>
       <Button
         className="inquiry-consultation-calendar-toggle"
@@ -101,7 +106,7 @@ export function InquiryDatePicker({
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >
-        {dateLabel(date)}
+        {selectedLabel}
         <Icon name="chevron" size={14} />
       </Button>
       <div className="inquiry-consultation-options">

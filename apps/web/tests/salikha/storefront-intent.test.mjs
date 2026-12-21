@@ -425,8 +425,13 @@ test("canceling an incomplete review edit restores the saved selections", async 
   await reviewOneDay();
   await click("Edit selections for day 1");
   await selectLabel("Styling");
+  await click("Remove package");
+  await click("Remove venue");
   await click("Review request");
-  assert.match(document.body.textContent, /Choose at least one service/);
+  assert.match(
+    document.querySelector('[role="alert"]').textContent,
+    /Choose at least one package, venue, or service/,
+  );
   await click("Cancel edit");
   assert.match(
     document.querySelector(".wizard-review")?.textContent ?? "",
@@ -446,11 +451,12 @@ test("schedule and required selections block progress and recover", async () => 
   assert.match(document.body.textContent, /Choose a valid date/);
   await scheduleDay();
   await click("Continue");
+  await click("Remove package");
   await click("Review request");
-  assert.match(document.body.textContent, /Choose a venue/);
-  await selectLabel("Hilltop Pavilion");
-  await click("Review request");
-  assert.match(document.body.textContent, /Choose at least one service/);
+  assert.match(
+    document.querySelector('[role="alert"]').textContent,
+    /Choose at least one package, venue, or service/,
+  );
   await selectLabel("Styling");
   await field("Total hours for Styling", "0");
   await click("Review request");
@@ -498,6 +504,29 @@ test("uncertain submission retries the same payload and key", async () => {
   await click("Submit Booking Request");
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1], posts[0]);
+});
+
+test("a saved attempt with an empty day can recover from server rejection", async () => {
+  profile = customer;
+  sendStatus = 503;
+  await mount();
+  await reviewOneDay();
+  await click("Submit Booking Request");
+  const saved = service.readStorefrontInquiryDraft(context).draft;
+  service.saveStorefrontInquiryDraft(context, {
+    ...saved,
+    days: saved.days.map((day) => ({ ...day, selections: { services: [] } })),
+  });
+
+  await mount(true);
+  sendStatus = 400;
+  await click("Submit Booking Request");
+  assert.equal(posts[1].submissionKey, saved.attempt.submissionKey);
+  assert.equal(
+    service.readStorefrontInquiryDraft(context).draft.attempt,
+    undefined,
+  );
+  assert.match(document.body.textContent, /Temporary issue/);
 });
 
 test("an unavailable listing clears the attempt but retains the draft", async () => {
