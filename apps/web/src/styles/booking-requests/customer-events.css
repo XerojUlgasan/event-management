@@ -257,36 +257,42 @@
 }
 
 .customer-itinerary {
-  overflow: hidden;
-  border: 1px solid #e1d9cf;
+  min-width: 0;
+  border: 1px solid var(--border-default);
   border-radius: 12px;
   font-family: "DM Sans", sans-serif;
 }
 .customer-itinerary-hero {
+  border-radius: 11px 11px 0 0;
   min-height: 149px;
   padding: 24px;
-  color: white;
+  color: var(--surface-base);
   background:
-    linear-gradient(90deg, rgba(54, 32, 22, 0.95), rgba(54, 32, 22, 0.12)),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--overlay-umber) 95%, var(--transparent)),
+      color-mix(in srgb, var(--overlay-umber) 12%, var(--transparent))
+    ),
     url("/images/catalog-ballroom.jpg") center/cover;
 }
 .customer-itinerary-hero p {
   margin: 0 0 10px;
-  color: white;
+  color: var(--surface-base);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }
 .customer-itinerary-hero h3 {
   margin: 0;
-  color: white;
+  color: var(--surface-base);
   font:
     38px/1.1 "Playfair Display",
     serif;
 }
 .customer-itinerary-body {
+  border-radius: 0 0 11px 11px;
   padding: 19px 22px;
-  background: #f8f5f0;
+  background: var(--surface-parchment);
 }
 .customer-itinerary-body h4 {
   margin: 0 0 14px;
@@ -299,14 +305,17 @@
   align-items: center;
   margin-bottom: 10px;
   padding: 13px 14px;
-  background: #fffdf9;
-  border: 1px solid #e1d9cf;
+  background: var(--surface-base);
+  border: 1px solid var(--border-default);
   border-radius: 11px;
 }
 .customer-day-date {
+  background: var(--surface-warm);
+  padding: 9px 0;
+  border-radius: 9px;
   display: grid;
   text-align: center;
-  color: #684736;
+  color: var(--overlay-umber);
   text-transform: uppercase;
   font-size: 11px;
 }
@@ -315,6 +324,8 @@
   line-height: 1.1;
 }
 .customer-day-link {
+  overflow-wrap: anywhere;
+  white-space: normal;
   display: grid;
   gap: 4px;
   text-align: left;
@@ -324,7 +335,7 @@
   font-size: 16px;
 }
 .customer-day-link span {
-  color: #756b63;
+  color: var(--text-muted);
   font-size: 13px;
 }
 .customer-day-actions {
@@ -337,7 +348,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  color: #503b30;
+  color: var(--ink);
   cursor: pointer;
 }
 .customer-day-menu {
@@ -355,10 +366,10 @@
   right: 0;
   min-width: 180px;
   padding: 6px;
-  background: white;
-  border: 1px solid #e1d9cf;
+  background: var(--surface-base);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
-  box-shadow: 0 8px 20px #35291d26;
+  box-shadow: var(--shadow);
 }
 .customer-day-menu > div button {
   display: block;
@@ -383,4 +394,43 @@
     grid-column: 3;
     grid-row: 1 / span 2;
   }
+}
+
+.day-change-form,
+.day-change-form fieldset {
+  display: grid;
+  gap: 1rem;
+}
+.day-change-form fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.day-change-form legend {
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+.day-change-form fieldset > label:has(input[type="radio"]) {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  border: 1px solid var(--border-default);
+  padding: 0.9rem;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.day-change-form label:has(input[type="radio"]:checked) {
+  border-color: currentColor;
+  background: var(--surface-parchment);
+}
+.day-change-form input[type="radio"] {
+  accent-color: var(--ink);
+  width: 1rem;
+  height: 1rem;
+}
+.day-change-form .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
 }

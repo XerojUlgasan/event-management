@@ -12,17 +12,27 @@
 .change-request-table {
   background: var(--surface-base);
   margin-top: 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.change-request-row:last-child {
+  border-bottom: 0;
 }
 .change-request-head,
 .change-request-row {
   display: grid;
-  grid-template-columns: 2fr 1.4fr 1.4fr auto;
+  grid-template-columns: 2fr 1.4fr 1.4fr 8.5rem;
   align-items: center;
   gap: 1rem;
   border-bottom: 1px solid var(--border-default);
   padding: 1rem;
 }
 .change-request-head {
+  background: var(--surface-muted);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  color: var(--text-muted);
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -37,18 +47,18 @@
 }
 .change-request-row small {
   margin-top: 0.25rem;
-  opacity: 0.7;
+  color: var(--text-muted);
 }
 .change-request-actions {
   display: flex;
   align-items: center;
   gap: 0.25rem;
 }
-.change-approve {
-  color: #267652;
+.change-request-actions .change-approve {
+  color: var(--status-success-dark);
 }
-.change-decline {
-  color: #b33c3c;
+.change-request-actions .change-decline {
+  color: var(--status-danger-text);
 }
 .change-request-actions details {
   position: relative;
@@ -65,13 +75,14 @@
   position: absolute;
   z-index: 2;
   right: 0;
-  min-width: 10rem;
+  min-width: 12rem;
+  border-radius: var(--radius-panel);
   display: grid;
   gap: 0.6rem;
   padding: 0.75rem;
   background: var(--surface-base);
   border: 1px solid var(--border-default);
-  box-shadow: 0 4px 12px #0002;
+  box-shadow: var(--shadow);
 }
 @media (max-width: 700px) {
   .change-request-head {
@@ -82,15 +93,18 @@
     gap: 0.5rem;
   }
   .change-request-customer {
-    grid-column: 1;
+    grid-column: 1 / -1;
+  }
+  .change-request-row .change-request-actions {
+    grid-column: 1 / -1;
+    margin-left: 3rem;
   }
   .change-request-day,
   .change-request-kind {
-    grid-column: 1;
+    grid-column: 1 / -1;
     margin-left: 3rem;
   }
-  .change-request-actions {
-    grid-column: 2;
-    grid-row: 1 / 4;
+  .change-request-actions details > div {
+    right: -2rem;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   Badge,
   Button,
@@ -16,6 +16,7 @@ import {
 } from "../../lib/data/booking-requests/change-requests";
 import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
 import {
+  BookingStatusBadge,
   bookingDate,
   bookingEventDayTime,
   bookingEventDayStatusLabels,
@@ -68,18 +69,24 @@ export function CustomerEventTimeline({
         if (active) setLoadError(true);
       },
     );
+
     return () => {
       active = false;
     };
   }, [revision]);
+
   const events = groupCustomerEvents(items, now).flatMap(
     ({ events }) => events,
   );
-  async function submit(event: React.FormEvent) {
+
+  async function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (!editing || busy) return;
+
     setBusy(true);
     setError("");
+
     try {
       const request = await requestDayChange(editing.item.id, editing.day.id, {
         kind,
@@ -94,6 +101,10 @@ export function CustomerEventTimeline({
       setBusy(false);
     }
   }
+
+  const historical = (day: Day) =>
+    day.status === "moved" || day.status === "cancelled";
+
   return (
     <>
       {loadError && (
@@ -118,151 +129,205 @@ export function CustomerEventTimeline({
               <h3>{item.eventType?.trim() || "Event inquiry"}</h3>
             </header>
             <div className="customer-itinerary-body">
+              {(!item.eventDays.length ||
+                item.eventDays.some((day) => day.status === "requested")) && (
+                <BookingStatusBadge
+                  status={item.status}
+                  milestone={item.salesMilestone}
+                  eventDays={item.eventDays}
+                />
+              )}
               <h4>Event days</h4>
-              {item.eventDays.length === 0 && <p>No event days</p>}
+              {item.eventDays.length === 0 && (
+                <Button
+                  variant="secondary"
+                  onClick={(e) => onDetails(item, e.currentTarget, "overview")}
+                >
+                  Booking details
+                </Button>
+              )}
               {[...item.eventDays]
-                .sort((a, b) => a.date.localeCompare(b.date))
-                .map((day) => {
+                .sort(
+                  (a, b) =>
+                    Number(historical(a)) - Number(historical(b)) ||
+                    a.date.localeCompare(b.date),
+                )
+                .map((day, index, days) => {
                   const pending = requests.find(
                     (request) =>
                       request.eventDayId === day.id &&
                       request.status === "pending",
                   );
+
                   const replacement = item.eventDays.find(
                     (entry) => entry.id === day.replacementEventDayId,
                   );
+
                   const label =
                     day.status === "scheduled"
                       ? "Confirmed"
                       : bookingEventDayStatusLabels[day.status];
+
                   return (
-                    <div className="customer-day" key={day.id}>
-                      <div className="customer-day-date">
-                        <span>
-                          {new Intl.DateTimeFormat("en-PH", {
-                            month: "short",
-                            timeZone: "UTC",
-                          }).format(new Date(`${day.date}T00:00:00Z`))}
-                        </span>
-                        <strong>{Number(day.date.slice(8, 10))}</strong>
-                      </div>
-                      <div className="customer-day-copy">
-                        <Button
-                          variant="plain"
-                          className="customer-day-link"
-                        aria-label={`View details for ${item.eventType || "Event day"}, ${bookingDate(day.date)}`}
-                          onClick={(e) =>
-                            onDetails(item, e.currentTarget, "overview", day.id)
-                          }
-                        >
-                          <strong>
-                            {day.packageName || item.eventType || "Event day"}
-                          </strong>
+                    <Fragment key={day.id}>
+                      {historical(day) &&
+                        (index === 0 || !historical(days[index - 1]!)) && (
+                          <h4>History</h4>
+                        )}
+                      <div className="customer-day">
+                        <div className="customer-day-date">
                           <span>
-                            {bookingDate(day.date)}
-                            {day.startsAt &&
-                              ` · ${bookingEventDayTime(day, item.timeZone)}`}
+                            {new Intl.DateTimeFormat("en-PH", {
+                              month: "short",
+                              timeZone: "UTC",
+                            }).format(new Date(`${day.date}T00:00:00Z`))}
                           </span>
-                        </Button>
-                        {replacement && (
+                          <strong>{Number(day.date.slice(8, 10))}</strong>
+                        </div>
+                        <div className="customer-day-copy">
                           <Button
-                            variant="link"
+                            variant="plain"
+                            className="customer-day-link"
+                            aria-label={`View details for ${item.eventType || "Event day"}, ${bookingDate(day.date)}`}
                             onClick={(e) =>
                               onDetails(
                                 item,
                                 e.currentTarget,
                                 "overview",
-                                replacement.id,
+                                day.id,
                               )
                             }
                           >
-                            View replacement · {bookingDate(replacement.date)}
+                            <strong>
+                              {day.packageName || item.eventType || "Event day"}
+                            </strong>
+                            <span>
+                              {bookingDate(day.date)}
+                              {day.startsAt &&
+                                ` · ${bookingEventDayTime(day, item.timeZone)}`}
+                            </span>
                           </Button>
-                        )}
-                      </div>
-                      <Badge
-                        tone={
-                          pending
-                            ? "warning"
-                            : day.status === "scheduled"
-                              ? "success"
-                              : "neutral"
-                        }
-                      >
-                        {pending ? "Change pending" : label}
-                      </Badge>
-                      <div className="customer-day-actions">
-                        {day.status === "scheduled" && loaded && !pending && (
-                          <Button
-                            variant="plain"
-                            icon="edit"
-                            aria-label={`Request a change for ${bookingDate(day.date)}`}
-                            onClick={() => {
-                              setKind("reschedule");
-                              setDate("");
-                              setError("");
-                              setEditing({ item, day });
-                            }}
-                          />
-                        )}
-                        <details className="customer-day-menu">
-                          <summary
-                            aria-label={`More actions for ${bookingDate(day.date)}`}
-                          >
-                            <Icon name="more" size={19} />
-                          </summary>
-                          <div>
+                          {replacement && (
                             <Button
-                              variant="plain"
+                              variant="link"
                               onClick={(e) =>
                                 onDetails(
                                   item,
                                   e.currentTarget,
                                   "overview",
-                                  day.id,
+                                  replacement.id,
                                 )
                               }
                             >
-                              Booking details
+                              View replacement · {bookingDate(replacement.date)}
                             </Button>
-                            {(item.salesMilestone === "quote_sent" ||
-                              item.eventDays.some(
-                                (entry) => entry.status === "scheduled",
-                              )) && (
+                          )}
+                        </div>
+                        <Badge
+                          tone={
+                            pending
+                              ? "warning"
+                              : day.status === "scheduled"
+                                ? "success"
+                                : "neutral"
+                          }
+                        >
+                          {pending ? "Change pending" : label}
+                        </Badge>
+                        <div className="customer-day-actions">
+                          {day.status === "scheduled" && loaded && !pending && (
+                            <Button
+                              variant="plain"
+                              icon="edit"
+                              aria-label={`Request a change for ${bookingDate(day.date)}`}
+                              onClick={() => {
+                                setKind("reschedule");
+                                setDate("");
+                                setError("");
+                                setEditing({ item, day });
+                              }}
+                            />
+                          )}
+                          <details
+                            className="customer-day-menu"
+                            onBlur={(event) => {
+                              if (
+                                !event.currentTarget.contains(
+                                  event.relatedTarget,
+                                )
+                              )
+                                event.currentTarget.open = false;
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                event.currentTarget.open = false;
+                                event.currentTarget
+                                  .querySelector("summary")
+                                  ?.focus();
+                              }
+                            }}
+                          >
+                            <summary
+                              aria-label={`More actions for ${bookingDate(day.date)}`}
+                            >
+                              <Icon name="more" size={19} />
+                            </summary>
+                            <div>
                               <Button
                                 variant="plain"
                                 onClick={(e) =>
                                   onDetails(
                                     item,
                                     e.currentTarget,
-                                    "quotation",
+                                    "overview",
                                     day.id,
                                   )
                                 }
                               >
-                                View quotation
+                                Booking details
                               </Button>
-                            )}
-                            {pending && (
-                              <Button
-                                variant="plain"
-                                onClick={() => setPendingView(pending)}
-                              >
-                                View pending request
-                              </Button>
-                            )}
-                            {item.status === "needs_details" && onOpenChat && (
-                              <Button
-                                variant="plain"
-                                onClick={() => onOpenChat(item.id)}
-                              >
-                                Open chat
-                              </Button>
-                            )}
-                          </div>
-                        </details>
+                              {(item.salesMilestone === "quote_sent" ||
+                                item.eventDays.some((entry) =>
+                                  ["scheduled", "moved", "cancelled"].includes(
+                                    entry.status,
+                                  ),
+                                )) && (
+                                <Button
+                                  variant="plain"
+                                  onClick={(e) =>
+                                    onDetails(
+                                      item,
+                                      e.currentTarget,
+                                      "quotation",
+                                      day.id,
+                                    )
+                                  }
+                                >
+                                  View quotation
+                                </Button>
+                              )}
+                              {pending && (
+                                <Button
+                                  variant="plain"
+                                  onClick={() => setPendingView(pending)}
+                                >
+                                  View pending request
+                                </Button>
+                              )}
+                              {item.status === "needs_details" &&
+                                onOpenChat && (
+                                  <Button
+                                    variant="plain"
+                                    onClick={() => onOpenChat(item.id)}
+                                  >
+                                    Open chat
+                                  </Button>
+                                )}
+                            </div>
+                          </details>
+                        </div>
                       </div>
-                    </div>
+                    </Fragment>
                   );
                 })}
             </div>
@@ -276,7 +341,7 @@ export function CustomerEventTimeline({
             if (!busy) setEditing(null);
           }}
         >
-          <form onSubmit={submit}>
+          <form className="day-change-form" onSubmit={submit}>
             <p>
               {bookingDate(editing.day.date)} stays booked until your organizer
               approves the request.
@@ -284,7 +349,8 @@ export function CustomerEventTimeline({
             <fieldset disabled={busy}>
               <legend>What would you like to change?</legend>
               <label>
-                <input
+                <Input
+                  variant="plain"
                   type="radio"
                   name="change-kind"
                   checked={kind === "reschedule"}
@@ -293,7 +359,8 @@ export function CustomerEventTimeline({
                 Reschedule date
               </label>
               <label>
-                <input
+                <Input
+                  variant="plain"
                   type="radio"
                   name="change-kind"
                   checked={kind === "cancel"}

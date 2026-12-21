@@ -1,10 +1,20 @@
+import "../../../../styles/workspaces/organizer/change-requests.css";
 import { useState, type Dispatch, type SetStateAction } from "react";
-import { Avatar, Button, Dialog, Icon, Tabs } from "@event-management/ui";
+import {
+  Avatar,
+  Button,
+  Dialog,
+  Icon,
+  Input,
+  Tabs,
+} from "@event-management/ui";
 import {
   decideDayChange,
   type DayChangeRequest,
 } from "../../../../lib/data/booking-requests/change-requests";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
+
+import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
 
 function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -34,7 +44,9 @@ export function OrganizerChangeRequestsPage({
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+
   const pending = requests.filter((request) => request.status === "pending");
+
   const rows = requests.filter((request) =>
     tab === "pending"
       ? request.status === "pending"
@@ -57,8 +69,10 @@ export function OrganizerChangeRequestsPage({
       (decision === "approve" && selected.kind === "reschedule" && !confirmed)
     )
       return;
+
     setBusy(true);
     setActionError("");
+
     try {
       const updated = await decideDayChange(
         slug,
@@ -82,6 +96,7 @@ export function OrganizerChangeRequestsPage({
       setBusy(false);
     }
   }
+
   return (
     <section className="change-requests">
       <header>
@@ -141,7 +156,7 @@ export function OrganizerChangeRequestsPage({
                 <strong>{dateLabel(request.date)}</strong>
                 <small>
                   {request.startsAt
-                    ? `${request.startsAt}${request.endsAt ? ` – ${request.endsAt}` : ""} (${request.timeZone})`
+                    ? `${bookingEventDayTime(request, request.timeZone)} · ${request.timeZone}`
                     : "Time not set"}
                 </small>
               </div>
@@ -185,7 +200,18 @@ export function OrganizerChangeRequestsPage({
                     </Button>
                   </>
                 )}
-                <details>
+                <details
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget))
+                      event.currentTarget.open = false;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.currentTarget.open = false;
+                      event.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}
+                >
                   <summary
                     aria-label={`More actions for ${request.customerName}`}
                   >
@@ -260,7 +286,8 @@ export function OrganizerChangeRequestsPage({
           </p>
           {decision === "approve" && selected.kind === "reschedule" && (
             <label>
-              <input
+              <Input
+                variant="plain"
                 type="checkbox"
                 checked={confirmed}
                 onChange={(event) => setConfirmed(event.target.checked)}
@@ -268,6 +295,10 @@ export function OrganizerChangeRequestsPage({
               I have verified the proposed date, crew, venue and services are
               available.
             </label>
+          )}
+          {decision === "decline" && <p>The original day will stay booked.</p>}
+          {decision === "approve" && selected.kind === "cancel" && (
+            <p>This will release the booked slot for this day only.</p>
           )}
           {actionError && <p role="alert">{actionError}</p>}
         </Dialog>

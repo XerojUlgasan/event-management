@@ -68,7 +68,9 @@ export function OrganizerShell({
 
   useEffect(() => {
     if (organizer.role === "customer" || organizer.setupRequired) return;
+
     let active = true;
+
     const load = () =>
       listOrganizerChangeRequests(organizer.slug)
         .then((items) => {
@@ -86,8 +88,10 @@ export function OrganizerShell({
             setRequestLoading(false);
           }
         });
+
     void load();
     window.addEventListener("focus", load);
+
     return () => {
       active = false;
       window.removeEventListener("focus", load);

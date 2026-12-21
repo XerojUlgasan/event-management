@@ -38,10 +38,7 @@ import {
 import { BookingDetails } from "./BookingDetails";
 import { CustomerEventFilters } from "./CustomerEventFilters";
 import { CustomerEventTimeline } from "./CustomerEventTimeline";
-import {
-  groupEventsByOrganizer,
-  latestCustomerEvent,
-} from "../../lib/services/booking-requests/customer-event-timeline";
+import { latestCustomerEvent } from "../../lib/services/booking-requests/customer-event-timeline";
 import { adminBookingRequestPath } from "../app/routes";
 
 export function BookingList(props: {
@@ -330,38 +327,21 @@ function BookingCards({
       )}
       {!loading && items.length > 0 && (
         <>
-          <p className="customer-events-caption">
-            Grouped by organizer · {items.length}{" "}
-            {nextCursor
-              ? "requests loaded"
-              : items.length === 1
-                ? "request"
-                : "requests"}
-          </p>
-          {groupEventsByOrganizer(items).map((group, index) => (
-            <section
-              key={group.key}
-              className="customer-events-organizer"
-              aria-labelledby={`organizer-events-${index}`}
-            >
-              <h2 id={`organizer-events-${index}`}>{group.name}</h2>
-              <CustomerEventTimeline
-                items={group.items}
-                now={now}
-                onDetails={(item, opener, section, dayId) => {
-                  setInitialDayId(dayId);
-                  detailsOpener.current = opener;
-                  setCancelError("");
-                  setInitialSection(section);
+          <CustomerEventTimeline
+            items={items}
+            now={now}
+            onDetails={(item, opener, section, dayId) => {
+              setInitialDayId(dayId);
+              detailsOpener.current = opener;
+              setCancelError("");
+              setInitialSection(section);
 
-                  if (requestedId) dismissLink();
+              if (requestedId) dismissLink();
 
-                  setManualBooking(item);
-                }}
-                onOpenChat={onOpenChat}
-              />
-            </section>
-          ))}
+              setManualBooking(item);
+            }}
+            onOpenChat={onOpenChat}
+          />
         </>
       )}
       {requestedId && linkError?.id === requestedId && (

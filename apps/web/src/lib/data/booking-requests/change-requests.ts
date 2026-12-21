@@ -4,12 +4,14 @@ import { request } from "../../http/request";
 export type { DayChangeRequest };
 
 type RequestList = { requests: DayChangeRequest[] };
+
 type RequestResult = { request: DayChangeRequest };
 
 export async function listMyChangeRequests() {
   const result = await request<RequestList>(
     "/booking-requests/mine/change-requests",
   );
+
   return result.requests;
 }
 
@@ -22,6 +24,7 @@ export async function requestDayChange(
     `/booking-requests/${encodeURIComponent(bookingId)}/days/${encodeURIComponent(dayId)}/change-requests`,
     input,
   );
+
   return result.request;
 }
 
@@ -31,6 +34,7 @@ function organizerRequests(slug: string) {
 
 export async function listOrganizerChangeRequests(slug: string) {
   const result = await request<RequestList>(organizerRequests(slug));
+
   return result.requests;
 }
 
@@ -44,5 +48,6 @@ export async function decideDayChange(
     `${organizerRequests(slug)}/${encodeURIComponent(requestId)}/decision`,
     { decision, availabilityConfirmed },
   );
+
   return result.request;
 }

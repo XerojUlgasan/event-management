@@ -27,6 +27,7 @@ async function read<T>(response: APIResponse): Promise<T> {
   expect(response.ok(), `${response.status()} ${await response.text()}`).toBe(
     true,
   );
+
   return response.json() as Promise<T>;
 }
 
@@ -41,9 +42,16 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
       encoding: "utf8",
     }),
   ) as {
-    rooms: { state: string; web: string; path: string; project: string }[];
+    rooms: {
+      state: string;
+      web: string;
+      api: string;
+      path: string;
+      project: string;
+    }[];
   };
   const origin = new URL(customer.url()).origin;
+
   const room = inventory.rooms.find(
     (item) =>
       item.state === "ready" &&
@@ -51,18 +59,22 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
       new URL(item.web).origin === origin &&
       /^room-[a-z0-9-]+$/.test(item.project),
   );
+
   if (!room || new URL(organizer.url()).origin !== origin)
     throw new Error(
       "Both pages must use a ready local room serving this checkout",
     );
 
-  const api = (path: string) => new URL(`/v1/${path}`, room.web).href;
+  const api = (path: string) => new URL(path, room.api + "/").href;
+
   const buyer = await read<Profile>(await customer.request.get(api("me")));
   const admin = await read<Profile>(await organizer.request.get(api("me")));
   expect(buyer.role).toBe("customer");
+
   const membership = admin.organizerMemberships.find(
     (item) => item.slug === "styled-by-amac" && item.role === "admin",
   );
+
   if (
     !membership ||
     membership.id !== "00000000-0000-4000-8000-000000000001" ||
@@ -71,11 +83,12 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
     throw new Error(
       "Separate fixture customer and AMAC organizer admin sessions are required",
     );
+
   const headers = { "X-Organizer-Id": membership.id };
   const catalogHeaders = { "X-Organizer-Slug": membership.slug };
   const suffix = randomUUID().slice(0, 8);
-  const eventName = `Day change ${suffix}`;
-  const dates = ["2099-07-08", "2099-07-09"] as const;
+  const eventName = "Isabel & Mateo’s Wedding";
+  const dates = ["2032-07-09", "2032-07-10"] as const;
 
   const image = await readFile(
     new URL("../../public/images/wedding.jpg", import.meta.url),
@@ -122,12 +135,13 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
       },
     }),
   );
+
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
       data: {
         submissionKey: randomUUID(),
         eventType: eventName,
-        contactName: eventName,
+        contactName: "Isabel Rivera",
         phoneNumber: "09171234567",
         timeZone: "Asia/Manila",
         requestedDays: dates.map((date) => ({
@@ -139,6 +153,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
       },
     }),
   );
+
   const booking = bookingRequestSchema.parse(created.bookingRequest);
   expect(booking.customerId).toBe(buyer.id);
   expect(booking.organizerId).toBe(membership.id);
@@ -160,6 +175,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
       }),
     );
   }
+
   for (const day of booking.eventDays) {
     await update({
       kind: "save_day",
@@ -176,6 +192,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
         services: [],
       },
     });
+
     for (const group of applicableInquiryDayChecks(day))
       await update({
         kind: "record_check",
@@ -185,7 +202,9 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
         note: null,
       });
   }
+
   const quoteDays = [];
+
   for (const day of booking.eventDays) {
     const prepared = quotationPreparationSchema.parse(
       (
@@ -198,6 +217,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
       ).preparation,
     );
     expect(prepared.blockers).toEqual([]);
+
     const draft = quotationDraftSchema.parse(
       (
         await read<{ draft: unknown }>(
@@ -222,12 +242,14 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
         )
       ).draft,
     );
+
     quoteDays.push({
       eventDayId: day.id,
       expectedDraftRevision: draft.revision,
       expectedPendingReviewIds: [],
     });
   }
+
   const quotation = bookingQuotationSchema.parse(
     (
       await read<{ quotation: unknown }>(
@@ -257,9 +279,12 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
     ).quotation,
   );
   expect(accepted.customerResponse).toBe("accepted");
+
   for (const day of booking.eventDays) {
     const quoteDay = quotation.days.find((item) => item.eventDayId === day.id);
+
     if (!quoteDay) throw new Error(`Missing quotation for event day ${day.id}`);
+
     const confirmation = confirmationStateSchema.parse(
       await read<unknown>(
         await organizer.request.post(api(`${path}/confirmation`), {
@@ -270,6 +295,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
     );
     expect(confirmation.brief?.day.id).toBe(day.id);
   }
+
   const saved = bookingRequestSchema.parse(
     (
       await read<{ bookingRequest: unknown }>(
@@ -281,6 +307,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
     "scheduled",
     "scheduled",
   ]);
+
   return {
     bookingId: booking.id,
     customerId: buyer.id,
