@@ -3,9 +3,9 @@ import type { Kysely } from "kysely";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import type { DB } from "../../db/types.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
-import { findLatestSentQuotation } from "../../data/quotations/find-quotation.js";
+
 import { latestStatusHistoryData } from "../../data/booking-requests/list-status-history.js";
-import { quotationDto } from "../quotations/review-quotation.js";
+import { bookingQuotationDto } from "../quotations/booking-quotation.js";
 import { centavosToPesos } from "@event-management/contracts/money";
 
 export const getMyBookingFactInputSchema = z.strictObject({});
@@ -85,40 +85,46 @@ export async function getLatestQuotationService({
 
       if (!plan) return { status: "no_linked_request" as const };
 
-      const quotations = [];
+      const header = await trx
+        .selectFrom("booking_quotations")
+        .select("id")
+        .where("booking_request_id", "=", plan.booking.id)
+        .where("status", "=", "sent")
+        .executeTakeFirst();
+      const offer = header && (await bookingQuotationDto(trx, header.id));
+      abortSignal?.throwIfAborted();
 
-      for (const day of plan.days) {
-        const quote = await findLatestSentQuotation(trx, day.id);
-        abortSignal?.throwIfAborted();
+      if (!offer) return { status: "no_sent_quotation" as const };
 
-        if (
-          quote &&
-          quote.booking_request_id === plan.booking.id &&
-          quote.event_day_id === day.id
-        ) {
-          const offer = quotationDto(quote);
-          quotations.push({
-            date: day.date,
-            quotation: {
-              version: offer.version,
-              currency: offer.currency,
-              sentAt: offer.sentAt,
-              terms: offer.terms,
-              totalAmountPesos: centavosToPesos(offer.totalAmountMinor),
-              items: offer.items.map((item) => ({
-                type: item.type,
-                name: item.name,
-                description: item.description,
-                amountPesos: centavosToPesos(item.amountMinor),
-              })),
-            },
-          });
-        }
-      }
-
-      return quotations.length
-        ? { status: "found" as const, quotations }
-        : { status: "no_sent_quotation" as const };
+      return {
+        status: "found" as const,
+        quotation: {
+          version: offer.version,
+          currency: offer.currency,
+          sentAt: offer.sentAt,
+          terms: offer.terms,
+          expiresAt: offer.expiresAt,
+          downPaymentPesos:
+            offer.downPaymentMinor === null
+              ? null
+              : centavosToPesos(offer.downPaymentMinor),
+          customerResponse: offer.withdrawnAt
+            ? "withdrawn"
+            : offer.customerResponse,
+          canRespond: offer.canRespond,
+          totalAmountPesos: centavosToPesos(offer.totalAmountMinor),
+          days: offer.days.map((day) => ({
+            date: day.eventDate,
+            subtotalPesos: centavosToPesos(day.totalAmountMinor),
+            items: day.items.map((item) => ({
+              type: item.type,
+              name: item.name,
+              description: item.description,
+              amountPesos: centavosToPesos(item.amountMinor),
+            })),
+          })),
+        },
+      };
     });
 }
 

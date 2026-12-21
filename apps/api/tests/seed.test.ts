@@ -122,6 +122,7 @@ const tables = [
   "event_days_venue",
   "event_days_package",
   "event_days_services",
+  "booking_quotations",
   "event_days_quotations",
   "event_days_quotations_items",
   "event_days_quotation_reviews",
@@ -615,6 +616,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         (SELECT count(*)::int FROM event_days WHERE status = 'scheduled') AS scheduled,
         (SELECT count(*)::int FROM event_days_quotation_reviews) AS reviews,
         (SELECT count(*)::int FROM event_days_quotations) AS quotes,
+        (SELECT count(*)::int FROM booking_quotations) AS headers,
+        (SELECT count(*)::int FROM booking_quotations q JOIN booking_requests b ON b.id=q.booking_request_id
+          WHERE q.status='sent' AND q.customer_response='accepted' AND q.responded_by=b.customer_id
+            AND q.responded_at IS NOT NULL AND q.withdrawn_at IS NULL) AS accepted_headers,
         (SELECT count(*)::int FROM messages) AS messages,
         (SELECT count(*)::int FROM notifications) AS notifications,
         (SELECT count(*)::int FROM booking_requests b
@@ -665,8 +670,11 @@ test("standard seed provisions and preserves the three-organizer rollout", async
           JOIN event_days d ON d.id = brief.event_day_id
           JOIN booking_requests b ON b.id = d.booking_request_id
           JOIN event_days_quotations q ON q.id = brief.quotation_id
+          JOIN booking_quotations h ON h.id = q.booking_quotation_id
           WHERE brief.booking_request_id <> b.id OR brief.organizer_id <> b.organizer_id
-            OR q.event_day_id <> d.id OR q.status <> 'sent' OR d.status <> 'scheduled') AS invalid_briefs
+            OR h.booking_request_id <> b.id OR q.event_day_id <> d.id OR h.status <> 'sent'
+            OR h.customer_response IS DISTINCT FROM 'accepted' OR h.withdrawn_at IS NOT NULL
+            OR d.status <> 'scheduled') AS invalid_briefs
     `);
     assert.deepEqual(integrity.rows, [
       {
@@ -680,8 +688,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         scheduled: 3,
         reviews: 1,
         quotes: 4,
-        messages: 28,
-        notifications: 21,
+        headers: 3,
+        accepted_headers: 3,
+        messages: 27,
+        notifications: 20,
         linked_threads: 11,
         incomplete: 0,
         invalid_messages: 0,
@@ -740,23 +750,22 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     const deliveries = await rolloutPool.query(`
       SELECT q.id, count(DISTINCT m.id)::int AS messages,
         count(DISTINCT n.id)::int AS notifications, count(DISTINCT a.id)::int AS audits
-      FROM event_days_quotations q
-      JOIN event_days d ON d.id = q.event_day_id
-      JOIN booking_requests b ON b.id = d.booking_request_id
+      FROM booking_quotations q
+      JOIN booking_requests b ON b.id = q.booking_request_id
       LEFT JOIN conversations c ON c.booking_request_id = b.id AND c.organizer_id = b.organizer_id
       LEFT JOIN messages m ON m.quotation_id = q.id AND m.conversation_id = c.id AND m.sender_id = q.created_by
       LEFT JOIN notifications n ON n.source_event_id = q.id AND n.type = 'quotation_sent'
         AND n.organizer_id = b.organizer_id AND n.recipient_user_id = b.customer_id
         AND n.payload = jsonb_build_object('bookingRequestId', b.id, 'conversationId', c.id,
-          'eventDayId', d.id, 'quotationId', q.id, 'version', q.version)
+          'quotationId', q.id, 'version', q.version)
       LEFT JOIN audit_events a ON a.entity_id = q.id AND a.action = 'quotation.sent'
         AND a.organizer_id = b.organizer_id AND a.actor_id = q.created_by
         AND a.entity_type = 'quotation' AND a.metadata @> jsonb_build_object(
-          'bookingRequestId', b.id, 'eventDayId', d.id, 'version', q.version)
+          'bookingRequestId', b.id, 'version', q.version)
       WHERE q.status = 'sent'
       GROUP BY q.id
     `);
-    assert.equal(deliveries.rowCount, 4);
+    assert.equal(deliveries.rowCount, 3);
 
     for (const delivery of deliveries.rows) {
       assert.equal(delivery.messages, 1, `quote ${delivery.id} messages`);
@@ -778,10 +787,11 @@ test("standard seed provisions and preserves the three-organizer rollout", async
           'included', i.included_hours::text, 'hours', i.total_hours::text,
           'rate', i.hourly_rate_minor::text) ORDER BY i.sort_order) AS items
       FROM event_days_quotations q JOIN event_days_quotations_items i ON i.quotation_id = q.id
+      JOIN booking_quotations h ON h.id = q.booking_quotation_id
       JOIN event_days d ON d.id = q.event_day_id
       JOIN booking_requests b ON b.id = d.booking_request_id
       JOIN organizers o ON o.id = b.organizer_id
-      WHERE q.status = 'sent' GROUP BY q.id, o.slug, d.status
+      WHERE h.status = 'sent' GROUP BY q.id, o.slug, d.status
     `);
     const expectedTotals = new Map([
       ["styled-by-amac:scheduled", 24_650_000n],
@@ -789,7 +799,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       ["dapithapon-coastal-events:scheduled", 10_830_000n],
       ["luntian-studio-events:scheduled", 13_320_000n],
     ]);
-    assert.equal(amounts.rowCount, deliveries.rowCount);
+    assert.equal(amounts.rowCount, 4);
 
     for (const quote of amounts.rows) {
       assert.equal(quote.item_count, 3);
@@ -838,16 +848,17 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `);
     assert.deepEqual(
       serviceLines.rows.map(({ id }) => id).sort(),
-      deliveries.rows.map(({ id }) => id).sort(),
+      amounts.rows.map(({ id }) => id).sort(),
     );
 
     const confirmedInMessages = await rolloutPool.query(`
       SELECT brief.event_day_id FROM inquiry_event_briefs brief
       JOIN event_days d ON d.id = brief.event_day_id
       JOIN conversations c ON c.booking_request_id = brief.booking_request_id
-      JOIN messages delivery ON delivery.conversation_id = c.id AND delivery.quotation_id = brief.quotation_id
+      JOIN event_days_quotations section ON section.id = brief.quotation_id
+      JOIN messages delivery ON delivery.conversation_id = c.id AND delivery.quotation_id = section.booking_quotation_id
       JOIN messages agreement ON agreement.conversation_id = c.id AND agreement.sender_id = c.customer_id
-        AND agreement.body = 'I agree to quotation version 1 for ' || d.event_date::text || '.'
+        AND agreement.body = 'I agree to quotation version 1 for the booking.'
         AND agreement.created_at > delivery.created_at AND agreement.created_at < brief.confirmed_at
       JOIN messages confirmation ON confirmation.conversation_id = c.id
         AND confirmation.sender_id = brief.confirmed_by AND confirmation.inquiry_milestone = 'booking_confirmed'
@@ -879,12 +890,15 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       JOIN event_days scheduled ON scheduled.booking_request_id = b.id AND scheduled.status = 'scheduled'
       JOIN inquiry_event_briefs brief ON brief.event_day_id = scheduled.id
       JOIN event_days_quotations confirmed ON confirmed.id = brief.quotation_id
-        AND confirmed.event_day_id = scheduled.id AND confirmed.status = 'sent'
+        AND confirmed.event_day_id = scheduled.id
+      JOIN booking_quotations header ON header.id = confirmed.booking_quotation_id
+        AND header.status = 'sent' AND header.customer_response = 'accepted'
       JOIN event_days planning ON planning.booking_request_id = b.id AND planning.status = 'requested'
-      JOIN event_days_quotations pending_quote ON pending_quote.event_day_id = planning.id AND pending_quote.status = 'sent'
+      JOIN event_days_quotations pending_quote ON pending_quote.event_day_id = planning.id
+        AND pending_quote.booking_quotation_id = header.id
       JOIN event_days_quotation_reviews review ON review.quotation_id = pending_quote.id AND review.status = 'pending'
         AND review.change_type = 'guest_count' AND review.changed_by = b.customer_id
-        AND review.created_at > pending_quote.sent_at AND planning.event_date > scheduled.event_date
+        AND review.created_at > header.sent_at AND planning.event_date > scheduled.event_date
     `);
     assert.deepEqual(mixed.rows, [
       {

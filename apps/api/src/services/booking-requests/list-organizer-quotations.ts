@@ -1,7 +1,8 @@
 import { createPage } from "@event-management/contracts/pagination";
 import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
-import { findQuoteData } from "../../data/quotations/find-quotation.js";
+import { mapQuotationItem } from "../../data/quotations/find-quotation.js";
+import { bookingQuotationDto } from "../quotations/booking-quotation.js";
 import type { DB } from "../../db/types.js";
 import {
   encodePageCursor,
@@ -17,14 +18,17 @@ const positionSchema = z.object({
 
 function query(db: Kysely<DB>, organizerId: string) {
   return db
-    .selectFrom("event_days_quotations as q")
-    .innerJoin("event_days as d", "d.id", "q.event_day_id")
-    .innerJoin("booking_requests as b", "b.id", "d.booking_request_id")
+    .selectFrom("booking_quotations as q")
+    .innerJoin("booking_requests as b", "b.id", "q.booking_request_id")
     .select([
       "q.id",
       "b.id as inquiryId",
-      "d.id as eventDayId",
-      sql<string>`d.event_date::text`.as("eventDate"),
+      sql<string>`(select event_day_id from event_days_quotations where booking_quotation_id=q.id order by day_snapshot->>'eventDate',id limit 1)`.as(
+        "eventDayId",
+      ),
+      sql<string>`(select min(day_snapshot->>'eventDate') from event_days_quotations where booking_quotation_id=q.id)`.as(
+        "eventDate",
+      ),
       "b.event_type as eventType",
       "b.contact_name as contactName",
       "q.version",
@@ -69,18 +73,42 @@ export async function listOrganizerQuotationsService(
     encodePageCursor(scope, { createdAt: row.cursor_created_at, id: row.id }),
   );
 
-  const quotations = await Promise.all(
-    page.items.map(async ({ cursor_created_at: _, sentAt, ...row }) => {
-      const quote = await findQuoteData(db, row.id);
+  // Fetch prices for the page together. A list doesn't need full plan comparisons.
+  const totals = new Map<string, bigint>();
 
-      if (!quote) throw new Error("Quotation not found while listing");
+  if (page.items.length) {
+    const lines = await db
+      .selectFrom("event_days_quotations_items as line")
+      .innerJoin("event_days_quotations as day", "day.id", "line.quotation_id")
+      .selectAll("line")
+      .select("day.booking_quotation_id")
+      .where(
+        "day.booking_quotation_id",
+        "in",
+        page.items.map((q) => q.id),
+      )
+      .execute();
 
-      return {
-        ...row,
-        amountMinor: quote.total_amount_minor,
-        sentAt: sentAt?.toISOString() ?? null,
-      };
-    }),
+    for (const line of lines) {
+      const id = line.booking_quotation_id;
+      const item = mapQuotationItem(line);
+      totals.set(
+        id,
+        (totals.get(id) ?? 0n) +
+          BigInt(item.amountMinor) * (item.type === "discount" ? -1n : 1n),
+      );
+    }
+  }
+
+  const quotations = page.items.map(
+    ({ cursor_created_at: _, sentAt, ...row }) => {
+      const amountMinor = Number(totals.get(row.id));
+
+      if (!Number.isSafeInteger(amountMinor) || amountMinor < 0)
+        throw new Error("Invalid quotation total");
+
+      return { ...row, amountMinor, sentAt: sentAt?.toISOString() ?? null };
+    },
   );
 
   return { quotations, nextCursor: page.nextCursor };
@@ -97,15 +125,15 @@ export async function getOrganizerQuotationService(
 
   if (!row) return null;
 
-  const quote = await findQuoteData(db, id);
+  const quote = await bookingQuotationDto(db, id);
 
   if (!quote) return null;
 
-  const previous = quote.previous_quotation_id
+  const previous = quote.previousQuotationId
     ? await db
-        .selectFrom("event_days_quotations")
+        .selectFrom("booking_quotations")
         .select("version")
-        .where("id", "=", quote.previous_quotation_id)
+        .where("id", "=", quote.previousQuotationId)
         .executeTakeFirst()
     : null;
   const message = await db
@@ -117,11 +145,10 @@ export async function getOrganizerQuotationService(
   return {
     ...row,
     sentAt: row.sentAt?.toISOString() ?? null,
-    amountMinor: quote.total_amount_minor,
+    amountMinor: quote.totalAmountMinor,
     conversationId: message?.conversation_id ?? null,
     previousVersion: previous?.version ?? null,
-    revisionReason: quote.revision_reason,
-    supersededAt: quote.superseded_at?.toISOString() ?? null,
-    items: quote.items,
+    supersededAt: quote.supersededAt,
+    days: quote.days,
   };
 }

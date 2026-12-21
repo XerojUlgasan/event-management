@@ -137,6 +137,28 @@ export interface BackgroundJobs {
   updated_at: Generated<Timestamp>;
 }
 
+export interface BookingQuotations {
+  booking_request_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  currency: Generated<CurrencyCode>;
+  customer_response: string | null;
+  down_payment_minor: Int8 | null;
+  expiry_days: Generated<number | null>;
+  id: Generated<string>;
+  previous_quotation_id: string | null;
+  responded_at: Timestamp | null;
+  responded_by: string | null;
+  response_message: string | null;
+  sent_at: Timestamp | null;
+  status: Generated<QuotationStatus>;
+  superseded_at: Timestamp | null;
+  terms: string | null;
+  updated_at: Generated<Timestamp>;
+  version: number;
+  withdrawn_at: Timestamp | null;
+}
+
 export interface BookingRequests {
   budget: string | null;
   contact_name: string | null;
@@ -267,19 +289,14 @@ export interface EventDaysQuotationReviews {
 }
 
 export interface EventDaysQuotations {
+  booking_quotation_id: string;
   created_at: Generated<Timestamp>;
-  created_by: string;
-  currency: Generated<CurrencyCode>;
+  day_snapshot: Json;
   event_day_id: string;
   id: Generated<string>;
-  previous_quotation_id: string | null;
+  reviewed_at: Timestamp | null;
   revision_reason: string | null;
-  sent_at: Timestamp | null;
-  status: Generated<QuotationStatus>;
-  superseded_at: Timestamp | null;
-  terms: string | null;
   updated_at: Generated<Timestamp>;
-  version: number;
 }
 
 export interface EventDaysQuotationsItems {
@@ -632,6 +649,7 @@ export interface DB {
   ai_tool_calls: AiToolCalls;
   audit_events: AuditEvents;
   background_jobs: BackgroundJobs;
+  booking_quotations: BookingQuotations;
   booking_request_status_history: BookingRequestStatusHistory;
   booking_requests: BookingRequests;
   business_information: BusinessInformation;

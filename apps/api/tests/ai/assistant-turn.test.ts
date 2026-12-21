@@ -21,10 +21,7 @@ import { Image } from "imagescript";
 import { Pool } from "pg";
 import { sql } from "kysely";
 import { MockLanguageModelV4, MockProviderV4 } from "ai/test";
-import type {
-  Quotation,
-  QuotationPreparation,
-} from "@event-management/contracts/quotations";
+import type { QuotationPreparation } from "@event-management/contracts/quotations";
 import type { CatalogRecommendation } from "@event-management/contracts/messages";
 import {
   customerMessageResultSchema,
@@ -302,6 +299,9 @@ function call(path: string, cookie: string, body?: unknown) {
     method: body === undefined ? "GET" : "POST",
     headers: {
       Cookie: cookie,
+      ...(path.startsWith("/organizer-operations/")
+        ? { "X-Organizer-Id": testOrganizerId }
+        : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -2153,7 +2153,11 @@ function turnContext(callIndex: number) {
   return { context, now };
 }
 
-async function booking(ownerId: string, marker: string) {
+async function booking(
+  ownerId: string,
+  marker: string,
+  dates = ["2099-01-01", "2099-01-03"],
+) {
   const submittedAt = new Date();
 
   return db.transaction().execute(async (trx) => {
@@ -2175,7 +2179,7 @@ async function booking(ownerId: string, marker: string) {
     const days = await trx
       .insertInto("event_days")
       .values(
-        ["2099-01-01", "2099-01-03"].map((date, index) => ({
+        dates.map((date, index) => ({
           booking_request_id: id,
           event_date: date,
           guest_count: index ? 40 : 75,
@@ -2240,8 +2244,12 @@ async function addLightingAndHost(bookingId: string) {
   }
 }
 
-async function bookingFactsConversation() {
-  const bookingId = await booking(customer.id, `AI-FACTS-${randomUUID()}`);
+async function bookingFactsConversation(dates?: string[]) {
+  const bookingId = await booking(
+    customer.id,
+    `AI-FACTS-${randomUUID()}`,
+    dates,
+  );
   const id = await conversation();
   await db
     .updateTable("conversations")
@@ -2273,38 +2281,63 @@ async function deliverBookingFactQuotation(
     expectedPricingRevision,
   } = preparation;
 
+  const draftResponse = await call(
+    `/organizer-operations/inquiries/${bookingId}/quotations/draft`,
+    team.cookie,
+    {
+      eventDayId,
+      currentOffer,
+      expectedDayUpdatedAt,
+      expectedScopeRevision,
+      expectedPricingRevision,
+      expectedDraftRevision: null,
+      reviewed: true,
+      terms: null,
+      revisionReason: currentOffer ? "Quotation revision fixture reason" : null,
+      items: [
+        ...preparation.items.map(({ item }) => item),
+        {
+          id: randomUUID(),
+          type: "fee",
+          name: description,
+          description: null,
+          sortOrder: 91,
+          fixedPriceMinor: amountMinor,
+          includedHours: null,
+          hourlyRateMinor: null,
+          totalHours: null,
+          packageId: null,
+          venueId: null,
+          serviceId: null,
+        },
+      ],
+    },
+  );
+
+  assert.equal(draftResponse.status, 200, await draftResponse.clone().text());
+  const { draft } = await draftResponse.json();
   const response = await call(`${path}/send`, team.cookie, {
-    eventDayId,
     requestId: randomUUID(),
-    currentOffer,
-    expectedDayUpdatedAt,
-    expectedScopeRevision,
-    expectedPricingRevision,
-    expectedDraftRevision: null,
-    expectedPendingReviewIds: [],
-    terms: null,
-    revisionReason: currentOffer ? "Quotation revision fixture reason" : null,
-    items: [
-      ...preparation.items.map(({ item }) => item),
+    days: [
       {
-        id: randomUUID(),
-        type: "fee",
-        name: description,
-        description: null,
-        sortOrder: 91,
-        fixedPriceMinor: amountMinor,
-        includedHours: null,
-        hourlyRateMinor: null,
-        totalHours: null,
-        packageId: null,
-        venueId: null,
-        serviceId: null,
+        eventDayId,
+        expectedDraftRevision: draft.revision,
+        expectedPendingReviewIds: [],
       },
     ],
+    terms: null,
+    expiryDays: 7,
+    downPayment: null,
   });
-
   assert.equal(response.status, 200, await response.clone().text());
-  const { quotation }: { quotation: Quotation } = await response.json();
+  const { quotation: bookingQuote } = await response.json();
+  const quotation = {
+    ...bookingQuote.days[0],
+    expiresAt: bookingQuote.expiresAt,
+    id: bookingQuote.id,
+    version: bookingQuote.version,
+    sentAt: bookingQuote.sentAt,
+  };
 
   return quotation;
 }
@@ -2399,7 +2432,7 @@ function modelToolOutput(
 }
 
 test("sending a quotation while AI is generating lets the reply finish", async () => {
-  const { id, bookingId } = await bookingFactsConversation();
+  const { id, bookingId } = await bookingFactsConversation(["2099-01-01"]);
   useToolCalls([{ toolName: "getLatestQuotation", input: {} }], async () => {
     await deliverBookingFactQuotation(bookingId, "Transport", 27500);
   });
@@ -2419,7 +2452,7 @@ test("sending a quotation while AI is generating lets the reply finish", async (
 });
 
 test("quotation follow-up gets the latest delivered version only and audits the read", async () => {
-  const { id, bookingId } = await bookingFactsConversation();
+  const { id, bookingId } = await bookingFactsConversation(["2099-01-01"]);
   const toolName = "getLatestQuotation";
   const first = await deliverBookingFactQuotation(
     bookingId,
@@ -2440,9 +2473,9 @@ test("quotation follow-up gets the latest delivered version only and audits the 
     87542,
   );
   await db
-    .insertInto("event_days_quotations")
+    .insertInto("booking_quotations")
     .values({
-      event_day_id: latest.eventDayId,
+      booking_request_id: bookingId,
       version: latest.version + 1,
       previous_quotation_id: latest.id,
       created_by: team.id,
@@ -2458,15 +2491,20 @@ test("quotation follow-up gets the latest delivered version only and audits the 
   assert.equal(first.version, 1);
   assert.deepEqual(modelToolOutput(toolName), {
     status: "found",
-    quotations: [
-      {
-        date: "2099-01-01",
-        quotation: {
-          version: latest.version,
-          currency: "PHP",
-          totalAmountPesos: 1875.42,
-          sentAt: latest.sentAt,
-          terms: null,
+    quotation: {
+      version: latest.version,
+      currency: "PHP",
+      totalAmountPesos: 1875.42,
+      sentAt: latest.sentAt,
+      terms: null,
+      expiresAt: latest.expiresAt,
+      downPaymentPesos: null,
+      customerResponse: null,
+      canRespond: true,
+      days: [
+        {
+          date: "2099-01-01",
+          subtotalPesos: 1875.42,
           items: [
             {
               type: "package",
@@ -2482,8 +2520,8 @@ test("quotation follow-up gets the latest delivered version only and audits the 
             },
           ],
         },
-      },
-    ],
+      ],
+    },
   });
   await assertReadToolAudit(revised, toolName, {
     status: "found",
@@ -2681,7 +2719,7 @@ test(
     delete globalThis.AI_SDK_DEFAULT_PROVIDER;
 
     try {
-      const { id, bookingId } = await bookingFactsConversation();
+      const { id, bookingId } = await bookingFactsConversation(["2099-01-01"]);
       const first = await deliverBookingFactQuotation(
         bookingId,
         "Transport",

@@ -1,0 +1,175 @@
+import { bookingQuotationSchema } from "@event-management/contracts/quotations";
+import type { Database } from "../../data/quotations/quotation-revision.js";
+import {
+  findQuoteData,
+  hasPendingQuotationReviews,
+} from "../../data/quotations/find-quotation.js";
+import { dailyBasis } from "./daily-quotation.js";
+import { quotationDto } from "./review-quotation.js";
+
+export async function bookingQuotationDto(db: Database, id: string) {
+  const header = await db
+    .selectFrom("booking_quotations")
+    .selectAll()
+    .where("id", "=", id)
+    .where("status", "in", ["sent", "superseded"])
+    .executeTakeFirst();
+
+  if (!header || !header.sent_at) return undefined;
+
+  const rows = await db
+    .selectFrom("event_days_quotations")
+    .selectAll()
+    .where("booking_quotation_id", "=", id)
+    .orderBy("created_at")
+    .orderBy("id")
+    .execute();
+
+  const days = await Promise.all(
+    rows.map(async (row) => {
+      const quote = await findQuoteData(db, row.id);
+
+      if (!quote) throw new Error("Quotation day missing");
+
+      const snapshot =
+        typeof row.day_snapshot === "string"
+          ? JSON.parse(row.day_snapshot)
+          : row.day_snapshot;
+
+      return {
+        ...quotationDto(quote),
+        eventDate: snapshot.eventDate,
+        guestCount: snapshot.guestCount,
+        startsAt: snapshot.startsAt,
+        endsAt: snapshot.endsAt,
+        setup: snapshot.setup,
+      };
+    }),
+  );
+
+  days.sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+  const booking = await db
+    .selectFrom("booking_requests")
+    .select("status")
+    .where("id", "=", header.booking_request_id)
+    .executeTakeFirstOrThrow();
+  const closed = await db
+    .selectFrom("inquiry_workflows")
+    .select("closed_at")
+    .where("booking_request_id", "=", header.booking_request_id)
+    .executeTakeFirst();
+  const confirmed = await db
+    .selectFrom("inquiry_event_briefs")
+    .select("event_day_id")
+    .where("booking_request_id", "=", header.booking_request_id)
+    .executeTakeFirst();
+  const open =
+    header.status === "sent" &&
+    !["cancelled", "declined"].includes(booking.status) &&
+    !confirmed &&
+    !closed?.closed_at;
+  let current =
+    open &&
+    header.customer_response === null &&
+    (await matchesBookingPlan(db, header.booking_request_id, id, false));
+  const expiresAt =
+    header.expiry_days === null
+      ? null
+      : new Date(header.sent_at.getTime() + header.expiry_days * 86400000);
+
+  if (expiresAt && expiresAt.getTime() <= Date.now()) current = false;
+
+  const total = days.reduce(
+    (sum, day) => sum + BigInt(day.totalAmountMinor),
+    0n,
+  );
+
+  if (total > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new Error("Quotation total outside supported range");
+
+  return bookingQuotationSchema.parse({
+    id: header.id,
+    bookingRequestId: header.booking_request_id,
+    version: header.version,
+    currency: header.currency,
+    status: header.status,
+    terms: header.terms,
+    previousQuotationId: header.previous_quotation_id,
+    createdAt: header.created_at.toISOString(),
+    updatedAt: header.updated_at.toISOString(),
+    sentAt: header.sent_at.toISOString(),
+    supersededAt: header.superseded_at?.toISOString() ?? null,
+    days,
+    totalAmountMinor: Number(total),
+    downPaymentMinor:
+      header.down_payment_minor === null
+        ? null
+        : Number(header.down_payment_minor),
+    expiryDays: header.expiry_days,
+    expiresAt: expiresAt?.toISOString() ?? null,
+    customerResponse: header.customer_response,
+    responseMessage: header.response_message,
+    respondedAt: header.responded_at?.toISOString() ?? null,
+    withdrawnAt: header.withdrawn_at?.toISOString() ?? null,
+    canRespond:
+      current &&
+      header.customer_response === null &&
+      header.withdrawn_at === null,
+    canWithdraw:
+      open &&
+      header.customer_response === "accepted" &&
+      header.withdrawn_at === null,
+  });
+}
+
+// Confirmation changes a day to scheduled. Its pinned brief remains valid
+// while the remaining days are checked against the same accepted version.
+export async function matchesBookingPlan(
+  db: Database,
+  bookingId: string,
+  quotationId: string,
+  confirming: boolean,
+) {
+  const sections = await db
+    .selectFrom("event_days_quotations")
+    .select(["id", "event_day_id", "day_snapshot"])
+    .where("booking_quotation_id", "=", quotationId)
+    .execute();
+  const days = await db
+    .selectFrom("event_days as d")
+    .leftJoin("inquiry_event_briefs as brief", "brief.event_day_id", "d.id")
+    .select(["d.id", "d.status", "brief.quotation_id"])
+    .where("d.booking_request_id", "=", bookingId)
+    .where("d.status", "not in", ["cancelled", "moved"])
+    .execute();
+
+  if (days.length !== sections.length) return false;
+
+  for (const day of days) {
+    const section = sections.find((row) => row.event_day_id === day.id);
+
+    if (!section) return false;
+
+    if (day.status === "scheduled") {
+      if (!confirming || day.quotation_id !== section.id) return false;
+
+      continue;
+    }
+
+    const basis = await dailyBasis(db, bookingId, day.id);
+    const snapshot =
+      typeof section.day_snapshot === "string"
+        ? JSON.parse(section.day_snapshot)
+        : section.day_snapshot;
+
+    if (
+      !basis ||
+      basis.scopeRevision !== snapshot.scopeRevision ||
+      (!confirming && basis.pricingRevision !== snapshot.pricingRevision) ||
+      (await hasPendingQuotationReviews(db, section.id))
+    )
+      return false;
+  }
+
+  return true;
+}

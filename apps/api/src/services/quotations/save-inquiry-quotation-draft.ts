@@ -53,6 +53,15 @@ export async function saveInquiryQuotationDraft(
       draft: {
         eventDayId: input.eventDayId,
         revision: saved.revision,
+        reviewedAt: input.reviewed
+          ? ((
+              await trx
+                .selectFrom("event_days_quotations")
+                .select("reviewed_at")
+                .where("id", "=", saved.id)
+                .executeTakeFirstOrThrow()
+            ).reviewed_at?.toISOString() ?? null)
+          : null,
         terms: input.terms,
         revisionReason: input.revisionReason,
         items: rows.map(draftItem),

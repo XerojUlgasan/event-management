@@ -89,13 +89,24 @@ export async function findQuoteData(db: Database, id: string) {
   const row = await db
     .selectFrom("event_days_quotations as q")
     .innerJoin("event_days as d", "d.id", "q.event_day_id")
+    .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
     .selectAll("q")
     .select([
       "d.booking_request_id",
-      utcTimestampSql("q.updated_at").as("revision"),
+      "bq.version",
+      "bq.currency",
+      "bq.customer_response",
+      "bq.withdrawn_at",
+      "bq.status",
+      "bq.terms",
+      "bq.previous_quotation_id",
+      "bq.created_at",
+      "bq.sent_at",
+      "bq.superseded_at",
+      utcTimestampSql("bq.updated_at").as("revision"),
     ])
     .where("q.id", "=", id)
-    .where("q.status", "in", ["sent", "superseded"])
+    .where("bq.status", "in", ["sent", "superseded"])
     .executeTakeFirst();
 
   if (!row) return undefined;
@@ -126,10 +137,11 @@ export async function findLatestSentQuotation(
   eventDayId: string,
 ) {
   const row = await db
-    .selectFrom("event_days_quotations")
-    .select("id")
-    .where("event_day_id", "=", eventDayId)
-    .where("status", "=", "sent")
+    .selectFrom("event_days_quotations as q")
+    .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
+    .select("q.id")
+    .where("q.event_day_id", "=", eventDayId)
+    .where("bq.status", "=", "sent")
     .executeTakeFirst();
 
   return row ? findQuoteData(db, row.id) : undefined;

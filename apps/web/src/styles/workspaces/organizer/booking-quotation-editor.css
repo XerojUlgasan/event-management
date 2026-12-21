@@ -1,0 +1,337 @@
+.booking-quote-workspace,
+.inquiry-quotes {
+  min-width: 0;
+}
+.event-drawer-panel:has(> .booking-quote-workspace) {
+  padding-block-end: 0;
+  scroll-padding-block-end: 5.5rem;
+}
+@media (min-width: 571px) and (min-height: 800px) {
+  .modal.organizer-event-details:has(
+    > .event-drawer-panel:not([hidden]) > .booking-quote-workspace
+  ) {
+    block-size: min(72rem, calc(100dvh - 3.25rem));
+  }
+}
+.bq,
+.booking-quote-form {
+  display: grid;
+  gap: 1.1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+.bq {
+  max-width: 44rem;
+  width: 100%;
+  margin-inline: auto;
+  padding: clamp(0.3rem, 1.4vw, 1rem) 0;
+  container-type: inline-size;
+  --quote-accent: var(--status-success-dark);
+  --quote-soft: var(--status-success-surface);
+}
+.bq p,
+.bq small,
+.bq-row > span:first-child {
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  margin: 0.3rem 0;
+  overflow-wrap: anywhere;
+}
+.bq small {
+  display: block;
+  font-size: 0.8rem;
+}
+.bq b,
+.bq strong {
+  font-weight: 600;
+}
+.bq-row,
+.booking-quote-total,
+.bq-line,
+.bq-day summary,
+.bq-tools {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+}
+.bq-row,
+.booking-quote-total {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.bq-row select {
+  width: auto;
+  max-width: 100%;
+}
+.bq-row > b:last-child,
+.bq-row > strong,
+.booking-quote-total strong {
+  margin-inline-start: auto;
+}
+.bq-hero strong {
+  display: block;
+  font-size: clamp(1.85rem, 7cqi, 2.6rem);
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+.bq .bq-pill,
+.bq-row .bq-pill:first-child {
+  color: var(--quote-accent);
+  background: var(--quote-soft);
+  border-radius: 2rem;
+  font-weight: 600;
+  font-size: 0.8rem;
+  padding: 0.36rem 0.76rem;
+}
+.bq-note,
+.bq-bill {
+  border-radius: 0.85rem;
+  background: var(--surface-subtle);
+  padding: 0.95rem 1rem;
+  display: grid;
+  gap: 0.55rem;
+}
+.bq-note {
+  background: var(--quote-soft);
+}
+.bq-note p,
+.bq-terms p {
+  white-space: pre-wrap;
+}
+.bq-bill strong {
+  font-size: 1.23rem;
+}
+.bq-day,
+.bq-line + .bq-line,
+.booking-quote-total + .booking-quote-total {
+  border-top: 1px solid var(--border-subtle);
+}
+.bq-day:last-child {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.bq-day summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.9rem 0.1rem;
+  font-weight: 600;
+  min-height: 3rem;
+}
+.bq-day summary::-webkit-details-marker {
+  display: none;
+}
+.bq-day summary strong,
+.bq-line strong {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.bq-day summary > svg {
+  transition: transform 0.16s ease;
+}
+.bq-day[open] summary > svg {
+  transform: rotate(90deg);
+}
+.bq-calendar,
+.bq-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  border-radius: 0.7rem;
+  width: 2.6rem;
+  height: 2.6rem;
+}
+.bq-calendar {
+  font-size: 0.7rem;
+  line-height: 1;
+  text-transform: uppercase;
+  padding: 0.4rem 0;
+  height: 3rem;
+}
+.bq-calendar b {
+  font-size: 1.13rem;
+  color: var(--text-primary);
+}
+.bq-line {
+  padding: 0.85rem 0;
+  gap: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.bq-line > div:first-of-type {
+  min-width: 0;
+  flex: 1;
+}
+.bq-line small,
+.bq-day small {
+  font-weight: 400;
+  margin: 0.12rem 0;
+}
+.bq-tools {
+  gap: 0;
+}
+.bq-tools button {
+  display: grid;
+  place-items: center;
+  width: 2.65rem;
+  height: 2.75rem;
+  color: var(--text-secondary);
+}
+.bq-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: 0.6rem;
+  background: var(--surface-base);
+  box-shadow: 0 -1px var(--border-subtle);
+  display: flex;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+.bq-actions .button {
+  min-height: 3.15rem;
+  border-radius: 0.85rem;
+  padding-inline: 0.85rem;
+  min-width: 3rem;
+}
+.bq-actions .button:first-child {
+  flex: 1;
+  background: var(--quote-accent);
+  border-color: var(--quote-accent);
+  color: var(--surface-base);
+}
+.bq-actions .bq-danger {
+  color: var(--status-danger-text);
+}
+.bq-tabs {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.bq-tabs button {
+  flex: 1 0 auto;
+  text-align: left;
+  justify-content: start;
+  min-width: 8.5rem;
+  min-height: 3.3rem;
+}
+.bq-tabs button[aria-pressed="true"],
+.bq-tabs button[aria-pressed="true"] small {
+  color: var(--quote-accent);
+  border-color: var(--quote-accent);
+}
+.booking-quote-form label,
+.bq label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.87rem;
+  font-weight: 500;
+}
+.booking-quote-form .booking-quote-check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.booking-quote-check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--status-success-dark);
+}
+.booking-quote-payment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.booking-quote-total + .booking-quote-total {
+  padding-top: 0.75rem;
+}
+.bq [role="alert"],
+.booking-quote-form [role="alert"] {
+  color: var(--status-danger-text);
+}
+.bq :focus-visible {
+  outline: 2px solid var(--quote-accent);
+  outline-offset: 2px;
+}
+@container (max-width:420px) {
+  .bq-actions .button {
+    padding-inline: 0.55rem;
+    min-width: 2.75rem;
+    gap: 0.25rem;
+    font-size: 0.86rem;
+  }
+  .bq-actions .button:not(:first-child):has(svg) {
+    flex-direction: column;
+    font-size: 0.73rem;
+  }
+  .bq-row {
+    gap: 0.45rem;
+  }
+  .bq-line {
+    gap: 0.5rem;
+    font-size: 0.86rem;
+  }
+  .bq-line:has(.bq-tools) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .bq-line:has(.bq-tools) .bq-tile {
+    display: none;
+  }
+  .bq-day summary {
+    gap: 0.5rem;
+  }
+  .bq-tools button {
+    width: 2.45rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bq-line,
+  .bq-day[open] > .bq-line {
+    animation: bq-appear 0.15s ease-out;
+  }
+  @keyframes bq-appear {
+    from {
+      opacity: 0.2;
+      transform: translateY(3px);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bq-day summary > svg {
+    transition: none;
+  }
+}
+.bq-tabs button > div {
+  font-size: 1rem;
+  line-height: 1.3;
+  text-align: left;
+}
+.bq-tabs button > div small {
+  font-weight: 400;
+}
+.bq-line small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.bq .bq-row > small:first-of-type {
+  margin-right: auto;
+}
+.bq .bq-row .button {
+  min-height: 2.75rem;
+}
+.bq .bq-row .button-secondary {
+  color: var(--text-primary);
+  background: var(--surface-base);
+}
+.bq-day summary > span:nth-child(2) {
+  flex: 1;
+}

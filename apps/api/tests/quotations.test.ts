@@ -180,7 +180,7 @@ async function prepare(
   ).preparation;
 }
 
-function sendInput(preparation: QuotationPreparation) {
+function draftInput(preparation: QuotationPreparation, reviewed = true) {
   return {
     eventDayId: preparation.eventDayId,
     expectedScopeRevision: preparation.expectedScopeRevision,
@@ -188,244 +188,85 @@ function sendInput(preparation: QuotationPreparation) {
     expectedDayUpdatedAt: preparation.expectedDayUpdatedAt,
     currentOffer: preparation.currentOffer,
     expectedDraftRevision: preparation.draft?.revision ?? null,
-    terms: null,
-    revisionReason: null,
-    items: preparation.items.map((i) => i.item),
-    requestId: randomUUID(),
-    expectedPendingReviewIds: [],
+    terms: preparation.draft?.terms ?? null,
+    revisionReason: preparation.draft?.revisionReason ?? null,
+    items: preparation.draft?.items ?? preparation.items.map((i) => i.item),
+    reviewed,
   };
 }
 
-async function persistedState(dayId: string) {
-  const quotations = await pool.query(
-    "select * from event_days_quotations where event_day_id=$1 order by version, id",
-    [dayId],
+function prefix(bookingId: string) {
+  return `/organizer-operations/inquiries/${bookingId}/quotations`;
+}
+
+async function saveDay(bookingId: string, dayId: string, reviewed = true) {
+  const input = draftInput(await prepare(bookingId, dayId), reviewed);
+  const { draft } = await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", input),
+    200,
   );
-  const items = await pool.query(
-    "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.event_day_id=$1 order by i.quotation_id, i.id",
-    [dayId],
-  );
-  // This suite has its own disposable database and runs these cases sequentially.
-  const delivery = await pool.query(
-    "select (select count(*)::int from messages) as messages, (select count(*)::int from notifications) as notifications, (select count(*)::int from audit_events where action='quotation.sent') as audits",
+
+  return draft as QuotationPreparation["draft"] & {};
+}
+
+async function sendInput(
+  bookingId: string,
+  dayIds: string[],
+  reviews: Record<string, string[]> = {},
+) {
+  const days = await Promise.all(
+    dayIds.map(async (eventDayId) => {
+      const preparation = await prepare(bookingId, eventDayId);
+      assert.ok(preparation.draft);
+
+      return {
+        eventDayId,
+        expectedDraftRevision: preparation.draft.revision,
+        expectedPendingReviewIds: reviews[eventDayId] ?? [],
+      };
+    }),
   );
 
   return {
-    quotations: quotations.rows,
+    requestId: randomUUID(),
+    days,
+    terms: null,
+    downPayment: null,
+    expiryDays: null,
+  };
+}
+
+async function ready(bookingId: string, dayIds: string[]) {
+  for (const day of dayIds) await saveDay(bookingId, day);
+
+  return sendInput(bookingId, dayIds);
+}
+
+async function persistedState(bookingId: string) {
+  const headers = await pool.query(
+    "select * from booking_quotations where booking_request_id=$1 order by version",
+    [bookingId],
+  );
+  const days = await pool.query(
+    "select q.* from event_days_quotations q join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1 order by q.id",
+    [bookingId],
+  );
+  const items = await pool.query(
+    "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1 order by i.id",
+    [bookingId],
+  );
+  const delivery = await pool.query(
+    "select (select count(*)::int from messages where quotation_id in (select id from booking_quotations where booking_request_id=$1)) as messages, (select count(*)::int from notifications where source_event_id in (select id from booking_quotations where booking_request_id=$1)) as notifications, (select count(*)::int from audit_events where action='quotation.sent' and entity_id in (select id from booking_quotations where booking_request_id=$1)) as audits",
+    [bookingId],
+  );
+
+  return {
+    headers: headers.rows,
+    days: days.rows,
     items: items.rows,
     delivery: delivery.rows[0],
   };
 }
-
-test("daily pricing, history, retry and customer isolation use persisted daily items", async () => {
-  const { bookingId, friday, saturday } = await fixture();
-  const first = await prepare(bookingId, friday),
-    second = await prepare(bookingId, saturday);
-  assert.equal(first.items[0]?.amountMinor, 600000);
-  assert.equal(second.items[0]?.amountMinor, 500000);
-  const fridayInput = sendInput(first),
-    saturdayInput = sendInput(second);
-  const sent = (
-    await read(
-      await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-        "POST",
-        fridayInput,
-      ),
-      200,
-    )
-  ).quotation;
-  const retried = (
-    await read(
-      await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-        "POST",
-        fridayInput,
-      ),
-      200,
-    )
-  ).quotation;
-  const otherDay = (
-    await read(
-      await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-        "POST",
-        saturdayInput,
-      ),
-      200,
-    )
-  ).quotation;
-  assert.equal(sent.id, retried.id);
-  assert.equal(sent.version, 1);
-  assert.equal(otherDay.version, 1);
-  assert.equal(sent.totalAmountMinor, 600000);
-  assert.equal(otherDay.totalAmountMinor, 500000);
-  const { conversations } = await read(
-    await call(
-      `/messages/conversations?bookingRequestId=${bookingId}`,
-      "GET",
-      undefined,
-      customerCookie,
-    ),
-    200,
-  );
-  const [thread] = conversations;
-  const latest = chatMessageSchema.parse(thread.lastMessage);
-  assert.equal(latest.quotationId, otherDay.id);
-  assert.equal(latest.eventDayId, saturday);
-  const { messages } = await read(
-    await call(
-      `/messages/conversations/${thread.id}`,
-      "GET",
-      undefined,
-      customerCookie,
-    ),
-    200,
-  );
-  assert.deepEqual(
-    chatMessageSchema
-      .array()
-      .parse(messages)
-      .map((m) => [m.quotationId, m.eventDayId]),
-    [
-      [sent.id, friday],
-      [otherDay.id, saturday],
-    ],
-  );
-  const persisted = await pool.query(
-    "select q.event_day_id, q.version, i.name, i.fixed_price_minor::text from event_days_quotations q join event_days_quotations_items i on i.quotation_id=q.id where q.id = $1",
-    [sent.id],
-  );
-  assert.equal(persisted.rows[0].event_day_id, friday);
-  assert.equal(persisted.rows[0].name, "DJ");
-  assert.equal(
-    (
-      await pool.query(
-        "select count(*)::int as n from messages where quotation_id = $1",
-        [sent.id],
-      )
-    ).rows[0].n,
-    1,
-  );
-  await pool.query(
-    "update services set name='Renamed DJ', fixed_price_pesos=9000 where id=$1",
-    [serviceId],
-  );
-  const history = await read(
-    await call(
-      `/booking-requests/${bookingId}/quotations?eventDayId=${friday}`,
-      "GET",
-      undefined,
-      customerCookie,
-    ),
-    200,
-  );
-  assert.equal(history.quotations[0].items[0].name, "DJ");
-  await read(
-    await call(`/quotations/${sent.id}`, "GET", undefined, otherCookie),
-    404,
-  );
-  await read(
-    await call(
-      `/organizer-operations/inquiries/${bookingId}/quotations/prepare?eventDayId=${friday}`,
-      "GET",
-      undefined,
-      foreignAdminCookie,
-    ),
-    404,
-  );
-  await read(
-    await call(
-      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-      "POST",
-      fridayInput,
-      foreignAdminCookie,
-    ),
-    404,
-  );
-});
-
-test("failed delivery rolls back the header, items, notification and audit", async () => {
-  const { bookingId, friday } = await fixture(false);
-  const input = sendInput(await prepare(bookingId, friday));
-  const before = await persistedState(friday);
-  await read(
-    await call(
-      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-      "POST",
-      input,
-    ),
-    409,
-  );
-
-  assert.deepEqual(before.quotations, []);
-  assert.deepEqual(before.items, []);
-  assert.deepEqual(await persistedState(friday), before);
-});
-
-test("simultaneous sends cannot both replace the same day", async () => {
-  const { bookingId, friday } = await fixture();
-  const prefix = `/organizer-operations/inquiries/${bookingId}/quotations`;
-  const original = (
-    await read(
-      await call(
-        `${prefix}/send`,
-        "POST",
-        sendInput(await prepare(bookingId, friday)),
-      ),
-      200,
-    )
-  ).quotation;
-  const preparation = await prepare(bookingId, friday);
-  const before = await persistedState(friday);
-
-  const requests = [sendInput(preparation), sendInput(preparation)].map(
-    (input) => ({
-      ...input,
-      revisionReason: "Competing revision",
-    }),
-  );
-
-  const responses = await Promise.all(
-    requests.map((input) =>
-      call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-        "POST",
-        input,
-      ),
-    ),
-  );
-
-  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
-  assert.match(
-    await responses.find((r) => r.status === 409)!.text(),
-    /quotation or draft changed/i,
-  );
-
-  const winner = (await responses.find((r) => r.status === 200)!.json())
-    .quotation;
-
-  assert.equal(winner.previousQuotationId, original.id);
-  assert.equal(winner.version, 2);
-  const after = await persistedState(friday);
-  assert.deepEqual(
-    after.quotations.map((q) => [q.id, q.version, q.status]),
-    [
-      [original.id, 1, "superseded"],
-      [winner.id, 2, "sent"],
-    ],
-  );
-  assert.deepEqual(
-    after.items.filter((i) => i.quotation_id === original.id),
-    before.items,
-  );
-  assert.ok(after.items.some((i) => i.quotation_id === winner.id));
-  assert.deepEqual(after.delivery, {
-    messages: before.delivery.messages + 1,
-    notifications: before.delivery.notifications + 1,
-    audits: before.delivery.audits + 1,
-  });
-});
 
 async function fridayEdit(bookingId: string, friday: string) {
   const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
@@ -459,338 +300,295 @@ async function fridayEdit(bookingId: string, friday: string) {
     });
 }
 
-test("an edit racing a revision leaves one pending review on the surviving offer", async () => {
-  const { bookingId, friday } = await fixture();
-  const sendPath = `/organizer-operations/inquiries/${bookingId}/quotations/send`;
-  const original = (
-    await read(
-      await call(sendPath, "POST", sendInput(await prepare(bookingId, friday))),
-      200,
-    )
-  ).quotation;
-  const revision = {
-    ...sendInput(await prepare(bookingId, friday)),
-    revisionReason: "Revised terms",
-    terms: "Balance due on the event date",
-  };
-  const edit = await fridayEdit(bookingId, friday);
-  const [save, send] = await Promise.all([
-    edit(),
-    call(sendPath, "POST", revision),
-  ]);
-  await read(save, 200);
-  assert.ok([200, 409].includes(send.status));
-  const current = send.ok ? (await send.json()).quotation : original;
-  const { rows } = await pool.query(
-    `select q.id, q.status as offer, r.change_type, r.status as review
-       from event_days_quotations q
-       join event_days_quotation_reviews r on r.quotation_id=q.id
-      where q.event_day_id=$1`,
-    [friday],
-  );
-  assert.deepEqual(rows, [
-    { id: current.id, offer: "sent", change_type: "setup", review: "pending" },
-  ]);
-});
-
-test("a Friday planning edit does not invalidate a prepared Saturday send", async () => {
+test("booking offer retains daily prices, sends once, and isolates customer and organizer", async () => {
   const { bookingId, friday, saturday } = await fixture();
-  const saturdayInput = sendInput(await prepare(bookingId, saturday));
-  const fridayInput = sendInput(await prepare(bookingId, friday));
-  const edit = await fridayEdit(bookingId, friday);
-  await read(await edit(), 200);
+  assert.equal(
+    (await prepare(bookingId, friday)).items[0]?.amountMinor,
+    600000,
+  );
+  assert.equal(
+    (await prepare(bookingId, saturday)).items[0]?.amountMinor,
+    500000,
+  );
+  const input = {
+    ...(await ready(bookingId, [friday, saturday])),
+    downPayment: { type: "percentage", value: 25 },
+    expiryDays: 7,
+  };
+  const sent = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
+  ).quotation;
+  const retry = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
+  ).quotation;
+  assert.equal(retry.id, sent.id);
+  assert.equal(sent.version, 1);
+  assert.equal(sent.totalAmountMinor, 1100000);
+  assert.equal(sent.downPaymentMinor, 275000);
+  assert.equal(sent.expiryDays, 7);
+  assert.deepEqual(
+    sent.days.map((d: any) => [d.eventDayId, d.totalAmountMinor]).sort(),
+    [
+      [friday, 600000],
+      [saturday, 500000],
+    ].sort(),
+  );
+  const state = await persistedState(bookingId);
+  assert.equal(state.headers.length, 1);
+  assert.equal(state.days.length, 2);
+  assert.deepEqual(state.delivery, {
+    messages: 1,
+    notifications: 1,
+    audits: 1,
+  });
+  const { conversations } = await read(
+    await call(
+      `/messages/conversations?bookingRequestId=${bookingId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  const last = chatMessageSchema.parse(conversations[0].lastMessage);
+  assert.equal(last.quotationId, sent.id);
+  const { messages } = await read(
+    await call(
+      `/messages/conversations/${conversations[0].id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(
+    chatMessageSchema
+      .array()
+      .parse(messages)
+      .filter((m) => m.quotationId === sent.id).length,
+    1,
+  );
+
+  try {
+    await pool.query(
+      "update services set name='Renamed DJ', fixed_price_pesos=9000 where id=$1",
+      [serviceId],
+    );
+    const history = await read(
+      await call(
+        `/booking-requests/${bookingId}/quotations`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+    assert.equal(history.bookingRequestId, bookingId);
+    assert.equal(history.quotations[0].days[0].items[0].name, "DJ");
+    assert.equal(history.currentOffer.canRespond, false);
+  } finally {
+    await pool.query(
+      "update services set name='DJ', fixed_price_pesos=5000 where id=$1",
+      [serviceId],
+    );
+  }
+
+  await read(
+    await call(`/quotations/${sent.id}`, "GET", undefined, otherCookie),
+    404,
+  );
   await read(
     await call(
-      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-      "POST",
-      fridayInput,
+      `${prefix(bookingId)}/prepare?eventDayId=${friday}`,
+      "GET",
+      undefined,
+      foreignAdminCookie,
     ),
+    404,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", input, foreignAdminCookie),
+    404,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", {
+      ...input,
+      terms: "Changed replay",
+    }),
     409,
   );
+});
+
+test("missing conversation rolls back delivery and preserves private draft", async () => {
+  const { bookingId, friday, saturday } = await fixture(false);
+  const input = await ready(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", input), 409);
+  assert.deepEqual(await persistedState(bookingId), before);
+});
+
+test("all active days must be reviewed and stale day blocks the whole send", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await saveDay(bookingId, friday);
+  const saturdayDraft = await saveDay(bookingId, saturday, false);
+  const input = await sendInput(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", input), 409);
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", {
+      ...input,
+      days: [input.days[0]],
+    }),
+    409,
+  );
+  assert.deepEqual(await persistedState(bookingId), before);
+  assert.equal(saturdayDraft.reviewedAt, null);
+  await saveDay(bookingId, saturday);
+  const reviewed = await sendInput(bookingId, [friday, saturday]);
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
+  const afterEdit = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", reviewed), 409);
+  assert.equal((await prepare(bookingId, friday)).draft?.reviewedAt, null);
+  assert.deepEqual(await persistedState(bookingId), afterEdit);
+});
+
+test("draft edits retain identity, reject stale revisions and catalog price changes", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const initial = draftInput(await prepare(bookingId, friday));
+  const first = (
+    await read(await call(`${prefix(bookingId)}/draft`, "POST", initial), 200)
+  ).draft;
+  const state = await persistedState(bookingId);
+  assert.equal(state.headers.length, 1);
+  assert.equal(state.headers[0].status, "draft");
+  await read(
+    await call(
+      `/quotations/${state.headers[0].id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    404,
+  );
+  const edit = {
+    ...initial,
+    expectedDraftRevision: first.revision,
+    items: first.items,
+    terms: "Adjusted terms",
+  };
+  const second = (
+    await read(await call(`${prefix(bookingId)}/draft`, "POST", edit), 200)
+  ).draft;
+  assert.notEqual(second.revision, first.revision);
+  assert.equal(second.items[0].id, first.items[0].id);
+  await read(await call(`${prefix(bookingId)}/draft`, "POST", edit), 409);
+
+  const altered = {
+    ...draftInput(await prepare(bookingId, friday)),
+    items: second.items.map((i: any) => ({
+      ...i,
+      fixedPriceMinor: i.fixedPriceMinor + 1,
+    })),
+  };
+
+  await read(await call(`${prefix(bookingId)}/draft`, "POST", altered), 400);
+  await saveDay(bookingId, saturday);
   const sent = (
     await read(
       await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
+        `${prefix(bookingId)}/send`,
         "POST",
-        saturdayInput,
+        await sendInput(bookingId, [friday, saturday]),
       ),
       200,
     )
   ).quotation;
-  assert.equal(sent.eventDayId, saturday);
+  assert.equal(sent.id, state.headers[0].id);
   assert.equal(sent.version, 1);
-  assert.equal((await persistedState(friday)).quotations.length, 0);
-  assert.equal((await persistedState(saturday)).quotations[0].id, sent.id);
-});
-
-test("editing a saved draft retains its quote ID and first delivery stays at version one", async () => {
-  const { bookingId, friday } = await fixture();
-  const prefix = `/organizer-operations/inquiries/${bookingId}/quotations`;
-  const initial = sendInput(await prepare(bookingId, friday));
-  const { requestId, expectedPendingReviewIds, ...draftInput } = initial;
-  const first = (
-    await read(await call(`${prefix}/draft`, "POST", draftInput), 200)
-  ).draft;
-
-  const headers = () =>
-    pool.query<{ id: string; version: number; status: string }>(
-      "select id, version, status from event_days_quotations where event_day_id=$1",
-      [friday],
-    );
-
-  const {
-    rows: [original],
-  } = await headers();
-  assert.ok(original);
-  assert.equal(original.version, 1);
-  assert.equal(original.status, "draft");
-  await read(
-    await call(`/quotations/${original.id}`, "GET", undefined, customerCookie),
-    404,
-  );
-
-  const editInput = {
-    ...draftInput,
-    expectedDraftRevision: first.revision,
-    items: first.items,
-    terms: "Adjusted draft terms",
-  };
-  const edited = (
-    await read(await call(`${prefix}/draft`, "POST", editInput), 200)
-  ).draft;
-  assert.notEqual(edited.revision, first.revision);
-  assert.equal(edited.items[0].id, first.items[0].id);
-  assert.deepEqual((await headers()).rows, [original]);
-  await read(await call(`${prefix}/draft`, "POST", editInput), 409);
-
-  const send = {
-    ...editInput,
-    expectedDraftRevision: edited.revision,
-    items: edited.items,
-    requestId,
-    expectedPendingReviewIds,
-  };
-  const sent = (await read(await call(`${prefix}/send`, "POST", send), 200))
-    .quotation;
-  assert.equal(sent.id, original.id);
-  assert.equal(sent.version, 1);
-  assert.equal(sent.items[0].id, first.items[0].id);
   assert.equal(
-    (await read(await call(`${prefix}/send`, "POST", send), 200)).quotation.id,
-    original.id,
-  );
-  await read(
-    await call(`${prefix}/send`, "POST", { ...send, terms: "Changed replay" }),
-    409,
-  );
-  const associated = await pool.query(
-    "select m.quotation_id, n.source_event_id, a.entity_id from messages m join notifications n on n.source_event_id=m.quotation_id join audit_events a on a.entity_id=m.quotation_id and a.action='quotation.sent' where m.quotation_id=$1 and a.id=$2",
-    [original.id, requestId],
-  );
-  assert.deepEqual(associated.rows, [
-    {
-      quotation_id: original.id,
-      source_event_id: original.id,
-      entity_id: original.id,
-    },
-  ]);
-});
-
-test("drafts leave reviews pending and stale keep cannot clear a later review", async () => {
-  const { bookingId, friday } = await fixture();
-  const initial = sendInput(await prepare(bookingId, friday));
-  const quote = (
-    await read(
-      await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-        "POST",
-        initial,
-      ),
-      200,
-    )
-  ).quotation;
-  const firstReview = randomUUID();
-  await pool.query(
-    "insert into event_days_quotation_reviews (id, quotation_id, change_type, previous_snapshot, current_snapshot, changed_by) values ($1,$2,'venue',$3,$4,$5)",
-    [
-      firstReview,
-      quote.id,
-      JSON.stringify({ name: "Garden", price: 1500000 }),
-      JSON.stringify({ name: "Ballroom", price: 2500000 }),
-      adminId,
-    ],
-  );
-  const prefix = `/organizer-operations/inquiries/${bookingId}/quotations`;
-  const comparison = await read(
-    await call(`${prefix}/comparison?eventDayId=${friday}`),
-    200,
-  );
-  assert.equal(comparison.reviews[0].id, firstReview);
-  const preparation = await prepare(bookingId, friday);
-  const draft = sendInput(preparation);
-  const {
-    requestId: _requestId,
-    expectedPendingReviewIds: _expected,
-    ...draftInput
-  } = draft;
-
-  const unpriced = {
-    ...draftInput,
-    revisionReason: "Venue changed",
-    items: draftInput.items.map((item) => ({ ...item, fixedPriceMinor: null })),
-  };
-
-  await read(await call(`${prefix}/draft`, "POST", unpriced), 400);
-  assert.equal(
-    (
-      await pool.query(
-        "select count(*)::int as n from event_days_quotations where event_day_id=$1 and status='draft'",
-        [friday],
-      )
-    ).rows[0].n,
-    0,
-  );
-  const saved = await read(
-    await call(`${prefix}/draft`, "POST", {
-      ...draftInput,
-      revisionReason: "Venue changed",
-    }),
-    200,
-  );
-  assert.equal(saved.draft.eventDayId, friday);
-  assert.equal(
-    (
-      await pool.query(
-        "select status from event_days_quotation_reviews where id=$1",
-        [firstReview],
-      )
-    ).rows[0].status,
-    "pending",
-  );
-  const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
-  const workflow = inquiryWorkflowSchema.parse(
-    await read(await call(workflowPath), 200),
-  );
-
-  const day = workflow.days.find(({ id }) => id === friday);
-
-  assert.ok(day);
-  await read(
-    await call(workflowPath, "POST", {
-      requestId: randomUUID(),
-      expectedRevision: workflow.revision,
-      expectedBookingRevision: workflow.bookingRevision,
-      action: {
-        kind: "save_day",
-        eventDayId: friday,
-        day: {
-          date: day.date,
-          startsAt: day.startsAt,
-          endsAt: day.endsAt,
-          guestCount: day.guestCount,
-          venueId: day.venueId,
-          packageId: day.packageId,
-          setup: "Add a raised stage",
-          notes: day.notes,
-        },
-      },
-    }),
-    200,
-  );
-  const {
-    rows: [laterReview],
-  } = await pool.query<{ id: string }>(
-    "select id from event_days_quotation_reviews where quotation_id=$1 and change_type='setup'",
-    [quote.id],
-  );
-  assert.ok(laterReview);
-  const keep = {
-    eventDayId: friday,
-    quotationId: quote.id,
-    expectedQuotationUpdatedAt: comparison.quotation.updatedAt,
-    expectedPendingReviewIds: [firstReview],
-  };
-  await read(await call(`${prefix}/keep`, "POST", keep), 409);
-  const statuses = await pool.query(
-    "select status from event_days_quotation_reviews where quotation_id=$1 order by id",
-    [quote.id],
-  );
-  assert.deepEqual(
-    statuses.rows.map((row) => row.status),
-    ["pending", "pending"],
-  );
-  const kept = await read(
-    await call(`${prefix}/keep`, "POST", {
-      ...keep,
-      expectedPendingReviewIds: [firstReview, laterReview.id],
-    }),
-    200,
-  );
-  assert.ok(
-    kept.reviews.every(
-      (review: { status: string }) => review.status === "no_revision_needed",
-    ),
+    sent.days.find((d: any) => d.eventDayId === friday).items[0].id,
+    first.items[0].id,
   );
 });
 
-test("failed revision delivery preserves the sent quote and pending review until a successful retry", async () => {
-  const { bookingId, friday } = await fixture();
-  const originalInput = sendInput(await prepare(bookingId, friday));
+test("simultaneous sends produce one replacement and one set of deliveries", async () => {
+  const { bookingId, friday, saturday } = await fixture();
   const original = (
     await read(
       await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
+        `${prefix(bookingId)}/send`,
         "POST",
-        originalInput,
+        await ready(bookingId, [friday, saturday]),
       ),
       200,
     )
   ).quotation;
+  const revision = await ready(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+
+  const responses = await Promise.all(
+    [revision, { ...revision, requestId: randomUUID() }].map((input) =>
+      call(`${prefix(bookingId)}/send`, "POST", input),
+    ),
+  );
+
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+
+  const winner = (await responses.find((r) => r.status === 200)!.json())
+    .quotation;
+
+  assert.equal(winner.previousQuotationId, original.id);
+  assert.equal(winner.version, 2);
+  const after = await persistedState(bookingId);
+  assert.deepEqual(
+    after.headers.map((q) => q.status),
+    ["superseded", "sent"],
+  );
+  assert.deepEqual(
+    after.items.filter((i) => before.items.some((old) => old.id === i.id)),
+    before.items,
+  );
+  assert.deepEqual(after.delivery, {
+    messages: 2,
+    notifications: 2,
+    audits: 2,
+  });
+});
+
+test("pending reviews survive draft save, stale keep and failed revision delivery", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+
+  const originalDay = original.days.find((d: any) => d.eventDayId === friday);
+
   const reviewId = randomUUID();
   await pool.query(
     "insert into event_days_quotation_reviews (id, quotation_id, change_type, previous_snapshot, current_snapshot, changed_by) values ($1,$2,'venue',$3,$4,$5)",
     [
       reviewId,
-      original.id,
+      originalDay.id,
       JSON.stringify({ name: "Garden" }),
       JSON.stringify({ name: "Ballroom" }),
       adminId,
     ],
   );
-  const next = sendInput(await prepare(bookingId, friday));
-  const revision = {
-    ...next,
-    revisionReason: "Venue changed",
-    expectedPendingReviewIds: [reviewId],
-  };
-  const before = await persistedState(friday);
-  assert.equal(before.quotations.length, 1);
-  assert.ok(before.items.length > 0);
-  await pool.query(
-    "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on notifications for each row execute function quote_test_fail_delivery()",
+  const comparison = await read(
+    await call(`${prefix(bookingId)}/comparison?eventDayId=${friday}`),
+    200,
   );
-
-  try {
-    const failed = await call(
-      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-      "POST",
-      revision,
-    );
-    assert.equal(failed.status, 500, await failed.text());
-  } finally {
-    await pool.query(
-      "drop trigger quote_test_fail_delivery on notifications; drop function quote_test_fail_delivery()",
-    );
-  }
-
-  assert.equal(
-    (
-      await pool.query("select status from event_days_quotations where id=$1", [
-        original.id,
-      ])
-    ).rows[0].status,
-    "sent",
-  );
+  assert.equal(comparison.reviews[0].id, reviewId);
+  await saveDay(bookingId, friday);
+  await saveDay(bookingId, saturday);
   assert.equal(
     (
       await pool.query(
@@ -800,38 +598,67 @@ test("failed revision delivery preserves the sent quote and pending review until
     ).rows[0].status,
     "pending",
   );
-  assert.deepEqual(await persistedState(friday), before);
-  const replacement = (
-    await read(
-      await call(
-        `/organizer-operations/inquiries/${bookingId}/quotations/send`,
-        "POST",
-        revision,
-      ),
-      200,
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
+  const later = (
+    await pool.query(
+      "select id from event_days_quotation_reviews where quotation_id=$1 and change_type='setup'",
+      [originalDay.id],
     )
-  ).quotation;
-  assert.equal(replacement.previousQuotationId, original.id);
-  const afterSend = await persistedState(friday);
-  assert.equal(afterSend.quotations.length, 2);
-  assert.deepEqual(
-    afterSend.items.filter((i) => i.quotation_id === original.id),
-    before.items,
+  ).rows[0];
+  assert.ok(later);
+  await read(
+    await call(`${prefix(bookingId)}/keep`, "POST", {
+      eventDayId: friday,
+      quotationId: originalDay.id,
+      expectedQuotationUpdatedAt: comparison.quotation.updatedAt,
+      expectedPendingReviewIds: [reviewId],
+    }),
+    409,
   );
-  assert.ok(afterSend.items.some((i) => i.quotation_id === replacement.id));
-  assert.deepEqual(afterSend.delivery, {
-    messages: before.delivery.messages + 1,
-    notifications: before.delivery.notifications + 1,
-    audits: before.delivery.audits + 1,
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select status from event_days_quotation_reviews where quotation_id=$1 order by id",
+        [originalDay.id],
+      )
+    ).rows.map((r) => r.status),
+    ["pending", "pending"],
+  );
+  await saveDay(bookingId, friday);
+  const revision = await sendInput(bookingId, [friday, saturday], {
+    [friday]: [reviewId, later.id],
   });
+  const before = await persistedState(bookingId);
+  await pool.query(
+    "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on notifications for each row execute function quote_test_fail_delivery()",
+  );
+
+  try {
+    assert.equal(
+      (await call(`${prefix(bookingId)}/send`, "POST", revision)).status,
+      500,
+    );
+  } finally {
+    await pool.query(
+      "drop trigger quote_test_fail_delivery on notifications; drop function quote_test_fail_delivery()",
+    );
+  }
+
+  assert.deepEqual(await persistedState(bookingId), before);
   assert.equal(
     (
-      await pool.query("select status from event_days_quotations where id=$1", [
-        original.id,
-      ])
+      await pool.query(
+        "select status from event_days_quotation_reviews where id=$1",
+        [reviewId],
+      )
     ).rows[0].status,
-    "superseded",
+    "pending",
   );
+  const replacement = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", revision), 200)
+  ).quotation;
+  assert.equal(replacement.previousQuotationId, original.id);
   assert.equal(
     (
       await pool.query(
@@ -841,13 +668,331 @@ test("failed revision delivery preserves the sent quote and pending review until
     ).rows[0].status,
     "revised",
   );
+  const after = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", revision), 200);
+  assert.deepEqual(await persistedState(bookingId), after);
+});
+
+test("a peso down payment is capped by the booking total and the exact deadline closes responses", async (t) => {
+  const { bookingId, friday, saturday } = await fixture();
+  const input = {
+    ...(await ready(bookingId, [friday, saturday])),
+    expiryDays: 1,
+  };
+  const path = `${prefix(bookingId)}/send`;
   await read(
+    await call(path, "POST", {
+      ...input,
+      downPayment: { type: "fixed", value: 11000.01 },
+    }),
+    400,
+  );
+  const { quotation } = await read(
+    await call(path, "POST", {
+      ...input,
+      downPayment: { type: "fixed", value: 1234.56 },
+    }),
+    200,
+  );
+  assert.equal(quotation.downPaymentMinor, 123456);
+  const deadline = Date.parse(quotation.sentAt) + 86400000;
+  assert.equal(Date.parse(quotation.expiresAt), deadline);
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const { respondQuotationService } =
+    await import("../src/services/quotations/respond-quotation.js");
+
+  const clock = t.mock.method(Date, "now", () => deadline - 1);
+
+  assert.equal((await bookingQuotationDto(db, quotation.id))?.canRespond, true);
+  clock.mock.mockImplementation(() => deadline);
+  assert.equal(
+    (await bookingQuotationDto(db, quotation.id))?.canRespond,
+    false,
+  );
+  const response = await respondQuotationService(db, quotation.id, customerId, {
+    action: "accepted",
+    message: null,
+  });
+  assert.equal(response.status, 409);
+  assert.equal(
+    (await bookingQuotationDto(db, quotation.id))?.customerResponse,
+    null,
+  );
+});
+
+test("no expiry and no down payment allow a customer to decline the entire booking offer", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
     await call(
-      `/organizer-operations/inquiries/${bookingId}/quotations/send`,
+      `${prefix(bookingId)}/send`,
       "POST",
-      revision,
+      await ready(bookingId, [friday, saturday]),
     ),
     200,
   );
-  assert.deepEqual(await persistedState(friday), afterSend);
+  assert.equal(quotation.expiresAt, null);
+  assert.equal(quotation.downPaymentMinor, null);
+  const { quotation: declined } = await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "declined", message: "Plans changed" },
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(declined.customerResponse, "declined");
+  assert.equal(declined.days.length, 2);
+  assert.equal(declined.canRespond, false);
+});
+
+test("customer response is owned, one-time, withdrawable before confirmation and preserved", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const quotation = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const path = `/quotations/${quotation.id}/response`;
+  await read(
+    await call(
+      path,
+      "POST",
+      { action: "accepted", message: null },
+      otherCookie,
+    ),
+    404,
+  );
+  const accepted = (
+    await read(
+      await call(
+        path,
+        "POST",
+        { action: "accepted", message: null },
+        customerCookie,
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(accepted.customerResponse, "accepted");
+  assert.equal(accepted.canWithdraw, true);
+  await read(
+    await call(
+      path,
+      "POST",
+      { action: "declined", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+  const withdrawn = (
+    await read(
+      await call(
+        path,
+        "POST",
+        { action: "withdraw", message: null },
+        customerCookie,
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(withdrawn.customerResponse, "accepted");
+  assert.ok(withdrawn.withdrawnAt);
+  assert.equal(withdrawn.canWithdraw, false);
+  await read(
+    await call(
+      path,
+      "POST",
+      { action: "withdraw", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+  const stored = (
+    await pool.query(
+      "select customer_response, responded_by, withdrawn_at from booking_quotations where id=$1",
+      [quotation.id],
+    )
+  ).rows[0];
+  assert.equal(stored.customer_response, "accepted");
+  assert.equal(stored.responded_by, customerId);
+  assert.ok(stored.withdrawn_at);
+});
+
+test("stale and superseded offers reject customer responses", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const quotation = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+
+  const oldDay = quotation.days.find((day: any) => day.eventDayId === friday);
+
+  const reviews = await pool.query(
+    "select id from event_days_quotation_reviews where quotation_id=$1 and status='pending'",
+    [oldDay.id],
+  );
+  await saveDay(bookingId, friday);
+  await saveDay(bookingId, saturday);
+
+  const input = await sendInput(bookingId, [friday, saturday], {
+    [friday]: reviews.rows.map((r) => r.id),
+  });
+
+  const next = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
+  ).quotation;
+  assert.equal(next.previousQuotationId, quotation.id);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+  const changed = (
+    await read(
+      await call(
+        `/quotations/${next.id}/response`,
+        "POST",
+        { action: "changes_requested", message: "Adjust the menu" },
+        customerCookie,
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(changed.customerResponse, "changes_requested");
+  assert.equal(changed.responseMessage, "Adjust the menu");
+});
+
+test("revised lines require a reason and allow named fees and discounts", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const fridayInput = draftInput(await prepare(bookingId, friday));
+
+  const extra = (
+    type: "fee" | "discount",
+    name: string,
+    amount: number,
+    order: number,
+  ) => ({
+    id: randomUUID(),
+    type,
+    name,
+    description: null,
+    packageId: null,
+    venueId: null,
+    serviceId: null,
+    fixedPriceMinor: amount,
+    includedHours: null,
+    hourlyRateMinor: null,
+    totalHours: null,
+    sortOrder: order,
+  });
+
+  const input = {
+    ...fridayInput,
+    items: [
+      ...fridayInput.items,
+      extra("fee", "Delivery", 10000, 1),
+      extra("discount", "Courtesy", 5000, 2),
+    ],
+  };
+  const saved = (
+    await read(await call(`${prefix(bookingId)}/draft`, "POST", input), 200)
+  ).draft;
+  await saveDay(bookingId, saturday);
+  const withoutReason = await sendInput(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", withoutReason),
+    400,
+  );
+  assert.deepEqual(await persistedState(bookingId), before);
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...input,
+      expectedDraftRevision: saved.revision,
+      items: saved.items,
+      revisionReason: "Delivery and courtesy discount",
+    }),
+    200,
+  );
+  const next = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await sendInput(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(next.previousQuotationId, original.id);
+  assert.equal(next.totalAmountMinor, 1105000);
+});
+
+test("concurrent day edit and revision never lose a pending review", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const revision = await ready(bookingId, [friday, saturday]);
+  const edit = await fridayEdit(bookingId, friday);
+  const [edited, sent] = await Promise.all([
+    edit(),
+    call(`${prefix(bookingId)}/send`, "POST", revision),
+  ]);
+  await read(edited, 200);
+  assert.ok([200, 409].includes(sent.status));
+  const current = sent.ok ? (await sent.json()).quotation : original;
+
+  const currentDay = current.days.find((day: any) => day.eventDayId === friday);
+
+  const reviews = await pool.query(
+    "select change_type, status from event_days_quotation_reviews where quotation_id=$1",
+    [currentDay.id],
+  );
+  assert.deepEqual(reviews.rows, [{ change_type: "setup", status: "pending" }]);
 });

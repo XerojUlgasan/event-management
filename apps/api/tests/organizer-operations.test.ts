@@ -2,7 +2,7 @@ import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import {
   quotationPreparationSchema,
-  quotationSchema,
+  bookingQuotationSchema,
 } from "@event-management/contracts/quotations";
 import {
   eventPreparationSchema,
@@ -144,15 +144,39 @@ async function historicalDraft(
   previous?: { id: string; reason: string },
   discount?: { name: string; amount: number },
 ) {
+  const day = (
+    await pool.query<{ booking_request_id: string; event_date: string }>(
+      "select booking_request_id, event_date::text from event_days where id=$1",
+      [eventDayId],
+    )
+  ).rows[0]!;
+  const header = await db
+    .insertInto("booking_quotations")
+    .values({
+      booking_request_id: day.booking_request_id,
+      created_by: actorId,
+      version,
+      created_at: createdAt,
+      previous_quotation_id: previous?.id ?? null,
+      expiry_days: null,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const quote = await db
     .insertInto("event_days_quotations")
     .values({
       event_day_id: eventDayId,
-      created_by: actorId,
-      version,
+      booking_quotation_id: header.id,
+      day_snapshot: JSON.stringify({
+        eventDate: day.event_date,
+        guestCount: null,
+        startsAt: null,
+        endsAt: null,
+        setup: null,
+      }),
       created_at: createdAt,
-      previous_quotation_id: previous?.id,
-      revision_reason: previous?.reason,
+      reviewed_at: createdAt,
+      revision_reason: previous?.reason ?? null,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -182,7 +206,7 @@ async function historicalDraft(
     .returning("id")
     .execute();
 
-  return { ...quote, lineIds: lines.map(({ id }) => id) };
+  return { id: header.id, dayId: quote.id, lineIds: lines.map(({ id }) => id) };
 }
 
 async function deliverHistoricalQuote(
@@ -193,13 +217,13 @@ async function deliverHistoricalQuote(
   await db.transaction().execute(async (trx) => {
     if (previousId)
       await trx
-        .updateTable("event_days_quotations")
+        .updateTable("booking_quotations")
         .set({ status: "superseded", superseded_at: sentAt })
         .where("id", "=", previousId)
         .execute();
 
     await trx
-      .updateTable("event_days_quotations")
+      .updateTable("booking_quotations")
       .set({ status: "sent", sent_at: sentAt })
       .where("id", "=", id)
       .execute();
@@ -596,13 +620,41 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     supersededAt: null,
     items: [packageItem(sent.lineIds[0]!, 150000)],
   };
-  assert.deepEqual(await call(currentPath, 200, secondAdmin), currentDetail);
+
+  const singleDayDetail = ({
+    days,
+    ...detail
+  }: {
+    days: Array<{
+      eventDayId: string;
+      items: unknown[];
+      revisionReason: string | null;
+    }>;
+  } & Record<string, unknown>) => {
+    assert.equal(days.length, 1);
+    assert.equal(days[0]?.eventDayId, eventDayId);
+
+    return {
+      ...detail,
+      items: days[0]!.items,
+      revisionReason: days[0]!.revisionReason,
+    };
+  };
+
   assert.deepEqual(
-    await call(currentPath, 200, secondAdmin, undefined, second.slug, edge),
+    singleDayDetail(await call(currentPath, 200, secondAdmin)),
     currentDetail,
   );
   assert.deepEqual(
-    await call(`${quotePath}/${replaced.id}`, 200, secondAdmin),
+    singleDayDetail(
+      await call(currentPath, 200, secondAdmin, undefined, second.slug, edge),
+    ),
+    currentDetail,
+  );
+  assert.deepEqual(
+    singleDayDetail(
+      await call(`${quotePath}/${replaced.id}`, 200, secondAdmin),
+    ),
     {
       ...list.quotations[1],
       conversationId: null,
@@ -622,7 +674,9 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     },
   );
   assert.deepEqual(
-    await call(`${quotePath}/${original.id}`, 200, secondAdmin),
+    singleDayDetail(
+      await call(`${quotePath}/${original.id}`, 200, secondAdmin),
+    ),
     {
       ...earliest,
       conversationId: null,
@@ -963,8 +1017,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
   ) {
     const current = await prepare();
 
-    return {
-      requestId: randomUUID(),
+    const { draft } = await call(`${desk}/quotations/draft`, 200, admin, {
       eventDayId: dayId,
       expectedScopeRevision: current.expectedScopeRevision,
       expectedPricingRevision: current.expectedPricingRevision,
@@ -973,18 +1026,32 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       currentOffer: current.currentOffer,
       terms: null,
       revisionReason,
-      expectedPendingReviewIds,
+      reviewed: true,
       items: current.items.map(({ item }) => item),
+    });
+
+    return {
+      requestId: randomUUID(),
+      days: [
+        {
+          eventDayId: dayId,
+          expectedDraftRevision: draft.revision,
+          expectedPendingReviewIds,
+        },
+      ],
+      terms: null,
+      expiryDays: 7,
+      downPayment: null,
     };
   }
   const sendPath = `${desk}/quotations/send`;
-  const first = quotationSchema.parse(
+  const first = bookingQuotationSchema.parse(
     (await call(sendPath, 200, admin, await price())).quotation,
   );
-  assert.equal(first.eventDayId, dayId);
+  assert.equal(first.days[0]?.eventDayId, dayId);
   assert.equal(first.totalAmountMinor, 1_860_000);
   assert.equal(
-    first.items.find(({ type }) => type === "service")?.totalHours,
+    first.days[0]?.items.find(({ type }) => type === "service")?.totalHours,
     3,
   );
   assert.equal(JSON.stringify(first).includes("After dinner"), false);
@@ -1037,7 +1104,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
   const pending = await db
     .selectFrom("event_days_quotation_reviews")
     .select(["id", "change_type"])
-    .where("quotation_id", "=", first.id)
+    .where("quotation_id", "=", first.days[0]!.id)
     .where("status", "=", "pending")
     .execute();
   assert.deepEqual(pending.map(({ change_type }) => change_type).sort(), [
@@ -1075,7 +1142,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       await db
         .selectFrom("event_days_quotation_reviews")
         .select(["id", "change_type"])
-        .where("quotation_id", "=", first.id)
+        .where("quotation_id", "=", first.days[0]!.id)
         .where("status", "=", "pending")
         .orderBy("id")
         .execute(),
@@ -1087,21 +1154,21 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     );
   }
 
-  const revised = quotationSchema.parse(
+  const revised = bookingQuotationSchema.parse(
     (await call(sendPath, 200, admin, revision)).quotation,
   );
   assert.equal(revised.previousQuotationId, first.id);
   assert.equal(revised.totalAmountMinor, 1_980_000);
   assert.equal(
-    revised.items.find(({ type }) => type === "service")?.totalHours,
+    revised.days[0]?.items.find(({ type }) => type === "service")?.totalHours,
     4,
   );
-  const superseded = quotationSchema.parse(
+  const superseded = bookingQuotationSchema.parse(
     (await call(`/quotations/${first.id}`, 200, customer)).quotation,
   );
   assert.equal(superseded.status, "superseded");
   assert.equal(superseded.totalAmountMinor, first.totalAmountMinor);
-  assert.deepEqual(superseded.items, first.items);
+  assert.deepEqual(superseded.days[0]?.items, first.days[0]?.items);
   const stored = await db
     .selectFrom("event_days")
     .select(["id", "guest_count", "status"])
@@ -1183,7 +1250,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       .insertInto("event_days")
       .values([
         eventDay(booking.id, "2000-03-02"),
-        eventDay(booking.id, "2000-03-01"),
+        { ...eventDay(booking.id, "2000-03-01"), status: "requested" },
         eventDay(booking.id, "2000-03-03", "cancelled"),
         eventDay(booking.id, "2000-03-04", "requested"),
         eventDay(foreign.id, "2000-03-01"),
@@ -1209,14 +1276,43 @@ test("confirmed organizers can manage private booking lists and per-day preparat
     name: "Preparation Package",
     amount: 100_000,
   });
+  await db
+    .insertInto("event_days_quotations")
+    .values({
+      event_day_id: requested.id,
+      booking_quotation_id: quote.id,
+      day_snapshot: JSON.stringify({
+        eventDate: "2000-03-04",
+        guestCount: null,
+        startsAt: null,
+        endsAt: null,
+        setup: null,
+      }),
+      reviewed_at: quoteDate,
+    })
+    .execute();
   await deliverHistoricalQuote(quote.id, quoteDate);
+  await db
+    .updateTable("event_days")
+    .set({ status: "scheduled" })
+    .where("id", "=", first.id)
+    .execute();
+  await db
+    .updateTable("booking_quotations")
+    .set({
+      customer_response: "accepted",
+      responded_by: customer.id,
+      responded_at: new Date("2000-02-25T12:01:00.000Z"),
+    })
+    .where("id", "=", quote.id)
+    .execute();
   await db
     .insertInto("inquiry_event_briefs")
     .values({
       booking_request_id: booking.id,
       event_day_id: first.id,
       organizer_id: organizer.id,
-      quotation_id: quote.id,
+      quotation_id: quote.dayId,
       confirmed_by: owner.id,
       rule_snapshot: JSON.stringify({
         authority: "owner",
@@ -1524,7 +1620,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       const originalQuotation = await db
         .selectFrom("event_days_quotations")
         .selectAll()
-        .where("id", "=", quote.id)
+        .where("id", "=", quote.dayId)
         .executeTakeFirstOrThrow();
       const sharedLists = await read();
 
@@ -1673,7 +1769,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
         await db
           .selectFrom("event_days_quotations")
           .selectAll()
-          .where("id", "=", quote.id)
+          .where("id", "=", quote.dayId)
           .executeTakeFirstOrThrow(),
         originalQuotation,
       );
@@ -2254,30 +2350,57 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       })
       .execute();
 
+  const header = await db
+    .insertInto("booking_quotations")
+    .values({
+      booking_request_id: booking.id,
+      version: 1,
+      created_by: manager.id,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const quotes = [];
 
-  for (const day of days) {
+  for (const [index, day] of days.entries()) {
+    const { dailyBasis } =
+      await import("../src/services/quotations/daily-quotation.js");
+    const basis = await dailyBasis(db, booking.id, day.id);
     const quote = await db
       .insertInto("event_days_quotations")
       .values({
         event_day_id: day.id,
-        version: 1,
-        created_by: manager.id,
-        previous_quotation_id: null,
-        revision_reason: null,
-        terms: null,
-        sent_at: null,
-        superseded_at: null,
+        booking_quotation_id: header.id,
+        reviewed_at: new Date(),
+        day_snapshot: JSON.stringify({
+          scopeRevision: basis!.scopeRevision,
+          pricingRevision: basis!.pricingRevision,
+          eventDate: index === 0 ? "2099-03-06" : "2099-03-07",
+          guestCount: null,
+          startsAt: null,
+          endsAt: null,
+          setup: null,
+        }),
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    await db
-      .updateTable("event_days_quotations")
-      .set({ status: "sent", sent_at: new Date() })
-      .where("id", "=", quote.id)
-      .execute();
     quotes.push(quote);
   }
+
+  const sentAt = new Date();
+  await db
+    .updateTable("booking_quotations")
+    .set({ status: "sent", sent_at: sentAt })
+    .where("id", "=", header.id)
+    .execute();
+  await db
+    .updateTable("booking_quotations")
+    .set({
+      customer_response: "accepted",
+      responded_by: customer.id,
+      responded_at: new Date(),
+    })
+    .where("id", "=", header.id)
+    .execute();
 
   const workflowPath = `/organizer-operations/inquiries/${booking.id}/workflow`;
 
@@ -2313,7 +2436,7 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
   await call(`${path}?eventDayId=${days[0]!.id}`, 404, outsider);
   const ready = await call(`${path}?eventDayId=${days[0]!.id}`, 200, manager);
   const pending = await call(`${path}?eventDayId=${days[1]!.id}`, 200, manager);
-  assert.equal(ready.canConfirm, true);
+  assert.equal(ready.canConfirm, false);
   assert.equal(pending.canConfirm, false);
   assert.ok(
     pending.blockers.some(
@@ -2328,6 +2451,25 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     eventDayId: days[1]!.id,
     quotationId: quotes[1]!.id,
   });
+  await db
+    .updateTable("event_days_quotation_reviews")
+    .set({
+      reviewed_by: manager.id,
+      reviewed_at: new Date(),
+      status: "no_revision_needed",
+    })
+    .where("quotation_id", "=", quotes[1]!.id)
+    .execute();
+  const added = await db
+    .insertInto("event_days")
+    .values({ booking_request_id: booking.id, event_date: "2099-03-08" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await call(path, 409, manager, {
+    eventDayId: days[0]!.id,
+    quotationId: quotes[0]!.id,
+  });
+  await db.deleteFrom("event_days").where("id", "=", added.id).execute();
   const [first, retry] = await Promise.all([
     call(path, 200, manager, {
       eventDayId: days[0]!.id,

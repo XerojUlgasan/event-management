@@ -8,7 +8,7 @@ export const supersedeQuotationData = (
   now: Date,
 ) =>
   db
-    .updateTable("event_days_quotations")
+    .updateTable("booking_quotations")
     .set({
       status: "superseded",
       superseded_at: now,

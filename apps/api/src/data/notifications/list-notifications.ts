@@ -100,12 +100,11 @@ export function listNotificationQuotationsData(
   if (ids.length === 0) return [];
 
   return db
-    .selectFrom("event_days_quotations as quotations")
-    .innerJoin("event_days", "event_days.id", "quotations.event_day_id")
+    .selectFrom("booking_quotations as quotations")
     .innerJoin(
       "booking_requests",
       "booking_requests.id",
-      "event_days.booking_request_id",
+      "quotations.booking_request_id",
     )
     .innerJoin("messages", "messages.quotation_id", "quotations.id")
     .innerJoin("conversations", "conversations.id", "messages.conversation_id")
@@ -124,11 +123,12 @@ export function listNotificationQuotationsData(
     .select([
       "quotations.id",
       "quotations.version",
-      "event_days.id as event_day_id",
       "booking_requests.id as booking_request_id",
       "conversations.id as conversation_id",
       "booking_requests.event_type",
-      sql<string>`event_days.event_date::text`.as("request_date"),
+      sql<string>`(select min(day_snapshot->>'eventDate') from event_days_quotations where booking_quotation_id=quotations.id)`.as(
+        "request_date",
+      ),
     ])
     .$narrowType<{ event_type: string }>()
     .execute();

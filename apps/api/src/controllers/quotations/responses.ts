@@ -2,12 +2,12 @@ import { z } from "@hono/zod-openapi";
 import {
   quotationHistorySchema,
   quotationPreparationSchema,
-  quotationSchema,
+  bookingQuotationSchema,
 } from "@event-management/contracts/quotations";
 import { json } from "../booking-requests/http.js";
 
 export const quoteResult = {
-  content: json(z.object({ quotation: quotationSchema })),
+  content: json(z.object({ quotation: bookingQuotationSchema })),
   description: "Quotation",
 };
 

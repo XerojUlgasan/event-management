@@ -107,7 +107,7 @@ export function BookingDetails({
     }
 
     setQuoteState("loading");
-    void getLatestSentQuotation(item.id, false, selectedDay.id).then(
+    void getLatestSentQuotation(item.id, false).then(
       (quote) => {
         if (active) setQuoteState(quote ? "available" : "missing");
       },
@@ -185,7 +185,7 @@ export function BookingDetails({
           aria-label="Booking sections"
           items={sections}
         />
-        {item.eventDays.length > 0 && (
+        {pageTab !== "quotation" && item.eventDays.length > 0 && (
           <FormField label="Event day">
             {(props) => (
               <Select
@@ -348,8 +348,7 @@ export function BookingDetails({
           {pageTab === "quotation" && selectedDay && (
             <Quotations
               bookingId={item.id}
-              eventDayId={selectedDay.id}
-              eventDate={selectedDay.date}
+
               admin={false}
             />
           )}
