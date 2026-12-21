@@ -18,7 +18,7 @@ export function ScheduleEventDialog({
   onClose: () => void;
 }) {
   const zone = day.timeZone ?? manila;
-  const time = eventTime(day, zone);
+  const time = eventTime(day);
 
   return (
     <Dialog

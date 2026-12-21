@@ -60,17 +60,25 @@ function localTime(value: string, format: Intl.DateTimeFormat) {
   };
 }
 
-export function eventTime(day: OrganizerEventDay, zone = manila) {
+export function eventTime(day: OrganizerEventDay) {
+  // The API groups by the civil date in the booking time zone.
+  const zone = day.timeZone ?? manila;
   const format = zone === manila ? clock : zonedFormat(zone, "minute");
   const start = localTime(day.startsAt, format);
   const end = localTime(day.endsAt, format);
   const overnight = end.date !== start.date;
   const range = hourLabel(start.hour) + " – " + hourLabel(end.hour);
+  const startDate = new Date(start.date + "T00:00:00Z");
+  const endDate = new Date(end.date + "T00:00:00Z");
+  const suffix =
+    endDate.getTime() - startDate.getTime() === 86400000
+      ? "next day"
+      : fullDate.format(endDate);
 
   return {
     start: start.hour,
     end: overnight ? 24 : end.hour,
-    label: range + (overnight ? " · next day" : ""),
-    date: fullDate.format(new Date(start.date + "T00:00:00Z")),
+    label: range + (overnight ? " · " + suffix : ""),
+    date: fullDate.format(startDate),
   };
 }

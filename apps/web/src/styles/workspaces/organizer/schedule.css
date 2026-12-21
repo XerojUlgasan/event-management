@@ -7,10 +7,8 @@
   --cap: 46px;
   --bar: 52px;
   --gap: 8px;
-  --track: calc(24 * var(--slot));
-  --side-space: calc(0.5 * var(--slot));
   min-width: 0;
-  font: 14px/1.45 var(--font-sans);
+  font: 14px/1.45 var(--cl-font);
 }
 .app-content:has(.organizer-schedule) {
   padding: 19px 21px 13px;
@@ -95,6 +93,8 @@
   position: relative;
 }
 .event-grid-pan {
+  --track: calc(24 * var(--slot));
+  --side-space: calc(0.5 * var(--slot));
   position: relative;
   isolation: isolate;
   overflow: auto;
@@ -105,9 +105,7 @@
   scroll-padding: calc(var(--cap) + 5px) 5px 8px calc(var(--rail) + 6px);
   font-variant-numeric: tabular-nums;
 }
-.event-grid-pan:focus-visible {
-  outline-offset: -3px;
-}
+
 .event-grid-canvas {
   position: relative;
   width: calc(var(--rail) + var(--track) + 2 * var(--side-space));
@@ -663,7 +661,7 @@
 }
 .organizer-schedule .page-head h1,
 .event-grid-dialog h2 {
-  font-family: var(--font-sans);
+  font-family: var(--cl-font);
 }
 .event-grid-dialog h2 {
   font-weight: 700;
@@ -693,9 +691,10 @@
 .modal-backdrop:has(> .event-grid-dialog) {
   padding: 12px;
   background: var(--schedule-backdrop);
+  backdrop-filter: none;
 }
 .event-grid-dialog {
-  font: 14px/1.45 var(--font-sans);
+  font: 14px/1.45 var(--cl-font);
 }
 .event-grid-dialog .ui-month-calendar {
   padding: 0;
@@ -738,6 +737,9 @@
   color: var(--surface-base);
   background: var(--schedule-pine);
 }
+.event-grid-picker .ui-month-calendar-day[aria-current="date"] > span {
+  text-decoration: none;
+}
 .event-grid-picker .event-grid-picker-foot {
   gap: 6px;
 }
@@ -775,10 +777,7 @@
 .event-grid-edge {
   z-index: 1;
 }
-.event-grid-day {
-  margin: 0;
-  padding: 0;
-}
+
 .event-grid-date,
 .event-grid-event {
   line-height: 1.45;

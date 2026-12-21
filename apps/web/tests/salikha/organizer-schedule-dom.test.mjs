@@ -324,3 +324,23 @@ test("empty month offers return to today and reloads the current month", async (
   await reply(requests[2], [past]);
   assert.ok(button(/^Birthday,/));
 });
+
+test("a booking across the Manila month boundary stays on its local day and hour", async (t) => {
+  const requests = mockSchedule(t);
+  await render();
+  await reply(requests[0], [
+    {
+      ...past,
+      day: "2026-12-31",
+      startsAt: "2027-01-01T01:15:00Z",
+      endsAt: "2027-01-01T03:45:00Z",
+      timeZone: "America/New_York",
+    },
+  ]);
+  const event = button(/^Birthday,/);
+  assert.equal(event.closest("section").dataset.date, "2026-12-31");
+  assert.equal(event.style.getPropertyValue("--start"), "20.25");
+  assert.equal(event.style.getPropertyValue("--length"), "2.5");
+  assert.match(event.textContent, /8:15 PM – 10:45 PM · America\/New_York/);
+  assert.match(document.body.textContent, /Event local time/);
+});

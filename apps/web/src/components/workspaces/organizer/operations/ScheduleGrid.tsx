@@ -9,7 +9,7 @@ import {
 import { Button, Icon } from "@event-management/ui";
 import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ScheduleEventDialog } from "./ScheduleEventDialog";
-import { eventTime, hourLabel, monthDates } from "./schedule-time";
+import { eventTime, hourLabel, manila, monthDates } from "./schedule-time";
 
 const palette = ["sage", "sky", "periwinkle", "honey", "rose"];
 
@@ -84,6 +84,9 @@ export function ScheduleGrid({
   const dates = useMemo(() => monthDates(month), [month]);
 
   const groups = useMemo(() => groupDays(eventDays), [eventDays]);
+  const localTimes = eventDays.some(
+    (day) => day.timeZone && day.timeZone !== manila,
+  );
 
   const next = useNextDay(eventDays);
   const [selected, setSelected] = useState<ReturnType<typeof makeEvent>>();
@@ -136,6 +139,10 @@ export function ScheduleGrid({
 
     return () => observer.disconnect();
   }, [jump, month, today, eventDays, groups]);
+
+  useEffect(() => {
+    if (jump) pan.current?.focus({ preventScroll: true });
+  }, [jump]);
 
   function step(direction: number) {
     const distance = Math.max(2, Math.floor(width / slot) - 1) * slot;
@@ -217,6 +224,7 @@ export function ScheduleGrid({
                         title,
                         label,
                         event.label,
+                        localTimes ? (day.timeZone ?? manila) : null,
                         day.contactName,
                         isNext ? "Next event" : null,
                       ]
@@ -268,7 +276,12 @@ export function ScheduleGrid({
                                   </span>
                                 )}
                               </strong>
-                              <time>{event.label}</time>
+                              <time>
+                                {event.label}
+                                {localTimes
+                                  ? " · " + (day.timeZone ?? manila)
+                                  : ""}
+                              </time>
                             </span>
                           </Button>
                           {(after || before) && (
@@ -317,7 +330,7 @@ export function ScheduleGrid({
       <div className="event-grid-footer">
         <div className="event-grid-meta">
           <Icon name="clock" size={15} />
-          Manila time
+          {localTimes ? "Event local time" : "Manila time"}
         </div>
         <div className="event-grid-nav-hours">
           <Button variant="plain" disabled={left < 1} onClick={() => step(-1)}>
