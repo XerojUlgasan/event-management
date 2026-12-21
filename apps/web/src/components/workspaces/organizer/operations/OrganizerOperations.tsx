@@ -27,7 +27,6 @@ import {
   Icon,
   Input,
   Markdown,
-  MonthCalendar,
   Panel,
   Pagination,
   Textarea,
@@ -1727,75 +1726,48 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
 }
 
 function Schedule({ organizerSlug, workspaceHref }: Scope) {
-  const agendaId = useId();
+  const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
 
-  const [month, setMonth] = useState(() =>
-    calendarDateInTimeZone(new Date(), "Asia/Manila").slice(0, 7),
-  );
-
-  const [selectedDate, setSelectedDate] = useState("");
+  const [month, setMonth] = useState(() => today.slice(0, 7));
 
   const operation = useOperation(
     () => getOrganizerSchedule(organizerSlug, month),
     `${organizerSlug}:${month}`,
   );
 
-  const counts: Record<string, number> = {};
-
-  const scheduled =
-    operation.data?.eventDays.filter((day) => day.status === "scheduled") ?? [];
-
-  for (const { day } of scheduled) counts[day] = (counts[day] ?? 0) + 1;
-
   return (
-    <div className="organizer-schedule">
-      <div className="organizer-schedule-layout">
-        <MonthCalendar
-          month={month}
-          onMonthChange={(value) => {
-            setMonth(value);
-            setSelectedDate("");
-            // A rapid return to the previous month still needs a fresh result.
-            operation.reload();
-          }}
-          selectedDate={selectedDate}
-          onDateSelect={(value) =>
-            setSelectedDate((current) => (value === current ? "" : value))
-          }
-          counts={counts}
-          countLabel="scheduled event day"
-          caption="Select a date to filter the agenda. Select it again to show the whole month."
-          loading={!operation.data && !operation.error}
-          error={
-            operation.error && (
-              <>
-                {operation.error}{" "}
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={operation.reload}
-                >
-                  Try again
-                </Button>
-              </>
-            )
-          }
-        />
-        <Panel
-          as="section"
-          aria-labelledby={agendaId}
-          title={<h2 id={agendaId}>Agenda</h2>}
-        >
-          {operation.data && (
-            <ScheduleAgenda
-              eventDays={scheduled}
-              selectedDate={selectedDate}
-              workspaceHref={workspaceHref}
-            />
-          )}
-        </Panel>
-      </div>
-    </div>
+    <ScheduleAgenda
+      month={month}
+      today={today}
+      workspaceHref={workspaceHref}
+      eventDays={operation.data?.eventDays}
+      error={operation.error}
+      retry={operation.reload}
+      onMonthChange={(value) => {
+        if (value === month) return;
+
+        setMonth(value);
+        // A rapid return to the previous month still needs a fresh result.
+        operation.reload();
+      }}
+    />
+  );
+}
+
+function OrganizerSchedule(scope: Scope) {
+  const [ready, setReady] = useState(false);
+
+  // Wait for the browser clock so hydration cannot retain a stale Today marker.
+  useEffect(() => setReady(true), []);
+
+  return ready ? (
+    <Schedule {...scope} />
+  ) : (
+    <Panel>
+      <p className="ui-month-calendar-status" role="status">
+        Loading calendar…
+      </p>
+    </Panel>
   );
 }
 
@@ -1830,6 +1802,6 @@ export function OrganizerOperations({
     case "quotations":
       return <Quotations key={organizerSlug} {...scope} />;
     case "calendar":
-      return <Schedule key={organizerSlug} {...scope} />;
+      return <OrganizerSchedule key={organizerSlug} {...scope} />;
   }
 }

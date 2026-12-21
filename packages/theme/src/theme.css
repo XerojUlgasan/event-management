@@ -128,4 +128,45 @@
   --font-size-control: 14px;
   --font-size-control-small: 12px;
   --field-gap: 6px;
+
+  /* Organizer schedule */
+  --schedule-pine: #233e31;
+  --schedule-grid: #e7e5e1;
+  --schedule-muted-text: #696763;
+  --schedule-header: #f9f9f7;
+  --schedule-border: #d9d7d1;
+  --schedule-scrollbar: #b8bdb8;
+  --schedule-corner: #f6f6f3;
+  --schedule-rail-shadow: #4c4a4655;
+  --schedule-hour: #5f625d;
+  --schedule-divider: #e3e5e1;
+  --schedule-date: #fcfcfa;
+  --schedule-weekend: #f6f5f2;
+  --schedule-today: #f2f7f3;
+  --schedule-today-grid: #fcfefc;
+  --schedule-next: #27543f;
+  --schedule-focus: #265b41;
+  --schedule-marker: #fff2;
+  --schedule-edge-shadow: #0000000b;
+  --schedule-blank: #74746f;
+  --schedule-shadow: #10231b30;
+  --schedule-eyebrow: #53645c;
+  --schedule-row: #efefec;
+  --schedule-hover: #315d49;
+  --schedule-backdrop: rgba(26, 35, 30, 0.36);
+  --schedule-sage-fg: #1f503c;
+  --schedule-sage-stroke: #438463;
+  --schedule-sage-fill: #dff0e7;
+  --schedule-periwinkle-fg: #434270;
+  --schedule-periwinkle-stroke: #807cb3;
+  --schedule-periwinkle-fill: #eeecfa;
+  --schedule-sky-fg: #294f69;
+  --schedule-sky-stroke: #5489a8;
+  --schedule-sky-fill: #e3eff8;
+  --schedule-honey-fg: #744b20;
+  --schedule-honey-stroke: #c38a44;
+  --schedule-honey-fill: #fbefd9;
+  --schedule-rose-fg: #793f48;
+  --schedule-rose-stroke: #c97881;
+  --schedule-rose-fill: #fae8ea;
 }
