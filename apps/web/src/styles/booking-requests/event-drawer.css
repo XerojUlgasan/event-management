@@ -83,6 +83,18 @@
   outline-offset: -2px;
 }
 
+.inquiry-drawer > .event-drawer-day {
+  flex: none;
+  margin-block: 0.625rem 0.125rem;
+  margin-inline: var(--event-drawer-gutter);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.event-drawer-day .ui-control:enabled {
+  border-color: var(--border-emphasis);
+}
+
 .event-drawer-panel {
   flex: 1;
   min-height: 0;

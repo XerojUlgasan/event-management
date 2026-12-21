@@ -245,7 +245,7 @@ export function BookingDetails({
           items={sections}
         />
         {item.eventDays.length > 0 && (
-          <FormField label="Event day">
+          <FormField label="Event day" className="event-drawer-day">
             {(props) => (
               <Select
                 {...props}

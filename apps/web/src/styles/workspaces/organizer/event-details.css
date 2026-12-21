@@ -38,18 +38,6 @@
   display: none;
 }
 
-.organizer-event-details > .event-drawer-day {
-  flex: none;
-  margin-block: 0.625rem 0.125rem;
-  margin-inline: var(--event-drawer-gutter);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.event-drawer-day .ui-control:enabled {
-  border-color: var(--border-emphasis);
-}
-
 .organizer-event-details .event-drawer-tabs > button[aria-selected="true"] {
   border-block-end-color: var(--text-primary);
 }
