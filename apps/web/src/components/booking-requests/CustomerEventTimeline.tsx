@@ -29,6 +29,7 @@ type Day = BookingRequest["eventDays"][number];
 
 function closeDayMenu(button: HTMLButtonElement) {
   const menu = button.closest("details");
+
   if (menu) {
     menu.open = false;
     menu.querySelector("summary")?.focus();
@@ -105,6 +106,7 @@ export function CustomerEventTimeline({
         kind,
         proposedDate: kind === "reschedule" ? date : null,
       };
+
       if (editing.day.status === "requested") {
         const updated = await changeRequestedDay(
           editing.item,
@@ -124,6 +126,7 @@ export function CustomerEventTimeline({
         setRequests((rows) => [...rows, request]);
         notify("Change request sent.");
       }
+
       setEditing(null);
     } catch (cause) {
       setError(
@@ -154,7 +157,9 @@ export function CustomerEventTimeline({
               ({ status }) => status !== "moved" && status !== "cancelled",
             )
             .sort((a, b) => a.date.localeCompare(b.date));
+
           const terminal = inquiryTerminalState(item);
+
           const canViewQuotation =
             item.salesMilestone === "quote_sent" ||
             item.eventDays.some(({ status }) =>
@@ -183,11 +188,13 @@ export function CustomerEventTimeline({
                 <ul className="customer-booking-days">
                   {days.map((day) => {
                     const dayLabel = bookingDate(day.date);
+
                     const pending = requests.find(
                       (entry) =>
                         entry.eventDayId === day.id &&
                         entry.status === "pending",
                     );
+
                     const canEdit =
                       day.status === "requested"
                         ? !terminal

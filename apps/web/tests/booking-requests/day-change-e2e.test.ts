@@ -581,6 +581,7 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
     .filter({ hasText: eventName });
   const rows = itinerary.locator(".customer-day");
   const editor = page.getByRole("dialog", { name: "Edit event day" });
+
   const pencil = (index: number) =>
     rows.nth(index).getByRole("button", { name: /Edit event day/ });
 
@@ -598,9 +599,11 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
   const updated = await read<{ bookingRequest: unknown }>(
     await page.request.get(new URL(`booking-requests/${booking.id}`, api).href),
   );
+
   const moved = bookingRequestSchema
     .parse(updated.bookingRequest)
     .eventDays.find(({ id }) => id === booking.eventDays[0]!.id);
+
   expect(moved).toMatchObject({ date: "2032-08-11", status: "requested" });
   expect(new Date(moved!.startsAt!).toISOString()).toBe(
     "2032-08-11T02:00:00.000Z",

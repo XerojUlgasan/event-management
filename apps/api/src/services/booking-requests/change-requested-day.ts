@@ -28,22 +28,27 @@ export async function changeRequestedDayService(
 ) {
   return db.transaction().execute(async (trx) => {
     const booking = await lockBookingRequestData(trx, id);
+
     if (!booking || booking.customer_id !== customerId)
       return error("Booking request not found", 404);
+
     const workflow = await trx
       .selectFrom("inquiry_workflows")
       .select("closed_at")
       .where("booking_request_id", "=", id)
       .where("organizer_id", "=", booking.organizer_id)
       .executeTakeFirst();
+
     if (
       booking.status === "cancelled" ||
       booking.status === "declined" ||
       workflow?.closed_at
     )
       return error("This request is read-only", 409);
+
     if (booking.revision !== input.expectedUpdatedAt)
       return error("Booking request changed. Refresh and try again", 409);
+
     const day = await trx
       .selectFrom("event_days")
       .select([
@@ -56,9 +61,12 @@ export async function changeRequestedDayService(
       .where("id", "=", dayId)
       .forUpdate()
       .executeTakeFirst();
+
     if (!day) return error("Requested day not found", 404);
+
     if (day.status !== "requested")
       return error("Only requested event days can be changed", 409);
+
     if (input.kind === "reschedule") {
       if (input.proposedDate === day.date)
         return error("Choose a different date", 400);
@@ -73,6 +81,7 @@ export async function changeRequestedDayService(
 
       if (duplicate) return error("This date is already requested", 409);
     }
+
     const previous = {
       date: day.date,
       startsAt: day.starts_at?.toISOString() ?? null,
@@ -81,34 +90,46 @@ export async function changeRequestedDayService(
     };
     let startsAt = day.starts_at;
     let endsAt = day.ends_at;
+
     if (input.kind === "reschedule") {
       const offset = Date.parse(input.proposedDate!) - Date.parse(day.date);
+
       const move = (value: Date | null) => {
         if (!value) return null;
+
         const parts = localParts(value, booking.time_zone);
         const date = new Date(Date.parse(parts.date) + offset)
           .toISOString()
           .split("T")[0]!;
+
         if (!/^\d{4}-/.test(date) || date.startsWith("0000-")) return null;
+
         const moved = localClockInstant(date, parts.clock, booking.time_zone);
+
         if (moved) moved.setUTCMilliseconds(value.getUTCMilliseconds());
+
         return moved;
       };
+
       startsAt = move(day.starts_at);
       endsAt = move(day.ends_at);
+
       if ((day.starts_at && !startsAt) || (day.ends_at && !endsAt))
         return error(
           "The original times cannot be used on the new date in this time zone",
           409,
         );
+
       const invalid = requestedDayTimesError(
         input.proposedDate!,
         startsAt?.toISOString() ?? null,
         endsAt?.toISOString() ?? null,
         booking.time_zone,
       );
+
       if (invalid) return error(invalid, 400);
     }
+
     const current = {
       date: input.proposedDate ?? day.date,
       startsAt: startsAt?.toISOString() ?? null,
@@ -140,6 +161,7 @@ export async function changeRequestedDayService(
       .returningAll()
       .returning(bookingRevision.as("revision"))
       .executeTakeFirstOrThrow();
+
     return (await bookingRequestDtos(trx, [updated]))[0]!;
   });
 }

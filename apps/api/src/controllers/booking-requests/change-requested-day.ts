@@ -6,6 +6,7 @@ import { bookingSchema } from "./schemas.js";
 import { body, errors, json } from "./http.js";
 
 const revision = z.iso.datetime({ offset: true });
+
 export const changeRequestedDayRoute = createRoute({
   method: "post",
   path: "/booking-requests/{id}/days/{dayId}/requested-change",
@@ -37,6 +38,7 @@ export const changeRequestedDayRoute = createRoute({
     ...errors,
   },
 });
+
 export const changeRequestedDayRouteHandler: AppRouteHandler<
   typeof changeRequestedDayRoute
 > = async (c) => {
@@ -48,6 +50,8 @@ export const changeRequestedDayRouteHandler: AppRouteHandler<
     c.get("session").user.id,
     c.req.valid("json"),
   );
+
   if ("message" in result) return jsonError(c, result.message, result.status);
+
   return c.json({ bookingRequest: result }, 200);
 };
