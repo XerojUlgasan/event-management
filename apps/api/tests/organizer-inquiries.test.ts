@@ -327,13 +327,13 @@ test("organizer details enforce tenant access, preserve legacy profile and detec
   await pool.query("delete from organizers where id = $1", [privateId]);
 });
 
-const submission = () => ({
+const submission = (packageId = alphaPackageId) => ({
   submissionKey: randomUUID(),
   eventType: "Anniversary",
   contactName: "Test Buyer",
   phoneNumber: "09171234567",
   timeZone: "Asia/Manila",
-  requestedDays: [{ date: "2099-07-08", guestCount: 55 }],
+  requestedDays: [{ date: "2099-07-08", guestCount: 55, packageId }],
   budget: "15000 PHP",
   notes: "Garden setup",
 });
@@ -1035,6 +1035,7 @@ test("inquiry rejects flexible dates and invalid daily selections without partia
   };
 
   for (const invalid of [
+    { requestedDays: [day, { date: "2099-07-09", services: [] }] },
     { requestedDays: [] },
     {
       requestedDays: [day],
@@ -2524,7 +2525,16 @@ async function expectDeskResponse(
 async function submitDeskInquiry(organizerId = alphaId, customer = buyer) {
   return expectDeskResponse(
     request(`/organizers/${organizerId}/inquiries`, customer, {
-      ...submission(),
+      ...submission(organizerId === betaId ? betaPackageId : alphaPackageId),
+      ...(organizerId === alphaId && {
+        requestedDays: [
+          {
+            date: "2099-07-08",
+            guestCount: 55,
+            services: [{ serviceId: alphaServiceId }],
+          },
+        ],
+      }),
       notes: "Inquiry desk test",
     }),
     201,
@@ -3578,7 +3588,13 @@ test("Messages inquiry promotes the reviewed draft in place and safely replays t
   const custom = {
     ...submission(),
     conversationId: otherThread.id,
-    requestedDays: [{ date: "2099-07-10", guestCount: 40 }],
+    requestedDays: [
+      {
+        date: "2099-07-10",
+        guestCount: 40,
+        services: [{ serviceId: services[1].id }],
+      },
+    ],
   };
   const responses = await Promise.all([
     request(path, catalogCustomer, custom),
@@ -4362,7 +4378,9 @@ test("submission evidence fixes source across retries and scopes inquiry-only ac
     contactName: "Evidence Buyer",
     phoneNumber: "+639171234567",
     timeZone: "Asia/Manila",
-    requestedDays: [{ date: "2099-09-03", guestCount: 25 }],
+    requestedDays: [
+      { date: "2099-09-03", guestCount: 25, packageId: alphaPackageId },
+    ],
   };
   const storefrontPath = `/organizers/${alphaId}/inquiries`;
   const first = await request(storefrontPath, buyer, base);

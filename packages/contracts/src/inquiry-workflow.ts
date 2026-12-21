@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   bookingDraftFieldsSchema,
+  eventDaySelectionRequired,
+  hasEventDaySelection,
   requestedDaySchema,
 } from "./booking-draft.js";
 import {
@@ -54,10 +56,7 @@ export function hasDayVenue(day: Pick<PlanningDay, "venueId">) {
 }
 
 export function inquiryPlanningScope(day: PlanningDay) {
-  return {
-    available:
-      day.packageId !== null || hasDayVenue(day) || day.services.length > 0,
-  };
+  return { available: hasEventDaySelection(day) };
 }
 
 export function applicableInquiryDayChecks(
@@ -95,7 +94,8 @@ export const eventDayPlanSchema = z
     ({ startsAt, endsAt }) =>
       !startsAt || !endsAt || Date.parse(endsAt) > Date.parse(startsAt),
     { message: "End must be after start", path: ["endsAt"] },
-  );
+  )
+  .refine(hasEventDaySelection, { message: eventDaySelectionRequired });
 
 export const inquiryClosureReasonSchema = z.enum([
   "date_unavailable",

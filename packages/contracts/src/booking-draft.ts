@@ -76,6 +76,17 @@ const dayServices = z
     "Choose each service only once per day",
   );
 
+export const eventDaySelectionRequired =
+  "Choose at least one package, venue, or service for this day.";
+
+export function hasEventDaySelection(day: {
+  packageId?: string | null;
+  venueId?: string | null;
+  services?: readonly unknown[];
+}) {
+  return Boolean(day.packageId || day.venueId || day.services?.length);
+}
+
 export const requestedDaySchema = z.strictObject({
   eventDayId: id.optional(),
   date,
@@ -99,7 +110,12 @@ function uniqueDays(days: { date: string; eventDayId?: string }[]) {
 }
 
 export const requestedDaysSchema = z
-  .array(requestedDaySchema)
+  .array(
+    requestedDaySchema.refine(hasEventDaySelection, {
+      message: eventDaySelectionRequired,
+      path: ["selections"],
+    }),
+  )
   .min(1)
   .max(366)
   .refine(uniqueDays, "Choose distinct dates and day IDs");

@@ -178,10 +178,6 @@
   margin-inline-start: -0.75rem;
 }
 
-.inquiry-inline-service-tiles {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
-}
-
 .inquiry-inline-tile,
 .inquiry-planning-picker-results .inquiry-planning-picker-result {
   display: grid;

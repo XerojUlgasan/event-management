@@ -225,6 +225,15 @@ function WorkflowContent({
       retry.current = null;
       setState(next);
 
+      if (action.kind === "save_day" && !action.eventDayId) {
+        const added = next.days.find(
+          ({ date, status }) =>
+            date === action.day.date && status === "requested",
+        );
+
+        if (added) onSelectDay(added.id);
+      }
+
       if (dayWrite && dayCommand) setDayCommand(undefined);
 
       if (

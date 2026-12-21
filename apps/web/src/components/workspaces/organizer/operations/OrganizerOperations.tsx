@@ -311,9 +311,12 @@ function InquiryDetails({
   );
 
   useEffect(() => {
-    if (!bookingRequest.eventDays.some(({ id }) => id === selectedDayId))
-      setSelectedDayId(bookingRequest.eventDays[0]?.id);
-  }, [bookingRequest.eventDays, selectedDayId]);
+    setSelectedDayId((current) =>
+      bookingRequest.eventDays.some(({ id }) => id === current)
+        ? current
+        : bookingRequest.eventDays[0]?.id,
+    );
+  }, [bookingRequest.eventDays]);
   const inquiryId = bookingRequest.id;
 
   const activeTab = panels.some(({ value }) => value === tab)

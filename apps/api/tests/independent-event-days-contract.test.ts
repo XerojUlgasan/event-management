@@ -99,6 +99,46 @@ test("dated submissions retain each day's selections and allow shared catalog it
   );
 });
 
+test("each submitted day needs a selection, while a draft may collect it later", () => {
+  const emptyDay = { date: "2027-01-17", guestCount: 30 };
+  const packageOnly = { ...days[0], venueId: null, services: [] };
+  const venueOnly = { ...days[1], packageId: null, services: [] };
+  const servicesOnly = {
+    ...emptyDay,
+    services: [{ serviceId: ids.service }],
+  };
+  const requestedDays = [packageOnly, venueOnly, servicesOnly];
+
+  assert.equal(
+    createBookingRequestSchema.safeParse({ ...inquiry, requestedDays }).success,
+    true,
+  );
+  assert.equal(
+    organizerInquirySchema.safeParse({ ...inquiry, requestedDays }).success,
+    true,
+  );
+  assert.equal(
+    organizerInquirySchema.safeParse({
+      ...inquiry,
+      requestedDays: [packageOnly, emptyDay],
+    }).success,
+    false,
+  );
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...inquiry,
+      requestedDays: [packageOnly, emptyDay],
+    }).success,
+    false,
+  );
+  assert.equal(
+    bookingDraftFieldsSchema.safeParse({
+      requestedDays: [{ ...emptyDay, eventDayId: ids.first }],
+    }).success,
+    true,
+  );
+});
+
 test("submitted days reject missing, impossible, flexible, duplicate and legacy inputs", () => {
   for (const invalid of [
     [],
@@ -230,6 +270,7 @@ const workflow = (action: unknown) =>
   });
 
 test("workflow actions use event day IDs, specific dates and valid clocks", () => {
+  const selectedDay = { ...baseDay, packageId: ids.package };
   const overnight = {
     startsAt: "2027-01-15T20:00:00+08:00",
     endsAt: "2027-01-16T01:00:00+08:00",
@@ -253,13 +294,18 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
   );
   assert.equal(
     workflow({ kind: "save_day", eventDayId: ids.first, day: baseDay }).success,
+    false,
+  );
+  assert.equal(
+    workflow({ kind: "save_day", eventDayId: ids.first, day: selectedDay })
+      .success,
     true,
   );
   assert.equal(
     workflow({
       kind: "move_day",
       eventDayId: ids.first,
-      day: { ...baseDay, ...overnight },
+      day: { ...selectedDay, ...overnight },
       checks: { date_and_crew: { status: "works", note: null } },
     }).success,
     true,
@@ -268,7 +314,7 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
     workflow({
       kind: "move_day",
       eventDayId: ids.first,
-      day: baseDay,
+      day: selectedDay,
       checks: { date_and_crew: { status: "works", note: null } },
     }).success,
     false,
@@ -301,7 +347,7 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
     workflow({
       kind: "save_day",
       eventDayId: ids.first,
-      day: { ...baseDay, startsAt: "25:99" },
+      day: { ...selectedDay, startsAt: "25:99" },
     }).success,
     false,
   );
