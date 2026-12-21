@@ -7,7 +7,12 @@ import {
   type IconName,
 } from "@event-management/ui";
 
-export type DemoNavItem = { href: string; label: string; icon: IconName };
+export type DemoNavItem = {
+  href: string;
+  label: string;
+  icon: IconName;
+  count?: number;
+};
 
 export function DemoWorkspaceShell({
   title,
@@ -76,7 +81,7 @@ export function DemoWorkspaceShell({
                 className="side-nav"
                 aria-label={`${title} navigation`}
               >
-                {nav.map(({ href, label, icon }) => (
+                {nav.map(({ href, label, icon, count }) => (
                   <a
                     key={href}
                     href={href}
@@ -84,6 +89,7 @@ export function DemoWorkspaceShell({
                   >
                     <Icon name={icon} size={17} />
                     {label}
+                    {count !== undefined && <Badge tone="cream">{count}</Badge>}
                   </a>
                 ))}
               </nav>
