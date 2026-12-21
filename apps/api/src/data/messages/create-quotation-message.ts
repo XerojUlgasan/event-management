@@ -18,8 +18,11 @@ export async function createQuotationMessageData(
         .onRef("booking.organizer_id", "=", "conversation.organizer_id")
         .onRef("booking.customer_id", "=", "conversation.customer_id"),
     )
-    .innerJoin("event_days as day", "day.booking_request_id", "booking.id")
-    .innerJoin("event_days_quotations as quote", "quote.event_day_id", "day.id")
+    .innerJoin(
+      "booking_quotations as quote",
+      "quote.booking_request_id",
+      "booking.id",
+    )
     .select(["conversation.id", "conversation.customer_id"])
     .where("booking.id", "=", bookingId)
     .where("booking.submitted_at", "is not", null)

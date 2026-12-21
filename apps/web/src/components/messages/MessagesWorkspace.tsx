@@ -148,13 +148,11 @@ export function MessagesWorkspace({
   localAiReplyPending = false,
   localImageFiles,
   requestedQuotationId,
-  requestedQuotationDayId,
   onBookingSubmitted,
   onBookingClosed,
   organizerWorkspace,
 }: {
   requestedQuotationId?: string | null;
-  requestedQuotationDayId?: string | null;
   organizerWorkspace?: { id: string; name: string };
   onBookingSubmitted?: (conversationId: string) => void;
   onBookingClosed?: () => void;
@@ -221,18 +219,15 @@ export function MessagesWorkspace({
   const [selectedQuotation, setSelectedQuotation] = useState<{
     conversationId: string;
     quotationId: string;
-    eventDayId: string;
   } | null>(null);
-  const linkedQuotation = requestedQuotationId && requestedQuotationDayId;
-  const visibleQuotation =
-    requestedQuotationId && requestedQuotationDayId
-      ? {
-          quotationId: requestedQuotationId,
-          eventDayId: requestedQuotationDayId,
-        }
-      : selectedQuotation?.conversationId === activeId
-        ? selectedQuotation
-        : null;
+  const linkedQuotation = requestedQuotationId;
+  const visibleQuotation = requestedQuotationId
+    ? {
+        quotationId: requestedQuotationId,
+      }
+    : selectedQuotation?.conversationId === activeId
+      ? selectedQuotation
+      : null;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const newChatDraftKey = newChatOrganizer
     ? `new:${newChatOrganizer.slug}`
@@ -1052,7 +1047,7 @@ export function MessagesWorkspace({
           )}
           {messages.map((message, index) => {
             const mine = message.senderRole === viewerRole;
-            const { quotationId, eventDayId } = message;
+            const { quotationId } = message;
             const showDay =
               index === 0 ||
               dayKey(message.createdAt) !==
@@ -1069,7 +1064,7 @@ export function MessagesWorkspace({
                   className={`message ${mine ? "customer-message" : "bot"}`}
                   data-message-id={message.id}
                 >
-                  {quotationId && eventDayId && active?.bookingRequestId ? (
+                  {quotationId && active?.bookingRequestId ? (
                     <div className="message-quotation">
                       <span className="message-quotation-icon">
                         <Icon name="clipboard" size={22} />
@@ -1083,7 +1078,6 @@ export function MessagesWorkspace({
                             setSelectedQuotation({
                               conversationId: active.id,
                               quotationId,
-                              eventDayId,
                             })
                           }
                         >
@@ -1196,9 +1190,8 @@ export function MessagesWorkspace({
           }}
         >
           <Quotations
-            key={`${visibleQuotation.eventDayId}:${visibleQuotation.quotationId}`}
+            key={visibleQuotation.quotationId}
             quotationId={visibleQuotation.quotationId}
-            eventDayId={visibleQuotation.eventDayId}
             bookingId={active.bookingRequestId}
             organizerId={organizerWorkspace?.id}
             admin={!isTeam}

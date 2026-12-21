@@ -6,9 +6,8 @@ export function visibleNotification(userId: string) {
   return sql<boolean>`case
     when notifications.type = 'quotation_sent'
     then exists (
-      select 1 from event_days_quotations quote
-      join event_days day on day.id = quote.event_day_id
-      join booking_requests booking on booking.id = day.booking_request_id
+      select 1 from booking_quotations quote
+      join booking_requests booking on booking.id = quote.booking_request_id
       join messages message on message.quotation_id = quote.id
       join conversations conversation on conversation.id = message.conversation_id
       where quote.id = notifications.source_event_id
@@ -21,7 +20,6 @@ export function visibleNotification(userId: string) {
         and conversation.organizer_id = booking.organizer_id
         and notifications.payload->>'quotationId' = quote.id::text
         and notifications.payload->>'bookingRequestId' = booking.id::text
-        and notifications.payload->>'eventDayId' = day.id::text
         and notifications.payload->>'conversationId' = conversation.id::text
         and notifications.payload->>'version' = quote.version::text
     )

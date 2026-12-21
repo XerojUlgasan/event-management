@@ -1,5 +1,6 @@
 import type {
-  Quotation,
+  BookingQuotation,
+  QuotationResponseInput,
   QuotationDraft,
   QuotationPreparation,
   QuotationHistory,
@@ -21,9 +22,11 @@ const quote = (id: string) => `/quotations/${encodeURIComponent(id)}`;
 export const getQuotations = (
   id: string,
   admin: boolean,
-  options: { eventDayId: string; cursor?: string; organizerId?: string },
+  options: { quotationId?: string; cursor?: string; organizerId?: string } = {},
 ) => {
-  const query = new URLSearchParams({ eventDayId: options.eventDayId });
+  const query = new URLSearchParams();
+
+  if (options.quotationId) query.set("quotationId", options.quotationId);
 
   if (options.cursor) query.set("cursor", options.cursor);
 
@@ -40,7 +43,10 @@ export const getQuotations = (
 };
 
 export const getQuotation = (id: string) =>
-  request<{ quotation: Quotation }>(quote(id));
+  request<{ quotation: BookingQuotation }>(quote(id));
+
+export const respondToQuotation = (id: string, body: QuotationResponseInput) =>
+  request<{ quotation: BookingQuotation }>(quote(id) + "/response", body);
 
 export const prepareQuotation = (
   id: string,
@@ -98,13 +104,13 @@ export const sendQuotation = (
   organizerId?: string,
 ) =>
   organizerId
-    ? organizerInquiryRequest<{ quotation: Quotation }>(
+    ? organizerInquiryRequest<{ quotation: BookingQuotation }>(
         organizerId,
         id,
         "/quotations/send",
         body,
       )
-    : request<{ quotation: Quotation }>(
+    : request<{ quotation: BookingQuotation }>(
         `/admin/booking-requests/${encodeURIComponent(id)}/quotations/send`,
         body,
       );

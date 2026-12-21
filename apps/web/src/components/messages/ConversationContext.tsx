@@ -217,17 +217,19 @@ export function ConversationContext({
         view !== "details" &&
         (day ? (
           <>
-            <Select
-              aria-label="Event day"
-              value={day.id}
-              onChange={(event) => setEventDayId(event.target.value)}
-            >
-              {booking.eventDays.map(({ id, date }, index) => (
-                <option key={id} value={id}>
-                  Day {index + 1} · {bookingDate(date)}
-                </option>
-              ))}
-            </Select>
+            {view === "package" && (
+              <Select
+                aria-label="Event day"
+                value={day.id}
+                onChange={(event) => setEventDayId(event.target.value)}
+              >
+                {booking.eventDays.map(({ id, date }, index) => (
+                  <option key={id} value={id}>
+                    Day {index + 1} · {bookingDate(date)}
+                  </option>
+                ))}
+              </Select>
+            )}
             {view === "package" ? (
               <BookingPackage
                 key={day.id}
@@ -240,8 +242,7 @@ export function ConversationContext({
               <Quotations
                 key={day.id}
                 bookingId={bookingId}
-                eventDayId={day.id}
-                eventDate={day.date}
+
                 admin={admin}
                 readOnly
                 organizerId={organizerId}

@@ -222,13 +222,16 @@ export async function dailyBasis(
   const offer = await findLatestSentQuotation(db, dayId);
 
   const draft = await db
-    .selectFrom("event_days_quotations")
-    .selectAll()
-    .select(utcTimestampSql("updated_at").as("revision_timestamp"))
-    .where("event_day_id", "=", dayId)
-    .where("status", "=", "draft")
-    .$if(Boolean(offer), (q) => q.where("version", ">", offer!.version))
-    .orderBy("version", "desc")
+    .selectFrom("event_days_quotations as q")
+    .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
+    .selectAll("q")
+    .select([
+      "bq.version",
+      "bq.terms",
+      utcTimestampSql("q.updated_at").as("revision_timestamp"),
+    ])
+    .where("q.event_day_id", "=", dayId)
+    .where("bq.status", "=", "draft")
     .executeTakeFirst();
 
   return {
@@ -315,6 +318,18 @@ export function validateBasis(
     );
 
     if (
+      original &&
+      (item.fixedPriceMinor !== original.fixedPriceMinor ||
+        item.includedHours !== original.includedHours ||
+        item.hourlyRateMinor !== original.hourlyRateMinor ||
+        item.totalHours !== original.totalHours)
+    )
+      return serviceError(
+        `Pricing for ${item.name} must match the selected event day`,
+        400,
+      );
+
+    if (
       original?.fixedPriceMinor === null &&
       item.fixedPriceMinor === 0 &&
       item.hourlyRateMinor === null
@@ -340,7 +355,41 @@ export async function writeDraft(
   input: SaveQuotationDraftInput,
 ) {
   const id = basis.draft?.id ?? randomUUID();
-  let version = basis.draft?.version;
+  let header = await trx
+    .selectFrom("booking_quotations")
+    .select(["id", "version"])
+    .where("booking_request_id", "=", basis.day.booking_request_id)
+    .where("status", "=", "draft")
+    .executeTakeFirst();
+
+  if (!header) {
+    const previous = await trx
+      .selectFrom("booking_quotations")
+      .select(["id", "version"])
+      .where("booking_request_id", "=", basis.day.booking_request_id)
+      .where("status", "=", "sent")
+      .executeTakeFirst();
+    const max = await trx
+      .selectFrom("booking_quotations")
+      .select(sql<number>`coalesce(max(version), 0)::int`.as("version"))
+      .where("booking_request_id", "=", basis.day.booking_request_id)
+      .executeTakeFirstOrThrow();
+    header = { id: randomUUID(), version: max.version + 1 };
+    await trx
+      .insertInto("booking_quotations")
+      .values({
+        id: header.id,
+        booking_request_id: basis.day.booking_request_id,
+        version: header.version,
+        status: "draft",
+        currency: "PHP",
+        terms: input.terms,
+        previous_quotation_id: previous?.id ?? null,
+        created_by: actor,
+      })
+      .execute();
+  }
+
   const oldItems = basis.draft
     ? await trx
         .selectFrom("event_days_quotations_items")
@@ -348,47 +397,51 @@ export async function writeDraft(
         .where("quotation_id", "=", id)
         .execute()
     : [];
+  const snapshot = {
+    eventDate: basis.day.event_date_text,
+    guestCount: basis.day.guest_count,
+    setup: basis.day.setup,
+    startsAt: basis.day.starts_at?.toISOString() ?? null,
+    endsAt: basis.day.ends_at?.toISOString() ?? null,
+    scopeRevision: basis.scopeRevision,
+    pricingRevision: basis.pricingRevision,
+  };
 
   if (basis.draft) {
     await trx
       .updateTable("event_days_quotations")
       .set({
-        terms: input.terms,
         revision_reason: input.revisionReason,
+        reviewed_at: input.reviewed ? new Date() : null,
+        day_snapshot: JSON.stringify(snapshot),
         updated_at: sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 microsecond')`,
       })
       .where("id", "=", id)
-      .where("status", "=", "draft")
       .executeTakeFirstOrThrow();
     await trx
       .deleteFrom("event_days_quotations_items")
       .where("quotation_id", "=", id)
       .execute();
   } else {
-    const versionRow = await trx
-      .selectFrom("event_days_quotations")
-      .select(sql<number>`coalesce(max(version), 0)::int`.as("version"))
-      .where("event_day_id", "=", basis.day.id)
-      .executeTakeFirstOrThrow();
-    version = versionRow.version + 1;
     await trx
       .insertInto("event_days_quotations")
       .values({
         id,
         event_day_id: basis.day.id,
-        version,
-        status: "draft",
-        currency: "PHP",
-        terms: input.terms,
-        previous_quotation_id: basis.offer?.id ?? null,
+        booking_quotation_id: header.id,
         revision_reason: input.revisionReason,
-        created_by: actor,
-        sent_at: null,
-        superseded_at: null,
+        reviewed_at: input.reviewed ? new Date() : null,
+        day_snapshot: JSON.stringify(snapshot),
         updated_at: sql<Date>`clock_timestamp()`,
       })
       .execute();
   }
+
+  await trx
+    .updateTable("booking_quotations")
+    .set({ terms: input.terms, updated_at: new Date() })
+    .where("id", "=", header.id)
+    .execute();
 
   const canonical = new Map(
     basis.items.map((item) => [
@@ -423,7 +476,7 @@ export async function writeDraft(
             venue_id: item.venueId,
             service_id: item.serviceId,
             name: original?.name ?? item.name,
-            description: original?.description ?? item.description,
+            description: original ? original.description : item.description,
             fixed_price_minor: String(item.fixedPriceMinor!),
             included_hours:
               item.includedHours === null ? null : String(item.includedHours),
@@ -447,7 +500,7 @@ export async function writeDraft(
 
   return {
     id,
-    version: version!,
+    version: header.version,
     revision: draftRevision(id, saved.revision_timestamp),
   };
 }

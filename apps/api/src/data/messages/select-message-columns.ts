@@ -13,10 +13,9 @@ export const handoffAcknowledgementSelection = sql<boolean>`exists (
     and handoff.status = 'succeeded'
 )`.as("handoff_acknowledgement");
 
-export const deliveredQuotationDaySelection = sql<string | null>`(
-  select quote.event_day_id from event_days_quotations quote
-  join event_days day on day.id = quote.event_day_id
-  join booking_requests booking on booking.id = day.booking_request_id
+export const deliveredQuotationSelection = sql<string | null>`(
+  select quote.id from booking_quotations quote
+  join booking_requests booking on booking.id = quote.booking_request_id
   join conversations conversation on conversation.id = m.conversation_id
   where quote.id = m.quotation_id
     and quote.status in ('sent', 'superseded') and quote.sent_at is not null
@@ -24,7 +23,7 @@ export const deliveredQuotationDaySelection = sql<string | null>`(
     and conversation.booking_request_id = booking.id
     and conversation.organizer_id = booking.organizer_id
     and conversation.customer_id = booking.customer_id
-)`.as("quotation_event_day_id");
+)`.as("quotation_id");
 
 export function selectMessageColumnsData(db: Database, conversationId: string) {
   return db
@@ -42,8 +41,7 @@ export function selectMessageColumnsData(db: Database, conversationId: string) {
       "m.sender_id",
       "m.sender_role",
       "m.body",
-      "m.quotation_id",
-      deliveredQuotationDaySelection,
+      deliveredQuotationSelection,
       "m.inquiry_milestone",
       "m.shared_catalog",
       "m.catalog_browse",

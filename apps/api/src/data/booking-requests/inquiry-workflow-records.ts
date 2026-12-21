@@ -36,11 +36,16 @@ export async function recordDayQuotationReviews(
 
   const quote = await trx
     .selectFrom("event_days_quotations as quote")
+    .innerJoin(
+      "booking_quotations as header",
+      "header.id",
+      "quote.booking_quotation_id",
+    )
     .innerJoin("event_days as day", "day.id", "quote.event_day_id")
     .select("quote.id")
     .where("day.booking_request_id", "=", input.bookingId)
     .where("day.id", "=", input.eventDayId)
-    .where("quote.status", "=", "sent")
+    .where("header.status", "=", "sent")
     .executeTakeFirst();
 
   if (!quote) return;

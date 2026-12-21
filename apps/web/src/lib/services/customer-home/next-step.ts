@@ -68,7 +68,7 @@ async function unreadQuotation(
 
       if (notification.type !== "quotation_sent") continue;
 
-      const { quotationId, conversationId, version, bookingRequestId, eventDayId } =
+      const { quotationId, conversationId, version, bookingRequestId } =
         notification.payload;
 
       try {
@@ -77,7 +77,8 @@ async function unreadQuotation(
         // The API keeps superseded versions readable as history.
         if (
           quotation.status !== "sent" ||
-          quotation.eventDayId !== eventDayId ||
+          !quotation.canRespond ||
+          quotation.bookingRequestId !== bookingRequestId ||
           quotation.version !== version
         )
           continue;
@@ -87,20 +88,23 @@ async function unreadQuotation(
             ? latestBooking
             : (await getMyBookingRequest(bookingRequestId)).bookingRequest;
 
-        const day = booking.eventDays.find(({ id }) => id === eventDayId);
+        const day = quotation.days[0];
 
         if (!day || !isOpenRequest(booking)) continue;
 
         return {
           eventType: booking.eventType,
-          requestedDate: day.date,
+          requestedDate: day.eventDate,
           title: "Your quotation is ready to review",
           description:
             "See the pricing and details the team sent for your request.",
           action: {
             kind: "quotation",
             label: "View quotation",
-            path: customerConversationPath(conversationId, notification.payload),
+            path: customerConversationPath(
+              conversationId,
+              notification.payload,
+            ),
             notificationId: notification.id,
           },
         };
@@ -119,10 +123,7 @@ export async function loadCustomerHomeStep(): Promise<CustomerHomeStep> {
   const { booking, hasHistory } = await latestOpenRequest();
 
   if (booking?.status === "needs_details") {
-    const { conversations } = await getMyConversations(
-      undefined,
-      booking.id,
-    );
+    const { conversations } = await getMyConversations(undefined, booking.id);
 
     const linked = conversations.find(
       (item) => item.bookingRequestId === booking.id,
