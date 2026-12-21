@@ -429,10 +429,6 @@
   accent-color: var(--accent);
 }
 
-.inquiry-reply-actions > button[type="submit"] {
-  margin-inline-start: auto;
-}
-
 .inquiry-attachment {
   display: grid;
   gap: 0.375rem;

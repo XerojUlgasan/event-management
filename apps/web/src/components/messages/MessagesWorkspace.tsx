@@ -671,6 +671,7 @@ export function MessagesWorkspace({
     <>
       {isTeam && onNewChat && (
         <div className="messages-sidebar-head">
+          {modernWorkspace && <h2>Conversations</h2>}
           <Button
             variant="secondary"
             type="button"
@@ -1231,128 +1232,117 @@ export function MessagesWorkspace({
     <MessagesLayout
       className="customer-messages"
       modern={modernWorkspace}
-      desktopView={newChatRequested ? "draft" : activeId ? "thread" : "inbox"}
       threadOpen={conversationOpen}
       inboxRef={inbox}
       inbox={conversationList}
       details={details}
     >
-      {() => (
-        <>
-          {renderConversation()}
-          <div
-            className={
-              newConversation ? "messages-welcome" : "messages-composer-area"
-            }
-          >
-            {newConversation && (
-              <div className="messages-welcome-intro">
-                {(showOrganizerPicker || canChangeRecipient) && (
-                  <MessageBack onClick={onBack} />
+      {renderConversation()}
+      <div
+        className={
+          newConversation ? "messages-welcome" : "messages-composer-area"
+        }
+      >
+        {newConversation && (
+          <div className="messages-welcome-intro">
+            {modernWorkspace && <MessageBack onClick={onBack} />}
+            <h2 ref={welcomeHeading} tabIndex={-1}>
+              What are you planning?
+            </h2>
+            {showOrganizerPicker ? (
+              <p id={organizerInstructionId}>Choose an organizer to start.</p>
+            ) : (
+              <p>
+                <span>
+                  Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or your
+                  event.
+                </span>
+                {onChangeNewChatRecipient && (
+                  <Button
+                    variant="plain"
+                    size="small"
+                    onClick={() => {
+                      setSendError("");
+                      onChangeNewChatRecipient();
+                    }}
+                    disabled={newChatBusy}
+                  >
+                    Change recipient
+                  </Button>
                 )}
-                <h2 ref={welcomeHeading} tabIndex={-1}>
-                  What are you planning?
-                </h2>
-                {showOrganizerPicker ? (
-                  <p id={organizerInstructionId}>
-                    Choose an organizer to start.
-                  </p>
-                ) : (
-                  <p>
-                    <span>
-                      Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or
-                      your event.
-                    </span>
-                    {onChangeNewChatRecipient && (
-                      <Button
-                        variant="plain"
-                        size="small"
-                        onClick={() => {
-                          setSendError("");
-                          onChangeNewChatRecipient();
-                        }}
-                        disabled={newChatBusy}
-                      >
-                        Change recipient
-                      </Button>
-                    )}
-                  </p>
-                )}
-              </div>
-            )}
-            {newChatOrganizerPicker}
-            {sendError && (
-              <p className="messages-send-error" role="alert">
-                {sendError}
               </p>
             )}
-
-            <MessageComposer
-              onSubmit={(event) => {
-                event.preventDefault();
-                void send();
-              }}
-            >
-              <span id={composerShortcutId} className="sr-only">
-                Enter to send. Shift plus Enter for a new line.
-              </span>
-              <MessageAttachments
-                files={files}
-                textOnly={!!organizerWorkspace || active?.textOnly === true}
-                onChange={(next) =>
-                  draftKey !== null &&
-                  setFileDrafts((previous) => ({
-                    ...previous,
-                    [draftKey]: next,
-                  }))
-                }
-                disabled={composerDisabled || (newConversation && newChatBusy)}
-              >
-                <Textarea
-                  variant="plain"
-                  ref={composer}
-                  rows={1}
-                  aria-label="Write a message"
-                  aria-describedby={
-                    showOrganizerPicker
-                      ? organizerInstructionId
-                      : composerShortcutId
-                  }
-                  placeholder={newConversation ? "Ask a question…" : "Message…"}
-                  value={draft}
-                  disabled={composerDisabled}
-                  readOnly={newConversation && newChatBusy}
-                  maxLength={MAX_MESSAGE_BODY_LENGTH}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                />
-                <Button
-                  type="submit"
-                  className="message-send"
-                  icon="arrow"
-                  pending={newConversation ? newChatBusy : !isTeam && sending}
-                  aria-label="Send message"
-                  title="Send message"
-                  disabled={
-                    composerDisabled || (!draft.trim() && !files.length)
-                  }
-                >
-                  <span>Send</span>
-                </Button>
-              </MessageAttachments>
-            </MessageComposer>
           </div>
-        </>
-      )}
+        )}
+        {newChatOrganizerPicker}
+        {sendError && (
+          <p className="messages-send-error" role="alert">
+            {sendError}
+          </p>
+        )}
+
+        <MessageComposer
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          <span id={composerShortcutId} className="sr-only">
+            Enter to send. Shift plus Enter for a new line.
+          </span>
+          <MessageAttachments
+            files={files}
+            textOnly={!!organizerWorkspace || active?.textOnly === true}
+            onChange={(next) =>
+              draftKey !== null &&
+              setFileDrafts((previous) => ({
+                ...previous,
+                [draftKey]: next,
+              }))
+            }
+            disabled={composerDisabled || (newConversation && newChatBusy)}
+          >
+            <Textarea
+              variant="plain"
+              ref={composer}
+              rows={1}
+              aria-label="Write a message"
+              aria-describedby={
+                showOrganizerPicker
+                  ? organizerInstructionId
+                  : composerShortcutId
+              }
+              placeholder={newConversation ? "Ask a question…" : "Message…"}
+              value={draft}
+              disabled={composerDisabled}
+              readOnly={newConversation && newChatBusy}
+              maxLength={MAX_MESSAGE_BODY_LENGTH}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <Button
+              type="submit"
+              className="message-send"
+              icon="arrow"
+              pending={newConversation ? newChatBusy : !isTeam && sending}
+              aria-label="Send message"
+              title="Send message"
+              disabled={composerDisabled || (!draft.trim() && !files.length)}
+            >
+              <span>Send</span>
+            </Button>
+          </MessageAttachments>
+        </MessageComposer>
+      </div>
     </MessagesLayout>
   );
 }

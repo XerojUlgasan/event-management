@@ -76,7 +76,9 @@ test("storefront package preselection survives two-day review and submission", a
       name: "Tell us about your event",
     });
     await wizard.getByRole("radio", { name: "Wedding" }).check();
-    await wizard.getByLabel("Contact name").fill(`Booking E2E ${crypto.randomUUID()}`);
+    await wizard
+      .getByLabel("Contact name")
+      .fill(`Booking E2E ${crypto.randomUUID()}`);
     await wizard.getByLabel("Phone number").fill("09171234567");
     await wizard.getByRole("button", { name: "Continue" }).click();
     await page.getByLabel("Number of event days").fill("2");
@@ -168,14 +170,7 @@ test("Messages opens the shared booking wizard", async ({ page }) => {
   try {
     await page.goto(`/app/messages?storefront=${slug}`);
     const newChat = page.getByRole("button", { name: "New chat", exact: true });
-    const showConversations = page.getByRole("button", {
-      name: /^(Show conversations|Keep conversations open)$/,
-    });
-
-    await expect(newChat.or(showConversations).first()).toBeVisible();
-
-    if (await showConversations.isVisible()) await showConversations.click();
-
+    await expect(newChat).toBeVisible();
     await newChat.click();
     await page
       .getByRole("button", { name: "Chat with Dapithapon Coastal Events" })

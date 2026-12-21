@@ -82,6 +82,7 @@ import "../../../../styles/workspaces/organizer/quotations.css";
 import {
   organizerBookingHref,
   organizerConversationHref,
+  organizerMessagesHref,
   organizerMessagesLocation,
   organizerPreparationHref,
   organizerWorkspaceHref,
@@ -250,6 +251,76 @@ const inquiryFilters = [
   { value: "follow_up_due", label: "Follow-up due" },
   { value: "history", label: "History" },
 ] as const;
+
+function MessageOptions({
+  label,
+  active,
+  children,
+  icon = "more",
+}: {
+  label: string;
+  active?: boolean;
+  icon?: "more" | "filter";
+  children: (close: () => void) => ReactNode;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function dismiss(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !trigger.current?.parentElement?.contains(event.target)
+      )
+        setOpen(false);
+    }
+
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+
+  return (
+    <div
+      className="organizer-message-options"
+      onBlur={(event) => {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <Button
+        ref={trigger}
+        variant="plain"
+        icon={icon}
+        aria-label={label}
+        title={label}
+        aria-expanded={open}
+        aria-controls={id}
+        data-active={active}
+        onClick={() => setOpen(!open)}
+      />
+      <div id={id} className="organizer-options-panel" hidden={!open}>
+        {children(close)}
+      </div>
+    </div>
+  );
+}
 
 type InquiryDetailsTab = "overview" | "planning" | "booking";
 
@@ -634,6 +705,39 @@ function OrganizerMessages({
     setSelection(next);
   }
 
+  function filterButton(
+    item: { value: InquiryFilter; label: string },
+    close?: () => void,
+  ) {
+    return (
+      <Button
+        key={item.value}
+        variant="plain"
+        value={item.value}
+        aria-pressed={filter === item.value}
+        onClick={() => {
+          setFilter(item.value);
+          close?.();
+        }}
+      >
+        <Icon
+          name="check"
+          size={15}
+          className={
+            filter === item.value ? "" : "organizer-filter-check-hidden"
+          }
+        />
+        {item.label}
+        {operation.data && <span>{operation.data.counts[item.value]}</span>}
+      </Button>
+    );
+  }
+
+  function openInbox() {
+    window.history.pushState(null, "", organizerMessagesHref(workspaceHref));
+    setSelection(null);
+  }
+
   const noteRead = useCallback((conversation: ChatConversation) => {
     const { id, lastMessage } = conversation;
     setOpenedThread(conversation);
@@ -659,35 +763,20 @@ function OrganizerMessages({
         inboxRef={inboxPane}
         threadRef={threadPane}
         inboxTabIndex={-1}
-        inboxHeader={(close) => (
+        inboxHeader={
           <header className="organizer-inbox-header">
-            <div className="organizer-inbox-heading">
-              <h2>Conversations</h2>
-              {close}
-            </div>
-            <Select
-              aria-label="Filter conversations"
-              name="conversation-filter"
-              value={filter}
-              onChange={(event) => {
-                const next = inquiryFilters.find(
-                  (item) => item.value === event.target.value,
-                );
-
-                if (next) setFilter(next.value);
-              }}
+            <h2>Conversations</h2>
+            <MessageOptions
+              label="Filter conversations"
+              icon="filter"
+              active={filter !== "all_open"}
             >
-              {inquiryFilters.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                  {operation.data
-                    ? ` (${operation.data.counts[item.value]})`
-                    : ""}
-                </option>
-              ))}
-            </Select>
+              {(close) =>
+                inquiryFilters.map((item) => filterButton(item, close))
+              }
+            </MessageOptions>
           </header>
-        )}
+        }
         inbox={
           <div className="organizer-messages-list">
             <OperationResult operation={operation}>
@@ -741,29 +830,23 @@ function OrganizerMessages({
           </div>
         }
       >
-        {(openInbox) => (
-          <>
-            {selection === null ? (
-              <div className="organizer-messages-placeholder">
-                <Icon name="message" size={26} />
-                <h2>Select a conversation</h2>
-              </div>
-            ) : (
-              <>
-                <OrganizerThread
-                  key={activeKey}
-                  selection={selection}
-                  openInbox={openInbox}
-                  organizerId={organizerId}
-                  organizerSlug={organizerSlug}
-                  canQuote={canQuote}
-                  onRead={noteRead}
-                  onReply={refreshInbox}
-                  refresh={refresh}
-                />
-              </>
-            )}
-          </>
+        {selection === null ? (
+          <div className="organizer-messages-placeholder">
+            <Icon name="message" size={26} />
+            <h2>Select a conversation</h2>
+          </div>
+        ) : (
+          <OrganizerThread
+            key={activeKey}
+            selection={selection}
+            openInbox={openInbox}
+            organizerId={organizerId}
+            organizerSlug={organizerSlug}
+            canQuote={canQuote}
+            onRead={noteRead}
+            onReply={refreshInbox}
+            refresh={refresh}
+          />
         )}
       </MessagesLayout>
     </div>
@@ -958,14 +1041,13 @@ function OrganizerThreadContent({
   } | null>(null);
   const [draft, setDraft] = useState("");
   const [waitForReply, setWaitForReply] = useState(false);
-  const [replyOptionsOpen, setReplyOptionsOpen] = useState(false);
-  const replyOptionsId = useId();
   const [catalog, setCatalog] = useState(false);
   const [attached, setAttached] = useState<InquiryCatalogItem>();
   const [sending, setSending] = useState(false);
   const [clearingWait, setClearingWait] = useState(false);
   const [waitError, setWaitError] = useState("");
   const [error, setError] = useState("");
+  const sendLabel = sending ? "Sending…" : error ? "Retry reply" : "Send reply";
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
   const submission = useRef<{ id: string; reply?: InquiryReply }>(undefined);
@@ -1199,7 +1281,8 @@ function OrganizerThreadContent({
                 aria-haspopup="dialog"
                 onClick={() => setDetails("planning")}
               >
-                Open planning
+                <Icon name="calendar" size={15} />
+                Planning
               </Button>
             )}
           </div>
@@ -1329,22 +1412,6 @@ function OrganizerThreadContent({
           className="organizer-message-compose"
           onSubmit={(event) => void send(event)}
         >
-          <Textarea
-            variant="plain"
-            ref={composer}
-            name="reply"
-            aria-label="Reply"
-            autoComplete="off"
-            placeholder="Write a reply…"
-            value={draft}
-            rows={1}
-            maxLength={MAX_MESSAGE_BODY_LENGTH}
-            readOnly={sending}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              draftChanged();
-            }}
-          />
           {error && (
             <Toast tone="danger" placement="inline">
               {error}
@@ -1369,58 +1436,75 @@ function OrganizerThreadContent({
               </Button>
             </div>
           )}
-          <div className="inquiry-toolbar inquiry-reply-actions">
+          <div className="organizer-reply-row">
             {canWorkInquiry && (
-              <>
-                <Button
-                  className="inquiry-reply-options-toggle"
-                  variant="secondary"
-                  size="small"
-                  aria-expanded={replyOptionsOpen}
-                  aria-controls={replyOptionsId}
-                  onClick={() => setReplyOptionsOpen((value) => !value)}
-                >
-                  Reply options{waitForReply ? " (1)" : ""}
-                </Button>
-                <div
-                  id={replyOptionsId}
-                  className="inquiry-reply-options"
-                  data-expanded={replyOptionsOpen}
-                >
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    disabled={sending}
-                    onClick={() => setCatalog(true)}
-                  >
-                    Share from catalog
-                  </Button>
-                  <label className="inquiry-wait-label">
-                    <Input
+              <MessageOptions
+                label={
+                  waitForReply
+                    ? "Reply options, waiting enabled"
+                    : "Reply options"
+                }
+                active={waitForReply}
+              >
+                {(close) => (
+                  <>
+                    <Button
                       variant="plain"
-                      name="waitForReply"
-                      type="checkbox"
-                      checked={waitForReply}
-                      disabled={sending || clearingWait}
-                      onChange={(event) => {
-                        setWaitForReply(event.target.checked);
-                        draftChanged();
+                      icon="plus"
+                      disabled={sending}
+                      onClick={() => {
+                        close();
+                        setCatalog(true);
                       }}
-                    />
-                    Wait for customer reply
-                  </label>
-                </div>
-              </>
+                    >
+                      Share from catalog
+                    </Button>
+                    <label className="inquiry-wait-label">
+                      <Input
+                        variant="plain"
+                        name="waitForReply"
+                        type="checkbox"
+                        checked={waitForReply}
+                        disabled={sending || clearingWait}
+                        onChange={(event) => {
+                          setWaitForReply(event.target.checked);
+                          close();
+                          draftChanged();
+                        }}
+                      />
+                      Wait for customer reply
+                    </label>
+                  </>
+                )}
+              </MessageOptions>
             )}
+            <Textarea
+              variant="plain"
+              ref={composer}
+              name="reply"
+              aria-label="Reply"
+              autoComplete="off"
+              placeholder="Write a reply…"
+              value={draft}
+              rows={1}
+              maxLength={MAX_MESSAGE_BODY_LENGTH}
+              readOnly={sending}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                draftChanged();
+              }}
+            />
             <Button
               type="submit"
+              size="icon"
+              icon="arrow"
+              aria-label={sendLabel}
+              title={sendLabel}
               disabled={
                 (!draft.trim() && !(canWorkInquiry && attached)) || clearingWait
               }
               pending={sending}
-            >
-              {sending ? "Sending…" : error ? "Retry reply" : "Send reply"}
-            </Button>
+            />
           </div>
         </MessageComposer>
         {catalog && canWorkInquiry && inquiryId && (

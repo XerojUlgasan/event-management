@@ -359,7 +359,7 @@ test("mobile Back restores the customer inbox and stops reading the hidden threa
     act(async () => window.dispatchEvent(new window.Event("focus")));
 
   const inbox = container.querySelector('[aria-label="Conversations"]');
-  assert.ok(inbox.hasAttribute("inert"));
+  assert.equal(window.getComputedStyle(inbox).display, "none");
   await focus();
   assert.deepEqual(reads, ["original", "original"]);
 
@@ -369,7 +369,7 @@ test("mobile Back restores the customer inbox and stops reading the hidden threa
   assert.equal(window.location.pathname, "/app/messages");
   assert.equal(window.location.search, "");
   assert.equal(inbox.hasAttribute("inert"), false);
-  assert.equal(window.getComputedStyle(inbox).visibility, "visible");
+  assert.equal(window.getComputedStyle(inbox).display, "flex");
   const nav = container.querySelector('nav[aria-label="Customer workspace"]');
   assert.notEqual(window.getComputedStyle(nav).display, "none");
   assert.equal(
@@ -380,16 +380,28 @@ test("mobile Back restores the customer inbox and stops reading the hidden threa
   );
 });
 
+test("mobile New chat returns to the general inbox", async (t) => {
+  await renderCustomer(t, { width: 390 });
+  await clickButton("New chat");
+  assert.ok(container.querySelector(".conversation-open .messages-welcome"));
+  await clickButton("Back to conversations");
+  assert.equal(container.querySelector(".conversation-open"), null);
+  assert.ok(container.querySelector(".conversation-row"));
+});
+
 test("opening a booking after New chat replies to its conversation without creating another", async (t) => {
   const lookup = Promise.withResolvers();
   const { posts } = await renderCustomer(t, { bookingLookup: lookup.promise });
-  await clickButton("Show conversations");
+  assert.equal(container.querySelector(".messages-layout-toolbar"), null);
   await clickButton("New chat");
   assert.ok(container.querySelector(".messages-welcome"));
 
   await clickButton("My events");
   assert.equal(window.location.pathname, "/app/events");
-  await clickButton("Open chat for Wedding · Jun 12, 2099");
+  await act(async () =>
+    container.querySelector(".customer-day-menu summary").click(),
+  );
+  await clickButton("Open chat");
   assert.equal(window.location.pathname, "/app/messages");
   assert.equal(window.location.search, "?request=booking");
   assert.equal(container.querySelector("textarea").disabled, true);
