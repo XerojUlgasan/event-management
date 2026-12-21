@@ -61,7 +61,7 @@ function makeEvent(day: OrganizerEventDay, index: number) {
     day,
     ...eventTime(day),
     title: day.eventType?.trim() || "Event inquiry",
-    color: "event-grid-" + palette[index % palette.length],
+    index,
   };
 }
 
@@ -84,12 +84,24 @@ export function ScheduleGrid({
   const dates = useMemo(() => monthDates(month), [month]);
 
   const groups = useMemo(() => groupDays(eventDays), [eventDays]);
+
   const localTimes = eventDays.some(
     (day) => day.timeZone && day.timeZone !== manila,
   );
 
   const next = useNextDay(eventDays);
-  const [selected, setSelected] = useState<ReturnType<typeof makeEvent>>();
+  const [selected, setSelected] = useState<{
+    day: OrganizerEventDay;
+    color: string;
+  }>();
+
+  const anchor = Math.max(
+    0,
+    eventDays.findIndex((day) => day.day >= today),
+  );
+
+  const nextIndex = eventDays.findIndex((day) => day.id === next);
+
   const [view, setView] = useState({ left: 0, width: 0, slot: 76 });
   const { left, width, slot } = view;
   const right = left + width;
@@ -206,8 +218,16 @@ export function ScheduleGrid({
                       <span className="event-grid-blank">No events</span>
                     )}
                     {entries?.map((event) => {
-                      const { day, title, start, end, color } = event;
+                      const { day, title, start, end, index } = event;
                       const isNext = next === day.id;
+                      // Next has its own highlight and does not consume a pastel.
+                      const offset =
+                        index -
+                        anchor -
+                        (nextIndex >= anchor && index > nextIndex ? 1 : 0);
+                      const color =
+                        "event-grid-" +
+                        (isNext ? "sage" : palette.at(offset % palette.length));
                       const x = (start + 0.5) * slot;
                       const finish = (end + 0.5) * slot;
                       const visible =
@@ -265,7 +285,7 @@ export function ScheduleGrid({
                               )
                                 reveal();
                             }}
-                            onClick={() => setSelected(event)}
+                            onClick={() => setSelected({ day, color })}
                           >
                             <span className="event-grid-label">
                               <strong>
