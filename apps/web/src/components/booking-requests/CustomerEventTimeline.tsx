@@ -7,6 +7,7 @@ import {
   FormField,
   Icon,
   Input,
+  notificationErrorMessage,
   useNotifications,
 } from "@event-management/ui";
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
@@ -65,7 +66,7 @@ export function CustomerEventTimeline({
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { notify, notifyError } = useNotifications();
+  const { notify } = useNotifications();
   useEffect(() => {
     let active = true;
     setLoaded(false);
@@ -125,7 +126,9 @@ export function CustomerEventTimeline({
       }
       setEditing(null);
     } catch (cause) {
-      setError(notifyError(cause, "Unable to change this event day."));
+      setError(
+        notificationErrorMessage(cause, "Unable to change this event day."),
+      );
     } finally {
       setBusy(false);
     }
