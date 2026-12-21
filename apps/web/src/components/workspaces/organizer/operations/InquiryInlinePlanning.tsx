@@ -666,11 +666,11 @@ export function InquiryInlinePlanning({
 
   function renderRailDay(item: Day) {
     const result = readinessByDay.get(item.id)!;
-    const complete = result.ready;
+    const complete = state.canManageDays && result.ready;
     const localDraft = canPlan ? drafts[item.id] : undefined;
 
     const status =
-      item.status !== "requested"
+      !state.canManageDays || item.status !== "requested"
         ? dayStatuses[item.status]
         : localDraft?.failed
           ? "Save failed"
@@ -905,7 +905,7 @@ export function InquiryInlinePlanning({
         </header>
         {activeDays.length > 0 ? (
           <>
-            {!state.terminalState && (
+            {state.canManageDays && !state.terminalState && (
               <p aria-live="polite">
                 {readyCount} of {activeDays.length} days ready
               </p>
@@ -1014,110 +1014,112 @@ export function InquiryInlinePlanning({
             </div>
             {renderCatalog(day, venue)}
 
-            <section
-              className="inquiry-inline-checklist"
-              aria-labelledby={checklistId}
-            >
-              <header>
-                <h3 id={checklistId}>Day checklist</h3>
-                <Badge
-                  tone={
-                    readiness?.complete
-                      ? "success"
-                      : readiness?.hasSelection
-                        ? "neutral"
-                        : "warning"
-                  }
-                >
-                  {!readiness?.hasSelection
-                    ? "Incomplete"
-                    : editable &&
-                        (locked ||
-                          (checks.length > 0 &&
-                            checks.every(({ blockedReason }) => blockedReason)))
-                      ? "Locked"
-                      : `${readiness.verified} of ${readiness.expectedCount} checked`}
-                </Badge>
-              </header>
-              {editable && !readiness?.hasSelection && (
-                <p>
-                  Add a package, venue, or service to start the day checklist.
-                </p>
-              )}
-              {editable &&
-                readiness?.hasSelection &&
-                checks.length < readiness.expectedCount && (
+            {state.canManageDays && (
+              <section
+                className="inquiry-inline-checklist"
+                aria-labelledby={checklistId}
+              >
+                <header>
+                  <h3 id={checklistId}>Day checklist</h3>
+                  <Badge
+                    tone={
+                      readiness?.complete
+                        ? "success"
+                        : readiness?.hasSelection
+                          ? "neutral"
+                          : "warning"
+                    }
+                  >
+                    {!readiness?.hasSelection
+                      ? "Incomplete"
+                      : editable &&
+                          (locked ||
+                            (checks.length > 0 &&
+                              checks.every(({ blockedReason }) => blockedReason)))
+                        ? "Locked"
+                        : `${readiness.verified} of ${readiness.expectedCount} checked`}
+                  </Badge>
+                </header>
+                {editable && !readiness?.hasSelection && (
                   <p>
-                    Some day checks are unavailable. Reopen Event details to try
-                    again.
+                    Add a package, venue, or service to start the day checklist.
                   </p>
                 )}
-              {editable && blockedReasons.length > 0 && (
-                <p id={`${checklistId}-hint`}>{blockedReasons.join(" ")}</p>
-              )}
-              <fieldset
-                aria-labelledby={checklistId}
-                aria-describedby={
-                  editable && blockedReasons.length > 0
-                    ? `${checklistId}-hint`
-                    : undefined
-                }
-                disabled={
-                  !editable ||
-                  busy ||
-                  locked ||
-                  checks.every(({ blockedReason }) => !!blockedReason)
-                }
-              >
-                {checks.map((check) => {
-                  const status = check.stale
-                    ? "Review needed"
-                    : check.status === "issue"
-                      ? "Issue"
-                      : null;
+                {editable &&
+                  readiness?.hasSelection &&
+                  checks.length < readiness.expectedCount && (
+                    <p>
+                      Some day checks are unavailable. Reopen Event details to try
+                      again.
+                    </p>
+                  )}
+                {editable && blockedReasons.length > 0 && (
+                  <p id={`${checklistId}-hint`}>{blockedReasons.join(" ")}</p>
+                )}
+                <fieldset
+                  aria-labelledby={checklistId}
+                  aria-describedby={
+                    editable && blockedReasons.length > 0
+                      ? `${checklistId}-hint`
+                      : undefined
+                  }
+                  disabled={
+                    !editable ||
+                    busy ||
+                    locked ||
+                    checks.every(({ blockedReason }) => !!blockedReason)
+                  }
+                >
+                  {checks.map((check) => {
+                    const status = check.stale
+                      ? "Review needed"
+                      : check.status === "issue"
+                        ? "Issue"
+                        : null;
 
-                  return (
-                    <div className="inquiry-inline-check" key={check.group}>
-                      <label>
-                        <Input
-                          variant="plain"
-                          type="checkbox"
-                          name={check.group}
-                          disabled={!!check.blockedReason}
-                          checked={!check.stale && check.status === "works"}
-                          onChange={(event) =>
-                            void recordCheck(check, event.currentTarget.checked)
-                          }
-                        />
-                        <span>{checkLabels[check.group]}</span>
-                        {status && (
-                          <Badge tone={check.stale ? "warning" : "danger"}>
-                            {status}
-                          </Badge>
+                    return (
+                      <div className="inquiry-inline-check" key={check.group}>
+                        <label>
+                          <Input
+                            variant="plain"
+                            type="checkbox"
+                            name={check.group}
+                            disabled={!!check.blockedReason}
+                            checked={!check.stale && check.status === "works"}
+                            onChange={(event) =>
+                              void recordCheck(check, event.currentTarget.checked)
+                            }
+                          />
+                          <span>{checkLabels[check.group]}</span>
+                          {status && (
+                            <Badge tone={check.stale ? "warning" : "danger"}>
+                              {status}
+                            </Badge>
+                          )}
+                        </label>
+                        {status && check.note && <p>{check.note}</p>}
+                        {check.stale && check.scope.length > 0 && (
+                          <details>
+                            <summary>Previous check details</summary>
+                            <dl>
+                              {check.scope.map(({ label, value }, index) => (
+                                <div key={index}>
+                                  <dt>{label}</dt>
+                                  <dd>{formatWorkflowValue(label, value)}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
                         )}
-                      </label>
-                      {status && check.note && <p>{check.note}</p>}
-                      {check.stale && check.scope.length > 0 && (
-                        <details>
-                          <summary>Previous check details</summary>
-                          <dl>
-                            {check.scope.map(({ label, value }, index) => (
-                              <div key={index}>
-                                <dt>{label}</dt>
-                                <dd>{formatWorkflowValue(label, value)}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        </details>
-                      )}
-                    </div>
-                  );
-                })}
-              </fieldset>
-              {checkErrorDay === day.id && !feedback && (
-                <p role="alert">Day check could not be saved. Try again.</p>
-              )}
-            </section>
+                      </div>
+                    );
+                  })}
+                </fieldset>
+                {checkErrorDay === day.id && !feedback && (
+                  <p role="alert">Day check could not be saved. Try again.</p>
+                )}
+              </section>
+            )}
             {draft?.failed ? (
               <div className="inquiry-inline-save">
                 <p role="status">Day changes are still unsaved.</p>

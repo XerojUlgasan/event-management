@@ -952,27 +952,31 @@ test("inquiry Overview and Planning workflows", async (t) => {
     await t.test(
       "inquiry-only access can read planning without changing a day",
       async () => {
-        await reset({ canManageDays: false });
+        await reset({ canManageDays: false, checks: [] });
         assert.match(
           planning().textContent,
           /Only organizer managers can edit event days/,
         );
+        assert.doesNotMatch(planning().textContent, /\d+ of \d+ days ready/);
+        assert.doesNotMatch(planning().textContent, /\d+ \/ \d+ checks/);
+        assert.equal(
+          planning().querySelector(".inquiry-inline-checklist"),
+          null,
+        );
+        assert.match(
+          find('[aria-label="Event days"]', planning()).textContent,
+          /Planned/,
+        );
+        assert.match(editor().textContent, /Garden Hall/);
+        assert.match(editor().textContent, /On-site coordinator/);
         assert.equal(clock("start").readOnly, true);
         assert.equal(clock("end").readOnly, true);
-        assert.equal(
-          checkbox("date_and_crew").closest("fieldset").disabled,
-          true,
-        );
         assert.doesNotMatch(
           planning().textContent,
           /Add day|Remove day|Edit services/,
         );
         await selectDay("2099-03-07");
         assert.equal(find("h2 time", editor()).dateTime, "2099-03-07");
-        assert.equal(
-          checkbox("date_and_crew").closest("fieldset").disabled,
-          true,
-        );
         assert.equal(requests.length, 0);
         assert.doesNotMatch(overview().textContent, /Edit agreed details/);
       },
