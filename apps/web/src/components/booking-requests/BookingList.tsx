@@ -79,6 +79,7 @@ function BookingCards({
   const [initialSection, setInitialSection] = useState<
     "overview" | "quotation"
   >("overview");
+  const [initialDayId, setInitialDayId] = useState<string | undefined>();
   const [items, setItems] = useState<BookingRequest[]>([]);
   const [manualBooking, setManualBooking] = useState<BookingRequest | null>(
     null,
@@ -198,6 +199,7 @@ function BookingCards({
     setLinkError(null);
     setManualBooking(null);
     setInitialSection("overview");
+    setInitialDayId(undefined);
     setCancelError("");
     getMyBookingRequest(requestedId)
       .then((result) => {
@@ -346,7 +348,8 @@ function BookingCards({
               <CustomerEventTimeline
                 items={group.items}
                 now={now}
-                onDetails={(item, opener, section) => {
+                onDetails={(item, opener, section, dayId) => {
+                  setInitialDayId(dayId);
                   detailsOpener.current = opener;
                   setCancelError("");
                   setInitialSection(section);
@@ -407,6 +410,7 @@ function BookingCards({
           key={selected.id}
           item={selected}
           initialSection={initialSection}
+          initialDayId={initialDayId}
           onRestoreFocus={restoreListFocus}
           onOpenChat={onOpenChat}
           onClose={() => {

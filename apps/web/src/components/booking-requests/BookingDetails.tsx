@@ -53,6 +53,7 @@ const sections = [
 export function BookingDetails({
   item,
   initialSection = "overview",
+  initialDayId,
   onClose,
   onRestoreFocus,
   onOpenChat,
@@ -61,6 +62,7 @@ export function BookingDetails({
 }: {
   item: BookingRequest;
   initialSection?: "overview" | "quotation";
+  initialDayId?: string;
   onClose: () => void;
   onRestoreFocus: () => void;
   onOpenChat?: (bookingId: string) => void;
@@ -71,6 +73,7 @@ export function BookingDetails({
 
   const [selectedDayId, setSelectedDayId] = useState(
     () =>
+      initialDayId ??
       [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
       "",
   );
@@ -287,7 +290,12 @@ export function BookingDetails({
                     ></BookingEventDate>
                   )}
                 </section>
-                <BookingOverview item={item} />
+                <BookingOverview
+                  item={{
+                    ...item,
+                    eventDays: selectedDay ? [selectedDay] : [],
+                  }}
+                />
                 <CurrentPackage booking={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">

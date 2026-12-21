@@ -255,3 +255,132 @@
     white-space: normal;
   }
 }
+
+.customer-itinerary {
+  overflow: hidden;
+  border: 1px solid #e1d9cf;
+  border-radius: 12px;
+  font-family: "DM Sans", sans-serif;
+}
+.customer-itinerary-hero {
+  min-height: 149px;
+  padding: 24px;
+  color: white;
+  background:
+    linear-gradient(90deg, rgba(54, 32, 22, 0.95), rgba(54, 32, 22, 0.12)),
+    url("/images/catalog-ballroom.jpg") center/cover;
+}
+.customer-itinerary-hero p {
+  margin: 0 0 10px;
+  color: white;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.customer-itinerary-hero h3 {
+  margin: 0;
+  color: white;
+  font:
+    38px/1.1 "Playfair Display",
+    serif;
+}
+.customer-itinerary-body {
+  padding: 19px 22px;
+  background: #f8f5f0;
+}
+.customer-itinerary-body h4 {
+  margin: 0 0 14px;
+  font-size: 21px;
+}
+.customer-day {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 13px 14px;
+  background: #fffdf9;
+  border: 1px solid #e1d9cf;
+  border-radius: 11px;
+}
+.customer-day-date {
+  display: grid;
+  text-align: center;
+  color: #684736;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.customer-day-date strong {
+  font-size: 25px;
+  line-height: 1.1;
+}
+.customer-day-link {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  color: inherit;
+}
+.customer-day-link strong {
+  font-size: 16px;
+}
+.customer-day-link span {
+  color: #756b63;
+  font-size: 13px;
+}
+.customer-day-actions {
+  display: flex;
+  align-items: center;
+}
+.customer-day-actions > button,
+.customer-day-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #503b30;
+  cursor: pointer;
+}
+.customer-day-menu {
+  position: relative;
+}
+.customer-day-menu summary {
+  list-style: none;
+}
+.customer-day-menu summary::-webkit-details-marker {
+  display: none;
+}
+.customer-day-menu > div {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  min-width: 180px;
+  padding: 6px;
+  background: white;
+  border: 1px solid #e1d9cf;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px #35291d26;
+}
+.customer-day-menu > div button {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .customer-itinerary-body {
+    padding: 16px;
+  }
+  .customer-day {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .customer-day > .badge {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .customer-day-actions {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
