@@ -62,6 +62,24 @@ export const bookingEventDaySchema = z.object({
 
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
 
+export type DayChangeRequest = {
+  id: string;
+  bookingId: string;
+  eventDayId: string;
+  customerName: string;
+  eventType: string | null;
+  date: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  timeZone: string;
+  kind: "cancel" | "reschedule";
+  proposedDate: string | null;
+  status: "pending" | "approved" | "declined";
+  replacementDayId: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
 export const salesMilestoneSchema = z.enum([
   "booking_confirmed",
   "inquiry_closed",

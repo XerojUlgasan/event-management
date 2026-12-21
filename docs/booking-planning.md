@@ -4,13 +4,17 @@
 
 Give each event day a specific date. Choose that day's venue, package and services from the catalog. You can leave selections, guest counts and times open until you know them. For an overnight event, use the next-day option when entering times.
 
-Open **My events** or **Event details** in Messages to see each day's details and schedule. A package or service can appear on more than one day. Each day has its own quote versions and schedule status. For example, Friday can be scheduled while Saturday is still in planning.
+Open **My events** or **Event details** in Messages to see each day's details and schedule. A package or service can appear on more than one day. Each day has its own schedule status. For example, Friday can be scheduled while Saturday is still in planning.
 
-Open a quote from its message or notification to see the exact version sent for that day. Select a day when viewing quotations from the booking. Older versions retain their quoted names and prices.
+Select a day to see its details. The three-dot menu opens booking details and the shared quotation. A quotation covers the booking and shows the charges for each day. Older versions retain their quoted names and prices.
+
+Use the pencil on a confirmed day to request a new date or cancellation. The day stays booked while the organizer reviews the request. Open the three-dot menu to see the pending request. Each day can have one pending request at a time.
 
 When booking through the assistant, check the review before giving permission to submit. If you correct a detail, check the revised review first.
 
 ## Organizers
+
+Open **Change requests** to review pending requests. Use the check mark to approve or the X to decline. Before approving a move, verify availability for the new date, crew, venue and services. Approval releases the original slot and confirms the replacement day or records the cancellation. Declining keeps the original schedule. Other days keep their own schedules. Review past decisions in **History**.
 
 Open the customer's conversation in **Messages** and select **Event details**.
 
