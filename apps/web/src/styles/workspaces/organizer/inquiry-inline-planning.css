@@ -51,7 +51,7 @@
   gap: 0.375rem 0.75rem;
 }
 
-.inquiry-inline-planning header[hidden] {
+.inquiry-inline-planning :is(header, .inquiry-inline-editor)[hidden] {
   display: none;
 }
 
