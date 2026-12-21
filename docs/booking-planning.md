@@ -14,7 +14,7 @@ When booking through the assistant, check the review before giving permission to
 
 ## Organizers
 
-Open **Change requests** to review pending requests. Use the check mark to approve or the X to decline. Before approving a move, verify availability for the new date, crew, venue and services. Approval releases the original slot and confirms the replacement day or records the cancellation. Declining keeps the original schedule. Other days keep their own schedules. Review past decisions in **History**.
+Open **Change requests** to review pending requests. Use the check mark to approve or the X to decline. For an agreed change, expand **Venue, package and services** in the approval dialog and select the replacements. Before approving a move, verify availability for the new date, crew, venue and services. Approval releases the original slot and confirms the replacement day or records the cancellation. Declining keeps the original schedule. Other days keep their own schedules. Review past decisions in **History**.
 
 Open the customer's conversation in **Messages** and select **Event details**.
 

@@ -452,3 +452,14 @@
   background: var(--surface-warm);
   border-radius: var(--radius-control);
 }
+.customer-day-time::before {
+  content: " · ";
+}
+@media (max-width: 600px) {
+  .customer-day-time {
+    display: block;
+  }
+  .customer-day-time::before {
+    content: none;
+  }
+}

@@ -1,3 +1,4 @@
+import type { ReplacementSelections } from "@event-management/contracts/inquiry-workflow";
 import type {
   BookingEventDay,
   DayChangeRequest,
@@ -22,6 +23,7 @@ type SubmitChange = Pick<DayChangeRequest, "kind" | "proposedDate">;
 type DecideChange = {
   decision: "approve" | "decline";
   availabilityConfirmed?: boolean;
+  selections?: ReplacementSelections;
 };
 
 const conflict = (error: string) => ({ error, status: 409 as const });
@@ -198,6 +200,15 @@ export async function decideDayChangeRequest(
     const request = await query.executeTakeFirstOrThrow();
     const status = input.decision === "approve" ? "approved" : "declined";
 
+    if (
+      input.selections &&
+      (request.kind !== "reschedule" || status !== "approved")
+    )
+      return {
+        error: "Selections apply only to an approved move",
+        status: 400 as const,
+      };
+
     if (request.status === status)
       return { request: dayChangeResponse(request) };
 
@@ -245,6 +256,11 @@ export async function decideDayChangeRequest(
             "The original times cannot be used on the new date in this time zone",
           );
 
+        const selections = {
+          venueId: original.venueId,
+          packageId: original.packageId,
+          ...input.selections,
+        };
         const check = { status: "works", note: null } as const;
         const result = await applyInquiryDayAction(
           trx,
@@ -260,13 +276,14 @@ export async function decideDayChangeRequest(
               guestCount: original.guestCount,
               setup: original.setup,
               notes: original.notes,
-              venueId: original.venueId,
-              packageId: original.packageId,
+              ...selections,
             },
             checks: {
               date_and_crew: check,
-              ...(original.venueId !== null && { venue_and_setup: check }),
-              ...(original.services.length > 0 && { services: check }),
+              ...(selections.venueId !== null && { venue_and_setup: check }),
+              ...((selections.services ?? original.services).length > 0 && {
+                services: check,
+              }),
             },
           },
           at,

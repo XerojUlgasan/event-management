@@ -538,6 +538,57 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
 });
 
+test("an agreed venue change preserves the source and carries over package and services", async () => {
+  const f = await fixture();
+  const [original] = await selections(f.booking);
+  const pending = await request(
+    await call(f.submit, f.customer, {
+      kind: "reschedule",
+      proposedDate: "2027-03-14",
+    }),
+    201,
+  );
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: f.id,
+      slug: randomUUID(),
+      name: "New venue",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await json(
+    await call(f.decision(pending.id), f.manager, {
+      ...confirmMove,
+      selections: { venueId: randomUUID() },
+    }),
+    404,
+  );
+  assert.deepEqual(await selections(f.booking), [original]);
+  const approved = await request(
+    await call(f.decision(pending.id), f.manager, {
+      ...confirmMove,
+      selections: { venueId: venue.id },
+    }),
+    200,
+  );
+  const rows = await selections(f.booking);
+  assert.deepEqual(
+    rows.find((row) => row.id === f.day),
+    original,
+  );
+  assert.deepEqual(
+    rows.find((row) => row.id === approved.replacementDayId),
+    {
+      ...original,
+      id: approved.replacementDayId,
+      venue_id: venue.id,
+      venue_notes: null,
+    },
+  );
+});
+
 test("DST gaps reject approval without consuming the original day or pending request", async () => {
   const f = await fixture(
     "2027-03-12T07:30:00Z",

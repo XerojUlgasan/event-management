@@ -207,8 +207,13 @@ export function CustomerEventTimeline({
                             </strong>
                             <span>
                               {bookingDate(day.date)}
-                              {day.startsAt &&
-                                ` · ${bookingEventDayTime(day, item.timeZone)}`}
+                              {day.startsAt && (
+                                <span className="customer-day-time">
+                                  {bookingEventDayTime(day, item.timeZone)
+                                    .replaceAll(" AM", "\u00a0AM")
+                                    .replaceAll(" PM", "\u00a0PM")}
+                                </span>
+                              )}
                             </span>
                           </Button>
                           {replacement && (

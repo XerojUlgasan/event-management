@@ -103,40 +103,46 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
       },
     }),
   );
-  const venue = await read<{ id: string }>(
-    await organizer.request.post(api("admin/venues"), {
-      headers: catalogHeaders,
-      data: {
-        name: `Day change venue ${suffix}`,
-        description: "Day change fixture",
-        location: "Davao",
-        maxGuests: 100,
-        fixedPricePesos: 15000,
-        thumbnailMediaId: media.id,
-        published: true,
-        sections: [
-          {
-            id: randomUUID(),
-            title: "",
-            widgets: [
-              {
-                id: randomUUID(),
-                type: "photo",
-                x: 0,
-                y: 0,
-                w: 12,
-                h: 6,
-                markdown: "",
-                media,
-                alt: "Wedding fixture photo",
-                caption: "",
-              },
-            ],
-          },
-        ],
-      },
-    }),
-  );
+
+  const createVenue = async (name: string) =>
+    read<{ id: string }>(
+      await organizer.request.post(api("admin/venues"), {
+        headers: catalogHeaders,
+        data: {
+          name,
+          description: "Day change fixture",
+          location: "Davao",
+          maxGuests: 100,
+          fixedPricePesos: 15000,
+          thumbnailMediaId: media.id,
+          published: true,
+          sections: [
+            {
+              id: randomUUID(),
+              title: "",
+              widgets: [
+                {
+                  id: randomUUID(),
+                  type: "photo",
+                  x: 0,
+                  y: 0,
+                  w: 12,
+                  h: 6,
+                  markdown: "",
+                  media,
+                  alt: "Wedding fixture photo",
+                  caption: "",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+  const venue = await createVenue(`Day change venue ${suffix}`);
+  const newVenueName = `Garden hall ${suffix}`;
+  const newVenue = await createVenue(newVenueName);
 
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
@@ -320,6 +326,8 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
     eventDays: saved.eventDays,
     quotationId: quotation.id,
     venueId: venue.id,
+    newVenueName,
+    newVenueId: newVenue.id,
   };
 }
 
@@ -431,6 +439,20 @@ test("organizer decisions affect only the requested event day", async ({
 
       if (move) {
         await expect(button).toBeDisabled();
+        await decision.getByText("Venue, package and services").click();
+        await decision.getByRole("button", { name: "Choose venue" }).click();
+        const picker = organizer.getByRole("dialog", {
+          name: "Choose a catalog venue",
+        });
+        await picker.getByRole("searchbox").fill(booking.newVenueName);
+        await picker
+          .getByRole("button", { name: "Search", exact: true })
+          .click();
+        await picker
+          .getByRole("button", { name: "Preview " + booking.newVenueName })
+          .click();
+        await picker.getByRole("button", { name: "Use this venue" }).click();
+        await expect(decision).toContainText(booking.newVenueName);
         await decision.getByRole("checkbox").check();
       }
 
@@ -439,7 +461,7 @@ test("organizer decisions affect only the requested event day", async ({
       await expect(requests).toHaveCount(0);
       await customer.reload();
     }
-    await send(1);
+    const cancellationId = await send(1);
     await customer.reload();
     await expect(days.last()).toContainText("Change pending");
     await expect(days.first()).toContainText("Confirmed");
@@ -450,7 +472,8 @@ test("organizer decisions affect only the requested event day", async ({
       ).href,
       { data: { kind: "cancel", proposedDate: null } },
     );
-    expect(duplicate.status()).toBe(409);
+    expect(duplicate.status()).toBe(200);
+    expect((await duplicate.json()).request.id).toBe(cancellationId);
     await decide("Decline");
     await expect(pencil(1)).toBeVisible();
     await customer.setViewportSize({ width: 390, height: 844 });
@@ -461,6 +484,20 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(days.last()).toContainText("Moved");
     await expect(days.last()).toContainText("View replacement");
     await expect(days.nth(1)).toContainText("Confirmed");
+    const afterMove = await read<{ bookingRequest: unknown }>(
+      await customer.request.get(
+        new URL(`booking-requests/${booking.bookingId}`, api).href,
+      ),
+    );
+    const movedDays = bookingRequestSchema.parse(
+      afterMove.bookingRequest,
+    ).eventDays;
+    expect(movedDays.find((day) => day.date === "2032-07-11")?.venueId).toBe(
+      booking.newVenueId,
+    );
+    expect(movedDays.find((day) => day.date === "2032-07-10")?.venueId).toBe(
+      booking.venueId,
+    );
     const repeat = await organizer.request.post(
       new URL(
         `organizers/${booking.organizerSlug}/change-requests/${moveId}/decision`,
@@ -468,7 +505,7 @@ test("organizer decisions affect only the requested event day", async ({
       ).href,
       { data: { decision: "approve", availabilityConfirmed: true } },
     );
-    expect([200, 409]).toContain(repeat.status());
+    expect(repeat.status()).toBe(200);
     await send(1);
     await decide("Approve");
     await expect(days).toHaveCount(3);
@@ -476,7 +513,7 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(
       itinerary.getByText("Cancelled", { exact: true }),
     ).toBeVisible();
-    await organizer.getByRole("tab", { name: "History" }).click();
+    await organizer.getByRole("button", { name: "History" }).click();
     await expect(requests).toHaveCount(3);
   } finally {
     await context.close();

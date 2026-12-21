@@ -108,3 +108,15 @@
     right: -2rem;
   }
 }
+.replacement-selections {
+  border-block: 1px solid var(--border-default);
+  padding-block: 1rem;
+  margin-block: 1rem;
+}
+.replacement-selections summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.replacement-selections div {
+  margin-top: 0.5rem;
+}

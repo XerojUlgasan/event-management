@@ -1,3 +1,4 @@
+import { replacementSelectionsSchema } from "@event-management/contracts/inquiry-workflow";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { SMALL_JSON_BODY_LIMIT_BYTES } from "../../constants/http.js";
@@ -55,6 +56,7 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
           z.strictObject({
             decision: z.enum(["approve", "decline"]),
             availabilityConfirmed: z.boolean().optional(),
+            selections: replacementSelectionsSchema.optional(),
           }),
         ),
       },
