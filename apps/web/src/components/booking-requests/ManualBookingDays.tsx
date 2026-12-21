@@ -1,5 +1,6 @@
 import {
   Button,
+  DatePicker,
   Dialog,
   FormField,
   Input,
@@ -15,6 +16,7 @@ import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getPackages } from "../../lib/data/catalog/packages";
 import {
+  bookingEventToday,
   earliestSelectableEventDate,
   maxInquiryDates,
 } from "../../lib/utils/booking-requests/booking-dates";
@@ -58,23 +60,15 @@ export function ManualBookingDays({
         <fieldset key={day.key} className="booking-wide">
           <legend>Event day {index + 1}</legend>
           <div className="booking-fields">
-            <FormField
+            <DatePicker
               label="Event date"
+              date={day.date}
+              today={bookingEventToday()}
+              min={earliestSelectableEventDate()}
+              presentation="disclosure"
               error={day.date ? undefined : "A date is required."}
-            >
-              {(props) => (
-                <Input
-                  {...props}
-                  type="date"
-                  required
-                  min={earliestSelectableEventDate()}
-                  value={day.date}
-                  onChange={(event) =>
-                    update(day.key, { date: event.target.value })
-                  }
-                />
-              )}
-            </FormField>
+              onChange={(date) => update(day.key, { date })}
+            />
             <FormField label="Guest count (optional)">
               {(props) => (
                 <Input

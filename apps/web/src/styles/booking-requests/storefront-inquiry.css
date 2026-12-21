@@ -529,7 +529,7 @@
   gap: 8px;
 }
 
-.salikha-inquiry-date .ui-field {
+.salikha-inquiry-date > .ui-date-picker {
   flex: 1;
 }
 

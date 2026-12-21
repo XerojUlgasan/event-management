@@ -3,10 +3,12 @@ import { calendarDateInTimeZone } from "@event-management/contracts/calendar-dat
 import {
   Button,
   CatalogThumbnail,
+  DatePicker,
   FormField,
   Icon,
   Input,
   Textarea,
+  TimePicker,
   type IconName,
 } from "@event-management/ui";
 import {
@@ -33,8 +35,6 @@ import {
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
-import { InquiryDatePicker } from "./InquiryConsultations";
-import { InquiryTimePicker } from "./InquiryTimePicker";
 import { checkTitles } from "./InquiryPlanning";
 
 const startTimeChoices = ["09:00", "12:00", "15:00", "18:00", "19:00", "20:00"];
@@ -371,7 +371,7 @@ export function InquiryDayEditor({
         <p className="inquiry-secondary">All times use {zone}.</p>
         <div className="planning-schedule">
           <div className="planning-schedule-date">
-            <InquiryDatePicker
+            <DatePicker
               date={schedule.date}
               today={today}
               name="date"
@@ -379,7 +379,7 @@ export function InquiryDayEditor({
               presentation="inline"
               onChange={(date) => updateSchedule("date", date)}
             />
-            <InquiryDatePicker
+            <DatePicker
               date={schedule.endDate}
               today={today}
               name="endDate"
@@ -393,7 +393,7 @@ export function InquiryDayEditor({
             </p>
           </div>
           <div className="planning-schedule-time">
-            <InquiryTimePicker
+            <TimePicker
               label="Start time"
               name="start"
               time={schedule.start}
@@ -401,7 +401,7 @@ export function InquiryDayEditor({
               required={move}
               onChange={(time) => updateSchedule("start", time)}
             />
-            <InquiryTimePicker
+            <TimePicker
               label="End time"
               name="end"
               time={schedule.end}

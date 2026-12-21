@@ -1,3 +1,4 @@
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import {
   useRef,
   useState,
@@ -12,10 +13,12 @@ import {
 } from "@event-management/contracts/event-preparation";
 import {
   Button,
+  DatePicker,
   Dialog,
   FormField,
   Input,
   Textarea,
+  TimePicker,
   notificationErrorMessage,
 } from "@event-management/ui";
 import { ApiError } from "../../../../lib/http/request";
@@ -186,6 +189,15 @@ export function PreparationDialog({
   onReload: () => void;
 }) {
   const focus = useRef<HTMLInputElement>(null);
+  const deadlineTrigger = useRef<HTMLButtonElement>(null);
+  const initialDeadline =
+    editor.kind === "activity"
+      ? ""
+      : localInput(editor.item?.dueAt ?? null, timeZone);
+  const [deadlineDate, setDeadlineDate] = useState(
+    initialDeadline.slice(0, 10),
+  );
+  const [deadlineTime, setDeadlineTime] = useState(initialDeadline.slice(11));
   const [fieldError, setFieldError] = useState<InvalidField>();
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -208,7 +220,8 @@ export function PreparationDialog({
         setFieldError(cause);
         const input = form.elements.namedItem(cause.field);
 
-        if (input instanceof HTMLElement) input.focus();
+        if (cause.field === "deadline") deadlineTrigger.current?.focus();
+        else if (input instanceof HTMLElement) input.focus();
       } else {
         setStale(cause instanceof ApiError && cause.status === 409);
         setError(notificationErrorMessage(cause, "Unable to save. Try again."));
@@ -282,11 +295,47 @@ export function PreparationDialog({
               editor.item?.description,
               PREPARATION_LIMITS.description,
             )}
-          {field(task ? "Due date and time" : "Deadline", {
-            name: "deadline",
-            type: "datetime-local",
-            defaultValue: localInput(item?.dueAt ?? null, timeZone),
-          })}
+          <div className="preparation-deadline">
+            <Input
+              name="deadline"
+              type="hidden"
+              value={
+                deadlineDate || deadlineTime
+                  ? `${deadlineDate}T${deadlineTime}`
+                  : ""
+              }
+            />
+            <DatePicker
+              label={task ? "Due date" : "Deadline date"}
+              date={deadlineDate}
+              today={calendarDateInTimeZone(new Date(), timeZone)}
+              presentation="disclosure"
+              clearable
+              triggerRef={deadlineTrigger}
+              error={
+                fieldError?.field === "deadline"
+                  ? fieldError.message
+                  : undefined
+              }
+              onChange={(date) => {
+                setDeadlineDate(date);
+
+                if (!date) setDeadlineTime("");
+
+                setFieldError(undefined);
+              }}
+            />
+            <TimePicker
+              label={task ? "Due time" : "Deadline time"}
+              name="deadlineTime"
+              time={deadlineTime}
+              choices={["09:00", "12:00", "17:00"]}
+              onChange={(time) => {
+                setDeadlineTime(time);
+                setFieldError(undefined);
+              }}
+            />
+          </div>
           <label className="preparation-required">
             <Input
               type="checkbox"
@@ -324,15 +373,22 @@ export function PreparationDialog({
             maxLength: PREPARATION_LIMITS.title,
             required: true,
           })}
-          {field("Scheduled time", {
-            name: "scheduledAt",
-            type: "time",
-            required: true,
-            defaultValue: localInput(
+          <TimePicker
+            label="Scheduled time"
+            name="scheduledAt"
+            defaultTime={localInput(
               editor.item?.scheduledAt ?? editor.day.startsAt,
               timeZone,
-            ).slice(11),
-          })}
+            ).slice(11)}
+            choices={["09:00", "12:00", "15:00", "18:00"]}
+            required
+            error={
+              fieldError?.field === "scheduledAt"
+                ? fieldError.message
+                : undefined
+            }
+            onChange={() => setFieldError(undefined)}
+          />
           {longText(
             "Description",
             "description",

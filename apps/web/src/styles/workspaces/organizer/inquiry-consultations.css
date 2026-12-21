@@ -119,48 +119,10 @@
   padding-inline-start: 1.375rem;
 }
 
-.inquiry-consultation-date {
-  position: relative;
-}
-
-.inquiry-consultation-date-value {
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-start: -1.4rem;
-  color: var(--status-success-text);
-  font-size: 0.875rem;
-  font-weight: 650;
-}
-
-.inquiry-consultation-calendar-toggle {
-  display: none;
-}
-
-.inquiry-consultation-options,
 .inquiry-consultation-types {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.375rem;
   margin-block-start: 0.5rem;
-}
-
-.inquiry-consultation-options > .button {
-  inline-size: 100%;
-  min-height: 2.125rem;
-  min-inline-size: 0;
-  padding-inline: 0.25rem;
-  font-size: 0.75rem;
-  white-space: normal;
-}
-
-.inquiry-consultation-options > [aria-pressed="true"] {
-  background: var(--status-success-surface);
-  color: var(--status-success-text);
-  border-color: var(--status-success-text);
-}
-
-.inquiry-consultation-slots {
-  margin-block-end: 0.75rem;
 }
 
 .inquiry-consultation-types {
@@ -203,64 +165,6 @@
   outline: 2px solid var(--status-success-text);
 }
 
-.inquiry-consultation-calendar-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.375rem;
-  margin-block-start: 0.625rem;
-}
-
-.inquiry-consultation-previous {
-  transform: rotate(180deg);
-}
-
-.inquiry-consultation-calendar table {
-  inline-size: 100%;
-  table-layout: fixed;
-  border-spacing: 0 0.125rem;
-  text-align: center;
-}
-
-.inquiry-consultation-calendar th {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-}
-
-.inquiry-consultation-calendar td {
-  padding: 0;
-}
-
-.inquiry-consultation-calendar td > button {
-  position: relative;
-  inline-size: 100%;
-  max-inline-size: 2.625rem;
-  min-block-size: 2.25rem;
-  border-radius: var(--radius-button);
-  font-variant-numeric: tabular-nums;
-}
-
-.inquiry-consultation-calendar td > button:hover {
-  background: var(--surface-muted);
-}
-
-.inquiry-consultation-calendar [aria-selected="true"] > button,
-.inquiry-consultation-calendar [aria-selected="true"] > button:hover {
-  background: var(--status-success-text);
-  color: var(--surface-base);
-}
-
-.inquiry-consultation-calendar [aria-current="date"]::after {
-  position: absolute;
-  inset-block-end: 0.1875rem;
-  inset-inline-start: calc(50% - 0.125rem);
-  inline-size: 0.25rem;
-  block-size: 0.25rem;
-  border-radius: 50%;
-  background: currentColor;
-  content: "";
-}
-
 .inquiry-consultation-footer,
 .inquiry-consultation-other-actions {
   display: flex;
@@ -293,23 +197,6 @@
     border-inline-start: 0;
     border-block-start: 1px solid var(--border-subtle);
     padding: 0.875rem 0 0;
-  }
-
-  .inquiry-consultation-date-value,
-  .inquiry-consultation-calendar[data-expanded="false"] {
-    display: none;
-  }
-
-  .inquiry-consultation-calendar-toggle {
-    display: inline-flex;
-  }
-
-  .inquiry-consultation-calendar-toggle svg:last-child {
-    transform: rotate(90deg);
-  }
-
-  .inquiry-consultation-calendar-toggle[aria-expanded="true"] svg:last-child {
-    transform: rotate(-90deg);
   }
 
   .inquiry-consultation-other-actions {

@@ -29,3 +29,10 @@ export function calendarDateInTimeZone(instant: Date, timeZone: string) {
 
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
+
+export function shiftCalendarDate(date: string, offset: number) {
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + offset);
+
+  return next.toISOString().slice(0, 10);
+}

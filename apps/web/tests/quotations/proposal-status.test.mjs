@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
+import {
+  calendarDateInTimeZone,
+  shiftCalendarDate,
+} from "@event-management/contracts/calendar-date";
 
 const webRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -842,7 +846,13 @@ test("refreshing one day cannot submit a second day's draft on the new revision"
   });
   await submit(second);
   assert.match(second.textContent, /Booking changed/);
-  await act(async () => second.querySelector('button[type="button"]').click());
+
+  const refresh = [...second.querySelectorAll("button")].find(
+    (item) => item.textContent.trim() === "Refresh saved times",
+  );
+
+  assert.ok(refresh, "Missing button: Refresh saved times");
+  await act(async () => refresh.click());
   assert.match(first.textContent, /Refresh saved times before saving/);
   assert.equal(start.value, "12:00");
   assert.equal(first.querySelector('button[type="submit"]').disabled, true);
@@ -1033,32 +1043,43 @@ test("manual request requires distinct dates and submits each selected day", asy
     conversationId: "manual",
     onClose() {},
   });
+  const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
+  const tomorrow = shiftCalendarDate(today, 1);
+  const inAWeek = shiftCalendarDate(today, 7);
+
+  const pickers = () => [
+    ...document.querySelectorAll("fieldset.ui-date-picker"),
+  ];
+
+  const chooseDate = async (picker, label) => {
+    const trigger = picker.querySelector("button[aria-expanded]");
+
+    assert.ok(trigger, "Missing date picker trigger");
+
+    if (trigger.getAttribute("aria-expanded") !== "true")
+      await act(async () => trigger.click());
+
+    const option = [...picker.querySelectorAll("button")].find(
+      (item) => item.textContent.trim() === label,
+    );
+
+    assert.ok(option, `Missing date shortcut: ${label}`);
+    await act(async () => option.click());
+  };
+
   await change("Event type", "Wedding");
-  assert.equal(document.querySelector('[type="date"]').required, true);
+  assert.equal(pickers().length, 1);
+  assert.match(pickers()[0].textContent, /A date is required/);
   await click("Continue");
   assert.match(document.body.textContent, /date/i);
   assert.deepEqual(writes(), []);
-  await change("Event date", "2099-05-23");
+  await chooseDate(pickers()[0], "In a week");
   await click("Add another day");
-  const dates = [...document.querySelectorAll('[type="date"]')];
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(dates[1], "2099-05-23");
-    dates[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-    dates[1].dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  assert.equal(pickers().length, 2);
+  await chooseDate(pickers()[1], "In a week");
   await click("Continue");
   assert.match(document.body.textContent, /different date/i);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(dates[1], "2099-05-21");
-    dates[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-    dates[1].dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  await chooseDate(pickers()[1], "Tomorrow");
   await click("Continue");
   await change("Mobile number", "9171234567");
   await click("Continue");
@@ -1066,7 +1087,7 @@ test("manual request requires distinct dates and submits each selected day", asy
   const body = JSON.parse(writes()[0].body);
   assert.deepEqual(
     body.requestedDays.map(({ date }) => date),
-    ["2099-05-23", "2099-05-21"],
+    [inAWeek, tomorrow],
   );
   assert.equal(body.conversationId, "manual");
   assert.match(

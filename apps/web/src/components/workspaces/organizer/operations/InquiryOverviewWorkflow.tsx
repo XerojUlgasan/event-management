@@ -1,5 +1,8 @@
 import { useState, type ReactNode, type SubmitEvent } from "react";
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import {
+  calendarDateInTimeZone,
+  shiftCalendarDate,
+} from "@event-management/contracts/calendar-date";
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
   type InquiryWorkflow,
@@ -7,6 +10,7 @@ import {
 } from "@event-management/contracts/inquiry-workflow";
 import {
   Button,
+  DatePicker,
   Dialog,
   FormField,
   Icon,
@@ -16,11 +20,7 @@ import {
 } from "@event-management/ui";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { formatEnPhDateTime } from "../../../../lib/utils/formatting/dates";
-import {
-  InquiryConsultations,
-  InquiryDatePicker,
-  shiftInquiryDate,
-} from "./InquiryConsultations";
+import { InquiryConsultations } from "./InquiryConsultations";
 import { formatWorkflowValue } from "./InquiryPlanning";
 import type { WorkflowSection } from "./InquiryWorkflowPanel";
 
@@ -36,7 +36,7 @@ function FollowUpFields({
   const [today] = useState(() => calendarDateInTimeZone(new Date(), timeZone));
 
   const [date, setDate] = useState(
-    followUp?.dueOn ?? shiftInquiryDate(today, 1),
+    followUp?.dueOn ?? shiftCalendarDate(today, 1),
   );
 
   return (
@@ -52,7 +52,7 @@ function FollowUpFields({
           />
         )}
       </FormField>
-      <InquiryDatePicker
+      <DatePicker
         date={date}
         today={today}
         name="dueOn"

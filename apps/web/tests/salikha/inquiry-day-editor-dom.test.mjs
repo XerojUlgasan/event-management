@@ -126,7 +126,15 @@ test("day editor preserves that day's selections when changing its date", async 
       ),
     );
     const date = host.querySelector('input[name="date"]');
-    date.value = "2099-03-02";
+
+    const next = Array.from(
+      date.closest("fieldset").querySelectorAll("[role=grid] button"),
+    ).find((item) =>
+      item.getAttribute("aria-label")?.includes("March 2, 2099"),
+    );
+
+    assert.ok(next);
+    await act(async () => next.click());
     await act(async () =>
       host
         .querySelector("form")

@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
+import {
+  calendarDateInTimeZone,
+  shiftCalendarDate,
+} from "@event-management/contracts/calendar-date";
 
 const organizer = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -286,15 +290,35 @@ async function clickWithin(scope, label) {
   await act(async () => button.click());
 }
 
+const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
+
+const tomorrow = shiftCalendarDate(today, 1);
+
+const inAWeek = shiftCalendarDate(today, 7);
+
+const nextDay = shiftCalendarDate(today, 2);
+
+async function chooseEventDate(index, shortcut) {
+  const picker = container
+    .querySelector(`[name="eventDate-${index}"]`)
+    .closest("fieldset");
+  const trigger = picker.querySelector("button[aria-expanded]");
+
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    await act(async () => trigger.click());
+
+  await clickWithin(picker, shortcut);
+}
+
 test("two independent days retain IDs and selections across restore and submit", async () => {
   profile = { id: "77777777-7777-4777-8777-777777777777", role: "customer" };
   await mount();
   await click("Book a package");
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-19");
+  await chooseEventDate(1, "In a week");
   await enter('[name="guestCount-1"]', "80");
   await click("Add event day");
-  await enter('[name="eventDate-2"]', "2099-08-18");
+  await chooseEventDate(2, "Tomorrow");
   await enter('[name="guestCount-2"]', "40");
   await enter('[name="dayNotes-2"]', "Second day setup note");
   const second = container.querySelector('[aria-label="Event day 2"]');
@@ -314,7 +338,23 @@ test("two independent days retain IDs and selections across restore and submit",
     service.readStorefrontInquiryDraft(context).draft.days.map((day) => day.id),
     ids,
   );
-  await enter('[name="eventDate-2"]', "2099-08-17");
+  const label = new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "full",
+    timeZone: "UTC",
+  }).format(new Date(nextDay + "T00:00:00Z"));
+  const picker = container
+    .querySelector('[name="eventDate-2"]')
+    .closest("fieldset");
+  await act(async () => picker.querySelector("button[aria-expanded]").click());
+
+  if (
+    !Array.from(picker.querySelectorAll("[role=grid] button")).some(
+      (item) => item.getAttribute("aria-label") === label,
+    )
+  )
+    await clickWithin(picker, "Next month");
+
+  await clickWithin(picker, label);
   await click("Review booking request");
   assert.match(container.textContent, /Review your booking request/);
   assert.match(container.textContent, /Second day setup note/);
@@ -323,14 +363,14 @@ test("two independent days retain IDs and selections across restore and submit",
   assert.equal(posts.length, 1);
   assert.deepEqual(posts[0].requestedDays, [
     {
-      date: "2099-08-19",
+      date: inAWeek,
       guestCount: 80,
       packageId: listing.id,
       venueId: null,
       services: [],
     },
     {
-      date: "2099-08-17",
+      date: nextDay,
       guestCount: 40,
       notes: "Second day setup note",
       packageId: null,
@@ -349,9 +389,9 @@ test("empty and duplicate dates block review", async () => {
   await fillRequired();
   await click("Review booking request");
   assert.match(container.textContent, /Choose a valid date/);
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   await click("Add event day");
-  await enter('[name="eventDate-2"]', "2099-08-18");
+  await chooseEventDate(2, "Tomorrow");
   await click("Review booking request");
   assert.match(container.textContent, /different date/);
   assert.equal(posts.length, 0);
@@ -361,7 +401,7 @@ test("service hours are validated for the selected day", async () => {
   await mount();
   await click("Book a package");
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   const day = container.querySelector('[aria-label="Event day 1"]');
   await act(async () => day.querySelector("summary").click());
   await clickWithin(day, "Services");
@@ -381,7 +421,7 @@ test("uncertain submission retries the same payload and key", async () => {
   await mount();
   await click("Book a package");
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   await click("Review booking request");
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
@@ -401,14 +441,11 @@ test("an unavailable listing keeps the day editable and retained", async () => {
   await mount();
   await click("Book a package");
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   await click("Review booking request");
   await click("Submit Booking Request");
   assert.match(container.textContent, /listing is no longer available/);
-  assert.equal(
-    container.querySelector('[name="eventDate-1"]').value,
-    "2099-08-18",
-  );
+  assert.equal(container.querySelector('[name="eventDate-1"]').value, tomorrow);
   assert.equal(
     service.readStorefrontInquiryDraft(context).draft.attempt,
     undefined,
@@ -421,7 +458,7 @@ test("a retry cannot be sent by another customer", async () => {
   await mount();
   await click("Book a package");
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   await click("Review booking request");
   await click("Submit Booking Request");
   profile = { id: "88888888-8888-4888-8888-888888888888", role: "customer" };
@@ -437,7 +474,7 @@ test("sign-in preserves an unsent draft", async () => {
   await mount();
   await click("Book a package");
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   await click("Review booking request");
   await click("Sign in to continue");
   assert.ok(container.querySelector(".auth-dialog"));
@@ -458,7 +495,7 @@ test("a conversation inquiry keeps its conversation ID on submission", async () 
     },
   });
   await fillRequired();
-  await enter('[name="eventDate-1"]', "2099-08-18");
+  await chooseEventDate(1, "Tomorrow");
   await click("Review booking request");
   await click("Submit Booking Request");
   assert.equal(posts[0].conversationId, threadId);

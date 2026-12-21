@@ -1,9 +1,10 @@
 import "../../styles/booking-requests/storefront-inquiry.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ActionLink,
   Badge,
   Button,
+  DatePicker,
   Dialog,
   FormField,
   Input,
@@ -44,6 +45,7 @@ import {
   type StorefrontIntent,
 } from "../../lib/services/salikha/storefront-intent";
 import {
+  bookingEventToday,
   earliestSelectableEventDate,
   maxInquiryDates,
 } from "../../lib/utils/booking-requests/booking-dates";
@@ -131,6 +133,13 @@ export function StorefrontInquiry({
   const [signInOpen, setSignInOpen] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
   const busy = useRef(false);
+  const datePickerId = useId();
+
+  function focusDatePicker(index: number) {
+    window.requestAnimationFrame(() =>
+      document.getElementById(`${datePickerId}-${index}`)?.focus(),
+    );
+  }
   const context = inquiry?.context;
   const draft = inquiry?.draft;
   const customerAccount = profile ? canUseCustomerWorkspace(profile) : false;
@@ -541,13 +550,7 @@ export function StorefrontInquiry({
                                 (item) => item.id !== day.id,
                               ),
                             });
-                            window.requestAnimationFrame(() =>
-                              document
-                                .querySelector<HTMLInputElement>(
-                                  `[name="eventDate-${Math.max(1, index)}"]`,
-                                )
-                                ?.focus(),
-                            );
+                            focusDatePicker(Math.max(0, index - 1));
                           }}
                         >
                           Remove event day {index + 1}
@@ -572,24 +575,17 @@ export function StorefrontInquiry({
                       )}
                     </FormField>
                     <div className="salikha-inquiry-pair">
-                      <FormField
+                      <DatePicker
                         label={`Event date ${index + 1}`}
+                        name={`eventDate-${index + 1}`}
+                        triggerId={`${datePickerId}-${index}`}
+                        date={day.date}
+                        today={bookingEventToday()}
+                        min={earliestSelectableEventDate()}
+                        presentation="disclosure"
                         error={errors[`date-${day.id}`]}
-                      >
-                        {(props) => (
-                          <Input
-                            {...props}
-                            type="date"
-                            name={`eventDate-${index + 1}`}
-                            required
-                            min={earliestSelectableEventDate()}
-                            value={day.date}
-                            onChange={(event) =>
-                              updateDay(day.id, { date: event.target.value })
-                            }
-                          />
-                        )}
-                      </FormField>
+                        onChange={(date) => updateDay(day.id, { date })}
+                      />
                       <FormField
                         label={`Guest count for event day ${index + 1} (optional)`}
                         error={errors[`guestCount-${day.id}`]}
@@ -648,13 +644,7 @@ export function StorefrontInquiry({
                         ...draft,
                         days: [...draft.days, newInquiryDay()],
                       });
-                      window.requestAnimationFrame(() =>
-                        document
-                          .querySelector<HTMLInputElement>(
-                            `[name="eventDate-${draft.days.length + 1}"]`,
-                          )
-                          ?.focus(),
-                      );
+                      focusDatePicker(draft.days.length);
                     }}
                   >
                     Add event day

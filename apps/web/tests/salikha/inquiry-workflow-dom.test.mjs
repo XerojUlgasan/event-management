@@ -978,7 +978,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         await click("Move day", planning());
         const form = container.querySelector(".planning-day-editor");
         assert.equal(form.elements.date_and_crew.disabled, true);
-        await changeClock(form.elements.date, "2099-03-09");
+        await click("Tomorrow", form.elements.date.closest("fieldset"));
         const count = requests.length;
         await submit(form);
         assert.equal(requests.length, count);
@@ -988,12 +988,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
         for (const group of groups)
           await act(async () => form.elements[group].click());
 
-        await act(async () => {
-          form.elements.date.value = "2099-03-10";
-          form.elements.date.dispatchEvent(
-            new Event("input", { bubbles: true }),
-          );
-        });
+        await click("In a week", form.elements.date.closest("fieldset"));
+        const replacementDate = form.elements.date.value;
 
         for (const group of groups) {
           assert.equal(form.elements[group].checked, false);
@@ -1012,7 +1008,13 @@ test("inquiry Overview and Planning workflows", async (t) => {
           ["moved", "scheduled", "scheduled"],
         );
         await selectDay("2099-03-01");
-        assert.match(editor().textContent, /Moved to\s*March 10, 2099/);
+        const replacementLabel = new Intl.DateTimeFormat("en-PH", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          timeZone: "UTC",
+        }).format(new Date(replacementDate + "T00:00:00Z"));
+        assert.ok(editor().textContent.includes(replacementLabel));
         await selectDay("2099-03-07");
 
         await click("Cancel day", planning());

@@ -543,7 +543,7 @@
 }
 
 /* Requested-day editor */
-.requested-day-form fieldset {
+.requested-day-form > fieldset {
   display: grid;
   gap: 10px;
   min-width: 0;

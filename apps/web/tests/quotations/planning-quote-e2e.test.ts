@@ -10,6 +10,10 @@ import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
+import {
+  calendarDateInTimeZone,
+  shiftCalendarDate,
+} from "@event-management/contracts/calendar-date";
 import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
 import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
 import {
@@ -1476,7 +1480,18 @@ for (const storefront of [false, true]) {
     const button = (name: string) =>
       dialog.getByRole("button", { name, exact: true });
 
-    const dates = dialog.getByLabel(/^Event date/);
+    const dates = dialog.getByRole("button", { name: /^Event date(?: \d+)?,/ });
+
+    const chooseDate = async (index: number, shortcut: string) => {
+      const trigger = dates.nth(index);
+      await trigger.click();
+      await trigger
+        .locator("..")
+        .getByRole("button", { name: shortcut, exact: true })
+        .click();
+    };
+
+    const bookingToday = calendarDateInTimeZone(new Date(), "Asia/Manila");
     const counts = dialog.getByLabel(/^Guest count/);
     const endpoint = storefront
       ? /\/v1\/organizers\/[^/]+\/inquiries$/
@@ -1510,19 +1525,19 @@ for (const storefront of [false, true]) {
         await dialog.getByLabel("Event type").selectOption("Birthday");
       }
 
-      await dates.first().fill("2099-11-13");
+      await chooseDate(0, "In a week");
       await counts.first().fill("45");
       await button(storefront ? "Add event day" : "Add another day").press(
         "Enter",
       );
-      await dates.nth(1).fill("2099-11-13");
+      await chooseDate(1, "In a week");
       await counts.nth(1).fill("28");
       const review = button(storefront ? "Review booking request" : "Continue");
       await review.click();
       await expect(
         dialog.getByText(/Choose a different date for each day/).first(),
       ).toBeVisible();
-      await dates.nth(1).fill("2099-11-12");
+      await chooseDate(1, "Tomorrow");
       await review.click();
 
       if (!storefront) {
@@ -1573,8 +1588,8 @@ for (const storefront of [false, true]) {
       expect(
         saved.eventDays.map(({ date, guestCount }) => [date, guestCount]),
       ).toEqual([
-        ["2099-11-12", 28],
-        ["2099-11-13", 45],
+        [shiftCalendarDate(bookingToday, 1), 28],
+        [shiftCalendarDate(bookingToday, 7), 45],
       ]);
 
       if (!storefront) {

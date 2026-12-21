@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
+import {
+  calendarDateInTimeZone,
+  shiftCalendarDate,
+} from "@event-management/contracts/calendar-date";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -1193,7 +1197,33 @@ test("Messages keeps the chosen storefront package across searches and submits t
   await change("Event type", "Wedding");
   await change("Contact name", "Test Customer");
   await change("Phone number", "09123456789");
-  await change("Event date 1", "2099-07-08");
+  const eventDate = shiftCalendarDate(
+    calendarDateInTimeZone(new Date(), "Asia/Manila"),
+    7,
+  );
+
+  const datePicker = [
+    ...document.querySelectorAll("fieldset.ui-date-picker"),
+  ].find(
+    (node) =>
+      node.querySelector("legend")?.textContent.trim() === "Event date 1",
+  );
+
+  assert.ok(datePicker, "Missing date picker Event date 1");
+  const dateTrigger = datePicker.querySelector("button[aria-expanded]");
+
+  assert.ok(dateTrigger, "Missing date picker trigger");
+
+  if (dateTrigger.getAttribute("aria-expanded") !== "true")
+    await act(async () => dateTrigger.click());
+
+  const dateChoice = [...datePicker.querySelectorAll("button")].find(
+    (node) => node.textContent.trim() === "In a week",
+  );
+
+  assert.ok(dateChoice, "Missing In a week shortcut");
+  await act(async () => dateChoice.click());
+  await flush();
   await click("Review booking request");
   assert.match(document.body.textContent, /Review your booking request/);
   assert.match(document.body.textContent, /Celebration/);
@@ -1203,7 +1233,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
   assert.equal(posts.length, 1);
   assert.equal(posts[0].conversationId, conversation.id);
   assert.equal(posts[0].requestedDays.length, 1);
-  assert.equal(posts[0].requestedDays[0].date, "2099-07-08");
+  assert.equal(posts[0].requestedDays[0].date, eventDate);
   assert.equal(posts[0].requestedDays[0].packageId, packageItem.id);
   assert.deepEqual(submitted, [conversation.id]);
 });

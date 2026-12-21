@@ -386,8 +386,7 @@ function field(label) {
   return input;
 }
 
-async function fill(label, value) {
-  const input = field(label);
+async function fillElement(input, value) {
   await act(async () => {
     if (input.type === "checkbox") input.click();
     else {
@@ -403,6 +402,43 @@ async function fill(label, value) {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
   });
+}
+
+async function fill(label, value) {
+  await fillElement(field(label), value);
+}
+
+function pickerFieldset(className, label) {
+  const fieldset = [...document.querySelectorAll(`fieldset.${className}`)].find(
+    (item) =>
+      (item.querySelector("legend")?.textContent ?? "").trim() === label,
+  );
+
+  assert.ok(fieldset, `Missing picker: ${label}`);
+
+  return fieldset;
+}
+
+async function chooseDeadlineDate(label, shortcut) {
+  const picker = pickerFieldset("ui-date-picker", `${label} (optional)`);
+
+  await click(shortcut, picker);
+
+  return document.querySelector('input[name="deadline"]').value.slice(0, 10);
+}
+
+function timeInput(label) {
+  const input = pickerFieldset("ui-time-picker", label).querySelector(
+    'input[type="time"]',
+  );
+
+  assert.ok(input, `Missing time input: ${label}`);
+
+  return input;
+}
+
+async function fillTime(label, value) {
+  await fillElement(timeInput(label), value);
 }
 
 function lastAction(api) {
@@ -825,7 +861,8 @@ test("task and requirement editors send their fields in the event time zone", as
   await click("Confirm venue");
   assert.equal(field("Notes").value, "Call owner");
   await fill("Task", "Confirm venue access");
-  await fill("Due date and time", "2026-12-11T10:15");
+  const taskDate = await chooseDeadlineDate("Due date", "In a week");
+  await fillTime("Due time", "10:15");
   await click("Save task");
   assert.deepEqual(lastAction(api), {
     kind: "edit_task",
@@ -833,7 +870,7 @@ test("task and requirement editors send their fields in the event time zone", as
     expectedUpdatedAt: revision,
     task: "Confirm venue access",
     notes: "Call owner",
-    dueAt: "2026-12-11T02:15:00.000Z",
+    dueAt: new Date(`${taskDate}T10:15:00+08:00`).toISOString(),
     isRequired: true,
     isCustomerVisible: false,
   });
@@ -841,7 +878,11 @@ test("task and requirement editors send their fields in the event time zone", as
   await click("Guest list");
   assert.equal(field("Notes").value, "Keep private");
   await fill("Requirement", "Final guest list");
-  await fill("Deadline", "2026-12-11T14:00");
+  const requirementDate = await chooseDeadlineDate(
+    "Deadline date",
+    "In a week",
+  );
+  await fillTime("Deadline time", "14:00");
   await click("Save requirement");
   assert.deepEqual(lastAction(api), {
     kind: "edit_requirement",
@@ -850,7 +891,7 @@ test("task and requirement editors send their fields in the event time zone", as
     requirement: "Final guest list",
     description: "Final names",
     notes: "Keep private",
-    dueAt: "2026-12-11T06:00:00.000Z",
+    dueAt: new Date(`${requirementDate}T14:00:00+08:00`).toISOString(),
     isRequired: true,
     isCustomerVisible: false,
   });
@@ -870,8 +911,8 @@ test("activity editor schedules on the selected day and changes preserve descrip
   await click("Add activity");
   await fill("Activity", "Sound check");
   await fill("Description", "Test microphones");
-  assert.equal(field("Scheduled time").type, "time");
-  await fill("Scheduled time", "13:30");
+  assert.equal(timeInput("Scheduled time").type, "time");
+  await fillTime("Scheduled time", "13:30");
   await click("Save activity");
   assert.deepEqual(lastAction(api), {
     kind: "add_activity",
@@ -883,7 +924,7 @@ test("activity editor schedules on the selected day and changes preserve descrip
   });
   await click("Second day setup");
   await fill("Activity", "Second day setup revised");
-  await fill("Scheduled time", "11:45");
+  await fillTime("Scheduled time", "11:45");
   await click("Save activity");
   assert.deepEqual(lastAction(api), {
     kind: "edit_activity",

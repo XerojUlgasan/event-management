@@ -10,6 +10,7 @@ import {
 import {
   Badge,
   Button,
+  TimePicker,
   CatalogThumbnail,
   FormField,
   Input,
@@ -28,10 +29,7 @@ import {
   localInput,
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
-import {
-  formatClockTime,
-  formatEnPh,
-} from "../../../../lib/utils/formatting/dates";
+import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { InquiryEventDayCard } from "./InquiryEventDayCard";
@@ -394,38 +392,15 @@ function ClockField({
 
   return (
     <div className="inquiry-inline-clock">
-      <FormField label={label} error={error}>
-        {(props) => (
-          <Input
-            {...props}
-            type="time"
-            name={field}
-            autoComplete="off"
-            value={value}
-            readOnly={readOnly}
-            onChange={(event) => onChange(event.currentTarget.value)}
-          />
-        )}
-      </FormField>
-      {!readOnly && (
-        <div
-          className="inquiry-inline-options"
-          role="group"
-          aria-label={`Quick ${label.toLowerCase()}`}
-        >
-          {quickTimes[field].map((time) => (
-            <Button
-              key={time}
-              size="small"
-              variant="secondary"
-              aria-pressed={time === value}
-              onClick={() => onChange(time)}
-            >
-              {formatClockTime(time)}
-            </Button>
-          ))}
-        </div>
-      )}
+      <TimePicker
+        label={label}
+        name={field}
+        time={value}
+        choices={quickTimes[field]}
+        readOnly={readOnly}
+        error={error}
+        onChange={onChange}
+      />
     </div>
   );
 }

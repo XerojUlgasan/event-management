@@ -1,3 +1,4 @@
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { useState } from "react";
 import {
   Input,
@@ -5,6 +6,7 @@ import {
   ActivityList,
   Badge,
   Button,
+  DatePicker,
   Dialog,
   Drawer,
   FormField,
@@ -604,12 +606,22 @@ export function InventoryPage() {
             <FormField label="Quantity">
               <Input type="number" defaultValue="24" min="1" />
             </FormField>
-            <FormField label="Dispatch date">
-              <Input type="date" defaultValue="2025-06-23" />
-            </FormField>
-            <FormField label="Return date">
-              <Input type="date" defaultValue="2025-06-25" />
-            </FormField>
+            <DatePicker
+              label="Dispatch date"
+              name="dispatchDate"
+              today={calendarDateInTimeZone(new Date(), "Asia/Manila")}
+              defaultDate="2025-06-23"
+              presentation="disclosure"
+              clearable
+            />
+            <DatePicker
+              label="Return date"
+              name="returnDate"
+              today={calendarDateInTimeZone(new Date(), "Asia/Manila")}
+              defaultDate="2025-06-25"
+              presentation="disclosure"
+              clearable
+            />
           </div>
           <div className="availability-result">
             <Icon name="check" />

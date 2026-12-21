@@ -3,6 +3,7 @@ import { inquiryTerminalState } from "@event-management/contracts/booking-reques
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   Button,
+  TimePicker,
   FormField,
   Icon,
   Input,
@@ -483,34 +484,28 @@ function EditRequestedDayTimes({
         <form className="requested-day-form" onSubmit={save}>
           <fieldset disabled={busy}>
             <div className="requested-day-times">
-              <FormField label="Start time">
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="time"
-                    required
-                    value={start}
-                    onChange={(e) => {
-                      dirty.current = true;
-                      setStart(e.target.value);
-                    }}
-                  />
-                )}
-              </FormField>
-              <FormField label="End time">
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="time"
-                    required
-                    value={end}
-                    onChange={(e) => {
-                      dirty.current = true;
-                      setEnd(e.target.value);
-                    }}
-                  />
-                )}
-              </FormField>
+              <TimePicker
+                label="Start time"
+                name="start"
+                time={start}
+                choices={["09:00", "12:00", "15:00", "18:00", "19:00", "20:00"]}
+                required
+                onChange={(time) => {
+                  dirty.current = true;
+                  setStart(time);
+                }}
+              />
+              <TimePicker
+                label="End time"
+                name="end"
+                time={end}
+                choices={["18:00", "20:00", "22:00", "00:00", "01:00", "02:00"]}
+                required
+                onChange={(time) => {
+                  dirty.current = true;
+                  setEnd(time);
+                }}
+              />
             </div>
             <label className="requested-day-next">
               <Input

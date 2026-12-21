@@ -1,20 +1,17 @@
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import {
+  calendarDateInTimeZone,
+  shiftCalendarDate,
+} from "@event-management/contracts/calendar-date";
 
 /** Civil dates for booking lead time follow Philippine business rules. */
 const BOOKING_EVENT_TIME_ZONE = "Asia/Manila";
 
-function addCalendarDays(isoDate: string, days: number) {
-  const date = new Date(`${isoDate}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-
-  return date.toISOString().slice(0, 10);
+export function bookingEventToday(now = new Date()) {
+  return calendarDateInTimeZone(now, BOOKING_EVENT_TIME_ZONE);
 }
 
 export function earliestSelectableEventDate(now = new Date()) {
-  return addCalendarDays(
-    calendarDateInTimeZone(now, BOOKING_EVENT_TIME_ZONE),
-    1,
-  );
+  return shiftCalendarDate(bookingEventToday(now), 1);
 }
 
 export function dateError(

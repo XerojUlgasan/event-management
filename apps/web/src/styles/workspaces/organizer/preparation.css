@@ -317,6 +317,11 @@
   max-width: 100%;
 }
 
+.preparation-deadline {
+  display: grid;
+  gap: 0.75rem;
+}
+
 .preparation-fields textarea {
   resize: vertical;
 }
