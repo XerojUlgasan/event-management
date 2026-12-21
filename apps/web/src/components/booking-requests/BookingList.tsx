@@ -278,7 +278,7 @@ function BookingCards({
     <div className="customer-events-page" ref={eventsPage}>
       <PageHeader
         title="My events"
-        description="Your plans, requested dates, and updates from your organizers."
+        description="Track your bookings and requests with each organizer."
       />
       {options && (options.organizers.length > 0 || hasFilters) && (
         <CustomerEventFilters
@@ -329,12 +329,12 @@ function BookingCards({
       {!loading && items.length > 0 && (
         <>
           <p className="customer-events-caption">
-            Grouped by organizer · {items.length}{" "}
+            {items.length}{" "}
             {nextCursor
               ? "requests loaded"
               : items.length === 1
-                ? "request"
-                : "requests"}
+                ? "event"
+                : "events"}
           </p>
           {groupEventsByOrganizer(items).map((group, index) => (
             <section

@@ -1,6 +1,9 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import { Button, Icon, ListingCard } from "@event-management/ui";
+import { Button, CatalogThumbnail, ListingCard } from "@event-management/ui";
+import { useEffect, useRef, useState } from "react";
+import { getBookingPackage } from "../../lib/data/booking-requests/packages";
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
+import { packageImageSrc } from "../../lib/data/catalog/packages";
 import {
   currentCustomerEventDays,
   groupCustomerEvents,
@@ -12,6 +15,66 @@ import {
   bookingRequestLabel,
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
+
+function CustomerEventPackagePhoto({
+  bookingId,
+  dayId,
+  packageId,
+}: {
+  bookingId: string;
+  dayId: string;
+  packageId: string;
+}) {
+  const thumbnail = useRef<HTMLDivElement>(null);
+  const [image, setImage] = useState<string>();
+
+  useEffect(() => {
+    const target = thumbnail.current;
+
+    if (!target) return;
+
+    let active = true;
+    let observer: IntersectionObserver | undefined;
+
+    function load() {
+      if (!active) return;
+
+      void getBookingPackage(bookingId, dayId, false).then(
+        ({ package: selected }) => {
+          if (active && selected?.id === packageId) {
+            setImage(packageImageSrc(selected.imageUrl));
+          }
+        },
+        () => undefined,
+      );
+    }
+
+    if (typeof IntersectionObserver === "undefined") load();
+    else {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry?.isIntersecting) return;
+
+          observer?.disconnect();
+          load();
+        },
+        { rootMargin: "160px" },
+      );
+      observer.observe(target);
+    }
+
+    return () => {
+      active = false;
+      observer?.disconnect();
+    };
+  }, [bookingId, dayId, packageId]);
+
+  return (
+    <div className="event-timeline-photo" ref={thumbnail}>
+      <CatalogThumbnail src={image} />
+    </div>
+  );
+}
 
 export function CustomerEventTimeline({
   items,
@@ -47,6 +110,7 @@ export function CustomerEventTimeline({
 
         const showChat =
           !terminal && item.status === "needs_details" && onOpenChat;
+        const hasFollowUp = showQuotation || Boolean(showChat);
         const selections = [day?.packageName, day?.venueName]
           .filter(Boolean)
           .join(" · ");
@@ -57,39 +121,40 @@ export function CustomerEventTimeline({
             <ListingCard
               title={item.eventType?.trim() || "Event inquiry"}
               titleId={`event-title-${item.id}`}
-              description={item.organizerName ?? "Organizer unavailable"}
+              description={
+                <BookingStatusBadge
+                  status={item.status}
+                  milestone={item.salesMilestone}
+                  eventDays={item.eventDays}
+                />
+              }
               media={
-                <div className="event-timeline-date" aria-hidden="true">
-                  {date ? (
-                    <>
-                      <span>
-                        {new Intl.DateTimeFormat("en-PH", {
-                          month: "short",
-                          timeZone: "UTC",
-                        }).format(new Date(`${date}T00:00:00Z`))}
-                      </span>
-                      <strong>{Number(date.slice(8, 10))}</strong>
-                      <span>{date.slice(0, 4)}</span>
-                    </>
-                  ) : (
-                    <Icon name="calendar" size={25} />
-                  )}
-                </div>
+                day?.packageId ? (
+                  <CustomerEventPackagePhoto
+                    key={`${day.id}:${day.packageId}`}
+                    bookingId={item.id}
+                    dayId={day.id}
+                    packageId={day.packageId}
+                  />
+                ) : undefined
               }
               metadata={
                 <div className="event-timeline-copy">
                   <p className="event-timeline-schedule">
                     {day ? (
                       <>
-                        {bookingEventDayStatusLabels[day.status]}{" "}
-                        {bookingDate(day.date)}
-                        {dayCount > 1 && ` · ${dayCount} event days`}
+                        <span>
+                          {bookingEventDayStatusLabels[day.status]}{" "}
+                          <time dateTime={day.date}>
+                            {bookingDate(day.date)}
+                          </time>
+                          {dayCount > 1 && ` · ${dayCount} event days`}
+                        </span>
                         {day.startsAt && (
-                          <>
-                            {" "}
-                            · {bookingEventDayTime(day, item.timeZone)} ·{" "}
+                          <span className="event-timeline-time">
+                            {bookingEventDayTime(day, item.timeZone)} ·{" "}
                             {item.timeZone}
-                          </>
+                          </span>
                         )}
                       </>
                     ) : item.eventDays.length > 0 ? (
@@ -99,33 +164,13 @@ export function CustomerEventTimeline({
                     )}
                   </p>
                   {selections && <p>{selections}</p>}
-                  {!terminal && (
-                    <p>
-                      Submitting a request does not reserve a date or confirm a
-                      booking.
-                    </p>
+                  {!terminal && day?.status === "requested" && (
+                    <p>Your requested date is still tentative.</p>
                   )}
                 </div>
               }
-              badge={
-                <BookingStatusBadge
-                  status={item.status}
-                  milestone={item.salesMilestone}
-                  eventDays={item.eventDays}
-                />
-              }
               actions={
-                <div className="event-timeline-actions">
-                  <Button
-                    variant="secondary"
-                    aria-haspopup="dialog"
-                    onClick={(event) =>
-                      onDetails(item, event.currentTarget, "overview")
-                    }
-                    aria-label={`View details for ${label}`}
-                  >
-                    View details
-                  </Button>
+                <>
                   {showQuotation ? (
                     <Button
                       aria-haspopup="dialog"
@@ -147,7 +192,17 @@ export function CustomerEventTimeline({
                       </Button>
                     )
                   )}
-                </div>
+                  <Button
+                    variant={hasFollowUp ? "light" : "primary"}
+                    aria-haspopup="dialog"
+                    onClick={(event) =>
+                      onDetails(item, event.currentTarget, "overview")
+                    }
+                    aria-label={`View details for ${label}`}
+                  >
+                    View details
+                  </Button>
+                </>
               }
             />
           </li>
