@@ -1,9 +1,6 @@
 import { request } from "../../http/request";
-import type {
-  Quotation,
-  QuotationItem,
-} from "@event-management/contracts/quotations";
-import type { EventDayStatus } from "@event-management/contracts/inquiry-workflow";
+import type { BookingQuotation } from "@event-management/contracts/quotations";
+import type { EventDayStatus } from "@event-management/contracts/booking-requests";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
@@ -18,26 +15,21 @@ import type { BookingRequest } from "./requests";
 export type OrganizerQuotation = {
   id: string;
   inquiryId: string;
+  eventDayId: string;
+  eventDate: string;
   eventType: string | null;
   contactName: string | null;
   version: number;
   status: string;
   amountMinor: number;
   currency: string;
-  sentAt: Quotation["sentAt"];
+  sentAt: BookingQuotation["sentAt"];
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &
-  Pick<
-    Quotation,
-    "baseAmountMinor" | "revisionReason" | "supersededAt" | "scope"
-  > & {
+  Pick<BookingQuotation, "supersededAt" | "days"> & {
     conversationId: string | null;
-    previousVersion: Quotation["version"] | null;
-    items: Pick<
-      QuotationItem,
-      "id" | "description" | "direction" | "amountMinor" | "eventDayId"
-    >[];
+    previousVersion: BookingQuotation["version"] | null;
   };
 
 export type OrganizerEventDay = {

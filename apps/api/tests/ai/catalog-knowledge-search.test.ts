@@ -1,4 +1,4 @@
-import { inquiryFixture } from "./booking-fixtures.js";
+import { submitFixtureWithPackage } from "../helpers/submitted-inquiry.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
-import type { DB } from "../../src/db/types.js";
+import type { DB, UserRole } from "../../src/db/types.js";
 import type { HonoEnv } from "../../src/types/hono.js";
 import routes from "../../src/controllers/ai/index.js";
 import { hashSessionToken } from "../../src/utils/session.js";
@@ -81,7 +81,7 @@ before(async () => {
 
   await provisionTestOrganizer(pool);
 
-  async function session(role: string) {
+  async function session(role: UserRole) {
     const token = randomUUID();
     const user = await db!
       .insertInto("users")
@@ -128,7 +128,7 @@ after(async () => {
   await db?.destroy();
 
   if (admin) {
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });
@@ -337,18 +337,7 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const booking = await db!
-    .insertInto("booking_requests")
-    .values({
-      reference: `fixture-${randomUUID()}`,
-      customer_id: customer.id,
-      package_id: source.id,
-      event_type: "Wedding",
-      time_zone: "Asia/Manila",
-      inquiry_details: inquiryFixture({ guestCount: 40 }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const booking = await submitFixtureWithPackage(db!, customer.id, source.id);
   const custom = await db!
     .insertInto("packages")
     .values({

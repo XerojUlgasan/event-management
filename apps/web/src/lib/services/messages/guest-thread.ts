@@ -1,6 +1,59 @@
-import type { GuestThread } from "../../data/messages/guest";
+import {
+  getGuestChat,
+  startGuestChat,
+  type GuestThread,
+} from "../../data/messages/guest";
+import { ApiError } from "../../http/request";
 import { mergeAiStateByVersion } from "./merge-thread";
 import type { ChatMessage } from "../../data/messages/conversations";
+
+export async function openStorefrontGuestChat(
+  organizerSlug: string,
+  organizerId: string,
+) {
+  const key = `clemora.guest.storefront:${organizerSlug}`;
+  let savedId: string | null = null;
+
+  try {
+    savedId = window.sessionStorage.getItem(key);
+  } catch {
+    // The guest cookie can still resume the thread when storage is blocked.
+  }
+
+  const matchesStorefront = ({ conversation }: GuestThread) =>
+    conversation.organizerId === organizerId &&
+    conversation.organizerSlug === organizerSlug;
+
+  if (savedId) {
+    try {
+      const saved = await getGuestChat(savedId);
+
+      if (matchesStorefront(saved) && saved.guest.customerMessageCount > 0)
+        return saved;
+    } catch (cause) {
+      if (!(cause instanceof ApiError && [404, 410].includes(cause.status)))
+        throw cause;
+    }
+  }
+
+  // Serialize first bootstraps so tabs can reuse the server-issued guest cookie.
+  const bootstrap = () => startGuestChat(organizerSlug);
+
+  const thread = navigator.locks
+    ? await navigator.locks.request("clemora-guest-bootstrap", bootstrap)
+    : await bootstrap();
+
+  if (!matchesStorefront(thread))
+    throw new Error("Unexpected storefront conversation.");
+
+  try {
+    window.sessionStorage.setItem(key, thread.conversation.id);
+  } catch {
+    // The server determines guest access with the HttpOnly cookie.
+  }
+
+  return thread;
+}
 
 export function mergeGuestMessages(
   existing: ChatMessage[],

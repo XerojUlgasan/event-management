@@ -282,7 +282,7 @@ test("removal preserves account/history/task data, revokes obsolete access, and 
     );
   } finally {
     await pool?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });

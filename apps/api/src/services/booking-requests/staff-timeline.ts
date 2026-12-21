@@ -1,22 +1,21 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   staffTimelineActivitySchema,
   staffTimelineSchema,
   type StaffLinkAction,
   type StaffTimelineCompletion,
 } from "@event-management/contracts/event-preparation";
-import type { Kysely, Transaction } from "kysely";
+import type { Kysely } from "kysely";
 import { getAllowedWebOrigins } from "../../constants/http.js";
 import {
   loadStaffTimelineActivities,
   selectPreparationBooking,
   selectStaffLinkDay,
   selectStaffTimelineActivities,
-  selectStaffTimelineBooking,
+  selectStaffTimelineDay,
   type PreparationTarget,
 } from "../../data/booking-requests/event-preparation.js";
 import type { DB } from "../../db/types.js";
-import { config } from "../../env.js";
 import { serviceError } from "../../utils/service-result.js";
 import { completeTimelineActivity } from "./event-preparation.js";
 
@@ -27,16 +26,8 @@ const unconfigured = serviceError(
   503,
 );
 
-function signingSecret() {
-  const secret = config.STAFF_TIMELINE_SIGNING_SECRET?.trim();
-
-  return secret && Buffer.byteLength(secret) >= 32 ? secret : null;
-}
-
-function sign(secret: string, eventDayId: string, nonce: string) {
-  return createHmac("sha256", secret)
-    .update(`staff-timeline:v1:${eventDayId}:${nonce}`)
-    .digest("base64url");
+function bearerToken(authorization: string | undefined) {
+  return /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization ?? "")?.[1];
 }
 
 function shareUrl() {
@@ -66,99 +57,56 @@ export function manageStaffLink(
 
     if (!day) return serviceError("Scheduled event day not found", 404);
 
-    let nonce = day.staff_link_nonce;
-    const secret = signingSecret();
-    const url = shareUrl();
+    let token = day.staff_link_token;
+    let url: URL | null = null;
 
-    if (action === "delete") nonce = null;
+    if (action === "delete") token = null;
     else {
-      if (!secret || !url) return unconfigured;
+      url = shareUrl();
 
-      if (!nonce && action !== "create")
+      if (!url) return unconfigured;
+
+      if (!token && action !== "create")
         return serviceError("Staff link changed. Reload and try again.", 409);
 
-      nonce = action === "replace" || !nonce ? randomUUID() : nonce;
-      url.hash = `${day.id}.${sign(secret, day.id, nonce)}`;
+      if (action === "replace" || !token)
+        token = randomBytes(32).toString("base64url");
+
+      url.hash = token;
     }
 
-    if (nonce !== day.staff_link_nonce)
+    if (token !== day.staff_link_token)
       await trx
         .updateTable("event_days")
-        .set({ staff_link_nonce: nonce })
+        .set({ staff_link_token: token })
         .where("id", "=", day.id)
         .where("booking_request_id", "=", booking.bookingId)
         .execute();
 
-    return { url: nonce && url ? url.href : null };
+    return { url: url?.href ?? null };
   });
 }
 
-async function authorizeStaffLink(
-  trx: Transaction<DB>,
-  authorization: string | undefined,
-  lock: boolean,
-) {
-  const secret = signingSecret();
-  const token =
-    /^Bearer ([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([\w-]{43})$/i.exec(
-      authorization ?? "",
-    );
-
-  if (!token || !secret) return null;
-
-  const eventDayId = token[1].toLowerCase();
-  const signature = token[2];
-
-  const matches = (nonce: string | null | undefined) =>
-    nonce &&
-    timingSafeEqual(
-      Buffer.from(signature),
-      Buffer.from(sign(secret, eventDayId, nonce)),
-    );
-
-  // Reject unavailable links before taking locks that also guard organizer writes.
-  if (lock) {
-    const candidate = await trx
-      .selectFrom("event_days")
-      .select("staff_link_nonce")
-      .where("id", "=", eventDayId)
-      .where("status", "=", "scheduled")
-      .executeTakeFirst();
-
-    if (!matches(candidate?.staff_link_nonce)) return null;
-  }
-
-  const bookingQuery = selectStaffTimelineBooking(trx, eventDayId);
-  const booking = await (
-    lock ? bookingQuery.forUpdate("b") : bookingQuery
-  ).executeTakeFirst();
-
-  if (!booking) return null;
-
-  const dayQuery = selectStaffLinkDay(trx, booking.bookingId, eventDayId);
-  const day = await (lock ? dayQuery.forUpdate() : dayQuery).executeTakeFirst();
-
-  return day && matches(day.staff_link_nonce) ? { booking, day } : null;
-}
-
-export function readStaffTimeline(
+export async function readStaffTimeline(
   db: Kysely<DB>,
   authorization: string | undefined,
 ) {
+  const token = bearerToken(authorization);
+
+  if (!token) return unavailable;
+
   return db
     .transaction()
     .setIsolationLevel("repeatable read")
     .setAccessMode("read only")
     .execute(async (trx) => {
-      const scope = await authorizeStaffLink(trx, authorization, false);
+      const day = await selectStaffTimelineDay(trx, token).executeTakeFirst();
 
-      if (!scope) return unavailable;
-
-      const { booking, day } = scope;
+      if (!day) return unavailable;
 
       return staffTimelineSchema.parse({
-        eventType: booking.eventType,
-        timeZone: booking.timeZone,
+        eventType: day.eventType,
+        timeZone: day.timeZone,
         day: day.day,
         startsAt: day.starts_at.toISOString(),
         endsAt: day.ends_at.toISOString(),
@@ -167,19 +115,30 @@ export function readStaffTimeline(
     });
 }
 
-export function saveStaffTimelineCompletion(
+export async function saveStaffTimelineCompletion(
   db: Kysely<DB>,
   authorization: string | undefined,
   action: StaffTimelineCompletion,
 ) {
+  const token = bearerToken(authorization);
+
+  if (!token) return unavailable;
+
   return db.transaction().execute(async (trx) => {
-    // Match the organizer and scheduling lock order. Verify the nonce after
-    // taking the day lock so an already-open page cannot save after revocation.
-    const scope = await authorizeStaffLink(trx, authorization, true);
+    const candidate = await selectStaffTimelineDay(trx, token)
+      .forUpdate("b")
+      .executeTakeFirst();
 
-    if (!scope) return unavailable;
+    if (!candidate) return unavailable;
 
-    const { day } = scope;
+    // Lock in booking-then-day order and recheck the token after any rotation.
+    const day = await selectStaffLinkDay(trx, candidate.bookingId, candidate.id)
+      .where("staff_link_token", "=", token)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!day) return unavailable;
+
     const activity = selectStaffTimelineActivities(trx, day.id).where(
       "item.id",
       "=",

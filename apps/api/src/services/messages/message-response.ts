@@ -8,23 +8,19 @@ export type MessageDto = ChatMessage;
 
 export type ConversationDto = {
   id: string;
-  organizerId: string;
-  organizerSlug: string;
-  organizerName: string;
+  organizerId: string | null;
+  organizerSlug: string | null;
+  organizerName: string | null;
   isOrganizerAssistant: boolean;
   textOnly: boolean;
   customerId: string | null;
   customerName: string;
   customerEmail: string | null;
-  packageId: string | null;
-  packageName: string | null;
   bookingRequestId: string | null;
-  bookingRequestReference: string | null;
   eventType: string | null;
   eventPreferredDate: string | null;
   eventStartsAt: string | null;
   eventEndsAt: string | null;
-  guestCount: number | null;
   aiEnabled: boolean;
   aiVersion: number;
   aiReplyPending: boolean;
@@ -50,10 +46,7 @@ export function conversationDto(
     customerId: row.customer_id,
     customerName: row.customer_display_name ?? row.customer_email ?? "Guest",
     customerEmail: row.customer_email,
-    packageId: row.package_id,
-    packageName: row.package_name,
     bookingRequestId: row.booking_request_id,
-    bookingRequestReference: row.booking_request_reference,
     eventType: row.event_type,
     eventPreferredDate: row.event_preferred_date,
     eventStartsAt: row.event_starts_at
@@ -62,7 +55,6 @@ export function conversationDto(
     eventEndsAt: row.event_ends_at
       ? new Date(row.event_ends_at).toISOString()
       : null,
-    guestCount: row.guest_count,
     aiEnabled: row.ai_enabled,
     aiVersion: row.ai_version,
     aiReplyPending: row.ai_reply_pending,

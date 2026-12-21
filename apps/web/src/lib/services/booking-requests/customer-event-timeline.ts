@@ -9,17 +9,11 @@ export function latestCustomerEvent(
 ) {
   const terminal = inquiryTerminalState(current);
   const nextTerminal = inquiryTerminalState(updated);
-  const cancelsConfirmation =
-    terminal === "confirmed" && updated.status === "cancelled";
 
-  return current.updatedAt > updated.updatedAt ||
-    (terminal &&
-      terminal !== "closed" &&
-      terminal !== nextTerminal &&
-      !cancelsConfirmation) ||
-    (terminal === "closed" &&
-      current.updatedAt === updated.updatedAt &&
-      !nextTerminal)
+  if (current.updatedAt !== updated.updatedAt)
+    return current.updatedAt > updated.updatedAt ? current : updated;
+
+  return terminal && terminal !== nextTerminal && nextTerminal !== "cancelled"
     ? current
     : updated;
 }
@@ -34,12 +28,7 @@ export const customerEventGroups = [
   {
     key: "changed",
     label: "Schedule changes",
-    description: "Confirmed bookings that have no scheduled days.",
-  },
-  {
-    key: "undated",
-    label: "Dates to arrange",
-    description: "Requests without a preferred date yet.",
+    description: "Requests with no currently active event days.",
   },
   {
     key: "past",
@@ -76,9 +65,7 @@ export function customerEventPosition(item: BookingRequest, now = new Date()) {
     terminal && terminal !== "confirmed"
       ? "closed"
       : !date
-        ? terminal === "confirmed" && item.eventDays.length > 0
-          ? "changed"
-          : "undated"
+        ? "changed"
         : date === today
           ? "today"
           : date > today
@@ -99,11 +86,7 @@ export function groupCustomerEvents(items: BookingRequest[], now = new Date()) {
     events: positioned
       .filter((event) => event.group === group.key)
       .sort((a, b) => {
-        if (
-          group.key === "closed" ||
-          group.key === "undated" ||
-          group.key === "changed"
-        )
+        if (group.key === "closed" || group.key === "changed")
           return b.item.createdAt.localeCompare(a.item.createdAt);
 
         const order = (a.date ?? "").localeCompare(b.date ?? "");
@@ -116,15 +99,12 @@ export function groupCustomerEvents(items: BookingRequest[], now = new Date()) {
   }));
 }
 
-// Names are not unique. Keep records without an organizer ID separate until
-// the server can identify their business.
+// Group by organizer identity because display names can match.
 export function groupEventsByOrganizer(items: BookingRequest[]) {
   const groups = new Map<string, { name: string; items: BookingRequest[] }>();
 
   for (const item of items) {
-    const key = item.organizerId
-      ? `organizer:${item.organizerId}`
-      : `request:${item.id}`;
+    const key = `organizer:${item.organizerId}`;
     const group = groups.get(key) ?? {
       name: item.organizerName || "Organizer unavailable",
       items: [],

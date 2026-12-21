@@ -15,7 +15,7 @@ export type GuestThread = {
   guest: GuestState;
 };
 
-export const startGuestChat = (organizerSlug?: string) =>
+export const startGuestChat = (organizerSlug: string) =>
   request<GuestThread>("/guest/conversation", { organizerSlug });
 
 export const getGuestChat = (id: string, cursor?: string) =>
@@ -40,7 +40,7 @@ export const sendGuestMessage = (
   );
 
 export const claimGuestChat = (id: string) =>
-  request<{ conversationId: string }>(
+  request<{ conversationId: string; organizerSlug: string }>(
     `/guest/conversations/${encodeURIComponent(id)}/claim`,
     {},
   );

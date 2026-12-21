@@ -1,26 +1,8 @@
 import { NotificationProvider } from "@event-management/ui";
 import { useState } from "react";
 import { AuthProvider, useAuth } from "../../../lib/auth/AuthProvider";
-import type { Profile } from "../../../lib/data/auth/session";
-import {
-  organizerBillingHref,
-  organizerSetupHref,
-  platformPath,
-  starterSetupPath,
-} from "../../../lib/navigation/salikha-routes";
+import { starterEntryPath, starterLoginHref } from "../../app/routes";
 import { AuthDialog } from "../../auth/AuthDialog";
-
-const signInHref = `/login?next=${encodeURIComponent(starterSetupPath)}`;
-
-function starterEntry(profile: Profile) {
-  if (profile.role === "super_admin") return platformPath;
-
-  const organizer = profile.organizerMemberships[0];
-
-  if (organizer?.setupRequired) return organizerSetupHref(organizer.id);
-
-  return organizer ? organizerBillingHref(organizer.id) : starterSetupPath;
-}
 
 export function StarterPlanLink() {
   return (
@@ -42,14 +24,14 @@ function StarterPlanAction() {
       ? "Open organizer billing"
       : "Choose Starter";
 
-  if (profile?.role === "super_admin")
+  if (profile?.role === "super_admin" && !open)
     return <p className="salikha-note">Sign in as a customer to subscribe.</p>;
 
   return (
     <>
       <a
         className="button button-primary salikha-primary"
-        href={profile ? starterEntry(profile) : signInHref}
+        href={profile ? starterEntryPath(profile) : starterLoginHref}
         aria-haspopup={profile ? undefined : "dialog"}
         onClick={(event) => {
           if (
@@ -74,7 +56,7 @@ function StarterPlanAction() {
           title="Continue with Starter"
           intro="Sign in or create an account to continue."
           onAuthenticated={(session) =>
-            window.location.assign(starterEntry(session))
+            window.location.assign(starterEntryPath(session))
           }
           onClose={() => setOpen(false)}
         />

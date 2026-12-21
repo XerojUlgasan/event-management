@@ -1,9 +1,7 @@
 import type { AiHandoff } from "@event-management/contracts/ai-handoff";
 import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
+import type { ChatMessage as PersistedChatMessage } from "@event-management/contracts/messages";
 import { request } from "../../http/request";
-
-type PersistedChatMessage =
-  import("@event-management/contracts/messages").ChatMessage;
 
 export type ChatMessage = Omit<
   PersistedChatMessage,
@@ -18,23 +16,19 @@ export type ChatMessage = Omit<
 
 export type ChatConversation = {
   id: string;
-  organizerId?: string;
-  organizerSlug?: string;
-  organizerName?: string | null;
+  organizerId: string | null;
+  organizerSlug: string | null;
+  organizerName: string | null;
   isOrganizerAssistant?: boolean;
   textOnly?: boolean;
   customerId: string | null;
   customerName: string;
   customerEmail: string | null;
-  packageId: string | null;
-  packageName: string | null;
   bookingRequestId: string | null;
-  bookingRequestReference: string | null;
   eventType: string | null;
   eventPreferredDate?: string | null;
   eventStartsAt: string | null;
   eventEndsAt: string | null;
-  guestCount: number | null;
   aiEnabled: boolean;
   aiReplyPending?: boolean;
   aiVersion: number;
@@ -71,22 +65,50 @@ export function messagePayload(
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getMyConversation = (organizerSlug?: string) =>
-  request<ChatThread>(
-    organizerSlug
-      ? `/messages/conversation?organizerSlug=${encodeURIComponent(organizerSlug)}`
-      : "/messages/conversation",
+export const getMyConversation = (organizerSlug?: string) => {
+  const query = new URLSearchParams();
+
+  if (organizerSlug) query.set("organizerSlug", organizerSlug);
+
+  return request<ChatThread>(
+    `/messages/conversation${query.size ? `?${query}` : ""}`,
+  );
+};
+
+export async function getMyStorefrontConversation(organizerSlug: string) {
+  const thread = await getMyConversation(organizerSlug);
+
+  if (
+    !thread.conversation.organizerId ||
+    thread.conversation.organizerSlug !== organizerSlug
+  )
+    throw new Error("Unexpected storefront conversation.");
+
+  return thread;
+}
+
+export const getMyStorefrontDefaultConversation = (organizerSlug: string) =>
+  request<{ conversationId: string | null }>(
+    `/messages/storefront-default-conversation?organizerSlug=${encodeURIComponent(organizerSlug)}`,
   );
 
 export const createMyConversation = () =>
   request<ChatThread>("/messages/conversations", {});
 
-export const getMyConversations = (cursor?: string, reference?: string) => {
+export const createMyStorefrontConversation = (organizerSlug: string) =>
+  request<ChatThread>("/messages/conversations", {
+    organizerSlug,
+  });
+
+export const getMyConversations = (
+  cursor?: string,
+  bookingRequestId?: string,
+) => {
   const query = new URLSearchParams();
 
   if (cursor) query.set("cursor", cursor);
 
-  if (reference) query.set("reference", reference);
+  if (bookingRequestId) query.set("bookingRequestId", bookingRequestId);
 
   return request<{
     conversations: ChatConversation[];

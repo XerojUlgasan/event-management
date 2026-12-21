@@ -16,15 +16,25 @@ import {
   type OrganizerCatalogItem,
 } from "@event-management/contracts/organizer-catalog";
 import {
+  createAdminOrganizerPackage,
+  createAdminOrganizerService,
+  getAdminOrganizerPackage,
+  getAdminOrganizerService,
   getAdminVenue,
   listAdminOrganizerCatalog,
+  updateAdminOrganizerPackage,
+  updateAdminOrganizerService,
 } from "../../../../lib/data/catalog/organizer-catalog";
+import type { AdminPackage } from "../../../../lib/data/catalog/packages";
+import type { AdminService } from "../../../../lib/data/catalog/services";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import {
   capacityLabel,
   organizerListingPrice,
 } from "../../../../lib/utils/catalog/organizer-catalog";
 import { CatalogCard } from "../../../catalog/CatalogCard";
+import { PackageEditor } from "../../../catalog/PackageEditor";
+import { ServiceEditor } from "../../../catalog/ServiceEditor";
 import { VenueEditor } from "./VenueEditor";
 import "../../../../styles/workspaces/organizer/catalog.css";
 
@@ -37,6 +47,36 @@ const categories = [
 ];
 
 type PublicationFilter = "all" | "published" | "draft";
+
+type EditableCollection = "packages" | "services" | "venues";
+
+type EditorState =
+  | { collection: EditableCollection; record: null }
+  | { collection: "packages"; record: AdminPackage }
+  | { collection: "services"; record: AdminService }
+  | { collection: "venues"; record: AdminVenue };
+
+const createActions: { collection: EditableCollection; label: string }[] = [
+  { collection: "packages", label: "Add package" },
+  { collection: "services", label: "Add service" },
+  { collection: "venues", label: "Add venue" },
+];
+
+const singularLabels: Record<EditableCollection, string> = {
+  packages: "Package",
+  services: "Service",
+  venues: "Venue",
+};
+
+function isEditableCollection(
+  collection: OrganizerCatalogCollection,
+): collection is EditableCollection {
+  return (
+    collection === "packages" ||
+    collection === "services" ||
+    collection === "venues"
+  );
+}
 
 export function OrganizerCatalogWorkspace({
   organizerSlug,
@@ -67,8 +107,8 @@ function OrganizerCatalogContent({
   const [publication, setPublication] = useState<PublicationFilter>("all");
   const [items, setItems] = useState<OrganizerCatalogItem[] | null>(null);
   const [error, setError] = useState("");
-  const [edit, setEdit] = useState<AdminVenue | "create" | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [edit, setEdit] = useState<EditorState | null>(null);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -93,19 +133,50 @@ function OrganizerCatalogContent({
     };
   }, [organizerSlug, revision]);
 
-  async function openVenue(id: string) {
-    if (editingId) return;
+  async function openListing(item: OrganizerCatalogItem) {
+    if (openingKey || !isEditableCollection(item.collection)) return;
 
-    setEditingId(id);
+    setOpeningKey(`${item.collection}/${item.id}`);
 
     try {
-      setEdit(await getAdminVenue(organizerSlug, id));
+      if (item.collection === "packages") {
+        setEdit({
+          collection: "packages",
+          record: await getAdminOrganizerPackage(organizerSlug, item.id),
+        });
+      } else if (item.collection === "services") {
+        setEdit({
+          collection: "services",
+          record: await getAdminOrganizerService(organizerSlug, item.id),
+        });
+      } else {
+        setEdit({
+          collection: "venues",
+          record: await getAdminVenue(organizerSlug, item.id),
+        });
+      }
     } catch (cause) {
-      notifyError(cause, "Venue could not be loaded.");
+      notifyError(
+        cause,
+        `${singularLabels[item.collection]} could not be loaded.`,
+      );
     } finally {
-      setEditingId(null);
+      setOpeningKey(null);
     }
   }
+
+  function handleSaved(savedCollection: EditableCollection, created: boolean) {
+    setEdit(null);
+    setCategory((current) =>
+      !created && current === "all" ? "all" : savedCollection,
+    );
+    setPublication("all");
+    setRevision((value) => value + 1);
+  }
+
+  const visibleCreateActions = createActions.filter(
+    ({ collection }) => category === "all" || category === collection,
+  );
 
   const categoryItems =
     category === "all"
@@ -140,13 +211,20 @@ function OrganizerCatalogContent({
           onChange={setCategory}
           items={categories}
         />
-        <Button
-          icon="plus"
-          disabled={!items || !!editingId || !!error}
-          onClick={() => setEdit("create")}
-        >
-          Add venue
-        </Button>
+        {visibleCreateActions.length > 0 && (
+          <div className="organizer-catalog-toolbar-actions">
+            {visibleCreateActions.map(({ collection, label }) => (
+              <Button
+                key={collection}
+                icon="plus"
+                disabled={!items || !!openingKey || !!error}
+                onClick={() => setEdit({ collection, record: null })}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="organizer-catalog-filters">
         <FormField label="Publication status">
@@ -203,12 +281,15 @@ function OrganizerCatalogContent({
               const price = organizerListingPrice(item);
               const capacity = capacityLabel(item.maxGuests);
               const published = Boolean(item.publishedAt);
-              const opening = editingId === item.id;
+              const key = `${item.collection}/${item.id}`;
+              const opening = openingKey === key;
+              const canEdit = isEditableCollection(item.collection);
+              const canView = published && storefrontPublic;
 
               return (
                 <CatalogCard
                   variant="organizer-catalog"
-                  key={`${item.collection}/${item.id}`}
+                  key={key}
                   image={
                     item.imageUrl ? catalogMediaSrc(item.imageUrl) : undefined
                   }
@@ -229,31 +310,33 @@ function OrganizerCatalogContent({
                       <Badge tone={published ? "success" : "neutral"}>
                         {published ? "Published" : "Draft"}
                       </Badge>
-                      {item.collection === "venues" ? (
-                        <Button
-                          variant="secondary"
-                          aria-label={
-                            opening
-                              ? `Opening ${item.name}`
-                              : `Edit ${item.name}`
-                          }
-                          aria-busy={opening}
-                          aria-disabled={opening}
-                          disabled={!!editingId && !opening}
-                          onClick={() => void openVenue(item.id)}
-                        >
-                          {opening ? "Opening…" : "Edit"}
-                        </Button>
-                      ) : (
-                        published &&
-                        storefrontPublic && (
-                          <ActionLink
-                            href={`/o/${encodeURIComponent(organizerSlug)}/${item.collection}/${encodeURIComponent(item.slug)}`}
-                          >
-                            View listing
-                            <span className="sr-only"> for {item.name}</span>
-                          </ActionLink>
-                        )
+                      {(canView || canEdit) && (
+                        <div className="organizer-catalog-card-actions">
+                          {canView && (
+                            <ActionLink
+                              href={`/o/${encodeURIComponent(organizerSlug)}/${item.collection}/${encodeURIComponent(item.slug)}`}
+                            >
+                              View listing
+                              <span className="sr-only"> for {item.name}</span>
+                            </ActionLink>
+                          )}
+                          {canEdit && (
+                            <Button
+                              variant="secondary"
+                              aria-label={
+                                opening
+                                  ? `Opening ${item.name}`
+                                  : `Edit ${item.name}`
+                              }
+                              aria-busy={opening}
+                              aria-disabled={opening}
+                              disabled={!!openingKey && !opening}
+                              onClick={() => void openListing(item)}
+                            >
+                              {opening ? "Opening…" : "Edit"}
+                            </Button>
+                          )}
+                        </div>
                       )}
                     </div>
                   }
@@ -284,27 +367,72 @@ function OrganizerCatalogContent({
             ) : (
               <>
                 <h2>No {categoryLabel} yet</h2>
-                <p>
-                  {!items?.length || category === "venues"
-                    ? "Use Add venue to create a venue listing for this workspace."
-                    : "Choose All to browse the rest of this workspace’s catalog."}
-                </p>
+                {category === "showcases" && (
+                  <p>
+                    Choose All to browse the rest of this workspace’s catalog.
+                  </p>
+                )}
               </>
             )}
           </div>
         ))
       )}
-      {edit && (
+      {edit?.collection === "packages" && (
+        <PackageEditor
+          initial={edit.record}
+          organizerSlug={organizerSlug}
+          catalogScope="organizer"
+          onClose={() => setEdit(null)}
+          onSaved={() => handleSaved("packages", !edit.record)}
+          onSave={async (content, thumbnailMediaId) => {
+            if (edit.record)
+              await updateAdminOrganizerPackage(
+                organizerSlug,
+                edit.record.id,
+                content,
+                edit.record.updatedAt,
+                thumbnailMediaId,
+              );
+            else
+              await createAdminOrganizerPackage(
+                organizerSlug,
+                content,
+                thumbnailMediaId,
+              );
+          }}
+        />
+      )}
+      {edit?.collection === "services" && (
+        <ServiceEditor
+          initial={edit.record}
+          organizerSlug={organizerSlug}
+          catalogScope="organizer"
+          onClose={() => setEdit(null)}
+          onSaved={() => handleSaved("services", !edit.record)}
+          onSave={async (content, thumbnailMediaId) => {
+            if (edit.record)
+              await updateAdminOrganizerService(
+                organizerSlug,
+                edit.record.id,
+                content,
+                edit.record.updatedAt,
+                thumbnailMediaId,
+              );
+            else
+              await createAdminOrganizerService(
+                organizerSlug,
+                content,
+                thumbnailMediaId,
+              );
+          }}
+        />
+      )}
+      {edit?.collection === "venues" && (
         <VenueEditor
           organizerSlug={organizerSlug}
-          venue={edit === "create" ? undefined : edit}
+          venue={edit.record ?? undefined}
           onClose={() => setEdit(null)}
-          onSaved={() => {
-            setEdit(null);
-            setCategory("venues");
-            setPublication("all");
-            setRevision((value) => value + 1);
-          }}
+          onSaved={() => handleSaved("venues", !edit.record)}
         />
       )}
     </Panel>

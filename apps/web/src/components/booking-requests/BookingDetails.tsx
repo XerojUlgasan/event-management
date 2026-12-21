@@ -1,6 +1,6 @@
 import "../../styles/booking-requests/event-drawer.css";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import type { BookingEventDay } from "@event-management/contracts/inquiry-workflow";
+import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   Button,
   FormField,
@@ -8,6 +8,7 @@ import {
   Input,
   NativeDialog,
   notificationErrorMessage,
+  Select,
   Tabs,
   useNotifications,
 } from "@event-management/ui";
@@ -24,13 +25,10 @@ import {
   localInput,
   zonedInstant,
 } from "../../lib/utils/event-days/event-day-time";
-import { formatBudget } from "../../lib/utils/formatting/money";
 import { Quotations } from "../quotations/Quotations";
-import { BookingIntake } from "./BookingIntake";
 import { BookingOverview } from "./BookingOverview";
 import { BookingPackage } from "./BookingPackage";
 import {
-  AgreedDetails,
   BookingEventDate,
   BookingEventDays,
   CurrentPackage,
@@ -41,7 +39,6 @@ import {
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
 import { BookingStatusHistory } from "./BookingStatusHistory";
-import { InquirySelections } from "./InquirySelections";
 
 const sections = [
   { value: "overview", label: "Overview" },
@@ -55,6 +52,7 @@ const sections = [
 
 export function BookingDetails({
   item,
+  initialSection = "overview",
   onClose,
   onRestoreFocus,
   onOpenChat,
@@ -62,20 +60,32 @@ export function BookingDetails({
   requestActions,
 }: {
   item: BookingRequest;
+  initialSection?: "overview" | "quotation";
   onClose: () => void;
   onRestoreFocus: () => void;
-  onOpenChat?: (reference: string) => void;
+  onOpenChat?: (bookingId: string) => void;
   onSaved: (item: BookingRequest) => void;
   requestActions: ReactNode;
 }) {
-  const [pageTab, setPageTab] = useState("overview");
+  const [pageTab, setPageTab] = useState<string>(initialSection);
+
+  const [selectedDayId, setSelectedDayId] = useState(
+    () =>
+      [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
+      "",
+  );
+
+  const selectedDay =
+    item.eventDays.find((day) => day.id === selectedDayId) ??
+    [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0];
+
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
   const terminal = inquiryTerminalState(item);
   const dialog = useRef<HTMLDialogElement>(null);
   const quotationPanel = useRef<HTMLDivElement>(null);
-  const focusQuotation = useRef(false);
+  const focusQuotation = useRef(initialSection === "quotation");
 
   useEffect(() => {
     const element = dialog.current;
@@ -89,6 +99,14 @@ export function BookingDetails({
 
   useEffect(() => {
     let active = true;
+
+    if (!selectedDay) {
+      setQuoteState("missing");
+
+      return;
+    }
+
+    setQuoteState("loading");
     void getLatestSentQuotation(item.id, false).then(
       (quote) => {
         if (active) setQuoteState(quote ? "available" : "missing");
@@ -101,7 +119,7 @@ export function BookingDetails({
     return () => {
       active = false;
     };
-  }, [item.id]);
+  }, [item.id, selectedDay?.id]);
 
   useEffect(() => {
     if (pageTab === "quotation" && focusQuotation.current) {
@@ -155,6 +173,7 @@ export function BookingDetails({
           <BookingStatusBadge
             status={item.status}
             milestone={item.salesMilestone}
+            eventDays={item.eventDays}
           />
         </div>
         <Tabs
@@ -166,6 +185,25 @@ export function BookingDetails({
           aria-label="Booking sections"
           items={sections}
         />
+        {pageTab !== "quotation" && item.eventDays.length > 0 && (
+          <FormField label="Event day">
+            {(props) => (
+              <Select
+                {...props}
+                value={selectedDay?.id ?? ""}
+                onChange={(event) => setSelectedDayId(event.target.value)}
+              >
+                {[...item.eventDays]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((day) => (
+                    <option key={day.id} value={day.id}>
+                      {bookingDate(day.date)}
+                    </option>
+                  ))}
+              </Select>
+            )}
+          </FormField>
+        )}
         <div
           key={section.value}
           ref={pageTab === "quotation" ? quotationPanel : undefined}
@@ -213,7 +251,7 @@ export function BookingDetails({
                             <Button
                               variant="secondary"
                               icon="message"
-                              onClick={() => onOpenChat(item.reference)}
+                              onClick={() => onOpenChat(item.id)}
                             >
                               Open chat
                             </Button>
@@ -246,20 +284,15 @@ export function BookingDetails({
                     <BookingEventDate
                       date={null}
                       fallback={requestedSummary(item)}
-                    >
-                      {details.datePreference && (
-                        <p>{details.datePreference}</p>
-                      )}
-                    </BookingEventDate>
+                    ></BookingEventDate>
                   )}
                 </section>
                 <BookingOverview item={item} />
-                <AgreedDetails booking={item} />
                 <CurrentPackage booking={item} />
                 <div className="booking-details-more">
                   <details className="inquiry-brief-details">
                     <summary>
-                      <Icon name="clipboard" size={17} /> Original request{" "}
+                      <Icon name="clipboard" size={17} /> Request details{" "}
                       <Icon name="chevron" size={16} />
                     </summary>
                     <h3>Contact information</h3>
@@ -278,17 +311,10 @@ export function BookingDetails({
                     <h3>Intake answers</h3>
                     <div className="booking-details-intake">
                       <dl>
-                        <InquirySelections details={details} />
                         <Detail label="Special requests">
                           {details.notes || "None"}
                         </Detail>
                       </dl>
-                      <BookingIntake
-                        requestedServices={item.requestedServices}
-                        budget={
-                          details.budget ? formatBudget(details.budget) : null
-                        }
-                      />
                     </div>
                   </details>
                   <BookingStatusHistory
@@ -307,17 +333,24 @@ export function BookingDetails({
                 </div>
               </div>
               <p className="booking-details-record">
-                {item.reference} · Submitted{" "}
-                {bookingDateTime(item.submittedAt, item.timeZone)}
+                Submitted {bookingDateTime(item.submittedAt, item.timeZone)}
               </p>
               {requestActions}
             </>
           )}
-          {pageTab === "package" && (
-            <BookingPackage id={item.id} admin={false} />
+          {pageTab === "package" && selectedDay && (
+            <BookingPackage
+              id={item.id}
+              eventDayId={selectedDay.id}
+              admin={false}
+            />
           )}
-          {pageTab === "quotation" && (
-            <Quotations bookingId={item.id} admin={false} />
+          {pageTab === "quotation" && selectedDay && (
+            <Quotations
+              bookingId={item.id}
+
+              admin={false}
+            />
           )}
         </div>
       </div>
@@ -352,9 +385,7 @@ function EditRequestedDayTimes({
     initialEnd = localInput(day.endsAt, item.timeZone);
   const [start, setStart] = useState(initialStart.slice(11));
   const [end, setEnd] = useState(initialEnd.slice(11));
-  const [nextDay, setNextDay] = useState(
-    !!initialEnd && initialEnd.slice(0, 10) !== day.date,
-  );
+  const [endDate, setEndDate] = useState(initialEnd.slice(0, 10) || day.date);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -367,7 +398,7 @@ function EditRequestedDayTimes({
       savedEnd = localInput(saved.endsAt, item.timeZone);
     setStart(savedStart.slice(11));
     setEnd(savedEnd.slice(11));
-    setNextDay(!!savedEnd && savedEnd.slice(0, 10) !== saved.date);
+    setEndDate(savedEnd.slice(0, 10) || saved.date);
     dirty.current = false;
   };
 
@@ -391,24 +422,20 @@ function EditRequestedDayTimes({
     setBusy(true);
 
     try {
-      if (!start || !end) throw new Error("Enter both start and end times.");
-
-      const date = new Date(`${day.date}T00:00:00Z`);
-
-      if (nextDay) date.setUTCDate(date.getUTCDate() + 1);
+      if (!start || !end || !endDate)
+        throw new Error("Enter the start time, end date and end time.");
 
       const startsAt = zonedInstant(`${day.date}T${start}`, item.timeZone),
-        endsAt = zonedInstant(
-          `${date.toISOString().slice(0, 10)}T${end}`,
-          item.timeZone,
-        );
+        endsAt =
+          day.endsAt &&
+          localInput(day.endsAt, item.timeZone) === `${endDate}T${end}`
+            ? day.endsAt
+            : zonedInstant(`${endDate}T${end}`, item.timeZone);
 
-      if (endsAt <= startsAt)
-        throw new Error(
-          "End time must be after start time. Select next day for an overnight event.",
-        );
+      if (Date.parse(endsAt) <= Date.parse(startsAt))
+        throw new Error("End time must be after start time.");
 
-      const result = await updateRequestedDayTimes(item.id, day.date, {
+      const result = await updateRequestedDayTimes(item.id, day.id, {
         startsAt,
         endsAt,
         expectedUpdatedAt: draftRevision,
@@ -478,18 +505,21 @@ function EditRequestedDayTimes({
                 )}
               </FormField>
             </div>
-            <label className="requested-day-next">
-              <Input
-                variant="plain"
-                type="checkbox"
-                checked={nextDay}
-                onChange={(e) => {
-                  dirty.current = true;
-                  setNextDay(e.target.checked);
-                }}
-              />{" "}
-              <span>End on the next day</span>
-            </label>
+            <FormField label="End date">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  required
+                  min={day.date}
+                  value={endDate}
+                  onChange={(e) => {
+                    dirty.current = true;
+                    setEndDate(e.target.value);
+                  }}
+                />
+              )}
+            </FormField>
             {error && <p role="alert">{error}</p>}
             {bookingChanged && !error && (
               <p role="status">

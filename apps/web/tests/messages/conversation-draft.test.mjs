@@ -120,7 +120,7 @@ test("customer drafts survive inbox navigation and a failed first send", async (
 
     const preview = container.querySelector("aside button > span:nth-child(2)");
     const textarea = container.querySelector("textarea");
-    const emptyPreview = "General questionsNo messages yet";
+    const emptyPreview = "SALIKHANo messages yet";
     assert.equal(preview.textContent, emptyPreview);
 
     await act(async () => fillMessage(textarea, "Hello"));
@@ -216,19 +216,19 @@ async function renderCustomer(
   const booking = {
     id: "booking",
     eventType: "Wedding",
-    reference: "BR-TEST",
-    eventDays: [],
-    inquiryDetails: { package: null, dateFlexible: false },
-    agreedDetails: {},
-    status: "under_review",
+    eventDays: [
+      { id: "day", date: "2099-06-12", status: "requested", services: [] },
+    ],
+    inquiryDetails: { budget: null, notes: null },
+    status: "needs_details",
     timeZone: "Asia/Manila",
   };
   const original = {
     ...conversation,
     id: "original",
+    organizerId: "organizer",
     organizerName: "Wedding organizer",
     bookingRequestId: booking.id,
-    bookingRequestReference: booking.reference,
     eventType: booking.eventType,
   };
   const conversations = [conversation, original];
@@ -275,13 +275,14 @@ async function renderCustomer(
       return Response.json({ bookingRequests: [booking], nextCursor: null });
 
     if (pathname === "/v1/messages/conversations") {
-      const reference = searchParams.get("reference");
+      const bookingRequestId = searchParams.get("bookingRequestId");
 
-      if (reference) await bookingLookup;
+      if (bookingRequestId) await bookingLookup;
 
       return Response.json({
         conversations: conversations.filter(
-          (item) => !reference || item.bookingRequestReference === reference,
+          (item) =>
+            !bookingRequestId || item.bookingRequestId === bookingRequestId,
         ),
         nextCursor: null,
       });
@@ -388,9 +389,9 @@ test("opening a booking after New chat replies to its conversation without creat
 
   await clickButton("My events");
   assert.equal(window.location.pathname, "/app/events");
-  await clickButton("Open chat for Wedding");
+  await clickButton("Open chat for Wedding · Jun 12, 2099");
   assert.equal(window.location.pathname, "/app/messages");
-  assert.equal(window.location.search, "?request=BR-TEST");
+  assert.equal(window.location.search, "?request=booking");
   assert.equal(container.querySelector("textarea").disabled, true);
 
   await act(async () => lookup.resolve());
@@ -412,10 +413,12 @@ test("opening a booking after New chat replies to its conversation without creat
   );
 });
 
-test("a missing booking reference disables replies to the previously open conversation", async (t) => {
+test("a missing booking ID disables replies to the previously open conversation", async (t) => {
   const { navigateWorkspace } = await renderCustomer(t);
   assert.equal(container.querySelector("textarea").disabled, false);
-  await act(async () => navigateWorkspace("/app/messages?request=BR-MISSING"));
+  await act(async () =>
+    navigateWorkspace("/app/messages?request=missing-booking"),
+  );
   assert.equal(container.querySelector("textarea").disabled, true);
   assert.match(
     container.querySelector('[role="alert"]')?.textContent ?? "",

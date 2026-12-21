@@ -23,6 +23,7 @@ import {
   Button,
   Dialog,
   Drawer,
+  FormField,
   Icon,
   Input,
   Markdown,
@@ -53,14 +54,16 @@ import {
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ApiError } from "../../../../lib/http/request";
+import {
+  bookingDate,
+  bookingEventDayStatusLabels,
+} from "../../../booking-requests/BookingRequestDisplay";
 import { MessageImages } from "../../../messages/MessageImages";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import {
-  QuotationEventScope,
-  QuotationItemDay,
-} from "../../../quotations/QuotationEventScope";
+import { QuotationItems } from "../../../quotations/QuotationItems";
+import type { QuotationDraftNavigation } from "../../../quotations/QuotationComposer";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -84,10 +87,7 @@ import {
   organizerPreparationHref,
   organizerWorkspaceHref,
 } from "../../../../lib/navigation/salikha-routes";
-import {
-  formatPesosFromMinor,
-  formatSignedPesosFromMinor,
-} from "../../../../lib/utils/formatting/money";
+import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { useRealtimeThread } from "../../../../lib/services/messages/use-realtime-thread";
 import {
@@ -96,6 +96,7 @@ import {
   InquiryScopeFacts,
   InquiryStatus,
 } from "./OrganizerInquiryViews";
+
 import { InquiryQuotations } from "./InquiryQuotations";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
@@ -259,6 +260,7 @@ function InquiryDetails({
   inquiry,
   canQuote,
   initialTab = "overview",
+  initialEventDayId,
   onClose,
   onChange,
 }: {
@@ -267,6 +269,7 @@ function InquiryDetails({
   inquiry: InquiryDetail;
   canQuote?: boolean;
   initialTab?: InquiryDetailsTab;
+  initialEventDayId?: string;
   onClose: () => void;
   onChange: () => void;
 }) {
@@ -284,12 +287,33 @@ function InquiryDetails({
   const [tab, setTab] = useState<string>(initialTab);
   const [visited, setVisited] = useState(new Set([tab]));
   const [tabRequest, setTabRequest] = useState<{ tab: string }>();
-  const [planningRequest, setPlanningRequest] = useState<{ dayId?: string }>();
+  const [planningRequest, setPlanningRequest] = useState(0);
   const [confirmationVersion, setConfirmationVersion] = useState(0);
   const [workflowVersion, setWorkflowVersion] = useState(0);
   const [planningRevision, setPlanningRevision] = useState(0);
-  const [confirmed, setConfirmed] = useState(false);
+  const quotationDraft = useRef<QuotationDraftNavigation>(null);
   const { bookingRequest, attention } = inquiry;
+  const [selectedDayId, setSelectedDayId] = useState(
+    initialEventDayId ?? bookingRequest.eventDays[0]?.id,
+  );
+
+  const leaveQuotation = useCallback((proceed: () => void) => {
+    if (quotationDraft.current) quotationDraft.current.requestLeave(proceed);
+    else proceed();
+  }, []);
+
+  const selectDay = useCallback(
+    (dayId: string) => {
+      if (dayId !== selectedDayId)
+        leaveQuotation(() => setSelectedDayId(dayId));
+    },
+    [selectedDayId, leaveQuotation],
+  );
+
+  useEffect(() => {
+    if (!bookingRequest.eventDays.some(({ id }) => id === selectedDayId))
+      setSelectedDayId(bookingRequest.eventDays[0]?.id);
+  }, [bookingRequest.eventDays, selectedDayId]);
   const inquiryId = bookingRequest.id;
 
   const activeTab = panels.some(({ value }) => value === tab)
@@ -321,8 +345,15 @@ function InquiryDetails({
   }
 
   function openPlanning(dayId?: string) {
-    setPlanningRequest({ dayId });
-    openLinkedTab("planning");
+    const open = () => {
+      if (dayId) setSelectedDayId(dayId);
+
+      setPlanningRequest((request) => request + 1);
+      openLinkedTab("planning");
+    };
+
+    if (dayId && dayId !== selectedDayId) leaveQuotation(open);
+    else open();
   }
 
   function refreshConfirmation() {
@@ -335,8 +366,8 @@ function InquiryDetails({
       organizerId={organizerId}
       inquiryId={inquiryId}
       eventType={bookingRequest.eventType?.trim() || "Event inquiry"}
-      datePreference={bookingRequest.inquiryDetails.datePreference}
-      dateFlexible={bookingRequest.inquiryDetails.dateFlexible}
+      selectedDayId={selectedDayId}
+      onSelectDay={selectDay}
       planningActive={activeTab === "planning"}
       planningRequest={planningRequest}
       refreshVersion={`${workflowVersion}:${inquiryTerminalState(bookingRequest)}`}
@@ -354,7 +385,7 @@ function InquiryDetails({
             </>
           }
           onClose={() => {
-            if (!saving) onClose();
+            if (!saving) leaveQuotation(onClose);
           }}
           className="inquiry-drawer organizer-event-details"
         >
@@ -378,6 +409,27 @@ function InquiryDetails({
             active={activeTab}
             onChange={openTab}
           />
+          {activeTab === "booking" && selectedDayId && (
+            <FormField label="Event day" className="event-drawer-day">
+              {(field) => (
+                <Select
+                  {...field}
+                  value={selectedDayId}
+                  disabled={saving}
+                  onChange={(event) => selectDay(event.target.value)}
+                >
+                  {bookingRequest.eventDays.map(
+                    ({ id, date, status }, index) => (
+                      <option key={id} value={id}>
+                        Day {index + 1} · {bookingDate(date)} ·{" "}
+                        {bookingEventDayStatusLabels[status]}
+                      </option>
+                    ),
+                  )}
+                </Select>
+              )}
+            </FormField>
+          )}
           {panels.map(({ value }) => (
             <div
               key={value}
@@ -399,41 +451,54 @@ function InquiryDetails({
               )}
               {value === "planning" && visited.has(value) && planning}
               {value === "quotes" && canQuote && visited.has(value) && (
-                <InquiryQuotations
-                  key={inquiryId}
-                  inquiry={bookingRequest}
-                  organizer={{ id: organizerId, slug: organizerSlug }}
-                  planningRevision={planningRevision}
-                  planningAvailable={planningAvailable}
-                  onChange={() => {
-                    setWorkflowVersion((version) => version + 1);
-                    refreshConfirmation();
-                  }}
-                  readOnly={
-                    confirmed || !!(attention?.closed || attention?.confirmed)
-                  }
-                  onOpenPlanning={openPlanning}
-                  onOpenBooking={() => openLinkedTab("booking")}
-                />
+                <div className="booking-quote-workspace">
+                  {selectedDayId && (
+                    <InquiryQuotations
+                      key={inquiryId}
+                      eventDayId={selectedDayId}
+                      inquiry={bookingRequest}
+                      catalogPreview={inquiry.catalogPreview}
+                      organizer={{ id: organizerId, slug: organizerSlug }}
+                      planningRevision={planningRevision}
+                      planningAvailable={planningAvailable}
+                      onChange={() => {
+                        setWorkflowVersion((version) => version + 1);
+                        refreshConfirmation();
+                      }}
+                      readOnly={!!inquiryTerminalState(bookingRequest)}
+                      onOpenPlanning={openPlanning}
+                      onOpenBooking={() => openLinkedTab("booking")}
+                      draftNavigationRef={quotationDraft}
+                    />
+                  )}
+                </div>
               )}
-              {value === "booking" && visited.has(value) && (
+              {value === "booking" && selectedDayId && visited.has(value) && (
                 <InquiryConfirmationPanel
                   key={inquiryId}
                   organizerId={organizerId}
                   inquiryId={inquiryId}
-                  accepted={bookingRequest.status === "accepted"}
+                  eventDayId={selectedDayId}
                   onOpenPlanning={openPlanning}
                   preparationHref={
-                    canOpenPreparation
+                    canOpenPreparation &&
+                    (bookingRequest.status === "accepted" ||
+                      bookingRequest.eventDays.some(
+                        ({ status }) => status === "scheduled",
+                      ))
                       ? organizerPreparationHref(
                           organizerWorkspaceHref(organizerId),
                           inquiryId,
+                          bookingRequest.eventDays.some(
+                            ({ id, status }) =>
+                              id === selectedDayId && status === "scheduled",
+                          )
+                            ? selectedDayId
+                            : undefined,
                         )
                       : undefined
                   }
                   onChange={(bookingConfirmed) => {
-                    if (bookingConfirmed) setConfirmed(true);
-
                     setWorkflowVersion((version) => version + 1);
 
                     if (!bookingConfirmed)
@@ -510,7 +575,12 @@ function OrganizerMessages({
     window.addEventListener("popstate", restore);
     window.addEventListener("focus", refreshInbox);
 
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") refreshInbox();
+    }, 5000);
+
     return () => {
+      clearInterval(poll);
       window.removeEventListener("popstate", restore);
       window.removeEventListener("focus", refreshInbox);
     };
@@ -766,12 +836,21 @@ function OrganizerThread({
     },
   );
 
+  const [recordDay] = useState(() => {
+    if (!recordOpen || typeof window === "undefined") return;
+
+    return (
+      new URLSearchParams(window.location.search).get("eventDayId") ?? undefined
+    );
+  });
+
   // Consume the return link once so a later visit opens Messages normally.
   useEffect(() => {
     if (recordOpen !== "booking" && recordOpen !== "planning") return;
 
     const url = new URL(window.location.href);
     url.searchParams.delete("panel");
+    url.searchParams.delete("eventDayId");
     window.history.replaceState(window.history.state, "", url);
   }, [recordOpen]);
 
@@ -787,6 +866,7 @@ function OrganizerThread({
               inquiry={inquiry}
               initialThread={thread}
               initialDetailsTab={recordOpen}
+              initialEventDayId={recordDay}
             />
           ) : inquiry ? (
             <div className="organizer-messages-placeholder">
@@ -806,6 +886,7 @@ function OrganizerThread({
                   {...props}
                   inquiry={inquiry}
                   initialTab={recordOpen}
+                  initialEventDayId={recordDay}
                   onChange={props.onReply}
                   onClose={() => setRecordOpen(undefined)}
                 />
@@ -828,21 +909,19 @@ function OrganizerThreadContent({
   inquiry,
   initialThread,
   initialDetailsTab,
+  initialEventDayId,
 }: OrganizerThreadProps & {
   inquiry?: InquiryDetail;
   initialThread: ChatThread;
   initialDetailsTab?: InquiryDetailsTab;
+  initialEventDayId?: string;
 }) {
   const id = initialThread.conversation.id;
   const attention = inquiry?.attention;
   const inquiryId = inquiry?.bookingRequest.id;
   const closed = attention?.closed;
-  const confirmed = attention?.confirmed;
   const canWorkInquiry =
-    !!inquiry &&
-    !closed &&
-    !confirmed &&
-    !inquiryTerminalState(inquiry.bookingRequest);
+    !!inquiry && !closed && !inquiryTerminalState(inquiry.bookingRequest);
 
   const [visible, setVisible] = useState(
     () =>
@@ -875,7 +954,9 @@ function OrganizerThreadContent({
   const [details, setDetails] = useState<InquiryDetailsTab | undefined>(
     inquiry ? initialDetailsTab : undefined,
   );
-  const [quotationId, setQuotationId] = useState<string | null>(null);
+  const [selectedQuotation, setSelectedQuotation] = useState<{
+    quotationId: string;
+  } | null>(null);
   const [draft, setDraft] = useState("");
   const [waitForReply, setWaitForReply] = useState(false);
   const [replyOptionsOpen, setReplyOptionsOpen] = useState(false);
@@ -1075,7 +1156,13 @@ function OrganizerThreadContent({
           back={<MessageBack onClick={openInbox} />}
           initials={initialsFromName(customerName)}
           name={customerName}
-          detail={conversation.eventType ?? "General conversation"}
+          detail={
+            conversation.organizerId &&
+            !conversation.bookingRequestId &&
+            !conversation.isOrganizerAssistant
+              ? "Storefront chat"
+              : (conversation.eventType ?? "General conversation")
+          }
         >
           {(inquiry || conversation.bookingRequestId) && (
             <div className="organizer-message-actions">
@@ -1165,7 +1252,11 @@ function OrganizerThreadContent({
                 <div className="organizer-message-meta">
                   <strong>
                     {message.senderRole === "customer"
-                      ? conversation.customerName
+                      ? conversation.organizerId &&
+                        !conversation.bookingRequestId &&
+                        !conversation.isOrganizerAssistant
+                        ? message.senderName
+                        : conversation.customerName
                       : message.senderRole === "assistant"
                         ? "AI agent"
                         : message.senderName ||
@@ -1194,7 +1285,11 @@ function OrganizerThreadContent({
                     <Button
                       variant="secondary"
                       size="small"
-                      onClick={() => setQuotationId(message.quotationId)}
+                      onClick={() =>
+                        setSelectedQuotation({
+                          quotationId: message.quotationId!,
+                        })
+                      }
                     >
                       View quotation
                     </Button>
@@ -1350,6 +1445,7 @@ function OrganizerThreadContent({
           canQuote={canQuote}
           inquiry={inquiry}
           initialTab={details}
+          initialEventDayId={initialEventDayId}
           onChange={onReply}
           onClose={() => setDetails(undefined)}
         />
@@ -1366,11 +1462,12 @@ function OrganizerThreadContent({
           onClose={() => setDetails(undefined)}
         />
       )}
-      {canQuote && conversation.bookingRequestId && quotationId && (
-        <Dialog title="Quotation" onClose={() => setQuotationId(null)}>
+      {canQuote && conversation.bookingRequestId && selectedQuotation && (
+        <Dialog title="Quotation" onClose={() => setSelectedQuotation(null)}>
           <BookingQuotations
             bookingId={conversation.bookingRequestId}
-            quotationId={quotationId}
+            quotationId={selectedQuotation.quotationId}
+
             organizerId={organizerId}
             admin
           />
@@ -1397,8 +1494,6 @@ function QuotationStatus({ status }: Pick<OrganizerQuotation, "status">) {
       return <Badge tone="success">Sent</Badge>;
     case "superseded":
       return <Badge>Superseded</Badge>;
-    case "draft":
-      return <Badge tone="warning">Legacy unsent</Badge>;
     default:
       return <Badge>{status}</Badge>;
   }
@@ -1423,107 +1518,96 @@ function QuotationDetail({
     >
       <div className="organizer-quote-detail">
         <OperationResult operation={operation}>
-          {(quote) => (
-            <>
-              <div className="organizer-quote-context">
-                <h3>{quote.eventType || "Event inquiry"}</h3>
-                <p>{quote.contactName || "Customer name unavailable"}</p>
-                <div className="organizer-quote-status">
-                  <QuotationStatus status={quote.status} />
-                  {quote.sentAt ? (
-                    <span>
-                      Sent{" "}
-                      <time dateTime={quote.sentAt}>
-                        {quotationDateTime.format(new Date(quote.sentAt))}
-                      </time>{" "}
-                      (PHT)
-                    </span>
-                  ) : (
-                    <span>No sent date recorded</span>
-                  )}
+          {(quote) => {
+            return (
+              <>
+                <div className="organizer-quote-context">
+                  <h3>{quote.eventType || "Event inquiry"}</h3>
+                  <p>{quote.contactName || "Customer name unavailable"}</p>
+                  <p>
+                    {quote.days.length === 1
+                      ? "1 event day"
+                      : `${quote.days.length} event days`}
+                  </p>
+                  <div className="organizer-quote-status">
+                    <QuotationStatus status={quote.status} />
+                    {quote.sentAt ? (
+                      <span>
+                        Sent{" "}
+                        <time dateTime={quote.sentAt}>
+                          {quotationDateTime.format(new Date(quote.sentAt))}
+                        </time>{" "}
+                        (PHT)
+                      </span>
+                    ) : (
+                      <span>No sent date recorded</span>
+                    )}
+                  </div>
                 </div>
-              </div>
-              {quote.scope && <QuotationEventScope scope={quote.scope} />}
-              <dl className="organizer-quote-amounts">
-                <div>
-                  <dt>Base amount</dt>
-                  <dd>{formatPesosFromMinor(quote.baseAmountMinor)}</dd>
-                </div>
-                <div>
-                  <dt>Quoted total</dt>
-                  <dd>
-                    <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
-                  </dd>
-                </div>
-              </dl>
-              <section>
-                <h3>Additions and deductions</h3>
-                {quote.items.length ? (
-                  <ul className="organizer-quote-items" role="list">
-                    {quote.items.map((item) => (
-                      <li key={item.id}>
-                        <span>
-                          {item.description}
-                          <QuotationItemDay
-                            scope={quote.scope}
-                            eventDayId={item.eventDayId}
-                          />
-                        </span>
-                        <strong>
-                          {item.amountMinor === null
-                            ? "Unpriced"
-                            : formatSignedPesosFromMinor(
-                                item.direction === "deduct"
-                                  ? -item.amountMinor
-                                  : item.amountMinor,
-                              )}
-                        </strong>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No line items were saved for this version.</p>
+                {quote.days.map((day, index) => (
+                  <details key={day.id} open={quote.days.length === 1}>
+                    <summary>
+                      Day {index + 1} · {bookingDate(day.eventDate)} ·{" "}
+                      {formatPesosFromMinor(day.totalAmountMinor)}
+                    </summary>
+                    <QuotationItems items={day.items} />
+                    {day.revisionReason && (
+                      <p>Revision · {day.revisionReason}</p>
+                    )}
+                  </details>
+                ))}
+                <dl className="organizer-quote-amounts">
+                  <div>
+                    <dt>Quote total</dt>
+                    <dd>
+                      <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
+                    </dd>
+                  </div>
+                </dl>
+                {(quote.previousVersion !== null || quote.supersededAt) && (
+                  <section className="organizer-quote-context">
+                    <h3>Revision history</h3>
+                    {quote.previousVersion !== null && (
+                      <p>Revision of version {quote.previousVersion}</p>
+                    )}
+                    {quote.supersededAt && (
+                      <p>
+                        Superseded{" "}
+                        <time dateTime={quote.supersededAt}>
+                          {quotationDateTime.format(
+                            new Date(quote.supersededAt),
+                          )}
+                        </time>{" "}
+                        (PHT)
+                      </p>
+                    )}
+                  </section>
                 )}
-              </section>
-              {(quote.previousVersion !== null ||
-                quote.revisionReason ||
-                quote.supersededAt) && (
-                <section className="organizer-quote-context">
-                  <h3>Revision history</h3>
-                  {quote.previousVersion !== null && (
-                    <p>Revision of version {quote.previousVersion}</p>
-                  )}
-                  {quote.revisionReason && <p>{quote.revisionReason}</p>}
-                  {quote.supersededAt && (
-                    <p>
-                      Superseded{" "}
-                      <time dateTime={quote.supersededAt}>
-                        {quotationDateTime.format(new Date(quote.supersededAt))}
-                      </time>{" "}
-                      (PHT)
-                    </p>
-                  )}
-                </section>
-              )}
-              <div className="organizer-quote-actions">
-                <ActionLink
-                  href={organizerBookingHref(workspaceHref, quote.inquiryId)}
-                >
-                  View inquiry
-                </ActionLink>
-                {quote.conversationId && (
+                <div className="organizer-quote-actions">
                   <ActionLink
-                    href={organizerConversationHref(
+                    href={organizerBookingHref(
                       workspaceHref,
-                      quote.conversationId,
+                      quote.inquiryId,
+                      "planning",
+                      quote.eventDayId,
                     )}
                   >
-                    Open conversation
+                    View inquiry
                   </ActionLink>
-                )}
-              </div>
-            </>
-          )}
+                  {quote.conversationId && (
+                    <ActionLink
+                      href={organizerConversationHref(
+                        workspaceHref,
+                        quote.conversationId,
+                      )}
+                    >
+                      Open conversation
+                    </ActionLink>
+                  )}
+                </div>
+              </>
+            );
+          }}
         </OperationResult>
       </div>
     </Drawer>
@@ -1569,7 +1653,10 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                       </div>
                       <div className="organizer-quote-context">
                         <div className="organizer-quote-status">
-                          <span>Version {quote.version}</span>
+                          <span>
+                            Version {quote.version} ·{" "}
+                            {bookingDate(quote.eventDate)}
+                          </span>
                           <QuotationStatus status={quote.status} />
                         </div>
                         {quote.sentAt && (
@@ -1606,6 +1693,8 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                           href={organizerBookingHref(
                             workspaceHref,
                             quote.inquiryId,
+                            "planning",
+                            quote.eventDayId,
                           )}
                         >
                           View inquiry

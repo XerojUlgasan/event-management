@@ -1,73 +1,18 @@
-import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
 import type {
   BookingStatus,
-  SalesMilestone,
+  CustomerBookingFilters,
+  CustomerBookingOptions,
+  BookingRequest,
+  CreateBookingRequestInput,
 } from "@event-management/contracts/booking-requests";
-import type { InquiryDetails } from "@event-management/contracts/organizer-inquiry";
-import type {
-  PackagePrice,
-  ServicePricing,
-} from "@event-management/contracts/catalog";
-import type {
-  BookingEventDay,
-  InquiryAgreedScope,
-  InquirySubmittedScope,
-} from "@event-management/contracts/inquiry-workflow";
 import { request } from "../../http/request";
-import { organizerInquiryRequest } from "./organizer-operations";
 
-export type { BookingStatus } from "@event-management/contracts/booking-requests";
-
-export type BookingService = ReviewedBookingService;
-
-export type BookingRequestInput = {
-  requestedAddons?: {
-    serviceId: string;
-    serviceUpdatedAt: string;
-    hours: number;
-  }[];
-  packageId?: string | null;
-  packageUpdatedAt?: string;
-  conversationId?: string;
-  eventType: string;
-  dateFlexible?: boolean;
-  datePreference?: string;
-  requestedDays: { date: string }[];
-  timeZone: string;
-  contactName: string;
-  phoneNumber: string;
-  specialRequests?: string;
-};
-
-export type BookingRequest = {
-  eventType: string;
-  timeZone: string;
-  inquiryDetails: InquiryDetails;
-  agreedDetails: InquiryAgreedScope;
-  resolvedDetails: InquirySubmittedScope;
-  eventDays: BookingEventDay[];
-  requestedDays:
-    Pick<BookingEventDay, "id" | "date" | "startsAt" | "endsAt">[] | null;
-  durationMode: "one_day" | "multi_day" | null;
-  requestedDayCount: number | null;
-  durationHours: number | null;
-  requestedServices: BookingService[];
-  id: string;
-  reference: string;
-  organizerId?: string;
-  salesMilestone?: SalesMilestone | null;
-  organizerName?: string | null;
-  customerId: string;
-  packageId: string | null;
-  packageName: string | null;
-  packagePrice: PackagePrice | null;
-  packageMaxGuests: number | null;
-  status: BookingStatus;
-  exceedsGuestCapacity: boolean;
-  submittedAt: string;
-  createdAt: string;
-  updatedAt: string;
-};
+export type {
+  BookingStatus,
+  BookingRequest,
+  BookingEventDay,
+  CreateBookingRequestInput,
+} from "@event-management/contracts/booking-requests";
 
 export type BookingRequestFilters = {
   status?: BookingStatus;
@@ -76,13 +21,30 @@ export type BookingRequestFilters = {
   limit?: number;
 };
 
-export const createBookingRequest = (body: BookingRequestInput) =>
+export const createBookingRequest = (body: CreateBookingRequestInput) =>
   request<{ bookingRequest: BookingRequest }>("/booking-requests", body);
 
-export const getMyBookingRequests = (cursor?: string) =>
-  request<{ bookingRequests: BookingRequest[]; nextCursor: string | null }>(
-    `/booking-requests/mine${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-  );
+export function getMyBookingRequests(
+  cursor?: string,
+  filters: CustomerBookingFilters = {},
+  includeFilterOptions = false,
+) {
+  const query = new URLSearchParams();
+
+  if (cursor) query.set("cursor", cursor);
+
+  if (includeFilterOptions) query.set("includeFilterOptions", "true");
+
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) query.set(name, value);
+  }
+
+  return request<{
+    bookingRequests: BookingRequest[];
+    nextCursor: string | null;
+    filterOptions?: CustomerBookingOptions;
+  }>(`/booking-requests/mine${query.size ? `?${query}` : ""}`);
+}
 
 export const getMyBookingRequest = (id: string) =>
   request<{ bookingRequest: BookingRequest }>(
@@ -146,11 +108,11 @@ export const cancelMyBookingRequest = (id: string, reason: string) =>
 
 export const updateRequestedDayTimes = (
   id: string,
-  date: string,
+  eventDayId: string,
   body: { startsAt: string; endsAt: string; expectedUpdatedAt: string },
 ) =>
   request<{ bookingRequest: BookingRequest }>(
-    `/booking-requests/${encodeURIComponent(id)}/requested-days/${encodeURIComponent(date)}/times`,
+    `/booking-requests/${encodeURIComponent(id)}/requested-days/${encodeURIComponent(eventDayId)}/times`,
     body,
     undefined,
     "PATCH",
@@ -187,68 +149,3 @@ export const getAdminBookingStatusHistory = (id: string, cursor?: string) => {
     `/admin/booking-requests/${encodeURIComponent(id)}/status-history?${query}`,
   );
 };
-
-export type BookingAddonInput = {
-  expectedBookingUpdatedAt: string;
-  totalHours: number | null;
-  pricing: ServicePricing;
-};
-
-export const addBookingAddon = (
-  id: string,
-  body: BookingAddonInput & { serviceId: string },
-  organizerId?: string,
-) =>
-  organizerId
-    ? organizerInquiryRequest<{ bookingRequest: BookingRequest }>(
-        organizerId,
-        id,
-        "/addons",
-        body,
-      )
-    : request<{ bookingRequest: BookingRequest }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/addons`,
-        body,
-      );
-
-export const updateBookingAddon = (
-  id: string,
-  addonId: string,
-  body: BookingAddonInput,
-  organizerId?: string,
-) =>
-  organizerId
-    ? organizerInquiryRequest<{ bookingRequest: BookingRequest }>(
-        organizerId,
-        id,
-        "/addons/" + encodeURIComponent(addonId),
-        body,
-        "PATCH",
-      )
-    : request<{ bookingRequest: BookingRequest }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/addons/${encodeURIComponent(addonId)}`,
-        body,
-        undefined,
-        "PATCH",
-      );
-
-export const removeBookingAddon = (
-  id: string,
-  addonId: string,
-  expectedBookingUpdatedAt: string,
-  organizerId?: string,
-) =>
-  organizerId
-    ? organizerInquiryRequest<{ bookingRequest: BookingRequest }>(
-        organizerId,
-        id,
-        "/addons/" + encodeURIComponent(addonId),
-        { expectedBookingUpdatedAt },
-        "DELETE",
-      )
-    : request<{ bookingRequest: BookingRequest }>(
-        `/admin/booking-requests/${encodeURIComponent(id)}/addons/${encodeURIComponent(addonId)}`,
-        { expectedBookingUpdatedAt },
-        undefined,
-        "DELETE",
-      );

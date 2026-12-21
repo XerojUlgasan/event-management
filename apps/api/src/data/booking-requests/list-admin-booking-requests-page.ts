@@ -1,16 +1,69 @@
+import type {
+  CustomerBookingFilters,
+  CustomerBookingOptions,
+} from "@event-management/contracts/booking-requests";
 import { managedBookingScope } from "../organizers/admin-organizer-access.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
+import { hasBookingSubmissionSource } from "./submission-source.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
+export async function customerBookingOptions(db: Database, customerId: string) {
+  const { rows } = await sql<{
+    kind: keyof CustomerBookingOptions;
+    id: string;
+    name: string;
+    organizerId: string;
+    organizerSlug: string;
+  }>`
+    select distinct choice.kind, choice.id, choice.name, b.organizer_id as "organizerId", o.slug as "organizerSlug"
+    from booking_requests b join organizers o on o.id=b.organizer_id
+    cross join lateral (
+      select 'organizers' as kind, o.id::text as id, o.name
+      union select 'packages', p.id::text, p.name from event_days d join event_days_package dp on dp.event_day_id=d.id join packages p on p.id=dp.package_id where d.booking_request_id=b.id
+      union select 'venues', v.id::text, v.name from event_days d join event_days_venue dv on dv.event_day_id=d.id join venues v on v.id=dv.venue_id where d.booking_request_id=b.id
+      union select 'services', s.id::text, s.name from event_days d join event_days_services ds on ds.event_day_id=d.id join services s on s.id=ds.service_id where d.booking_request_id=b.id
+    ) choice where b.customer_id=${customerId} and b.submitted_at is not null
+  `.execute(db);
+  const options: CustomerBookingOptions = {
+    organizers: [],
+    packages: [],
+    services: [],
+    venues: [],
+  };
+  const organizerNameCounts = new Map<string, number>();
+
+  for (const { kind, name } of rows) {
+    if (kind === "organizers")
+      organizerNameCounts.set(name, (organizerNameCounts.get(name) ?? 0) + 1);
+  }
+
+  for (const { kind, id, name, organizerId, organizerSlug } of rows.sort(
+    (a, b) => a.name.localeCompare(b.name, "en-PH"),
+  )) {
+    if (kind === "organizers")
+      options.organizers.push({
+        id,
+        name:
+          organizerNameCounts.get(name) === 1
+            ? name
+            : `${name} (@${organizerSlug})`,
+      });
+    else options[kind].push({ id, name, organizerId });
+  }
+
+  return options;
+}
+
 export const listAdminBookingRequestsPageData = (
   db: Database,
   input: {
-    status?: string;
+    status?: import("@event-management/contracts/booking-requests").BookingStatus;
     preferredDate?: string;
+    filters?: CustomerBookingFilters;
     viewer:
       | { customerId: string }
       | { adminUserId: string }
@@ -32,14 +85,36 @@ export const listAdminBookingRequestsPageData = (
         ? query
             .where("organizer_id", "=", input.viewer.organizerId)
             .$if(Boolean(input.viewer.storefrontOnly), (q) =>
-              q.where("submission_key", "is not", null),
+              q.where(
+                hasBookingSubmissionSource("booking_requests", "storefront"),
+              ),
             )
         : query.where(managedBookingScope(input.viewer.adminUserId));
+
+  const filters = "customerId" in input.viewer ? input.filters : undefined;
+
+  if (filters?.organizerId)
+    query = query.where("organizer_id", "=", filters.organizerId);
+
+  if (filters?.packageId)
+    query = query.where(sql<boolean>`exists (
+    select 1 from event_days d join event_days_package p on p.event_day_id=d.id
+    where d.booking_request_id=booking_requests.id and p.package_id=${filters.packageId}::uuid)`);
+
+  if (filters?.venueId)
+    query = query.where(sql<boolean>`exists (
+    select 1 from event_days d join event_days_venue v on v.event_day_id=d.id
+    where d.booking_request_id=booking_requests.id and v.venue_id=${filters.venueId}::uuid)`);
+
+  if (filters?.serviceId)
+    query = query.where(sql<boolean>`exists (
+    select 1 from event_days d join event_days_services s on s.event_day_id=d.id
+    where d.booking_request_id=booking_requests.id and s.service_id=${filters.serviceId}::uuid)`);
 
   if (input.preferredDate)
     query = query.where(sql<boolean>`exists (
       select 1 from event_days d where d.booking_request_id = booking_requests.id
-      and d.status in ('requested', 'scheduled') and d.day = ${input.preferredDate}::date
+      and d.status in ('requested', 'scheduled') and d.event_date = ${input.preferredDate}::date
     )`);
 
   if (input.position)

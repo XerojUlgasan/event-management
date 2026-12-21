@@ -278,6 +278,7 @@ async function runTests(suites, repository, keepGoing) {
       if (code !== 0) {
         if (!keepGoing) return code;
 
+        console.error(`[db:test] ${suite} failed with exit code ${code}.`);
         failed.push(suite);
       }
     }

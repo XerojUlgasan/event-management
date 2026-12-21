@@ -57,7 +57,7 @@ function presentation(content: Notification): NotificationPresentation {
   const booking = "booking" in content ? content.booking : undefined;
   const eventType = booking?.eventType.trim();
   const requestedDate = booking?.preferredDate
-    ? `Requested ${bookingDate(booking.preferredDate)}`
+    ? bookingDate(booking.preferredDate)
     : undefined;
   const eventDetails = [eventType, requestedDate].filter(Boolean);
 
@@ -98,7 +98,7 @@ function presentation(content: Notification): NotificationPresentation {
         action: "View quotation",
         path: customerConversationPath(
           content.payload.conversationId,
-          content.payload.quotationId,
+          content.payload,
         ),
       };
     case "human_review_requested":

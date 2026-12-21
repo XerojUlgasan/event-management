@@ -18,15 +18,21 @@ import {
   canvasMedia,
 } from "../../utils/catalog-canvas.js";
 
+export type CatalogCanvasReadOptions = {
+  includeDrafts?: boolean;
+};
+
 export async function readCatalogSectionsService(
   db: Database,
   owner: CanvasOwner,
   organizerId?: string,
+  options?: CatalogCanvasReadOptions,
 ) {
   return resolveCatalogSectionsService(
     db,
     await readStoredCanvasData(db, owner),
     organizerId,
+    options,
   );
 }
 
@@ -34,9 +40,10 @@ export async function resolveCatalogSectionsService(
   db: Database,
   canvas: unknown,
   organizerId?: string,
+  options?: CatalogCanvasReadOptions,
 ) {
   return (
-    await resolveCatalogSectionsBatchService(db, [canvas], organizerId)
+    await resolveCatalogSectionsBatchService(db, [canvas], organizerId, options)
   )[0]!;
 }
 
@@ -44,6 +51,7 @@ async function resolveCatalogSectionsBatchService(
   db: Database,
   canvases: unknown[],
   organizerId?: string,
+  options?: CatalogCanvasReadOptions,
 ) {
   const allSections = canvases.map((canvas) =>
     storedSectionsSchema.parse(canvas),
@@ -73,8 +81,18 @@ async function resolveCatalogSectionsBatchService(
     ),
   ];
 
-  const packages = await listCanvasPackagesData(db, packageIds, organizerId);
-  const services = await listCanvasServicesData(db, serviceIds, organizerId);
+  const packages = await listCanvasPackagesData(
+    db,
+    packageIds,
+    organizerId,
+    options?.includeDrafts,
+  );
+  const services = await listCanvasServicesData(
+    db,
+    serviceIds,
+    organizerId,
+    options?.includeDrafts,
+  );
   const ids = canvasMediaIds(sections);
   const assets = await listCanvasAssetsData(db, ids, organizerId);
 

@@ -12,7 +12,7 @@ import {
 } from "./activity.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
-import { insertOrganizerAssistantConversation } from "../messages/organizer-assistant-conversation.js";
+import { insertStorefrontDirectConversation } from "../messages/storefront-direct-conversation.js";
 
 export type GuestDatabase = Kysely<DB>;
 
@@ -73,7 +73,11 @@ export async function lockGuestConversation(
     .forUpdate()
     .executeTakeFirst();
 
-  if (!conversation?.guest_identity_id || conversation.customer_id)
+  if (
+    !conversation?.guest_identity_id ||
+    !conversation.organizer_id ||
+    conversation.customer_id
+  )
     throw new GuestChatError(404, "Conversation not found");
 
   const identity = await trx
@@ -95,15 +99,13 @@ export async function lockGuestConversation(
 export async function bootstrapGuestConversationData(
   db: GuestDatabase,
   token: string,
-  organizerId?: string,
+  organizerId: string,
 ) {
   return db.transaction().execute(async (trx) => {
     const hash = hashSessionToken(token);
-    const owner =
-      organizerId ?? sql<string>`current_setting('clemora.organizer_id')::uuid`;
     await trx
       .insertInto("guest_chat_identities")
-      .values({ organizer_id: owner, token_hash: hash })
+      .values({ organizer_id: organizerId, token_hash: hash })
       .onConflict((oc) =>
         oc.columns(["organizer_id", "token_hash"]).doNothing(),
       )
@@ -111,7 +113,7 @@ export async function bootstrapGuestConversationData(
     const identity = await trx
       .selectFrom("guest_chat_identities")
       .select("id")
-      .where("organizer_id", "=", owner)
+      .where("organizer_id", "=", organizerId)
       .where("token_hash", "=", hash)
       .forUpdate()
       .executeTakeFirstOrThrow();
@@ -122,29 +124,30 @@ export async function bootstrapGuestConversationData(
       .where("guest_identity_id", "=", identity.id)
       .forUpdate()
       .execute();
+
     const current = await trx
       .selectFrom("conversations as c")
       .selectAll("c")
       .select(conversationActivity().as("last_activity_at"))
       .where("c.guest_identity_id", "=", identity.id)
-      .where(
-        organizerAssistantPredicate("c.ai_handoff"),
-        "=",
-        Boolean(organizerId),
+      .where("c.organizer_id", "=", organizerId)
+      .where(({ eb, or, not }) =>
+        or([
+          not(organizerAssistantPredicate("c.ai_handoff")),
+          eb("c.guest_customer_message_count", ">", 0),
+        ]),
       )
       .where(guestIsActive())
+      .orderBy(sql<boolean>`c.guest_customer_message_count > 0`, "desc")
       .orderBy(conversationActivity(), "desc")
       .orderBy("c.id", "desc")
       .executeTakeFirst();
 
     if (current) return current;
 
-    const guest = { guest_identity_id: identity.id };
-    const created = await (
-      organizerId
-        ? insertOrganizerAssistantConversation(trx, organizerId, guest)
-        : trx.insertInto("conversations").values(guest)
-    )
+    const created = await insertStorefrontDirectConversation(trx, organizerId, {
+      guest_identity_id: identity.id,
+    })
       .returningAll()
       .executeTakeFirstOrThrow();
 

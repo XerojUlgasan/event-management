@@ -53,7 +53,9 @@ export function createNotificationData(
           : sql<string>`nullif(current_setting('clemora.organizer_id', true), '')::uuid`
         ).as("organizer_id"),
         "id",
-        sql<string>`${type}::text`.as("type"),
+        sql<NotificationContent["type"]>`${type}::public.notification_type`.as(
+          "type",
+        ),
         sql<string>`${sourceEventId}::uuid`.as("source_event_id"),
         sql<string>`${JSON.stringify(payload)}::jsonb`.as("payload"),
       ]),

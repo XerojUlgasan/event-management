@@ -12,7 +12,6 @@ import {
   Button,
   CatalogThumbnail,
   FormField,
-  Icon,
   Input,
 } from "@event-management/ui";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
@@ -22,7 +21,7 @@ import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
+import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import {
@@ -33,19 +32,22 @@ import {
   formatClockTime,
   formatEnPh,
 } from "../../../../lib/utils/formatting/dates";
+import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+import { InquiryEventDayCard } from "./InquiryEventDayCard";
 import { formatWorkflowValue, type DayCommand } from "./InquiryPlanning";
 import "../../../../styles/workspaces/organizer/inquiry-inline-planning.css";
 
 type Day = InquiryWorkflow["days"][number];
 
-type Service = NonNullable<EventDayPlan["services"]>[number];
+type Service = Day["services"][number];
 
-type Venue = Pick<EventDayPlan, "venueId" | "venueName" | "venueDetails">;
+type Venue = { venueId: string | null; venueName: string | null };
 
 type Clocks = { start: string; end: string };
 
 type DayFields = Partial<Clocks> & {
+  endDate?: string;
   venue?: Venue;
   services?: Record<string, Service | null>;
 };
@@ -115,20 +117,18 @@ function readInstant(
 }
 
 function resolveTimes(day: Day, zone: string, fields: DayFields) {
-  if (fields.start === undefined && fields.end === undefined)
+  if (
+    fields.start === undefined &&
+    fields.end === undefined &&
+    fields.endDate === undefined
+  )
     return { startsAt: day.startsAt, endsAt: day.endsAt };
 
   const { start, end } = { ...readClocks(day, zone), ...fields };
-
-  if (start && start === end)
-    throw new Error("Start and end times must differ.");
-
   const endDate =
-    start && end && end < start
-      ? followingDate(day.date)
-      : fields.end === undefined
-        ? (day.endDate ?? day.date)
-        : day.date;
+    fields.endDate ??
+    day.endDate ??
+    (start && end && end < start ? followingDate(day.date) : day.date);
 
   const startsAt = readInstant(day.date, start, zone, day.startsAt);
   const endsAt = readInstant(endDate, end, zone, day.endsAt);
@@ -140,7 +140,7 @@ function resolveTimes(day: Day, zone: string, fields: DayFields) {
 }
 
 function serviceKey(service: Service) {
-  return service.serviceId ?? `custom:${service.name.trim().toLowerCase()}`;
+  return service.serviceId;
 }
 
 function dayServices(day: Day, changes?: DayFields["services"]) {
@@ -152,7 +152,7 @@ function dayServices(day: Day, changes?: DayFields["services"]) {
 
   for (const [key, service] of Object.entries(changes)) {
     if (!service) services.delete(key);
-    else if (!services.has(key)) services.set(key, service);
+    else services.set(key, service);
   }
 
   return [...services.values()];
@@ -162,13 +162,10 @@ function dayPlan(day: Day, zone: string, fields: DayFields): EventDayPlan {
   const venue = fields.venue ?? day;
 
   const services = dayServices(day, fields.services).map(
-    ({ id, serviceId, name, hours, notes, ...service }) => ({
-      id,
+    ({ serviceId, requestedHours, notes }) => ({
       serviceId,
-      name,
-      hours,
-      notes,
-      ...("preferenceId" in service && { preferenceId: service.preferenceId }),
+      ...(requestedHours !== null && { requestedHours }),
+      ...(notes?.trim() && { notes: notes.trim() }),
     }),
   );
 
@@ -176,9 +173,10 @@ function dayPlan(day: Day, zone: string, fields: DayFields): EventDayPlan {
     date: day.date,
     ...resolveTimes(day, zone, fields),
     venueId: venue.venueId,
-    venueName: venue.venueName,
-    venueDetails: venue.venueDetails,
+    packageId: day.packageId,
+    guestCount: day.guestCount,
     setup: day.setup,
+    notes: day.notes,
     services,
   };
 }
@@ -270,7 +268,7 @@ function useDayDrafts(state: InquiryWorkflow, pending: boolean, onSave: Save) {
       };
       const action: SaveDay = {
         kind: "save_day",
-        dayId: next.dayId,
+        eventDayId: next.dayId,
         day: next.plan,
       };
 
@@ -304,6 +302,78 @@ function useDayDrafts(state: InquiryWorkflow, pending: boolean, onSave: Save) {
   }, [next, onSave, pending, state, write]);
 
   return { drafts, edit, saving: !!(next || write) };
+}
+
+function ServiceHours({
+  service,
+  onChange,
+}: {
+  service: Service;
+  onChange: (hours: number | null) => void;
+}) {
+  const [value, setValue] = useState(
+    service.requestedHours == null ? "" : String(service.requestedHours),
+  );
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    setValue(
+      service.requestedHours == null ? "" : String(service.requestedHours),
+    );
+    setError(undefined);
+  }, [service.requestedHours]);
+
+  function commit() {
+    if (value === "") {
+      setError(undefined);
+
+      if (service.requestedHours !== null) onChange(null);
+
+      return;
+    }
+
+    const hours = Number(value);
+
+    if (
+      !Number.isInteger(hours) ||
+      hours < 1 ||
+      hours > MAX_BOOKING_ADDON_HOURS
+    ) {
+      setError(
+        `Enter whole hours from 1 to ${MAX_BOOKING_ADDON_HOURS}, or leave blank.`,
+      );
+
+      return;
+    }
+
+    setError(undefined);
+
+    if (hours !== service.requestedHours) onChange(hours);
+  }
+
+  return (
+    <FormField
+      label={`Hours for ${service.name}`}
+      error={error}
+      className="inquiry-inline-service-hours"
+    >
+      {(props) => (
+        <Input
+          {...props}
+          type="number"
+          min="1"
+          max={MAX_BOOKING_ADDON_HOURS}
+          step="1"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      )}
+    </FormField>
+  );
 }
 
 function ClockField({
@@ -398,63 +468,16 @@ function CatalogExamples({
   );
 }
 
-function SelectionPhoto({
-  organizerId,
-  inquiryId,
-  id,
-  kind,
-  name,
-  item,
-}: {
-  organizerId: string;
-  inquiryId: string;
-  id: string | null;
-  kind: "venue" | "service";
-  name: string;
-  item?: InquiryCatalogItem;
-}) {
-  const [resolved, setResolved] = useState<InquiryCatalogItem>();
-
-  useEffect(() => {
-    if (!id || item) return;
-
-    let active = true;
-    getInquiryCatalog(
-      organizerId,
-      inquiryId,
-      kind,
-      name.slice(0, MAX_CATALOG_SEARCH_LENGTH),
-    ).then(
-      ({ items }) => {
-        if (active) setResolved(items.find((entry) => entry.id === id));
-      },
-      () => undefined,
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [id, inquiryId, item, kind, name, organizerId]);
-
-  const photo =
-    item?.photoUrl ?? (resolved?.id === id ? resolved?.photoUrl : null);
-
-  return <CatalogThumbnail src={photo && catalogMediaSrc(photo)} />;
-}
-
 export function InquiryInlinePlanning({
   state,
   organizerId,
   inquiryId,
   selectedDayId,
   onSelectDay,
-  dateFlexible,
-  datePreference,
   pending,
   feedback,
   onDayCommand,
   onSave,
-  onChangeDates,
   onSavingChange,
 }: {
   state: InquiryWorkflow;
@@ -462,13 +485,10 @@ export function InquiryInlinePlanning({
   inquiryId: string;
   selectedDayId?: string;
   onSelectDay: (dayId: string) => void;
-  dateFlexible?: boolean;
-  datePreference?: string | null;
   pending: boolean;
   feedback?: ReactNode;
   onDayCommand: (command: DayCommand) => void;
   onSave: (action: InquiryWorkflowAction) => Promise<boolean | undefined>;
-  onChangeDates: (datesAreAlternatives: boolean) => void;
   onSavingChange?: (saving: boolean) => void;
 }) {
   const checklistId = useId();
@@ -501,8 +521,14 @@ export function InquiryInlinePlanning({
     history[0];
 
   const canPlan = state.canManageDays && !state.terminalState;
+
   const canManageConfirmed =
-    state.canManageDays && state.terminalState === "confirmed";
+    state.canManageDays &&
+    (!state.terminalState || state.terminalState === "confirmed") &&
+    state.days.some(
+      ({ status }) => status === "scheduled" || status === "postponed",
+    );
+
   const editable = canPlan && day?.status === "requested";
   const busy = pending || saving || checking;
   const draft = editable && day ? drafts[day.id] : undefined;
@@ -512,7 +538,9 @@ export function InquiryInlinePlanning({
         ...draft?.fields,
       }
     : { start: "", end: "" };
-  const venue = draft?.fields.venue ?? day;
+  const venue =
+    draft?.fields.venue ??
+    (day ? { venueId: day.venueId, venueName: day.venueName } : undefined);
   const services = day ? dayServices(day, draft?.fields.services) : [];
   const checks = day ? dayChecks(day) : [];
 
@@ -523,8 +551,10 @@ export function InquiryInlinePlanning({
   const validation =
     day && draft ? validateDraft(day, zone, draft.fields) : undefined;
   const endsAt = validation?.plan ? validation.plan.endsAt : day?.endsAt;
-  const endsNextDay =
-    !!day && !!endsAt && localInput(endsAt, zone).slice(0, 10) > day.date;
+  const endDate =
+    draft?.fields.endDate ??
+    (endsAt ? localInput(endsAt, zone).slice(0, 10) : day?.date) ??
+    "";
 
   const blockedReasons = [
     ...new Set(
@@ -535,8 +565,6 @@ export function InquiryInlinePlanning({
   ];
 
   const locked = !!(validation?.error || draft);
-  const preferredDate =
-    datePreference?.trim() || (dateFlexible ? "Flexible date" : "");
 
   const ready = activeDays.filter((item) => {
     if (item.status !== "requested" || drafts[item.id]) return false;
@@ -557,7 +585,7 @@ export function InquiryInlinePlanning({
 
   function dayChecks(item: Day) {
     return state.checks
-      .filter(({ dayId, group }) => dayId === item.id && group !== "budget")
+      .filter(({ eventDayId }) => eventDayId === item.id)
       .map((check) => ({
         ...check,
         group: check.group as keyof typeof checkLabels,
@@ -592,7 +620,7 @@ export function InquiryInlinePlanning({
       if (
         await onSave({
           kind: "record_check",
-          dayId: check.dayId,
+          eventDayId: check.eventDayId,
           group: check.group,
           status: checked ? "works" : "unchecked",
           note: check.note,
@@ -605,7 +633,7 @@ export function InquiryInlinePlanning({
       setChecking(false);
     }
 
-    setCheckErrorDay(check.dayId ?? undefined);
+    setCheckErrorDay(check.eventDayId);
   }
 
   function renderRailDay(item: Day) {
@@ -633,43 +661,21 @@ export function InquiryInlinePlanning({
 
     return (
       <li key={item.id}>
-        <Button
-          variant="plain"
-          className="inquiry-inline-day"
-          aria-pressed={day?.id === item.id}
-          aria-controls={editorId}
-          aria-label={`${dateLabel(item.date)}, ${status}`}
-          onClick={() => selectDay(item.id)}
-        >
-          <time dateTime={item.date}>
-            <small>
-              {formatEnPh(new Date(item.date), {
-                timeZone: "UTC",
-                month: "short",
-              })}
-            </small>
-            {Number(item.date.slice(-2))}
-          </time>
-          <span>
-            <strong>
-              {formatEnPh(new Date(item.date), {
-                timeZone: "UTC",
-                weekday: "long",
-              })}
-            </strong>
-            <small data-ready={complete || item.status === "scheduled"}>
-              {complete && <Icon name="check" size={14} />}
-              {status}
-            </small>
-          </span>
-          <Icon name="chevron" size={16} />
-        </Button>
+        <InquiryEventDayCard
+          date={item.date}
+          status={status}
+          selected={day?.id === item.id}
+          controls={editorId}
+          onSelect={() => selectDay(item.id)}
+          positive={complete || item.status === "scheduled"}
+          showCheck={complete}
+        />
       </li>
     );
   }
 
   function renderCatalog(item: Day, selectedVenue: Venue) {
-    const venueName = selectedVenue.venueName || selectedVenue.venueDetails;
+    const venueName = selectedVenue.venueName;
 
     const choose = (kind: "venue" | "service") =>
       setPicker({ dayId: item.id, kind });
@@ -694,7 +700,7 @@ export function InquiryInlinePlanning({
           </header>
           {venueName ? (
             <div className="inquiry-inline-tile">
-              <SelectionPhoto
+              <InquiryCatalogThumbnail
                 key={selectedVenue.venueId ?? venueName}
                 organizerId={organizerId}
                 inquiryId={inquiryId}
@@ -709,10 +715,6 @@ export function InquiryInlinePlanning({
               />
               <span>
                 <strong>{venueName}</strong>
-                {selectedVenue.venueDetails &&
-                  selectedVenue.venueDetails !== venueName && (
-                    <small>{selectedVenue.venueDetails}</small>
-                  )}
                 {item.setup && <small>{item.setup}</small>}
               </span>
               {editable && (
@@ -726,7 +728,6 @@ export function InquiryInlinePlanning({
                       venue: {
                         venueId: null,
                         venueName: null,
-                        venueDetails: null,
                       },
                     });
                     focusPicker("venue");
@@ -778,7 +779,7 @@ export function InquiryInlinePlanning({
             >
               {services.map((service) => (
                 <li key={serviceKey(service)} className="inquiry-inline-tile">
-                  <SelectionPhoto
+                  <InquiryCatalogThumbnail
                     organizerId={organizerId}
                     inquiryId={inquiryId}
                     id={service.serviceId}
@@ -788,7 +789,16 @@ export function InquiryInlinePlanning({
                       service.serviceId ? catalog[service.serviceId] : undefined
                     }
                   />
-                  <strong>{service.name}</strong>
+                  <span>
+                    <strong>{service.name}</strong>
+                    {!editable && (
+                      <small>
+                        {service.requestedHours == null
+                          ? "Hours open"
+                          : `${service.requestedHours} ${service.requestedHours === 1 ? "hour" : "hours"}`}
+                      </small>
+                    )}
+                  </span>
                   {editable && (
                     <Button
                       variant="plain"
@@ -804,6 +814,22 @@ export function InquiryInlinePlanning({
                         });
                         focusPicker("service");
                       }}
+                    />
+                  )}
+                  {editable && (
+                    <ServiceHours
+                      service={service}
+                      onChange={(hours) =>
+                        edit(item.id, {
+                          services: {
+                            ...draft?.fields.services,
+                            [serviceKey(service)]: {
+                              ...service,
+                              requestedHours: hours,
+                            },
+                          },
+                        })
+                      }
                     />
                   )}
                 </li>
@@ -873,37 +899,6 @@ export function InquiryInlinePlanning({
             <ul>{history.map(renderRailDay)}</ul>
           </details>
         )}
-        {!state.terminalState && preferredDate && <p>{preferredDate}</p>}
-        {!state.terminalState &&
-          (state.days.length > 1 || state.datesAreAlternatives) && (
-            <div className="inquiry-inline-date-options">
-              <p>
-                {state.datesAreAlternatives
-                  ? "Date alternatives"
-                  : "All days are planned together"}
-              </p>
-              {state.datesAreAlternatives && (
-                <p>
-                  Keep the planned days together or remove dates you are no
-                  longer considering.
-                </p>
-              )}
-              {canPlan && (
-                <Button
-                  size="small"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => onChangeDates(!state.datesAreAlternatives)}
-                >
-                  {state.datesAreAlternatives
-                    ? state.days.length > 1
-                      ? "Keep all days together"
-                      : "Resolve date alternatives"
-                    : "Mark as date alternatives"}
-                </Button>
-              )}
-            </div>
-          )}
         {canManageConfirmed && (
           <Button
             size="small"
@@ -943,6 +938,23 @@ export function InquiryInlinePlanning({
                   }}
                 />
               ))}
+              <FormField label="End date">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="date"
+                    min={day.date}
+                    value={endDate}
+                    readOnly={!editable}
+                    onChange={(event) =>
+                      edit(day.id, { endDate: event.currentTarget.value })
+                    }
+                  />
+                )}
+              </FormField>
+              {endDate === followingDate(day.date) && (
+                <p className="inquiry-inline-duration">Ends the next day.</p>
+              )}
               {editable && validClock(clocks.start) && (
                 <div
                   className="inquiry-inline-options inquiry-inline-duration"
@@ -952,6 +964,8 @@ export function InquiryInlinePlanning({
                   <span>Duration</span>
                   {durations.map((hours) => {
                     const end = endAfter(clocks.start, hours);
+                    const durationEndDate =
+                      end < clocks.start ? followingDate(day.date) : day.date;
 
                     return (
                       <Button
@@ -959,15 +973,11 @@ export function InquiryInlinePlanning({
                         size="small"
                         variant="secondary"
                         aria-pressed={
-                          clocks.end === end &&
-                          endsNextDay === end < clocks.start
+                          clocks.end === end && endDate === durationEndDate
                         }
                         onClick={() => {
-                          if (
-                            clocks.end !== end ||
-                            endsNextDay !== end < clocks.start
-                          )
-                            edit(day.id, { end });
+                          if (clocks.end !== end || endDate !== durationEndDate)
+                            edit(day.id, { end, endDate: durationEndDate });
                         }}
                       >
                         {hours} hr
@@ -975,9 +985,6 @@ export function InquiryInlinePlanning({
                     );
                   })}
                 </div>
-              )}
-              {endsNextDay && (
-                <p className="inquiry-inline-duration">Ends the next day.</p>
               )}
             </div>
             {renderCatalog(day, venue)}
@@ -1089,6 +1096,16 @@ export function InquiryInlinePlanning({
             )}
             {editable && (
               <Button
+                variant="secondary"
+                size="small"
+                disabled={busy}
+                onClick={() => onDayCommand({ kind: "edit", dayId: day.id })}
+              >
+                Edit day details
+              </Button>
+            )}
+            {editable && (
+              <Button
                 variant="link"
                 size="small"
                 disabled={busy}
@@ -1171,7 +1188,6 @@ export function InquiryInlinePlanning({
                               venue: {
                                 venueId: item.id,
                                 venueName: item.name,
-                                venueDetails: null,
                               },
                             });
                           }
@@ -1190,16 +1206,12 @@ export function InquiryInlinePlanning({
                         ).length,
                         apply: (removedIds, additions) => {
                           const added = additions.map<Service>((item) => {
-                            const preference = state.servicePreferences.find(
-                              ({ serviceId }) => serviceId === item.id,
-                            );
-
                             return {
-                              preferenceId: preference?.id,
                               serviceId: item.id,
-                              name: preference?.name ?? item.name,
-                              hours: preference?.hours ?? null,
-                              notes: preference?.notes ?? null,
+                              name: item.name,
+                              requestedHours: null,
+                              notes: null,
+                              included: false,
                             };
                           });
 

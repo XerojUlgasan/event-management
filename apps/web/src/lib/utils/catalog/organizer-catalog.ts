@@ -14,7 +14,10 @@ export function organizerListingPrice(
       >
     >,
 ) {
-  if (item.collection === "packages" && item.pricePesos != null)
+  if (
+    (item.collection === "packages" || item.collection === "venues") &&
+    item.pricePesos != null
+  )
     return priceLabel({ amountMinor: 100 * item.pricePesos });
 
   if (item.collection === "services")

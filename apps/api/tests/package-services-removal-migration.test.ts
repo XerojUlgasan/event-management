@@ -170,7 +170,7 @@ test("removing service assignments preserves source records and canvas reference
     );
   } finally {
     await pool?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });

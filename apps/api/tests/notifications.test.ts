@@ -4,10 +4,6 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { notificationPageSchema } from "@event-management/contracts/notifications";
-import type {
-  Quotation,
-  QuotationPreparation,
-} from "@event-management/contracts/quotations";
 import { sql } from "kysely";
 import { Pool } from "pg";
 import { matchRouteFamily } from "../src/edge/match-route.js";
@@ -162,12 +158,17 @@ async function createBooking(customer: Account, packageId?: string) {
   const result = await expectStatus(
     await call("/booking-requests", customer, "POST", {
       ...bookingInput,
-      packageId,
+      submissionKey: randomUUID(),
+      requestedDays: bookingInput.requestedDays.map((day) => ({
+        ...day,
+        packageId,
+      })),
     }),
     201,
   );
+
   const { bookingRequest } = (await result.json()) as {
-    bookingRequest: { id: string; reference: string };
+    bookingRequest: { id: string };
   };
 
   return bookingRequest;
@@ -201,7 +202,6 @@ test("booking creation fans out private notifications and status changes notify 
   assert.equal("booking" in legacyPage.notifications[0], false);
   assert.deepEqual(firstNotice.payload, {
     bookingRequestId: booking.id,
-    bookingReference: booking.reference,
   });
   assert.deepEqual(secondNotice.payload, firstNotice.payload);
   assert.notEqual(firstNotice.id, secondNotice.id);
@@ -238,7 +238,10 @@ test("booking creation fans out private notifications and status changes notify 
   assert.deepEqual(await notifications(second), secondPage);
 
   const statusPath = `/admin/booking-requests/${booking.id}/status`;
-  const patch = { status: "needs_details", reason: "Private admin reason" };
+  const patch = {
+    status: "needs_details" as const,
+    reason: "Private admin reason",
+  };
   await expectStatus(await call(statusPath, unrelated, "PATCH", patch), 403);
   await expectStatus(await call(statusPath, first, "PATCH", patch), 200);
   await expectStatus(await call(statusPath, first, "PATCH", patch), 409);
@@ -285,8 +288,8 @@ test("older booking notifications without an accessible booking still load", asy
   const viewer = await account("customer");
   const booking = await createBooking(owner);
   const references = [
-    { bookingRequestId: booking.id, bookingReference: booking.reference },
-    { bookingRequestId: randomUUID(), bookingReference: "Legacy reference" },
+    { bookingRequestId: booking.id },
+    { bookingRequestId: randomUUID() },
   ];
 
   await db.transaction().execute(async (trx) => {
@@ -383,198 +386,237 @@ test("Node and Edge paginate an account's own notifications and keep exact order
   }
 });
 
-test("quotation delivery alerts the customer to each saved version once and skips failed delivery", async () => {
+test("booking quotation notifications correlate historical versions and exclude foreign or mismatched records", async () => {
   const admin = await account("admin");
   const customer = await account("customer");
+  const foreign = await account("customer");
+  const bookingId = randomUUID();
+  const conversationId = randomUUID();
+  const dayIds = [randomUUID(), randomUUID()];
+  const dates = ["2099-06-01", "2099-06-02"];
+  const quoteIds = [randomUUID(), randomUUID()];
+  const sectionIds = [randomUUID(), randomUUID()];
   const pkg = await db
     .insertInto("packages")
     .values({
-      slug: `notifications-${randomUUID()}`,
-      name: "Quotation package",
+      slug: `history-${randomUUID()}`,
+      name: "Original package",
       max_guests: 100,
       price: 1000,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const booking = await createBooking(customer, pkg.id);
-  const conversation = await db
-    .selectFrom("conversations")
-    .select("id")
-    .where("booking_request_id", "=", booking.id)
-    .executeTakeFirstOrThrow();
-  const base = `/admin/booking-requests/${booking.id}/quotations`;
+  await pool.query(
+    `insert into booking_requests (id, organizer_id, customer_id, submission_key, event_type, time_zone, contact_name, phone_number, submitted_at)
+     values ($1, $2, $3, $4, 'Wedding', 'Asia/Manila', 'Customer', '09123456789', now())`,
+    [bookingId, testOrganizerId, customer.id, randomUUID()],
+  );
+  await pool.query(
+    "insert into conversations (id, organizer_id, customer_id, booking_request_id) values ($1, $2, $3, $4)",
+    [conversationId, testOrganizerId, customer.id, bookingId],
+  );
 
-  async function prepare() {
-    const response = await expectStatus(
-      await call(`${base}/prepare`, admin),
-      200,
+  for (let i = 0; i < 2; i++)
+    await pool.query(
+      "insert into event_days (id, booking_request_id, event_date) values ($1, $2, $3)",
+      [dayIds[i], bookingId, dates[i]],
     );
-    const { preparation } = (await response.json()) as {
-      preparation: QuotationPreparation;
+
+  const specs = [
+    {
+      id: quoteIds[0],
+      section: sectionIds[0],
+      day: dayIds[0],
+      date: dates[0],
+      version: 1,
+      price: 100000,
+    },
+    {
+      id: quoteIds[1],
+      section: sectionIds[1],
+      day: dayIds[0],
+      date: dates[0],
+      version: 2,
+      price: 150000,
+    },
+  ];
+
+  for (const quote of specs) {
+    if (quote.version === 2)
+      await pool.query(
+        "update booking_quotations set status = 'superseded', superseded_at = now() where id = $1",
+        [quoteIds[0]],
+      );
+
+    await pool.query(
+      "insert into booking_quotations (id, booking_request_id, version, created_by, previous_quotation_id) values ($1, $2, $3, $4, $5)",
+      [
+        quote.id,
+        bookingId,
+        quote.version,
+        admin.id,
+        quote.version === 2 ? quoteIds[0] : null,
+      ],
+    );
+
+    for (let i = 0; i < dayIds.length; i++) {
+      const section = i === 0 ? quote.section : randomUUID();
+      await pool.query(
+        "insert into event_days_quotations (id, event_day_id, booking_quotation_id, reviewed_at, day_snapshot, revision_reason) values ($1, $2, $3, now(), $4, $5)",
+        [
+          section,
+          dayIds[i],
+          quote.id,
+          JSON.stringify({
+            eventDate: dates[i],
+            guestCount: null,
+            startsAt: null,
+            endsAt: null,
+            setup: null,
+            scopeRevision: "fixture",
+            pricingRevision: "fixture",
+          }),
+          quote.version === 2 ? "Revision" : null,
+        ],
+      );
+      await pool.query(
+        "insert into event_days_quotations_items (quotation_id, item_type, package_id, name, fixed_price_minor, sort_order) values ($1, 'package', $2, 'Original package', $3, 0)",
+        [section, pkg.id, quote.price],
+      );
+    }
+
+    await pool.query(
+      "update booking_quotations set status = 'sent', sent_at = now() where id = $1",
+      [quote.id],
+    );
+    await pool.query(
+      "insert into messages (conversation_id, sender_id, sender_role, body, quotation_id) values ($1, $2, 'admin', 'Quote ready', $3)",
+      [conversationId, admin.id, quote.id],
+    );
+    const content = {
+      type: "quotation_sent" as const,
+      payload: {
+        bookingRequestId: bookingId,
+        conversationId,
+        quotationId: quote.id,
+        version: quote.version,
+      },
     };
-    const {
-      expectedBookingUpdatedAt,
-      packageId,
-      expectedPackageUpdatedAt,
-      currentOffer,
-    } = preparation;
-
-    return {
-      requestId: randomUUID(),
-      expectedBookingUpdatedAt,
-      packageId,
-      expectedPackageUpdatedAt,
-      currentOffer,
-      revisionReason: currentOffer ? "Requested changes" : null,
-      items: [],
-    };
-  }
-
-  const request = await prepare();
-
-  const send = (body: unknown) => call(`${base}/send`, admin, "POST", body);
-
-  const response = await expectStatus(await send(request), 200);
-  const { quotation } = (await response.json()) as { quotation: Quotation };
-  await expectStatus(await send(request), 200);
-  const revision = await prepare();
-  await expectStatus(await send(revision), 200);
-  const page = await notifications(customer);
-  assert.equal(page.unreadCount, 2);
-
-  for (const item of page.notifications) {
-    assert.equal(item.type, "quotation_sent");
-    assert.deepEqual(item.booking, {
-      eventType: bookingInput.eventType,
-      preferredDate: bookingInput.requestedDays[0].date,
+    await db.transaction().execute(async (trx) => {
+      await createNotificationData(
+        trx,
+        { userId: customer.id, organizerId: testOrganizerId },
+        quote.id,
+        content,
+      );
+      await createNotificationData(
+        trx,
+        { userId: customer.id, organizerId: testOrganizerId },
+        quote.id,
+        content,
+      );
+      await createNotificationData(
+        trx,
+        { userId: foreign.id, organizerId: testOrganizerId },
+        quote.id,
+        content,
+      );
     });
   }
 
-  const withoutDetails = notificationPageSchema.parse(
-    await (
-      await expectStatus(await call("/notifications", customer), 200)
-    ).json(),
-  );
-  assert.ok(withoutDetails.notifications.every((item) => !("booking" in item)));
-  const withLegacyOptIn = notificationPageSchema.parse(
-    await (
-      await expectStatus(
-        await call("/notifications?includeBookingDetails=1", customer),
-        200,
-      )
-    ).json(),
-  );
-  assert.deepEqual(withLegacyOptIn, withoutDetails);
-  assert.deepEqual(
-    page.notifications.map(({ type, payload }) => ({ type, payload })),
-    [
-      {
-        type: "quotation_sent",
-        payload: {
-          quotationId: revision.requestId,
-          version: 2,
-          conversationId: conversation.id,
-        },
-      },
-      {
-        type: "quotation_sent",
-        payload: {
-          quotationId: quotation.id,
-          version: 1,
-          conversationId: conversation.id,
-        },
-      },
-    ],
+  await db
+    .updateTable("packages")
+    .set({ name: "Renamed package", price: 9999 })
+    .where("id", "=", pkg.id)
+    .execute();
+  const items = await pool.query(
+    "select quotation_id, name, sum(fixed_price_minor)::integer as total from event_days_quotations_items where quotation_id = any($1::uuid[]) group by quotation_id, name",
+    [sectionIds],
   );
 
-  const withoutConversation = await createBooking(customer, pkg.id);
-  const failedBase = `/admin/booking-requests/${withoutConversation.id}/quotations`;
-  const failed = await expectStatus(
-    await call(`${failedBase}/prepare`, admin),
+  for (const quote of specs) {
+    const item = items.rows.find((row) => row.quotation_id === quote.section);
+
+    assert.equal(item?.name, "Original package");
+    assert.equal(item?.total, quote.price);
+  }
+
+  for (const runtime of [app, edge]) {
+    const page = await notifications(customer, undefined, runtime);
+    assert.equal(page.unreadCount, 2);
+
+    for (const quote of specs) {
+      const notice = page.notifications.find(
+        (item) =>
+          item.type === "quotation_sent" &&
+          item.payload.quotationId === quote.id,
+      );
+
+      assert.ok(notice && notice.type === "quotation_sent");
+      assert.deepEqual(notice.payload, {
+        bookingRequestId: bookingId,
+        conversationId,
+        quotationId: quote.id,
+        version: quote.version,
+      });
+      assert.deepEqual(notice.booking, {
+        eventType: "Wedding",
+        preferredDate: quote.date,
+      });
+    }
+
+    assert.equal(
+      (await notifications(foreign, undefined, runtime)).unreadCount,
+      0,
+    );
+  }
+
+  const original = await notifications(customer);
+
+  const target = original.notifications.find(
+    (item) =>
+      item.type === "quotation_sent" &&
+      item.payload.quotationId === quoteIds[0],
+  );
+
+  assert.ok(target && target.type === "quotation_sent");
+
+  for (const mismatch of [
+    { bookingRequestId: randomUUID() },
+    { conversationId: randomUUID() },
+    { quotationId: quoteIds[1] },
+    { version: 2 },
+  ]) {
+    await db
+      .updateTable("notifications")
+      .set({ payload: { ...target.payload, ...mismatch } })
+      .where("id", "=", target.id)
+      .execute();
+    const page = await notifications(customer);
+    assert.equal(page.unreadCount, 1);
+    assert.ok(!page.notifications.some((item) => item.id === target.id));
+  }
+
+  await db
+    .updateTable("notifications")
+    .set({ payload: target.payload })
+    .where("id", "=", target.id)
+    .execute();
+  assert.equal((await notifications(customer)).unreadCount, 2);
+  const thread = await expectStatus(
+    await call(`/messages/conversations/${conversationId}`, customer),
     200,
   );
-  const { preparation } = (await failed.json()) as {
-    preparation: QuotationPreparation;
+  const body = (await thread.json()) as {
+    messages: { quotationId: string | null }[];
   };
-  await db
-    .deleteFrom("conversations")
-    .where("booking_request_id", "=", withoutConversation.id)
-    .execute();
-  const requestId = randomUUID();
-  const {
-    expectedBookingUpdatedAt,
-    packageId,
-    expectedPackageUpdatedAt,
-    currentOffer,
-  } = preparation;
-  await expectStatus(
-    await call(`${failedBase}/send`, admin, "POST", {
-      requestId,
-      expectedBookingUpdatedAt,
-      packageId,
-      expectedPackageUpdatedAt,
-      currentOffer,
-      revisionReason: null,
-      items: [],
-    }),
-    409,
-  );
-  assert.equal(
-    await db
-      .selectFrom("quotations")
-      .select("id")
-      .where("id", "=", requestId)
-      .executeTakeFirst(),
-    undefined,
-  );
-  assert.deepEqual(await notifications(customer), page);
-
-  const other = await account("customer");
-  const originalNotice = page.notifications[1];
-  assert.equal(originalNotice.type, "quotation_sent");
-  const mismatchedConversation = await db
-    .insertInto("conversations")
-    .values({ customer_id: customer.id })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db.transaction().execute((trx) =>
-    createNotificationData(trx, { userId: other.id }, quotation.id, {
-      type: originalNotice.type,
-      payload: originalNotice.payload,
-    }),
-  );
-  const foreignPage = await notifications(other, undefined, edge);
-  assert.equal("booking" in foreignPage.notifications[0], false);
-
-  await db
-    .updateTable("notifications")
-    .set("payload", {
-      ...originalNotice.payload,
-      conversationId: mismatchedConversation.id,
-    })
-    .where("id", "=", originalNotice.id)
-    .execute();
-  const mismatched = await notifications(customer);
-  assert.equal(mismatched.unreadCount, 2);
-  assert.equal(mismatched.notifications[1].id, originalNotice.id);
-  assert.equal("booking" in mismatched.notifications[1], false);
-  assert.deepEqual(mismatched.notifications[0], page.notifications[0]);
-
-  await db
-    .updateTable("notifications")
-    .set("payload", originalNotice.payload)
-    .where("id", "=", originalNotice.id)
-    .execute();
-  await db
-    .deleteFrom("messages")
-    .where("quotation_id", "=", quotation.id)
-    .execute();
-  const missingMessage = await notifications(customer, undefined, edge);
-  assert.equal(missingMessage.unreadCount, 2);
-  assert.equal("booking" in missingMessage.notifications[1], false);
   assert.deepEqual(
-    missingMessage.notifications[1].payload,
-    originalNotice.payload,
+    new Set(body.messages.map((message) => message.quotationId)),
+    new Set(quoteIds),
+  );
+  await expectStatus(
+    await call(`/messages/conversations/${conversationId}`, foreign),
+    404,
   );
 });
 
@@ -598,6 +640,7 @@ test("successful customer and guest handoffs notify admins once and stale execut
     const { id: conversationId } = await db
       .insertInto("conversations")
       .values({
+        organizer_id: testOrganizerId,
         customer_id: customerId,
         guest_identity_id: guestIdentityId,
       })

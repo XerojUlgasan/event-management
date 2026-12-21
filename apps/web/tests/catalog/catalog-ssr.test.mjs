@@ -22,7 +22,11 @@ let server,
   markdownUi,
   scrollLock;
 
-let CatalogFiltersForm, readCatalogFilters, catalogPageLinks;
+let CatalogFiltersForm,
+  readCatalogFilters,
+  catalogPageLinks,
+  loadPackage,
+  loadService;
 
 before(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), "clemora-catalog-ssr-"));
@@ -54,9 +58,8 @@ before(async () => {
   ({ CatalogFiltersForm } = await server.ssrLoadModule(
     "/src/components/catalog/CatalogFiltersForm.tsx",
   ));
-  ({ readCatalogFilters, catalogPageLinks } = await server.ssrLoadModule(
-    "/src/lib/server/catalog/load-catalog.ts",
-  ));
+  ({ readCatalogFilters, catalogPageLinks, loadPackage, loadService } =
+    await server.ssrLoadModule("/src/lib/server/catalog/load-catalog.ts"));
   publicCards = await server.ssrLoadModule(
     "/src/components/public/catalog/CatalogCards.tsx",
   );
@@ -825,6 +828,54 @@ test("public catalog thumbnails use the brand for absent images and retain dedic
   });
   assert.match(reference, /ui-catalog-thumbnail-brand/);
   assert.doesNotMatch(reference, /data-catalog-thumbnail-image/);
+});
+
+test("public cards with matching slugs load each selected listing by ID", async (t) => {
+  const fixtures = new Map();
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const path = /\/(?:packages|services)\/.+$/.exec(
+      new URL(url).pathname,
+    )?.[0];
+    assert.ok(fixtures.has(path), `Unexpected catalog lookup: ${path}`);
+
+    return Response.json(fixtures.get(path));
+  });
+
+  const browser = new Window();
+
+  try {
+    for (const [collection, component, listing, load] of [
+      ["packages", publicCards.PackageCards, packageItem, loadPackage],
+      ["services", publicCards.ServiceCards, service, loadService],
+    ]) {
+      const items = [
+        { ...listing, id: "first-id", name: "First Organizer Listing" },
+        { ...listing, id: "second-id", name: "Second Organizer Listing" },
+      ];
+
+      for (const item of items) fixtures.set(`/${collection}/${item.id}`, item);
+
+      fixtures.set(`/${collection}/slug/${listing.slug}`, items[0]);
+
+      browser.document.body.innerHTML = render(component, { items });
+      const links = [...browser.document.querySelectorAll("a")];
+      assert.equal(links.length, items.length);
+
+      for (const [index, link] of links.entries()) {
+        const expected = items[index];
+        const url = new URL(link.getAttribute("href"), "https://example.test");
+        assert.equal(url.pathname, `/${collection}/${listing.slug}`);
+        const catalogId = url.searchParams.get("catalogId");
+        assert.equal(catalogId, expected.id);
+        const selected = await load(listing.slug, catalogId);
+        assert.deepEqual(selected, expected);
+      }
+
+      assert.deepEqual(await load(listing.slug), items[0]);
+    }
+  } finally {
+    await browser.happyDOM.close();
+  }
 });
 
 test("package services display local terms while service pages stay neutral and add-ons stay private", () => {

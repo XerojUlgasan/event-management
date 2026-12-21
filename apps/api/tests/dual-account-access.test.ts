@@ -58,9 +58,7 @@ after(async () => {
   await pool?.end();
 
   if (maintenance) {
-    await maintenance.query(
-      `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`,
-    );
+    await maintenance.query(`DROP DATABASE IF EXISTS "${database}"`);
     await maintenance.end();
   }
 });
@@ -168,6 +166,11 @@ test("customer and legacy admin identities use ownership and organizer membershi
   } = await pool.query(
     "insert into conversations (organizer_id, customer_id) values ($1, $2) returning id",
     [alpha, admin.id],
+  );
+
+  await pool.query(
+    "insert into messages (conversation_id, sender_id, sender_role, body) values ($1, $2, 'customer', 'Open staff access')",
+    [conversation.id, admin.id],
   );
 
   for (const [actor, expected] of [
@@ -307,6 +310,10 @@ test("Realtime permits organizer assistant discovery only to the owning customer
   } = await pool.query(
     "insert into conversations (organizer_id, customer_id, ai_handoff) values ($1, $2, $3::jsonb), ($1, $2, null) returning id",
     [organizerId, customer.id, JSON.stringify({ visibility: "customer_only" })],
+  );
+  await pool.query(
+    "insert into messages (conversation_id, sender_id, sender_role, body) values ($1, $2, 'admin', 'Earlier staff reply')",
+    [regularThread.id, staff.id],
   );
   const client = await pool.connect();
 

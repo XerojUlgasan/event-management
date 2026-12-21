@@ -1,7 +1,8 @@
 import { sql, type Kysely } from "kysely";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerReadableConversation } from "../messages/conversation-access.js";
 import type { DB } from "../../db/types.js";
 import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export function organizerAdminMembership(
   userId: string,
@@ -20,17 +21,20 @@ export function managedBookingScope(
   table = "booking_requests",
 ) {
   return sql<boolean>`${organizerAdminMembership(userId, table + ".organizer_id")}
-    and ${sql.ref(table + ".submission_key")} is null`;
+    and ${hasBookingSubmissionSource(table, "manual")}`;
 }
 
 export function managedConversationScope(userId: string, table = "c") {
   return sql<boolean>`${organizerAdminMembership(userId, table + ".organizer_id")}
-    and not ${organizerAssistantPredicate(table + ".ai_handoff")}
-    and not exists (
+    and ${organizerReadableConversation(table)}
+    and (${sql.ref(table + ".booking_request_id")} is null or exists (
       select 1 from booking_requests inquiry
       where inquiry.id = ${sql.ref(table + ".booking_request_id")}
-        and inquiry.submission_key is not null
-    )`;
+        and inquiry.organizer_id = ${sql.ref(table + ".organizer_id")}
+        and inquiry.customer_id = ${sql.ref(table + ".customer_id")}
+        and inquiry.submitted_at is not null
+        and ${hasBookingSubmissionSource("inquiry", "manual")}
+    ))`;
 }
 
 export function findManagedBooking(db: Kysely<DB>, id: string, userId: string) {

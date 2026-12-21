@@ -16,6 +16,7 @@ export function createSearchSupportingDocumentsTool({
   canRecord = () => true,
   canExecute = () => true,
 }: AssistantToolContext & {
+  organizerId: string;
   consumeResultCharacters: (characters: number) => boolean;
 }) {
   async function persist<T>(operation: Promise<T>): Promise<T> {

@@ -12,7 +12,6 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import {
-  noInquiryPlanning,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -42,10 +41,10 @@ type WorkflowProps = {
   organizerId: string;
   inquiryId: string;
   eventType: string;
-  datePreference?: string | null;
-  dateFlexible?: boolean;
   planningActive: boolean;
-  planningRequest?: { dayId?: string };
+  planningRequest: number;
+  selectedDayId?: string;
+  onSelectDay: (id: string) => void;
   refreshVersion: number | string;
   onChange: () => void;
   children: (panels: {
@@ -57,16 +56,16 @@ type WorkflowProps = {
 };
 
 function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
-  if (
-    !state.canManageDays ||
-    (!state.planningAvailable && !state.terminalState)
-  )
-    return false;
+  if (!state.canManageDays) return false;
+
+  if (state.terminalState && state.terminalState !== "confirmed") return false;
 
   if (command.kind === "add") return !state.terminalState;
 
   if (command.kind === "cancel-booking")
-    return state.terminalState === "confirmed";
+    return state.days.some(
+      ({ status }) => status === "scheduled" || status === "postponed",
+    );
 
   const status = state.days.find(({ id }) => id === command.dayId)?.status;
 
@@ -74,9 +73,8 @@ function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
     return !state.terminalState && status === "requested";
 
   return (
-    state.terminalState === "confirmed" &&
-    (status === "scheduled" ||
-      (command.kind !== "postpone" && status === "postponed"))
+    status === "scheduled" ||
+    (command.kind !== "postpone" && status === "postponed")
   );
 }
 
@@ -93,24 +91,19 @@ function WorkflowContent({
   organizerId,
   inquiryId,
   eventType,
-  datePreference,
-  dateFlexible,
   planningActive,
   planningRequest,
+  selectedDayId,
+  onSelectDay,
   refreshVersion,
   onChange,
   children,
 }: WorkflowProps) {
   const [dayCommand, setDayCommand] = useState<DayCommand>();
-  const [selectedDayId, setSelectedDayId] = useState<string>();
   const planning = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
-    if (!planningRequest) return;
-
     setDayCommand(undefined);
-
-    if (planningRequest.dayId) setSelectedDayId(planningRequest.dayId);
   }, [planningRequest]);
 
   useLayoutEffect(() => {
@@ -202,22 +195,11 @@ function WorkflowContent({
 
     if (
       ((dayWrite || section === "check") && !state.canManageDays) ||
-      (confirmedAction
-        ? state.terminalState !== "confirmed"
-        : state.terminalState)
+      (!confirmedAction && state.terminalState)
     )
       return;
 
     setErrorSection(section);
-
-    if (
-      action.kind === "record_agreement" &&
-      !Object.keys(action.scope).length
-    ) {
-      setError("Enter an agreed detail to save.");
-
-      return false;
-    }
 
     locked.current = true;
     setBusy(true);
@@ -247,7 +229,7 @@ function WorkflowContent({
 
       if (
         action.kind !== "record_check" &&
-        (action.kind !== "save_day" || !action.dayId || dayCommand)
+        (action.kind !== "save_day" || !action.eventDayId || dayCommand)
       )
         notify("Workflow saved.", "success");
 
@@ -324,8 +306,13 @@ function WorkflowContent({
   }
 
   const readOnly = !!state.terminalState;
+
   const canManageConfirmed =
-    state.canManageDays && state.terminalState === "confirmed";
+    state.canManageDays &&
+    (!state.terminalState || state.terminalState === "confirmed") &&
+    state.days.some(
+      ({ status }) => status === "scheduled" || status === "postponed",
+    );
 
   const day =
     dayCommand && "dayId" in dayCommand
@@ -379,21 +366,13 @@ function WorkflowContent({
           organizerId={organizerId}
           inquiryId={inquiryId}
           selectedDayId={selectedDayId}
-          onSelectDay={setSelectedDayId}
-          datePreference={datePreference}
-          dateFlexible={dateFlexible}
+          onSelectDay={onSelectDay}
           pending={pending}
           feedback={feedback("days")}
           onDayCommand={openDayCommand}
           onSavingChange={setPlanningSaving}
           onSave={(action) =>
             save(action.kind === "record_check" ? "check" : "days", action)
-          }
-          onChangeDates={(datesAreAlternatives) =>
-            void save("days", {
-              kind: "set_date_options",
-              datesAreAlternatives,
-            })
           }
         />
         {feedback("check")}
@@ -511,7 +490,7 @@ function WorkflowContent({
                         }
                         pending={pending}
                         onClick={() =>
-                          void save("days", { kind, dayId: day.id })
+                          void save("days", { kind, eventDayId: day.id })
                         }
                       >
                         {title}
@@ -547,18 +526,8 @@ function WorkflowContent({
         />
       </>
     ),
-    planning:
-      !state.planningAvailable && state.terminalState !== "confirmed" ? (
-        <section className="inquiry-workflow" aria-label="Event planning">
-          <h2>{noInquiryPlanning}</h2>
-          <p>
-            Select a package, venue or service to start planning and quoting.
-          </p>
-        </section>
-      ) : (
-        planningContent
-      ),
-    planningAvailable: state.planningAvailable,
+    planning: planningContent,
+    planningAvailable: state.days.length > 0,
     saving: busy || planningSaving,
   });
 }

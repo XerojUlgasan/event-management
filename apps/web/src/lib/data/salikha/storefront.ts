@@ -21,13 +21,13 @@ export type StorefrontListing = Pick<
       | "pricePesos"
       | "hourlyRatePesos"
       | "includedHours"
+      | "includedServiceIds"
     >
   >;
 
 export type StorefrontInquiryReceipt = {
   inquiryId: string;
   conversationId: string;
-  reference: string;
 };
 
 export function getStorefrontCatalog(organizerSlug: string) {

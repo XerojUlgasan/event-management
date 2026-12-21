@@ -1,26 +1,19 @@
-import { serviceById, submittedInquiry } from "./helpers/submitted-inquiry.js";
-import {
-  prepareLegacyOrganizer,
-  grantLegacyAdmin,
-} from "./helpers/legacy-admin-fixture.js";
 import "dotenv/config";
+import { chatMessageSchema } from "@event-management/contracts/messages";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import type { CatalogSection } from "@event-management/contracts/catalog";
-import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
-import {
-  MAX_QUOTATION_AMOUNT_MINOR,
-  MAX_QUOTATION_DESCRIPTION_LENGTH,
-  MAX_QUOTATION_ITEMS,
-  type Quotation,
-  type QuotationPreparation,
-  type SendQuotationInput,
-} from "@event-management/contracts/quotations";
 import { Pool } from "pg";
+import type { QuotationPreparation } from "@event-management/contracts/quotations";
+import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import { hashSessionToken } from "../src/utils/session.js";
+import {
+  grantLegacyAdmin,
+  prepareLegacyOrganizer,
+} from "./helpers/legacy-admin-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { testOrganizerId } from "./helpers/test-organizer.js";
 
 const database = `em_quote_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -30,14 +23,14 @@ let adminPool: Pool;
 let pool: Pool;
 let adminCookie: string;
 let customerCookie: string;
-let secondAdminCookie: string;
 let otherCookie: string;
+let foreignAdminCookie: string;
+let foreignOrganizerId: string;
 let customerId: string;
 let adminId: string;
-let packageId: string;
+let serviceId: string;
 
 before(async () => {
-  // Customer chat in this domain suite must not call the live AI provider.
   setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
@@ -66,52 +59,50 @@ before(async () => {
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
-  async function session(role: string) {
-    const token = randomUUID();
-    const user = await db
-      .insertInto("users")
-      .values({
-        email: `${randomUUID()}@example.test`,
-        display_name: role,
-        password_hash: "unused",
-        role,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await db
-      .insertInto("sessions")
-      .values({
-        user_id: user.id,
-        token_hash: hashSessionToken(token),
-        expires_at: new Date(Date.now() + 3600000),
-      })
-      .execute();
+  async function session(role: "admin" | "customer") {
+    const id = randomUUID(),
+      token = randomUUID();
+    await pool.query(
+      "insert into users (id, email, display_name, password_hash, role) values ($1,$2,$3,'unused',$4)",
+      [id, `${id}@example.test`, role, role],
+    );
+    await pool.query(
+      "insert into sessions (user_id, token_hash, expires_at) values ($1,$2,now() + interval '1 hour')",
+      [id, hashSessionToken(token)],
+    );
 
-    if (role === "admin") await grantLegacyAdmin(pool, user.id);
+    if (role === "admin") await grantLegacyAdmin(pool, id);
 
-    return { cookie: `em_session=${token}`, id: user.id };
+    return { id, cookie: `em_session=${token}` };
   }
   const admin = await session("admin");
-  adminCookie = admin.cookie;
   adminId = admin.id;
-  secondAdminCookie = (await session("admin")).cookie;
+  adminCookie = admin.cookie;
   const customer = await session("customer");
-  customerCookie = customer.cookie;
   customerId = customer.id;
+  customerCookie = customer.cookie;
   otherCookie = (await session("customer")).cookie;
-  packageId = (
-    await db
-      .insertInto("packages")
-      .values({
-        slug: `quote-${randomUUID()}`,
-        name: "Quotation package",
-        max_guests: 100,
-        price: 1000,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow()
-  ).id;
+  foreignOrganizerId = randomUUID();
+  await pool.query(
+    "insert into organizers (id, slug, name, published_at) values ($1,$2,'Foreign organizer',now())",
+    [foreignOrganizerId, `foreign-${foreignOrganizerId}`],
+  );
+  const foreignAdmin = await session("customer");
+  foreignAdminCookie = foreignAdmin.cookie;
+  await pool.query("update users set role='admin' where id=$1", [
+    foreignAdmin.id,
+  ]);
+  await pool.query(
+    "insert into organizer_memberships (organizer_id,user_id,role) values ($1,$2,'admin')",
+    [foreignOrganizerId, foreignAdmin.id],
+  );
+  serviceId = randomUUID();
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, fixed_price_pesos, included_hours, hourly_rate_pesos) values ($1,$2,$3,'DJ','Music',5000,4,500)",
+    [serviceId, testOrganizerId, `dj-${serviceId}`],
+  );
 });
+
 after(async () => {
   await db?.destroy();
   await pool?.end();
@@ -130,14 +121,14 @@ function call(
   method = "GET",
   body?: unknown,
   cookie = adminCookie,
-  headers?: Record<string, string>,
 ) {
   return app.request(`/v1${path}`, {
     method,
     headers: {
-      ...headers,
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       Cookie: cookie,
+      "x-organizer-id":
+        cookie === foreignAdminCookie ? foreignOrganizerId : testOrganizerId,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -149,1904 +140,859 @@ async function read(response: Response, status: number): Promise<any> {
   return response.json();
 }
 
-async function booking(selectedPackageId: string | null = packageId) {
-  const id = randomUUID();
-  await db
-    .insertInto("booking_requests")
-    .values({
-      id,
-      reference: `Q-${id}`,
-      customer_id: customerId,
-      package_id: selectedPackageId,
-      event_type: "Wedding",
-      time_zone: "Asia/Manila",
-      inquiry_details: JSON.stringify(
-        submittedInquiry({
-          package: selectedPackageId
-            ? { id: selectedPackageId, name: "Quotation package" }
-            : null,
-          guestCount: 22,
-        }),
-      ),
-    })
-    .execute();
-  await db
-    .insertInto("event_days")
-    .values(
-      ["2099-01-01", "2099-01-03"].map((day) => ({
-        booking_request_id: id,
-        day,
-        status: "requested",
-      })),
-    )
-    .execute();
-  await db
-    .insertInto("conversations")
-    .values({ booking_request_id: id, customer_id: customerId })
-    .execute();
+async function fixture(withConversation = true) {
+  const bookingId = randomUUID(),
+    friday = randomUUID(),
+    saturday = randomUUID();
+  await pool.query(
+    "insert into booking_requests (id, organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at) values ($1,$2,$3,'Wedding','Asia/Manila','Customer','09123456789',now())",
+    [bookingId, testOrganizerId, customerId],
+  );
+  await pool.query(
+    "insert into event_days (id, booking_request_id, event_date) values ($1,$3,'2099-01-01'),($2,$3,'2099-01-02')",
+    [friday, saturday, bookingId],
+  );
+  await pool.query(
+    "insert into event_days_services (event_day_id, service_id, requested_hours, added_by) values ($1,$3,6,'customer'),($2,$3,3,'customer')",
+    [friday, saturday, serviceId],
+  );
 
+  if (withConversation)
+    await pool.query(
+      "insert into conversations (organizer_id, booking_request_id, customer_id) values ($1,$2,$3)",
+      [testOrganizerId, bookingId, customerId],
+    );
+
+  return { bookingId, friday, saturday };
+}
+
+async function prepare(
+  bookingId: string,
+  dayId: string,
+): Promise<QuotationPreparation> {
   return (
     await read(
-      await call(`/booking-requests/${id}`, "GET", undefined, customerCookie),
+      await call(
+        `/organizer-operations/inquiries/${bookingId}/quotations/prepare?eventDayId=${dayId}`,
+      ),
       200,
     )
-  ).bookingRequest;
+  ).preparation;
 }
 
-const quotationPath = (bookingId: string) =>
-  `/admin/booking-requests/${bookingId}/quotations`;
-
-async function prepare(bookingId: string): Promise<QuotationPreparation> {
-  return (await read(await call(`${quotationPath(bookingId)}/prepare`), 200))
-    .preparation;
-}
-
-function sendInput(
-  prepared: QuotationPreparation,
-  items: SendQuotationInput["items"] = [],
-  revisionReason = prepared.currentOffer ? "Updated proposal" : null,
-): SendQuotationInput {
-  const {
-    expectedBookingUpdatedAt,
-    packageId,
-    expectedPackageUpdatedAt,
-    currentOffer,
-  } = prepared;
-
+function draftInput(preparation: QuotationPreparation, reviewed = true) {
   return {
-    requestId: randomUUID(),
-    expectedBookingUpdatedAt,
-    packageId,
-    expectedPackageUpdatedAt,
-    currentOffer,
-    revisionReason,
-    items,
+    eventDayId: preparation.eventDayId,
+    expectedScopeRevision: preparation.expectedScopeRevision,
+    expectedPricingRevision: preparation.expectedPricingRevision,
+    expectedDayUpdatedAt: preparation.expectedDayUpdatedAt,
+    currentOffer: preparation.currentOffer,
+    expectedDraftRevision: preparation.draft?.revision ?? null,
+    terms: preparation.draft?.terms ?? null,
+    revisionReason: preparation.draft?.revisionReason ?? null,
+    items: preparation.draft?.items ?? preparation.items.map((i) => i.item),
+    reviewed,
   };
 }
 
-function sendRequest(bookingId: string, input: unknown, cookie = adminCookie) {
-  return call(`${quotationPath(bookingId)}/send`, "POST", input, cookie);
+function prefix(bookingId: string) {
+  return `/organizer-operations/inquiries/${bookingId}/quotations`;
 }
 
-async function send(
+async function saveDay(bookingId: string, dayId: string, reviewed = true) {
+  const input = draftInput(await prepare(bookingId, dayId), reviewed);
+  const { draft } = await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", input),
+    200,
+  );
+
+  return draft as QuotationPreparation["draft"] & {};
+}
+
+async function sendInput(
   bookingId: string,
-  input?: SendQuotationInput,
-): Promise<Quotation> {
-  return (
+  dayIds: string[],
+  reviews: Record<string, string[]> = {},
+) {
+  const days = await Promise.all(
+    dayIds.map(async (eventDayId) => {
+      const preparation = await prepare(bookingId, eventDayId);
+      assert.ok(preparation.draft);
+
+      return {
+        eventDayId,
+        expectedDraftRevision: preparation.draft.revision,
+        expectedPendingReviewIds: reviews[eventDayId] ?? [],
+      };
+    }),
+  );
+
+  return {
+    requestId: randomUUID(),
+    days,
+    terms: null,
+    downPayment: null,
+    expiryDays: null,
+  };
+}
+
+async function ready(bookingId: string, dayIds: string[]) {
+  for (const day of dayIds) await saveDay(bookingId, day);
+
+  return sendInput(bookingId, dayIds);
+}
+
+async function persistedState(bookingId: string) {
+  const headers = await pool.query(
+    "select * from booking_quotations where booking_request_id=$1 order by version",
+    [bookingId],
+  );
+  const days = await pool.query(
+    "select q.* from event_days_quotations q join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1 order by q.id",
+    [bookingId],
+  );
+  const items = await pool.query(
+    "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1 order by i.id",
+    [bookingId],
+  );
+  const delivery = await pool.query(
+    "select (select count(*)::int from messages where quotation_id in (select id from booking_quotations where booking_request_id=$1)) as messages, (select count(*)::int from notifications where source_event_id in (select id from booking_quotations where booking_request_id=$1)) as notifications, (select count(*)::int from audit_events where action='quotation.sent' and entity_id in (select id from booking_quotations where booking_request_id=$1)) as audits",
+    [bookingId],
+  );
+
+  return {
+    headers: headers.rows,
+    days: days.rows,
+    items: items.rows,
+    delivery: delivery.rows[0],
+  };
+}
+
+async function fridayEdit(bookingId: string, friday: string) {
+  const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
+  const workflow = inquiryWorkflowSchema.parse(
+    await read(await call(workflowPath), 200),
+  );
+
+  const day = workflow.days.find(({ id }) => id === friday);
+
+  assert.ok(day);
+
+  return () =>
+    call(workflowPath, "POST", {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: {
+        kind: "save_day",
+        eventDayId: friday,
+        day: {
+          date: day.date,
+          startsAt: day.startsAt,
+          endsAt: day.endsAt,
+          guestCount: day.guestCount,
+          venueId: day.venueId,
+          packageId: day.packageId,
+          setup: "Friday stage",
+          notes: day.notes,
+        },
+      },
+    });
+}
+
+test("booking offer retains daily prices, sends once, and isolates customer and organizer", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  assert.equal(
+    (await prepare(bookingId, friday)).items[0]?.amountMinor,
+    600000,
+  );
+  assert.equal(
+    (await prepare(bookingId, saturday)).items[0]?.amountMinor,
+    500000,
+  );
+  const input = {
+    ...(await ready(bookingId, [friday, saturday])),
+    downPayment: { type: "percentage", value: 25 },
+    expiryDays: 7,
+  };
+  const sent = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
+  ).quotation;
+  const retry = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
+  ).quotation;
+  assert.equal(retry.id, sent.id);
+  assert.equal(sent.version, 1);
+  assert.equal(sent.totalAmountMinor, 1100000);
+  assert.equal(sent.downPaymentMinor, 275000);
+  assert.equal(sent.expiryDays, 7);
+  assert.deepEqual(
+    sent.days.map((d: any) => [d.eventDayId, d.totalAmountMinor]).sort(),
+    [
+      [friday, 600000],
+      [saturday, 500000],
+    ].sort(),
+  );
+  const state = await persistedState(bookingId);
+  assert.equal(state.headers.length, 1);
+  assert.equal(state.days.length, 2);
+  assert.deepEqual(state.delivery, {
+    messages: 1,
+    notifications: 1,
+    audits: 1,
+  });
+  const { conversations } = await read(
+    await call(
+      `/messages/conversations?bookingRequestId=${bookingId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  const last = chatMessageSchema.parse(conversations[0].lastMessage);
+  assert.equal(last.quotationId, sent.id);
+  const { messages } = await read(
+    await call(
+      `/messages/conversations/${conversations[0].id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(
+    chatMessageSchema
+      .array()
+      .parse(messages)
+      .filter((m) => m.quotationId === sent.id).length,
+    1,
+  );
+
+  try {
+    await pool.query(
+      "update services set name='Renamed DJ', fixed_price_pesos=9000 where id=$1",
+      [serviceId],
+    );
+    const history = await read(
+      await call(
+        `/booking-requests/${bookingId}/quotations`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+    assert.equal(history.bookingRequestId, bookingId);
+    assert.equal(history.quotations[0].days[0].items[0].name, "DJ");
+    assert.equal(history.currentOffer.canRespond, false);
+  } finally {
+    await pool.query(
+      "update services set name='DJ', fixed_price_pesos=5000 where id=$1",
+      [serviceId],
+    );
+  }
+
+  await read(
+    await call(`/quotations/${sent.id}`, "GET", undefined, otherCookie),
+    404,
+  );
+  await read(
+    await call(
+      `${prefix(bookingId)}/prepare?eventDayId=${friday}`,
+      "GET",
+      undefined,
+      foreignAdminCookie,
+    ),
+    404,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", input, foreignAdminCookie),
+    404,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", {
+      ...input,
+      terms: "Changed replay",
+    }),
+    409,
+  );
+});
+
+test("missing conversation rolls back delivery and preserves private draft", async () => {
+  const { bookingId, friday, saturday } = await fixture(false);
+  const input = await ready(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", input), 409);
+  assert.deepEqual(await persistedState(bookingId), before);
+});
+
+test("all active days must be reviewed and stale day blocks the whole send", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await saveDay(bookingId, friday);
+  const saturdayDraft = await saveDay(bookingId, saturday, false);
+  const input = await sendInput(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", input), 409);
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", {
+      ...input,
+      days: [input.days[0]],
+    }),
+    409,
+  );
+  assert.deepEqual(await persistedState(bookingId), before);
+  assert.equal(saturdayDraft.reviewedAt, null);
+  await saveDay(bookingId, saturday);
+  const reviewed = await sendInput(bookingId, [friday, saturday]);
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
+  const afterEdit = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", reviewed), 409);
+  assert.equal((await prepare(bookingId, friday)).draft?.reviewedAt, null);
+  assert.deepEqual(await persistedState(bookingId), afterEdit);
+});
+
+test("draft edits retain identity, reject stale revisions and catalog price changes", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const initial = draftInput(await prepare(bookingId, friday));
+  const first = (
+    await read(await call(`${prefix(bookingId)}/draft`, "POST", initial), 200)
+  ).draft;
+  const state = await persistedState(bookingId);
+  assert.equal(state.headers.length, 1);
+  assert.equal(state.headers[0].status, "draft");
+  await read(
+    await call(
+      `/quotations/${state.headers[0].id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    404,
+  );
+  const edit = {
+    ...initial,
+    expectedDraftRevision: first.revision,
+    items: first.items,
+    terms: "Adjusted terms",
+  };
+  const second = (
+    await read(await call(`${prefix(bookingId)}/draft`, "POST", edit), 200)
+  ).draft;
+  assert.notEqual(second.revision, first.revision);
+  assert.equal(second.items[0].id, first.items[0].id);
+  await read(await call(`${prefix(bookingId)}/draft`, "POST", edit), 409);
+
+  const altered = {
+    ...draftInput(await prepare(bookingId, friday)),
+    items: second.items.map((i: any) => ({
+      ...i,
+      fixedPriceMinor: i.fixedPriceMinor + 1,
+    })),
+  };
+
+  await read(await call(`${prefix(bookingId)}/draft`, "POST", altered), 400);
+  await saveDay(bookingId, saturday);
+  const sent = (
     await read(
-      await sendRequest(
-        bookingId,
-        input ?? sendInput(await prepare(bookingId)),
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await sendInput(bookingId, [friday, saturday]),
       ),
       200,
     )
   ).quotation;
-}
-
-const proposalContent = {
-  name: "Status matrix proposal",
-  description: "Synthetic proposal without media",
-  maxGuests: 50,
-  price: { kind: "fixed", currency: "PHP", amountMinor: 100000 },
-  sections: [],
-};
-
-type MatrixOperation = "send" | "scratch" | "copy" | "update" | "attach";
-
-// Every operation gets its own booking and satisfies all non-status prerequisites.
-async function matrixFixture(operation: MatrixOperation) {
-  const b = await booking(
-    ["scratch", "update", "attach"].includes(operation) ? null : packageId,
+  assert.equal(sent.id, state.headers[0].id);
+  assert.equal(sent.version, 1);
+  assert.equal(
+    sent.days.find((d: any) => d.eventDayId === friday).items[0].id,
+    first.items[0].id,
   );
-  const input =
-    operation === "send" ? sendInput(await prepare(b.id)) : undefined;
-  let custom: any;
-
-  if (operation === "update")
-    custom = await read(
-      await call(`/admin/booking-requests/${b.id}/custom-package`, "POST", {
-        ...proposalContent,
-        expectedBookingUpdatedAt: b.updatedAt,
-      }),
-      200,
-    );
-
-  const source =
-    operation === "copy"
-      ? await read(await call(`/admin/booking-requests/${b.id}/package`), 200)
-      : undefined;
-  const currentBooking = custom?.bookingRequest ?? b;
-
-  const invoke = () => {
-    switch (operation) {
-      case "send":
-        return sendRequest(b.id, input);
-      case "scratch":
-      case "copy":
-        return call(`/admin/booking-requests/${b.id}/custom-package`, "POST", {
-          ...proposalContent,
-          expectedBookingUpdatedAt: currentBooking.updatedAt,
-          ...(source ? { expectedUpdatedAt: source.package.updatedAt } : {}),
-        });
-      case "update":
-        return call(`/admin/booking-requests/${b.id}/custom-package`, "PATCH", {
-          ...proposalContent,
-          description: "Updated synthetic proposal",
-          expectedBookingUpdatedAt: currentBooking.updatedAt,
-          expectedUpdatedAt: custom.package.updatedAt,
-        });
-      case "attach":
-        return call(`/admin/booking-requests/${b.id}/package`, "POST", {
-          packageId,
-          expectedBookingUpdatedAt: currentBooking.updatedAt,
-        });
-    }
-  };
-
-  return { id: b.id, invoke };
-}
-
-// Include booking, proposals, quotations, conversation, messages and all audits;
-// no other tests execute concurrently in this suite.
-async function matrixSnapshot(id: string) {
-  const result = await pool.query(
-    `SELECT
-      (SELECT row_to_json(b) FROM booking_requests b WHERE b.id = $1) AS booking,
-      (SELECT coalesce(json_agg(d ORDER BY d.id), '[]') FROM event_days d WHERE d.booking_request_id = $1) AS days,
-      (SELECT coalesce(json_agg(s ORDER BY s.id), '[]') FROM event_services s WHERE s.booking_request_id = $1) AS services,
-      (SELECT coalesce(json_agg(p ORDER BY p.id), '[]') FROM packages p WHERE p.custom_for_booking_request_id = $1) AS proposals,
-      (SELECT coalesce(json_agg(p ORDER BY p.id), '[]') FROM packages p WHERE p.package_type = 'catalog') AS catalog,
-      (SELECT coalesce(json_agg(q ORDER BY q.id), '[]') FROM quotations q WHERE q.booking_request_id = $1) AS quotations,
-      (SELECT row_to_json(brief) FROM inquiry_event_briefs brief WHERE brief.booking_request_id = $1) AS brief,
-      (SELECT coalesce(json_agg(c ORDER BY c.id), '[]') FROM conversations c WHERE c.booking_request_id = $1) AS conversations,
-      (SELECT coalesce(json_agg(m ORDER BY m.id), '[]') FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.booking_request_id = $1) AS messages,
-      (SELECT coalesce(json_agg(a ORDER BY a.id), '[]') FROM audit_events a) AS audits`,
-    [id],
-  );
-
-  return result.rows[0];
-}
-
-async function insertConfirmedBrief(bookingId: string) {
-  const quotation = await pool.query<{ id: string }>(
-    `INSERT INTO quotations (
-      booking_request_id, version, currency, base_amount_minor,
-      total_amount_minor, items, status, created_by, offered_package_id, sent_at
-    ) VALUES ($1, 1, 'PHP', 100, 100, '[]'::jsonb, 'sent', $2, $3, now())
-    RETURNING id`,
-    [bookingId, adminId, packageId],
-  );
-  await pool.query(
-    `INSERT INTO inquiry_event_briefs (
-      booking_request_id, organizer_id, quotation_id, confirmed_by,
-      rule_snapshot, evidence, tasks
-    )
-    SELECT booking.id, booking.organizer_id, $2, $3, '{}'::jsonb,
-      'Agreement recorded', '[]'::jsonb
-    FROM booking_requests booking
-    WHERE booking.id = $1`,
-    [bookingId, quotation.rows[0].id, adminId],
-  );
-}
-
-const matrixOperations: MatrixOperation[] = [
-  "send",
-  "scratch",
-  "copy",
-  "update",
-  "attach",
-];
-
-test("booking status eligibility for every quotation and proposal write", async () => {
-  for (const status of [
-    "under_review",
-    "needs_details",
-    "accepted",
-    "declined",
-    "cancelled",
-  ]) {
-    for (const operation of matrixOperations) {
-      const fixture = await matrixFixture(operation);
-      // Set status without changing the revision, so the status guard itself is tested.
-      await pool.query(
-        "UPDATE booking_requests SET status = $1 WHERE id = $2",
-        [status, fixture.id],
-      );
-      const before = await matrixSnapshot(fixture.id);
-      const response = await fixture.invoke();
-      const closed = status === "declined" || status === "cancelled";
-      assert.equal(
-        response.status,
-        closed ? 409 : 200,
-        `${status} ${operation}: ${await response.clone().text()}`,
-      );
-
-      if (closed)
-        assert.deepEqual(
-          await matrixSnapshot(fixture.id),
-          before,
-          `${status} ${operation} committed effects`,
-        );
-      else
-        assert.notDeepEqual(
-          await matrixSnapshot(fixture.id),
-          before,
-          `${status} ${operation} did not persist`,
-        );
-    }
-  }
 });
 
-test("explicit closure and confirmation block legacy status and proposal writes", async () => {
-  for (const state of ["closed", "confirmed"]) {
-    const fixture = await matrixFixture("scratch");
-
-    if (state === "closed")
-      await pool.query(
-        `INSERT INTO inquiry_workflows (booking_request_id, organizer_id, closed_at)
-         SELECT id, organizer_id, now() FROM booking_requests WHERE id = $1`,
-        [fixture.id],
-      );
-    else await insertConfirmedBrief(fixture.id);
-
-    const before = await matrixSnapshot(fixture.id);
+test("simultaneous sends produce one replacement and one set of deliveries", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
     await read(
-      await call(`/admin/booking-requests/${fixture.id}/status`, "PATCH", {
-        status: "declined",
-        reason: "Changed plans",
-      }),
-      409,
-    );
-    await read(await fixture.invoke(), 409);
-    assert.deepEqual(await matrixSnapshot(fixture.id), before);
-  }
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const revision = await ready(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+
+  const responses = await Promise.all(
+    [revision, { ...revision, requestId: randomUUID() }].map((input) =>
+      call(`${prefix(bookingId)}/send`, "POST", input),
+    ),
+  );
+
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+
+  const winner = (await responses.find((r) => r.status === 200)!.json())
+    .quotation;
+
+  assert.equal(winner.previousQuotationId, original.id);
+  assert.equal(winner.version, 2);
+  const after = await persistedState(bookingId);
+  assert.deepEqual(
+    after.headers.map((q) => q.status),
+    ["superseded", "sent"],
+  );
+  assert.deepEqual(
+    after.items.filter((i) => before.items.some((old) => old.id === i.id)),
+    before.items,
+  );
+  assert.deepEqual(after.delivery, {
+    messages: 2,
+    notifications: 2,
+    audits: 2,
+  });
 });
 
-test("booking conversations permit proposal preparation and delivery regardless of activity", async () => {
-  const b = await booking(null);
-  await db
-    .updateTable("conversations")
-    .set({ created_at: new Date("2020-01-01T00:00:00Z") })
-    .where("booking_request_id", "=", b.id)
-    .execute();
-  const custom = await read(
-    await call(`/admin/booking-requests/${b.id}/custom-package`, "POST", {
-      ...proposalContent,
-      expectedBookingUpdatedAt: b.updatedAt,
+test("pending reviews survive draft save, stale keep and failed revision delivery", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+
+  const originalDay = original.days.find((d: any) => d.eventDayId === friday);
+
+  const reviewId = randomUUID();
+  await pool.query(
+    "insert into event_days_quotation_reviews (id, quotation_id, change_type, previous_snapshot, current_snapshot, changed_by) values ($1,$2,'venue',$3,$4,$5)",
+    [
+      reviewId,
+      originalDay.id,
+      JSON.stringify({ name: "Garden" }),
+      JSON.stringify({ name: "Ballroom" }),
+      adminId,
+    ],
+  );
+  const comparison = await read(
+    await call(`${prefix(bookingId)}/comparison?eventDayId=${friday}`),
+    200,
+  );
+  assert.equal(comparison.reviews[0].id, reviewId);
+  await saveDay(bookingId, friday);
+  await saveDay(bookingId, saturday);
+  assert.equal(
+    (
+      await pool.query(
+        "select status from event_days_quotation_reviews where id=$1",
+        [reviewId],
+      )
+    ).rows[0].status,
+    "pending",
+  );
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
+  const later = (
+    await pool.query(
+      "select id from event_days_quotation_reviews where quotation_id=$1 and change_type='setup'",
+      [originalDay.id],
+    )
+  ).rows[0];
+  assert.ok(later);
+  await read(
+    await call(`${prefix(bookingId)}/keep`, "POST", {
+      eventDayId: friday,
+      quotationId: originalDay.id,
+      expectedQuotationUpdatedAt: comparison.quotation.updatedAt,
+      expectedPendingReviewIds: [reviewId],
+    }),
+    409,
+  );
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select status from event_days_quotation_reviews where quotation_id=$1 order by id",
+        [originalDay.id],
+      )
+    ).rows.map((r) => r.status),
+    ["pending", "pending"],
+  );
+  await saveDay(bookingId, friday);
+  const revision = await sendInput(bookingId, [friday, saturday], {
+    [friday]: [reviewId, later.id],
+  });
+  const before = await persistedState(bookingId);
+  await pool.query(
+    "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on notifications for each row execute function quote_test_fail_delivery()",
+  );
+
+  try {
+    assert.equal(
+      (await call(`${prefix(bookingId)}/send`, "POST", revision)).status,
+      500,
+    );
+  } finally {
+    await pool.query(
+      "drop trigger quote_test_fail_delivery on notifications; drop function quote_test_fail_delivery()",
+    );
+  }
+
+  assert.deepEqual(await persistedState(bookingId), before);
+  assert.equal(
+    (
+      await pool.query(
+        "select status from event_days_quotation_reviews where id=$1",
+        [reviewId],
+      )
+    ).rows[0].status,
+    "pending",
+  );
+  const replacement = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", revision), 200)
+  ).quotation;
+  assert.equal(replacement.previousQuotationId, original.id);
+  assert.equal(
+    (
+      await pool.query(
+        "select status from event_days_quotation_reviews where id=$1",
+        [reviewId],
+      )
+    ).rows[0].status,
+    "revised",
+  );
+  const after = await persistedState(bookingId);
+  await read(await call(`${prefix(bookingId)}/send`, "POST", revision), 200);
+  assert.deepEqual(await persistedState(bookingId), after);
+});
+
+test("a peso down payment is capped by the booking total and the exact deadline closes responses", async (t) => {
+  const { bookingId, friday, saturday } = await fixture();
+  const input = {
+    ...(await ready(bookingId, [friday, saturday])),
+    expiryDays: 1,
+  };
+  const path = `${prefix(bookingId)}/send`;
+  await read(
+    await call(path, "POST", {
+      ...input,
+      downPayment: { type: "fixed", value: 11000.01 },
+    }),
+    400,
+  );
+  const { quotation } = await read(
+    await call(path, "POST", {
+      ...input,
+      downPayment: { type: "fixed", value: 1234.56 },
     }),
     200,
   );
-  assert.equal(custom.package.packageType, "custom");
-  const quotation = await send(b.id);
-  assert.equal(quotation.status, "sent");
+  assert.equal(quotation.downPaymentMinor, 123456);
+  const deadline = Date.parse(quotation.sentAt) + 86400000;
+  assert.equal(Date.parse(quotation.expiresAt), deadline);
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const { respondQuotationService } =
+    await import("../src/services/quotations/respond-quotation.js");
+
+  const clock = t.mock.method(Date, "now", () => deadline - 1);
+
+  assert.equal((await bookingQuotationDto(db, quotation.id))?.canRespond, true);
+  clock.mock.mockImplementation(() => deadline);
+  assert.equal(
+    (await bookingQuotationDto(db, quotation.id))?.canRespond,
+    false,
+  );
+  const response = await respondQuotationService(db, quotation.id, customerId, {
+    action: "accepted",
+    message: null,
+  });
+  assert.equal(response.status, 409);
+  assert.equal(
+    (await bookingQuotationDto(db, quotation.id))?.customerResponse,
+    null,
+  );
 });
 
-test("quotation and package prerequisites reject independently without effects", async () => {
-  async function rejected(
-    id: string,
-    request: () => Response | Promise<Response>,
-    error: string,
-  ) {
-    const before = await matrixSnapshot(id);
-    const result = await read(await request(), 409);
-    assert.equal(result.error, error);
-    assert.deepEqual(await matrixSnapshot(id), before);
-  }
-
-  const archived = await db
-    .insertInto("packages")
-    .values({
-      slug: `archived-${randomUUID()}`,
-      name: "Archived synthetic package",
-      max_guests: 50,
-      price: 1000,
-      archived_at: new Date(),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const attach = await booking(null);
-  await rejected(
-    attach.id,
-    () =>
-      call(`/admin/booking-requests/${attach.id}/package`, "POST", {
-        packageId: archived.id,
-        expectedBookingUpdatedAt: attach.updatedAt,
-      }),
-    "Package is unavailable or changed",
-  );
-  const copyArchived = await booking(null);
-  await rejected(
-    copyArchived.id,
-    () =>
-      call(
-        `/admin/booking-requests/${copyArchived.id}/custom-package`,
-        "POST",
-        {
-          ...proposalContent,
-          sourcePackageId: archived.id,
-          expectedUpdatedAt: archived.updated_at.toISOString(),
-          expectedBookingUpdatedAt: copyArchived.updatedAt,
-        },
-      ),
-    "Archived packages cannot be customized",
-  );
-
-  const staleBooking = await booking(null);
-  await pool.query(
-    "UPDATE booking_requests SET updated_at = updated_at + interval '1 second' WHERE id = $1",
-    [staleBooking.id],
-  );
-  await rejected(
-    staleBooking.id,
-    () =>
-      call(
-        `/admin/booking-requests/${staleBooking.id}/custom-package`,
-        "POST",
-        {
-          ...proposalContent,
-          expectedBookingUpdatedAt: staleBooking.updatedAt,
-        },
-      ),
-    "Booking or package changed. Refresh and try again",
-  );
-
-  const source = await db
-    .insertInto("packages")
-    .values({
-      slug: `source-${randomUUID()}`,
-      name: "Synthetic source package",
-      max_guests: 50,
-      price: 1000,
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const staleSource = await booking(null);
-  await pool.query(
-    "UPDATE packages SET updated_at = updated_at + interval '1 second' WHERE id = $1",
-    [source.id],
-  );
-  await rejected(
-    staleSource.id,
-    () =>
-      call(`/admin/booking-requests/${staleSource.id}/custom-package`, "POST", {
-        ...proposalContent,
-        sourcePackageId: source.id,
-        expectedUpdatedAt: source.updated_at.toISOString(),
-        expectedBookingUpdatedAt: staleSource.updatedAt,
-      }),
-    "Booking or package changed. Refresh and try again",
-  );
-
-  const staleCustom = await booking(null);
-  const custom = await read(
+test("no expiry and no down payment allow a customer to decline the entire booking offer", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
     await call(
-      `/admin/booking-requests/${staleCustom.id}/custom-package`,
+      `${prefix(bookingId)}/send`,
       "POST",
-      {
-        ...proposalContent,
-        expectedBookingUpdatedAt: staleCustom.updatedAt,
-      },
+      await ready(bookingId, [friday, saturday]),
     ),
     200,
   );
-  await pool.query(
-    "UPDATE packages SET updated_at = updated_at + interval '1 second' WHERE id = $1",
-    [custom.package.id],
+  assert.equal(quotation.expiresAt, null);
+  assert.equal(quotation.downPaymentMinor, null);
+  const { quotation: declined } = await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "declined", message: "Plans changed" },
+      customerCookie,
+    ),
+    200,
   );
-  await rejected(
-    staleCustom.id,
-    () =>
-      call(
-        `/admin/booking-requests/${staleCustom.id}/custom-package`,
-        "PATCH",
-        {
-          ...proposalContent,
-          expectedUpdatedAt: custom.package.updatedAt,
-          expectedBookingUpdatedAt: custom.bookingRequest.updatedAt,
-        },
-      ),
-    "Booking or package changed. Refresh and try again",
-  );
+  assert.equal(declined.customerResponse, "declined");
+  assert.equal(declined.days.length, 2);
+  assert.equal(declined.canRespond, false);
 });
 
-test("booking closure and writes serialize on the booking lock", async () => {
-  for (const operation of matrixOperations) {
-    const fixture = await matrixFixture(operation);
-    const before = await matrixSnapshot(fixture.id);
-    const client = await pool.connect();
-    let pending: Promise<Response> | undefined;
-
-    try {
-      await client.query("BEGIN");
-      const pid = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
-        .pid;
-      // Preserve the revision to exercise the locked status recheck, including
-      // custom-package writes that performed their first check before the lock.
-      await client.query(
-        "UPDATE booking_requests SET status = 'declined' WHERE id = $1",
-        [fixture.id],
-      );
-      pending = Promise.resolve(fixture.invoke());
-      const deadline = Date.now() + 10000;
-      let blocked = false;
-
-      while (Date.now() < deadline && !blocked) {
-        const result = await pool.query(
-          "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS blocked",
-          [pid],
-        );
-        blocked = result.rows[0].blocked;
-
-        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-
-      assert.ok(blocked, `${operation} did not wait for the booking lock`);
-      await client.query("COMMIT");
-      const response = await pending;
-      assert.equal(
-        response.status,
-        409,
-        `${operation}: ${await response.clone().text()}`,
-      );
-      const after = await matrixSnapshot(fixture.id);
-      assert.deepEqual(
-        after,
-        { ...before, booking: { ...before.booking, status: "declined" } },
-        `${operation} committed effects after closure`,
-      );
-    } finally {
-      await client.query("ROLLBACK");
-      client.release();
-
-      if (pending) await pending;
-    }
-
-    // The inverse ordering: the write commits while open, then closure keeps it as history.
-    const earlier = await matrixFixture(operation);
-    const response = await earlier.invoke();
-    assert.equal(
-      response.status,
-      200,
-      `${operation}: ${await response.clone().text()}`,
-    );
-    const beforeClose = await matrixSnapshot(earlier.id);
+test("customer response is owned, one-time, withdrawable before confirmation and preserved", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const quotation = (
     await read(
-      await call(`/admin/booking-requests/${earlier.id}/status`, "PATCH", {
-        status: "declined",
-        reason: "Request closed after preparation",
-      }),
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
       200,
-    );
-    const afterClose = await matrixSnapshot(earlier.id);
-    assert.deepEqual(afterClose.proposals, beforeClose.proposals);
-    assert.deepEqual(afterClose.quotations, beforeClose.quotations);
-    assert.deepEqual(afterClose.messages, beforeClose.messages);
-  }
-});
-
-test("quotation and package histories paginate independently without losing current versions", async () => {
-  const b = await booking();
-  const current = await send(b.id);
-  await pool.query(
-    `INSERT INTO quotations (booking_request_id,version,currency,base_amount_minor,total_amount_minor,items,status,created_by,sent_at,offered_package_id,adjustments_reviewed)
-    SELECT q.booking_request_id, n, q.currency, q.base_amount_minor, q.total_amount_minor, q.items,
-      'superseded', q.created_by, now(), q.offered_package_id, true
-    FROM quotations q CROSS JOIN generate_series(2, 35) n WHERE q.id = $1`,
-    [current.id],
-  );
-  const base = `/admin/booking-requests/${b.id}/quotations?limit=10`;
-  const first = await read(await call(base), 200);
-  assert.equal(first.quotations.length, 10);
-  assert.equal(first.currentOffer.id, current.id);
-  assert.ok(first.nextCursor);
-  const second = await read(
-    await call(`${base}&cursor=${encodeURIComponent(first.nextCursor)}`),
-    200,
-  );
-  assert.equal(second.quotations[0].version, 25);
-  assert.equal(second.currentOffer.id, current.id);
-  const removedId = first.quotations.at(-1).id;
-  await pool.query("DELETE FROM quotations WHERE id = $1", [removedId]);
-  const repeated = await read(
-    await call(`${base}&cursor=${encodeURIComponent(first.nextCursor)}`),
-    200,
-  );
-  assert.deepEqual(
-    repeated.quotations.map((q: any) => q.id),
-    second.quotations.map((q: any) => q.id),
-  );
-  const exact = await read(
-    await call(
-      `/admin/booking-requests/${b.id}/quotations?quotationId=${current.id}`,
-    ),
-    200,
-  );
-  assert.deepEqual(
-    exact.quotations.map((q: any) => q.id),
-    [current.id],
-  );
-  const customer = await read(
-    await call(
-      `/booking-requests/${b.id}/quotations?limit=10`,
-      "GET",
-      undefined,
-      customerCookie,
-    ),
-    200,
-  );
-  assert.ok(customer.quotations.every((q: any) => q.status !== "draft"));
-  assert.equal(customer.currentOffer.id, current.id);
+    )
+  ).quotation;
+  const path = `/quotations/${quotation.id}/response`;
   await read(
     await call(
-      `/booking-requests/${b.id}/quotations?cursor=${encodeURIComponent(first.nextCursor)}`,
-      "GET",
-      undefined,
-      customerCookie,
-    ),
-    400,
-  );
-  await read(
-    await call(
-      `/booking-requests/${b.id}/quotations`,
-      "GET",
-      undefined,
+      path,
+      "POST",
+      { action: "accepted", message: null },
       otherCookie,
     ),
     404,
   );
-  const another = await booking();
-  await read(
-    await call(
-      `/admin/booking-requests/${another.id}/quotations?cursor=${encodeURIComponent(first.nextCursor)}`,
-    ),
-    400,
-  );
-
-  const pkg = (
-    await read(await call(`/admin/booking-requests/${b.id}/package`), 200)
-  ).package;
-  await pool.query(
-    `INSERT INTO audit_events(organizer_id, action, entity_type, entity_id, metadata, created_at)
-    SELECT booking.organizer_id, 'booking.custom_package_updated', 'booking_request', booking.id, $2::jsonb,
-      '2098-01-01T00:00:00.123000Z'::timestamptz + (n / 2) * interval '1 microsecond'
-    FROM generate_series(1, 34) n
-    JOIN booking_requests booking ON booking.id = $1`,
-    [b.id, JSON.stringify({ before: pkg, after: pkg })],
-  );
-  const invalidPosition = Buffer.from(
-    JSON.stringify({
-      version: 1,
-      scope: JSON.stringify(["private-package-history", b.id]),
-      position: { createdAt: "2026-99-99T00:00:00.000001Z", id: randomUUID() },
-    }),
-  ).toString("base64url");
-  await read(
-    await call(
-      `/admin/booking-requests/${b.id}/package-history?cursor=${invalidPosition}`,
-    ),
-    400,
-  );
-  const historyBase = `/admin/booking-requests/${b.id}/package-history?limit=10`;
-  const historyFirst = await read(await call(historyBase), 200);
-  const historySecond = await read(
-    await call(
-      `${historyBase}&cursor=${encodeURIComponent(historyFirst.nextCursor)}`,
-    ),
-    200,
-  );
-  assert.equal(historyFirst.history.length, 10);
-  assert.equal(historySecond.history.length, 10);
-  assert.equal(
-    new Set(
-      [...historyFirst.history, ...historySecond.history].map(
-        (row: any) => row.id,
-      ),
-    ).size,
-    20,
-  );
-  await pool.query("DELETE FROM audit_events WHERE id = $1", [
-    historyFirst.history.at(-1).id,
-  ]);
-  const afterDeletion = await read(
-    await call(
-      `${historyBase}&cursor=${encodeURIComponent(historyFirst.nextCursor)}`,
-    ),
-    200,
-  );
-  assert.deepEqual(
-    afterDeletion.history.map((row: any) => row.id),
-    historySecond.history.map((row: any) => row.id),
-  );
-  await read(
-    await call(
-      `/admin/booking-requests/${another.id}/package-history?cursor=${encodeURIComponent(historyFirst.nextCursor)}`,
-    ),
-    400,
-  );
-  await read(await call(historyBase, "GET", undefined, customerCookie), 403);
-});
-
-test("package-less inquiries require a proposal and support private custom packages", async () => {
-  const b = await booking(null);
-  assert.equal(b.packageId, null);
-  await read(await call(`${quotationPath(b.id)}/prepare`), 409);
-  assert.deepEqual(
-    (await read(await call(`/admin/booking-requests/${b.id}/quotations`), 200))
-      .quotations,
-    [],
-  );
-  const result = await read(
-    await call(`/admin/booking-requests/${b.id}/custom-package`, "POST", {
-      name: "Private proposal",
-      description: "Custom",
-      maxGuests: 50,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 100000 },
-      sections: [],
-      expectedBookingUpdatedAt: b.updatedAt,
-    }),
-    200,
-  );
-  assert.equal(result.bookingRequest.packageId, null);
-  assert.equal(result.package.packageType, "custom");
-  assert.equal(
-    (
+  const accepted = (
+    await read(
       await call(
-        `/packages/${result.package.id}`,
-        "GET",
-        undefined,
+        path,
+        "POST",
+        { action: "accepted", message: null },
         customerCookie,
-      )
-    ).status,
-    404,
-  );
-  assert.equal(
-    (
-      await call(
-        `/booking-requests/${b.id}/package`,
-        "GET",
-        undefined,
-        otherCookie,
-      )
-    ).status,
-    404,
-  );
-  assert.equal(
-    (
-      await call(`/admin/booking-requests/${b.id}/package`, "POST", {
-        packageId,
-        expectedBookingUpdatedAt: result.bookingRequest.updatedAt,
-      })
-    ).status,
-    409,
-  );
-  const history = await read(
-    await call(`/admin/booking-requests/${b.id}/package-history`),
-    200,
-  );
-  assert.equal(history.history[0].before, null);
-  const prepared = await prepare(result.bookingRequest.id);
-  assert.equal(prepared.packageId, result.package.id);
-});
-
-test("catalog attachment and scratch proposal serialize on the same inquiry", async () => {
-  const b = await booking(null);
-  const [catalog, custom] = await Promise.all([
-    call(`/admin/booking-requests/${b.id}/package`, "POST", {
-      packageId,
-      expectedBookingUpdatedAt: b.updatedAt,
-    }),
-    call(`/admin/booking-requests/${b.id}/custom-package`, "POST", {
-      name: "Concurrent proposal",
-      maxGuests: 50,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 100000 },
-      sections: [],
-      expectedBookingUpdatedAt: b.updatedAt,
-    }),
-  ]);
-  assert.deepEqual([catalog.status, custom.status].sort(), [200, 409]);
-  const row = await db
-    .selectFrom("booking_requests")
-    .select("package_id")
-    .where("id", "=", b.id)
-    .executeTakeFirstOrThrow();
-  const privatePackages = await db
-    .selectFrom("packages")
-    .select("id")
-    .where("custom_for_booking_request_id", "=", b.id)
-    .execute();
-  assert.equal(row.package_id === packageId, catalog.status === 200);
-  assert.equal(privatePackages.length, custom.status === 200 ? 1 : 0);
-  const current = await read(
-    await call(`/admin/booking-requests/${b.id}/package`),
-    200,
-  );
-  assert.equal(
-    current.package.id,
-    catalog.status === 200 ? packageId : privatePackages[0].id,
-  );
-});
-
-function includedService(serviceId: string): CatalogSection[] {
-  return [
-    {
-      id: randomUUID(),
-      title: "Included services",
-      widgets: [
-        {
-          id: randomUUID(),
-          type: "service",
-          serviceId,
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 4,
-          markdown: "",
-          media: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-          serviceTerms: { includedHours: 2, hourlyRatePesos: 750 },
-        },
-      ],
-    },
-  ];
-}
-
-const fixedPricing = {
-  fixedPricePesos: 16000,
-  hourlyRatePesos: 2200,
-  includedHours: 8,
-};
-
-const hourlyPricing = {
-  fixedPricePesos: null,
-  hourlyRatePesos: 650,
-  includedHours: null,
-};
-
-const addOnsPath = (bookingId: string) =>
-  `/admin/booking-requests/${bookingId}/addons`;
-
-async function quotationAddonsFixture() {
-  const suffix = randomUUID().slice(0, 8);
-
-  const [fixed, hourly, included] = await db
-    .insertInto("services")
-    .values(
-      [
-        { name: "Workshop audio", pricing: fixedPricing },
-        { name: "Extra lighting", pricing: hourlyPricing },
-        { name: "Included support", pricing: hourlyPricing },
-      ].map(({ name, pricing }) => ({
-        name: `${name} ${suffix}`,
-        slug: `quote-addon-${randomUUID()}`,
-        description: "Quotation add-on fixture",
-        fixed_price_pesos: pricing.fixedPricePesos,
-        hourly_rate_pesos: pricing.hourlyRatePesos,
-        included_hours: pricing.includedHours,
-      })),
-    )
-    .returning(["id", "name", "updated_at"])
-    .execute();
-
-  const catalog = await db
-    .insertInto("packages")
-    .values({
-      name: `Manual booking package ${suffix}`,
-      slug: `manual-booking-${randomUUID()}`,
-      price: 1000,
-      max_guests: 100,
-      canvas: JSON.stringify(
-        includedService(included.id).map((section) => ({
-          ...section,
-          widgets: section.widgets.map(({ media: _media, ...widget }) => ({
-            ...widget,
-            mediaId: null,
-          })),
-        })),
       ),
-    })
-    .returning(["id", "updated_at"])
-    .executeTakeFirstOrThrow();
-
-  const { bookingRequest: b } = await read(
-    await call(
-      "/booking-requests",
-      "POST",
-      {
-        packageId: catalog.id,
-        packageUpdatedAt: catalog.updated_at.toISOString(),
-        eventType: "Birthday",
-        requestedDays: [{ date: "2099-04-01" }],
-        timeZone: "Asia/Manila",
-        contactName: "Customer",
-        phoneNumber: "09123456789",
-        requestedAddons: [
-          {
-            serviceId: fixed.id,
-            serviceUpdatedAt: fixed.updated_at.toISOString(),
-            hours: 5,
-          },
-          {
-            serviceId: hourly.id,
-            serviceUpdatedAt: hourly.updated_at.toISOString(),
-            hours: 3,
-          },
-        ],
-      },
-      customerCookie,
-    ),
-    201,
-  );
-
-  await db
-    .insertInto("event_services")
-    .values(
-      [fixed, hourly].map((service) => ({
-        organizer_id: b.organizerId,
-        booking_request_id: b.id,
-        event_day_id: b.eventDays[0].id,
-        service_id: service.id,
-        service_name: service.name,
-        added_by: "organizer",
-      })),
-    )
-    .execute();
-
-  return { b, catalog, fixed, hourly, included };
-}
-
-test("preparation is admin-only, repeatable, and creates no records", async () => {
-  const b = await booking();
-  const path = quotationPath(b.id);
-  const before = await matrixSnapshot(b.id);
-
-  await read(await call(`${path}/prepare`, "GET", undefined, ""), 401);
-  await read(
-    await call(`${path}/prepare`, "GET", undefined, customerCookie),
-    403,
-  );
-  const prepared = await prepare(b.id);
-  assert.deepEqual(prepared, {
-    bookingRequestId: b.id,
-    expectedBookingUpdatedAt: b.updatedAt,
-    packageId,
-    expectedPackageUpdatedAt: new Date(
-      before.catalog.find((pkg: { id: string }) => pkg.id === packageId)
-        .updated_at,
-    ).toISOString(),
-    currentOffer: null,
-    baseAmountMinor: 100000,
-    items: [],
-  });
-  assert.deepEqual(await prepare(b.id), prepared);
-  await read(await sendRequest(b.id, sendInput(prepared), customerCookie), 403);
-
-  // Retired routes cannot create, save, revise or deliver a persisted draft.
-  const quoteId = randomUUID();
-  assert.equal(
-    (await call(path, "POST", { expectedUpdatedAt: b.updatedAt })).status,
-    404,
-  );
-
-  for (const [suffix, method] of [
-    ["", "PATCH"],
-    ["/revision", "POST"],
-    ["/send", "POST"],
-  ]) {
-    assert.equal(
-      (await call(`/admin/quotations/${quoteId}${suffix}`, method, {})).status,
-      404,
-    );
-  }
-
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-});
-
-test("a send commits one offer, exact conversation message and audit across concurrent retries", async () => {
-  const b = await booking();
-  const input = sendInput(await prepare(b.id));
-  const [first, retry] = await Promise.all([
-    sendRequest(b.id, input),
-    sendRequest(b.id, input),
-  ]);
-  const { quotation } = await read(first, 200);
-  assert.deepEqual(await read(retry, 200), { quotation });
-  assert.equal(quotation.id, input.requestId);
-  assert.equal(quotation.version, 1);
-  assert.equal(quotation.status, "sent");
-  assert.equal(quotation.previousQuotationId, null);
-  assert.equal(quotation.createdBy, adminId);
-  assert.deepEqual(
-    quotation.scope.days.map((day: { date: string }) => day.date),
-    ["2099-01-01", "2099-01-03"],
-  );
-  assert.equal(quotation.scope.guestCount, 22);
-
-  const after = await matrixSnapshot(b.id);
-  assert.deepEqual(after.quotations[0].event_scope, quotation.scope);
-  assert.deepEqual(
-    after.days.map((day: { status: string }) => day.status),
-    ["requested", "requested"],
-  );
-  assert.equal(after.quotations.length, 1);
-  assert.equal(after.messages.length, 1);
-  assert.equal(after.messages[0].quotation_id, quotation.id);
-  assert.equal(after.messages[0].sender_id, adminId);
-  assert.equal(after.messages[0].conversation_id, after.conversations[0].id);
-  assert.equal(after.conversations[0].ai_enabled, true);
-  assert.equal(after.conversations[0].ai_version, 0);
-
-  const events = after.audits.filter(
-    (row: { entity_id: string }) => row.entity_id === quotation.id,
-  );
-
-  assert.equal(events.length, 1);
-  assert.equal(events[0].action, "quotation.sent");
-  assert.equal(events[0].actor_id, adminId);
-  assert.equal(after.booking.status, "under_review");
-
-  await read(
-    await sendRequest(b.id, { ...input, items: [manual("add", 1000)] }),
-    409,
-  );
-  await read(await sendRequest(b.id, input, secondAdminCookie), 409);
-  assert.deepEqual(await matrixSnapshot(b.id), after);
-
-  // The customer can read the exact delivered offer and sends feedback in chat.
-  const quotePath = `/quotations/${quotation.id}`;
-  assert.deepEqual(
-    await read(await call(quotePath, "GET", undefined, customerCookie), 200),
-    { quotation },
-  );
-  await read(await call(quotePath, "GET", undefined, otherCookie), 404);
-
-  for (const action of ["accept", "revision"]) {
-    assert.equal(
-      (await call(`${quotePath}/${action}`, "POST", {}, customerCookie)).status,
-      404,
-    );
-  }
-
-  await read(
-    await call(
-      "/messages/conversation/messages",
-      "POST",
-      {
-        body: "Please change the offer.",
-        conversationId: after.conversations[0].id,
-      },
-      customerCookie,
-    ),
-    201,
-  );
-  const feedback = await matrixSnapshot(b.id);
-  assert.equal(feedback.conversations[0].ai_enabled, true);
-  assert.equal(feedback.conversations[0].ai_version, 0);
-  assert.deepEqual(feedback.quotations, after.quotations);
-  assert.equal(feedback.messages.length, 2);
-  assert.deepEqual(feedback.audits, after.audits);
-});
-
-test("only one of two competing revisions sends and supersedes the current offer", async () => {
-  const b = await booking();
-  const first = await send(b.id);
-  const before = await matrixSnapshot(b.id);
-  const prepared = await prepare(b.id);
-  assert.equal(prepared.currentOffer?.id, first.id);
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-  await read(await sendRequest(b.id, sendInput(prepared, [], null)), 400);
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-
-  const left = sendInput(
-    prepared,
-    [manual("deduct", 1500)],
-    "Early booking discount",
-  );
-  const right = sendInput(prepared, [manual("add", 5000)], "Delivery fee");
-  const responses = await Promise.all([
-    sendRequest(b.id, left, secondAdminCookie),
-    sendRequest(b.id, right),
-  ]);
-  assert.deepEqual(
-    responses.map((response) => response.status).sort(),
-    [200, 409],
-  );
-
-  const winner = responses.find((response) => response.status === 200);
-
-  assert.ok(winner);
-  const { quotation } = await read(winner, 200);
-  assert.equal(quotation.version, 2);
-  assert.equal(quotation.previousQuotationId, first.id);
-  const successfulInput = quotation.id === left.requestId ? left : right;
-  assert.equal(quotation.revisionReason, successfulInput.revisionReason);
-  const snapshot = await matrixSnapshot(b.id);
-  assert.equal(snapshot.messages.length, 2);
-  assert.equal(snapshot.quotations.length, 2);
-  assert.equal(
-    snapshot.quotations.find((row: Quotation) => row.id === first.id).status,
-    "superseded",
-  );
-  assert.equal(
-    snapshot.quotations.find((row: Quotation) => row.id === quotation.id)
-      .status,
-    "sent",
-  );
-  assert.equal(
-    snapshot.messages.find(
-      (row: { quotation_id: string }) => row.quotation_id === quotation.id,
-    ).sender_id,
-    quotation.createdBy,
-  );
-  const customerHistory = await read(
-    await call(
-      `/booking-requests/${b.id}/quotations`,
-      "GET",
-      undefined,
-      customerCookie,
-    ),
-    200,
-  );
-  assert.equal(customerHistory.currentOffer.id, quotation.id);
-  assert.deepEqual(
-    customerHistory.quotations.map((q: Quotation) => [q.id, q.status]),
-    [
-      [quotation.id, "sent"],
-      [first.id, "superseded"],
-    ],
-  );
-});
-
-function manual(direction: "add" | "deduct", amountMinor: number) {
-  return {
-    id: randomUUID(),
-    direction,
-    kind: direction === "add" ? ("addition" as const) : ("deduction" as const),
-    description: direction === "add" ? "Transport fee" : "Event discount",
-    amountMinor,
-    serviceId: null,
-  };
-}
-
-function organizerInquiry(bookingId: string) {
-  return async (path: string, status: number, body?: unknown) => {
-    const response = await call(
-      `/organizer-operations/inquiries/${bookingId}${path}`,
-      body === undefined ? "GET" : "POST",
-      body,
-      adminCookie,
-      { "X-Organizer-Slug": "test-organizer" },
-    );
-
-    return read(response, status);
-  };
-}
-
-function organizerQuoteInput(
-  prepared: QuotationPreparation,
-  items: SendQuotationInput["items"],
-) {
-  const { requestId: _requestId, ...input } = sendInput(prepared, items);
-
-  return {
-    ...input,
-    expectedScopeRevision: prepared.expectedScopeRevision,
-    expectedDraftRevision: prepared.draft?.revision ?? null,
-  };
-}
-
-async function removeRequestedDay(
-  inquiry: ReturnType<typeof organizerInquiry>,
-  dayId: string,
-) {
-  const workflow = await inquiry("/workflow", 200);
-  await inquiry("/workflow", 200, {
-    requestId: randomUUID(),
-    expectedRevision: workflow.revision,
-    expectedBookingRevision: workflow.bookingRevision,
-    action: { kind: "remove_day", dayId },
-  });
-}
-
-test("a day adjustment survives draft reopen and delivery and keeps its sent history", async () => {
-  const b = await booking();
-  const inquiry = organizerInquiry(b.id);
-  const { preparation } = await inquiry("/quotations/prepare", 200);
-  assert.equal(preparation.scope.days.length, 2);
-  const eventDayId = preparation.scope.days[0].id;
-  const items = [
-    { ...manual("add", 3000), eventDayId },
-    { ...manual("deduct", 500), eventDayId: null },
-    manual("add", 1000),
-  ];
-  const { draft } = await inquiry(
-    "/quotations/draft",
-    200,
-    organizerQuoteInput(preparation, items),
-  );
-  const { preparation: reopened } = await inquiry("/quotations/prepare", 200);
-  assert.deepEqual(reopened.draft, draft);
-  assert.deepEqual(reopened.draft.items, items);
-
-  const delivery = {
-    ...organizerQuoteInput(reopened, reopened.draft.items),
-    requestId: randomUUID(),
-  };
-  const { quotation } = await inquiry("/quotations/send", 200, delivery);
-  assert.deepEqual(quotation.items, items);
-  assert.equal(quotation.totalAmountMinor, quotation.baseAmountMinor + 3500);
-  const stored = await pool.query<{ items: typeof items }>(
-    "SELECT items FROM quotations WHERE id = $1",
-    [quotation.id],
-  );
-  assert.deepEqual(stored.rows[0]?.items, items);
-  await assert.rejects(
-    pool.query(
-      "UPDATE quotations SET items = jsonb_set(items, '{0,eventDayId}', to_jsonb($2::text)) WHERE id = $1",
-      [quotation.id, "invalid-uuid"],
-    ),
-    { code: "23514", constraint: "quotations_items_check" },
-  );
-
-  await assert.rejects(
-    pool.query(
-      "UPDATE quotations SET items = jsonb_set(items, '{0,eventDayId}', to_jsonb($2::text)) WHERE id = $1",
-      [quotation.id, "12345678-4321-0000-0000-123456789abc"],
-    ),
-    { code: "23514", constraint: "quotations_items_check" },
-  );
-  await assert.rejects(
-    pool.query(
-      "UPDATE quotations SET items = jsonb_set(items, '{0,serviceId}', to_jsonb($2::text)) WHERE id = $1",
-      [quotation.id, randomUUID()],
-    ),
-    { code: "23514", constraint: "quotations_items_check" },
-  );
-
-  await removeRequestedDay(inquiry, eventDayId);
-  assert.deepEqual(
-    (await inquiry("/quotations/send", 200, delivery)).quotation,
-    quotation,
-  );
-  const { preparation: current } = await inquiry("/quotations/prepare", 200);
-  assert.deepEqual(current.scope.days, preparation.scope.days.slice(1));
-  assert.equal(current.draft, null);
-
-  const { quotation: delivered } = await read(
-    await call(`/quotations/${quotation.id}`, "GET", undefined, customerCookie),
-    200,
-  );
-  assert.deepEqual(delivered.items, items);
-  assert.deepEqual(delivered.scope.days, preparation.scope.days);
-  assert.equal(delivered.totalAmountMinor, quotation.totalAmountMinor);
-});
-
-test("draft and send reject unknown, foreign and removed day IDs without writing", async (t) => {
-  const b = await booking();
-  const inquiry = organizerInquiry(b.id);
-  const { preparation } = await inquiry("/quotations/prepare", 200);
-  const { preparation: other } = await organizerInquiry((await booking()).id)(
-    "/quotations/prepare",
-    200,
-  );
-  const removedDayId = preparation.scope.days[0].id;
-  await removeRequestedDay(inquiry, removedDayId);
-  const { preparation: current } = await inquiry("/quotations/prepare", 200);
-  assert.deepEqual(current.scope.days, preparation.scope.days.slice(1));
-  const { draft } = await inquiry(
-    "/quotations/draft",
-    200,
-    organizerQuoteInput(current, [manual("add", 1000)]),
-  );
-  const before = await matrixSnapshot(b.id);
-
-  for (const [label, eventDayId] of [
-    ["unknown", randomUUID()],
-    ["foreign", other.scope.days[0].id],
-    ["removed", removedDayId],
-  ] as const) {
-    await t.test(label, async () => {
-      const items = [{ ...manual("add", 3000), eventDayId }];
-      const { preparation: forDraft } = await inquiry(
-        "/quotations/prepare",
-        200,
-      );
-      await inquiry(
-        "/quotations/draft",
-        400,
-        organizerQuoteInput(forDraft, items),
-      );
-
-      const { preparation: forSend } = await inquiry(
-        "/quotations/prepare",
-        200,
-      );
-      assert.deepEqual(forSend.draft, draft);
-      await inquiry("/quotations/send", 400, {
-        ...organizerQuoteInput(forSend, items),
-        requestId: randomUUID(),
-      });
-      const { preparation: after } = await inquiry("/quotations/prepare", 200);
-      assert.deepEqual(after, forDraft);
-      assert.deepEqual(await matrixSnapshot(b.id), before);
-    });
-  }
-});
-
-test("send rejects stale booking, package and offer revisions without partial writes", async () => {
-  const b = await booking();
-  const prepared = await prepare(b.id);
-  const input = sendInput(prepared);
-  let before = await matrixSnapshot(b.id);
-
-  for (const invalid of [
-    { ...input, expectedBookingUpdatedAt: "1900-01-01T00:00:00Z" },
-    { ...input, expectedPackageUpdatedAt: "1900-01-01T00:00:00Z" },
-    { ...input, packageId: randomUUID() },
-    {
-      ...input,
-      currentOffer: {
-        id: randomUUID(),
-        updatedAt: prepared.expectedBookingUpdatedAt,
-      },
-    },
-  ]) {
-    await read(await sendRequest(b.id, invalid), 409);
-  }
-
-  await read(
-    await sendRequest(b.id, { ...input, revisionReason: "No prior offer" }),
-    400,
-  );
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-
-  const first = await send(b.id, input);
-  const replacement = sendInput(await prepare(b.id));
-  before = await matrixSnapshot(b.id);
-  await read(
-    await sendRequest(b.id, {
-      ...replacement,
-      currentOffer: { id: first.id, updatedAt: "1900-01-01T00:00:00Z" },
-    }),
-    409,
-  );
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-
-  const other = await booking();
-  await read(
-    await sendRequest(other.id, {
-      ...sendInput(await prepare(other.id)),
-      requestId: input.requestId,
-    }),
-    409,
-  );
-  assert.equal((await matrixSnapshot(other.id)).quotations.length, 0);
-});
-
-test("manual fees and discounts retain the bounds and cannot carry service references", async () => {
-  const b = await booking();
-  const prepared = await prepare(b.id);
-  const fee = manual("add", 3000);
-  const discount = manual("deduct", 500);
-  const before = await matrixSnapshot(b.id);
-
-  for (const items of [
-    [{ ...fee, serviceId: randomUUID() }],
-    [{ ...fee, amountMinor: 1.5 }],
-    [{ ...fee, description: " " }],
-    [fee, { ...discount, id: fee.id.toUpperCase() }],
-    Array.from({ length: MAX_QUOTATION_ITEMS + 1 }, () => manual("add", 100)),
-    [manual("deduct", 100001)],
-    [manual("add", MAX_QUOTATION_AMOUNT_MINOR)],
-  ]) {
-    await read(await sendRequest(b.id, { ...sendInput(prepared), items }), 400);
-  }
-
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-  const q = await send(b.id, sendInput(prepared, [fee, discount]));
-  assert.deepEqual(q.items, [fee, discount]);
-  assert.equal(q.totalAmountMinor, 102500);
-  assert.deepEqual((await prepare(b.id)).items, [fee, discount]);
-});
-
-test("a legacy saved draft stays intact and the last delivered offer stays current", async () => {
-  const b = await booking();
-  const first = await send(
-    b.id,
-    sendInput(await prepare(b.id), [manual("add", 900)]),
-  );
-  await pool.query(
-    "UPDATE quotations SET status = 'superseded', superseded_at = now() WHERE id = $1",
-    [first.id],
-  );
-  const legacy = (
-    await pool.query(
-      `INSERT INTO quotations (booking_request_id, version, currency, base_amount_minor, total_amount_minor,
-       status, created_by, offered_package_id, adjustments_reviewed, previous_quotation_id, revision_reason)
-     VALUES ($1, 2, 'PHP', 99000, 99000, 'draft', $2, $3, false, $4, 'Abandoned preparation')
-     RETURNING id`,
-      [b.id, adminId, packageId, first.id],
-    )
-  ).rows[0].id;
-  const before = await matrixSnapshot(b.id);
-
-  for (const [path, cookie] of [
-    [quotationPath(b.id), adminCookie],
-    [`/booking-requests/${b.id}/quotations`, customerCookie],
-  ]) {
-    const history = await read(await call(path, "GET", undefined, cookie), 200);
-    assert.equal(history.currentOffer.id, first.id);
-    assert.deepEqual(
-      history.quotations.map((q: Quotation) => q.id),
-      [first.id],
-    );
-    assert.equal("currentDraft" in history, false);
-  }
-
-  await read(
-    await call(`/quotations/${legacy}`, "GET", undefined, customerCookie),
-    404,
-  );
-  const prepared = await prepare(b.id);
-  assert.equal(prepared.currentOffer?.id, first.id);
-  assert.deepEqual(prepared.items, first.items);
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-  const replacement = await send(
-    b.id,
-    sendInput(prepared, [], "Replace delivered offer"),
-  );
-  assert.equal(replacement.version, 3);
-  assert.equal(replacement.previousQuotationId, first.id);
-  const after = await matrixSnapshot(b.id);
-  assert.deepEqual(
-    after.quotations.find((row: Quotation) => row.id === legacy),
-    before.quotations.find((row: Quotation) => row.id === legacy),
-  );
-});
-
-test("missing conversation and a message insertion failure roll back the entire send", async () => {
-  const without = await booking();
-  await db
-    .deleteFrom("conversations")
-    .where("booking_request_id", "=", without.id)
-    .execute();
-  const absent = await matrixSnapshot(without.id);
-  await read(
-    await sendRequest(without.id, sendInput(await prepare(without.id))),
-    409,
-  );
-  assert.deepEqual(await matrixSnapshot(without.id), absent);
-
-  const b = await booking();
-  const first = await send(b.id);
-  const replacement = sendInput(await prepare(b.id));
-  const pending = {
-    reason: "needs_admin_review",
-    summary: "The customer needs a quotation.",
-    pending: true,
-  };
-  await db
-    .updateTable("conversations")
-    .set({ ai_handoff: pending, ai_enabled: false, ai_version: 1 })
-    .where("booking_request_id", "=", b.id)
-    .execute();
-  const before = await matrixSnapshot(b.id);
-  await pool.query(
-    "CREATE FUNCTION reject_quote_message_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.quotation_id IS NOT NULL THEN RAISE EXCEPTION 'fixture delivery failure'; END IF; RETURN NEW; END $$",
-  );
-  await pool.query(
-    "CREATE TRIGGER reject_quote_message_test BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION reject_quote_message_test()",
-  );
-
-  try {
-    assert.equal((await sendRequest(b.id, replacement)).status, 500);
-    assert.deepEqual(await matrixSnapshot(b.id), before);
-    assert.equal((await prepare(b.id)).currentOffer?.id, first.id);
-  } finally {
-    await pool.query("DROP TRIGGER reject_quote_message_test ON messages");
-    await pool.query("DROP FUNCTION reject_quote_message_test()");
-  }
-
-  const sent = await send(b.id, replacement);
-  assert.equal(sent.previousQuotationId, first.id);
-  const current = await matrixSnapshot(b.id);
-  assert.equal(current.conversations[0].ai_enabled, false);
-  assert.equal(current.conversations[0].ai_version, 1);
-  assert.deepEqual(current.conversations[0].ai_handoff, pending);
-  assert.equal(current.messages.length, 2);
-});
-
-test("manual booking add-ons are automatically quoted using saved total hours and terms", async () => {
-  const { b, catalog, fixed, hourly } = await quotationAddonsFixture();
-  const before = await matrixSnapshot(b.id);
-  const prepared = await prepare(b.id);
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-  assert.equal(prepared.packageId, catalog.id);
-  assert.deepEqual(before.proposals, []);
-  assert.equal(before.services.length, 4);
-  assert.equal(prepared.items.length, 2);
-
-  for (const item of prepared.items) {
-    const row = before.services.find(
-      (service: { id: string }) => service.id === item.id,
-    );
-
-    assert.ok(row);
-    assert.equal(row.added_by, "customer");
-    assert.equal(row.service_id, item.serviceId);
-    assert.equal(row.offer.totalHours, item.addon?.totalHours);
-    assert.equal(item.addon?.source.addonId, row.id);
-  }
-
-  assert.deepEqual(
-    [fixed, hourly]
-      .map(({ id }) => serviceById(prepared.items, id))
-      .map((item) => [
-        item.serviceId,
-        item.addon?.totalHours,
-        item.addon?.hours,
-        item.amountMinor,
-      ]),
-    [
-      [fixed.id, 13, 5, 2700000],
-      [hourly.id, 3, 3, 195000],
-    ],
-  );
-
-  for (const invalid of [
-    { id: prepared.items[0].id, addon: { hours: 1 } },
-    { ...manual("add", 200), id: prepared.items[0].id },
-    { ...manual("add", 200), serviceId: fixed.id },
-  ]) {
-    await read(
-      await sendRequest(b.id, { ...sendInput(prepared), items: [invalid] }),
-      400,
-    );
-  }
-
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-  const sent = await send(b.id, sendInput(prepared, [manual("add", 2500)]));
-  assert.equal(sent.totalAmountMinor, 2997500);
-  const fixedItem = serviceById(sent.items, fixed.id);
-  assert.equal(fixedItem.addon?.hours, 5);
-  assert.equal(fixedItem.addon?.totalHours, 13);
-  const { rows } = await pool.query<{ valid: boolean }>(
-    "SELECT clemora_quotation_items_valid($1::jsonb) AS valid",
-    [JSON.stringify([{ ...fixedItem, eventDayId: randomUUID() }])],
-  );
-  assert.equal(rows[0]?.valid, false);
-  const visible: Quotation = (
-    await read(
-      await call(`/quotations/${sent.id}`, "GET", undefined, customerCookie),
       200,
     )
   ).quotation;
-  assert.equal(visible.totalAmountMinor, sent.totalAmountMinor);
-  const description = serviceById(visible.items, fixed.id).description;
-  assert.match(description, /8 included hours/);
-  assert.match(description, /5 extra hours/);
-  assert.equal(
-    (await call(`/quotations/${sent.id}`, "GET", undefined, otherCookie))
-      .status,
-    404,
-  );
-});
-
-test("booking add-on edits serialize and revise the offer without changing the original", async () => {
-  const { b, fixed, hourly, included } = await quotationAddonsFixture();
-  const selections: ReviewedBookingService[] = b.requestedServices;
-  const fixedRow = serviceById(selections, fixed.id);
-  const hourlyRow = serviceById(selections, hourly.id);
-  const path = addOnsPath(b.id);
-  const source = { expectedBookingUpdatedAt: b.updatedAt };
-  const first = await send(b.id);
-  const stale = sendInput(await prepare(b.id));
-  const before = await matrixSnapshot(b.id);
-
+  assert.equal(accepted.customerResponse, "accepted");
+  assert.equal(accepted.canWithdraw, true);
   await read(
     await call(
-      `${path}/${fixedRow.id}`,
-      "PATCH",
-      {
-        ...source,
-        pricing: fixedPricing,
-        totalHours: 10,
-      },
+      path,
+      "POST",
+      { action: "declined", message: null },
       customerCookie,
     ),
-    403,
-  );
-  await read(
-    await call(path, "POST", {
-      ...source,
-      serviceId: included.id,
-      pricing: hourlyPricing,
-      totalHours: 3,
-    }),
     409,
   );
-  await read(
-    await call(path, "POST", {
-      ...source,
-      serviceId: fixed.id.toUpperCase(),
-      pricing: fixedPricing,
-      totalHours: 13,
-    }),
-    409,
-  );
-  assert.deepEqual(await matrixSnapshot(b.id), before);
-
-  const pricing = { ...fixedPricing, hourlyRatePesos: 2000 };
-  const results = await Promise.all([
-    call(`${path}/${fixedRow.id}`, "PATCH", {
-      ...source,
-      pricing,
-      totalHours: 10,
-    }),
-    call(
-      `${path}/${fixedRow.id}`,
-      "PATCH",
-      { ...source, pricing, totalHours: 10 },
-      secondAdminCookie,
-    ),
-  ]);
-  assert.deepEqual(
-    results.map((response) => response.status).sort(),
-    [200, 409],
-  );
-
-  const { bookingRequest: edited } = await read(
-    results.find((response) => response.ok)!,
-    200,
-  );
-
-  const editedFixed = serviceById<ReviewedBookingService>(
-    edited.requestedServices,
-    fixed.id,
-  );
-  assert.equal(editedFixed.id, fixedRow.id);
-  assert.equal(editedFixed.hours, 13);
-  assert.equal(editedFixed.catalogPricing?.hourlyRatePesos, 2200);
-  assert.deepEqual(editedFixed.offer, {
-    ...pricing,
-    totalHours: 10,
-  });
-  await read(await sendRequest(b.id, stale), 409);
-
-  const { bookingRequest: removed } = await read(
-    await call(`${path}/${hourlyRow.id}`, "DELETE", {
-      expectedBookingUpdatedAt: edited.updatedAt,
-    }),
-    200,
-  );
-  const withdrawn = serviceById<ReviewedBookingService>(
-    removed.requestedServices,
-    hourly.id,
-  );
-  assert.equal(withdrawn.id, hourlyRow.id);
-  assert.equal(withdrawn.offer, undefined);
-  const afterEdit = await matrixSnapshot(b.id);
-  assert.equal(afterEdit.services.length, 4);
-
-  for (const original of before.services) {
-    const current = afterEdit.services.find(
-      (row: { id: string }) => row.id === original.id,
-    );
-
-    assert.ok(current);
-    assert.deepEqual(current, {
-      ...original,
-      offer:
-        original.id === fixedRow.id ? { ...pricing, totalHours: 10 } : null,
-      updated_at: current.updated_at,
-    });
-
-    if (original.event_day_id)
-      assert.equal(current.updated_at, original.updated_at);
-    else assert.notEqual(current.updated_at, original.updated_at);
-  }
-
-  for (const key of [
-    "catalog",
-    "proposals",
-    "messages",
-    "quotations",
-    "days",
-  ]) {
-    assert.deepEqual(afterEdit[key], before[key]);
-  }
-
-  const visible = (
+  const withdrawn = (
     await read(
-      await call(`/booking-requests/${b.id}`, "GET", undefined, customerCookie),
+      await call(
+        path,
+        "POST",
+        { action: "withdraw", message: null },
+        customerCookie,
+      ),
       200,
     )
-  ).bookingRequest;
-  assert.deepEqual(visible.requestedServices, removed.requestedServices);
-  const second = await send(b.id);
-  assert.equal(second.totalAmountMinor, 2100000);
-  assert.equal(second.previousQuotationId, first.id);
-  assert.equal(second.items.length, 1);
-  assert.equal(second.items[0].id, fixedRow.id);
-  const { quotations } = await read(
-    await call(`${quotationPath(b.id)}?quotationId=${first.id}`),
-    200,
-  );
-
-  const old = (quotations as Quotation[]).find(
-    (quote) => quote.id === first.id,
-  );
-
-  assert.ok(old);
-  assert.deepEqual(old.items, first.items);
-  assert.deepEqual(old.scope, first.scope);
-  assert.equal(old.totalAmountMinor, first.totalAmountMinor);
-});
-
-test("service reference protection and archive checks follow booking add-ons", async () => {
-  const { b, hourly } = await quotationAddonsFixture();
-  const prepared = await prepare(b.id);
-  await read(await call(`/admin/services/${hourly.id}`, "DELETE"), 409);
-  await db
-    .updateTable("services")
-    .set({ archived_at: new Date() })
-    .where("id", "=", hourly.id)
-    .execute();
-  const before = await matrixSnapshot(b.id);
-  await read(await sendRequest(b.id, sendInput(prepared)), 409);
-  const hourlyItem = serviceById(prepared.items, hourly.id);
-  assert.equal(
-    serviceById((await prepare(b.id)).items, hourly.id).addon?.requiresRemoval,
-    "archived",
-  );
-  assert.deepEqual(await matrixSnapshot(b.id), before);
+  ).quotation;
+  assert.equal(withdrawn.customerResponse, "accepted");
+  assert.ok(withdrawn.withdrawnAt);
+  assert.equal(withdrawn.canWithdraw, false);
   await read(
-    await call(`${addOnsPath(b.id)}/${hourlyItem.id}`, "DELETE", {
-      expectedBookingUpdatedAt: prepared.expectedBookingUpdatedAt,
-    }),
-    200,
+    await call(
+      path,
+      "POST",
+      { action: "withdraw", message: null },
+      customerCookie,
+    ),
+    409,
   );
-  await read(await call(`/admin/services/${hourly.id}`, "DELETE"), 409);
-  await db
-    .deleteFrom("event_services")
-    .where("booking_request_id", "=", b.id)
-    .where("service_id", "=", hourly.id)
-    .where("event_day_id", "is not", null)
-    .execute();
-  assert.equal(
-    (await call(`/admin/services/${hourly.id}`, "DELETE")).status,
-    204,
-  );
-  const detached = await db
-    .selectFrom("event_services")
-    .select([
-      "service_id",
-      "service_name",
-      "pricing",
-      "offer",
-      "requested_hours",
-      "added_by",
-    ])
-    .where("booking_request_id", "=", b.id)
-    .where("id", "=", hourlyItem.id)
-    .executeTakeFirstOrThrow();
-  assert.equal(detached.service_id, null);
-  assert.equal(detached.service_name, hourly.name);
-  assert.equal(detached.added_by, "customer");
-  assert.equal(Number(detached.requested_hours), 3);
-  assert.equal(detached.offer, null);
-  assert.deepEqual(detached.pricing, hourlyPricing);
-  assert.equal((await send(b.id)).items.length, 1);
+  const stored = (
+    await pool.query(
+      "select customer_response, responded_by, withdrawn_at from booking_quotations where id=$1",
+      [quotation.id],
+    )
+  ).rows[0];
+  assert.equal(stored.customer_response, "accepted");
+  assert.equal(stored.responded_by, customerId);
+  assert.ok(stored.withdrawn_at);
 });
 
-test("private proposal supplies base price and included services while the booking supplies add-ons", async () => {
-  const { b, catalog, fixed, included } = await quotationAddonsFixture();
-  const prepared = await prepare(b.id);
-  const original = await send(b.id);
-  const path = `/admin/booking-requests/${b.id}/custom-package`;
-  const { package: proposal } = await read(
-    await call(path, "POST", {
-      ...proposalContent,
-      price: { ...proposalContent.price, amountMinor: 180000 },
-      sections: includedService(included.id),
-      expectedBookingUpdatedAt: prepared.expectedBookingUpdatedAt,
-      sourcePackageId: catalog.id,
-      expectedUpdatedAt: prepared.expectedPackageUpdatedAt,
-    }),
-    200,
-  );
-  assert.equal("addonServices" in proposal, false);
-  const fresh = await prepare(b.id);
-  assert.equal(fresh.packageId, proposal.id);
-  assert.equal(fresh.baseAmountMinor, 180000);
-  assert.deepEqual(
-    fresh.items.map(({ id }) => id),
-    prepared.items.map(({ id }) => id),
-  );
-
-  const { id } = serviceById(fresh.items, fixed.id);
-  const edit = {
-    pricing: fixedPricing,
-    expectedBookingUpdatedAt: fresh.expectedBookingUpdatedAt,
-  };
-  const { bookingRequest: pending } = await read(
-    await call(`${addOnsPath(b.id)}/${id}`, "PATCH", {
-      ...edit,
-      totalHours: null,
-    }),
-    200,
-  );
-  const incomplete = await prepare(b.id);
-  const incompleteFixed = serviceById(incomplete.items, fixed.id);
-  assert.equal(incompleteFixed.amountMinor, null);
-  assert.equal(incompleteFixed.addon?.totalHours, null);
-  await read(await sendRequest(b.id, sendInput(incomplete)), 400);
-  assert.equal((await prepare(b.id)).currentOffer?.id, original.id);
-  await read(
-    await call(`${addOnsPath(b.id)}/${id}`, "PATCH", {
-      ...edit,
-      expectedBookingUpdatedAt: pending.updatedAt,
-      totalHours: 5,
-    }),
-    200,
-  );
-  const next = await send(b.id);
-  const nextFixed = serviceById(next.items, fixed.id);
-  assert.equal(nextFixed.amountMinor, 1600000);
-  assert.equal(nextFixed.addon?.hours, 0);
-  assert.equal(nextFixed.addon?.totalHours, 5);
-  assert.equal(next.totalAmountMinor, 1975000);
-});
-
-test("delivery permits a full-sized adjustment payload above the ordinary booking limit", async () => {
-  const b = await booking();
-
-  const items = Array.from({ length: MAX_QUOTATION_ITEMS }, () => ({
-    ...manual("add", 1),
-    description: "a".repeat(MAX_QUOTATION_DESCRIPTION_LENGTH),
-  }));
-
-  const q = await send(b.id, sendInput(await prepare(b.id), items));
-  assert.equal(q.items.length, MAX_QUOTATION_ITEMS);
-  assert.equal(q.totalAmountMinor, 100000 + MAX_QUOTATION_ITEMS);
-});
-
-test("the Edge dispatcher loads protected quotation routes and delivers through the same service", async () => {
-  const { app: edge } = await import("../src/edge/server.js");
-  const b = await booking();
-  const service = await db
-    .insertInto("services")
-    .values({
-      slug: "edge-booking-offer-service",
-      name: "Edge booking offer service",
-      description: "Synthetic hourly service",
-      hourly_rate_pesos: 650,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const path = `/v1${quotationPath(b.id)}`;
-  const headers = { Cookie: adminCookie, "Content-Type": "application/json" };
-  await read(await edge.request(`${path}/prepare`), 401);
-  const { bookingRequest } = await read(
-    await edge.request(`/v1${addOnsPath(b.id)}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        expectedBookingUpdatedAt: b.updatedAt,
-        serviceId: service.id,
-        pricing: hourlyPricing,
-        totalHours: 2,
-      }),
-    }),
-    200,
-  );
-  assert.equal(bookingRequest.requestedServices[0].origin, "admin");
-  await db
-    .insertInto("event_services")
-    .values({
-      organizer_id: bookingRequest.organizerId,
-      booking_request_id: b.id,
-      event_day_id: bookingRequest.eventDays[0].id,
-      service_id: service.id,
-      service_name: "Edge booking offer service",
-      added_by: "organizer",
-    })
-    .execute();
-
-  const { preparation } = await read(
-    await edge.request(`${path}/prepare`, { headers: { Cookie: adminCookie } }),
-    200,
-  );
-  const input = sendInput(preparation, [manual("add", 500)]);
-  const { quotation } = await read(
-    await edge.request(`${path}/send`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(input),
-    }),
-    200,
-  );
-  assert.equal(quotation.totalAmountMinor, 230500);
-  assert.equal(quotation.items[0].serviceId, service.id);
-  const { messages, quotations, services } = await matrixSnapshot(b.id);
-  assert.equal(quotations.length, 1);
-  assert.equal(messages[0].quotation_id, quotation.id);
-  assert.equal(services.length, 2);
-
-  const offer = services.find(
-    (row: { event_day_id: string | null }) => row.event_day_id === null,
-  );
-
-  assert.ok(offer);
-  assert.equal(offer.id, quotation.items[0].id);
-  assert.equal(offer.added_by, "organizer");
-  assert.equal(offer.requested_hours, null);
-  assert.deepEqual(offer.offer, { ...hourlyPricing, totalHours: 2 });
-  const removed = await read(
-    await call(`${addOnsPath(b.id)}/${offer.id}`, "DELETE", {
-      expectedBookingUpdatedAt: bookingRequest.updatedAt,
-    }),
-    200,
-  );
-  assert.deepEqual(removed.bookingRequest.requestedServices, []);
-  const after = await matrixSnapshot(b.id);
-  assert.deepEqual(
-    after.services,
-    services.filter((row: { event_day_id: string | null }) => row.event_day_id),
-  );
-  assert.deepEqual(after.quotations, quotations);
-});
-
-test("closed inquiries and another booking cannot be changed through an add-on action", async () => {
-  const first = await quotationAddonsFixture();
-  const second = await quotationAddonsFixture();
-  const addonId = first.b.requestedServices[0].id;
-  const firstPath = `${addOnsPath(first.b.id)}/${addonId}`;
-  const secondPath = `${addOnsPath(second.b.id)}/${addonId}`;
-  const revision = { expectedBookingUpdatedAt: first.b.updatedAt };
-  await read(
-    await call(secondPath, "DELETE", {
-      expectedBookingUpdatedAt: second.b.updatedAt,
-    }),
-    404,
-  );
-
-  for (const status of ["declined", "cancelled"]) {
-    await pool.query("UPDATE booking_requests SET status = $1 WHERE id = $2", [
-      status,
-      first.b.id,
-    ]);
-    const before = await matrixSnapshot(first.b.id);
+test("stale and superseded offers reject customer responses", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const quotation = (
     await read(
-      await call(firstPath, "PATCH", {
-        ...revision,
-        pricing: hourlyPricing,
-        totalHours: 3,
-      }),
-      409,
-    );
-    await read(await call(firstPath, "DELETE", revision), 409);
-    assert.deepEqual(await matrixSnapshot(first.b.id), before);
-  }
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const edit = await fridayEdit(bookingId, friday);
+  await read(await edit(), 200);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+
+  const oldDay = quotation.days.find((day: any) => day.eventDayId === friday);
+
+  const reviews = await pool.query(
+    "select id from event_days_quotation_reviews where quotation_id=$1 and status='pending'",
+    [oldDay.id],
+  );
+  await saveDay(bookingId, friday);
+  await saveDay(bookingId, saturday);
+
+  const input = await sendInput(bookingId, [friday, saturday], {
+    [friday]: reviews.rows.map((r) => r.id),
+  });
+
+  const next = (
+    await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
+  ).quotation;
+  assert.equal(next.previousQuotationId, quotation.id);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+  const changed = (
+    await read(
+      await call(
+        `/quotations/${next.id}/response`,
+        "POST",
+        { action: "changes_requested", message: "Adjust the menu" },
+        customerCookie,
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(changed.customerResponse, "changes_requested");
+  assert.equal(changed.responseMessage, "Adjust the menu");
+});
+
+test("revised lines require a reason and allow named fees and discounts", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const fridayInput = draftInput(await prepare(bookingId, friday));
+
+  const extra = (
+    type: "fee" | "discount",
+    name: string,
+    amount: number,
+    order: number,
+  ) => ({
+    id: randomUUID(),
+    type,
+    name,
+    description: null,
+    packageId: null,
+    venueId: null,
+    serviceId: null,
+    fixedPriceMinor: amount,
+    includedHours: null,
+    hourlyRateMinor: null,
+    totalHours: null,
+    sortOrder: order,
+  });
+
+  const input = {
+    ...fridayInput,
+    items: [
+      ...fridayInput.items,
+      extra("fee", "Delivery", 10000, 1),
+      extra("discount", "Courtesy", 5000, 2),
+    ],
+  };
+  const saved = (
+    await read(await call(`${prefix(bookingId)}/draft`, "POST", input), 200)
+  ).draft;
+  await saveDay(bookingId, saturday);
+  const withoutReason = await sendInput(bookingId, [friday, saturday]);
+  const before = await persistedState(bookingId);
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", withoutReason),
+    400,
+  );
+  assert.deepEqual(await persistedState(bookingId), before);
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...input,
+      expectedDraftRevision: saved.revision,
+      items: saved.items,
+      revisionReason: "Delivery and courtesy discount",
+    }),
+    200,
+  );
+  const next = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await sendInput(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(next.previousQuotationId, original.id);
+  assert.equal(next.totalAmountMinor, 1105000);
+});
+
+test("concurrent day edit and revision never lose a pending review", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const original = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  const revision = await ready(bookingId, [friday, saturday]);
+  const edit = await fridayEdit(bookingId, friday);
+  const [edited, sent] = await Promise.all([
+    edit(),
+    call(`${prefix(bookingId)}/send`, "POST", revision),
+  ]);
+  await read(edited, 200);
+  assert.ok([200, 409].includes(sent.status));
+  const current = sent.ok ? (await sent.json()).quotation : original;
+
+  const currentDay = current.days.find((day: any) => day.eventDayId === friday);
+
+  const reviews = await pool.query(
+    "select change_type, status from event_days_quotation_reviews where quotation_id=$1",
+    [currentDay.id],
+  );
+  assert.deepEqual(reviews.rows, [{ change_type: "setup", status: "pending" }]);
 });

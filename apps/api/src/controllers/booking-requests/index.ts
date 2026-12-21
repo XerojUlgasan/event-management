@@ -1,8 +1,4 @@
 import {
-  attachBookingPackageRoute,
-  attachBookingPackageRouteHandler,
-} from "./attach-booking-package.js";
-import {
   getMyStatusHistoryRoute,
   getMyStatusHistoryRouteHandler,
   getAdminStatusHistoryRoute,
@@ -32,14 +28,6 @@ import {
   updateBookingCustomPackageRoute,
   updateBookingCustomPackageRouteHandler,
 } from "./update-booking-custom-package.js";
-import {
-  addBookingAddonRoute,
-  addBookingAddonRouteHandler,
-  editBookingAddonRoute,
-  editBookingAddonRouteHandler,
-  removeBookingAddonRoute,
-  removeBookingAddonRouteHandler,
-} from "./change-booking-addon.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { createMiddleware } from "hono/factory";
 import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
@@ -114,7 +102,6 @@ routes.openapi(getAdminBookingRequestRoute, getAdminBookingRequestRouteHandler);
 routes.openapi(updateBookingStatusRoute, updateBookingStatusRouteHandler);
 routes.openapi(getMyBookingPackageRoute, getMyBookingPackageRouteHandler);
 routes.openapi(getAdminBookingPackageRoute, getAdminBookingPackageRouteHandler);
-routes.openapi(attachBookingPackageRoute, attachBookingPackageRouteHandler);
 routes.openapi(
   getAdminBookingPackageHistoryRoute,
   getAdminBookingPackageHistoryRouteHandler,
@@ -127,9 +114,6 @@ routes.openapi(
   updateBookingCustomPackageRoute,
   updateBookingCustomPackageRouteHandler,
 );
-routes.openapi(addBookingAddonRoute, addBookingAddonRouteHandler);
-routes.openapi(editBookingAddonRoute, editBookingAddonRouteHandler);
-routes.openapi(removeBookingAddonRoute, removeBookingAddonRouteHandler);
 routes.route("/", quotationRoutes);
 
 export default routes;

@@ -667,34 +667,6 @@
   gap: 16px;
   align-items: flex-start;
 }
-.quotation-offer-hero {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-}
-.quotation-hero-total {
-  display: block;
-  font-family: var(--font-serif);
-  font-size: 44px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-.quotation-summary-lines {
-  display: grid;
-}
-.quotation-summary-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 24px;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-}
-.quotation-summary-line b:last-child {
-  text-align: right;
-}
 .quotation-item-note {
   display: block;
   margin-top: 2px;
@@ -819,12 +791,6 @@
 }
 
 @media (max-width: 800px) {
-  .quotation-summary-line {
-    grid-template-columns: 1fr;
-  }
-  .quotation-hero-total {
-    font-size: 36px;
-  }
   .quotation-builder {
     padding: 18px 16px 16px;
   }

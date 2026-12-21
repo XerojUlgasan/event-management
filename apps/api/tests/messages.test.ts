@@ -134,7 +134,10 @@ before(async () => {
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
 
-  async function session(role: string, name: string) {
+  async function session(
+    role: "admin" | "customer" | "super_admin",
+    name: string,
+  ) {
     const token = randomUUID();
     const user = await db
       .insertInto("users")
@@ -215,6 +218,16 @@ async function read(response: Response, status: number): Promise<any> {
   return response.status === 204 ? null : response.json();
 }
 
+async function existingOrganizerConversation(customerId: string) {
+  const { id } = await db
+    .insertInto("conversations")
+    .values({ customer_id: customerId, organizer_id: testOrganizerId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
 test("Realtime tokens are limited to the live session and requested receive scope", async (t) => {
   const originalKey = process.env.SUP_JWT_KEY;
   t.after(() => setTestConfig({ SUP_JWT_KEY: originalKey }));
@@ -230,8 +243,12 @@ test("Realtime tokens are limited to the live session and requested receive scop
   await db
     .insertInto("conversations")
     .values([
-      { id, customer_id: customerId },
-      { id: guestConversationId, guest_identity_id: guestIdentity.id },
+      { id, customer_id: customerId, organizer_id: testOrganizerId },
+      {
+        id: guestConversationId,
+        guest_identity_id: guestIdentity.id,
+        organizer_id: testOrganizerId,
+      },
     ])
     .execute();
   t.after(async () => {
@@ -268,6 +285,16 @@ test("Realtime tokens are limited to the live session and requested receive scop
 
   await read(await issue(id, otherCustomerCookie), 404);
   await read(await issue(guestConversationId, adminCookie), 404);
+  await read(await issue(id, adminCookie), 404);
+  await db
+    .insertInto("messages")
+    .values({
+      conversation_id: id,
+      sender_id: customerId,
+      sender_role: "customer",
+      body: "Open the conversation",
+    })
+    .execute();
   await read(await issue(id, customerCookie), 503);
   await read(await issueNotifications(customerCookie), 503);
 
@@ -358,8 +385,12 @@ test("read receipts mark only incoming messages through a saved keyset boundary"
   await db
     .insertInto("conversations")
     .values([
-      { id: conversationId, customer_id: customerId },
-      { id: otherId, customer_id: customerId },
+      {
+        id: conversationId,
+        customer_id: customerId,
+        organizer_id: testOrganizerId,
+      },
+      { id: otherId, customer_id: customerId, organizer_id: testOrganizerId },
     ])
     .execute();
   t.after(async () => {
@@ -453,8 +484,18 @@ test("customer request IDs replay safely and reject collisions", async () => {
   await db
     .insertInto("conversations")
     .values([
-      { id: ids[0], customer_id: customerId, ai_enabled: false },
-      { id: ids[1], customer_id: customerId, ai_enabled: false },
+      {
+        id: ids[0],
+        customer_id: customerId,
+        ai_enabled: false,
+        organizer_id: testOrganizerId,
+      },
+      {
+        id: ids[1],
+        customer_id: customerId,
+        ai_enabled: false,
+        organizer_id: testOrganizerId,
+      },
       { id: ids[2], customer_id: otherCustomerId, ai_enabled: false },
     ])
     .execute();
@@ -672,6 +713,7 @@ test("customer and admin conversations enforce roles and validate messages", asy
     200,
   );
   assert.equal(again.conversation.id, empty.conversation.id);
+  assert.equal(empty.conversation.organizerId, null);
 
   await read(
     await call(
@@ -707,11 +749,12 @@ test("customer and admin conversations enforce roles and validate messages", asy
     403,
   );
 
+  const conversationId = await existingOrganizerConversation(customerId);
   const sent = await read(
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "  Hello team  " },
+      { body: "  Hello team  ", conversationId },
       customerCookie,
     ),
     201,
@@ -732,13 +775,13 @@ test("customer and admin conversations enforce roles and validate messages", asy
     200,
   );
   assert.equal(list.conversations.length, 1);
-  assert.equal(list.conversations[0].id, empty.conversation.id);
+  assert.equal(list.conversations[0].id, conversationId);
   assert.equal(list.conversations[0].unreadCount, 1);
   assert.equal(list.conversations[0].lastMessage.body, "Hello team");
 
   const thread = await read(
     await call(
-      `/admin/conversations/${empty.conversation.id}`,
+      `/admin/conversations/${conversationId}`,
       "GET",
       undefined,
       adminCookie,
@@ -760,7 +803,7 @@ test("customer and admin conversations enforce roles and validate messages", asy
 
   const reply = await read(
     await call(
-      `/admin/conversations/${empty.conversation.id}/messages`,
+      `/admin/conversations/${conversationId}/messages`,
       "POST",
       { body: " We can help " },
       adminCookie,
@@ -778,7 +821,12 @@ test("customer and admin conversations enforce roles and validate messages", asy
   assert.equal(customerListAfterReply.conversations[0].unreadCount, 1);
 
   const customerThread = await read(
-    await call("/messages/conversation", "GET", undefined, customerCookie),
+    await call(
+      `/messages/conversations/${conversationId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
     200,
   );
   assert.deepEqual(
@@ -800,7 +848,7 @@ test("customer and admin conversations enforce roles and validate messages", asy
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "One more question" },
+      { body: "One more question", conversationId },
       customerCookie,
     ),
     201,
@@ -820,12 +868,13 @@ test("conversations are isolated per customer and unknown ids return 404", async
   );
   assert.equal(other.conversation.customerId, otherCustomerId);
   assert.equal(other.messages.length, 0);
+  const conversationId = await existingOrganizerConversation(otherCustomerId);
 
   await read(
     await call(
       "/messages/conversation/messages",
       "POST",
-      { body: "Second customer here" },
+      { body: "Second customer here", conversationId },
       otherCustomerCookie,
     ),
     201,
@@ -849,6 +898,15 @@ test("conversations are isolated per customer and unknown ids return 404", async
     mine.messages.every(
       (message: any) => message.body !== "Second customer here",
     ),
+  );
+  await read(
+    await call(
+      `/messages/conversations/${conversationId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    404,
   );
 
   await read(
@@ -876,6 +934,15 @@ test("customers can start a separate conversation without losing the previous on
     await call("/messages/conversation", "GET", undefined, otherCustomerCookie),
     200,
   );
+  await read(
+    await call(
+      "/messages/conversation/messages",
+      "POST",
+      { body: "An earlier planning question" },
+      otherCustomerCookie,
+    ),
+    201,
+  );
   const created = await read(
     await call("/messages/conversations", "POST", {}, otherCustomerCookie),
     201,
@@ -890,36 +957,43 @@ test("customers can start a separate conversation without losing the previous on
   assert.equal(current.messages.length, 0);
   const old = await read(
     await call(
-      `/admin/conversations/${previous.conversation.id}`,
+      `/messages/conversations/${previous.conversation.id}`,
       "GET",
       undefined,
-      adminCookie,
+      otherCustomerCookie,
     ),
     200,
   );
   assert.ok(
     old.messages.some(
-      (message: any) => message.body === "Second customer here",
+      (message: any) => message.body === "An earlier planning question",
     ),
   );
 });
 
 test("old general threads stay available", async () => {
+  const conversationId = await existingOrganizerConversation(chatCustomerId);
   const thread = await read(
-    await call("/messages/conversation", "GET", undefined, chatCustomerCookie),
+    await call(
+      `/messages/conversations/${conversationId}`,
+      "GET",
+      undefined,
+      chatCustomerCookie,
+    ),
     200,
   );
 
   for (const field of [
-    "packageId",
-    "packageName",
     "bookingRequestId",
     "eventType",
     "eventStartsAt",
     "eventEndsAt",
-    "guestCount",
   ]) {
     assert.equal(thread.conversation[field], null);
+  }
+
+  for (const field of ["packageId", "packageName", "guestCount"]) {
+    assert.equal(field in thread.conversation, false);
   }
 
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
@@ -983,6 +1057,72 @@ test("old general threads stay available", async () => {
   );
 });
 
+test("multi-day booking appears once in the organizer inbox", async () => {
+  const booking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          submissionKey: randomUUID(),
+          eventType: "Wedding",
+          requestedDays: [
+            { date: "2099-02-02", packageId, guestCount: 50 },
+            { date: "2099-02-01", packageId, guestCount: 80 },
+          ],
+          timeZone: "Asia/Manila",
+          contactName: "Customer",
+          phoneNumber: "09123456789",
+        },
+        chatCustomerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+  const customerList = await read(
+    await call("/messages/conversations", "GET", undefined, chatCustomerCookie),
+    200,
+  );
+
+  const linked = customerList.conversations.find(
+    (row: any) => row.bookingRequestId === booking.id,
+  );
+
+  assert.ok(linked);
+  assert.equal(linked.eventPreferredDate, "2099-02-01");
+  await read(
+    await call(
+      "/messages/conversation/messages",
+      "POST",
+      {
+        body: "Two event days",
+        conversationId: linked.id,
+      },
+      chatCustomerCookie,
+    ),
+    201,
+  );
+  const organizerList = await read(
+    await call("/admin/conversations", "GET", undefined, adminCookie),
+    200,
+  );
+  assert.equal(
+    organizerList.conversations.filter((row: any) => row.id === linked.id)
+      .length,
+    1,
+  );
+  const foreign = await read(
+    await call(
+      `/messages/conversations?bookingRequestId=${booking.id}`,
+      "GET",
+      undefined,
+      otherCustomerCookie,
+    ),
+    200,
+  );
+  assert.equal(foreign.conversations.length, 0);
+});
+
 test("old booking conversations remain available", async () => {
   for (const pastEnd of [false, true]) {
     const booking = (
@@ -991,11 +1131,10 @@ test("old booking conversations remain available", async () => {
           "/booking-requests",
           "POST",
           {
-            packageId,
+            submissionKey: randomUUID(),
             eventType: "Wedding",
-            requestedDays: [{ date: "2099-01-02" }],
+            requestedDays: [{ date: "2099-01-02", packageId, guestCount: 80 }],
             timeZone: "Asia/Manila",
-            guestCount: 80,
             contactName: "Customer",
             phoneNumber: "09123456789",
           },
@@ -1019,19 +1158,19 @@ test("old booking conversations remain available", async () => {
 
     assert.ok(linked);
     assert.equal(linked.eventPreferredDate, "2099-01-02");
-    const byReference = await read(
+    const byBooking = await read(
       await call(
-        `/messages/conversations?reference=${encodeURIComponent(booking.reference)}`,
+        `/messages/conversations?bookingRequestId=${booking.id}`,
         "GET",
         undefined,
         chatCustomerCookie,
       ),
       200,
     );
-    assert.equal(byReference.conversations[0]?.id, linked.id);
+    assert.equal(byBooking.conversations[0]?.id, linked.id);
     const otherLookup = await read(
       await call(
-        `/messages/conversations?reference=${encodeURIComponent(booking.reference)}`,
+        `/messages/conversations?bookingRequestId=${booking.id}`,
         "GET",
         undefined,
         otherCustomerCookie,
@@ -1039,6 +1178,17 @@ test("old booking conversations remain available", async () => {
       200,
     );
     assert.equal(otherLookup.conversations.length, 0);
+    assert.equal(
+      (
+        await call(
+          "/messages/conversations?bookingRequestId=invalid",
+          "GET",
+          undefined,
+          chatCustomerCookie,
+        )
+      ).status,
+      400,
+    );
     const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
     await db
       .updateTable("conversations")
@@ -1051,7 +1201,7 @@ test("old booking conversations remain available", async () => {
       await db
         .updateTable("event_days")
         .set({
-          day: new Intl.DateTimeFormat("en-CA", {
+          event_date: new Intl.DateTimeFormat("en-CA", {
             timeZone: booking.timeZone,
           }).format(start),
           starts_at: start,
@@ -1188,7 +1338,7 @@ test("message routes appear in the OpenAPI document", async () => {
   assert.ok(spec.paths["/v1/admin/conversations/{id}/messages"].post);
 });
 
-test("admin conversation pages include empty threads and order by precise update time and id", async () => {
+test("admin conversation pages hide empty threads and order by precise update time and id", async () => {
   const ids = Array.from({ length: 31 }, () => randomUUID())
     .sort()
     .reverse();
@@ -1198,6 +1348,7 @@ test("admin conversation pages include empty threads and order by precise update
     .values(
       ids.map((id) => ({
         id,
+        organizer_id: testOrganizerId,
         customer_id: customerId,
         updated_at: new Date("2090-01-01T00:00:00.000Z"),
       })),
@@ -1212,12 +1363,14 @@ test("admin conversation pages include empty threads and order by precise update
   );
   await db
     .insertInto("messages")
-    .values({
-      conversation_id: ids[0],
-      sender_id: customerId,
-      sender_role: "customer",
-      body: "Page preview",
-    })
+    .values(
+      ids.slice(0, -1).map((id) => ({
+        conversation_id: id,
+        sender_id: customerId,
+        sender_role: "customer",
+        body: "Page preview",
+      })),
+    )
     .execute();
 
   await read(
@@ -1251,9 +1404,10 @@ test("admin conversation pages include empty threads and order by precise update
   } while (cursor);
 
   assert.deepEqual(
-    pages.slice(0, 31).map((item: any) => item.id),
-    ids,
+    pages.slice(0, 30).map((item: any) => item.id),
+    ids.slice(0, -1),
   );
+  assert.ok(!pages.some((item) => item.id === ids.at(-1)));
   assert.equal(new Set(pages.map((item: any) => item.id)).size, pages.length);
 
   const preview = pages.find((item: any) => item.id === ids[0]);
@@ -1261,10 +1415,6 @@ test("admin conversation pages include empty threads and order by precise update
   assert.equal(preview.lastMessage.body, "Page preview");
   assert.equal(preview.unreadCount, 1);
 
-  const empty = pages.find((item: any) => item.id === ids[1]);
-
-  assert.equal(empty.lastMessage, null);
-  assert.equal(empty.unreadCount, 0);
   await db.deleteFrom("conversations").where("id", "in", ids).execute();
 });
 
@@ -1322,6 +1472,7 @@ test("customer conversation and thread pages are bounded, scoped, and keep preci
     .values(
       conversations.map((id) => ({
         id,
+        organizer_id: testOrganizerId,
         customer_id: chatCustomerId,
         updated_at: new Date("2091-01-01T00:00:00Z"),
       })),

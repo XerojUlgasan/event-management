@@ -24,11 +24,13 @@ export function createPackageData(
   content: Content,
   slug: string,
   now: Date,
+  organizerId?: string,
 ) {
   return db
     .insertInto("packages")
     .values({
       ...packageColumns(content, slug),
+      ...(organizerId ? { organizer_id: organizerId } : {}),
       created_at: now,
       updated_at: now,
       published_at: now,

@@ -7,13 +7,17 @@ import { idParams } from "./schemas.js";
 import { errors, json } from "./http.js";
 import { paginationQuerySchema } from "../../utils/pagination.js";
 import { getBookingPackageHistoryService } from "../../services/booking-requests/get-booking-package-history.js";
+import { bookingPackageDayQuery } from "./get-booking-package.js";
 
 export const getAdminBookingPackageHistoryRoute = createRoute({
   method: "get",
   path: "/admin/booking-requests/{id}/package-history",
   middleware: [authorizeManagedBooking] as const,
   tags: ["Booking requests"],
-  request: { params: idParams, query: paginationQuerySchema },
+  request: {
+    params: idParams,
+    query: paginationQuerySchema.extend(bookingPackageDayQuery.shape),
+  },
   responses: {
     200: {
       content: json(
@@ -48,6 +52,7 @@ export const getAdminBookingPackageHistoryRouteHandler: AppRouteHandler<
     c.get("db"),
     c.req.valid("param").id,
     c.req.valid("query"),
+    c.get("organizer")?.id,
   );
 
   if (!history) return jsonError(c, "Booking request not found", 404);

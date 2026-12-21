@@ -1,7 +1,6 @@
 import { sql } from "kysely";
 import { nextBookingRevision } from "../booking-requests/booking-revision.js";
 import { withConversationActivity } from "./activity.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { hashSessionToken } from "../../utils/session.js";
 import {
   assertGuestActive,
@@ -19,13 +18,16 @@ export function claimGuestConversationData(
     if (!token) throw new GuestChatError(404, "Conversation not found");
 
     const conversation = await trx
-      .selectFrom("conversations")
-      .selectAll()
-      .where("id", "=", id)
-      .forUpdate()
+      .selectFrom("conversations as c")
+      .innerJoin("organizers as o", "o.id", "c.organizer_id")
+      .selectAll("c")
+      .select("o.slug as organizer_slug")
+      .where("c.id", "=", id)
+      .forUpdate("c")
       .executeTakeFirst();
 
-    if (!conversation) throw new GuestChatError(404, "Conversation not found");
+    if (!conversation?.organizer_id)
+      throw new GuestChatError(404, "Conversation not found");
 
     const identityId =
       conversation.guest_identity_id ?? conversation.claimed_guest_identity_id;
@@ -41,6 +43,11 @@ export function claimGuestConversationData(
 
     if (!identity) throw new GuestChatError(404, "Conversation not found");
 
+    const claimed = {
+      conversationId: id,
+      organizerSlug: conversation.organizer_slug,
+    };
+
     if (conversation.customer_id) {
       if (
         conversation.customer_id !== customerId ||
@@ -48,7 +55,7 @@ export function claimGuestConversationData(
       )
         throw new GuestChatError(404, "Conversation not found");
 
-      return { conversationId: id };
+      return claimed;
     }
 
     assertGuestActive(await withConversationActivity(trx, conversation));
@@ -58,7 +65,7 @@ export function claimGuestConversationData(
         customer_id: customerId,
         claimed_guest_identity_id: identity.id,
         guest_identity_id: null,
-        updated_at: sql<Date>`case when ${organizerAssistantPredicate("ai_handoff")} then clock_timestamp() else updated_at end`,
+        updated_at: sql<Date>`clock_timestamp()`,
       })
       .where("id", "=", id)
       .execute();
@@ -68,12 +75,13 @@ export function claimGuestConversationData(
         .updateTable("booking_requests")
         .set({ customer_id: customerId, updated_at: nextBookingRevision })
         .where("id", "=", conversation.booking_request_id)
+        .where("organizer_id", "=", conversation.organizer_id)
         .where("submitted_at", "is", null)
         .where("customer_id", "is", null)
         .returning("id")
         .executeTakeFirstOrThrow();
 
     // Guest human messages retain their original provenance and NULL sender IDs.
-    return { conversationId: id };
+    return claimed;
   });
 }

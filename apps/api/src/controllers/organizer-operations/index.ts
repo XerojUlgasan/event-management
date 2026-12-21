@@ -29,15 +29,15 @@ import {
 import {
   getOrganizerQuotationService,
   listOrganizerQuotationsService,
-  listOrganizerScheduleService,
-} from "../../services/booking-requests/list-organizer-operations.js";
+} from "../../services/booking-requests/list-organizer-quotations.js";
+import { listOrganizerScheduleService } from "../../services/booking-requests/list-organizer-operations.js";
 import { registerInquiryQuotationRoutes } from "./inquiry-quotations.js";
 import { requireOrganizerManagement } from "./access.js";
 import { registerInquiryDeskRoutes } from "./inquiry-desk.js";
 import { registerEventPreparationRoutes } from "./event-preparation.js";
 import { organizerReplyBodySchema } from "../messages/inquiry-reply.js";
 import { registerInquiryWorkflowRoutes } from "./inquiry-workflow.js";
-import { quotationSchema } from "../quotations/schemas.js";
+import { bookingQuotationSchema } from "@event-management/contracts/quotations";
 
 import {
   readOrganizerSubscription,
@@ -222,6 +222,8 @@ routes.openapi(
 const quotationSummarySchema = z.object({
   id: z.uuid(),
   inquiryId: z.uuid(),
+  eventDayId: z.uuid(),
+  eventDate: z.iso.date(),
   eventType: z.string().nullable(),
   contactName: z.string().nullable(),
   version: z.number(),
@@ -271,21 +273,10 @@ routes.openapi(
       ...errors,
       200: success(
         quotationSummarySchema.extend({
-          baseAmountMinor: quotationSchema.shape.baseAmountMinor,
-          scope: quotationSchema.shape.scope,
           conversationId: z.uuid().nullable(),
-          previousVersion: quotationSchema.shape.version.nullable(),
-          revisionReason: quotationSchema.shape.revisionReason,
+          previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
-          items: z.array(
-            z.object({
-              id: z.uuid(),
-              description: z.string(),
-              direction: z.enum(["add", "deduct"]),
-              amountMinor: z.number().int().nullable(),
-              eventDayId: z.uuid().nullable().optional(),
-            }),
-          ),
+          days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",
       ),

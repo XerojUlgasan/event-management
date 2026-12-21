@@ -14,9 +14,10 @@ export function ConversationInquiryAction({
   onClick: () => void;
 }) {
   if (
-    conversation.organizerId &&
-    conversation.organizerSlug &&
-    (!conversation.customerId || conversation.isOrganizerAssistant)
+    !conversation.organizerId ||
+    !conversation.organizerSlug ||
+    !conversation.customerId ||
+    conversation.isOrganizerAssistant
   )
     return null;
 
@@ -43,8 +44,8 @@ export function ConversationEventInquiry({
   onSubmitted,
 }: {
   conversationId: string;
-  organizerId?: string;
-  organizerSlug?: string;
+  organizerId: string | null;
+  organizerSlug: string | null;
   onClose: () => void;
   onSubmitted: (conversationId: string) => void;
 }) {

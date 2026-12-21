@@ -57,11 +57,20 @@ export function PackageEditor({
   initial,
   onClose,
   onSaved,
+  onSave,
   saveCustom,
+  organizerSlug,
+  catalogScope,
 }: {
   initial: AdminPackage | null;
+  organizerSlug?: string;
+  catalogScope?: "organizer";
   onClose: () => void;
   onSaved: () => void;
+  onSave?: (
+    content: PackageContent,
+    thumbnailMediaId: string | null | undefined,
+  ) => Promise<void>;
   saveCustom?: (
     content: PackageContent,
     thumbnailMediaId?: string | null,
@@ -72,16 +81,14 @@ export function PackageEditor({
   const [prepared, setPrepared] = useState(false);
 
   // Seed the preview URL from the existing imageUrl when editing.
-  const thumbnail = useThumbnail(
-    initial ? (packageImageSrc(initial.imageUrl ?? null) ?? null) : null,
-  );
+  const thumbnail = useThumbnail(initial?.imageUrl, organizerSlug);
 
   const cancel = () => {
     thumbnail.cancelAndCleanup();
     onClose();
   };
 
-  if (!initial && !prepared) {
+  if (saveCustom && !initial && !prepared) {
     return (
       <CatalogCreateDialog
         entity="package"
@@ -122,39 +129,59 @@ export function PackageEditor({
           : draft
       }
       entity="package"
+      organizerSlug={organizerSlug}
+      catalogScope={saveCustom ? undefined : catalogScope}
+      thumbnail={saveCustom ? undefined : thumbnail}
+      setupMetadata={
+        !initial && !saveCustom
+          ? (content) => [
+              {
+                label: "Total price",
+                value: content.price.amountMinor
+                  ? priceLabel(content.price).replace(/ total$/, "")
+                  : "—",
+              },
+              { label: "Max. guests", value: content.maxGuests || "—" },
+            ]
+          : undefined
+      }
       privateProposal={!!saveCustom}
       saveLabel={saveCustom ? "Save private package" : undefined}
-      onClose={cancel}
+      onClose={saveCustom ? cancel : onClose}
       onSaved={onSaved}
       uploadingThumbnail={thumbnail.uploading}
       validate={validatePackageDetails}
       onSave={async (content) => {
-        const thumbnailId = thumbnail.mediaIdRef.current;
+        const thumbnailId = thumbnail.mediaId;
 
         if (saveCustom) {
           try {
             await saveCustom(content, thumbnailId);
+            thumbnail.finish(content.sections);
           } catch (error) {
             if (error instanceof ApiError && error.status === 409)
               thumbnail.cancelAndCleanup();
 
             throw error;
           }
+        } else if (onSave) {
+          await onSave(content, thumbnailId);
         } else if (initial)
           await updatePackage(
             initial.id,
             content,
             initial.updatedAt,
             thumbnailId,
+            organizerSlug,
           );
-        else await createPackage(content, thumbnailId);
+        else await createPackage(content, thumbnailId, organizerSlug);
       }}
       renderDetails={(content, setContent) => (
         <PackageDetailsFields
           content={content}
           onChange={setContent}
           privateProposal={!!saveCustom}
-          thumbnail={thumbnail}
+          thumbnail={saveCustom ? thumbnail : undefined}
         />
       )}
       renderPreview={(content, mode) =>

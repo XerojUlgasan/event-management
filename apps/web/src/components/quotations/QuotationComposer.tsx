@@ -1,1211 +1,844 @@
-import { InquirySelections } from "../booking-requests/InquirySelections";
-import { BookingOfferAddons } from "../booking-requests/BookingOfferAddons";
-import type { InquiryQuoteContext } from "./InquiryQuoteSummary";
-import { QuotationEventScope } from "./QuotationEventScope";
-import { InquiryQuoteLayout } from "./InquiryQuoteLayout";
 import {
-  Fragment,
   useEffect,
-  useId,
   useRef,
   useState,
-  type ReactNode,
+  useImperativeHandle,
+  type Ref,
 } from "react";
+import type {
+  BookingQuotation,
+  QuotationItemInput,
+  QuotationPreparation,
+  SendQuotationInput,
+} from "@event-management/contracts/quotations";
+import { MAX_QUOTATION_ITEMS } from "@event-management/contracts/quotations";
 import {
-  Badge,
   Button,
-  FormField,
+  Dialog,
   Icon,
   Input,
+  Select,
   Textarea,
-  useNotifications,
+  Tabs,
 } from "@event-management/ui";
 import {
-  MAX_QUOTATION_AMOUNT_MINOR,
-  MAX_QUOTATION_DESCRIPTION_LENGTH,
-  MAX_QUOTATION_ITEMS,
-  hasPricedQuotationItem,
-  MAX_QUOTATION_REASON_LENGTH,
-  type ManualQuotationItem,
-  type Quotation,
-  type QuotationAddonItem,
-  type QuotationItem,
-  type QuotationPreparation,
-  type SendQuotationInput,
-} from "@event-management/contracts/quotations";
-import { CapacityNotice } from "../booking-requests/BookingRequestDisplay";
-import { getOrganizerInquiry } from "../../lib/data/booking-requests/organizer-operations";
-import {
-  getAdminBookingRequest,
-  type BookingRequest,
-} from "../../lib/data/booking-requests/requests";
-import {
+  getQuotationComparison,
   prepareQuotation,
   saveQuotationDraft,
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
-import { matchesSentQuotation } from "../../lib/data/quotations/quote-arrangements";
-import { ApiError } from "../../lib/http/request";
-import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
-import {
-  bookingHoursLabel,
-  centavosToPesos,
-  formatPesosFromMinor,
-  formatSignedPesosFromMinor,
-  pesosToCentavos,
-} from "../../lib/utils/formatting/money";
+import { QuoteLine, quoteMoney as formatPesosFromMinor } from "./QuoteLine";
+import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 
-function chargeAmount(line: QuotationItem) {
-  if (line.amountMinor === null || line.addon?.requiresRemoval)
-    return "Incomplete";
+export type QuotationDraftNavigation = {
+  requestLeave: (proceed: () => void) => void;
+};
 
-  return formatSignedPesosFromMinor(
-    line.direction === "deduct" ? -line.amountMinor : line.amountMinor,
-  );
+import "../../styles/workspaces/organizer/booking-quotation-editor.css";
+
+type Day = { id: string; date: string };
+
+type State = {
+  preparation: QuotationPreparation;
+  items: QuotationItemInput[];
+  reason: string;
+  pendingIds: string[];
+  reviewed: boolean;
+  dirty: boolean;
+};
+
+type Props = {
+  navigationRef?: Ref<QuotationDraftNavigation>;
+  onOpenPlanning?: (id: string) => void;
+  onClose?: () => void;
+  bookingId: string;
+  organizerId: string;
+  days: Day[];
+  currentOffer: BookingQuotation | null;
+  onSent: (quotation: BookingQuotation) => void;
+};
+
+type Adjustment = {
+  type: "fee" | "discount";
+  index?: number;
+  name: string;
+  amount: string;
+};
+
+function minor(value: string): number | null {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
+
+  const [whole, fraction = ""] = value.trim().split(".");
+  const amount = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+
+  return Number.isSafeInteger(amount) ? amount : null;
 }
 
-function quotationAmounts(base: number, items: QuotationItem[]) {
-  const additions = items.reduce(
-    (sum, line) =>
-      sum + (line.direction === "add" ? (line.amountMinor ?? 0) : 0),
+function money(value: number | null) {
+  return value == null ? "" : (value / 100).toFixed(2);
+}
+
+function itemAmount(item: QuotationItemInput) {
+  const extra =
+    item.type === "service" &&
+    item.hourlyRateMinor != null &&
+    item.totalHours != null
+      ? Math.max(0, item.totalHours - (item.includedHours ?? 0)) *
+        item.hourlyRateMinor
+      : 0;
+
+  return (item.fixedPriceMinor ?? 0) + extra;
+}
+
+function total(items: QuotationItemInput[]) {
+  return items.reduce(
+    (sum, item) => sum + itemAmount(item) * (item.type === "discount" ? -1 : 1),
     0,
   );
-
-  const deductions = items.reduce(
-    (sum, line) =>
-      sum + (line.direction === "deduct" ? (line.amountMinor ?? 0) : 0),
-    0,
-  );
-
-  const total = base + additions - deductions;
-
-  return { base, additions, deductions, total };
 }
-
-function QuotationAmounts({
-  base,
-  additions,
-  deductions,
-  total,
-  incomplete,
-}: ReturnType<typeof quotationAmounts> & { incomplete: boolean }) {
-  return (
-    <>
-      <div className="quotation-math" aria-live="polite">
-        <div>
-          <span>Package base</span>
-          <span>{formatPesosFromMinor(base)}</span>
-        </div>
-        <div>
-          <span>Additions</span>
-          <span>{formatSignedPesosFromMinor(additions)}</span>
-        </div>
-        <div>
-          <span>Deductions</span>
-          <span className="quotation-amount-deduct">
-            {formatSignedPesosFromMinor(-deductions)}
-          </span>
-        </div>
-        <div className="quotation-math-grand">
-          <span>Offer total</span>
-          <span>{incomplete ? "Incomplete" : formatPesosFromMinor(total)}</span>
-        </div>
-      </div>
-      {!incomplete && (total < 0 || total > MAX_QUOTATION_AMOUNT_MINOR) && (
-        <p className="quotation-negative-warn" role="alert">
-          {total < 0
-            ? "The total is below zero. Raise an amount or remove a deduction before sending."
-            : "The total exceeds the maximum quotation amount. Adjust the charges before sending."}
-        </p>
-      )}
-    </>
-  );
-}
-
-const adjustmentOptions = [
-  { direction: "add", kind: "addition", icon: "plus", label: "Add a fee" },
-  {
-    direction: "deduct",
-    kind: "deduction",
-    icon: "minus",
-    label: "Apply a discount",
-  },
-] as const;
-
-function QuotationAdjustmentFields({
-  line,
-  onChange,
-  descriptionError,
-}: {
-  line: ManualQuotationItem;
-  onChange: (patch: Partial<ManualQuotationItem>) => void;
-  descriptionError?: string;
-}) {
-  const directionGroup = useId();
-
-  return (
-    <div className="quotation-adjustment-fields">
-      <FormField
-        label="Description"
-        className="quotation-adjustment-description"
-        error={descriptionError}
-      >
-        {(props) => (
-          <Input
-            {...props}
-            maxLength={MAX_QUOTATION_DESCRIPTION_LENGTH}
-            value={line.description}
-            onChange={(event) => onChange({ description: event.target.value })}
-          />
-        )}
-      </FormField>
-      <FormField label="Amount (PHP)">
-        {(props) => (
-          <Input
-            {...props}
-            type="number"
-            inputMode="decimal"
-            min="0.01"
-            step="0.01"
-            max={centavosToPesos(MAX_QUOTATION_AMOUNT_MINOR)}
-            value={centavosToPesos(line.amountMinor) || ""}
-            onChange={(event) =>
-              onChange({
-                amountMinor: pesosToCentavos(Number(event.target.value)),
-              })
-            }
-          />
-        )}
-      </FormField>
-      <fieldset className="quotation-adjustment-direction">
-        <legend className="sr-only">Effect on the total</legend>
-        <div className="quotation-adjustment-options">
-          {adjustmentOptions.map(({ direction, kind, icon, label }) => (
-            <label key={direction} title={label}>
-              <Input
-                variant="plain"
-                type="radio"
-                name={directionGroup}
-                value={direction}
-                aria-label={label}
-                checked={line.direction === direction}
-                onChange={() => onChange({ direction, kind })}
-              />
-              <span>
-                <Icon name={icon} />
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-    </div>
-  );
-}
-
-type Operation = "prepare" | "send" | "package" | "draft";
 
 export function QuotationComposer({
-  inquiryQuote,
+  navigationRef,
+  onClose,
+  onOpenPlanning,
   bookingId,
-  currentOffer,
   organizerId,
-  bookingRevision,
-  planningRevision = 0,
-  onCancel,
+  days,
+  currentOffer,
   onSent,
-  onRefresh,
-  onOfferChanged,
-  onBusyChange,
-  onDraftSaved,
-  versionAction,
-}: {
-  bookingId: string;
-  inquiryQuote?: InquiryQuoteContext;
-  organizerId?: string;
-  bookingRevision?: string;
-  planningRevision?: number;
-  currentOffer: Quotation | null;
-  onCancel: () => void;
-  onSent: (quotation: Quotation) => void;
-  onRefresh: () => Promise<void>;
-  onOfferChanged: () => void;
-  onBusyChange: (busy: boolean) => void;
-  onDraftSaved?: () => void;
-  versionAction?: ReactNode;
-}) {
-  const { notify, notifyError } = useNotifications();
-  const [inquiry, setInquiry] = useState<BookingRequest>();
-  const [preparation, setPreparation] = useState<QuotationPreparation>();
-  const [preparedPlanningRevision, setPreparedPlanningRevision] =
-    useState(planningRevision);
-  const [localManualItems, setLocalManualItems] =
-    useState<ManualQuotationItem[]>();
-  const [editing, setEditing] = useState<ManualQuotationItem | null>(null);
-  const [applyAttempted, setApplyAttempted] = useState(false);
-  const [terms, setTerms] = useState<string>();
-  const [localReason, setReason] = useState<string>();
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [operation, setOperation] = useState<Operation | null>(null);
-  const [needsReview, setNeedsReview] = useState(false);
-  const [draftConflict, setDraftConflict] = useState(false);
-  const [offerConflict, setOfferConflict] = useState(false);
+}: Props) {
+  const [states, setStates] = useState<Record<string, State>>({});
+  const [selected, setSelected] = useState(days[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [reviewMessage, setReviewMessage] = useState("");
-  const generation = useRequestGeneration();
-  const inFlight = useRef<Operation | null>(null);
-  const sourceKey = JSON.stringify([
-    planningRevision,
-    bookingRevision,
-    currentOffer?.id,
-    currentOffer?.updatedAt,
-  ]);
-  const requestedSource = useRef(sourceKey);
-  const attempt = useRef<{ contents: string; requestId: string } | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const reviewBookingRef = useRef<HTMLButtonElement>(null);
-  const focusSentAction = useRef(false);
-  const editorOpener = useRef<HTMLButtonElement>(null);
-  const editorRef = useRef<HTMLElement>(null);
-  const composerId = useId();
-  const editorId = useId();
+  const [adjustment, setAdjustment] = useState<Adjustment | null>(null);
+  const [review, setReview] = useState(false);
+  const [requiredPayment, setRequiredPayment] = useState(true);
+  const [paymentType, setPaymentType] = useState<"percentage" | "fixed">(
+    "percentage",
+  );
+  const [paymentValue, setPaymentValue] = useState("20");
+  const [expiry, setExpiry] = useState("7");
+  const [terms, setTerms] = useState(currentOffer?.terms ?? "");
+  const [loading, setLoading] = useState(true);
+  const flight = useRef(false);
+  const attempt = useRef<{ body: string; id: string } | null>(null);
 
-  function begin(kind: Operation) {
-    if (inFlight.current) return null;
+  const [leave, setLeave] = useState<() => void>();
+  const [undo, setUndo] = useState<{
+    day: string;
+    item: QuotationItemInput;
+    index: number;
+  }>();
+  function requestLeave(proceed: () => void) {
+    if (flight.current) return;
 
-    inFlight.current = kind;
-    setOperation(kind);
-    onBusyChange(true);
-    const ticket = generation.current();
-
-    return () => generation.isCurrent(ticket);
+    if (Object.values(states).some((day) => day.dirty)) setLeave(() => proceed);
+    else proceed();
   }
-
-  function finish() {
-    inFlight.current = null;
-    setOperation(null);
-    onBusyChange(false);
-  }
-
-  async function loadPreparation(refresh = false) {
-    const isCurrent = begin("prepare");
-
-    if (!isCurrent) return;
-
-    requestedSource.current = sourceKey;
-    setError("");
-
-    try {
-      if (refresh) await onRefresh();
-
-      if (!isCurrent()) return;
-
-      const [{ preparation: next }, { bookingRequest }] = await Promise.all([
-        prepareQuotation(bookingId, organizerId),
-        organizerId
-          ? getOrganizerInquiry(organizerId, bookingId)
-          : getAdminBookingRequest(bookingId),
-      ]);
-
-      if (!isCurrent()) return;
-
-      setPreparation(next);
-      setPreparedPlanningRevision(planningRevision);
-
-      if (organizerId) setInquiry(bookingRequest);
-
-      const remoteDraftChanged =
-        preparation && next.draft?.revision !== preparation.draft?.revision;
-      const hasLocalEdits =
-        localManualItems !== undefined ||
-        terms !== undefined ||
-        localReason !== undefined ||
-        dialogOpen;
-      const competingDraft = remoteDraftChanged && hasLocalEdits;
-
-      if (competingDraft) setDraftConflict(true);
-
-      setNeedsReview(
-        bookingRequest.updatedAt !== next.expectedBookingUpdatedAt,
-      );
-      const previousOffer = preparation
-        ? preparation.currentOffer
-        : currentOffer;
-      const offerChanged =
-        previousOffer?.id !== next.currentOffer?.id ||
-        previousOffer?.updatedAt !== next.currentOffer?.updatedAt;
-
-      if (offerChanged) {
-        if (inquiryQuote?.arrangementEditor && preparation && hasLocalEdits)
-          setOfferConflict(true);
-
-        if (!inquiryQuote?.arrangementEditor && !next.draft) setReason("");
-
-        onOfferChanged();
-      }
-
-      if (
-        refresh ||
-        offerChanged ||
-        competingDraft ||
-        planningRevision !== preparedPlanningRevision
-      ) {
-        setReviewMessage(
-          competingDraft
-            ? "Another editor updated the saved draft while you were editing."
-            : offerChanged
-              ? "The latest offer changed. Review the current offer and these charges before sending."
-              : "Review the refreshed arrangements and charges before sending.",
-        );
-      }
-
-      return next;
-    } catch (cause) {
-      if (isCurrent()) {
-        const message = notifyError(cause, "Unable to prepare the quotation.");
-        setError(message);
-
-        if (preparation) setNeedsReview(true);
-
-        if (refresh) throw new Error(message);
-      }
-    } finally {
-      if (isCurrent()) finish();
-    }
-  }
-
+  useImperativeHandle(navigationRef, () => ({ requestLeave }));
   useEffect(() => {
-    if (!inquiryQuote?.arrangementEditor) headingRef.current?.focus();
+    let active = true;
+    setLoading(true);
+    setError("");
+    Promise.all(
+      days.map(async (day) => {
+        const [{ preparation }, comparison] = await Promise.all([
+          prepareQuotation(bookingId, day.id, organizerId),
+          getQuotationComparison(organizerId, bookingId, day.id),
+        ]);
 
-    void loadPreparation();
+        if (preparation.eventDayId !== day.id)
+          throw new Error(
+            "Quotation preparation does not match the event day.",
+          );
+
+        const previous = currentOffer?.days.find(
+          (s) => s.eventDayId === day.id,
+        );
+
+        const charges =
+          preparation.draft?.items ??
+          previous?.items.map(({ amountMinor: _, ...item }) => item) ??
+          [];
+
+        const items = [
+          ...preparation.items.map(({ item }) => item),
+          ...charges.filter(
+            (item) => item.type === "fee" || item.type === "discount",
+          ),
+        ].map((item, sortOrder) => ({ ...item, sortOrder }));
+
+        return [
+          day.id,
+          {
+            preparation,
+            items,
+            reason: preparation.draft?.revisionReason ?? "",
+            pendingIds:
+              comparison?.reviews
+                .filter((r) => r.status === "pending")
+                .map((r) => r.id) ?? [],
+            reviewed: !!preparation.draft?.reviewedAt,
+            dirty: false,
+          },
+        ] as const;
+      }),
+    )
+      .then((entries) => {
+        if (active) {
+          setStates(Object.fromEntries(entries));
+          setSelected(
+            entries.find(([, v]) => !v.reviewed)?.[0] ?? days[0]?.id ?? "",
+          );
+          setTerms(
+            entries.find(([, v]) => v.preparation.draft)?.[1].preparation.draft
+              ?.terms ??
+              currentOffer?.terms ??
+              "",
+          );
+        }
+      })
+      .catch((cause) => {
+        if (active)
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Unable to prepare quotation.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
-      generation.bump();
-      inFlight.current = null;
+      active = false;
     };
-  }, []);
+  }, [bookingId, organizerId, JSON.stringify(days.map((day) => day.id))]);
 
-  useEffect(() => {
-    if (sourceKey !== requestedSource.current && !operation)
-      void loadPreparation();
-  }, [sourceKey, operation]);
+  const state = states[selected];
 
-  const editingId = editing?.id;
+  const allReviewed =
+    days.length > 0 &&
+    days.every((day) => states[day.id]?.reviewed && !states[day.id]?.dirty);
 
-  useEffect(() => {
-    if (editingId) editorRef.current?.focus();
-  }, [editingId]);
-
-  function closeEditor() {
-    setEditing(null);
-    setApplyAttempted(false);
-    editorOpener.current?.focus();
-  }
-
-  const addonItems =
-    preparation?.items.filter(
-      (line): line is QuotationAddonItem => !!line.addon,
-    ) ?? [];
-
-  const manualItems =
-    localManualItems ??
-    preparation?.draft?.items ??
-    preparation?.items.filter((line) => !line.addon) ??
-    [];
-
-  const reason = localReason ?? preparation?.draft?.revisionReason ?? "";
-  const quoteTerms =
-    terms ??
-    preparation?.draft?.terms ??
-    (preparation?.draft ? "" : (preparation?.scope?.terms ?? ""));
-
-  const missingDay = manualItems.some(
-    (line) =>
-      line.eventDayId &&
-      !preparation?.scope?.days.some(({ id }) => id === line.eventDayId),
+  const grandTotal = days.reduce(
+    (sum, day) => sum + total(states[day.id]?.items ?? []),
+    0,
   );
 
-  const items: QuotationItem[] = [...addonItems, ...manualItems];
-  const amounts = quotationAmounts(preparation?.baseAmountMinor ?? 0, items);
-  const { total } = amounts;
-
-  const incomplete = addonItems.some(
-    (line) => line.amountMinor === null || line.addon.requiresRemoval,
+  const currentDay = currentOffer?.days.find(
+    (day) => day.eventDayId === selected,
   );
 
-  const missingPrice =
-    preparation?.packageId === null && !hasPricedQuotationItem(items);
-  const blockers = preparation?.blockers ?? [];
-
-  const requiresReview =
-    needsReview ||
-    draftConflict ||
-    offerConflict ||
-    Boolean(preparation && planningRevision !== preparedPlanningRevision) ||
-    Boolean(
-      bookingRevision &&
-      preparation &&
-      bookingRevision !== preparation.expectedBookingUpdatedAt,
+  const compare = (items: QuotationItemInput[]) =>
+    JSON.stringify(
+      items.map((i) => [
+        i.type,
+        i.name,
+        i.packageId,
+        i.venueId,
+        i.serviceId,
+        i.description,
+        i.fixedPriceMinor,
+        i.totalHours,
+        i.includedHours,
+        i.hourlyRateMinor,
+      ]),
     );
 
-  const canSend =
-    !!preparation &&
-    blockers.length === 0 &&
-    !incomplete &&
-    !missingPrice &&
-    !requiresReview &&
-    !operation &&
-    !editing &&
-    !dialogOpen &&
-    !missingDay &&
-    items.length <= MAX_QUOTATION_ITEMS &&
-    total >= 0 &&
-    total <= MAX_QUOTATION_AMOUNT_MINOR &&
-    (!preparation.currentOffer || !!reason.trim());
-
-  function workingDraft(
-    preparation: QuotationPreparation,
-  ): Omit<SendQuotationInput, "requestId"> {
-    return {
-      ...(organizerId
-        ? { expectedDraftRevision: preparation.draft?.revision ?? null }
-        : {}),
-      expectedBookingUpdatedAt: preparation.expectedBookingUpdatedAt,
-      packageId: preparation.packageId,
-      expectedPackageUpdatedAt: preparation.expectedPackageUpdatedAt,
-      currentOffer: preparation.currentOffer,
-      ...(preparation.expectedScopeRevision
-        ? {
-            expectedScopeRevision: preparation.expectedScopeRevision,
-            terms: quoteTerms.trim() || null,
-          }
-        : {}),
-      revisionReason: preparation.currentOffer ? reason.trim() || null : null,
-      items: manualItems.map((line) => ({ ...line, serviceId: null })),
-    };
+  const changed =
+    !!currentDay &&
+    state &&
+    (compare(state.items) !== compare(currentDay.items) ||
+      state.pendingIds.length > 0);
+  function update(patch: Partial<State>) {
+    setStates((old) => ({
+      ...old,
+      [selected]: { ...old[selected], ...patch, dirty: true, reviewed: false },
+    }));
+    setError("");
   }
+  async function confirmDay(reviewed = true) {
+    if (!state || flight.current) return;
 
-  async function saveDraft() {
     if (
-      !organizerId ||
-      !preparation ||
-      requiresReview ||
-      editing ||
-      dialogOpen ||
-      missingDay ||
-      items.length > MAX_QUOTATION_ITEMS
-    )
+      state.items.some(
+        (item) => !item.name.trim() || item.fixedPriceMinor == null,
+      )
+    ) {
+      setError("Enter a name and price for every charge.");
+
       return;
+    }
 
-    const isCurrent = begin("draft");
+    if (total(state.items) < 0) {
+      setError("Discounts cannot exceed this day's charges.");
 
-    if (!isCurrent) return;
+      return;
+    }
 
+    if (reviewed && changed && !state.reason.trim()) {
+      setError("Enter a reason for this day's changes.");
+
+      return;
+    }
+
+    flight.current = true;
+    setBusy(true);
     setError("");
 
     try {
+      const p = state.preparation;
+
       const { draft } = await saveQuotationDraft(
         bookingId,
-        workingDraft(preparation),
-        organizerId,
-      );
-
-      if (isCurrent()) {
-        setPreparation({ ...preparation, draft });
-        setLocalManualItems(undefined);
-        setTerms(undefined);
-        setReason(undefined);
-        notify("Private quotation draft saved.");
-        onDraftSaved?.();
-      }
-    } catch (cause) {
-      if (isCurrent()) {
-        setError(notifyError(cause, "Unable to save the draft."));
-
-        if (cause instanceof ApiError && cause.status === 409)
-          setNeedsReview(true);
-      }
-    } finally {
-      if (isCurrent()) finish();
-    }
-  }
-
-  async function send() {
-    if (!canSend || !preparation) return;
-
-    const isCurrent = begin("send");
-
-    if (!isCurrent) return;
-
-    const body = workingDraft(preparation);
-    const contents = JSON.stringify(body);
-
-    if (attempt.current?.contents !== contents) {
-      attempt.current = { contents, requestId: crypto.randomUUID() };
-    }
-
-    setError("");
-    setReviewMessage("");
-
-    try {
-      const { quotation } = await sendQuotation(
-        bookingId,
         {
-          ...body,
-          requestId: attempt.current.requestId,
+          eventDayId: selected,
+          expectedScopeRevision: p.expectedScopeRevision,
+          expectedPricingRevision: p.expectedPricingRevision,
+          expectedDayUpdatedAt: p.expectedDayUpdatedAt,
+          currentOffer: p.currentOffer,
+          expectedDraftRevision: p.draft?.revision ?? null,
+          terms: terms.trim() || null,
+          revisionReason: state.reason.trim() || null,
+          items: state.items.map((item, sortOrder) => ({ ...item, sortOrder })),
+          reviewed,
         },
         organizerId,
       );
 
-      if (isCurrent()) {
-        if (inquiryQuote?.arrangementEditor && quotation.status === "sent") {
-          focusSentAction.current = true;
-          setPreparation({
-            ...preparation,
-            scope: quotation.scope ?? preparation.scope,
-            items: quotation.items,
-            currentOffer: { id: quotation.id, updatedAt: quotation.updatedAt },
-            draft: null,
-          });
-          setLocalManualItems(undefined);
-          setTerms(undefined);
-          setReason(undefined);
-        }
+      setStates((old) => ({
+        ...old,
+        [selected]: {
+          ...old[selected],
+          preparation: { ...p, draft },
+          items: draft.items,
+          reviewed: !!draft.reviewedAt,
+          dirty: false,
+        },
+      }));
 
-        notify("Quotation sent.");
-        onSent(quotation);
+      const next = days.find(
+        (day) =>
+          day.id !== selected &&
+          (!states[day.id]?.reviewed || states[day.id]?.dirty),
+      );
+
+      setUndo(undefined);
+
+      if (reviewed) {
+        if (next) setSelected(next.id);
+        else setReview(true);
       }
     } catch (cause) {
-      if (!isCurrent()) return;
-
-      setError(notifyError(cause, "Unable to send the quotation."));
-
-      if (cause instanceof ApiError && cause.status === 409)
-        setNeedsReview(true);
+      setError(
+        cause instanceof Error ? cause.message : "Unable to confirm day.",
+      );
     } finally {
-      if (isCurrent()) finish();
+      flight.current = false;
+      setBusy(false);
+    }
+  }
+  function saveAdjustment() {
+    if (!adjustment || !state) return;
+
+    const value = minor(adjustment.amount);
+
+    if (!adjustment.name.trim() || value == null || value <= 0) {
+      setError(
+        "Enter a name and a valid amount with up to two decimal places.",
+      );
+
+      return;
+    }
+
+    const item = {
+      id: crypto.randomUUID(),
+      type: adjustment.type,
+      packageId: null,
+      venueId: null,
+      serviceId: null,
+      name: adjustment.name.trim(),
+      description: null,
+      fixedPriceMinor: value,
+      hourlyRateMinor: null,
+      includedHours: null,
+      totalHours: null,
+      sortOrder: state.items.length,
+    } as QuotationItemInput;
+
+    const items =
+      adjustment.index == null
+        ? [...state.items, item]
+        : state.items.map((old, i) =>
+            i === adjustment.index
+              ? { ...item, id: old.id, sortOrder: old.sortOrder }
+              : old,
+          );
+
+    if (total(items) < 0) {
+      setError("Discounts cannot exceed this day's charges.");
+
+      return;
+    }
+
+    update({ items });
+    setAdjustment(null);
+  }
+  async function send() {
+    if (flight.current || !allReviewed) return;
+
+    const parsed = minor(paymentValue);
+
+    if (
+      requiredPayment &&
+      (parsed == null ||
+        parsed <= 0 ||
+        due <= 0 ||
+        (paymentType === "percentage" && parsed > 10000) ||
+        (paymentType === "fixed" && parsed > grandTotal))
+    ) {
+      setError(
+        "Enter a down payment greater than zero and no more than the quotation total.",
+      );
+
+      return;
+    }
+
+    const body: Omit<SendQuotationInput, "requestId"> = {
+      days: days.map((day) => ({
+        eventDayId: day.id,
+        expectedDraftRevision: states[day.id].preparation.draft!.revision,
+        expectedPendingReviewIds: states[day.id].pendingIds,
+      })),
+      terms: terms.trim() || null,
+      expiryDays:
+        expiry === "" ? null : (Number(expiry) as 1 | 3 | 7 | 14 | 21),
+      downPayment: requiredPayment
+        ? { type: paymentType, value: parsed! / 100 }
+        : null,
+    };
+
+    const serialized = JSON.stringify(body);
+
+    if (attempt.current?.body !== serialized)
+      attempt.current = { body: serialized, id: crypto.randomUUID() };
+
+    flight.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      const { quotation } = await sendQuotation(
+        bookingId,
+        { ...body, requestId: attempt.current.id },
+        organizerId,
+      );
+      attempt.current = null;
+      setReview(false);
+      onSent(quotation);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Unable to send quotation.",
+      );
+    } finally {
+      flight.current = false;
+      setBusy(false);
     }
   }
 
-  const addingManual =
-    !!editing && !manualItems.some((line) => line.id === editing.id);
+  const number = days.findIndex((d) => d.id === selected) + 1;
 
-  const inlineEditor = editing && (
-    <section
-      ref={editorRef}
-      id={editorId}
-      className="quotation-inline-editor quotation-inline-charge"
-      tabIndex={-1}
-      aria-labelledby={`${editorId}-title`}
-    >
-      <h3 id={`${editorId}-title`}>
-        {addingManual ? "Add a fee or discount" : "Edit fee or discount"}
-      </h3>
-      <QuotationAdjustmentFields
-        line={editing}
-        onChange={(patch) => {
-          setEditing({ ...editing, ...patch });
+  const fees =
+    state?.items.filter((i) => i.type === "fee" || i.type === "discount") ?? [];
 
-          if (patch.description !== undefined) setApplyAttempted(false);
-        }}
-        descriptionError={
-          applyAttempted && !editing.description.trim()
-            ? "A description is required."
-            : undefined
-        }
-      />
-      <div className="quotation-actions quotation-actions-start">
-        <Button variant="secondary" size="small" onClick={closeEditor}>
-          Cancel adjustment
-        </Button>
-        <Button
-          size="small"
-          onClick={() => {
-            if (
-              !editing.description.trim() ||
-              !Number.isSafeInteger(editing.amountMinor) ||
-              editing.amountMinor <= 0 ||
-              editing.amountMinor > MAX_QUOTATION_AMOUNT_MINOR
-            ) {
-              setApplyAttempted(true);
+  const value = minor(paymentValue) ?? 0;
+  const due =
+    paymentType === "fixed"
+      ? value
+      : Number((BigInt(grandTotal) * BigInt(value) + 5000n) / 10000n);
 
-              return;
-            }
-
-            setLocalManualItems(
-              addingManual
-                ? [...manualItems, editing]
-                : manualItems.map((line) =>
-                    line.id === editing.id ? editing : line,
-                  ),
-            );
-            closeEditor();
-          }}
-        >
-          Apply
-        </Button>
-      </div>
-    </section>
-  );
-
-  const offerAddons = inquiryQuote && (
-    <BookingOfferAddons
-      booking={inquiry ?? inquiryQuote.booking}
-      organizer={inquiryQuote.organizer}
-      includedServices={inquiryQuote.includedServices}
-      disabled={!!operation || !!editing || dialogOpen}
-      showAmounts={false}
-      onBusyChange={(busy) => {
-        if (busy) begin("package");
-        else if (inFlight.current === "package") finish();
-      }}
-      onChanged={async (updated) => {
-        inquiryQuote.onChanged(updated);
-        setInquiry(updated);
-        finish();
-        await loadPreparation();
-      }}
-    />
-  );
-
-  const sent = !!(
-    preparation &&
-    !preparation.draft &&
-    !reason.trim() &&
-    matchesSentQuotation(
-      currentOffer,
-      preparation,
-      items,
-      quoteTerms.trim() || null,
-    )
-  );
-
-  useEffect(() => {
-    if (sent && focusSentAction.current) {
-      focusSentAction.current = false;
-      reviewBookingRef.current?.focus();
-    }
-  }, [sent]);
-
-  if (inquiryQuote?.arrangementEditor) {
-    const scope = preparation?.scope;
-    const revising = !!preparation?.currentOffer && !sent;
-    const editable = !operation;
-
-    return (
-      <section className="quotation-stack" aria-label="Inquiry quote editor">
-        {operation === "prepare" && (
-          <p role="status">
-            {preparation ? "Refreshing quote…" : "Loading quote…"}
-          </p>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {reviewMessage && !sent && <p role="status">{reviewMessage}</p>}
-        {((requiresReview && !draftConflict && !offerConflict) ||
-          (error && !preparation)) && (
-          <div className="quote-controls">
-            <Button
-              variant="secondary"
-              disabled={!!operation}
-              onClick={() => void loadPreparation(true).catch(() => {})}
-            >
-              Refresh and review
-            </Button>
-          </div>
-        )}
-        {draftConflict && (
-          <section className="quote-conflict" aria-label="Saved draft changed">
-            <h2>Saved draft changed</h2>
-            <p role="alert">
-              Review the saved draft before choosing how to continue.
-            </p>
-            {preparation?.draft ? (
-              <>
-                <ul>
-                  {preparation.draft.items.map((item) => (
-                    <li key={item.id}>
-                      {item.description} · {chargeAmount(item)}
-                      {item.eventDayId && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          {scope?.days.find((day) => day.id === item.eventDayId)
-                            ?.date ?? "Removed event day"}
-                        </>
-                      )}
-                    </li>
-                  ))}
-                  {preparation.draft.items.length === 0 && (
-                    <li>No fees or discounts</li>
-                  )}
-                </ul>
-                {preparation.draft.terms && (
-                  <p>Terms: {preparation.draft.terms}</p>
-                )}
-                {preparation.draft.revisionReason && (
-                  <p>Revision reason: {preparation.draft.revisionReason}</p>
-                )}
-              </>
-            ) : (
-              <p>The private draft was cleared.</p>
-            )}
-            <div className="quote-controls">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={dialogOpen || !!operation}
-                onClick={() => {
-                  setLocalManualItems(undefined);
-                  setTerms(undefined);
-                  setReason(undefined);
-                  setDraftConflict(false);
-                }}
-              >
-                Use saved draft
-              </Button>
-              <Button
-                type="button"
-                disabled={dialogOpen || !!operation}
-                onClick={() => setDraftConflict(false)}
-              >
-                Keep my edits instead
-              </Button>
-            </div>
-          </section>
-        )}
-        {offerConflict && (
-          <section
-            className="quote-conflict"
-            aria-label="Current offer changed"
-          >
-            <h2>Current offer changed</h2>
-            <p role="alert">Review the latest sent quote before revising it.</p>
-            <div className="quote-controls">
-              {versionAction}
-              <Button
-                type="button"
-                disabled={dialogOpen || !!operation}
-                onClick={() => setOfferConflict(false)}
-              >
-                Revise latest quote
-              </Button>
-            </div>
-          </section>
-        )}
-        {preparation && scope && (
-          <InquiryQuoteLayout
-            scope={scope}
-            dayBlockers={preparation.dayBlockers}
-            organizerSlug={inquiryQuote.organizer.slug}
-            base={amounts.base}
-            addonItems={addonItems}
-            manualItems={manualItems}
-            total={total}
-            incomplete={incomplete}
-            editable={editable}
-            badge={
-              sent ? (
-                <Badge tone="success">v{currentOffer?.version} sent</Badge>
-              ) : (
-                <Badge tone={revising ? "warning" : "neutral"}>
-                  {revising ? "Revision needed" : "Draft"}
-                </Badge>
-              )
-            }
-            onEditing={setDialogOpen}
-            onAdjustments={setLocalManualItems}
-            onEditDay={inquiryQuote.onOpenPlanning}
-            actions={
-              <>
-                {missingPrice && (
-                  <p>Add a priced fee or service to send the quote.</p>
-                )}
-                {sent && inquiryQuote.onOpenBooking && (
-                  <Button
-                    ref={reviewBookingRef}
-                    icon="chevron"
-                    onClick={inquiryQuote.onOpenBooking}
-                  >
-                    Review booking
-                  </Button>
-                )}
-                {!sent && (
-                  <>
-                    <Button
-                      disabled={!canSend}
-                      pending={operation === "send"}
-                      onClick={() => void send()}
-                    >
-                      {revising ? "Send revised quote" : "Send quote"}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      disabled={
-                        !!operation ||
-                        dialogOpen ||
-                        requiresReview ||
-                        missingDay ||
-                        items.length > MAX_QUOTATION_ITEMS
-                      }
-                      pending={operation === "draft"}
-                      onClick={() => void saveDraft()}
-                    >
-                      Save draft
-                    </Button>
-                  </>
-                )}
-                {!offerConflict && versionAction}
-              </>
-            }
-          >
-            {incomplete && (
-              <p role="status">Review the booking add-ons before sending.</p>
-            )}
-            {blockers.length > 0 && (
-              <ul
-                className="quotation-blockers"
-                aria-label="Issues to resolve before sending"
-              >
-                {blockers.map((blocker) => (
-                  <li key={blocker}>{blocker}</li>
-                ))}
-              </ul>
-            )}
-            {revising && (
-              <FormField label="Reason for the revision">
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={2}
-                    required
-                    disabled={!!operation}
-                    maxLength={MAX_QUOTATION_REASON_LENGTH}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                  />
-                )}
-              </FormField>
-            )}
-            <details className="quote-options">
-              <summary>Quote terms and add-ons</summary>
-              <div className="quotation-stack">
-                <FormField label="Inclusions, exclusions or assumptions (optional)">
-                  {(props) => (
-                    <Textarea
-                      {...props}
-                      rows={2}
-                      disabled={!!operation}
-                      maxLength={4000}
-                      value={quoteTerms}
-                      onChange={(event) => setTerms(event.target.value)}
-                    />
-                  )}
-                </FormField>
-                {offerAddons}
-              </div>
-            </details>
-          </InquiryQuoteLayout>
-        )}
-      </section>
-    );
-  }
-
-  const originalRequest = inquiry && (
-    <section className="quotation-inquiry-brief" aria-label="Event brief">
-      <h3>Event brief</h3>
-      <dl>
-        {inquiry.inquiryDetails.dateFlexible && (
-          <div>
-            <dt>Dates</dt>
-            <dd>Flexible</dd>
-          </div>
-        )}
-        <InquirySelections details={inquiry.inquiryDetails} />
-      </dl>
-    </section>
-  );
+  const add = (type: Adjustment["type"]) => {
+    setError("");
+    setAdjustment({ type, name: "", amount: "" });
+  };
 
   return (
-    <section aria-labelledby={composerId} className="quotation-stack">
-      <h2
-        ref={headingRef}
-        id={composerId}
-        tabIndex={-1}
-        className="quotation-offer-title"
-      >
-        {preparation?.currentOffer ? "Revise quotation" : "Prepare quotation"}
-      </h2>
-      {operation === "prepare" && (
-        <p role="status">
-          {requiresReview ? "Refreshing quotation…" : "Preparing quotation…"}
-        </p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {reviewMessage && <p role="status">{reviewMessage}</p>}
-      {requiresReview && (
-        <div className="quotation-actions quotation-actions-start">
-          <p role="alert">
-            The booking or package changed. Refresh before sending.
-          </p>
-          <Button
-            variant="secondary"
-            disabled={!!operation}
-            onClick={() => void loadPreparation(true).catch(() => {})}
-          >
-            Refresh and review
-          </Button>
-        </div>
-      )}
-      {inquiryQuote && (
-        <div className="inquiry-quote-services">
-          {offerAddons}
-          <p className="quotation-lede">
-            Add-on changes are saved to the booking. The customer sees the new
-            total only after you send the quote.
-          </p>
-        </div>
-      )}
-      {inquiryQuote && originalRequest ? (
-        <details className="inquiry-quote-details">
-          <summary>
-            <Icon name="clipboard" size={18} />
-            Original request
-            <Icon name="chevron" size={16} />
-          </summary>
-          {originalRequest}
-        </details>
-      ) : (
-        originalRequest
-      )}
-      {inquiry && <CapacityNotice booking={inquiry} />}
-      {preparation ? (
-        <fieldset className="quotation-stack" disabled={!!operation}>
-          {preparation.scope && (
-            <>
-              <QuotationEventScope
-                scope={{ ...preparation.scope, terms: null }}
-              />
-              <FormField label="Inclusions, exclusions or assumptions (optional)">
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={2}
-                    maxLength={4000}
-                    value={quoteTerms}
-                    onChange={(event) => setTerms(event.target.value)}
-                  />
-                )}
-              </FormField>
-            </>
-          )}
-          {preparation.currentOffer && (
-            <FormField
-              label="Reason for the revision"
-              error={
-                !reason.trim()
-                  ? "A reason is required before sending a revised quotation."
-                  : undefined
-              }
-            >
-              {(props) => (
-                <Textarea
-                  {...props}
-                  rows={2}
-                  required
-                  maxLength={MAX_QUOTATION_REASON_LENGTH}
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                />
-              )}
-            </FormField>
-          )}
-          <div className="quotation-charge-list">
-            {preparation.packageId && (
-              <div className="quotation-charge-row">
-                <div>
-                  <strong>Package base</strong>
-                  <span>Included services</span>
-                </div>
-                <strong>
-                  {formatPesosFromMinor(preparation.baseAmountMinor)}
-                </strong>
-              </div>
-            )}
-            {missingPrice && (
-              <p>Add a priced fee or service to send the quote.</p>
-            )}
-            {addonItems.map((line) => (
-              <div
-                key={`${line.addon.source.packageId}:${line.id}`}
-                className="quotation-charge-row"
-              >
-                <div className="quotation-charge-label">
-                  <strong>{line.description}</strong>
-                  <span>
-                    {bookingHoursLabel(line.addon.totalHours ?? null)}
-                  </span>
-                  {line.addon.requiresRemoval && (
-                    <span>
-                      {line.addon.requiresRemoval === "archived"
-                        ? "Service archived. Remove it from the booking to continue."
-                        : "Now included in the package. Remove the add-on from the booking to continue."}
-                    </span>
-                  )}
-                </div>
-                <strong>{chargeAmount(line)}</strong>
-              </div>
-            ))}
-            {manualItems.map((line) => {
-              const isEditing = editing?.id === line.id;
-
-              return (
-                <Fragment key={line.id}>
-                  <div className="quotation-charge-row">
-                    <div className="quotation-charge-label">
-                      <strong>{line.description}</strong>
-                      <span>
-                        {line.direction === "deduct"
-                          ? "Discount"
-                          : "Manual fee"}
-                      </span>
-                    </div>
-                    <strong>{chargeAmount(line)}</strong>
-                    <div className="quotation-charge-actions">
-                      <Button
-                        variant="secondary"
-                        size="icon"
-                        icon="edit"
-                        aria-label={`Edit ${line.description}`}
-                        title="Edit"
-                        aria-expanded={isEditing}
-                        aria-controls={isEditing ? editorId : undefined}
-                        disabled={!!editing && !isEditing}
-                        onClick={(event) => {
-                          if (isEditing) closeEditor();
-                          else {
-                            editorOpener.current = event.currentTarget;
-                            setApplyAttempted(false);
-                            setEditing(line);
-                          }
-                        }}
-                      />
-                      <Button
-                        variant="secondary"
-                        size="icon"
-                        icon="trash"
-                        aria-label={`Remove ${line.description}`}
-                        title="Remove"
-                        disabled={!!editing}
-                        onClick={() => {
-                          setLocalManualItems(
-                            manualItems.filter((item) => item.id !== line.id),
-                          );
-                          headingRef.current?.focus();
-                        }}
-                      />
-                    </div>
-                  </div>
-                  {isEditing && inlineEditor}
-                </Fragment>
-              );
-            })}
-          </div>
-          <div className="quotation-actions quotation-actions-start">
-            <Button
-              variant="secondary"
-              size="small"
-              icon="plus"
-              aria-expanded={addingManual}
-              aria-controls={addingManual ? editorId : undefined}
-              disabled={
-                items.length >= MAX_QUOTATION_ITEMS ||
-                (!!editing && !addingManual)
-              }
-              onClick={(event) => {
-                if (addingManual) closeEditor();
-                else {
-                  editorOpener.current = event.currentTarget;
-                  setApplyAttempted(false);
-                  setEditing({
-                    id: crypto.randomUUID(),
-                    direction: "add",
-                    kind: "addition",
-                    description: "",
-                    amountMinor: 0,
-                    serviceId: null,
-                  });
-                }
-              }}
-            >
-              Add fee or discount
-            </Button>
-          </div>
-          {addingManual && inlineEditor}
-          {incomplete && (
-            <p role="status">
-              Review the booking add-ons before sending this offer.
-            </p>
-          )}
-          {blockers.length > 0 && (
-            <ul
-              className="quotation-blockers"
-              aria-label="Issues to resolve before sending"
-            >
-              {blockers.map((blocker) => (
-                <li key={blocker}>{blocker}</li>
-              ))}
-            </ul>
-          )}
-          {items.length > MAX_QUOTATION_ITEMS && (
-            <p role="alert">
-              Remove fees or discounts to stay within the quotation item limit.
-            </p>
-          )}
-          <QuotationAmounts {...amounts} incomplete={incomplete} />
-          <p className="quotation-fine">
-            This offer does not confirm the booking or reserve the date.
-          </p>
-        </fieldset>
-      ) : (
-        error && (
-          <Button
-            variant="secondary"
-            disabled={!!operation}
-            onClick={() => void loadPreparation()}
-          >
-            Retry preparation
-          </Button>
-        )
-      )}
-      <div className="quotation-actions">
+    <section className="bq" aria-label="Booking quotation editor">
+      <header className="bq-row">
+        <span className="bq-pill">Private draft</span>
+        <small aria-live="polite">
+          {days.filter((d) => states[d.id]?.reviewed).length} of {days.length}{" "}
+          confirmed
+        </small>
         <Button
           variant="secondary"
-          disabled={operation === "package" || operation === "send"}
-          onClick={() => {
-            if (inFlight.current !== "send" && inFlight.current !== "package")
-              onCancel();
-          }}
+          icon="save"
+          disabled={busy || !state}
+          onClick={() => confirmDay(false)}
         >
-          Cancel
+          Save draft
         </Button>
-        {organizerId && preparation && (
-          <Button
-            variant="secondary"
-            disabled={!!operation || !!editing || requiresReview}
-            onClick={() => void saveDraft()}
-          >
-            Save draft
-          </Button>
-        )}
-        {preparation && (
-          <Button
-            disabled={!canSend}
-            pending={operation === "send"}
-            onClick={() => void send()}
-          >
-            {operation === "send" ? "Sending…" : "Send"}
-          </Button>
-        )}
-      </div>
+      </header>
+      {currentOffer?.responseMessage && (
+        <p className="bq-note">
+          Customer’s message · {currentOffer.responseMessage}
+        </p>
+      )}
+      {loading && <p role="status">Preparing quotation…</p>}
+      {state && (
+        <>
+          <Tabs
+            className="bq-tabs"
+            aria-label="Event days"
+            items={days.map((day, i) => ({
+              value: day.id,
+              disabled: busy,
+              label: (
+                <div>
+                  Day {i + 1}{" "}
+                  {states[day.id]?.reviewed && <Icon name="check" size={15} />}
+                  <small>{bookingDate(day.date)}</small>
+                </div>
+              ),
+            }))}
+            active={selected}
+            onChange={(id) => {
+              setError("");
+              setSelected(id);
+            }}
+          />
+          <div>
+            <small>Fixed from the event day</small>
+            {state.items
+              .filter((i) => i.type !== "fee" && i.type !== "discount")
+              .map((item) => (
+                <QuoteLine
+                  key={item.id}
+                  item={item}
+                  amount={
+                    item.fixedPriceMinor === null ? null : itemAmount(item)
+                  }
+                />
+              ))}
+            {state.preparation.blockers.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+            {!state.preparation.items.length && (
+              <p>No package, venue or service selected.</p>
+            )}
+            {onOpenPlanning && (
+              <Button
+                variant="link"
+                onClick={() => requestLeave(() => onOpenPlanning(selected))}
+              >
+                View planning
+              </Button>
+            )}
+          </div>
+          <div>
+            <div className="bq-row">
+              <b>Fees &amp; discounts</b>
+              <small>
+                {fees.length} {fees.length === 1 ? "item" : "items"}
+              </small>
+            </div>
+            {!fees.length && <p>No fees or discounts for this day.</p>}
+            {state.items.map((item, index) =>
+              item.type !== "fee" && item.type !== "discount" ? null : (
+                <QuoteLine
+                  key={item.id}
+                  item={item}
+                  amount={item.fixedPriceMinor}
+                >
+                  <div className="bq-tools">
+                    <Button
+                      variant="plain"
+                      size="icon"
+                      disabled={busy}
+                      icon="edit"
+                      aria-label={"Edit " + item.name}
+                      onClick={() => {
+                        setError("");
+                        setAdjustment({
+                          index,
+                          name: item.name,
+                          type: item.type as Adjustment["type"],
+                          amount: money(item.fixedPriceMinor),
+                        });
+                      }}
+                    />
+                    <Button
+                      variant="plain"
+                      size="icon"
+                      disabled={busy}
+                      icon="trash"
+                      aria-label={"Delete " + item.name}
+                      onClick={() => {
+                        setUndo({ day: selected, item, index });
+                        update({
+                          items: state.items.filter((_, i) => i !== index),
+                        });
+                      }}
+                    />
+                  </div>
+                </QuoteLine>
+              ),
+            )}
+            {undo?.day === selected && (
+              <div role="status" className="bq-row">
+                {undo.item.name} removed
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    const items = [...state.items];
+                    items.splice(undo.index, 0, undo.item);
+                    update({ items });
+                    setUndo(undefined);
+                  }}
+                >
+                  Undo
+                </Button>
+              </div>
+            )}
+          </div>
+          {changed && (
+            <label>
+              Reason for this day’s revision
+              <Textarea
+                disabled={busy}
+                value={state.reason}
+                onChange={(e) => update({ reason: e.target.value })}
+              />
+            </label>
+          )}
+          <div className="bq-bill" aria-live="polite">
+            <div className="bq-row">
+              Day {number} subtotal
+              <b>{formatPesosFromMinor(total(state.items))}</b>
+            </div>
+            <div className="bq-row">
+              <b>Booking total</b>
+              <strong>{formatPesosFromMinor(grandTotal)}</strong>
+            </div>
+          </div>
+          <div className="bq-actions">
+            <Button
+              pending={busy}
+              icon="check"
+              disabled={
+                !!state.preparation.blockers.length || !state.items.length
+              }
+              onClick={() => (allReviewed ? setReview(true) : confirmDay())}
+            >
+              {allReviewed ? "Review quotation" : "Confirm day " + number}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={busy || state.items.length >= MAX_QUOTATION_ITEMS}
+              icon="plus"
+              aria-label="Add fee"
+              title="Add fee"
+              onClick={() => add("fee")}
+            >
+              Fee
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={busy || state.items.length >= MAX_QUOTATION_ITEMS}
+              icon="minus"
+              aria-label="Add discount"
+              title="Add discount"
+              onClick={() => add("discount")}
+            >
+              Discount
+            </Button>
+          </div>
+        </>
+      )}
+      {error && !review && !adjustment && <p role="alert">{error}</p>}
+      {onClose && (
+        <Button variant="secondary" onClick={() => requestLeave(onClose)}>
+          Back to sent quotation
+        </Button>
+      )}
+      {leave && (
+        <Dialog
+          title="Discard unsaved edits?"
+          onClose={() => setLeave(undefined)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setLeave(undefined)}>
+                Stay
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setLeave(undefined);
+                  leave();
+                }}
+              >
+                Discard edits
+              </Button>
+            </>
+          }
+        >
+          Confirmed days will stay saved.
+        </Dialog>
+      )}
+      {adjustment && (
+        <Dialog
+          title={`${adjustment.index == null ? "Add" : "Edit"} ${adjustment.type}`}
+          onClose={() => {
+            setAdjustment(null);
+            setError("");
+          }}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setAdjustment(null)}>
+                Cancel
+              </Button>
+              <Button onClick={saveAdjustment}>Save</Button>
+            </>
+          }
+        >
+          <div className="booking-quote-form">
+            <label>
+              Name
+              <Input
+                value={adjustment.name}
+                onChange={(e) =>
+                  setAdjustment({ ...adjustment, name: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              Amount (₱)
+              <Input
+                inputMode="decimal"
+                value={adjustment.amount}
+                onChange={(e) =>
+                  setAdjustment({ ...adjustment, amount: e.target.value })
+                }
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+          </div>
+        </Dialog>
+      )}
+      {review && (
+        <Dialog
+          title="Review quotation"
+          intro="One quotation covers all event days."
+          onClose={() => {
+            if (!busy) {
+              setReview(false);
+              setError("");
+            }
+          }}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setReview(false)}
+              >
+                Back
+              </Button>
+              <Button pending={busy} onClick={() => void send()}>
+                Send quotation
+              </Button>
+            </>
+          }
+        >
+          <div className="booking-quote-form">
+            {days.map((day, i) => (
+              <div className="booking-quote-total" key={day.id}>
+                <span>
+                  Day {i + 1} · {bookingDate(day.date)}
+                </span>
+                <strong>
+                  {formatPesosFromMinor(total(states[day.id].items))}
+                </strong>
+              </div>
+            ))}
+            <div className="booking-quote-total">
+              <strong>Total</strong>
+              <strong>{formatPesosFromMinor(grandTotal)}</strong>
+            </div>
+            <label className="booking-quote-check">
+              <input
+                type="checkbox"
+                checked={requiredPayment}
+                onChange={(e) => setRequiredPayment(e.target.checked)}
+              />
+              Require down payment
+            </label>
+            {requiredPayment && (
+              <div className="booking-quote-payment">
+                <label>
+                  Unit
+                  <Select
+                    value={paymentType}
+                    onChange={(e) => {
+                      setPaymentType(e.target.value as "percentage" | "fixed");
+                      setPaymentValue("");
+                    }}
+                  >
+                    <option value="percentage">Percentage (%)</option>
+                    <option value="fixed">Pesos (₱)</option>
+                  </Select>
+                </label>
+                <label>
+                  {paymentType === "percentage"
+                    ? "Percentage (%)"
+                    : "Amount (₱)"}
+                  <Input
+                    inputMode="decimal"
+                    value={paymentValue}
+                    onChange={(e) => setPaymentValue(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+            {requiredPayment && (
+              <div className="bq-bill" aria-live="polite">
+                <div className="bq-row">
+                  Down payment<b>{formatPesosFromMinor(due)}</b>
+                </div>
+                <div className="bq-row">
+                  Remaining balance
+                  <b>{formatPesosFromMinor(grandTotal - due)}</b>
+                </div>
+              </div>
+            )}
+            <label>
+              Quotation expiry
+              <Select
+                value={expiry}
+                onChange={(e) => setExpiry(e.target.value)}
+              >
+                <option value="1">1 day</option>
+                <option value="3">3 days</option>
+                <option value="7">1 week</option>
+                <option value="14">2 weeks</option>
+                <option value="21">3 weeks</option>
+                <option value="">No expiry</option>
+              </Select>
+            </label>
+            <label>
+              Terms
+              <Textarea
+                value={terms}
+                onChange={(e) => setTerms(e.target.value)}
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+          </div>
+        </Dialog>
+      )}
     </section>
   );
 }

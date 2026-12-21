@@ -2,34 +2,29 @@
 
 ## Customers
 
-Review a request in **My events** or open **Event details** in Messages.
+Give each event day a specific date. Choose that day's venue, package and services from the catalog. You can leave selections, guest counts and times open until you know them. For an overnight event, use the next-day option when entering times.
 
-- **Original request** shows what you submitted. If you requested 22 guests and later agreed to 30, the original count stays at 22.
-- **Agreed details** shows the changes the organizer recorded. A cleared date appears as **Not provided**. If the organizer leaves a field unchanged, the event summary uses the original value.
-- **Customer Requirements**, **Checklist**, and **Event Timeline** in Messages show items the organizer shared with you. Reopen **Event details** to see the latest saved changes.
-- **Requested days** are separate event days. Choose two dates only if you want both days. Leave dates blank if you don't know them yet, or select the flexible option to describe a preference. You can add missing times later. For an overnight event, select the next-day option.
-- **Operational schedule** shows whether a day was scheduled, moved, postponed or cancelled. A quote leaves the calendar unchanged. When the organizer confirms your booking, all agreed days appear on the schedule together.
+Open **My events** or **Event details** in Messages to see each day's details and schedule. A package or service can appear on more than one day. Each day has its own quote versions and schedule status. For example, Friday can be scheduled while Saturday is still in planning.
 
-Hours appear once every requested day has a start and end time. A three-hour evening and a two-hour afternoon four days later total five hours.
+Open a quote from its message or notification to see the exact version sent for that day. Select a day when viewing quotations from the booking. Older versions retain their quoted names and prices.
 
-When booking through the assistant, finish any missing details and check the review. If you correct a detail, check the revised review before giving permission to submit.
+When booking through the assistant, check the review before giving permission to submit. If you correct a detail, check the revised review first.
 
 ## Organizers
 
 Open the customer's conversation in **Messages** and select **Event details**.
 
-1. In **Overview**, compare the customer's preferences with the agreed details. Use **Edit agreed details** to record changes without overwriting the request. A guest count above the package maximum raises an advisory. Choose **Set follow-up** for the next action or **Add consultation** for a call or site visit. Each inquiry has one current follow-up.
-2. In **Planning**, select a day. Choose quick start and end times, type exact times or set the end by duration. Check the next-day indicator for an overnight event. Set both times to check crew availability. Each day needs a venue or service check only when that day includes the arrangement. A package applies across all event days. Its included catalog services start on every day and you can edit or remove them independently. Removing the last venue or service from a day removes its check. Adding it back requires a fresh check. The customer's original preferences remain in **Overview**.
-3. In **Quotes**, expand a day to see its arrangements or add a fee or discount for that date. Use **Whole booking** for an adjustment that applies once. A package-only day can be quoted with times and crew alone. A quote without a package needs at least one priced fee or eligible service charge. The package price and each service offer apply once, even across multiple days. Send one quote for the agreed days. If the plan or pricing changes, send a revision. Earlier versions keep their original details and charges.
-4. In **Booking**, open any unfinished day to fix it. Compare the agreed budget with the latest issued quote and select **Budget reviewed**. An active owner or authorized organizer admin can confirm all agreed days together once the checks, quote and budget review are current. No owner setup or proof is required. Confirmation schedules the days and carries the open follow-up into the event handoff. To move a scheduled day, verify the checks for the replacement day's times and arrangements.
+1. In **Overview**, review the inquiry and the customer's stated budget. **Set follow-up** records the current next action. **Add consultation** schedules a call or site visit.
+2. In **Planning**, select a day and choose **Edit day details**. Save its date, times, guest count, setup, and catalog selections with **Save day**. Enter an end time on the next day for an overnight event. Record each day's applicable crew, venue and service checks. Use **Use private package** to reuse the booking's private package on another day.
+3. In **Quotes**, select the day to price. Each fixed charge and any included hours apply to that day. A standalone service at ₱5,000 with four included hours and ₱500 per extra hour costs ₱6,000 for six hours and ₱5,000 for three hours. The selected package covers its included services. Use **Add fee** or **Add discount** for adjustments to this day's quote. To charge different fees on days using the same private package, edit their quotation lines. Complete missing required rates and hours before sending.
+4. If the plan changes after a quote was sent, check the previous and current values in **Quotes**. Choose **Keep current quote** to record the review, or **Revise quote** to prepare a replacement version. **Save draft** keeps the edits private. Sending a replacement delivers the new quote and resolves the changes reviewed for it. Refresh the day if someone else saved changes first.
+5. In **Booking**, select a day with complete checks, a current sent quote and resolved reviews. Choose **Confirm day** to schedule that day and preserve its exact quote version. The customer's budget is shown for information. To move a scheduled day, verify checks for the replacement day's times and arrangements. The original day retains its confirmation and quotation history, and the replacement uses a new staff link.
 
-Without a package, venue or service, Planning and Quotes show **No planning and quotations**. Overview and history remain available.
-
-Customers receive agreed changes, appointment updates, closure updates and confirmation in Messages. Check notes, consultation decisions, staff history, evidence from earlier confirmations and delivery tasks stay private.
+Scheduling requires a start time, end time and time zone. Scheduling or revising one day leaves other days available for their own planning and confirmation. Customers see their messages, sent quotation versions and shared preparation items. Check notes, quotation reviews and staff history are private.
 
 ## Event preparation
 
-Business owners and admins can open preparation once a booking is confirmed in Messages or has an **Accepted** status. In **Messages**, open **Event details**, select **Booking**, and choose **Open preparation**. In **Schedule**, select a scheduled event to open that day's timeline directly. **Back to booking** returns to the Booking tab in Messages.
+Business owners and admins can open preparation once at least one day is confirmed in Messages or the booking has an **Accepted** status. In **Messages**, open **Event details**, select **Booking**, and choose **Open preparation**. In **Schedule**, select a scheduled event to open that day's timeline directly. **Back to booking** returns to the Booking tab in Messages.
 
 - **Checklist** is shared across the booking. Select **Add task** or open a task to edit it. Tick or clear its checkbox to save immediately. Delivery tasks in the original handoff stay separate.
 - **Customer Requirements** tracks items received outside SALIKHA. Tick a requirement to record the current time under **Received at**. Clear its checkbox to reopen it and clear the receipt time.
@@ -45,4 +40,6 @@ On the selected day’s **Event Timeline**, choose **Create & copy staff link**.
 
 Anyone with the active link can open that day’s timeline without signing in and complete or reopen its activities. Staff and organizers see the same saved finish times. Use the **Manage staff link** menu to replace or delete the link. Either action immediately ends access through the previous link and preserves progress. Moving or cancelling a day ends its link’s access. A replacement day needs its own link.
 
-The API requires a dedicated server-side `STAFF_TIMELINE_SIGNING_SECRET` of at least 32 bytes for staff sharing. Generate it with `openssl rand -hex 32` and configure it for the serving Node or Supabase Edge environment. For the Supabase deployment workflow, set it in GitHub’s **Edge Functions** environment. The first origin in `WEB_ORIGIN` is used for share URLs. Apply the database migration before deploying the API. Keep the same signing secret across API instances and releases. Rotating it invalidates previously copied URLs, and organizers can copy again to get working links.
+The upgrade invalidates previously shared staff links and preserves saved activities and finish times. Use **Create & copy staff link** on each day you still want to share, then send the new URL to staff.
+
+Pause API traffic for the upgrade. Apply the token migration and deploy the updated Node or Edge API before resuming traffic. Share URLs use the first origin in `WEB_ORIGIN`.

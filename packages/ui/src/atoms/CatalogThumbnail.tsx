@@ -1,4 +1,4 @@
-import { BRAND_LOGO_URL } from "../assets/brand";
+import { Icon } from "./Icon";
 
 /** Decorative catalog artwork; a missing or failed image reveals the brand. */
 export function CatalogThumbnail({
@@ -15,10 +15,9 @@ export function CatalogThumbnail({
       className={`ui-catalog-thumbnail${className ? ` ${className}` : ""}`}
       aria-hidden="true"
     >
-      <span
-        className="ui-catalog-thumbnail-brand"
-        style={{ backgroundImage: `url("${BRAND_LOGO_URL}")` }}
-      />
+      <span className="ui-catalog-thumbnail-brand">
+        <Icon name="spark" />
+      </span>
       {src && (
         <img
           key={src}

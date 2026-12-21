@@ -6,8 +6,7 @@ import {
   inquiryFilters,
   type InquiryScope,
 } from "./attention.js";
-import { storefrontConversation } from "../organizers/storefront-conversation.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { organizerReadableConversation } from "../messages/conversation-access.js";
 
 export function conversationInboxRows(db: Kysely<DB>, scope: InquiryScope) {
   const inquiries = inquiryAttentionQuery(db, scope)
@@ -21,8 +20,7 @@ export function conversationInboxRows(db: Kysely<DB>, scope: InquiryScope) {
     .selectFrom("conversations as c")
     .leftJoin("users as customer", "customer.id", "c.customer_id")
     .where("c.organizer_id", "=", scope.organizerId)
-    .where((eb) => eb.not(organizerAssistantPredicate("c.ai_handoff")))
-    .$if(scope.storefrontOnly, (q) => q.where(storefrontConversation("c")))
+    .where(organizerReadableConversation("c", scope.storefrontOnly))
     .select(["c.id", "c.updated_at", "customer.display_name", "customer.email"])
     .as("chat");
 
@@ -45,7 +43,7 @@ export function conversationInboxRows(db: Kysely<DB>, scope: InquiryScope) {
       "i.follow_up_due",
       "i.history",
       sql<boolean>`coalesce(i.all_open, true)`.as("all_open"),
-      sql<string>`coalesce(nullif(trim(i.inquiry_details #>> '{contact,name}'), ''), chat.display_name, chat.email, 'Guest')`.as(
+      sql<string>`coalesce(nullif(trim(i.contact_name), ''), chat.display_name, chat.email, 'Guest')`.as(
         "customer_name",
       ),
       sql<Date>`greatest(chat.updated_at, i.submitted_at)`.as("activity_at"),

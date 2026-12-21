@@ -1,8 +1,6 @@
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { sql, type Kysely, type Transaction } from "kysely";
-import {
-  assistantDraftDetailsSchema,
-  bookingDraftFieldsSchema,
-} from "@event-management/contracts/booking-draft";
+import { bookingDraftFieldsSchema } from "@event-management/contracts/booking-draft";
 import { readBookingIntakeData } from "../booking-requests/booking-intake.js";
 import type { DB } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
@@ -23,6 +21,7 @@ export async function guardBookingDraftData(
   abortSignal?: AbortSignal,
 ) {
   abortSignal?.throwIfAborted();
+
   const conversation = await db
     .selectFrom("conversations")
     .select([
@@ -35,11 +34,24 @@ export async function guardBookingDraftData(
     .select(
       organizerAssistantPredicate("ai_handoff").as("is_organizer_assistant"),
     )
+    .select((eb) =>
+      eb
+        .selectFrom("organizers")
+        .select("name")
+        .whereRef("organizers.id", "=", "conversations.organizer_id")
+        .as("organizer_name"),
+    )
     .where("id", "=", scope.conversationId)
     .forUpdate()
     .executeTakeFirst();
 
-  if (!conversation) return null;
+  if (
+    !conversation?.organizer_id ||
+    (conversation.organizer_id !== initialOrganizerId &&
+      !conversation.is_organizer_assistant &&
+      !conversation.booking_request_id)
+  )
+    return null;
 
   // A guest capability must not inherit the customer's authority after claim.
   if (
@@ -68,7 +80,7 @@ export async function guardBookingDraftData(
 
   abortSignal?.throwIfAborted();
 
-  return conversation;
+  return { ...conversation, organizer_id: conversation.organizer_id };
 }
 
 export async function readBookingDraftData(
@@ -86,11 +98,12 @@ export async function readBookingDraftData(
       "booking_requests.id",
       "event_type",
       "time_zone",
-      "package_id",
       "submission_key",
-      "venue_id",
-      "inquiry_details",
-      "c.organizer_id",
+      "contact_name",
+      "phone_number",
+      "budget",
+      "notes",
+      "booking_requests.organizer_id",
     ])
     .select(
       organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
@@ -105,48 +118,27 @@ export async function readBookingDraftData(
 
   if (!row) return null;
 
-  const details = assistantDraftDetailsSchema.parse(row.inquiry_details);
-  const { days, services } = await readBookingIntakeData(db, row);
+  const { days } = await readBookingIntakeData(db, row);
 
   const fields = bookingDraftFieldsSchema.parse({
     eventType: row.event_type ?? undefined,
-    dateIntent: details.dateIntent,
-    requestedDates: days.length ? days.map(({ date }) => date) : undefined,
+    requestedDays: days.length ? days : undefined,
     timeZone: row.time_zone ?? undefined,
-    guestCount: details.guestCount,
-    contactName: details.contact?.name,
-    phoneNumber: details.contact?.phoneNumber,
-    preferredVenueLocation: details.venuePreference,
-    specialRequests: details.notes,
-    packageId: row.package_id ?? undefined,
-    budget: details.budget,
-    requestedServices: services.length
-      ? services.map((service) => ({
-          ...(service.service_id
-            ? { serviceId: service.service_id }
-            : { customName: service.service_name }),
-          hours:
-            service.requested_hours === null
-              ? undefined
-              : Number(service.requested_hours),
-          notes: service.notes ?? undefined,
-        }))
-      : undefined,
-    dateFlexible: details.dateFlexible,
-    datePreference: details.datePreference,
-    venueMode: details.venueMode,
-    venueId: row.venue_id ?? undefined,
+    contactName: row.contact_name ?? undefined,
+    phoneNumber: row.phone_number ?? undefined,
+    specialRequests: row.notes ?? undefined,
+    budget: row.budget ?? undefined,
   });
 
-  if (row.is_organizer_assistant && !row.submission_key)
-    throw new Error("Organizer draft lacks a submission key");
+  if (!row.submission_key) throw new Error("Draft lacks a submission key");
 
   return {
     id: row.id,
     revision: row.revision,
+    submissionKey: row.submission_key,
     fields,
     organizer: row.is_organizer_assistant
-      ? { id: row.organizer_id, submissionKey: row.submission_key! }
+      ? { id: row.organizer_id, submissionKey: row.submission_key }
       : undefined,
   };
 }

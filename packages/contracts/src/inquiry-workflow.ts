@@ -1,14 +1,13 @@
 import { z } from "zod";
 import {
   bookingDraftFieldsSchema,
-  reviewedServiceSchema,
+  requestedDaySchema,
 } from "./booking-draft.js";
-import { inquiryTerminalStateSchema } from "./booking-requests.js";
 import {
-  MAX_BOOKING_ADDON_HOURS,
-  MAX_BOOKING_ADDON_SERVICES,
-  MAX_BOOKING_REASON_LENGTH,
-} from "./limits/booking-requests.js";
+  bookingEventDaySchema,
+  inquiryTerminalStateSchema,
+} from "./booking-requests.js";
+import { MAX_BOOKING_REASON_LENGTH } from "./limits/booking-requests.js";
 
 export const INQUIRY_WORKFLOW_LIMITS = {
   staffNote: 500,
@@ -16,13 +15,6 @@ export const INQUIRY_WORKFLOW_LIMITS = {
   decisions: 700,
   nextAction: 200,
   location: 2048,
-  venue: 300,
-  setupWindow: 300,
-  commitments: 500,
-  packageName: 200,
-  services: 500,
-  budget: 120,
-  guestCount: 100_000,
 } as const;
 
 const text = (max: number) =>
@@ -41,26 +33,6 @@ const timeZone = bookingDraftFieldsSchema.shape.timeZone.unwrap();
 
 const limits = INQUIRY_WORKFLOW_LIMITS;
 
-export const inquiryAgreedScopeSchema = z
-  .strictObject({
-    guestCount: z.number().int().positive().max(limits.guestCount).nullable(),
-    commitments: text(limits.commitments).nullable(),
-    packageName: text(limits.packageName).nullable(),
-    budget: text(limits.budget).nullable(),
-  })
-  .partial();
-
-// A submitted brief can contain many dates and services. Retain the full
-// submitted scope for checks while keeping agreement edits bounded.
-const submittedScopeSchema = inquiryAgreedScopeSchema.extend({
-  timeZone: timeZone.nullable().optional(),
-  services: z.string().nullable().optional(),
-  venue: z.string().nullable().optional(),
-  packageName: z.string().nullable().optional(),
-  budget: z.string().nullable().optional(),
-  guestCount: z.number().int().positive().nullable().optional(),
-});
-
 export const inquiryDayCheckGroups = [
   "date_and_crew",
   "venue_and_setup",
@@ -71,48 +43,26 @@ export type InquiryDayCheckGroup = (typeof inquiryDayCheckGroups)[number];
 
 export const noInquiryPlanning = "No planning and quotations";
 
-type PlanningService = { serviceId: string | null; name: string };
-
-type PlanningVenue = {
+type PlanningDay = {
+  packageId: string | null;
   venueId: string | null;
-  venueName: string | null;
-  venueDetails: string | null;
+  services: readonly unknown[];
 };
 
-export function hasDayVenue(day: PlanningVenue) {
-  return Boolean(
-    day.venueId || day.venueName?.trim() || day.venueDetails?.trim(),
-  );
+export function hasDayVenue(day: Pick<PlanningDay, "venueId">) {
+  return day.venueId !== null;
 }
 
-export function inquiryPlanningScope(
-  hasPackage: boolean,
-  hasVenuePreference: boolean,
-  servicePreferences: readonly (PlanningService & { origin?: string })[],
-  days: readonly (PlanningVenue & { services: readonly PlanningService[] })[],
-) {
-  const venueAssigned = days.some(hasDayVenue);
-
-  const servicesAssigned = days.some(({ services }) => services.length > 0);
-
-  const requestedServices = servicePreferences.some(({ origin }) => !origin);
-
+export function inquiryPlanningScope(day: PlanningDay) {
   return {
     available:
-      hasPackage ||
-      hasVenuePreference ||
-      venueAssigned ||
-      requestedServices ||
-      servicesAssigned,
+      day.packageId !== null || hasDayVenue(day) || day.services.length > 0,
   };
 }
 
 export function applicableInquiryDayChecks(
-  scope: ReturnType<typeof inquiryPlanningScope>,
-  day: PlanningVenue & { services: readonly PlanningService[] },
+  day: Pick<PlanningDay, "venueId" | "services">,
 ): InquiryDayCheckGroup[] {
-  if (!scope.available) return [];
-
   return inquiryDayCheckGroups.filter(
     (group) =>
       group === "date_and_crew" ||
@@ -121,80 +71,31 @@ export function applicableInquiryDayChecks(
   );
 }
 
-export const inquiryCheckGroupSchema = z.enum([
-  ...inquiryDayCheckGroups,
-  "budget",
-]);
+export const inquiryCheckGroupSchema = z.enum(inquiryDayCheckGroups);
 
 export const inquiryCheckStatusSchema = z.enum(["unchecked", "works", "issue"]);
 
-export const eventDayStatusSchema = z.enum([
-  "requested",
-  "scheduled",
-  "postponed",
-  "moved",
-  "cancelled",
-]);
+const dayFields = requestedDaySchema.shape;
 
-const publicDayServiceSchema = z.object({
-  serviceId: z.uuid().nullable(),
-  name: z.string(),
-  hours: z.number().nullable(),
-});
+const eventDayId = z.uuid().toLowerCase();
 
-export const eventDayScopeSchema = z.object({
-  id: z.uuid(),
-  date,
-  startsAt: z.iso.datetime({ offset: true }).nullable(),
-  endsAt: z.iso.datetime({ offset: true }).nullable(),
-  endDate: date.nullable(),
-  venueId: z.uuid().nullable(),
-  venueName: z.string().nullable(),
-  venueDetails: z.string().nullable(),
-  setup: z.string().nullable(),
-  services: z.array(publicDayServiceSchema),
-});
-
-export const bookingEventDaySchema = eventDayScopeSchema.extend({
-  status: eventDayStatusSchema,
-  replacementEventDayId: z.uuid().nullable(),
-});
-
-const workingDaySchema = bookingEventDaySchema.extend({
-  services: z.array(reviewedServiceSchema),
-});
-
-export const eventDayPlanSchema = z.strictObject({
-  date,
-  startsAt: eventDayScopeSchema.shape.startsAt,
-  endsAt: eventDayScopeSchema.shape.endsAt,
-  venueId: z.uuid().toLowerCase().nullable(),
-  venueName: text(limits.venue).nullable(),
-  venueDetails: text(limits.location).nullable(),
-  setup: text(limits.setupWindow).nullable(),
-  services: z
-    .array(
-      z.strictObject({
-        id: z.uuid().toLowerCase().optional(),
-        preferenceId: z.uuid().toLowerCase().optional(),
-        serviceId: z.uuid().toLowerCase().nullable(),
-        name: text(limits.services),
-        hours: z.number().positive().max(MAX_BOOKING_ADDON_HOURS).nullable(),
-        notes: text(limits.staffNote).nullable(),
-      }),
-    )
-    .max(MAX_BOOKING_ADDON_SERVICES)
-    .refine(
-      (items) =>
-        new Set(
-          items.map(
-            (item) => item.serviceId ?? `custom:${item.name.toLowerCase()}`,
-          ),
-        ).size === items.length,
-      "Choose each service once per day",
-    )
-    .optional(),
-});
+export const eventDayPlanSchema = z
+  .strictObject({
+    date: dayFields.date,
+    startsAt: dayFields.startsAt.unwrap(),
+    endsAt: dayFields.endsAt.unwrap(),
+    guestCount: dayFields.guestCount.unwrap(),
+    venueId: dayFields.venueId.unwrap(),
+    packageId: dayFields.packageId.unwrap(),
+    setup: dayFields.setup.unwrap(),
+    notes: dayFields.notes.unwrap(),
+    services: dayFields.services,
+  })
+  .refine(
+    ({ startsAt, endsAt }) =>
+      !startsAt || !endsAt || Date.parse(endsAt) > Date.parse(startsAt),
+    { message: "End must be after start", path: ["endsAt"] },
+  );
 
 export const inquiryClosureReasonSchema = z.enum([
   "date_unavailable",
@@ -214,7 +115,7 @@ const detailSchema = z.object({
 const detailsSchema = z.array(detailSchema);
 
 export const inquiryCheckSchema = z.object({
-  dayId: z.uuid().nullable(),
+  eventDayId: z.uuid(),
   group: inquiryCheckGroupSchema,
   status: inquiryCheckStatusSchema,
   note: z.string().nullable(),
@@ -248,23 +149,12 @@ export const inquiryWorkflowHistorySchema = z.object({
 export const inquiryWorkflowSchema = z.object({
   revision: z.number().int().nonnegative(),
   bookingRevision: z.iso.datetime(),
-  budgetRevision: z.string().regex(/^[0-9a-f]{64}$/),
   terminalState: inquiryTerminalStateSchema.nullable(),
   closedAt: z.iso.datetime().nullable(),
-  confirmedAt: z.iso.datetime().nullable(),
   timeZone,
   bookingTimeZone: timeZone,
   canManageDays: z.boolean(),
-  datesAreAlternatives: z.boolean(),
-  planningAvailable: z.boolean(),
-  hasPackage: z.boolean(),
-  hasVenuePreference: z.boolean(),
-  packageServices: z.array(reviewedServiceSchema),
-  days: z.array(workingDaySchema),
-  servicePreferences: z.array(reviewedServiceSchema),
-  submittedScope: submittedScopeSchema,
-  agreedDetails: inquiryAgreedScopeSchema,
-  resolvedDetails: submittedScopeSchema,
+  days: z.array(bookingEventDaySchema),
   checks: z.array(inquiryCheckSchema),
   followUp: z
     .object({ action: z.string(), dueOn: date.nullable(), timeZone })
@@ -306,43 +196,35 @@ const isMeetingLink = (value: string) => {
   );
 };
 
-const inquiryWorkflowActionSchema = z
+export const inquiryWorkflowActionSchema = z
   .discriminatedUnion("kind", [
     z.strictObject({
       kind: z.literal("record_check"),
-      dayId: z.uuid().toLowerCase().nullable(),
+      eventDayId,
       group: inquiryCheckGroupSchema,
       status: inquiryCheckStatusSchema,
       note,
-      expectedBudgetRevision: z
-        .string()
-        .regex(/^[0-9a-f]{64}$/)
-        .optional(),
     }),
     z.strictObject({
       kind: z.literal("save_day"),
-      dayId: z.uuid().toLowerCase().nullable(),
+      eventDayId: eventDayId.nullable(),
       day: eventDayPlanSchema,
     }),
     z.strictObject({
       kind: z.literal("remove_day"),
-      dayId: z.uuid().toLowerCase(),
-    }),
-    z.strictObject({
-      kind: z.literal("set_date_options"),
-      datesAreAlternatives: z.boolean(),
+      eventDayId,
     }),
     z.strictObject({
       kind: z.literal("postpone_day"),
-      dayId: z.uuid().toLowerCase(),
+      eventDayId,
     }),
     z.strictObject({
       kind: z.literal("cancel_day"),
-      dayId: z.uuid().toLowerCase(),
+      eventDayId,
     }),
     z.strictObject({
       kind: z.literal("move_day"),
-      dayId: z.uuid().toLowerCase(),
+      eventDayId,
       day: eventDayPlanSchema,
       checks: z.strictObject({
         date_and_crew: successfulCheck,
@@ -353,13 +235,6 @@ const inquiryWorkflowActionSchema = z
     z.strictObject({
       kind: z.literal("cancel_booking"),
       reason: text(MAX_BOOKING_REASON_LENGTH),
-    }),
-    z.strictObject({
-      kind: z.literal("record_agreement"),
-      scope: inquiryAgreedScopeSchema.refine(
-        (scope) => Object.keys(scope).length > 0,
-        "Enter an agreed detail",
-      ),
     }),
     z.strictObject({ kind: z.literal("set_follow_up"), ...followUp }),
     z.strictObject({ kind: z.literal("complete_follow_up") }),
@@ -392,13 +267,13 @@ const inquiryWorkflowActionSchema = z
   ])
   .superRefine((action, ctx) => {
     if (
-      action.kind === "record_check" &&
-      (action.group === "budget") !== (action.dayId === null)
+      action.kind === "move_day" &&
+      (!action.day.startsAt || !action.day.endsAt)
     )
       ctx.addIssue({
         code: "custom",
-        path: ["dayId"],
-        message: "Select a day for a day check",
+        path: ["day"],
+        message: "Enter the start and end times",
       });
 
     if (action.kind === "close" && action.reason === "other" && !action.note)
@@ -443,15 +318,7 @@ export const saveInquiryWorkflowSchema = z.strictObject({
 
 export type InquiryWorkflow = z.infer<typeof inquiryWorkflowSchema>;
 
-export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
-
 export type EventDayPlan = z.infer<typeof eventDayPlanSchema>;
-
-export type EventDayStatus = z.infer<typeof eventDayStatusSchema>;
-
-export type InquirySubmittedScope = z.infer<typeof submittedScopeSchema>;
-
-export type InquiryAgreedScope = z.infer<typeof inquiryAgreedScopeSchema>;
 
 export type InquiryCheckGroup = z.infer<typeof inquiryCheckGroupSchema>;
 

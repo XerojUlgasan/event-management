@@ -10,6 +10,7 @@ import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import {
   InvalidCatalogMedia,
+  validateCatalogThumbnail,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -22,12 +23,13 @@ export async function updateServiceService(
   id: string,
   data: ServiceContent & { expectedUpdatedAt: string },
   actorId: string,
+  organizerId?: string,
 ) {
   let previousMedia: string[] = [];
 
   try {
     const outcome = await db.transaction().execute(async (trx) => {
-      const current = await lockServiceData(trx, id);
+      const current = await lockServiceData(trx, id, organizerId);
 
       if (!current) return error("Service not found", 404);
 
@@ -39,7 +41,12 @@ export async function updateServiceService(
 
       const sections =
         data.sections ??
-        (await readCatalogSectionsService(trx, { kind: "service", id }));
+        (await readCatalogSectionsService(
+          trx,
+          { kind: "service", id },
+          organizerId,
+          organizerId ? { includeDrafts: true } : undefined,
+        ));
 
       if (
         !sections.some((s) =>
@@ -50,18 +57,35 @@ export async function updateServiceService(
 
       const title = catalogTitle(data.name);
 
-      if (await findCatalogTitleData(trx, "services", title, id))
+      if (organizerId) title.slug = current.slug;
+
+      if (await findCatalogTitleData(trx, "services", title, id, organizerId))
         return error("A service with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      const row = await updateServiceData(trx, id, data, title.slug, now);
+      await validateCatalogThumbnail(trx, actorId, data, current, organizerId);
+      const row = await updateServiceData(
+        trx,
+        id,
+        data,
+        title.slug,
+        now,
+        organizerId,
+      );
 
       if (data.sections !== undefined)
         previousMedia = await replaceCatalogSectionsService(
           trx,
-          { kind: "service", id },
+          {
+            kind: "service",
+            id,
+            organizerId: current.organizer_id,
+            previousThumbnailId: current.thumbnail_media_id,
+          },
           { sections },
           actorId,
+          undefined,
+          organizerId ? { enforceOrganizerScope: true } : undefined,
         );
 
       if (current.thumbnail_media_id)
@@ -74,7 +98,13 @@ export async function updateServiceService(
           serviceId: id,
         });
 
-      return serviceAdminDto(trx, row);
+      return serviceAdminDto(
+        trx,
+        row,
+        false,
+        undefined,
+        organizerId ? { organizerId, includeDrafts: true } : undefined,
+      );
     });
 
     if (!("status" in outcome)) {

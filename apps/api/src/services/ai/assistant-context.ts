@@ -1,6 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { getBookingRequestService } from "../booking-requests/get-booking-request.js";
+import { getBookingDetailsService } from "./get-my-booking-facts.js";
 import { z } from "@hono/zod-openapi";
 import { MAX_CURSOR_LENGTH } from "@event-management/contracts/pagination";
 import { catalogRecommendationsSchema } from "@event-management/contracts/messages";
@@ -9,6 +9,7 @@ import { listDeliveredCatalogSearchesData } from "../../data/ai/list-delivered-c
 import { listLatestDeliveredPhotoSearchesData } from "../../data/ai/list-latest-delivered-photo-searches.js";
 import { searchPublicCatalogInputSchema } from "./search-public-catalog.js";
 import { getPublicCatalogItemInputSchema } from "./get-public-catalog-item.js";
+import { publicCatalogMarkdownLink } from "./organizer-catalog-scope.js";
 
 const shownItemSchema = z.object({
   id: z.uuid(),
@@ -26,9 +27,9 @@ async function deliveredShortlist(
   reply: { replyBody: string; replyId: string },
 ) {
   // The model may reorder, omit or combine search results in its answer.
-  const links = [
-    ...reply.replyBody.matchAll(/\]\((\/(?:packages|services)\/[^()\s]+)\)/gu),
-  ].map((match) => match[1]);
+  const links = [...reply.replyBody.matchAll(publicCatalogMarkdownLink)].map(
+    (match) => match[2],
+  );
 
   if (!links.length) return undefined;
 
@@ -241,64 +242,25 @@ export async function buildAssistantContext({
   db,
   customerId,
   bookingRequestId,
+  conversationId,
 }: {
   db: Kysely<DB>;
   customerId: string;
   bookingRequestId: string | null;
+  conversationId: string;
 }) {
-  const booking = bookingRequestId
-    ? await getBookingRequestService(db, bookingRequestId, customerId)
+  const details = bookingRequestId
+    ? await getBookingDetailsService({ db, customerId, conversationId })
     : null;
 
-  if (bookingRequestId && !booking)
+  if (bookingRequestId && details?.status !== "found")
     throw new Error("Booking request not found");
+
+  const booking = details?.status === "found" ? details.bookingRequest : null;
 
   return {
     currentDateTime: new Date().toISOString(),
     timeZone: booking?.timeZone ?? "Asia/Manila",
-    bookingRequest: booking ? projectBookingContext(booking) : null,
-  };
-}
-
-// Keep customer contact details, internal IDs and staff-only data out of the model.
-export function projectBookingContext(
-  booking: NonNullable<Awaited<ReturnType<typeof getBookingRequestService>>>,
-) {
-  return {
-    reference: booking.reference,
-    status: booking.status,
-    eventType: booking.eventType,
-    guestCount: booking.resolvedDetails.guestCount ?? null,
-    timeZone: booking.timeZone,
-    ...(booking.salesMilestone && { salesMilestone: booking.salesMilestone }),
-    eventDays: booking.eventDays.map(
-      ({
-        date,
-        startsAt,
-        endsAt,
-        endDate,
-        status,
-        venueName,
-        venueDetails,
-        setup,
-        services,
-      }) => ({
-        date,
-        startsAt,
-        endsAt,
-        status,
-        ...(endDate && endDate !== date && { endDate }),
-        ...(venueName && { venueName }),
-        ...(venueDetails && { venueDetails }),
-        ...(setup && { setup }),
-        ...(services.length && {
-          services: services.map(({ name, hours }) => ({ name, hours })),
-        }),
-      }),
-    ),
-    dateFlexible: booking.inquiryDetails.dateFlexible,
-    datePreference: booking.inquiryDetails.datePreference,
-    preferredVenueLocation: booking.resolvedDetails.venue ?? null,
-    specialRequests: booking.inquiryDetails.notes,
+    bookingRequest: booking,
   };
 }

@@ -29,8 +29,22 @@ export const routeFamilies = [
       "/v1/showcase-media",
     ],
   },
-  { id: "services", prefixes: ["/v1/admin/services", "/v1/services"] },
-  { id: "packages", prefixes: ["/v1/admin/packages", "/v1/packages"] },
+  {
+    id: "services",
+    prefixes: [
+      "/v1/admin/services",
+      "/v1/services",
+      "/v1/admin/organizer-catalog/services",
+    ],
+  },
+  {
+    id: "packages",
+    prefixes: [
+      "/v1/admin/packages",
+      "/v1/packages",
+      "/v1/admin/organizer-catalog/packages",
+    ],
+  },
   {
     id: "booking-requests",
     prefixes: [

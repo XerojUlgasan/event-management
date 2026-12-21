@@ -4,6 +4,7 @@ import type { Content } from "../../controllers/packages/schemas.js";
 import { createPackageData } from "../../data/packages/create-package.js";
 import {
   InvalidCatalogMedia,
+  validateCatalogThumbnail,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { packageDto } from "./package-response.js";
@@ -18,21 +19,45 @@ export async function createPackageService(
   db: Kysely<DB>,
   content: Content,
   actorId: string,
+  organizerId?: string,
 ) {
   try {
     const outcome = await db.transaction().execute(async (trx) => {
       const title = catalogTitle(content.name);
 
-      if (await findCatalogTitleData(trx, "packages", title))
+      if (
+        await findCatalogTitleData(
+          trx,
+          "packages",
+          title,
+          undefined,
+          organizerId,
+        )
+      )
         return error("A package with this title already exists", 409);
 
       const now = new Date();
-      const row = await createPackageData(trx, content, title.slug, now);
+      await validateCatalogThumbnail(
+        trx,
+        actorId,
+        content,
+        undefined,
+        organizerId,
+      );
+      const row = await createPackageData(
+        trx,
+        content,
+        title.slug,
+        now,
+        organizerId,
+      );
       await replaceCatalogSectionsService(
         trx,
-        { kind: "package", id: row.id },
+        { kind: "package", id: row.id, organizerId: row.organizer_id },
         content,
         actorId,
+        undefined,
+        organizerId ? { enforceOrganizerScope: true } : undefined,
       );
       const chunks = await syncCatalogKnowledge(trx, {
         kind: "package",
@@ -44,7 +69,13 @@ export async function createPackageService(
           packageId: row.id,
         });
 
-      return packageDto(trx, row);
+      return packageDto(
+        trx,
+        row,
+        false,
+        undefined,
+        organizerId ? { organizerId, includeDrafts: true } : undefined,
+      );
     });
 
     if (!("status" in outcome)) {

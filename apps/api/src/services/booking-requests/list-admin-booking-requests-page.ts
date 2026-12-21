@@ -1,9 +1,13 @@
+import type { CustomerBookingFilters } from "@event-management/contracts/booking-requests";
 import { z } from "@hono/zod-openapi";
 import { createPage } from "@event-management/contracts/pagination";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Status } from "../../controllers/booking-requests/schemas.js";
-import { listAdminBookingRequestsPageData } from "../../data/booking-requests/list-admin-booking-requests-page.js";
+import {
+  customerBookingOptions,
+  listAdminBookingRequestsPageData,
+} from "../../data/booking-requests/list-admin-booking-requests-page.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 
@@ -21,6 +25,8 @@ const positionSchema = z.object({
 export async function listAdminBookingRequestsPageService(
   db: Kysely<DB>,
   input: {
+    filters?: CustomerBookingFilters;
+    includeFilterOptions?: boolean;
     status?: Status;
     preferredDate?: string;
     viewer:
@@ -31,11 +37,18 @@ export async function listAdminBookingRequestsPageService(
     limit: number;
   },
 ) {
+  const customerId =
+    "customerId" in input.viewer ? input.viewer.customerId : null;
+  const { organizerId, packageId, serviceId, venueId } =
+    (customerId && input.filters) || {};
   const scope = JSON.stringify([
     "booking-requests",
     input.viewer,
     input.status ?? null,
     input.preferredDate ?? null,
+    ...(organizerId || packageId || serviceId || venueId
+      ? [[organizerId, packageId, serviceId, venueId]]
+      : []),
   ]);
   const position = parsePageCursor(input.cursor, positionSchema, scope);
 
@@ -57,8 +70,16 @@ export async function listAdminBookingRequestsPageService(
       );
 
       return {
-        bookingRequests: await bookingRequestDtos(trx, page.items),
+        bookingRequests: await bookingRequestDtos(
+          trx,
+          page.items,
+          !customerId &&
+            !("storefrontOnly" in input.viewer && input.viewer.storefrontOnly),
+        ),
         nextCursor: page.nextCursor,
+        ...(customerId && input.includeFilterOptions
+          ? { filterOptions: await customerBookingOptions(trx, customerId) }
+          : {}),
       };
     });
 }

@@ -5,12 +5,14 @@ import { loadCustomerHomeStep } from "../../src/lib/services/customer-home/next-
 const uuid = (value: string) =>
   `10000000-0000-4000-8000-${String([...value].reduce((sum, char) => sum + char.charCodeAt(0), 0)).padStart(12, "0")}`;
 
-const booking = (label: string, status: string, reference = label) => ({
+const booking = (label: string, status: string) => ({
   id: uuid(label),
-  reference,
   status,
   eventType: "Birthday",
-  requestedDays: [{ date: "2090-04-12" }],
+  eventDays: [
+    { id: uuid("other-day"), date: "2090-04-12" },
+    { id: uuid("quoted-day"), date: "2090-04-15" },
+  ],
 });
 
 const notification = (
@@ -18,6 +20,8 @@ const notification = (
   quotationId: string,
   version: number,
   readAt: string | null = null,
+  bookingRequestId = "booking-1",
+  eventDayId = "quoted-day",
 ) => ({
   id: uuid(label),
   type: "quotation_sent",
@@ -25,6 +29,8 @@ const notification = (
     conversationId: uuid("conversation-1"),
     quotationId: uuid(quotationId),
     version,
+    bookingRequestId: uuid(bookingRequestId),
+    eventDayId: uuid(eventDayId),
   },
   createdAt: "2090-01-01T00:00:00.000Z",
   readAt,
@@ -34,10 +40,10 @@ const quotation = (
   label: string,
   status: "sent" | "superseded",
   version: number,
-  bookingRequestId = "booking-1",
+  eventDayId = "quoted-day",
 ) => ({
   id: uuid(label),
-  bookingRequestId: uuid(bookingRequestId),
+  eventDayId: uuid(eventDayId),
   version,
   status,
   sentAt: "2090-01-01T00:00:00.000Z",
@@ -113,7 +119,7 @@ test("owned returned draft links to its exact conversation", async (t) => {
   assert.deepEqual(await loadCustomerHomeStep(), {
     eventType: "Wedding",
     title: "Continue planning your event",
-    description: "Pick up where you left off in your conversation with AMAC.",
+    description: "Pick up where you left off in your conversation.",
     action: {
       kind: "navigate",
       label: "Continue conversation",
@@ -127,7 +133,7 @@ test("latest open needs-details request takes priority and links its own convers
     "/v1/booking-requests/mine": {
       bookingRequests: [
         booking("closed", "cancelled"),
-        booking("needs", "needs_details", "REQ-NEEDS"),
+        booking("needs", "needs_details"),
       ],
       nextCursor: null,
     },
@@ -138,7 +144,7 @@ test("latest open needs-details request takes priority and links its own convers
       unreadCount: 1,
       nextCursor: null,
     },
-    "/v1/messages/conversations?reference=REQ-NEEDS": {
+    [`/v1/messages/conversations?bookingRequestId=${uuid("needs")}`]: {
       conversations: [
         { id: uuid("unrelated"), bookingRequestId: uuid("other-booking") },
         { id: uuid("needs-thread"), bookingRequestId: uuid("needs") },
@@ -150,7 +156,7 @@ test("latest open needs-details request takes priority and links its own convers
   assert.deepEqual(await loadCustomerHomeStep(), {
     eventType: "Birthday",
     requestedDate: "2090-04-12",
-    hasMultipleDates: false,
+    hasMultipleDates: true,
     title: "We need a few more details",
     description:
       "Open your conversation to see what the team needs for this request.",
@@ -162,7 +168,7 @@ test("latest open needs-details request takes priority and links its own convers
   });
   assert.deepEqual(paths, [
     "/v1/booking-requests/mine",
-    "/v1/messages/conversations?reference=REQ-NEEDS",
+    `/v1/messages/conversations?bookingRequestId=${uuid("needs")}`,
   ]);
 });
 
@@ -186,9 +192,10 @@ test("unread quotation links to the matching sent version and exact quote", asyn
   assert.deepEqual(result.action, {
     kind: "quotation",
     label: "View quotation",
-    path: `/app/messages?conversation=${uuid("conversation-1")}&quotation=${uuid("quote-1")}`,
+    path: `/app/messages?conversation=${uuid("conversation-1")}&quotation=${uuid("quote-1")}&eventDayId=${uuid("quoted-day")}`,
     notificationId: uuid("notice-1"),
   });
+  assert.equal(result.requestedDate, "2090-04-15");
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-1")}`));
 });
 
@@ -203,9 +210,16 @@ test("seen, wrong-version, superseded and closed-request quotation alerts fall b
         notification("seen", "quote-seen", 1, "2090-01-02T00:00:00.000Z"),
         notification("wrong-version", "quote-wrong", 4),
         notification("replaced", "quote-old", 2),
-        notification("closed-booking", "quote-closed", 1),
+        notification(
+          "closed-booking",
+          "quote-closed",
+          1,
+          null,
+          "booking-closed",
+        ),
+        notification("wrong-day", "quote-other-day", 1),
       ],
-      unreadCount: 3,
+      unreadCount: 4,
       nextCursor: null,
     },
     [`/v1/quotations/${uuid("quote-wrong")}`]: {
@@ -215,7 +229,10 @@ test("seen, wrong-version, superseded and closed-request quotation alerts fall b
       quotation: quotation("quote-old", "superseded", 2),
     },
     [`/v1/quotations/${uuid("quote-closed")}`]: {
-      quotation: quotation("quote-closed", "sent", 1, "booking-closed"),
+      quotation: quotation("quote-closed", "sent", 1),
+    },
+    [`/v1/quotations/${uuid("quote-other-day")}`]: {
+      quotation: quotation("quote-other-day", "sent", 1, "other-day"),
     },
     [`/v1/booking-requests/${uuid("booking-closed")}`]: {
       bookingRequest: booking("booking-closed", "cancelled"),
@@ -234,6 +251,7 @@ test("seen, wrong-version, superseded and closed-request quotation alerts fall b
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-wrong")}`));
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-old")}`));
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-closed")}`));
+  assert.ok(paths.includes(`/v1/quotations/${uuid("quote-other-day")}`));
 });
 
 test("closed history has no current request", async (t) => {

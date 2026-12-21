@@ -6,7 +6,9 @@ import { ApiError } from "../../../lib/http/request";
 import {
   customerConversationPath,
   navigateWorkspace,
+  storefrontCustomerPath,
 } from "../../../lib/navigation/workspace-navigation";
+import { parseStorefrontIntent } from "../../../lib/services/salikha/storefront-intent";
 import { useEffect, useRef, useState } from "react";
 import {
   Avatar,
@@ -41,6 +43,7 @@ import {
   useThreadVisible,
 } from "../../../lib/services/messages/use-realtime-thread";
 import { MessagesWorkspace } from "../../messages/MessagesWorkspace";
+import { NewChatOrganizerPicker } from "../../messages/NewChatOrganizerPicker";
 import {
   addSentMessages,
   addSentMessagesToConversation,
@@ -54,8 +57,10 @@ import {
 } from "../../../lib/data/catalog/packages";
 import {
   createMyConversation,
+  createMyStorefrontConversation,
   getMyConversations,
   getMyConversationById,
+  getMyStorefrontDefaultConversation,
   sendMyMessage,
   retryMyMessageProcessing,
   type ChatMessage,
@@ -63,12 +68,7 @@ import {
   type ChatThread,
 } from "../../../lib/data/messages/conversations";
 
-import {
-  customerPaths,
-  customerTab,
-  normalizePath,
-  type CustomerTab,
-} from "../../app/routes";
+import { customerPaths, customerTab, type CustomerTab } from "../../app/routes";
 
 export function CustomerDashboard({
   path,
@@ -116,9 +116,16 @@ export function CustomerDashboard({
     }
   }, [notify]);
   const tab = customerTab(path);
+  const storefrontSlug = parseStorefrontIntent(search)?.organizerSlug;
+  const messagesHref = storefrontCustomerPath(
+    customerPaths.Messages,
+    storefrontSlug,
+  );
 
   const go = (next: CustomerTab) => {
-    navigateWorkspace(customerPaths[next]);
+    navigateWorkspace(
+      storefrontCustomerPath(customerPaths[next], storefrontSlug),
+    );
   };
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -149,11 +156,11 @@ export function CustomerDashboard({
   const params = new URLSearchParams(search);
   const requestedConversation = params.get("conversation");
   const requestedQuotation = params.get("quotation");
-  const pendingBookingReference =
+  const pendingBookingId =
     tab === "Messages" && !requestedConversation ? params.get("request") : null;
   // Opening a thread also marks it read. Never load the previous selection
   // while a booking link is still resolving.
-  const selectedConversationId = pendingBookingReference ? null : selectedId;
+  const selectedConversationId = pendingBookingId ? null : selectedId;
   const selectedConversationRef = useRef(selectedConversationId);
   selectedConversationRef.current = selectedConversationId;
   const routeConversation = useRef<string | null>(null);
@@ -184,7 +191,9 @@ export function CustomerDashboard({
   );
 
   const [bookingResume, setBookingResume] = useState(
-    () => new URLSearchParams(search).get("booking") === "resume",
+    () =>
+      new URLSearchParams(search).get("booking") === "resume" &&
+      Boolean(readBookingDraft()),
   );
 
   const [bookingRevision, setBookingRevision] = useState(0);
@@ -192,6 +201,10 @@ export function CustomerDashboard({
   const [threadError, setThreadError] = useState("");
   const [newChatBusy, setNewChatBusy] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
+  const [draftRecipient, setDraftRecipient] = useState<{
+    organizer: { name: string; slug: string } | null;
+    storefrontSlug: string;
+  } | null>(null);
   const startingRequest = useRef(false);
   const [threadRevision, setThreadRevision] = useState(0);
   const referenceSelection = useRef(0);
@@ -207,8 +220,9 @@ export function CustomerDashboard({
     const resume = params.get("booking") === "resume";
 
     if (resume) {
-      setBookingItem(readBookingDraft()?.item ?? null);
-      setBookingResume(true);
+      const draft = readBookingDraft();
+      setBookingItem(draft?.item ?? null);
+      setBookingResume(Boolean(draft));
 
       return;
     }
@@ -238,29 +252,95 @@ export function CustomerDashboard({
     };
   }, [search, notifyError]);
 
+  const firstConversationId = storefrontSlug
+    ? undefined
+    : messageConversations[0]?.id;
+
   useEffect(() => {
-    if (tab !== "Messages") return;
-
-    if (pendingBookingReference) return;
-
     if (
-      !requestedConversation &&
-      !startingChat &&
-      !selectedConversationId &&
-      messageConversations[0]
+      tab !== "Messages" ||
+      pendingBookingId ||
+      requestedConversation ||
+      startingChat ||
+      selectedConversationId
     )
-      setSelectedConversationId(messageConversations[0].id);
+      return;
+
+    if (!storefrontSlug) {
+      if (firstConversationId) setSelectedConversationId(firstConversationId);
+
+      return;
+    }
+
+    let active = true;
+    let retryTimer: number | undefined;
+    const selection = referenceSelection.current;
+    const { pathname } = window.location;
+
+    const isCurrent = () => {
+      const { search: currentSearch } = window.location;
+      const currentParams = new URLSearchParams(currentSearch);
+
+      return (
+        active &&
+        selection === referenceSelection.current &&
+        window.location.pathname === pathname &&
+        parseStorefrontIntent(currentSearch)?.organizerSlug ===
+          storefrontSlug &&
+        !currentParams.get("conversation") &&
+        !currentParams.get("request")
+      );
+    };
+
+    const loadDefault = async (slug: string, allowRetry: boolean) => {
+      if (!isCurrent()) return;
+
+      try {
+        const { conversationId } =
+          await getMyStorefrontDefaultConversation(slug);
+
+        if (conversationId && isCurrent())
+          setSelectedConversationId(conversationId);
+      } catch (cause) {
+        if (!isCurrent()) return;
+
+        const transient =
+          cause instanceof TypeError ||
+          (cause instanceof ApiError &&
+            (cause.status === 429 || cause.status >= 500));
+
+        if (allowRetry && transient) {
+          retryTimer = window.setTimeout(
+            () => void loadDefault(slug, false),
+            1000,
+          );
+
+          return;
+        }
+
+        notifyError(cause, "Unable to open the storefront conversation.");
+      }
+    };
+
+    void loadDefault(storefrontSlug, true);
+
+    return () => {
+      active = false;
+      window.clearTimeout(retryTimer);
+    };
   }, [
     tab,
-    pendingBookingReference,
+    storefrontSlug,
+    pendingBookingId,
     requestedConversation,
     startingChat,
     selectedConversationId,
-    messageConversations,
+    firstConversationId,
+    notifyError,
   ]);
 
   useEffect(() => {
-    if (tab !== "Messages" || !pendingBookingReference) return;
+    if (tab !== "Messages" || !pendingBookingId) return;
 
     let active = true;
     const selection = ++referenceSelection.current;
@@ -269,12 +349,12 @@ export function CustomerDashboard({
     setMobilePane("thread");
     setThreadLoading(false);
     setThreadError("");
-    getMyConversations(undefined, pendingBookingReference)
+    getMyConversations(undefined, pendingBookingId)
       .then((result) => {
         if (!active || selection !== referenceSelection.current) return;
 
         const conversation = result.conversations.find(
-          (chat) => chat.bookingRequestReference === pendingBookingReference,
+          (chat) => chat.bookingRequestId === pendingBookingId,
         );
 
         if (!conversation) {
@@ -283,7 +363,13 @@ export function CustomerDashboard({
           return;
         }
 
-        navigateWorkspace(customerConversationPath(conversation.id), true);
+        navigateWorkspace(
+          storefrontCustomerPath(
+            customerConversationPath(conversation.id),
+            storefrontSlug,
+          ),
+          true,
+        );
       })
       .catch((cause) => {
         if (active && selection === referenceSelection.current)
@@ -295,7 +381,7 @@ export function CustomerDashboard({
     return () => {
       active = false;
     };
-  }, [tab, pendingBookingReference, notifyError, referenceAttempt]);
+  }, [tab, pendingBookingId, notifyError, referenceAttempt, storefrontSlug]);
 
   const singleConversation =
     messageConversations.length === 1 &&
@@ -303,18 +389,26 @@ export function CustomerDashboard({
     !inbox.nextCursor;
   const newConversation =
     !requestedConversation &&
-    !pendingBookingReference &&
+    !pendingBookingId &&
     (startingChat ||
-      (!selectedConversationId &&
+      (!storefrontSlug &&
+        !selectedConversationId &&
         !messagesLoading &&
         !messagesError &&
         messageConversations.length === 0));
+  const newChatRecipient =
+    newConversation && draftRecipient?.storefrontSlug === storefrontSlug
+      ? draftRecipient
+      : null;
+  const newChatOrganizer = newChatRecipient?.organizer;
+  const pickerStorefrontSlug =
+    newConversation && !newChatRecipient ? storefrontSlug : undefined;
   const conversationOpen =
     newConversation ||
     (mobilePane ? mobilePane === "thread" : singleConversation);
   const threadVisible =
     useThreadVisible(conversationOpen, 768) &&
-    !pendingBookingReference &&
+    !pendingBookingId &&
     (!requestedConversation ||
       requestedConversation === selectedConversationId);
   const pollingVisible = useRef(false);
@@ -687,14 +781,17 @@ export function CustomerDashboard({
   };
 
   const startNewChat = () => {
+    if (startingRequest.current) return;
+
     referenceSelection.current++;
 
-    if (routeConversation.current || pendingBookingReference) {
+    if (requestedConversation || pendingBookingId) {
       routeConversation.current = null;
-      navigateWorkspace(customerPaths.Messages, true);
+      navigateWorkspace(messagesHref, true);
     }
 
     setSelectedConversationId(null);
+    setDraftRecipient(null);
     setStartingChat(true);
     setMobilePane("thread");
     setThreadError("");
@@ -702,19 +799,22 @@ export function CustomerDashboard({
   };
 
   const sendNewConversation = async (body: string, files: File[]) => {
-    if (startingRequest.current) return false;
+    if (startingRequest.current || pickerStorefrontSlug) return false;
 
     const selection = ++referenceSelection.current;
+    const { href } = window.location;
     startingRequest.current = true;
     setNewChatBusy(true);
 
     try {
-      const thread = await createMyConversation();
+      const thread = newChatOrganizer
+        ? await createMyStorefrontConversation(newChatOrganizer.slug)
+        : await createMyConversation();
       void inbox.refresh();
 
       if (
         selection !== referenceSelection.current ||
-        normalizePath(window.location.pathname) !== customerPaths.Messages
+        window.location.href !== href
       )
         return false;
 
@@ -722,6 +822,15 @@ export function CustomerDashboard({
       setMessageThread(thread);
       setStartingChat(false);
       setMobilePane("thread");
+
+      if (storefrontSlug)
+        navigateWorkspace(
+          storefrontCustomerPath(
+            customerConversationPath(thread.conversation.id),
+            storefrontSlug,
+          ),
+        );
+
       void sendMessage(body, files, undefined, undefined, thread);
 
       return true;
@@ -729,6 +838,20 @@ export function CustomerDashboard({
       startingRequest.current = false;
       setNewChatBusy(false);
     }
+  };
+
+  const backFromChat = () => {
+    referenceSelection.current++;
+
+    if (requestedConversation || pendingBookingId)
+      navigateWorkspace(messagesHref, true);
+
+    if (storefrontSlug && newConversation) {
+      setDraftRecipient(null);
+      setStartingChat(false);
+    }
+
+    setMobilePane("inbox");
   };
 
   const selectConversation = (id: string) => {
@@ -848,7 +971,7 @@ export function CustomerDashboard({
           <div className="customer-content">
             <section className="customer-welcome">
               <div>
-                <span className="eyebrow">Your Styled by AMAC workspace</span>
+                <span className="eyebrow">Your customer workspace</span>
                 <h1 className="page-title">Welcome back, {userName}</h1>
                 <p>Plan an event and keep in touch with our team.</p>
               </div>
@@ -876,25 +999,36 @@ export function CustomerDashboard({
                 </div>
               </div>
             </section>
-            <CustomerHomeNextStep key={`${profileId}:${bookingRevision}`} />
+            <CustomerHomeNextStep
+              key={`${profileId}:${bookingRevision}:${storefrontSlug ?? ""}`}
+              storefrontSlug={storefrontSlug}
+            />
           </div>
         )}
         {tab === "My events" && (
           <div className="customer-content">
             <BookingList
-              key={bookingRevision}
+              refreshKey={bookingRevision}
               requestedId={new URLSearchParams(search).get("bookingRequest")}
               onExplore={() => go("Catalogs")}
-              onOpenChat={(reference: string) => {
+              onOpenChat={(bookingId: string) => {
                 navigateWorkspace(
-                  `/app/messages?request=${encodeURIComponent(reference)}`,
+                  storefrontCustomerPath(
+                    `/app/messages?request=${encodeURIComponent(bookingId)}`,
+                    storefrontSlug,
+                  ),
                 );
               }}
             />
           </div>
         )}
 
-        {tab === "Catalogs" && <CustomerCatalogPage search={search} />}
+        {tab === "Catalogs" && (
+          <CustomerCatalogPage
+            search={search}
+            storefrontSlug={storefrontSlug}
+          />
+        )}
 
         {tab === "Profile" && (
           <div className="customer-content">
@@ -910,9 +1044,28 @@ export function CustomerDashboard({
                   ? requestedQuotation
                   : null
               }
+
               viewerRole="customer"
               modernWorkspace
               newConversation={newConversation}
+              newChatOrganizer={newChatOrganizer ?? undefined}
+              newChatOrganizerPicker={
+                pickerStorefrontSlug && (
+                  <NewChatOrganizerPicker
+                    key={pickerStorefrontSlug}
+                    storefrontSlug={pickerStorefrontSlug}
+                    onSelect={(organizer) =>
+                      setDraftRecipient({
+                        organizer,
+                        storefrontSlug: pickerStorefrontSlug,
+                      })
+                    }
+                  />
+                )
+              }
+              onChangeNewChatRecipient={
+                newChatRecipient ? () => setDraftRecipient(null) : undefined
+              }
               newChatRequested={startingChat}
               onSendNewConversation={sendNewConversation}
               localAiReplyPending={
@@ -996,9 +1149,9 @@ export function CustomerDashboard({
               }
               activeId={selectedConversationId}
               onSelect={(id) => {
-                if (requestedConversation || pendingBookingReference) {
+                if (requestedConversation || pendingBookingId) {
                   routeConversation.current = null;
-                  navigateWorkspace(customerPaths.Messages, true);
+                  navigateWorkspace(messagesHref, true);
                 }
 
                 void selectConversation(id);
@@ -1040,7 +1193,7 @@ export function CustomerDashboard({
               loading={
                 messagesLoading ||
                 threadLoading ||
-                (!!pendingBookingReference && !threadError)
+                (!!pendingBookingId && !threadError)
               }
               error={threadError}
               onRetry={() => {
@@ -1080,20 +1233,15 @@ export function CustomerDashboard({
                 if (item && conversation?.id === item.conversationId)
                   void deliverMessage(conversation, item.message);
               }}
-              onBack={() => {
-                referenceSelection.current++;
-
-                if (requestedConversation || pendingBookingReference)
-                  navigateWorkspace(customerPaths.Messages, true);
-
-                setMobilePane("inbox");
-              }}
+              onBack={backFromChat}
               conversationOpen={conversationOpen}
               onNewChat={startNewChat}
               newChatBusy={newChatBusy}
               listEmpty={{
                 title: "No conversation yet",
-                body: "Start a conversation with the Styled by AMAC team.",
+                body: storefrontSlug
+                  ? "Start a chat with this organizer."
+                  : "Start planning with SALIKHA.",
               }}
               threadEmpty={{
                 title: "Say hello",
@@ -1104,13 +1252,14 @@ export function CustomerDashboard({
         )}
       </main>
 
-      {bookingItem && (
+      {(bookingItem || bookingResume) && (
         <BookingRequestDialog
           item={bookingItem}
           resume={bookingResume}
           onSubmitted={() => setBookingRevision((revision) => revision + 1)}
           onClose={() => {
             setBookingItem(null);
+            setBookingResume(false);
             const url = new URL(window.location.href);
             url.searchParams.delete("book");
             url.searchParams.delete("booking");

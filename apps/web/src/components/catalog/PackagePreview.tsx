@@ -15,6 +15,7 @@ import { BookingRequestDialog } from "../booking-requests/BookingRequestDialog";
 
 export function PackagePreview({
   item,
+  organizerName,
   loading = false,
   error = "",
   onClose,
@@ -25,6 +26,7 @@ export function PackagePreview({
   publicDetailLayout = false,
 }: {
   item: PublicPackage | null;
+  organizerName?: string | null;
   loading?: boolean;
   error?: string;
   allowBooking?: boolean;
@@ -82,6 +84,7 @@ export function PackagePreview({
       {item && (
         <PackageCanvas
           item={item}
+          organizerName={organizerName}
           bookingAction={
             showBookingAction ? (
               publicInquiry && allowBooking ? (
@@ -121,7 +124,9 @@ export function PackagePreview({
           >
             ×
           </Button>
-          <span className="package-preview-brand">Styled by AMAC</span>
+          <span className="package-preview-brand">
+            {organizerName ?? "SALIKHA"}
+          </span>
           <span className="package-preview-divider" />
           <span className="package-preview-label" id={titleId}>
             Package preview
@@ -141,7 +146,11 @@ export function PackagePreview({
         </div>
       </NativeDialog>
       {booking && item && (
-        <BookingRequestDialog item={item} onClose={() => setBooking(false)} />
+        <BookingRequestDialog
+          item={item}
+          organizerName={organizerName}
+          onClose={() => setBooking(false)}
+        />
       )}
     </>,
     document.body,

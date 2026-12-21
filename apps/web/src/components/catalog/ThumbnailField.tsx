@@ -2,10 +2,13 @@ import { useId, useRef, useState } from "react";
 import {
   Button,
   CatalogThumbnail,
+  Icon,
   Input,
   NativeDialog,
 } from "@event-management/ui";
 import { MAX_IMAGE_SIZE_BYTES } from "@event-management/contracts/limits/images";
+
+import { CatalogCard } from "./CatalogCard";
 
 export type ThumbnailFieldProps = {
   previewUrl: string | null;
@@ -13,6 +16,13 @@ export type ThumbnailFieldProps = {
   error: string;
   upload: (file: File) => Promise<void>;
   useDefault: () => void;
+  keepCurrent: () => void;
+  unavailable: () => void;
+  required?: boolean;
+  card?: Pick<
+    React.ComponentProps<typeof CatalogCard>,
+    "title" | "description" | "metadata"
+  >;
 };
 
 export function ThumbnailField({
@@ -21,6 +31,10 @@ export function ThumbnailField({
   error,
   upload,
   useDefault,
+  keepCurrent,
+  unavailable: onUnavailable,
+  required,
+  card,
 }: ThumbnailFieldProps) {
   const labelId = useId();
   const helpId = useId();
@@ -28,8 +42,14 @@ export function ThumbnailField({
   const chooseRef = useRef<HTMLButtonElement>(null);
   const lightboxRef = useRef<HTMLDialogElement>(null);
   const [unavailableUrl, setUnavailableUrl] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const unavailable = previewUrl !== null && previewUrl === unavailableUrl;
   const canView = previewUrl !== null && !unavailable;
+
+  const imageFailed = () => {
+    setUnavailableUrl(previewUrl);
+    onUnavailable();
+  };
 
   return (
     <div
@@ -38,78 +58,122 @@ export function ThumbnailField({
       aria-labelledby={labelId}
     >
       <span className="thumbnail-field-label" id={labelId}>
-        Card thumbnail
+        Card thumbnail{required && " *"}
       </span>
-      <div className="thumbnail-field-preview">
-        {canView ? (
-          <Button
-            type="button"
-            variant="plain"
-            className="thumbnail-field-image thumbnail-field-thumb-btn"
-            onClick={() => lightboxRef.current?.showModal()}
-            aria-label="View thumbnail full size"
-            aria-haspopup="dialog"
-          >
-            <CatalogThumbnail
-              src={previewUrl}
-              onImageError={() => setUnavailableUrl(previewUrl)}
-            />
-            <span className="thumbnail-field-thumb-hint" aria-hidden="true">
-              View
-            </span>
-          </Button>
-        ) : (
-          <div className="thumbnail-field-image">
-            <CatalogThumbnail />
-          </div>
-        )}
-        <div className="thumbnail-field-controls">
-          {unavailable && <small role="status">Image unavailable</small>}
-          {!previewUrl && <small>AMAC default image</small>}
-          <div className="thumbnail-field-actions">
+      {card ? (
+        <CatalogCard
+          {...card}
+          eyebrow=""
+          media={
             <Button
-              ref={chooseRef}
               type="button"
-              variant="secondary"
-              pending={uploading}
-              aria-describedby={helpId}
+              variant="plain"
+              className="catalog-thumbnail-drop"
+              aria-label={previewUrl ? "Change image" : "Add image"}
+              aria-describedby={canView ? undefined : helpId}
+              data-dragging={dragging || undefined}
+              disabled={uploading}
               onClick={() => inputRef.current?.click()}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
+                const file = event.dataTransfer.files[0];
+
+                if (file && !uploading) void upload(file);
+              }}
             >
-              {uploading
-                ? "Uploading…"
-                : previewUrl
-                  ? "Change image"
-                  : "Add image"}
+              {canView && (
+                <CatalogThumbnail src={previewUrl} onImageError={imageFailed} />
+              )}
+              <span className="catalog-thumbnail-action">
+                <Icon name={canView ? "edit" : "image"} />
+                {uploading ? "Uploading…" : canView ? "Change" : "Add image"}
+              </span>
             </Button>
-            {previewUrl && (
+          }
+        />
+      ) : (
+        <div className="thumbnail-field-preview">
+          {canView ? (
+            <Button
+              type="button"
+              variant="plain"
+              className="thumbnail-field-image thumbnail-field-thumb-btn"
+              onClick={() => lightboxRef.current?.showModal()}
+              aria-label="View thumbnail full size"
+              aria-haspopup="dialog"
+            >
+              <CatalogThumbnail src={previewUrl} onImageError={imageFailed} />
+              <span className="thumbnail-field-thumb-hint" aria-hidden="true">
+                View
+              </span>
+            </Button>
+          ) : (
+            <div className="thumbnail-field-image">
+              <CatalogThumbnail />
+            </div>
+          )}
+          <div className="thumbnail-field-controls">
+            {unavailable && <small role="status">Image unavailable</small>}
+            {!previewUrl && <small>SALIKHA default image</small>}
+            <div className="thumbnail-field-actions">
               <Button
+                ref={chooseRef}
                 type="button"
-                variant="plain"
-                disabled={uploading}
-                onClick={() => {
-                  useDefault();
-                  chooseRef.current?.focus();
-                }}
+                variant="secondary"
+                pending={uploading}
+                aria-describedby={helpId}
+                onClick={() => inputRef.current?.click()}
               >
-                Use default
+                {uploading
+                  ? "Uploading…"
+                  : previewUrl
+                    ? "Change image"
+                    : "Add image"}
               </Button>
-            )}
+              {previewUrl && !required && (
+                <Button
+                  type="button"
+                  variant="plain"
+                  disabled={uploading}
+                  onClick={() => {
+                    useDefault();
+                    chooseRef.current?.focus();
+                  }}
+                >
+                  Use default
+                </Button>
+              )}
+            </div>
           </div>
-          <small className="ui-field-description" id={helpId}>
-            JPEG, PNG, or WebP · up to {MAX_IMAGE_SIZE_BYTES / 1024 / 1024} MiB
-          </small>
-          {uploading && (
-            <span className="sr-only" role="status">
-              Uploading thumbnail
-            </span>
-          )}
-          {error && (
-            <small className="ui-field-error" role="alert">
-              {error}
-            </small>
-          )}
         </div>
-      </div>
+      )}
+      {(!card || !canView) && (
+        <small className="ui-field-description" id={helpId}>
+          JPEG, PNG, or WebP · up to {MAX_IMAGE_SIZE_BYTES / 1024 / 1024} MiB
+        </small>
+      )}
+      {unavailable && card && <small role="status">Image unavailable</small>}
+      {uploading && (
+        <span className="sr-only" role="status">
+          Uploading thumbnail
+        </span>
+      )}
+      {error && (
+        <small className="ui-field-error" role="alert">
+          {error}
+          {previewUrl && (
+            <Button variant="plain" type="button" onClick={keepCurrent}>
+              Keep current image
+            </Button>
+          )}
+        </small>
+      )}
       <Input
         ref={inputRef}
         variant="plain"

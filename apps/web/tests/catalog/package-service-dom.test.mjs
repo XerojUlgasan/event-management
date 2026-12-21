@@ -19,6 +19,8 @@ let window,
   createRoot,
   Terms,
   PackageEditor,
+  ServiceEditor,
+  VenueEditor,
   CatalogEditor,
   CustomerCatalogPage,
   PublicCatalog,
@@ -181,6 +183,12 @@ before(async () => {
   ({ PackageEditor } = await server.ssrLoadModule(
     "/src/components/catalog/PackageEditor.tsx",
   ));
+  ({ ServiceEditor } = await server.ssrLoadModule(
+    "/src/components/catalog/ServiceEditor.tsx",
+  ));
+  ({ VenueEditor } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/catalog/VenueEditor.tsx",
+  ));
   ({ CatalogEditor } = await server.ssrLoadModule(
     "/src/components/catalog/CatalogEditor.tsx",
   ));
@@ -278,7 +286,7 @@ async function change(label, value) {
   const node = input(label);
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
+      Object.getPrototypeOf(node),
       "value",
     ).set;
     setter.call(node, value);
@@ -506,6 +514,226 @@ async function chooseThumbnail(file) {
   await flush();
 }
 
+const thumbnailFile = new File(["photo"], "card.png", { type: "image/png" });
+
+const uploadedImage = (id = crypto.randomUUID()) => ({
+  id,
+  kind: "image",
+  source: "upload",
+  url: "/v1/catalog-media/" + id,
+});
+
+test("package setup holds details through missing, pending and failed uploads and cancels without saving", async () => {
+  let closed = false;
+  await render(PackageEditor, {
+    initial: null,
+    onClose: () => {
+      closed = true;
+    },
+    onSaved: () => assert.fail(),
+  });
+  await change("Package name", "Garden wedding");
+  await change("Maximum guests", "80");
+  await change("Total price", "65000");
+  await click("Wedding");
+  await click("Continue to editor");
+  assert.match(
+    document.querySelector(".catalog-setup [role=alert]").textContent,
+    /thumbnail/,
+  );
+  let complete;
+  uploadThumbnail = () =>
+    new Promise((resolve) => {
+      complete = resolve;
+    });
+  await chooseThumbnail(thumbnailFile);
+  assert.equal(button("Uploading…").disabled, true);
+  assert.equal(document.querySelector("button[type=submit]").disabled, true);
+  await act(async () => complete(json({ error: "failed" }, 502)));
+  assert.equal(button("Continue to editor").disabled, true);
+  assert.equal(input("Package name").value, "Garden wedding");
+  const image = uploadedImage();
+  uploadThumbnail = () => json(image);
+  const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", {
+    value: { files: [thumbnailFile] },
+  });
+  await act(async () =>
+    document.querySelector(".catalog-thumbnail-drop").dispatchEvent(drop),
+  );
+  assert.equal(document.querySelector(".catalog-setup [role=alert]"), null);
+  assert.match(
+    document.querySelector(".ui-listing-card").textContent,
+    /Garden wedding.*65,000.*80/,
+  );
+  const preview = document.querySelector(
+    ".catalog-setup [data-catalog-thumbnail-image]",
+  );
+  await act(async () => preview.dispatchEvent(new window.Event("error")));
+  assert.equal(button("Continue to editor").disabled, true);
+  await click("Cancel");
+  assert.ok(closed);
+  assert.ok(
+    requests.some((url) => url.endsWith("/admin/catalog-media/" + image.id)),
+  );
+  assert.ok(!requests.some((url) => url.endsWith("/admin/packages")));
+});
+
+test("fixed service keeps its canvas photo through thumbnail replacement and a save retry", async () => {
+  const saves = [];
+  const first = uploadedImage(),
+    second = uploadedImage();
+  await render(ServiceEditor, {
+    initial: null,
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async (form, id) => {
+      saves.push({ form, id });
+
+      if (saves.length === 1) throw new Error("Retry save");
+    },
+  });
+  await change("Service name", "Coverage");
+  await change("Description", "Full day");
+  await click("Fixed + extra hours");
+  await change("Fixed price", "5000");
+  await change("Excess hourly rate", "900");
+  uploadThumbnail = () => json(first);
+  await chooseThumbnail(thumbnailFile);
+  await click("Continue to editor");
+  assert.ok(input("Included hours").required);
+  await change("Included hours", "4");
+  await click("Continue to editor");
+  await click("Save changes");
+  assert.equal(saves.length, 0);
+  await click("Use thumbnail");
+  await click("Back to setup");
+  assert.equal(input("Included hours").value, "4");
+  uploadThumbnail = () => json(second);
+  await chooseThumbnail(thumbnailFile);
+  await click("Continue to editor");
+  await click("Save changes");
+  await click("Save changes");
+  assert.equal(saves.length, 2);
+  assert.deepEqual(saves[0], saves[1]);
+  assert.equal(saves[1].id, second.id);
+  assert.equal(saves[1].form.sections[0].widgets[0].media.id, first.id);
+  assert.equal(saves[1].form.hourlyRatePesos, 900);
+  assert.ok(!requests.some((url) => url.endsWith("/" + first.id)));
+});
+
+test("hourly mode clears both fixed fields and uses a single uploaded photo", async () => {
+  let saved;
+  await render(ServiceEditor, {
+    initial: null,
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async (form, id) => {
+      saved = { form, id };
+    },
+  });
+  await change("Service name", "Event host");
+  await change("Description", "Hosting");
+  await click("Fixed + extra hours");
+  await change("Fixed price", "2500");
+  await change("Included hours", "2");
+  await click("Hourly");
+  await change("Hourly rate", "800");
+  const image = uploadedImage();
+  uploadThumbnail = () => json(image);
+  await chooseThumbnail(thumbnailFile);
+  uploadThumbnail = () => json({ error: "failed" }, 502);
+  await chooseThumbnail(thumbnailFile);
+  assert.equal(button("Continue to editor").disabled, true);
+  await click("Keep current image");
+  await click("Continue to editor");
+  await click("Use thumbnail");
+  await click("Save changes");
+  assert.equal(saved.form.hourlyRatePesos, 800);
+  assert.equal(saved.form.fixedPricePesos, null);
+  assert.equal(saved.form.includedHours, null);
+  assert.equal(saved.form.sections[0].widgets[0].media.id, image.id);
+  assert.equal(saved.id, image.id);
+});
+
+test("canceling during a venue upload discards its late result in the same organizer", async (t) => {
+  const image = uploadedImage();
+  const calls = [];
+  let complete;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push([
+      new URL(url).pathname,
+      init.method,
+      init.headers["X-Organizer-Slug"],
+    ]);
+
+    if (init.method === "POST")
+      return new Promise((resolve) => {
+        complete = resolve;
+      });
+
+    return new Response(null, { status: 204 });
+  });
+  await render(VenueEditor, {
+    organizerSlug: "garden",
+    onClose: () => {},
+    onSaved: () => assert.fail(),
+  });
+  await chooseThumbnail(thumbnailFile);
+  await click("Cancel");
+  await act(async () => complete(json(image, 201)));
+  assert.deepEqual(calls, [
+    ["/v1/admin/catalog-media", "POST", "garden"],
+    ["/v1/admin/catalog-media/" + image.id, "DELETE", "garden"],
+  ]);
+});
+
+test("venue uploads and saves in organizer scope, independently of the draft canvas", async (t) => {
+  const image = uploadedImage();
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push([
+      new URL(url).pathname,
+      init.method,
+      init.headers["X-Organizer-Slug"],
+    ]);
+
+    if (url.endsWith("/admin/catalog-media")) return json(image, 201);
+
+    const draft = JSON.parse(init.body);
+    assert.equal(draft.thumbnailMediaId, image.id);
+    assert.equal(draft.location, "Cavite");
+    assert.equal(draft.fixedPricePesos, 12500);
+    assert.equal(draft.sections[0].widgets.length, 0);
+
+    return json(draft, 201);
+  });
+  let saved = false;
+  await render(VenueEditor, {
+    organizerSlug: "garden",
+    onClose: () => {},
+    onSaved: () => {
+      saved = true;
+    },
+  });
+  await change("Venue name", "Garden");
+  await change("Description", "Reception space");
+  await change("Location", "Cavite");
+  await change("Fixed price (PHP)", "12500");
+  await chooseThumbnail(thumbnailFile);
+  assert.match(
+    document.querySelector(".catalog-setup article").textContent,
+    /12,500/,
+  );
+  await click("Continue to editor");
+  await click("Save venue");
+  assert.equal(saved, true);
+  assert.deepEqual(calls, [
+    ["/v1/admin/catalog-media", "POST", "garden"],
+    ["/v1/admin/venues", "POST", "garden"],
+  ]);
+});
+
 test("private thumbnail replacement keeps the old image through cancellation and failure, then saves the new ID", async () => {
   const original = "https://example.test/original.png";
   const replacement = "https://example.test/replacement.png";
@@ -560,7 +788,7 @@ test("private thumbnail replacement keeps the old image through cancellation and
   await click("Done");
   assert.equal(button("Save private package").disabled, true);
   await act(async () =>
-    completeUpload(json({ id: mediaId, url: replacement })),
+    completeUpload(json({ ...uploadedImage(mediaId), url: replacement })),
   );
   await click("Private package details");
   assert.equal(imageUrl(), replacement);
@@ -590,7 +818,7 @@ test("unavailable private thumbnail displays branded artwork and resets with an 
   assert.equal(field.querySelector("[data-catalog-thumbnail-image]"), null);
   assert.ok(button("Change image"));
   await click("Use default");
-  assert.match(field.textContent, /AMAC default image/);
+  assert.match(field.textContent, /SALIKHA default image/);
   assert.equal(document.activeElement, button("Add image"));
   await click("Done");
   await click("Save private package");
@@ -915,41 +1143,16 @@ async function renderCustomerMessages(t, thread, respond) {
   return submitted;
 }
 
-test("Messages without organizer metadata keeps the chosen legacy package when a search hides it", async (t) => {
-  const queries = [];
-
-  const submitted = await renderCustomerMessages(
-    t,
-    legacyConversation,
-    (path) => {
-      assert.ok(path.pathname.endsWith("/packages"));
-      const search = path.searchParams.get("search");
-      queries.push(search);
-
-      return json({ packages: search ? [] : [packageItem], nextCursor: null });
-    },
+test("Messages without organizer metadata cannot start an unscoped inquiry", async (t) => {
+  const submitted = await renderCustomerMessages(t, legacyConversation, () =>
+    assert.fail("No unscoped catalog or inquiry request expected"),
   );
 
-  await click("Create booking request");
-  const choices = document.querySelectorAll("dialog button[aria-pressed]");
-  assert.equal(choices[0].getAttribute("aria-pressed"), "true");
-  assert.ok(choices[1].textContent.includes(packageItem.name));
-  await act(async () => choices[1].click());
-  await change("Search packages", "no match");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  });
-  assert.deepEqual(queries, [null, "no match"]);
-  assert.ok(
-    document.body.textContent.includes("No packages match your search."),
+  assert.equal(
+    container.querySelector('button[aria-label="Create booking request"]'),
+    null,
   );
-  await click("Continue");
   assert.deepEqual(submitted, []);
-  assert.ok(
-    document
-      .querySelector(".booking-intro")
-      .textContent.includes(packageItem.name),
-  );
 });
 
 test("Messages keeps the chosen storefront package across searches and submits to the original conversation", async (t) => {
@@ -964,10 +1167,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
         assert.equal(options.method, "POST");
         posts.push(JSON.parse(options.body));
 
-        return json(
-          { inquiryId, conversationId: conversation.id, reference: "BR-TEST" },
-          201,
-        );
+        return json({ inquiryId, conversationId: conversation.id }, 201);
       }
 
       assert.ok(pathname.endsWith(`/organizers/${organizer.slug}/catalog`));
@@ -982,28 +1182,29 @@ test("Messages keeps the chosen storefront package across searches and submits t
 
   await click("Create booking request");
   assert.match(document.querySelector("dialog").textContent, /To Test Events/);
+  const day = container.querySelector('[aria-label="Event day 1"]');
+  await act(async () => day.querySelector("summary").click());
   await click("Packages");
+  await click(`Add ${packageItem.name}`);
   await change("Search packages", "no match");
   assert.equal(catalogLoads, 1);
   assert.match(document.body.textContent, /No packages match your search/);
-  await change("Search packages", "");
-  await click(`Select ${packageItem.name}`);
-  assert.match(document.body.textContent, /Tell us about your event/);
-  assert.match(
-    document.querySelector(".salikha-inquiry-display-item").textContent,
-    /Celebration/,
-  );
+  assert.match(day.textContent, /Celebration/);
   await change("Event type", "Wedding");
   await change("Contact name", "Test Customer");
   await change("Phone number", "09123456789");
-  await click("Continue to extras");
-  await click("Skip to review");
+  await change("Event date 1", "2099-07-08");
+  await click("Review booking request");
+  assert.match(document.body.textContent, /Review your booking request/);
+  assert.match(document.body.textContent, /Celebration/);
   assert.deepEqual(posts, []);
   assert.deepEqual(submitted, []);
   await click("Submit Booking Request");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].conversationId, conversation.id);
-  assert.equal(posts[0].packageId, packageItem.id);
+  assert.equal(posts[0].requestedDays.length, 1);
+  assert.equal(posts[0].requestedDays[0].date, "2099-07-08");
+  assert.equal(posts[0].requestedDays[0].packageId, packageItem.id);
   assert.deepEqual(submitted, [conversation.id]);
 });
 

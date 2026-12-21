@@ -1,3 +1,9 @@
+import type {
+  CatalogMedia,
+  CatalogSection,
+} from "@event-management/contracts/catalog";
+import { mediaSchema } from "@event-management/contracts/catalog-canvas";
+import { unreferencedUploadIds } from "./save-catalog-media";
 import { useEffect, useRef, useState } from "react";
 import {
   catalogMediaSrc,
@@ -6,15 +12,31 @@ import {
 } from "../../data/catalog/media";
 import { validateImageFile } from "../../utils/catalog/media-validation";
 
-function discardUpload(id: string | null | undefined) {
-  if (id) void deleteCatalogMedia(id).catch(() => {});
-}
+export function useThumbnail(
+  initialImageUrl: string | null = null,
+  organizerSlug?: string,
+) {
+  // A replaced thumbnail may still be a canvas photo or part of undo history.
+  const uploads = useRef<string[]>([]);
 
-export function useThumbnail(initialPreviewUrl: string | null = null) {
+  const discardUpload = (id: string) => {
+    void deleteCatalogMedia(id, organizerSlug).catch(() => {});
+  };
+
   // Undefined preserves the saved image. Null explicitly resets it to the default.
-  const mediaIdRef = useRef<string | null | undefined>(undefined);
+  const [selection, setSelection] = useState<CatalogMedia | null>();
   const activeUpload = useRef<symbol | null>(null);
-  const [previewUrl, setPreviewUrl] = useState(initialPreviewUrl);
+  const url = selection === undefined ? initialImageUrl : selection?.url;
+  const previewUrl = url ? catalogMediaSrc(url) : null;
+  const mediaId = selection === null ? null : selection?.id;
+  const savedId = initialImageUrl?.match(
+    /^\/v1\/catalog-media\/([a-f0-9-]{36})$/i,
+  )?.[1];
+  const photo: CatalogMedia | undefined =
+    selection ??
+    (selection === undefined && savedId && initialImageUrl
+      ? { id: savedId, source: "upload", kind: "image", url: initialImageUrl }
+      : undefined);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
@@ -24,12 +46,6 @@ export function useThumbnail(initialPreviewUrl: string | null = null) {
     },
     [],
   );
-
-  const change = (id: string | null, url: string | null) => {
-    discardUpload(mediaIdRef.current);
-    mediaIdRef.current = id;
-    setPreviewUrl(url);
-  };
 
   const upload = async (file: File) => {
     if (activeUpload.current) return;
@@ -44,13 +60,22 @@ export function useThumbnail(initialPreviewUrl: string | null = null) {
     setUploading(true);
 
     try {
-      const media = await uploadCatalogMedia(file);
+      const media = mediaSchema.parse(
+        await uploadCatalogMedia(file, organizerSlug),
+      );
 
-      if (!media.id) throw new Error("Upload returned no thumbnail ID.");
+      if (
+        !media.id ||
+        !media.url ||
+        media.source !== "upload" ||
+        media.kind !== "image"
+      )
+        throw new Error("Invalid thumbnail upload.");
 
-      if (activeUpload.current === current)
-        change(media.id, catalogMediaSrc(media.url));
-      else discardUpload(media.id);
+      if (activeUpload.current === current) {
+        uploads.current.push(media.id);
+        setSelection(media);
+      } else discardUpload(media.id);
     } catch {
       if (activeUpload.current === current)
         setError("Thumbnail upload failed. Try again.");
@@ -62,35 +87,46 @@ export function useThumbnail(initialPreviewUrl: string | null = null) {
     }
   };
 
-  const useDefault = () => {
-    setError("");
-    change(null, null);
+  const unavailable = () => {
+    if (!mediaId) return;
+
+    setError("Thumbnail could not be displayed. Choose another image.");
+    setSelection(undefined);
   };
 
-  const reset = (
-    nextPreviewUrl: string | null = null,
-    nextMediaId?: string | null,
-  ) => {
+  const useDefault = () => {
+    setError("");
+    setSelection(null);
+  };
+
+  const finish = (savedSections?: CatalogSection[]) => {
     activeUpload.current = null;
-    mediaIdRef.current = nextMediaId;
-    setPreviewUrl(nextPreviewUrl);
+    const unused = unreferencedUploadIds(savedSections ?? [], uploads.current);
+
+    for (const id of unused)
+      if (!savedSections || id !== mediaId) discardUpload(id);
+
+    uploads.current = [];
+  };
+
+  const cancelAndCleanup = () => {
+    finish();
+    setSelection(undefined);
     setUploading(false);
     setError("");
   };
 
-  const cancelAndCleanup = () => {
-    discardUpload(mediaIdRef.current);
-    reset();
-  };
-
   return {
-    mediaIdRef,
+    mediaId,
+    photo,
     previewUrl,
     uploading,
     error,
     upload,
     useDefault,
-    reset,
+    keepCurrent: () => setError(""),
+    unavailable,
+    finish,
     cancelAndCleanup,
   };
 }

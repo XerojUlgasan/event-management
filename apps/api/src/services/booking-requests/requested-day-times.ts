@@ -6,7 +6,7 @@ import {
   hasDayVenue,
   type InquiryDayCheckGroup,
 } from "@event-management/contracts/inquiry-workflow";
-import type { PlanningDay } from "../../data/booking-requests/list-booking-event-days.js";
+import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 
 function localParts(instant: Date, timeZone: string) {
   const parts = zonedPartValues(zonedFormat(timeZone, "second"), instant);
@@ -62,12 +62,8 @@ export function requestedDayTimesError(
   if (startLocal && startLocal.date !== date)
     return "Start must match the requested date in the booking time zone";
 
-  const next = new Date(`${date}T12:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  const nextDate = next.toISOString().slice(0, 10);
-
-  if (endLocal && endLocal.date !== date && endLocal.date !== nextDate)
-    return "End must be on the requested date or the following day";
+  if (endLocal && endLocal.date < date)
+    return "End must be on or after the requested date";
 
   if (
     (start && isAmbiguous(start, timeZone)) ||
@@ -78,11 +74,33 @@ export function requestedDayTimesError(
   return null;
 }
 
+export function submittedDayTimesError(
+  days: readonly {
+    date: string;
+    startsAt?: string | null;
+    endsAt?: string | null;
+  }[],
+  timeZone: string,
+) {
+  for (const { date, startsAt, endsAt } of days) {
+    if (Boolean(startsAt) !== Boolean(endsAt))
+      return "Start and end are required together";
+
+    const invalid = requestedDayTimesError(
+      date,
+      startsAt ?? null,
+      endsAt ?? null,
+      timeZone,
+    );
+
+    if (invalid) return invalid;
+  }
+
+  return null;
+}
+
 export function requestedDayReadinessError(
-  day: Pick<
-    PlanningDay,
-    "date" | "startsAt" | "endsAt" | "venueId" | "venueName" | "venueDetails"
-  > & {
+  day: Pick<BookingEventDay, "date" | "startsAt" | "endsAt" | "venueId"> & {
     services: readonly unknown[];
   },
   timeZone: string,

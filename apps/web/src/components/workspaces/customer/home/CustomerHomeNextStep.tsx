@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { Button, Panel, useNotifications } from "@event-management/ui";
-import { getMyConversation } from "../../../../lib/data/messages/conversations";
+import {
+  createMyConversation,
+  getMyStorefrontConversation,
+} from "../../../../lib/data/messages/conversations";
 import { markNotificationRead } from "../../../../lib/data/notifications/notifications";
 import {
   customerConversationPath,
   navigateWorkspace,
+  storefrontCustomerPath,
 } from "../../../../lib/navigation/workspace-navigation";
 import { useRequestGeneration } from "../../../../lib/pagination/use-request-generation";
 import {
@@ -16,7 +20,11 @@ import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 type LoadState =
   { state: "loading" | "error" } | { state: "ready"; step: CustomerHomeStep };
 
-export function CustomerHomeNextStep() {
+export function CustomerHomeNextStep({
+  storefrontSlug,
+}: {
+  storefrontSlug?: string;
+}) {
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
   const [result, setResult] = useState<LoadState>({ state: "loading" });
@@ -47,7 +55,7 @@ export function CustomerHomeNextStep() {
     if (opening) return;
 
     if (action.kind === "navigate") {
-      navigateWorkspace(action.path);
+      navigateWorkspace(storefrontCustomerPath(action.path, storefrontSlug));
 
       return;
     }
@@ -60,7 +68,9 @@ export function CustomerHomeNextStep() {
       let path;
 
       if (action.kind === "start") {
-        const { conversation } = await getMyConversation();
+        const { conversation } = storefrontSlug
+          ? await getMyStorefrontConversation(storefrontSlug)
+          : await createMyConversation();
         path = customerConversationPath(conversation.id);
       } else {
         const updated = await loadCustomerHomeStep();
@@ -81,7 +91,8 @@ export function CustomerHomeNextStep() {
         path = updated.action.path;
       }
 
-      if (generation.isCurrent(ticket)) navigateWorkspace(path);
+      if (generation.isCurrent(ticket))
+        navigateWorkspace(storefrontCustomerPath(path, storefrontSlug));
     } catch (cause) {
       if (generation.isCurrent(ticket))
         setActionError(notifyError(cause, "Unable to open your next step."));

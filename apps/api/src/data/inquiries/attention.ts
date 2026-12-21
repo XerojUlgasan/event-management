@@ -6,6 +6,7 @@ import type {
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export type InquiryScope = { organizerId: string; storefrontOnly: boolean };
 
@@ -18,7 +19,7 @@ export function submittedInquiries(
     .where("booking_requests.organizer_id", "=", organizerId)
     .where("booking_requests.submitted_at", "is not", null)
     .$if(storefrontOnly, (query) =>
-      query.where("booking_requests.submission_key", "is not", null),
+      query.where(hasBookingSubmissionSource("booking_requests", "storefront")),
     );
 }
 
@@ -37,7 +38,20 @@ export function customerMessages(
 
 const closed = sql<boolean>`workflow.closed_at is not null or booking_requests.status in ('declined', 'cancelled')`;
 
-const confirmed = sql<boolean>`brief.confirmed_at is not null`;
+const confirmed = sql<boolean>`exists (
+  select 1 from event_days d
+  where d.booking_request_id = booking_requests.id
+    and d.status = 'scheduled'
+) and not exists (
+  select 1 from event_days d
+  where d.booking_request_id = booking_requests.id
+    and (d.status in ('requested', 'postponed') or (d.status = 'scheduled' and not exists (
+      select 1 from inquiry_event_briefs brief
+      where brief.event_day_id = d.id
+        and brief.booking_request_id = booking_requests.id
+        and brief.organizer_id = booking_requests.organizer_id
+    )))
+)`;
 
 export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
   const rows = submittedInquiries(db, scope)
@@ -45,11 +59,6 @@ export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
       join
         .onRef("workflow.booking_request_id", "=", "booking_requests.id")
         .onRef("workflow.organizer_id", "=", "booking_requests.organizer_id"),
-    )
-    .leftJoin("inquiry_event_briefs as brief", (join) =>
-      join
-        .onRef("brief.booking_request_id", "=", "booking_requests.id")
-        .onRef("brief.organizer_id", "=", "booking_requests.organizer_id"),
     )
     .leftJoin("conversations as thread", (join) =>
       join
@@ -182,7 +191,9 @@ export async function lockConversationInquiry(
     .select([
       "booking_requests.id",
       "booking_requests.status",
-      "booking_requests.submission_key",
+      hasBookingSubmissionSource("booking_requests", "storefront").as(
+        "is_storefront_inquiry",
+      ),
     ])
     .where("thread.id", "=", conversationId)
     .where("booking_requests.submitted_at", "is not", null)

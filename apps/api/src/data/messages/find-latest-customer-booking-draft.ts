@@ -7,7 +7,11 @@ export async function findLatestCustomerBookingDraftData(
 ) {
   const row = await db
     .selectFrom("conversations as c")
-    .innerJoin("booking_requests as br", "br.id", "c.booking_request_id")
+    .innerJoin("booking_requests as br", (join) =>
+      join
+        .onRef("br.id", "=", "c.booking_request_id")
+        .onRef("br.organizer_id", "=", "c.organizer_id"),
+    )
     .select(["c.id as conversation_id", "br.event_type"])
     .where("c.customer_id", "=", customerId)
     .where("br.customer_id", "=", customerId)

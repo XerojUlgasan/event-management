@@ -1,3 +1,5 @@
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import {
   businessInformationSchema,
   legacyBusinessInformation,
@@ -76,12 +78,15 @@ const noPrices = {
 };
 
 const packageCard = (
-  row: CanvasListing & { price: number },
+  row: CanvasListing & { price: number; canvas: unknown },
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "packages",
   ...noPrices,
   pricePesos: row.price,
+  includedServiceIds: [
+    ...canvasServiceIds(storedSectionsSchema.safeParse(row.canvas).data ?? []),
+  ],
 });
 
 const serviceCard = (
@@ -98,10 +103,13 @@ const serviceCard = (
   includedHours: row.included_hours,
 });
 
-const venueCard = (row: CanvasListing): OrganizerCatalogItem => ({
+const venueCard = (
+  row: CanvasListing & Pick<Selectable<DB["venues"]>, "fixed_price_pesos">,
+): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "venues",
   ...noPrices,
+  pricePesos: row.fixed_price_pesos,
 });
 
 function showcaseCard(
@@ -165,7 +173,7 @@ export async function listOrganizerCatalog(
 ) {
   const [packages, services, venues, showcases] = await Promise.all([
     packagesQuery(db, organizerId)
-      .select([...cardColumns, "price", "max_guests"])
+      .select([...cardColumns, "price", "max_guests", "canvas"])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )
@@ -186,7 +194,7 @@ export async function listOrganizerCatalog(
       .orderBy("id")
       .execute(),
     activeVenues(db, organizerId)
-      .select([...cardColumns, "location", "max_guests"])
+      .select([...cardColumns, "location", "max_guests", "fixed_price_pesos"])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )

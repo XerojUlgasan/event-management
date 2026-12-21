@@ -61,9 +61,31 @@ test("Edge OpenAPI loads every router including auth", async () => {
   assert.equal(document.paths[`${adminBooking}/quotations`].post, undefined);
   assert.ok(document.paths[`${adminBooking}/quotations/prepare`].get);
   assert.ok(document.paths[`${adminBooking}/quotations/send`].post);
-  assert.ok(document.paths[`${adminBooking}/addons`].post);
-  assert.ok(document.paths[`${adminBooking}/addons/{addonId}`].patch);
-  assert.ok(document.paths[`${adminBooking}/addons/{addonId}`].delete);
+  assert.equal(document.paths[`${adminBooking}/addons`], undefined);
+  assert.equal(document.paths[`${adminBooking}/addons/{addonId}`], undefined);
+  assert.equal(document.paths[`${adminBooking}/package`].post, undefined);
+  const daily = "/v1/organizer-operations/inquiries/{id}/quotations";
+
+  for (const suffix of ["draft", "send", "keep"])
+    assert.ok(document.paths[`${daily}/${suffix}`].post);
+
+  for (const path of [
+    daily,
+    `${daily}/prepare`,
+    `${daily}/comparison`,
+    `${adminBooking}/package`,
+    "/v1/booking-requests/{id}/quotations",
+  ]) {
+    const parameters: { name: string; required: boolean }[] =
+      document.paths[path].get.parameters;
+    assert.ok(
+      parameters.some(
+        ({ name, required }) => name === "eventDayId" && required,
+      ),
+      path,
+    );
+  }
+
   assert.equal(
     document.paths[`${adminBooking}/custom-package/addons/{addonId}`],
     undefined,
@@ -77,11 +99,8 @@ test("Edge OpenAPI loads every router including auth", async () => {
     document.paths["/v1/quotations/{id}"].get.responses[200].content[
       "application/json"
     ].schema.properties.quotation;
-  assert.deepEqual(quotation.properties.status.enum, [
-    "draft",
-    "sent",
-    "superseded",
-  ]);
+  assert.deepEqual(quotation.properties.status.enum, ["sent", "superseded"]);
+  assert.ok(quotation.required.includes("eventDayId"));
   assert.equal("acceptedAt" in quotation.properties, false);
   assert.equal(quotation.required.includes("acceptedAt"), false);
 });
@@ -116,15 +135,16 @@ test("Edge loads nested and top-level quotation/private package routes with auth
   }
 });
 
-test("Edge protects quotation delivery and booking add-on changes", async () => {
+test("Edge protects quotation delivery and daily review and draft changes", async () => {
   const id = randomUUID();
-  const addon = randomUUID();
+  const daily = `/organizer-operations/inquiries/${id}/quotations`;
 
   for (const [method, path] of [
     ["POST", `/admin/booking-requests/${id}/quotations/send`],
-    ["POST", `/admin/booking-requests/${id}/addons`],
-    ["PATCH", `/admin/booking-requests/${id}/addons/${addon}`],
-    ["DELETE", `/admin/booking-requests/${id}/addons/${addon}`],
+    ["POST", `${daily}/draft`],
+    ["POST", `${daily}/keep`],
+    ["GET", `${daily}/comparison`],
+    ["PATCH", `/admin/booking-requests/${id}/custom-package`],
   ]) {
     const response = await fetch(`${api}/v1${path}`, { method });
     assert.equal(

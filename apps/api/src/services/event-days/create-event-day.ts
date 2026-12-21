@@ -1,5 +1,4 @@
 import { listEventDaysData } from "../../data/event-days/list-event-days.js";
-import { listRequestedDaySchedulesData } from "../../data/booking-requests/list-requested-day-schedules.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
 import type { Kysely } from "kysely";
 import { lockBookingRequestData } from "../../data/event-days/lock-booking-request.js";
@@ -17,28 +16,14 @@ export async function createEventDayService(
 
     if (!booking) return fail("Booking request not found", 404);
 
-    if (
-      booking.submission_key ||
-      (await trx
-        .selectFrom("inquiry_event_briefs")
-        .select("booking_request_id")
-        .where("booking_request_id", "=", booking.id)
-        .executeTakeFirst())
-    )
-      return fail(
-        "Confirm the booking in the organizer workspace to schedule event days",
-        409,
-      );
-
     if (booking.status !== "accepted")
       return fail("Booking request must be accepted", 409);
 
-    if ((await listRequestedDaySchedulesData(trx, [bookingId])).has(bookingId))
-      return fail("This booking uses requested days for scheduling", 409);
-
     const schedule = validateSchedule(input, booking.time_zone);
 
-    const existing = (await listEventDaysData(trx, bookingId)).find(
+    const scheduledDays = await listEventDaysData(trx, bookingId);
+
+    const existing = scheduledDays.find(
       (day) =>
         day.status === "scheduled" &&
         day.starts_at.getTime() === Date.parse(schedule.startsAt) &&
@@ -46,6 +31,16 @@ export async function createEventDayService(
     );
 
     if (existing) return one(trx, existing.id);
+
+    const plannedDay = await trx
+      .selectFrom("event_days")
+      .select("id")
+      .where("booking_request_id", "=", bookingId)
+      .limit(1)
+      .executeTakeFirst();
+
+    if (plannedDay)
+      return fail("Confirm the requested day in the organizer workspace", 409);
 
     await touchBookingRevisionData(trx, bookingId);
 

@@ -1,6 +1,7 @@
 import { customerEventPreparationSchema } from "@event-management/contracts/event-preparation";
 import { sql, type Kysely } from "kysely";
 import {
+  eventPreparationEligible,
   selectPreparationActivities,
   selectPreparationRequirements,
   selectPreparationTasks,
@@ -26,19 +27,21 @@ export async function getCustomerPreparation(
 
       if (!conversation) return { found: false } as const;
 
-      if (!conversation.booking_request_id)
+      if (!conversation.booking_request_id || !conversation.organizer_id)
         return { found: true, preparation: null } as const;
 
       const booking = await trx
-        .selectFrom("booking_requests")
-        .select(["id", "time_zone"])
-        .where("id", "=", conversation.booking_request_id)
-        .where("organizer_id", "=", conversation.organizer_id)
-        .where("customer_id", "=", customerId)
-        .where("submitted_at", "is not", null)
+        .selectFrom("booking_requests as b")
+        .select(["b.id", "b.time_zone"])
+        .where("b.id", "=", conversation.booking_request_id)
+        .where("b.organizer_id", "=", conversation.organizer_id)
+        .where("b.customer_id", "=", customerId)
+        .where("b.submitted_at", "is not", null)
+        .where(eventPreparationEligible)
         .executeTakeFirst();
 
-      if (!booking?.time_zone) return { found: false } as const;
+      if (!booking?.time_zone)
+        return { found: true, preparation: null } as const;
 
       const tasks = await selectPreparationTasks(trx, booking.id)
         .where("is_customer_visible", "=", true)
@@ -69,12 +72,13 @@ export async function getCustomerPreparation(
         .where("day.status", "=", "scheduled")
         .where("item.is_customer_visible", "=", true)
         .select([
-          sql<string>`day.day::text`.as("eventDay"),
+          "day.id as eventDayId",
+          sql<string>`day.event_date::text`.as("eventDay"),
           "item.scheduled_at as scheduledAt",
           "item.activity",
           "item.description",
         ])
-        .orderBy("day.day")
+        .orderBy("day.event_date")
         .orderBy("item.scheduled_at")
         .orderBy("item.id")
         .execute();

@@ -128,7 +128,7 @@ test("standalone worker resumes after an idle database disconnect and exits on S
     }
 
     await pool?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });

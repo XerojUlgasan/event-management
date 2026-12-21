@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  inquiryDetailsSchema,
+  organizerInquirySchema,
+} from "./organizer-inquiry.js";
 
 export const bookingStatusSchema = z.enum([
   "under_review",
@@ -9,6 +13,54 @@ export const bookingStatusSchema = z.enum([
 ]);
 
 export type BookingStatus = z.infer<typeof bookingStatusSchema>;
+
+export const eventDayStatusSchema = z.enum([
+  "requested",
+  "scheduled",
+  "postponed",
+  "moved",
+  "cancelled",
+]);
+
+export type EventDayStatus = z.infer<typeof eventDayStatusSchema>;
+
+const id = z.uuid();
+
+const date = z.iso.date();
+
+const instant = z.iso.datetime({ offset: true });
+
+export const selectionAddedBySchema = z.enum(["customer", "organizer"]);
+
+export const bookingDayServiceSchema = z.object({
+  serviceId: id,
+  name: z.string(),
+  requestedHours: z.number().positive().nullable(),
+  notes: z.string().nullable(),
+  included: z.boolean(),
+});
+
+export const bookingEventDaySchema = z.object({
+  id,
+  date,
+  startsAt: instant.nullable(),
+  endsAt: instant.nullable(),
+  endDate: date.nullable(),
+  guestCount: z.int().positive().nullable(),
+  venueId: id.nullable(),
+  venueName: z.string().nullable(),
+  packageId: id.nullable(),
+  packageName: z.string().nullable(),
+  packageMaxGuests: z.int().positive().nullable(),
+  setup: z.string().nullable(),
+  notes: z.string().nullable(),
+  services: z.array(bookingDayServiceSchema),
+  status: eventDayStatusSchema,
+  replacementEventDayId: id.nullable(),
+  updatedAt: instant,
+});
+
+export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
 
 export const salesMilestoneSchema = z.enum([
   "booking_confirmed",
@@ -28,13 +80,93 @@ export const inquiryTerminalStateSchema = z.enum([
 export function inquiryTerminalState(booking: {
   status: string;
   salesMilestone?: SalesMilestone | null;
+  eventDays?: readonly { status: EventDayStatus }[];
 }) {
   if (booking.status === "declined" || booking.status === "cancelled")
     return booking.status;
 
-  if (booking.salesMilestone === "booking_confirmed") return "confirmed";
-
   if (booking.salesMilestone === "inquiry_closed") return "closed";
+
+  if (
+    booking.eventDays?.some(({ status }) => status === "scheduled") &&
+    booking.eventDays.every(
+      ({ status }) => status !== "requested" && status !== "postponed",
+    )
+  )
+    return "confirmed";
 
   return null;
 }
+
+export const bookingRequestSchema = z.object({
+  id,
+  organizerId: id,
+  organizerName: z.string().nullable(),
+  customerId: id.nullable(),
+  eventType: z.string(),
+  timeZone: z.string(),
+  inquiryDetails: inquiryDetailsSchema,
+  eventDays: z.array(bookingEventDaySchema),
+  salesMilestone: salesMilestoneSchema.nullable(),
+  status: bookingStatusSchema,
+  submittedAt: instant,
+  createdAt: instant,
+  updatedAt: instant,
+});
+
+export type BookingRequest = z.infer<typeof bookingRequestSchema>;
+
+export const createBookingRequestSchema = organizerInquirySchema
+  .omit({ expectedCustomerId: true, notes: true })
+  .extend({
+    specialRequests: organizerInquirySchema.shape.notes,
+  });
+
+export type CreateBookingRequestInput = z.infer<
+  typeof createBookingRequestSchema
+>;
+
+export const saveRequestedDayTimesSchema = z
+  .strictObject({
+    startsAt: instant,
+    endsAt: instant,
+    expectedUpdatedAt: instant,
+  })
+  .refine(({ startsAt, endsAt }) => Date.parse(endsAt) > Date.parse(startsAt), {
+    message: "End must be after start",
+    path: ["endsAt"],
+  });
+
+const filterId = z.uuid().toLowerCase().optional();
+
+export const customerBookingFiltersSchema = z.object({
+  organizerId: filterId,
+  packageId: filterId,
+  serviceId: filterId,
+  venueId: filterId,
+});
+
+const organizerOption = z.object({ id: z.uuid(), name: z.string() });
+
+const catalogOption = organizerOption.extend({ organizerId: z.uuid() });
+
+export const customerBookingOptionsSchema = z.object({
+  organizers: z.array(organizerOption),
+  packages: z.array(catalogOption),
+  services: z.array(catalogOption),
+  venues: z.array(catalogOption),
+});
+
+export const bookingRequestsPageSchema = z.object({
+  bookingRequests: z.array(bookingRequestSchema),
+  nextCursor: z.string().nullable(),
+  filterOptions: customerBookingOptionsSchema.optional(),
+});
+
+export type CustomerBookingFilters = z.infer<
+  typeof customerBookingFiltersSchema
+>;
+
+export type CustomerBookingOptions = z.infer<
+  typeof customerBookingOptionsSchema
+>;

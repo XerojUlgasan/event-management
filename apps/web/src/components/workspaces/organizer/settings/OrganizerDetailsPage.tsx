@@ -129,6 +129,7 @@ export function OrganizerDetailsPage({
 }) {
   const [saved, setSaved] = useState<OrganizerDetailsResponse>();
   const [draft, setDraft] = useState<OrganizerDetails>();
+  const [serviceCoverageOpen, setServiceCoverageOpen] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,6 +152,7 @@ export function OrganizerDetailsPage({
 
         setSaved(result);
         setDraft(result.details);
+        setServiceCoverageOpen(!result.details.serviceArea.trim());
       },
       () => {
         if (active) setLoadError(true);
@@ -209,10 +211,13 @@ export function OrganizerDetailsPage({
 
       setErrors(nextErrors);
       requestAnimationFrame(() => {
-        const invalid = form.current?.querySelector<HTMLElement>(
+        const invalid = form.current?.querySelectorAll<HTMLElement>(
           "[aria-invalid='true']",
         );
-        invalid?.focus();
+        invalid?.forEach((field) =>
+          field.closest("details")?.setAttribute("open", ""),
+        );
+        invalid?.[0]?.focus();
       });
 
       return;
@@ -258,20 +263,24 @@ export function OrganizerDetailsPage({
     );
   }
 
-  function renderField({
-    key,
-    label,
-    description,
-    multiline,
-    required,
-    type,
-    autoComplete,
-  }: TextField) {
+  function renderField(
+    {
+      key,
+      label,
+      description,
+      multiline,
+      required,
+      type,
+      autoComplete,
+    }: TextField,
+    stacked = false,
+  ) {
     const Control = multiline ? Textarea : Input;
 
     return (
       <FormField
         key={key}
+        className={stacked ? undefined : "organizer-details-row"}
         label={label}
         description={description}
         error={errors[key]}
@@ -281,6 +290,7 @@ export function OrganizerDetailsPage({
             {...field}
             name={key}
             type={type}
+            rows={multiline ? 2 : undefined}
             autoComplete={autoComplete ?? "off"}
             maxLength={
               key === "name"
@@ -307,9 +317,10 @@ export function OrganizerDetailsPage({
     const valuePath = `${key}.value`;
 
     return (
-      <>
+      <div className="organizer-details-row organizer-details-contact">
         <FormField
-          label={`${label} method`}
+          className="organizer-details-contact-method"
+          label={label}
           error={errors[key] ?? errors[`${key}.type`]}
           description={
             primary
@@ -340,6 +351,7 @@ export function OrganizerDetailsPage({
         </FormField>
         {type && (
           <FormField
+            className="organizer-details-contact-value"
             label={`${label} ${contactLabels[type].toLowerCase()}`}
             error={errors[valuePath]}
           >
@@ -358,7 +370,7 @@ export function OrganizerDetailsPage({
             )}
           </FormField>
         )}
-      </>
+      </div>
     );
   }
 
@@ -405,6 +417,34 @@ export function OrganizerDetailsPage({
     );
   }
 
+  const addLink = (
+    <Button
+      ref={addSocialLink}
+      variant="link"
+      disabled={socialLinks.length >= limits.socialLinks}
+      onClick={() => {
+        const name = `socialLinks.${socialLinks.length}.platform`;
+
+        const platform = socialPlatforms.find(
+          (item) => !usedPlatforms.has(item),
+        );
+
+        const link = platform
+          ? { platform, label: organizerSocialPlatforms[platform], url: "" }
+          : { label: "", url: "" };
+
+        edit("socialLinks", [...socialLinks, link]);
+        requestAnimationFrame(() => {
+          const field = form.current?.elements.namedItem(name);
+
+          if (field instanceof HTMLElement) field.focus();
+        });
+      }}
+    >
+      Add social link
+    </Button>
+  );
+
   return (
     <form
       ref={form}
@@ -418,30 +458,64 @@ export function OrganizerDetailsPage({
         aria-label="Public organizer details"
         aria-busy={saving}
       >
-        <Panel as="section" title={<h2>Business</h2>}>
-          {businessFields.map(renderField)}
-        </Panel>
-        <Panel as="section" title={<h2>Contact</h2>}>
-          {renderContact("primaryContact", draft.primaryContact)}
-          {renderContact("backupContact", draft.backupContact)}
-          {inquiryFields.map(renderField)}
-        </Panel>
-        <Panel as="section" title={<h2>Service Area</h2>}>
-          {serviceFields.map(renderField)}
-        </Panel>
-        <Panel
-          as="section"
-          title={<h2>Office Visits</h2>}
-          description="Fill in only the details you want customers to see."
+        <section className="organizer-details-section">
+          <h2>Business profile</h2>
+          {businessFields.map((field) => renderField(field))}
+        </section>
+        <section>
+          <div className="organizer-details-section">
+            <h2>Contact and availability</h2>
+            {renderContact("primaryContact", draft.primaryContact)}
+          </div>
+          <details className="organizer-details-more-contact">
+            <summary>
+              <span>More contact options</span>
+              <span
+                className="organizer-details-summary-note"
+                title={draft.inquiryHours}
+              >
+                {draft.inquiryHours}
+              </span>
+              <Icon name="chevron" size={16} />
+            </summary>
+            <div className="organizer-details-section">
+              {renderContact("backupContact", draft.backupContact)}
+              <div
+                className="organizer-details-row"
+                role="group"
+                aria-label="Availability"
+              >
+                <span aria-hidden="true">Availability</span>
+                <div className="organizer-details-availability">
+                  {inquiryFields.map((field) => renderField(field, true))}
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
+        <details
+          open={serviceCoverageOpen}
+          onToggle={(event) => setServiceCoverageOpen(event.currentTarget.open)}
         >
-          {officeFields.map(renderField)}
-        </Panel>
-        <Panel
-          as="section"
-          className="organizer-details-social-panel"
-          title={<h2>Social links</h2>}
-          description="Add public profiles or website links. Each social platform can be used once."
-        >
+          <summary>
+            <span>Service coverage</span>
+            <span
+              className="organizer-details-summary-note"
+              title={saved.details.serviceArea}
+            >
+              {saved.details.serviceArea}
+            </span>
+            <Icon name="chevron" size={16} />
+          </summary>
+          <div className="organizer-details-section">
+            {serviceFields.map((field) => renderField(field))}
+          </div>
+        </details>
+        <section className="organizer-details-links">
+          <div className="organizer-details-links-heading">
+            <h2>Social and website links</h2>
+            {socialLinks.length === 0 && addLink}
+          </div>
           {socialLinks.map((link, index) => (
             <div
               className="organizer-details-social"
@@ -449,9 +523,6 @@ export function OrganizerDetailsPage({
               aria-label={`Social link ${index + 1}`}
               key={index}
             >
-              <span className="organizer-details-social-icon">
-                <Icon name={link.platform ?? "link"} size={20} />
-              </span>
               <FormField
                 className="organizer-details-social-platform"
                 label="Platform"
@@ -504,7 +575,7 @@ export function OrganizerDetailsPage({
               )}
               <Button
                 className="organizer-details-social-remove"
-                variant="ghost"
+                variant="link"
                 onClick={() => {
                   edit(
                     "socialLinks",
@@ -518,37 +589,22 @@ export function OrganizerDetailsPage({
               </Button>
             </div>
           ))}
-          <Button
-            ref={addSocialLink}
-            variant="secondary"
-            icon="plus"
-            disabled={socialLinks.length >= limits.socialLinks}
-            onClick={() => {
-              const name = `socialLinks.${socialLinks.length}.platform`;
-
-              const platform = socialPlatforms.find(
-                (item) => !usedPlatforms.has(item),
-              );
-
-              const link = platform
-                ? {
-                    platform,
-                    label: organizerSocialPlatforms[platform],
-                    url: "",
-                  }
-                : { label: "", url: "" };
-
-              edit("socialLinks", [...socialLinks, link]);
-              requestAnimationFrame(() => {
-                const field = form.current?.elements.namedItem(name);
-
-                if (field instanceof HTMLElement) field.focus();
-              });
-            }}
-          >
-            Add social link
-          </Button>
-        </Panel>
+          {socialLinks.length > 0 && (
+            <div className="organizer-details-links-add">{addLink}</div>
+          )}
+        </section>
+        <details>
+          <summary>
+            <span>Office visits</span>
+            <span className="organizer-details-summary-note">
+              Address, map, and appointments
+            </span>
+            <Icon name="chevron" size={16} />
+          </summary>
+          <div className="organizer-details-section">
+            {officeFields.map((field) => renderField(field))}
+          </div>
+        </details>
       </fieldset>
       <div className="organizer-details-actions">
         <div aria-live="polite">

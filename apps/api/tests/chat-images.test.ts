@@ -251,9 +251,13 @@ async function read(response: Response, status = 201) {
 }
 
 async function conversation() {
-  return (
-    await read(await call("/messages/conversations", customer.cookie, {}))
-  ).conversation.id as string;
+  const { id } = await db
+    .insertInto("conversations")
+    .values({ customer_id: customer.id, organizer_id: testOrganizerId })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
 }
 
 const signal = () => new AbortController().signal;
@@ -496,7 +500,9 @@ test("reply pending is conversation-wide and follows job, reply, and AI eligibil
 });
 
 test("expired guest conversations do not report pending AI replies", async () => {
-  const response = await call("/guest/conversation", "", {});
+  const response = await call("/guest/conversation", "", {
+    organizerSlug: "test-organizer",
+  });
   const guest = await read(response, 200);
   const cookie = response.headers.get("set-cookie")!.split(";")[0];
   const id = guest.conversation.id;
@@ -570,6 +576,15 @@ test("text follow-up waits for the earlier image job before replying", async () 
 test("admin and AI-disabled images are interpreted automatically without triggering a text reply", async () => {
   const id = await conversation(),
     before = textCalls.length;
+  await db
+    .insertInto("messages")
+    .values({
+      conversation_id: id,
+      sender_id: customer.id,
+      sender_role: "customer",
+      body: "Open this conversation",
+    })
+    .execute();
   const adminSent = await read(
     await call(
       `/admin/conversations/${id}/messages`,
@@ -608,7 +623,9 @@ test("message, image metadata, guest quota reservation and durable job roll back
   const id = await conversation(),
     requestId = randomUUID(),
     count = objects.size;
-  const bootstrap = await call("/guest/conversation", "", {}),
+  const bootstrap = await call("/guest/conversation", "", {
+      organizerSlug: "test-organizer",
+    }),
     guest = await read(bootstrap, 200),
     cookie = bootstrap.headers.get("set-cookie")!.split(";")[0];
 
@@ -1003,7 +1020,9 @@ test("a crash after reply commit recovers without another model call or duplicat
 });
 
 test("guest images reserve one allowance and claim revokes reads/retries while preserving worker guest capability", async () => {
-  const response = await call("/guest/conversation", "", {}),
+  const response = await call("/guest/conversation", "", {
+      organizerSlug: "test-organizer",
+    }),
     guest = await read(response, 200),
     cookie = response.headers.get("set-cookie")!.split(";")[0];
   const id = guest.conversation.id;
@@ -1058,6 +1077,11 @@ test("private organizer chat images stay customer-only after guest claim", async
   const guest = await read(response, 200);
   const cookie = response.headers.get("set-cookie")!.split(";")[0];
   const id = guest.conversation.id;
+  await db
+    .updateTable("conversations")
+    .set({ ai_handoff: JSON.stringify({ visibility: "customer_only" }) })
+    .where("id", "=", id)
+    .execute();
   const saved = await read(
     await call(
       `/guest/conversations/${id}/messages`,

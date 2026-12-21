@@ -1,4 +1,5 @@
 import { sql, type Expression } from "kysely";
+import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
 export function storefrontConversation(table: string) {
   return sql<boolean>`exists (
@@ -7,12 +8,12 @@ export function storefrontConversation(table: string) {
       and inquiry.organizer_id = ${sql.ref(`${table}.organizer_id`)}
       and inquiry.customer_id = ${sql.ref(`${table}.customer_id`)}
       and inquiry.submitted_at is not null
-      and inquiry.submission_key is not null
+      and ${hasBookingSubmissionSource("inquiry", "storefront")}
   )`;
 }
 
 export function isOrganizerMember(
-  organizerId: Expression<string>,
+  organizerId: Expression<string | null>,
   userId: string,
 ) {
   return sql<boolean>`exists (

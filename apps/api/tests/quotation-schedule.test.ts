@@ -1,77 +1,72 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quotedEventDay } from "../src/data/booking-requests/list-booking-event-days.js";
-import { quotationScopeRevision } from "../src/data/booking-requests/quotation-event-scope.js";
-import { eventScopeSchema } from "@event-management/contracts/inquiry-confirmation";
+import {
+  quotationSchema,
+  type QuotationItemInput,
+} from "@event-management/contracts/quotations";
+import { quotationItemAmount } from "../src/data/quotations/find-quotation.js";
+import { draftRevision } from "../src/services/quotations/daily-quotation.js";
+import { z } from "zod";
 
-const dayId = "a002ce5d-ecdd-49be-bcdd-051652fa9941";
+const service: QuotationItemInput = {
+  id: "a002ce5d-ecdd-49be-bcdd-051652fa9941",
+  type: "service",
+  packageId: null,
+  venueId: null,
+  serviceId: "a002ce5d-ecdd-49be-bcdd-051652fa9942",
+  name: "DJ",
+  description: null,
+  fixedPriceMinor: 500000,
+  includedHours: 4,
+  hourlyRateMinor: 50000,
+  totalHours: 6,
+  sortOrder: 0,
+};
 
-test("quotation day snapshots preserve the overnight boundary and omit private day data", () => {
-  const day = quotedEventDay({
-    id: dayId,
-    date: "2099-12-20",
-    startsAt: "2099-12-20T14:00:00.000Z",
-    endsAt: "2099-12-20T18:00:00.000Z",
-    endDate: "2099-12-21",
-    venueId: null,
-    venueName: "Garden Hall",
-    venueDetails: "Ground floor",
-    setup: "Banquet",
-    services: [
-      {
-        serviceId: null,
-        name: "Photography",
-        hours: 4,
-        notes: "Private delivery note",
-        included: false,
-        updatedAt: null,
-      },
-    ],
-    replacementEventDayId: null,
-    status: "requested",
-  });
-
-  assert.equal(day.id, dayId);
-  assert.equal(day.endDate, "2099-12-21");
-  assert.deepEqual(day.services, [
-    { serviceId: null, name: "Photography", hours: 4 },
-  ]);
-  assert.equal("status" in day, false);
+test("draft revision distinguishes microseconds and quotation identity", () => {
+  const id = "a002ce5d-ecdd-49be-bcdd-051652fa9943";
+  const timestamp = "2099-12-20T14:00:00.123456Z";
+  const revision = draftRevision(id, timestamp);
+  assert.equal(z.uuid().safeParse(revision).success, true);
+  assert.equal(draftRevision(id, timestamp), revision);
+  assert.notEqual(draftRevision(id, "2099-12-20T14:00:00.123457Z"), revision);
+  assert.notEqual(draftRevision(service.id, timestamp), revision);
 });
 
-test("scope revision ignores terms and detects a changed event day", () => {
-  const scope = eventScopeSchema.parse({
-    eventType: "Birthday",
-    days: [
-      {
-        id: dayId,
-        date: "2099-12-21",
-        startsAt: null,
-        endsAt: null,
-        endDate: null,
-        venueId: null,
-        venueName: null,
-        venueDetails: null,
-        setup: null,
-        services: [],
-      },
-    ],
-    timeZone: "Asia/Manila",
-    guestCount: null,
-    packageName: "Standard",
-    services: [],
-    commitments: null,
-    terms: null,
-  });
+test("daily prices apply included hours independently and reject unsafe totals", () => {
+  assert.equal(quotationItemAmount(service), 600000);
+  assert.equal(quotationItemAmount({ ...service, totalHours: 3 }), 500000);
+  assert.equal(quotationItemAmount({ ...service, totalHours: null }), null);
   assert.equal(
-    quotationScopeRevision(scope),
-    quotationScopeRevision({ ...scope, terms: "Due in 30 days" }),
-  );
-  assert.notEqual(
-    quotationScopeRevision(scope),
-    quotationScopeRevision({
-      ...scope,
-      days: [{ ...scope.days[0]!, venueName: "Garden Hall" }],
+    quotationItemAmount({
+      ...service,
+      fixedPriceMinor: Number.MAX_SAFE_INTEGER,
     }),
+    null,
+  );
+});
+
+test("public daily quote rejects obsolete booking-wide event scope", () => {
+  const timestamp = "2099-12-20T14:00:00.000Z";
+  const quote = {
+    id: "a002ce5d-ecdd-49be-bcdd-051652fa9943",
+    eventDayId: "a002ce5d-ecdd-49be-bcdd-051652fa9944",
+    version: 1,
+    currency: "PHP",
+    status: "sent",
+    terms: null,
+    previousQuotationId: null,
+    revisionReason: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    sentAt: timestamp,
+    supersededAt: null,
+    items: [{ ...service, amountMinor: 600000 }],
+    totalAmountMinor: 600000,
+  };
+  assert.equal(quotationSchema.safeParse(quote).success, true);
+  assert.equal(
+    quotationSchema.safeParse({ ...quote, scope: { days: [] } }).success,
+    false,
   );
 });

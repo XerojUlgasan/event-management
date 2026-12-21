@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import {
-  confirmInquirySchema,
-  saveInquiryBudgetReviewSchema,
-} from "@event-management/contracts/inquiry-confirmation";
+import { confirmInquirySchema } from "@event-management/contracts/inquiry-confirmation";
+import { createBookingRequestSchema } from "@event-management/contracts/booking-requests";
+import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { matchRouteFamily } from "../src/edge/match-route.js";
 import {
   inquiryBodyLimit,
@@ -33,15 +34,65 @@ test("manual booking submissions have room for service selections and UTF-8 note
   );
 });
 
-test("storefront service notes fit within the authenticated inquiry body limit", () => {
+test("both intake contracts fit a dated plan larger than the old manual cap", () => {
   const services = Array.from({ length: 100 }, (_, index) => ({
-    customName: "Service " + index,
-    notes: "A" + "\u0001".repeat(3999),
+    serviceId: randomUUID(),
+    notes: "音".repeat(230) + index,
   }));
 
-  const size = Buffer.byteLength(JSON.stringify({ services }));
-  assert.ok(size > BOOKING_CREATE_JSON_BODY_LIMIT_BYTES);
-  assert.ok(size < ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES);
+  const input = {
+    contactName: "Test Customer",
+    phoneNumber: "09171234567",
+    eventType: "Birthday",
+    timeZone: "Asia/Manila",
+    submissionKey: randomUUID(),
+    requestedDays: [{ date: "2030-01-01", services }],
+  };
+  const manual = createBookingRequestSchema.parse(input);
+  const organizer = organizerInquirySchema.parse(input);
+
+  assert.ok(Buffer.byteLength(JSON.stringify(manual)) > 64 * 1024);
+  assert.ok(
+    Buffer.byteLength(JSON.stringify(manual)) <
+      BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
+  );
+  assert.ok(
+    Buffer.byteLength(JSON.stringify(organizer)) <
+      ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
+  );
+  assert.equal(
+    BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
+    ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
+  );
+});
+
+test("Node and Edge path policies accept the cap and reject the first extra byte", async () => {
+  for (const prefix of ["/v1", ""]) {
+    for (const [route, capFor] of [
+      ["/booking-requests", bookingBodyLimit],
+      ["/organizer-operations/inquiries/id/workflow", inquiryBodyLimit],
+      ["/organizer-operations/inquiries/id/quotations/send", inquiryBodyLimit],
+    ] as const) {
+      const path = prefix + route;
+      const maxSize = capFor(path);
+
+      const app = new Hono().post(path, bodyLimit({ maxSize }), async (c) => {
+        await c.req.json();
+
+        return c.body(null, 204);
+      });
+
+      const request = (bytes: number) =>
+        app.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: '"' + "a".repeat(bytes - 2) + '"',
+        });
+
+      assert.equal((await request(maxSize)).status, 204, path);
+      assert.equal((await request(maxSize + 1)).status, 413, path);
+    }
+  }
 });
 
 test("route families follow the longest owned prefix", () => {
@@ -76,6 +127,23 @@ test("route families follow the longest owned prefix", () => {
   assert.equal(matchRouteFamily("/v1/admin/users"), "users");
   assert.equal(matchRouteFamily("/v1/admin/packages/pkg"), "packages");
   assert.equal(matchRouteFamily("/v1/packages"), "packages");
+  assert.equal(matchRouteFamily("/v1/admin/organizer-catalog"), "venues");
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/packages"),
+    "packages",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/packages/pkg"),
+    "packages",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/services"),
+    "services",
+  );
+  assert.equal(
+    matchRouteFamily("/v1/admin/organizer-catalog/services/svc"),
+    "services",
+  );
   assert.equal(
     matchRouteFamily("/v1/admin/booking-requests/calendar"),
     "booking-requests",
@@ -177,32 +245,25 @@ test("message image reads and multipart send caps agree in Node and Edge paths",
   );
 });
 
-test("confirmation and budget review use small JSON bodies in both runtime path formats", () => {
+test("confirmation uses a small day-scoped body in both runtime path formats", () => {
   const confirmation = confirmInquirySchema.parse({
+    eventDayId: randomUUID(),
     quotationId: randomUUID(),
-    budgetRevision: "a".repeat(64),
-  });
-  const review = saveInquiryBudgetReviewSchema.parse({
-    ...confirmation,
-    reviewed: true,
   });
   assert.equal(
-    confirmInquirySchema.safeParse({ ...confirmation, evidence: "Legacy" })
-      .success,
+    confirmInquirySchema.safeParse({
+      ...confirmation,
+      budgetRevision: "a".repeat(64),
+    }).success,
     false,
   );
 
   for (const prefix of ["/v1", ""]) {
     const path = prefix + "/organizer-operations/inquiries/id";
 
-    for (const [suffix, body] of [
-      ["/confirmation", confirmation],
-      ["/confirmation/budget", review],
-    ] as const) {
-      const cap = inquiryBodyLimit(path + suffix);
-      assert.equal(cap, SMALL_JSON_BODY_LIMIT_BYTES);
-      assert.ok(Buffer.byteLength(JSON.stringify(body)) <= cap);
-    }
+    const cap = inquiryBodyLimit(path + "/confirmation");
+    assert.equal(cap, SMALL_JSON_BODY_LIMIT_BYTES);
+    assert.ok(Buffer.byteLength(JSON.stringify(confirmation)) <= cap);
 
     assert.equal(
       inquiryBodyLimit(path + "/quotations/draft"),

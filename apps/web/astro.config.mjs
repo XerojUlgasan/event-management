@@ -14,7 +14,7 @@ const useCloudflare = config.ASTRO_ADAPTER === "cloudflare";
 export default defineConfig({
   output: "server",
   server: {
-    allowedHosts: ["localhost:4322", "amac.zxero.dev"],
+    allowedHosts: ["*"],
   },
   adapter: useCloudflare
     ? cloudflare({ imageService: "passthrough" })

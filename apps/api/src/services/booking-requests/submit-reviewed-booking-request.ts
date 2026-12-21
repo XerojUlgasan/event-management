@@ -13,7 +13,6 @@ import {
 } from "../../data/messages/booking-review-evidence.js";
 import { createAssistantMessageInTransactionData } from "../../data/messages/create-assistant-message.js";
 import type { DB } from "../../db/types.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { createBookingRequestInTransaction } from "./create-booking-request.js";
 import { bookingRequestReceipt } from "./booking-chat-messages.js";
 import {
@@ -46,12 +45,11 @@ export function submitReviewedBookingRequestService({
 }) {
   return db.transaction().execute(async (trx) => {
     const conversation = await guardBookingDraftData(trx, scope, abortSignal);
+    const receipt = await recoverSubmissionReceipt(trx, scope, callId);
+
+    if (receipt) return receipt;
 
     if (!conversation) {
-      const receipt = await recoverOrganizerReceipt(trx, scope, callId);
-
-      if (receipt) return receipt;
-
       throw new Error("Draft turn is no longer active");
     }
 
@@ -128,6 +126,7 @@ export function submitReviewedBookingRequestService({
       draft.fields,
       true,
       draft.organizer,
+      draft.submissionKey,
     );
 
     if (draft.organizer) {
@@ -145,7 +144,6 @@ export function submitReviewedBookingRequestService({
 
     abortSignal?.throwIfAborted();
     let bookingId: string;
-    let reference: string;
     let organizerReceipt:
       { organizerName: string; conversationId: string } | undefined;
 
@@ -175,7 +173,6 @@ export function submitReviewedBookingRequestService({
       }
 
       bookingId = inquiry.inquiryId;
-      reference = inquiry.reference;
       organizerReceipt = {
         organizerName: resolved.organizer.name,
         conversationId: inquiry.conversationId,
@@ -190,7 +187,6 @@ export function submitReviewedBookingRequestService({
         { ...resolved.createInput, conversationId: scope.conversationId },
         {
           budget: draft.fields.budget,
-          requestedServices: resolved.requestedServices,
         },
       );
 
@@ -198,7 +194,6 @@ export function submitReviewedBookingRequestService({
         return finishWithoutSubmission("review_changed");
 
       bookingId = booking.id;
-      reference = booking.reference;
     }
 
     await finishToolCallData(trx, {
@@ -214,9 +209,11 @@ export function submitReviewedBookingRequestService({
     });
     const receiptCopy = decision.data.receiptCopy;
     const body = bookingRequestReceipt(
-      reference,
       receiptCopy,
-      organizerReceipt,
+      organizerReceipt ??
+        (conversation.organizer_name
+          ? { organizerName: conversation.organizer_name }
+          : undefined),
     );
     const translatedReply = usableSuggestedReplies([receiptCopy.nextReply]);
     const suggestedReplies =
@@ -227,7 +224,6 @@ export function submitReviewedBookingRequestService({
         : suggestedReplyCopy(receiptCopy.style).receipt;
     const message = await createAssistantMessageInTransactionData(trx, {
       conversationId: scope.conversationId,
-      customerId,
       toolTurn: { turnId, customerMessageId: scope.customerMessageId },
       body,
       suggestedReplies,
@@ -238,7 +234,7 @@ export function submitReviewedBookingRequestService({
   });
 }
 
-async function recoverOrganizerReceipt(
+async function recoverSubmissionReceipt(
   trx: Transaction<DB>,
   scope: BookingDraftScope,
   callId: string,
@@ -262,7 +258,6 @@ async function recoverOrganizerReceipt(
     .select(["action.id as callId", "action.output as output"])
     .where("c.id", "=", scope.conversationId)
     .where("c.customer_id", "=", scope.customerId)
-    .where(organizerAssistantPredicate("c.ai_handoff"))
     .where("approval.conversation_id", "=", scope.conversationId)
     .where("approval.id", "=", scope.customerMessageId)
     .where("approval.sender_id", "=", scope.customerId)

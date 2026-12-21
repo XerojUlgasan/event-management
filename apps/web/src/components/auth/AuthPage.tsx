@@ -7,18 +7,22 @@ import { AuthWorkspaceSelector } from "./AuthWorkspaceSelector";
 
 export function AuthPage({
   onBack,
+  brandName,
   initialMode = "signin",
   storefrontInquiry,
   organizerIntent,
   workspaceMode,
   onWorkspaceChange,
+  destinationLabel,
 }: {
   onBack: () => void;
+  brandName: string;
   initialMode?: AuthMode;
   storefrontInquiry?: { href: string | null };
   organizerIntent?: OrganizerLoginIntent;
   workspaceMode?: WorkspaceMode;
   onWorkspaceChange: (workspace: WorkspaceMode) => void;
+  destinationLabel?: string;
 }) {
   const [submitting, setSubmitting] = useState(false);
 
@@ -27,6 +31,10 @@ export function AuthPage({
       <a
         className="button button-secondary sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-10"
         href="#login-main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("login-main")?.focus();
+        }}
       >
         Skip to sign-in
       </a>
@@ -38,7 +46,7 @@ export function AuthPage({
           {organizerIntent ? "Back to For organizers" : "Back to customer site"}
         </Button>
         <div className="login-visual-content">
-          <Brand light />
+          <Brand name={brandName} light />
           <div className="login-quote">
             One connected workspace, from first inquiry to final service.
           </div>
@@ -62,15 +70,16 @@ export function AuthPage({
               aria-label={
                 organizerIntent
                   ? "Back to For organizers"
-                  : "Styled by AMAC home"
+                  : `Back to ${brandName}`
               }
             >
-              <Brand />
+              <Brand name={brandName} />
             </Button>
           </div>
           <AuthForm
             initialMode={initialMode}
             showPageIntro
+            destinationLabel={destinationLabel}
             organizerLogin={
               workspaceMode === "organizer" || Boolean(organizerIntent)
             }
@@ -87,10 +96,10 @@ export function AuthPage({
               <p className="login-intro">
                 {storefrontInquiry.href ? (
                   <>
-                    Sign in with a customer account to return to your inquiry
-                    review.{" "}
+                    Sign in with a customer account to continue with this
+                    organizer.{" "}
                     <ActionLink href={storefrontInquiry.href}>
-                      Return to inquiry
+                      Return to storefront
                     </ActionLink>
                   </>
                 ) : (

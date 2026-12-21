@@ -28,6 +28,7 @@ export function AdminEventDays({ booking }: { booking: BookingRequest }) {
           organizerWorkspaceHref(booking.organizerId),
           booking.id,
           "planning",
+          current?.id,
         )
       : null;
 

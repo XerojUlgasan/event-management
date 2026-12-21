@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import {
   applyBookingDraftPatch,
-  assistantDraftDetailsSchema,
-  type BookingDraftFields,
   type BookingDraftPatch,
 } from "@event-management/contracts/booking-draft";
 import { writeBookingIntakeData } from "../booking-requests/booking-intake.js";
@@ -55,104 +53,84 @@ export function updateBookingDraftData({
     }
 
     const fields = previous?.fields ?? {};
+    const submissionKey = previous?.submissionKey ?? randomUUID();
     const organizer = conversation.is_organizer_assistant
       ? (previous?.organizer ?? {
           id: conversation.organizer_id,
-          submissionKey: randomUUID(),
+          submissionKey,
         })
       : undefined;
-    const { venueMode, venueId, ...commonPatch } = patch;
-    const next = applyBookingDraftPatch(
-      fields,
-      organizer ? patch : commonPatch,
+    const next = applyBookingDraftPatch(fields, patch);
+    const resolved = await resolveBookingDraft(
+      trx,
+      next,
+      true,
+      organizer,
+      submissionKey,
+    );
+    const invalidSelections = resolved.unavailableListingIds;
+
+    // Reject the entire patch when it introduces an unavailable selection.
+    // Existing archived choices remain visible so they can be removed.
+    const unavailable = new Set(invalidSelections);
+
+    const previousDays = new Map(
+      (fields.requestedDays ?? []).map((day) => [day.eventDayId, day]),
     );
 
-    if (!next.requestedDates?.length) delete next.requestedDates;
+    const introducedInvalid = next.requestedDays?.some((day) => {
+      const prior = previousDays.get(day.eventDayId);
 
-    if (organizer) {
-      if (venueMode !== undefined && venueMode !== "catalog")
-        delete next.venueId;
-      else if (venueId) next.venueMode = "catalog";
-      else if (
-        venueId === null &&
-        venueMode === undefined &&
-        next.venueMode === "catalog"
-      )
-        delete next.venueMode;
-    }
+      const priorServices = new Set(
+        prior?.services?.map(({ serviceId }) => serviceId),
+      );
 
-    const resolved = await resolveBookingDraft(trx, next, true, organizer);
+      return Boolean(
+        (day.packageId &&
+          unavailable.has(day.packageId) &&
+          day.packageId !== prior?.packageId) ||
+        (day.venueId &&
+          unavailable.has(day.venueId) &&
+          day.venueId !== prior?.venueId) ||
+        day.services?.some(
+          ({ serviceId }) =>
+            unavailable.has(serviceId) && !priorServices.has(serviceId),
+        ),
+      );
+    });
 
-    const invalidSelections = resolved.missingFields.filter(
-      (field) =>
-        field === "packageId" ||
-        field === "venueId" ||
-        (field === "requestedServices" &&
-          (!organizer ||
-            resolved.unavailableListingIds.some((id) =>
-              next.requestedServices?.some((item) => item.serviceId === id),
-            ))),
-    );
-
-    // A package ID must refer to an available catalog row before it can
-    // replace the current selection. Keep other valid edits from this turn.
-    if (patch.packageId && invalidSelections.includes("packageId"))
-      restoreField(next, fields, "packageId");
-
-    if (
-      organizer &&
-      venueId &&
-      resolved.unavailableListingIds.includes(venueId)
-    ) {
-      restoreField(next, fields, "venueId");
-      restoreField(next, fields, "venueMode");
-    }
-
-    if (
-      patch.upsertServices?.length &&
-      invalidSelections.includes("requestedServices")
-    ) {
-      const previousServices = fields.requestedServices ?? [];
-      next.requestedServices = next.requestedServices?.flatMap((item) => {
-        if (
-          !item.serviceId ||
-          !resolved.unavailableListingIds.includes(item.serviceId)
-        )
-          return [item];
-
-        return previousServices.filter(
-          (previous) => previous.serviceId === item.serviceId,
-        );
+    if (introducedInvalid) {
+      const output = {
+        status: "unchanged" as const,
+        revision: previous?.revision ?? null,
+        invalidSelections,
+      };
+      await finishToolCallData(trx, {
+        id: callId,
+        status: "succeeded",
+        output,
       });
-    }
+      abortSignal?.throwIfAborted();
 
-    if (!next.requestedServices?.length) delete next.requestedServices;
+      return {
+        ...output,
+        missingFields: resolved.missingFields,
+        warnings: resolved.warnings,
+      };
+    }
 
     const changed = JSON.stringify(fields) !== JSON.stringify(next);
     let revision = previous?.revision ?? null;
 
     if (changed) {
-      const details = assistantDraftDetailsSchema.parse({
-        contact:
-          next.contactName || next.phoneNumber
-            ? { name: next.contactName, phoneNumber: next.phoneNumber }
-            : undefined,
-        guestCount: next.guestCount,
-        venuePreference: next.preferredVenueLocation,
-        notes: next.specialRequests,
-        budget: next.budget,
-        dateIntent: next.dateIntent,
-        dateFlexible: next.dateFlexible,
-        datePreference: next.datePreference,
-        venueMode: next.venueMode,
-      });
       const values = {
-        package_id: next.packageId ?? null,
-        venue_id: next.venueId ?? null,
         event_type: next.eventType ?? null,
         time_zone: next.timeZone ?? null,
-        submission_key: organizer?.submissionKey ?? null,
-        inquiry_details: JSON.stringify(details),
+        contact_name: next.contactName ?? null,
+        phone_number: next.phoneNumber ?? null,
+        budget: next.budget ?? null,
+        notes: next.specialRequests ?? null,
+        submission_key: submissionKey,
       };
       const draft = previous
         ? await trx
@@ -169,7 +147,6 @@ export function updateBookingDraftData({
               ...values,
               organizer_id: conversation.organizer_id,
               customer_id: conversation.customer_id,
-              reference: `BR-${randomUUID().toUpperCase()}`,
               submitted_at: null,
             })
             .returning(["id", "organizer_id", bookingRevision.as("revision")])
@@ -178,13 +155,13 @@ export function updateBookingDraftData({
       await writeBookingIntakeData(
         trx,
         draft,
-        next.requestedDates ?? [],
-        resolved.requestedServices,
+        next.requestedDays ?? [],
         !!previous,
-        next.requestedServices?.flatMap(({ serviceId }) =>
-          serviceId && resolved.unavailableListingIds.includes(serviceId)
-            ? [serviceId]
-            : [],
+        // The patch rejects unknown supplied IDs and assigns these IDs on the server.
+        new Set(
+          next.requestedDays
+            ?.filter((day) => !previousDays.has(day.eventDayId))
+            .map((day) => day.eventDayId),
         ),
       );
 
@@ -259,15 +236,6 @@ export function discardBookingDraftData({
 
     return result;
   });
-}
-
-function restoreField<K extends keyof BookingDraftFields>(
-  next: BookingDraftFields,
-  previous: BookingDraftFields,
-  key: K,
-) {
-  if (previous[key] === undefined) delete next[key];
-  else next[key] = previous[key];
 }
 
 export async function removeLinkedBookingDraftData(

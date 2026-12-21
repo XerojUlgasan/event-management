@@ -2,7 +2,7 @@ import type { ReactNode, SubmitEvent } from "react";
 import { Badge, Button, Icon, Input, Textarea } from "@event-management/ui";
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
-  inquiryDayCheckGroups,
+  applicableInquiryDayChecks,
   type InquiryCheck,
   type InquiryWorkflow,
 } from "@event-management/contracts/inquiry-workflow";
@@ -21,7 +21,6 @@ export const checkTitles = {
   date_and_crew: "Date and crew",
   venue_and_setup: "Venue and setup",
   services: "Services",
-  budget: "Budget",
 } as const;
 
 const questions = {
@@ -29,7 +28,6 @@ const questions = {
   venue_and_setup:
     "Is the venue available and can the team complete the setup?",
   services: "Can you deliver the assigned services for the agreed hours?",
-  budget: "Does the plan work within the booking budget?",
 };
 
 const results = {
@@ -152,7 +150,7 @@ function ComingUp({
 
 type PlannedDay = InquiryWorkflow["days"][number];
 
-export type CheckTarget = Pick<InquiryCheck, "dayId" | "group">;
+export type CheckTarget = { dayId: string; group: InquiryCheck["group"] };
 
 export function planningCheck(
   state: InquiryWorkflow,
@@ -160,10 +158,10 @@ export function planningCheck(
 ): InquiryCheck {
   return (
     state.checks.find(
-      (check) => check.group === group && check.dayId === dayId,
+      (check) => check.group === group && check.eventDayId === dayId,
     ) ?? {
       group,
-      dayId,
+      eventDayId: dayId,
       status: "unchecked",
       note: null,
       checkedAt: null,
@@ -216,7 +214,7 @@ function CheckRow({
   onReview: (target: CheckTarget) => void;
   detail?: string;
 }) {
-  const { group, dayId, stale, status, note } = check;
+  const { group, eventDayId: dayId, stale, status, note } = check;
   const result = stale ? "stale" : status;
 
   return (
@@ -253,20 +251,15 @@ export type DayCommand =
 export function EventChecks({
   state,
   contactName,
-  datePreference,
-  dateFlexible,
   pending,
   canEditDays,
   canManageConfirmed,
   onReview,
   onDayCommand,
-  onChangeDates,
   feedback,
 }: {
   state: InquiryWorkflow;
   contactName?: string;
-  datePreference?: string | null;
-  dateFlexible?: boolean;
   pending: boolean;
   canEditDays: boolean;
   canManageConfirmed: boolean;
@@ -275,12 +268,6 @@ export function EventChecks({
   onChangeDates: (alternatives: boolean) => void;
   feedback: ReactNode;
 }) {
-  const scope = state.resolvedDetails;
-  const preferredDate =
-    datePreference?.trim() || (dateFlexible ? "Flexible date" : null);
-  const budget = scope.budget ? formatBudget(scope.budget) : "Budget not set";
-  const budgetCheck = planningCheck(state, { dayId: null, group: "budget" });
-
   const includesHistory = state.days.some(
     ({ status }) => status === "moved" || status === "cancelled",
   );
@@ -292,7 +279,7 @@ export function EventChecks({
       canManageConfirmed &&
       (day.status === "scheduled" || day.status === "postponed");
 
-    const checks = inquiryDayCheckGroups.map((group) =>
+    const checks = applicableInquiryDayChecks(day).map((group) =>
       planningCheck(state, { dayId: day.id, group }),
     );
 
@@ -336,14 +323,8 @@ export function EventChecks({
           </div>
           <div>
             <dt>Venue</dt>
-            <dd>{day.venueName || day.venueDetails || "Venue not set"}</dd>
+            <dd>{day.venueName || "Venue not set"}</dd>
           </div>
-          {day.venueName && day.venueDetails && (
-            <div>
-              <dt>Location</dt>
-              <dd>{day.venueDetails}</dd>
-            </div>
-          )}
           {day.setup && (
             <div>
               <dt>Setup</dt>
@@ -355,10 +336,10 @@ export function EventChecks({
             <dd>
               {day.services.length
                 ? day.services
-                    .map(({ name, hours }) =>
-                      hours == null
+                    .map(({ name, requestedHours }) =>
+                      requestedHours == null
                         ? name
-                        : `${name} (${bookingHoursLabel(hours)})`,
+                        : `${name} (${bookingHoursLabel(requestedHours)})`,
                     )
                     .join(", ")
                 : "No services assigned"}
@@ -479,36 +460,6 @@ export function EventChecks({
         {state.days.length === 0 && (
           <p className="inquiry-secondary">No event days planned.</p>
         )}
-        {!state.terminalState &&
-          (state.days.length > 1 || state.datesAreAlternatives) && (
-            <div className="planning-date-options">
-              <p>
-                {state.datesAreAlternatives
-                  ? "Date alternatives"
-                  : "All days are planned together"}
-              </p>
-              {state.datesAreAlternatives && (
-                <p>
-                  Remove dates you are no longer considering, or keep all
-                  remaining days before sending the quotation.
-                </p>
-              )}
-              {canEditDays && (
-                <Button
-                  size="small"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() => onChangeDates(!state.datesAreAlternatives)}
-                >
-                  {state.datesAreAlternatives
-                    ? state.days.length > 1
-                      ? "Keep all days together"
-                      : "Resolve date alternatives"
-                    : "Mark as date alternatives"}
-                </Button>
-              )}
-            </div>
-          )}
         {feedback}
         <ul className="planning-days">
           {state.days
@@ -530,53 +481,6 @@ export function EventChecks({
           </details>
         )}
       </section>
-      {(!state.terminalState || budgetCheck.checkedAt) && (
-        <section className="planning-checks">
-          <header>
-            <h2>Booking budget</h2>
-          </header>
-          <ul>
-            <CheckRow
-              check={budgetCheck}
-              pending={pending}
-              onReview={onReview}
-              detail={budget}
-            />
-          </ul>
-        </section>
-      )}
-      {(preferredDate || state.servicePreferences.length > 0 || scope.venue) &&
-        !state.terminalState && (
-          <section className="planning-checks">
-            <header>
-              <h2>Customer preferences</h2>
-            </header>
-            <dl className="planning-day-facts">
-              {preferredDate && (
-                <div>
-                  <dt>Dates</dt>
-                  <dd>{preferredDate}</dd>
-                </div>
-              )}
-              {scope.venue && (
-                <div>
-                  <dt>Venue</dt>
-                  <dd>{scope.venue}</dd>
-                </div>
-              )}
-              {state.servicePreferences.length > 0 && (
-                <div>
-                  <dt>Services</dt>
-                  <dd>
-                    {state.servicePreferences
-                      .map(({ name }) => name)
-                      .join(", ")}
-                  </dd>
-                </div>
-              )}
-            </dl>
-          </section>
-        )}
       {canManageConfirmed && (
         <section className="planning-checks">
           <header>
@@ -648,7 +552,15 @@ export function CheckReview({
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   children: ReactNode;
 }) {
-  const { group, dayId, scope, note, checkedAt, status, stale } = check;
+  const {
+    group,
+    eventDayId: dayId,
+    scope,
+    note,
+    checkedAt,
+    status,
+    stale,
+  } = check;
 
   const day = state.days.find(({ id }) => id === dayId);
 

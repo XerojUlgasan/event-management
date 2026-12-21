@@ -2,6 +2,11 @@ import type { MouseEventHandler, ReactNode } from "react";
 import { CatalogThumbnail } from "../atoms/CatalogThumbnail";
 import { Icon, type IconName } from "../atoms/Icon";
 
+type ListingCardAction = {
+  label: string;
+  onClick: MouseEventHandler<HTMLButtonElement>;
+};
+
 export type ListingCardProps = {
   variant?:
     "catalog" | "management" | "organizer-catalog" | "directory" | "showcase";
@@ -19,6 +24,7 @@ export type ListingCardProps = {
 } & (
   | {
       preview?: undefined;
+      selection?: undefined;
       actions?: ReactNode;
       link?: {
         href: string;
@@ -28,15 +34,13 @@ export type ListingCardProps = {
         cue?: ReactNode;
       };
     }
-  | {
-      /** The preview button covers the card. Other slots accept passive content. */
-      preview: {
-        label: string;
-        onClick: MouseEventHandler<HTMLButtonElement>;
-      };
+  | ({
       actions?: never;
       link?: never;
-    }
+    } & (
+      | { preview: ListingCardAction; selection?: never }
+      | { selection: ListingCardAction; preview?: never }
+    ))
 );
 
 export function ListingCard({
@@ -55,7 +59,9 @@ export function ListingCard({
   actions,
   link,
   preview,
+  selection,
 }: ListingCardProps) {
+  const action = preview ?? selection;
   const thumbnail = icon ? (
     <span className="ui-listing-card-icon">
       <Icon name={icon} size={20} />
@@ -76,13 +82,17 @@ export function ListingCard({
       <div className="ui-listing-card-body">
         {eyebrow && <div className="ui-listing-card-eyebrow">{eyebrow}</div>}
         <Heading id={titleId} className="ui-listing-card-title">
-          {preview ? (
+          {action ? (
             <button
               type="button"
-              className="ui-listing-card-preview"
-              aria-label={preview.label}
-              aria-haspopup="dialog"
-              onClick={preview.onClick}
+              className={
+                selection
+                  ? "ui-listing-card-selection"
+                  : "ui-listing-card-preview"
+              }
+              aria-label={action.label}
+              aria-haspopup={preview ? "dialog" : undefined}
+              onClick={action.onClick}
             >
               {title}
             </button>
@@ -127,7 +137,7 @@ export function ListingCard({
       ) : (
         <div className="ui-listing-card-main">
           {content}
-          {preview && (
+          {action && (
             <span className="ui-listing-card-chevron" aria-hidden="true" />
           )}
         </div>

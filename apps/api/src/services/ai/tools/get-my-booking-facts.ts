@@ -130,15 +130,11 @@ export function createGetLatestQuotationTool(context: BookingFactToolContext) {
     ...context,
     toolName: "getLatestQuotation",
     description:
-      "Read the latest delivered quotation for the current conversation's booking request. Takes no arguments; the server supplies customer and conversation scope. Returns only the latest delivered offer with its saved line descriptions and amounts in pesos; do not rescale them. Drafts and revision history are not returned. no_linked_request and no_sent_quotation are explicit normal outcomes. The result is current evidence, not a booking confirmation or payment record.",
+      "Read the current sent quotation for the entire booking, with a subtotal per event day. Takes no arguments; the server supplies customer and conversation scope. Use the booking total for the whole offer. Drafts and revision history are not returned. no_linked_request and no_sent_quotation are explicit normal outcomes. The result is current evidence, not a booking confirmation or payment record.",
     read: getLatestQuotationService,
     audit: (result) =>
       result.status === "found" && "quotation" in result
-        ? {
-            status: "found",
-            version: result.quotation.version,
-            sentAt: result.quotation.sentAt,
-          }
+        ? { status: "found", quotationCount: 1 }
         : { status: result.status },
   });
 }
@@ -148,7 +144,7 @@ export function createGetBookingDetailsTool(context: BookingFactToolContext) {
     ...context,
     toolName: "getBookingDetails",
     description:
-      "Read the submitted booking details and latest customer-visible status change for the current conversation. Takes no arguments; the server supplies customer and conversation scope. Returns the current request, original selectedCatalogPackage (if any), requested services and saved offers, and the latest change or null if none was recorded. The selected catalog package is not necessarily the current private package; use getMyPackage for that. A requested service without an offer is only a request; offers are not sent quotations. no_linked_request is a normal outcome. Event days show the current plan and each day's status. Requested rows remain in planning. Use the booking_confirmed milestone to identify a confirmation. A cancelled status takes precedence over the previous confirmation.",
+      "Read the submitted booking details and latest customer-visible status change for the current conversation. Takes no arguments; the server supplies customer and conversation scope. Returns the current request, day-specific selections and the latest status change or null. Use getMyPackage for package details. no_linked_request is a normal outcome. Event days show the current plan and each day's status. Requested rows remain in planning. Use the booking_confirmed milestone to identify a confirmation. A cancelled status takes precedence over the previous confirmation.",
     read: getBookingDetailsService,
     audit: (result) =>
       result.status === "found" && "latestChange" in result

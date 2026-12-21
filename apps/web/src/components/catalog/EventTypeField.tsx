@@ -1,4 +1,4 @@
-import { FormField, Select } from "@event-management/ui";
+import { FormField, Select, Tabs } from "@event-management/ui";
 import {
   EVENT_TYPES,
   type EventType,
@@ -18,6 +18,7 @@ export function EventTypeField({
   value,
   onChange,
   allowNull = false,
+  options = false,
   className,
   name,
 }:
@@ -25,6 +26,7 @@ export function EventTypeField({
       value: EventType | "";
       onChange: (value: EventType | "") => void;
       allowNull?: false;
+      options?: boolean;
       className?: string;
       name?: string;
     }
@@ -32,6 +34,7 @@ export function EventTypeField({
       value: EventType | null;
       onChange: (value: EventType | null) => void;
       allowNull: true;
+      options?: boolean;
       className?: string;
       name?: string;
     }) {
@@ -47,6 +50,20 @@ export function EventTypeField({
       (onChange as (value: EventType) => void)(v as EventType);
     }
   };
+
+  if (options && allowNull)
+    return (
+      <div className="full catalog-options">
+        <span>Event type</span>
+        <Tabs
+          variant="segmented"
+          aria-label="Event type"
+          active={displayValue}
+          items={EVENT_TYPES.map((type) => ({ value: type, label: type }))}
+          onChange={(type) => handleChange(type === displayValue ? "" : type)}
+        />
+      </div>
+    );
 
   return (
     <FormField label="Event type" className={className}>

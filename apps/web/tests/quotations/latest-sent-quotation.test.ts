@@ -1,34 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Quotation } from "../../src/lib/data/quotations/quotations";
+import type { BookingQuotation as Quotation } from "@event-management/contracts/quotations";
 import { getLatestSentQuotation } from "../../src/lib/services/quotations/latest-sent-quotation.ts";
 
 const quotation = (
   version: number,
   status: Quotation["status"],
-  sentAt: string | null,
+  sentAt: string,
 ): Quotation => ({
   id: `quotation-${version}`,
   bookingRequestId: "booking-1",
   version,
   currency: "PHP",
-  baseAmountMinor: 100_000,
   totalAmountMinor: 100_000,
   status,
-  createdBy: "admin-1",
   createdAt: `2090-01-${String(version).padStart(2, "0")}T00:00:00.000Z`,
   updatedAt: `2090-01-${String(version).padStart(2, "0")}T00:00:00.000Z`,
   sentAt,
   supersededAt: status === "superseded" ? "2090-02-01T00:00:00.000Z" : null,
-  offeredPackageId: null,
-  adjustmentsReviewed: true,
+  terms: null,
   previousQuotationId: version > 1 ? `quotation-${version - 1}` : null,
-  revisionReason: null,
-  items: [],
+  days: [],
+  expiryDays: null,
+  expiresAt: null,
+  downPaymentMinor: null,
+  customerResponse: null,
+  respondedAt: null,
+  responseMessage: null,
+  withdrawnAt: null,
+  canWithdraw: false,
+  canRespond: status === "sent",
 });
 
 for (const admin of [false, true]) {
-  test(`latest offer uses the booking scope for ${admin ? "admins" : "customers"}`, async () => {
+  test(`latest offer uses the selected booking for ${admin ? "admins" : "customers"}`, async () => {
     const latest = quotation(2, "sent", "2090-02-02T00:00:00.000Z");
     const calls: unknown[][] = [];
 
@@ -40,6 +45,7 @@ for (const admin of [false, true]) {
 
         return {
           quotations: [],
+          bookingRequestId: "booking-1",
           nextCursor: "more-history",
           currentOffer: latest,
         };
@@ -51,21 +57,28 @@ for (const admin of [false, true]) {
   });
 }
 
-test("latest offer can be a delivered fallback from older records", async () => {
-  const latest = quotation(2, "superseded", "2090-02-02T00:00:00.000Z");
+test("latest offer rejects a different booking", async () => {
+  const latest = {
+    ...quotation(2, "sent", "2090-02-02T00:00:00.000Z"),
+    bookingRequestId: "booking-2",
+  };
 
   const actual = await getLatestSentQuotation("booking-1", false, async () => ({
+    bookingRequestId: "booking-2",
     quotations: [latest],
     nextCursor: null,
     currentOffer: latest,
   }));
 
-  assert.equal(actual, latest);
+  assert.equal(actual, null);
 });
 
-test("returns null when the booking has no delivered offer", async () => {
+test("does not select a superseded quote when there is no current offer", async () => {
+  const previous = quotation(1, "superseded", "2090-02-01T00:00:00.000Z");
+
   const actual = await getLatestSentQuotation("booking-1", false, async () => ({
-    quotations: [],
+    bookingRequestId: "booking-1",
+    quotations: [previous],
     nextCursor: null,
     currentOffer: null,
   }));

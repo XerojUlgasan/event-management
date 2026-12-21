@@ -72,7 +72,7 @@ after(async () => {
   await pool?.end();
 
   if (admin) {
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });
@@ -183,7 +183,9 @@ async function assertGuestClaimAfterAuthentication(
   authenticate: (guestCookie: string) => Response | Promise<Response>,
   expectedAuthStatus: number,
 ) {
-  const bootstrap = await call("/guest/conversation", {});
+  const bootstrap = await call("/guest/conversation", {
+    organizerSlug: "test-organizer",
+  });
   assert.equal(bootstrap.status, 200, await bootstrap.clone().text());
   const guestCookie = bootstrap.headers.get("set-cookie")?.split(";")[0];
   assert.ok(guestCookie);
@@ -201,6 +203,7 @@ async function assertGuestClaimAfterAuthentication(
   assert.equal(claim.status, 200, await claim.clone().text());
   assert.deepEqual(await claim.json(), {
     conversationId: guest.conversation.id,
+    organizerSlug: "test-organizer",
   });
   assert.equal(
     (

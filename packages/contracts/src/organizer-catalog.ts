@@ -38,6 +38,7 @@ export const organizerCatalogItemSchema = z.object({
   pricePesos: z.number().int().nullable(),
   hourlyRatePesos: z.number().int().nullable(),
   includedHours: z.number().int().nullable(),
+  includedServiceIds: z.array(z.guid()).optional(),
 });
 
 export const organizerCatalogDetailSchema = organizerCatalogItemSchema.extend({
@@ -75,7 +76,15 @@ export const venueInputSchema = z
     description: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH),
     location: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH).nullable(),
     maxGuests: z.number().int().positive().max(2147483647).nullable(),
+    fixedPricePesos: z
+      .number()
+      .int()
+      .positive()
+      .max(2147483647)
+      .nullable()
+      .optional(),
     published: z.boolean(),
+    thumbnailMediaId: z.string().uuid().nullable().optional(),
     sections: sectionsSchema,
   })
   .strict()
@@ -104,6 +113,7 @@ export const venueUpdateSchema = venueInputSchema.safeExtend({
 
 export const adminVenueSchema = z.object({
   ...listingFields,
+  fixedPricePesos: z.number().int().nullable(),
   updatedAt: z.string(),
   sections: sectionsSchema,
 });

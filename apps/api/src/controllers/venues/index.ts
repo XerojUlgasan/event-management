@@ -96,7 +96,15 @@ routes.openapi(
       c.get("organizer").id,
     );
 
-    return c.json({ venues: venues.map(catalogCard) }, 200);
+    return c.json(
+      {
+        venues: venues.map((venue) => ({
+          ...catalogCard(venue),
+          fixedPricePesos: venue.fixed_price_pesos,
+        })),
+      },
+      200,
+    );
   },
 );
 

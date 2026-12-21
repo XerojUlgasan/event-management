@@ -1,14 +1,17 @@
+import { CATALOG_COLUMNS } from "@event-management/contracts/catalog";
+import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
+import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { seedSampleShowcases } from "../seed-showcases.js";
 import { seedAssetUpload } from "./asset-upload.js";
 import { insertIfNew, scenarioId, type SeedDb } from "./context.js";
 import { buildCatalogCanvas, type CatalogCopy } from "./curated-catalog.js";
 import { curatedPackages } from "./package-collection.js";
 import { curatedServices } from "./service-collection.js";
-import { seedVenueListings, seedVenue } from "./venues.js";
+import { seedVenue } from "./venues.js";
 
 const catalogSelections = [
   {
@@ -94,6 +97,12 @@ export async function seedRolloutCatalog(
   };
 
   const packages = [];
+  const newPackages: {
+    id: string;
+    copy: (typeof selection.packages)[number];
+    position: number;
+  }[] = [];
+  const services = [];
 
   for (const [position, copy] of selection.packages.entries()) {
     const id = scenarioId(`rollout:package:${organizer.id}:${position}`);
@@ -107,8 +116,7 @@ export async function seedRolloutCatalog(
       max_guests: copy.guests,
     });
 
-    if (inserted)
-      await addCanvas(db, "package", id, organizer.id, adminId, copy, position);
+    if (inserted) newPackages.push({ id, copy, position });
 
     const stored = await db
       .selectFrom("packages")
@@ -135,9 +143,44 @@ export async function seedRolloutCatalog(
 
     if (inserted)
       await addCanvas(db, "service", id, organizer.id, adminId, copy, position);
+
+    services.push(
+      await db
+        .selectFrom("services")
+        .selectAll()
+        .where("id", "=", id)
+        .where("organizer_id", "=", organizer.id)
+        .executeTakeFirstOrThrow(),
+    );
   }
 
-  await seedVenue(db, { organizerId: organizer.id, now, venueIndex: index });
+  for (const { id, copy, position } of newPackages)
+    await addCanvas(
+      db,
+      "package",
+      id,
+      organizer.id,
+      adminId,
+      copy,
+      position,
+      services[0].id,
+    );
+
+  const storedPackage = await db
+    .selectFrom("packages")
+    .selectAll()
+    .where("id", "=", packages[0].id)
+    .where("organizer_id", "=", organizer.id)
+    .where("package_type", "=", "catalog")
+    .executeTakeFirstOrThrow();
+  const includedServiceIds = canvasServiceIds(
+    storedSectionsSchema.parse(storedPackage.canvas),
+  );
+  const venue = await seedVenue(db, {
+    organizerId: organizer.id,
+    now,
+    venueIndex: index,
+  });
   await seedSampleShowcases(db, {
     organizerId: organizer.id,
     sampleIndex: selection.showcaseIndex,
@@ -147,9 +190,11 @@ export async function seedRolloutCatalog(
   const location = `${selection.city}, ${selection.province}`;
 
   return {
-    package: packages[0],
+    package: storedPackage,
+    includedServiceIds,
     eventType: selection.eventType,
-    venue: seedVenueListings[index].name,
+    venue,
+    services,
     profile: businessInformationSchema.parse({
       about: {
         name: organizer.name,
@@ -198,6 +243,7 @@ async function addCanvas(
   adminId: string,
   copy: CatalogCopy,
   index: number,
+  includedServiceId?: string,
 ) {
   const mediaIds = [];
 
@@ -224,6 +270,30 @@ async function addCanvas(
       title: kind === "package" ? "About this package" : "About this service",
     },
   );
+
+  if (includedServiceId) {
+    sections.push({
+      id: scenarioId(`rollout:canvas:${id}:included-services`),
+      title: "Included service",
+      columns: CATALOG_COLUMNS,
+      widgets: [
+        {
+          id: scenarioId(`rollout:canvas:${id}:included-service`),
+          type: "service",
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 3,
+          mediaId: null,
+          markdown: "",
+          alt: "",
+          caption: "",
+          autoplay: false,
+          serviceId: includedServiceId,
+        },
+      ],
+    });
+  }
 
   await db
     .updateTable(kind === "package" ? "packages" : "services")

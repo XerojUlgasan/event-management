@@ -8,7 +8,7 @@ export function activeOrganizerManager(table: string) {
 }
 
 export function canAdminAccessOrganizer(
-  organizerId: Expression<string>,
+  organizerId: Expression<string | null>,
   userId: string,
 ) {
   return sql<boolean>`(

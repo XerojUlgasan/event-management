@@ -23,6 +23,10 @@ import {
   getCustomerConversationRouteHandler,
 } from "./get-customer-conversation.js";
 import {
+  getStorefrontDefaultConversationRoute,
+  getStorefrontDefaultConversationRouteHandler,
+} from "./get-storefront-default-conversation.js";
+import {
   sendCustomerMessageRoute,
   sendCustomerMessageRouteHandler,
 } from "./send-customer-message.js";
@@ -101,6 +105,10 @@ routes.use("/admin/conversations/*", requireSession, adminOnly);
 routes.openapi(
   getCustomerConversationRoute,
   getCustomerConversationRouteHandler,
+);
+routes.openapi(
+  getStorefrontDefaultConversationRoute,
+  getStorefrontDefaultConversationRouteHandler,
 );
 routes.openapi(
   createCustomerConversationRoute,

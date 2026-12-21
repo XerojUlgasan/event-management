@@ -2,7 +2,6 @@ import { useState, type ReactNode, type SubmitEvent } from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
-  type InquiryAgreedScope,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -17,16 +16,15 @@ import {
 } from "@event-management/ui";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { formatEnPhDateTime } from "../../../../lib/utils/formatting/dates";
-import { formatBudget } from "../../../../lib/utils/formatting/money";
 import {
-  InquiryConsultations,
   InquiryDatePicker,
   shiftInquiryDate,
-} from "./InquiryConsultations";
+} from "../../../booking-requests/InquiryDatePicker";
+import { InquiryConsultations } from "./InquiryConsultations";
 import { formatWorkflowValue } from "./InquiryPlanning";
 import type { WorkflowSection } from "./InquiryWorkflowPanel";
 
-type Editor = "agreement" | "follow-up" | "close";
+type Editor = "follow-up" | "close";
 
 const text = (data: FormData, name: string) =>
   String(data.get(name) ?? "").trim();
@@ -65,14 +63,8 @@ function FollowUpFields({
   );
 }
 
-const agreementFields = [
-  ["guestCount", "Guest count", "number"],
-  ["budget", "Budget", "text"],
-] as const;
-
 export function InquiryOverviewWorkflow({
   state,
-  eventType,
   pending,
   feedback,
   save,
@@ -90,10 +82,8 @@ export function InquiryOverviewWorkflow({
 }) {
   const [editor, setEditor] = useState<Editor>();
   const readOnly = Boolean(state.terminalState);
-  const { resolvedDetails, agreedDetails, followUp } = state;
-  const [agreementBase, setAgreementBase] = useState(resolvedDetails);
+  const { followUp } = state;
   const editingTitle = {
-    agreement: "Edit agreed details",
     "follow-up": followUp ? "Edit follow-up" : "Set follow-up",
     close: "Close inquiry",
   };
@@ -107,31 +97,6 @@ export function InquiryOverviewWorkflow({
     const data = new FormData(event.currentTarget);
 
     switch (editor) {
-      case "agreement": {
-        const scope: InquiryAgreedScope = {};
-        const guests = text(data, "guestCount");
-        const budget = text(data, "budget");
-
-        if (
-          guests !== String(agreementBase.guestCount ?? "") ||
-          (guests && agreedDetails.guestCount === undefined)
-        )
-          scope.guestCount = guests ? Number(guests) : null;
-
-        if (
-          budget !== (agreementBase.budget ?? "") ||
-          (budget && agreedDetails.budget === undefined)
-        )
-          scope.budget = budget || null;
-
-        if (Object.keys(scope).length) {
-          void saveEditor(editor, { kind: "record_agreement", scope });
-        } else {
-          setEditor(undefined);
-        }
-
-        break;
-      }
       case "follow-up":
         void saveEditor(editor, {
           kind: "set_follow_up",
@@ -155,54 +120,6 @@ export function InquiryOverviewWorkflow({
 
   return (
     <>
-      <section className="event-overview-section">
-        <h2>Agreed details</h2>
-        <dl className="event-overview-facts">
-          <div>
-            <dt>Event</dt>
-            <dd>{eventType}</dd>
-          </div>
-          <div>
-            <dt>Guests</dt>
-            <dd>
-              {resolvedDetails.guestCount?.toLocaleString("en-PH") ??
-                "Not provided"}
-            </dd>
-          </div>
-          <div>
-            <dt>Budget</dt>
-            <dd>{formatBudget(resolvedDetails.budget ?? null)}</dd>
-          </div>
-          {agreedDetails.packageName && (
-            <div>
-              <dt>Package</dt>
-              <dd>{agreedDetails.packageName}</dd>
-            </div>
-          )}
-          {agreedDetails.commitments && (
-            <div>
-              <dt>Commitments</dt>
-              <dd>{agreedDetails.commitments}</dd>
-            </div>
-          )}
-        </dl>
-        {!readOnly && (
-          <Button
-            variant="secondary"
-            icon="edit"
-            className="event-overview-action"
-            aria-haspopup="dialog"
-            disabled={pending}
-            onClick={() => {
-              setAgreementBase(resolvedDetails);
-              setEditor("agreement");
-            }}
-          >
-            {editingTitle.agreement}
-          </Button>
-        )}
-      </section>
-
       <section className="event-overview-section">
         <h2>Follow-up</h2>
         {followUp ? (
@@ -310,22 +227,6 @@ export function InquiryOverviewWorkflow({
         >
           <form onSubmit={submit} autoComplete="off">
             <fieldset disabled={pending}>
-              {editor === "agreement" &&
-                agreementFields.map(([key, label, type]) => (
-                  <FormField key={key} label={label}>
-                    {(props) => (
-                      <Input
-                        {...props}
-                        name={key}
-                        type={type}
-                        min={type === "number" ? 1 : undefined}
-                        max={type === "number" ? limits.guestCount : undefined}
-                        maxLength={type === "text" ? limits.budget : undefined}
-                        defaultValue={agreementBase[key] ?? ""}
-                      />
-                    )}
-                  </FormField>
-                ))}
               {editor === "follow-up" && (
                 <FollowUpFields followUp={followUp} timeZone={state.timeZone} />
               )}
@@ -392,11 +293,7 @@ export function InquiryOverviewWorkflow({
                 variant={editor === "close" ? "danger" : "primary"}
                 pending={pending}
               >
-                {editor === "agreement"
-                  ? "Save details"
-                  : editor === "follow-up"
-                    ? "Save follow-up"
-                    : "Close inquiry"}
+                {editor === "follow-up" ? "Save follow-up" : "Close inquiry"}
               </Button>
             </div>
           </form>

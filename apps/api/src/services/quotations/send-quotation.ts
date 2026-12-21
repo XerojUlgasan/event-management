@@ -1,318 +1,369 @@
-import { noInquiryPlanning } from "@event-management/contracts/inquiry-workflow";
-import { hasBookingPlanningScope } from "../../data/booking-requests/booking-planning-scope.js";
-import {
-  alternativeDatesBlocker,
-  quotationEventScope,
-  quotationScopeRevision,
-} from "../../data/booking-requests/quotation-event-scope.js";
 import { createHash } from "node:crypto";
-import {
-  MAX_QUOTATION_ITEMS,
-  hasPricedQuotationItem,
-  type QuotationItem,
-  type SendQuotationInput,
-} from "@event-management/contracts/quotations";
-import { sql, type Kysely } from "kysely";
-import { quotationInputItemsSchema } from "../../controllers/quotations/schemas.js";
+import type { SendQuotationInput } from "@event-management/contracts/quotations";
+import { pesosToCentavos } from "@event-management/contracts/money";
+import type { Kysely } from "kysely";
+import type { DB } from "../../db/types.js";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
-import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
-import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
-import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
-import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { createQuotationMessageData } from "../../data/messages/create-quotation-message.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
-import { createQuotationData } from "../../data/quotations/create-quotation.js";
 import {
-  findQuoteData,
   findQuoteSendAuditData,
+  quotationItemAmount,
 } from "../../data/quotations/find-quotation.js";
+import { serviceError } from "../../utils/service-result.js";
 import {
-  latestDeliveredQuoteData,
-  latestQuoteVersionData,
-} from "../../data/quotations/list-quotations.js";
-import { supersedeQuotationData } from "../../data/quotations/update-quotation.js";
-import type { DB } from "../../db/types.js";
-import { quotationAddons } from "./quotation-addons.js";
-import {
-  amount,
-  basePrice,
-  closed,
-  dto,
-  failure,
-  quotationDayLinkError,
-} from "./quotation-context.js";
+  dailyBasis,
+  draftRevision,
+  hasActiveQuotationManager,
+  validateSendItems,
+} from "./daily-quotation.js";
+import { draftItem } from "./prepare-quotation.js";
+import { bookingQuotationDto } from "./booking-quotation.js";
 
-class MissingBookingConversation extends Error {}
+class MissingConversation extends Error {}
 
 export async function sendQuotationService(
   db: Kysely<DB>,
   bookingId: string,
   actor: string,
   input: SendQuotationInput,
-  organizerDesk = false,
 ) {
-  const requestDigest = createHash("sha256")
+  const digest = createHash("sha256")
     .update(JSON.stringify(input))
     .digest("hex");
 
   try {
     return await db.transaction().execute(async (trx) => {
-      const booking = await lockBookingRequestData(trx, bookingId);
-
-      if (!booking) return failure("Booking request not found", 404);
-
-      const existing = await findQuoteData(trx, input.requestId);
-
-      if (existing) {
-        if (
-          existing.booking_request_id === booking.id &&
-          existing.created_by === actor &&
-          existing.sent_at
-        ) {
-          const event = await findQuoteSendAuditData(
-            trx,
-            existing.id,
-            booking.organizer_id,
-          );
-          const metadata = event?.metadata;
-
-          if (
-            metadata &&
-            typeof metadata === "object" &&
-            "requestDigest" in metadata &&
-            metadata.requestDigest === requestDigest
-          )
-            return dto(existing);
-        }
-
-        return failure("Quotation send request ID has already been used", 409);
-      }
-
-      const workflow = await selectInquiryWorkflow(trx, booking.id)
-        .select([
-          "brief.confirmed_at",
-          "workflow.closed_at",
-          sql<
-            string | null
-          >`workflow.details #>> '{quotationDraft,revision}'`.as(
-            "quotation_draft_revision",
-          ),
-        ])
+      const booking = await trx
+        .selectFrom("booking_requests")
+        .selectAll()
+        .where("id", "=", bookingId)
+        .where("submitted_at", "is not", null)
+        .forUpdate()
         .executeTakeFirst();
 
-      if (workflow?.confirmed_at || workflow?.closed_at || closed(booking))
-        return failure("This request is closed", 409);
+      if (!booking) return serviceError("Booking request not found", 404);
 
-      if (booking.dates_are_alternatives)
-        return failure(alternativeDatesBlocker, 409);
+      if (!(await hasActiveQuotationManager(trx, booking.organizer_id, actor)))
+        return serviceError("Organizer management access required", 403);
 
-      if (
-        (input.expectedDraftRevision ?? null) !==
-        (workflow?.quotation_draft_revision ?? null)
-      )
-        return failure(
-          "The private quotation draft changed. Refresh before sending",
+      const audit = await findQuoteSendAuditData(trx, input.requestId);
+
+      if (audit) {
+        const metadata = audit.metadata as {
+          requestDigest?: string;
+          bookingRequestId?: string;
+        } | null;
+
+        if (
+          audit.action === "quotation.sent" &&
+          audit.entity_type === "quotation" &&
+          audit.organizer_id === booking.organizer_id &&
+          audit.actor_id === actor &&
+          metadata?.requestDigest === digest &&
+          metadata.bookingRequestId === bookingId
+        ) {
+          const previous = await bookingQuotationDto(trx, audit.entity_id);
+
+          if (previous) return previous;
+        }
+
+        return serviceError(
+          "Quotation send request ID has already been used",
+          409,
+        );
+      }
+
+      if (!booking.customer_id)
+        return serviceError(
+          "Customer account is required for quotation delivery",
           409,
         );
 
-      if (booking.revision !== input.expectedBookingUpdatedAt)
-        return failure("Booking request changed. Refresh and try again", 409);
+      const header = await trx
+        .selectFrom("booking_quotations")
+        .selectAll()
+        .where("booking_request_id", "=", bookingId)
+        .where("status", "=", "draft")
+        .forUpdate()
+        .executeTakeFirst();
 
-      const resolved = await resolveBookingPackageData(trx, booking);
-      const pkg = resolved
-        ? await lockAnyPackageData(trx, resolved.id)
-        : undefined;
+      if (!header) return serviceError("Quotation draft not found", 409);
 
-      if (!(await hasBookingPlanningScope(trx, booking, pkg)))
-        return failure(noInquiryPlanning, 409);
-
-      if (
-        (resolved && !pkg) ||
-        pkg?.archived_at ||
-        (pkg?.id ?? null) !== (input.packageId?.toLowerCase() ?? null) ||
-        (pkg?.updated_at.toISOString() ?? null) !==
-          input.expectedPackageUpdatedAt
-      )
-        return failure("Proposal package changed. Refresh and try again", 409);
-
-      const offer = await latestDeliveredQuoteData(trx, booking.id);
+      const active = await trx
+        .selectFrom("event_days")
+        .select("id")
+        .where("booking_request_id", "=", bookingId)
+        .where("status", "not in", ["cancelled", "moved"])
+        .orderBy("id")
+        .forUpdate()
+        .execute();
 
       if (
-        (offer?.id ?? null) !==
-          (input.currentOffer?.id.toLowerCase() ?? null) ||
-        (offer?.revision ?? null) !== (input.currentOffer?.updatedAt ?? null)
+        active.length !== input.days.length ||
+        active.some((day) => !input.days.some((d) => d.eventDayId === day.id))
       )
-        return failure("Current offer changed. Refresh and try again", 409);
+        return serviceError("All active event days must be reviewed", 409);
 
-      if (offer && input.revisionReason === null)
-        return failure(
-          "Enter a revision reason to replace the current offer",
+      let total = 0n;
+      const reviewIds: string[] = [];
+
+      for (const day of input.days) {
+        const basis = await dailyBasis(trx, bookingId, day.eventDayId, true);
+
+        if (
+          !basis?.draft ||
+          basis.draft.booking_quotation_id !== header.id ||
+          !basis.draft.reviewed_at ||
+          draftRevision(basis.draft.id, basis.draft.revision_timestamp) !==
+            day.expectedDraftRevision
+        )
+          return serviceError(
+            "Quotation draft changed or is not reviewed",
+            409,
+          );
+
+        if (
+          basis.day.workflow_closed_at ||
+          ["cancelled", "declined"].includes(basis.day.booking_status) ||
+          ["cancelled", "moved", "scheduled"].includes(basis.day.status)
+        )
+          return serviceError("This event day is closed for quotation", 409);
+
+        const snapshot =
+          typeof basis.draft.day_snapshot === "string"
+            ? JSON.parse(basis.draft.day_snapshot)
+            : basis.draft.day_snapshot;
+
+        if (
+          snapshot.scopeRevision !== basis.scopeRevision ||
+          snapshot.pricingRevision !== basis.pricingRevision ||
+          basis.pkg?.archived_at ||
+          basis.venue?.archived_at ||
+          basis.services.some((s) => s.archived_at)
+        )
+          return serviceError(
+            "The event day or pricing changed. Review the draft again",
+            409,
+          );
+
+        const pending = basis.offer
+          ? await trx
+              .selectFrom("event_days_quotation_reviews")
+              .select("id")
+              .where("quotation_id", "=", basis.offer.id)
+              .where("status", "=", "pending")
+              .orderBy("id")
+              .execute()
+          : [];
+
+        const ids = pending.map((r) => r.id).sort();
+
+        if (
+          JSON.stringify(ids) !==
+          JSON.stringify([...day.expectedPendingReviewIds].sort())
+        )
+          return serviceError(
+            "The quotation reviews changed. Refresh before sending",
+            409,
+          );
+
+        reviewIds.push(...ids);
+        const rows = await trx
+          .selectFrom("event_days_quotations_items")
+          .selectAll()
+          .where("quotation_id", "=", basis.draft.id)
+          .orderBy("sort_order")
+          .orderBy("id")
+          .execute();
+        const items = rows.map(draftItem);
+        const invalid = validateSendItems(items);
+
+        if (invalid) return serviceError(invalid, 400);
+
+        const key = (i: (typeof items)[number]) =>
+          `${i.type}:${i.packageId ?? i.venueId ?? i.serviceId ?? ""}`;
+
+        const fixed = items.filter(
+          (i) => i.type !== "fee" && i.type !== "discount",
+        );
+
+        if (
+          JSON.stringify(fixed.map(key).sort()) !==
+            JSON.stringify(basis.items.map(key).sort()) ||
+          fixed.some((i) => {
+            const b = basis.items.find((entry) => key(entry) === key(i));
+
+            return (
+              !b ||
+              i.fixedPriceMinor !== b.fixedPriceMinor ||
+              i.includedHours !== b.includedHours ||
+              i.hourlyRateMinor !== b.hourlyRateMinor ||
+              i.totalHours !== b.totalHours
+            );
+          })
+        )
+          return serviceError(
+            "Quotation items must match current pricing",
+            409,
+          );
+
+        const comparable = (i: (typeof items)[number]) => [
+          i.type,
+          i.packageId,
+          i.venueId,
+          i.serviceId,
+          i.name,
+          i.description,
+          i.fixedPriceMinor,
+          i.includedHours,
+          i.hourlyRateMinor,
+          i.totalHours,
+          i.sortOrder,
+        ];
+
+        const changed =
+          basis.offer &&
+          JSON.stringify(items.map(comparable)) !==
+            JSON.stringify(basis.offer.items.map(comparable));
+
+        if (changed && !basis.draft.revision_reason)
+          return serviceError(
+            "Revision reason is required for changed lines",
+            400,
+          );
+
+        for (const item of items)
+          total +=
+            BigInt(quotationItemAmount(item)!) *
+            (item.type === "discount" ? -1n : 1n);
+      }
+
+      if (total < 0n || total > BigInt(Number.MAX_SAFE_INTEGER))
+        return serviceError(
+          "Quotation total is outside the supported range",
           400,
         );
 
-      if (!offer && input.revisionReason !== null)
-        return failure("A revision reason requires a current offer", 400);
-
-      const base = pkg ? basePrice(pkg.price) : 0;
-
-      if (base === null)
-        return failure("Package price is outside the supported range", 400);
-
-      const addons = await quotationAddons(trx, booking, pkg, true);
-
-      if (addons.some((item) => item.addon.requiresRemoval))
-        return failure(
-          "Remove unavailable or already included booking add-ons before sending",
-          409,
-        );
-
-      if (addons.some((item) => item.amountMinor === null))
-        return failure(
-          "Complete booking add-on hours and pricing before sending",
-          400,
-        );
-
-      const manualItems = quotationInputItemsSchema.safeParse(input.items);
-
-      if (!manualItems.success)
-        return failure("Invalid manual quotation items", 400);
-
-      const items: QuotationItem[] = [
-        ...addons,
-        ...manualItems.data.map((item) => ({
-          ...item,
-          id: item.id.toLowerCase(),
-        })),
-      ];
+      const downPayment =
+        input.downPayment === null
+          ? null
+          : input.downPayment.type === "fixed"
+            ? pesosToCentavos(input.downPayment.value)
+            : Number(
+                (total * BigInt(Math.round(input.downPayment.value * 100)) +
+                  5000n) /
+                  10000n,
+              );
 
       if (
-        items.length > MAX_QUOTATION_ITEMS ||
-        new Set(items.map((item) => item.id)).size !== items.length
+        downPayment !== null &&
+        (!Number.isSafeInteger(downPayment) ||
+          downPayment <= 0 ||
+          downPayment > Number(total))
       )
-        return failure(
-          "Quotation items exceed the limit or contain duplicate IDs",
+        return serviceError(
+          "Down payment must be positive and within the quotation total",
           400,
         );
 
-      if (!pkg && !hasPricedQuotationItem(items))
-        return failure(
-          "Add at least one priced fee or service to send this quotation",
-          400,
-        );
-
-      const total = amount(base, items);
-
-      if (total === null || total < 0)
-        return failure("Quotation total is outside the supported range", 400);
-
-      const scope = await quotationEventScope(
-        trx,
-        booking,
-        pkg,
-        input.terms?.trim() || null,
-      );
-
-      if (
-        (organizerDesk || input.expectedScopeRevision !== undefined) &&
-        input.expectedScopeRevision !== quotationScopeRevision(scope)
-      )
-        return failure(
-          "The event scope changed. Refresh the quotation and review it again",
-          409,
-        );
-
-      const invalidDay = quotationDayLinkError(manualItems.data, scope.days);
-
-      if (invalidDay) return invalidDay;
-
-      const version = (await latestQuoteVersionData(trx, booking.id)) + 1;
+      // A removed or replaced day cannot be included in the next version.
+      await trx
+        .deleteFrom("event_days_quotations")
+        .where("booking_quotation_id", "=", header.id)
+        .where(
+          "event_day_id",
+          "not in",
+          active.map((day) => day.id),
+        )
+        .execute();
       const now = new Date();
+      await trx
+        .updateTable("booking_quotations")
+        .set({ status: "superseded", superseded_at: now, updated_at: now })
+        .where("booking_request_id", "=", bookingId)
+        .where("status", "=", "sent")
+        .execute();
+      await trx
+        .updateTable("booking_quotations")
+        .set({
+          status: "sent",
+          sent_at: now,
+          updated_at: now,
+          terms: input.terms,
+          expiry_days: input.expiryDays,
+          down_payment_minor: downPayment === null ? null : String(downPayment),
+        })
+        .where("id", "=", header.id)
+        .where("status", "=", "draft")
+        .executeTakeFirstOrThrow();
 
-      // The unique sent-offer index requires this order. A failed delivery
-      // rolls back both changes, so readers retain the last delivered offer.
-      if (offer?.status === "sent")
-        await supersedeQuotationData(trx, offer.id, now);
-
-      const row = await createQuotationData(trx, {
-        id: input.requestId,
-        booking_request_id: booking.id,
-        event_scope: JSON.stringify(scope),
-        version,
-        currency: "PHP",
-        base_amount_minor: base,
-        total_amount_minor: total,
-        status: "sent",
-        sent_at: now,
-        created_by: actor,
-        offered_package_id: pkg?.id ?? null,
-        items: JSON.stringify(items),
-        adjustments_reviewed: true,
-        previous_quotation_id: offer?.id ?? null,
-        revision_reason: input.revisionReason,
-      });
+      if (reviewIds.length)
+        await trx
+          .updateTable("event_days_quotation_reviews")
+          .set({ status: "revised", reviewed_by: actor, reviewed_at: now })
+          .where("id", "in", reviewIds)
+          .where("status", "=", "pending")
+          .execute();
 
       const conversationId = await createQuotationMessageData(
         trx,
-        booking.id,
+        bookingId,
         actor,
-        row.id,
+        header.id,
       );
 
-      if (!conversationId) throw new MissingBookingConversation();
+      if (!conversationId) throw new MissingConversation();
 
       await createAuditEventData(trx, {
+        id: input.requestId,
         organizer_id: booking.organizer_id,
         actor_id: actor,
         action: "quotation.sent",
         entity_type: "quotation",
-        entity_id: row.id,
+        entity_id: header.id,
         metadata: JSON.stringify({
-          bookingRequestId: booking.id,
-          version,
-          previousQuotationId: offer?.id ?? null,
-          revisionReason: input.revisionReason,
-          requestDigest,
+          bookingRequestId: bookingId,
+          version: header.version,
+          requestDigest: digest,
         }),
       });
-
       await createNotificationData(
         trx,
         { userId: booking.customer_id, organizerId: booking.organizer_id },
-        row.id,
+        header.id,
         {
           type: "quotation_sent",
           payload: {
+            bookingRequestId: bookingId,
+            quotationId: header.id,
             conversationId,
-            quotationId: row.id,
-            version: row.version,
+            version: header.version,
           },
         },
       );
+      const result = await bookingQuotationDto(trx, header.id);
 
-      if (workflow?.quotation_draft_revision)
-        await trx
-          .updateTable("inquiry_workflows")
-          .set({ details: sql`details - 'quotationDraft'` })
-          .where("booking_request_id", "=", booking.id)
-          .execute();
+      if (!result) throw new Error("Saved quotation could not be read");
 
-      return dto(row);
+      return result;
     });
   } catch (error) {
-    if (error instanceof MissingBookingConversation)
-      return failure("Linked conversation not found", 409);
+    if (error instanceof MissingConversation)
+      return serviceError("Linked conversation not found", 409);
 
-    // Different bookings use independent locks. A simultaneous reuse of
-    // the same request ID across bookings can still reach the primary key.
     if (
       error &&
       typeof error === "object" &&
       "code" in error &&
       error.code === "23505" &&
       "constraint" in error &&
-      error.constraint === "quotations_pkey"
+      error.constraint === "audit_events_pkey"
     )
-      return failure("Quotation send request ID has already been used", 409);
+      return serviceError(
+        "Quotation send request ID has already been used",
+        409,
+      );
 
     throw error;
   }

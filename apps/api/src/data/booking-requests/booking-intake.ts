@@ -1,147 +1,268 @@
 import { randomUUID } from "node:crypto";
-import type { ReviewedBookingService } from "@event-management/contracts/booking-draft";
+import type { BookingDraftFields } from "@event-management/contracts/booking-draft";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
 type Booking = { id: string; organizer_id: string };
 
+type Days = NonNullable<BookingDraftFields["requestedDays"]>;
+
+type InputDay = Omit<Days[number], "eventDayId"> & { eventDayId?: string };
+
 export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
   const days = await db
-    .selectFrom("event_days")
-    .select(["id", sql<string>`day::text`.as("date")])
-    .where("booking_request_id", "=", booking.id)
-    .where("status", "=", "requested")
-    .orderBy("day")
-    .execute();
-  const services = await db
-    .selectFrom("event_services")
-    .select(["id", "service_id", "service_name", "requested_hours", "notes"])
-    .where("booking_request_id", "=", booking.id)
-    .where("organizer_id", "=", booking.organizer_id)
-    .where("added_by", "=", "customer")
-    .where("event_day_id", "is", null)
-    .orderBy("created_at")
-    .orderBy("id")
+    .selectFrom("event_days as d")
+    .leftJoin("event_days_venue as v", "v.event_day_id", "d.id")
+    .leftJoin("event_days_package as p", "p.event_day_id", "d.id")
+    .select([
+      "d.id",
+      sql<string>`d.event_date::text`.as("date"),
+      "d.starts_at",
+      "d.ends_at",
+      "d.guest_count",
+      "d.setup",
+      "d.notes",
+      "v.venue_id",
+      "p.package_id",
+    ])
+    .where("d.booking_request_id", "=", booking.id)
+    .where("d.status", "=", "requested")
+    .orderBy("d.event_date")
+    .orderBy("d.created_at")
+    .orderBy("d.id")
     .execute();
 
-  return { days, services };
+  const services = days.length
+    ? await db
+        .selectFrom("event_days_services")
+        .select(["event_day_id", "service_id", "requested_hours", "notes"])
+        .where(
+          "event_day_id",
+          "in",
+          days.map((day) => day.id),
+        )
+        .orderBy("created_at")
+        .orderBy("id")
+        .execute()
+    : [];
+
+  return {
+    days: days.map((day) => ({
+      eventDayId: day.id,
+      date: day.date,
+      startsAt: day.starts_at?.toISOString() ?? null,
+      endsAt: day.ends_at?.toISOString() ?? null,
+      guestCount: day.guest_count,
+      setup: day.setup,
+      notes: day.notes,
+      venueId: day.venue_id,
+      packageId: day.package_id,
+      services: services
+        .filter((service) => service.event_day_id === day.id)
+        .map((service) => ({
+          serviceId: service.service_id,
+          ...(service.requested_hours == null
+            ? {}
+            : { requestedHours: Number(service.requested_hours) }),
+          ...(service.notes == null ? {} : { notes: service.notes }),
+        })),
+    })),
+  };
 }
 
-function serviceKey(id: string | null, name: string) {
-  return id ?? `custom:${name.toLowerCase()}`;
-}
-
-// Only called for a new booking or its locked, unsubmitted draft. Keep the
-// identities of retained days and services through corrections and promotion.
+// Called inside the transaction for a new booking or its locked draft.
 export async function writeBookingIntakeData(
   trx: Transaction<DB>,
   booking: Booking,
-  dates: string[],
-  services: ReviewedBookingService[],
+  days: InputDay[],
   editingDraft: boolean,
-  unavailableServiceIds: string[] = [],
+  newDraftDayIds?: ReadonlySet<string>,
 ) {
   const prior = editingDraft
-    ? await readBookingIntakeData(trx, booking)
-    : { days: [], services: [] };
+    ? (await readBookingIntakeData(trx, booking)).days
+    : [];
 
-  const requested = new Set(dates);
+  const byId = new Map(prior.map((day) => [day.eventDayId, day]));
 
-  if (requested.size !== dates.length)
-    throw new Error("Duplicate requested dates");
+  const byDate = new Map(prior.map((day) => [day.date, day]));
 
-  const removed = prior.days.filter(({ date }) => !requested.has(date));
+  const retained = new Set<string>();
+
+  const entries = days.map((day) => {
+    const old = day.eventDayId
+      ? byId.get(day.eventDayId)
+      : byDate.get(day.date);
+
+    if (
+      editingDraft &&
+      day.eventDayId &&
+      !old &&
+      !newDraftDayIds?.has(day.eventDayId)
+    )
+      throw new Error("Choose a day on the current draft");
+
+    const id = old?.eventDayId ?? day.eventDayId ?? randomUUID();
+
+    if (retained.has(id)) throw new Error("Duplicate requested day");
+
+    retained.add(id);
+
+    return { day, id, old };
+  });
+
+  const removed = prior.filter((day) => !retained.has(day.eventDayId));
 
   if (removed.length)
     await trx
       .deleteFrom("event_days")
       .where("booking_request_id", "=", booking.id)
-      .where("status", "=", "requested")
       .where(
         "id",
         "in",
-        removed.map(({ id }) => id),
+        removed.map((day) => day.eventDayId),
       )
       .execute();
 
-  for (const { date } of prior.days) requested.delete(date);
+  // Temporarily move changed dates to unused dates so date swaps preserve IDs.
+  const occupied = new Set([
+    ...prior.map((day) => day.date),
+    ...days.map((day) => day.date),
+  ]);
 
-  if (requested.size)
+  let temporary = Date.UTC(1000, 0, 1);
+
+  for (const { id, day, old } of entries) {
+    if (!old || old.date === day.date) continue;
+
+    let date = new Date(temporary).toISOString().slice(0, 10);
+
+    while (occupied.has(date)) {
+      temporary += 86_400_000;
+      date = new Date(temporary).toISOString().slice(0, 10);
+    }
+
+    occupied.add(date);
     await trx
-      .insertInto("event_days")
-      .values(
-        [...requested].map((day) => ({
-          booking_request_id: booking.id,
-          day,
-          status: "requested",
-          starts_at: null,
-          ends_at: null,
-        })),
-      )
-      .execute();
-
-  const existing = new Map(
-    prior.services.map((row) => [
-      serviceKey(row.service_id, row.service_name),
-      row.id,
-    ]),
-  );
-
-  // An archived selection can still be removed or replaced in a later turn.
-  // Never invent a service or silently drop one when saving unrelated edits.
-  for (const id of unavailableServiceIds) existing.delete(id);
-
-  const rows = services.map((service, index) => {
-    const key = serviceKey(service.serviceId, service.name);
-    const id = existing.get(key) ?? randomUUID();
-    const timestamp = sql<Date>`statement_timestamp() + ${index} * interval '1 microsecond'`;
-    existing.delete(key);
-
-    return {
-      id,
-      booking_request_id: booking.id,
-      organizer_id: booking.organizer_id,
-      service_id: service.serviceId,
-      service_name: service.name,
-      requested_hours: service.hours,
-      notes: service.notes,
-      added_by: "customer",
-      pricing: service.catalogPricing
-        ? JSON.stringify(service.catalogPricing)
-        : null,
-      offer: service.offer ? JSON.stringify(service.offer) : null,
-      created_at: timestamp,
-      updated_at: timestamp,
-    };
-  });
-
-  if (existing.size)
-    await trx
-      .deleteFrom("event_services")
+      .updateTable("event_days")
+      .set({ event_date: date })
+      .where("id", "=", id)
       .where("booking_request_id", "=", booking.id)
-      .where("organizer_id", "=", booking.organizer_id)
-      .where("added_by", "=", "customer")
-      .where("id", "in", [...existing.values()])
       .execute();
+  }
 
-  if (rows.length)
-    await trx
-      .insertInto("event_services")
-      .values(rows)
-      .onConflict((oc) =>
-        oc
-          .column("id")
-          .doUpdateSet((eb) => ({
-            service_name: eb.ref("excluded.service_name"),
-            requested_hours: eb.ref("excluded.requested_hours"),
-            notes: eb.ref("excluded.notes"),
-            pricing: eb.ref("excluded.pricing"),
-            offer: eb.ref("excluded.offer"),
-            updated_at: sql<Date>`clock_timestamp()`,
-          }))
-          .where("event_services.booking_request_id", "=", booking.id)
-          .where("event_services.organizer_id", "=", booking.organizer_id)
-          .where("event_services.added_by", "=", "customer"),
+  for (const { id, day, old } of entries) {
+    const values = {
+      event_date: day.date,
+      starts_at: day.startsAt ? new Date(day.startsAt) : null,
+      ends_at: day.endsAt ? new Date(day.endsAt) : null,
+      guest_count: day.guestCount ?? null,
+      setup: day.setup ?? null,
+      notes: day.notes ?? null,
+      status: "requested" as const,
+    };
+
+    if (old)
+      await trx
+        .updateTable("event_days")
+        .set(values)
+        .where("id", "=", id)
+        .where("booking_request_id", "=", booking.id)
+        .execute();
+    else
+      await trx
+        .insertInto("event_days")
+        .values({ id, booking_request_id: booking.id, ...values })
+        .execute();
+
+    if (old?.venueId && old.venueId !== day.venueId)
+      await trx
+        .deleteFrom("event_days_venue")
+        .where("event_day_id", "=", id)
+        .execute();
+
+    if (old?.packageId && old.packageId !== day.packageId)
+      await trx
+        .deleteFrom("event_days_package")
+        .where("event_day_id", "=", id)
+        .execute();
+
+    const previousServices = new Map(
+      old?.services?.map((service) => [service.serviceId, service]),
+    );
+
+    const selected = new Set(day.services?.map((service) => service.serviceId));
+
+    const removedServices = [...previousServices.keys()].filter(
+      (serviceId) => !selected.has(serviceId),
+    );
+
+    if (removedServices.length)
+      await trx
+        .deleteFrom("event_days_services")
+        .where("event_day_id", "=", id)
+        .where("service_id", "in", removedServices)
+        .execute();
+
+    if (day.venueId && old?.venueId !== day.venueId)
+      await trx
+        .insertInto("event_days_venue")
+        .values({
+          event_day_id: id,
+          venue_id: day.venueId,
+          added_by: "customer",
+          notes: null,
+        })
+        .execute();
+
+    if (day.packageId && old?.packageId !== day.packageId)
+      await trx
+        .insertInto("event_days_package")
+        .values({
+          event_day_id: id,
+          package_id: day.packageId,
+          added_by: "customer",
+          notes: null,
+        })
+        .execute();
+
+    for (const service of day.services ?? []) {
+      const previous = previousServices.get(service.serviceId);
+
+      if (
+        !previous ||
+        (service.requestedHours === previous.requestedHours &&
+          service.notes === previous.notes)
       )
-      .execute();
+        continue;
+
+      await trx
+        .updateTable("event_days_services")
+        .set({
+          requested_hours: service.requestedHours?.toString() ?? null,
+          notes: service.notes ?? null,
+          updated_at: sql<Date>`clock_timestamp()`,
+        })
+        .where("event_day_id", "=", id)
+        .where("service_id", "=", service.serviceId)
+        .execute();
+    }
+
+    const additions = day.services?.filter(
+      (service) => !previousServices.has(service.serviceId),
+    );
+
+    if (additions?.length)
+      await trx
+        .insertInto("event_days_services")
+        .values(
+          additions.map((service) => ({
+            event_day_id: id,
+            service_id: service.serviceId,
+            requested_hours: service.requestedHours?.toString() ?? null,
+            notes: service.notes ?? null,
+            added_by: "customer" as const,
+          })),
+        )
+        .execute();
+  }
 }

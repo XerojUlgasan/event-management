@@ -1,110 +1,14 @@
 import { z } from "zod";
-import { projectBookingContext } from "./assistant-context.js";
 import type { Kysely } from "kysely";
-import {
-  centavosToPesos,
-  pesosToCentavos,
-} from "@event-management/contracts/money";
-import { calculateQuotationAddonAmount } from "@event-management/contracts/quotations";
+import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import type { DB } from "../../db/types.js";
-import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
-import { latestDeliveredQuoteData } from "../../data/quotations/list-quotations.js";
+
 import { latestStatusHistoryData } from "../../data/booking-requests/list-status-history.js";
-import { getBookingRequestService } from "../booking-requests/get-booking-request.js";
-import { customerDto } from "../quotations/quotation-context.js";
+import { bookingQuotationDto } from "../quotations/booking-quotation.js";
+import { centavosToPesos } from "@event-management/contracts/money";
 
 export const getMyBookingFactInputSchema = z.strictObject({});
-
-export type LatestQuotationResult =
-  | {
-      status: "found";
-      quotation: {
-        version: number;
-        currency: string;
-        baseAmountPesos: number;
-        totalAmountPesos: number;
-        sentAt: string;
-        items: {
-          kind: string;
-          direction: string;
-          description: string;
-          amountPesos: number | null;
-        }[];
-      };
-    }
-  | { status: "no_linked_request" | "no_sent_quotation" };
-
-type BookingRequest = NonNullable<
-  Awaited<ReturnType<typeof getBookingRequestService>>
->;
-
-export type BookingDetailsResult =
-  | {
-      status: "found";
-      bookingRequest: ReturnType<typeof projectBookingContext> & {
-        requestedDayCount: BookingRequest["requestedDayCount"];
-        durationHours: BookingRequest["durationHours"];
-        budget: string | null;
-        originalRequest: Pick<
-          BookingRequest["inquiryDetails"],
-          "guestCount" | "venuePreference" | "budget"
-        >;
-        agreedDetails: BookingRequest["agreedDetails"];
-        selectedCatalogPackage: {
-          name: string | null;
-          maxGuests: number | null;
-          pricePesos: number | null;
-        } | null;
-        requestedServices: (Pick<
-          BookingRequest["requestedServices"][number],
-          "name" | "hours" | "notes" | "included"
-        > & {
-          offer?: NonNullable<
-            BookingRequest["requestedServices"][number]["offer"]
-          > & { amountPesos: number | null };
-        })[];
-      };
-      latestChange: {
-        status: string;
-        reason: string | null;
-        createdAt: string;
-      } | null;
-    }
-  | { status: "no_linked_request" };
-
-function offerAmountPesos(
-  offer: NonNullable<BookingRequest["requestedServices"][number]["offer"]>,
-) {
-  if (offer.totalHours === null) return null;
-
-  const hours =
-    offer.includedHours === null
-      ? offer.totalHours
-      : Math.max(0, offer.totalHours - offer.includedHours);
-  const result = calculateQuotationAddonAmount({
-    source: {
-      packageId: "booking",
-      addonId: "booking",
-      fixedPriceMinor:
-        offer.fixedPricePesos === null
-          ? null
-          : pesosToCentavos(offer.fixedPricePesos),
-      includedHours: offer.includedHours,
-      hourlyRateMinor:
-        offer.hourlyRatePesos === null
-          ? null
-          : pesosToCentavos(offer.hourlyRatePesos),
-    },
-    fixedPriceOverrideMinor: null,
-    hourlyRateOverrideMinor: null,
-    hours,
-  });
-
-  return result.amountMinor === null
-    ? null
-    : centavosToPesos(result.amountMinor);
-}
 
 export class BookingFactAccessDenied extends Error {
   constructor() {
@@ -112,7 +16,7 @@ export class BookingFactAccessDenied extends Error {
   }
 }
 
-async function getOwnedConversationBookingId({
+export async function getOwnedBookingPlan({
   db,
   customerId,
   conversationId,
@@ -123,8 +27,6 @@ async function getOwnedConversationBookingId({
 }) {
   const conversation = await findConversationData(db, conversationId);
 
-  // Keep private booking reads unavailable to guest-origin turns. The turn
-  // itself also only exposes these tools to an originally signed-in customer.
   if (
     !conversation ||
     conversation.customer_id !== customerId ||
@@ -132,7 +34,31 @@ async function getOwnedConversationBookingId({
   )
     throw new BookingFactAccessDenied();
 
-  return conversation.booking_request_id;
+  if (!conversation.booking_request_id) return null;
+
+  const booking = await db
+    .selectFrom("booking_requests")
+    .select([
+      "id",
+      "organizer_id",
+      "event_type",
+      "status",
+      "time_zone",
+      "budget",
+      "notes",
+    ])
+    .where("id", "=", conversation.booking_request_id)
+    .where("customer_id", "=", customerId)
+    .where("organizer_id", "=", conversation.organizer_id!)
+    .where("submitted_at", "is not", null)
+    .executeTakeFirst();
+
+  if (!booking) throw new BookingFactAccessDenied();
+
+  const days =
+    (await listBookingEventDaysData(db, [booking.id])).get(booking.id) ?? [];
+
+  return { booking, days };
 }
 
 export async function getLatestQuotationService({
@@ -145,52 +71,61 @@ export async function getLatestQuotationService({
   customerId: string;
   conversationId: string;
   abortSignal?: AbortSignal;
-}): Promise<LatestQuotationResult> {
-  abortSignal?.throwIfAborted();
-  const bookingId = await getOwnedConversationBookingId({
-    db,
-    customerId,
-    conversationId,
-  });
+}) {
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .execute(async (trx) => {
+      abortSignal?.throwIfAborted();
+      const plan = await getOwnedBookingPlan({
+        db: trx,
+        customerId,
+        conversationId,
+      });
 
-  if (!bookingId) return { status: "no_linked_request" };
+      if (!plan) return { status: "no_linked_request" as const };
 
-  const booking = await findBookingRequestData(db, bookingId, customerId);
+      const header = await trx
+        .selectFrom("booking_quotations")
+        .select("id")
+        .where("booking_request_id", "=", plan.booking.id)
+        .where("status", "=", "sent")
+        .executeTakeFirst();
+      const offer = header && (await bookingQuotationDto(trx, header.id));
+      abortSignal?.throwIfAborted();
 
-  if (!booking) throw new BookingFactAccessDenied();
+      if (!offer) return { status: "no_sent_quotation" as const };
 
-  const row = await latestDeliveredQuoteData(db, booking.id);
-  abortSignal?.throwIfAborted();
-
-  if (!row) return { status: "no_sent_quotation" };
-
-  const quotation = customerDto(row);
-
-  // latestDeliveredQuoteData requires sent_at, but retain a defensive failure
-  // boundary instead of producing a malformed customer-facing result.
-  if (!quotation.sentAt) throw new BookingFactAccessDenied();
-
-  return {
-    status: "found",
-    quotation: {
-      version: quotation.version,
-      currency: quotation.currency,
-      baseAmountPesos: centavosToPesos(quotation.baseAmountMinor),
-      totalAmountPesos: centavosToPesos(quotation.totalAmountMinor),
-      sentAt: quotation.sentAt,
-      items: quotation.items.map((item) => {
-        return {
-          kind: item.kind,
-          direction: item.direction,
-          description: item.description,
-          amountPesos:
-            item.amountMinor === null
+      return {
+        status: "found" as const,
+        quotation: {
+          version: offer.version,
+          currency: offer.currency,
+          sentAt: offer.sentAt,
+          terms: offer.terms,
+          expiresAt: offer.expiresAt,
+          downPaymentPesos:
+            offer.downPaymentMinor === null
               ? null
-              : centavosToPesos(item.amountMinor),
-        };
-      }),
-    },
-  };
+              : centavosToPesos(offer.downPaymentMinor),
+          customerResponse: offer.withdrawnAt
+            ? "withdrawn"
+            : offer.customerResponse,
+          canRespond: offer.canRespond,
+          totalAmountPesos: centavosToPesos(offer.totalAmountMinor),
+          days: offer.days.map((day) => ({
+            date: day.eventDate,
+            subtotalPesos: centavosToPesos(day.totalAmountMinor),
+            items: day.items.map((item) => ({
+              type: item.type,
+              name: item.name,
+              description: item.description,
+              amountPesos: centavosToPesos(item.amountMinor),
+            })),
+          })),
+        },
+      };
+    });
 }
 
 export async function getBookingDetailsService({
@@ -203,63 +138,55 @@ export async function getBookingDetailsService({
   customerId: string;
   conversationId: string;
   abortSignal?: AbortSignal;
-}): Promise<BookingDetailsResult> {
-  abortSignal?.throwIfAborted();
-
+}) {
   return db
     .transaction()
     .setIsolationLevel("repeatable read")
     .execute(async (trx) => {
-      const bookingId = await getOwnedConversationBookingId({
+      abortSignal?.throwIfAborted();
+      const plan = await getOwnedBookingPlan({
         db: trx,
         customerId,
         conversationId,
       });
 
-      if (!bookingId) return { status: "no_linked_request" };
+      if (!plan) return { status: "no_linked_request" as const };
 
-      const details = await getBookingRequestService(
-        trx,
-        bookingId,
-        customerId,
-      );
-
-      if (!details) throw new BookingFactAccessDenied();
-
-      const latest = await latestStatusHistoryData(trx, bookingId);
+      const latest = await latestStatusHistoryData(trx, plan.booking.id);
       abortSignal?.throwIfAborted();
 
       return {
-        status: "found",
+        status: "found" as const,
         bookingRequest: {
-          ...projectBookingContext(details),
-          requestedDayCount: details.requestedDayCount,
-          durationHours: details.durationHours,
-          budget: details.resolvedDetails.budget ?? null,
-          originalRequest: {
-            guestCount: details.inquiryDetails.guestCount,
-            venuePreference: details.inquiryDetails.venuePreference,
-            budget: details.inquiryDetails.budget,
-          },
-          agreedDetails: details.agreedDetails,
-          selectedCatalogPackage: details.packageId
-            ? {
-                name: details.inquiryDetails.package?.name ?? null,
-                maxGuests: details.packageMaxGuests,
-                pricePesos: details.packagePrice
-                  ? centavosToPesos(details.packagePrice.amountMinor)
-                  : null,
-              }
-            : null,
-          requestedServices: details.requestedServices.map(
-            ({ name, hours, notes, included, offer }) => ({
-              name,
-              hours,
-              notes,
-              included,
-              ...(offer
-                ? { offer: { ...offer, amountPesos: offerAmountPesos(offer) } }
-                : {}),
+          eventType: plan.booking.event_type,
+          status: plan.booking.status,
+          timeZone: plan.booking.time_zone,
+          budget: plan.booking.budget,
+          notes: plan.booking.notes,
+          eventDays: plan.days.map(
+            ({
+              date,
+              status,
+              guestCount,
+              startsAt,
+              endsAt,
+              setup,
+              venueName,
+              packageName,
+              services,
+            }) => ({
+              date,
+              status,
+              guestCount,
+              startsAt,
+              endsAt,
+              setup,
+              venueName,
+              packageName,
+              services: services.map(({ name, requestedHours }) => ({
+                name,
+                requestedHours,
+              })),
             }),
           ),
         },
@@ -273,3 +200,11 @@ export async function getBookingDetailsService({
       };
     });
 }
+
+export type LatestQuotationResult = Awaited<
+  ReturnType<typeof getLatestQuotationService>
+>;
+
+export type BookingDetailsResult = Awaited<
+  ReturnType<typeof getBookingDetailsService>
+>;

@@ -111,9 +111,7 @@ after(async () => {
 
   if (adminPool) {
     try {
-      await adminPool.query(
-        `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`,
-      );
+      await adminPool.query(`DROP DATABASE IF EXISTS "${database}"`);
     } finally {
       await adminPool.end();
     }

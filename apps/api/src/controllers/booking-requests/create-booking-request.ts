@@ -21,9 +21,7 @@ export const createBookingRequestRoute = createRoute({
       content: json(
         z.object({
           error: z.string(),
-          code: z
-            .enum(["requested_addon_conflict", "booking_package_changed"])
-            .optional(),
+          code: z.enum(["listing_unavailable"]).optional(),
           resourceId: z.string().uuid().optional(),
         }),
       ),

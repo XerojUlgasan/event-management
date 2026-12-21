@@ -1,0 +1,115 @@
+.wizard-info {
+  display: grid;
+  gap: 22px;
+}
+.wizard-info__types {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wizard-info__types legend {
+  padding: 0;
+  margin-bottom: 9px;
+  font-weight: 600;
+}
+.wizard-info__choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.wizard-info__choice {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+}
+.wizard-info__choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.wizard-info__choice-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 86px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel);
+  font-size: 14px;
+  font-weight: 550;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.wizard-info__choice:hover span.wizard-info__choice-content {
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+.wizard-info__choice input:checked + span.wizard-info__choice-content {
+  background: var(--surface-warm);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.wizard-info__choice input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wizard-info__types:has(input[aria-invalid="true"])
+  .wizard-info__choice-content {
+  border-color: var(--status-danger-text);
+}
+.wizard-info__icon {
+  display: flex;
+  color: var(--text-secondary);
+}
+.wizard-info__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 16px;
+  align-items: start;
+}
+.wizard-info textarea.ui-control {
+  min-height: 45px;
+}
+.wizard-info .input-group > span {
+  color: var(--text-secondary);
+  border-inline-end: 1px solid var(--border-subtle);
+  padding-inline: 3px 10px;
+}
+.wizard-info__error {
+  display: block;
+  margin-top: 6px;
+  color: var(--status-danger-text);
+}
+@media (max-width: 530px) {
+  .wizard-info,
+  .wizard-info__grid {
+    gap: 16px;
+  }
+  .wizard-info__grid {
+    grid-template-columns: 1fr;
+  }
+  .wizard-info__choices {
+    gap: 6px;
+  }
+  .wizard-info__choice-content {
+    height: 75px;
+    font-size: 12px;
+  }
+  .wizard-info__icon svg {
+    width: 22px;
+    height: 22px;
+  }
+}
+@media (max-width: 366px) {
+  .wizard-info__choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .wizard-info__choice-content {
+    height: 52px;
+    flex-direction: row;
+  }
+}
