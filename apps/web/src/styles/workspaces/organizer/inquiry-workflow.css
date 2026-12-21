@@ -665,3 +665,61 @@
   align-items: baseline;
   gap: 0.5rem;
 }
+
+.inquiry-inline-editor > .planning-day-action {
+  margin-block-start: 0;
+}
+
+.planning-editor-row,
+.planning-editor-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.planning-editor-row {
+  justify-content: space-between;
+}
+
+.planning-editor-row h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.planning-selection-row + .planning-selection-row {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: 0.75rem;
+}
+
+.planning-editor-options > [aria-pressed="true"] {
+  background: var(--status-success-surface);
+  color: var(--status-success-text);
+  border-color: var(--status-success-text);
+}
+
+.planning-quick-times {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.planning-service-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.planning-service-editor > .button {
+  justify-self: start;
+}
+
+.planning-day-notes[open] {
+  display: grid;
+  gap: 0.75rem;
+}

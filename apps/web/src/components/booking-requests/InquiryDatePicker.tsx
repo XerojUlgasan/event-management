@@ -37,7 +37,7 @@ export function shiftInquiryDate(date: string, offset: number) {
   const next = civilDay(date);
   next.setUTCDate(next.getUTCDate() + offset);
 
-  return next.toISOString().slice(0, 10);
+  return next.toISOString().split("T")[0];
 }
 
 export function InquiryDatePicker({
@@ -46,17 +46,28 @@ export function InquiryDatePicker({
   name,
   label,
   onChange,
+  compact = false,
+  min = earliestDate,
 }: {
   date: string;
   today: string;
   name: string;
   label: string;
   onChange: (date: string) => void;
+  compact?: boolean;
+  min?: string;
 }) {
   const monthId = useId();
   const gridId = useId();
-  const [cursor, setCursor] = useState(date);
+
+  const [cursor, setCursor] = useState(() => {
+    const initial = date || today;
+
+    return initial < min ? min : initial;
+  });
+
   const [expanded, setExpanded] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const currentDay = useRef<HTMLButtonElement>(null);
   const focusDay = useRef(false);
   const first = `${cursor.slice(0, 7)}-01`;
@@ -73,27 +84,41 @@ export function InquiryDatePicker({
     }
   }, [cursor]);
 
+  function selectable(next: string) {
+    return (
+      /^\d{4}-\d{2}-\d{2}$/.test(next) && next >= min && next <= latestDate
+    );
+  }
+
   function select(next: string) {
     setCursor(next);
     onChange(next);
+
+    if (compact && expanded) {
+      setExpanded(false);
+      toggle.current?.focus();
+    }
   }
 
   function moveMonth(amount: number) {
     const next = civilDay(first);
     next.setUTCMonth(next.getUTCMonth() + amount);
     const target = next.toISOString().slice(0, 10);
-    setCursor(date.startsWith(target.slice(0, 7)) ? date : target);
+    setCursor(
+      date.startsWith(target.slice(0, 7)) ? date : target < min ? min : target,
+    );
   }
 
   return (
-    <fieldset className="inquiry-consultation-date">
+    <fieldset className="inquiry-consultation-date" data-compact={compact}>
       <legend>{label}</legend>
       <Input variant="plain" name={name} type="hidden" value={date} />
       <output className="inquiry-consultation-date-value">
-        {dateLabel(date)}
+        {date ? dateLabel(date) : "Choose date"}
       </output>
       <Button
         className="inquiry-consultation-calendar-toggle"
+        ref={toggle}
         variant="secondary"
         size="small"
         icon="calendar"
@@ -101,7 +126,7 @@ export function InquiryDatePicker({
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >
-        {dateLabel(date)}
+        {date ? dateLabel(date) : "Choose date"}
         <Icon name="chevron" size={14} />
       </Button>
       <div className="inquiry-consultation-options">
@@ -113,6 +138,7 @@ export function InquiryDatePicker({
               key={label}
               size="small"
               variant="secondary"
+              disabled={!selectable(next)}
               aria-pressed={date === next}
               onClick={() => select(next)}
             >
@@ -131,7 +157,7 @@ export function InquiryDatePicker({
             variant="plain"
             size="icon"
             aria-label="Previous month"
-            disabled={first === earliestDate}
+            disabled={first.slice(0, 7) <= min.slice(0, 7)}
             onClick={() => moveMonth(-1)}
           >
             <Icon
@@ -183,6 +209,7 @@ export function InquiryDatePicker({
                       <td key={weekday} aria-selected={key === date}>
                         <Button
                           variant="plain"
+                          disabled={!selectable(key)}
                           tabIndex={key === cursor ? 0 : -1}
                           ref={key === cursor ? currentDay : undefined}
                           aria-label={formatEnPh(civilDay(key), {
@@ -199,8 +226,7 @@ export function InquiryDatePicker({
                             event.preventDefault();
                             const next = shiftInquiryDate(key, delta);
 
-                            if (next < earliestDate || next > latestDate)
-                              return;
+                            if (!selectable(next)) return;
 
                             focusDay.current = true;
                             setCursor(next);

@@ -17,6 +17,7 @@ import {
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import {
   eventDayPlanSchema,
+  inquiryPlanningScope,
   type EventDayPlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -476,6 +477,7 @@ export function InquiryInlinePlanning({
   onSelectDay,
   pending,
   feedback,
+  editor,
   onDayCommand,
   onSave,
   onSavingChange,
@@ -487,6 +489,7 @@ export function InquiryInlinePlanning({
   onSelectDay: (dayId: string) => void;
   pending: boolean;
   feedback?: ReactNode;
+  editor?: ReactNode;
   onDayCommand: (command: DayCommand) => void;
   onSave: (action: InquiryWorkflowAction) => Promise<boolean | undefined>;
   onSavingChange?: (saving: boolean) => void;
@@ -544,6 +547,8 @@ export function InquiryInlinePlanning({
   const services = day ? dayServices(day, draft?.fields.services) : [];
   const checks = day ? dayChecks(day) : [];
 
+  const hasSelection = day && inquiryPlanningScope(day).available;
+
   const checked = checks.filter(
     ({ status, stale }) => status === "works" && !stale,
   ).length;
@@ -567,11 +572,21 @@ export function InquiryInlinePlanning({
   const locked = !!(validation?.error || draft);
 
   const ready = activeDays.filter((item) => {
-    if (item.status !== "requested" || drafts[item.id]) return false;
+    if (
+      item.status !== "requested" ||
+      drafts[item.id] ||
+      !inquiryPlanningScope(item).available
+    )
+      return false;
 
-    return dayChecks(item).every(
-      ({ status, stale, blockedReason }) =>
-        status === "works" && !stale && !blockedReason,
+    const itemChecks = dayChecks(item);
+
+    return (
+      itemChecks.length > 0 &&
+      itemChecks.every(
+        ({ status, stale, blockedReason }) =>
+          status === "works" && !stale && !blockedReason,
+      )
     );
   });
 
@@ -655,9 +670,11 @@ export function InquiryInlinePlanning({
             ? "Unsaved changes"
             : complete
               ? "Ready"
-              : itemChecks.some(({ blockedReason }) => blockedReason)
-                ? "Details needed"
-                : `${count} / ${itemChecks.length} checks`;
+              : !inquiryPlanningScope(item).available
+                ? "Incomplete"
+                : itemChecks.some(({ blockedReason }) => blockedReason)
+                  ? "Details needed"
+                  : `${count} / ${itemChecks.length} checks`;
 
     return (
       <li key={item.id}>
@@ -665,6 +682,7 @@ export function InquiryInlinePlanning({
           date={item.date}
           status={status}
           selected={day?.id === item.id}
+          disabled={!!editor}
           controls={editorId}
           onSelect={() => selectDay(item.id)}
           positive={complete || item.status === "scheduled"}
@@ -871,7 +889,7 @@ export function InquiryInlinePlanning({
             <Button
               size="small"
               icon="plus"
-              disabled={busy}
+              disabled={busy || !!editor}
               onClick={() => onDayCommand({ kind: "add" })}
             >
               Add day
@@ -903,7 +921,7 @@ export function InquiryInlinePlanning({
           <Button
             size="small"
             variant="secondary"
-            disabled={busy}
+            disabled={busy || !!editor}
             onClick={() => onDayCommand({ kind: "cancel-booking" })}
           >
             Cancel booking
@@ -911,7 +929,16 @@ export function InquiryInlinePlanning({
         )}
       </section>
 
-      <div id={editorId} className="inquiry-inline-editor">
+      {editor && (
+        <div id={editorId} className="inquiry-inline-editor">
+          {editor}
+        </div>
+      )}
+      <div
+        id={editor ? undefined : editorId}
+        className="inquiry-inline-editor"
+        hidden={!!editor}
+      >
         {feedback}
         {!state.canManageDays && (
           <p>Only organizer managers can edit event days.</p>
@@ -997,6 +1024,8 @@ export function InquiryInlinePlanning({
                 <h3 id={checklistId}>Day checklist</h3>
                 <Badge
                   tone={
+                    hasSelection &&
+                    checks.length > 0 &&
                     checked === checks.length &&
                     !locked &&
                     !blockedReasons.length
@@ -1004,26 +1033,32 @@ export function InquiryInlinePlanning({
                       : "neutral"
                   }
                 >
-                  {editable &&
-                  (locked ||
-                    (checks.length > 0 &&
-                      checks.every(({ blockedReason }) => blockedReason)))
-                    ? "Locked"
-                    : `${checked} of ${checks.length} checked`}
+                  {!hasSelection
+                    ? "Incomplete"
+                    : editable &&
+                        (locked ||
+                          (checks.length > 0 &&
+                            checks.every(({ blockedReason }) => blockedReason)))
+                      ? "Locked"
+                      : `${checked} of ${checks.length} checked`}
                 </Badge>
               </header>
-              {editable && blockedReasons.length > 0 && (
+              {editable && !hasSelection && (
+                <p>Add a package, venue, or service to complete this day.</p>
+              )}
+              {editable && hasSelection && blockedReasons.length > 0 && (
                 <p id={`${checklistId}-hint`}>{blockedReasons.join(" ")}</p>
               )}
               <fieldset
                 aria-labelledby={checklistId}
                 aria-describedby={
-                  editable && blockedReasons.length > 0
+                  editable && hasSelection && blockedReasons.length > 0
                     ? `${checklistId}-hint`
                     : undefined
                 }
                 disabled={
                   !editable ||
+                  !hasSelection ||
                   busy ||
                   locked ||
                   checks.every(({ blockedReason }) => !!blockedReason)
@@ -1095,24 +1130,26 @@ export function InquiryInlinePlanning({
               !validation?.error && <p role="status">Saving day changes…</p>
             )}
             {editable && (
-              <Button
-                variant="secondary"
-                size="small"
-                disabled={busy}
-                onClick={() => onDayCommand({ kind: "edit", dayId: day.id })}
-              >
-                Edit day details
-              </Button>
-            )}
-            {editable && (
-              <Button
-                variant="link"
-                size="small"
-                disabled={busy}
-                onClick={() => onDayCommand({ kind: "remove", dayId: day.id })}
-              >
-                Remove day
-              </Button>
+              <div className="inquiry-inline-options">
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => onDayCommand({ kind: "edit", dayId: day.id })}
+                >
+                  Edit day details
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() =>
+                    onDayCommand({ kind: "remove", dayId: day.id })
+                  }
+                >
+                  Remove day
+                </Button>
+              </div>
             )}
             {canManageConfirmed &&
               (day.status === "scheduled" || day.status === "postponed") && (

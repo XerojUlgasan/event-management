@@ -101,6 +101,7 @@ function WorkflowContent({
 }: WorkflowProps) {
   const [dayCommand, setDayCommand] = useState<DayCommand>();
   const planning = useRef<HTMLElement>(null);
+  const dayEditorHeading = useRef<HTMLHeadingElement>(null);
 
   useLayoutEffect(() => {
     setDayCommand(undefined);
@@ -110,6 +111,12 @@ function WorkflowContent({
     const panel = planning.current;
 
     if (!planningActive || !panel || !dayCommand) return;
+
+    if (dayEditorHeading.current) {
+      dayEditorHeading.current.focus();
+
+      return;
+    }
 
     if (panel.parentElement) panel.parentElement.scrollTop = 0;
 
@@ -226,6 +233,16 @@ function WorkflowContent({
       setState(next);
 
       if (dayWrite && dayCommand) setDayCommand(undefined);
+
+      if (action.kind === "save_day" && !action.eventDayId) {
+        const added = next.days.find(
+          ({ id, date }) =>
+            date === action.day.date &&
+            !state.days.some((day) => day.id === id),
+        );
+
+        if (added) onSelectDay(added.id);
+      }
 
       if (
         action.kind !== "record_check" &&
@@ -344,6 +361,34 @@ function WorkflowContent({
     if (errorSection === "days") setError("");
   };
 
+  const dayEditor =
+    dayCommand &&
+    (dayCommand.kind === "add" ||
+      (day && (dayCommand.kind === "edit" || dayCommand.kind === "move"))) ? (
+      <section className="planning-day-action">
+        <h2 ref={dayEditorHeading} tabIndex={-1}>
+          {dayCommand.kind === "add"
+            ? "Add event day"
+            : dayCommand.kind === "move"
+              ? "Move event day"
+              : "Edit event day"}
+        </h2>
+        {day && <p className="inquiry-secondary">{bookingDate(day.date)}</p>}
+        <InquiryDayEditor
+          key={`${dayCommand.kind}:${day?.id ?? "new"}`}
+          organizerId={organizerId}
+          inquiryId={inquiryId}
+          state={state}
+          day={day}
+          move={dayCommand.kind === "move"}
+          pending={pending}
+          feedback={feedback("days")}
+          onSave={(action) => void save("days", action)}
+          onCancel={() => openDayCommand(undefined)}
+        />
+      </section>
+    ) : undefined;
+
   const planningContent = (
     <section
       className="inquiry-workflow"
@@ -360,7 +405,7 @@ function WorkflowContent({
             : "Planning is read-only."}
         </p>
       )}
-      <div hidden={!!dayCommand}>
+      <div hidden={!!dayCommand && !dayEditor}>
         <InquiryInlinePlanning
           state={state}
           organizerId={organizerId}
@@ -368,6 +413,7 @@ function WorkflowContent({
           selectedDayId={selectedDayId}
           onSelectDay={onSelectDay}
           pending={pending}
+          editor={dayEditor}
           feedback={feedback("days")}
           onDayCommand={openDayCommand}
           onSavingChange={setPlanningSaving}
@@ -378,37 +424,13 @@ function WorkflowContent({
         {feedback("check")}
       </div>
       {dayCommand &&
-        (day ||
-          dayCommand.kind === "add" ||
-          dayCommand.kind === "cancel-booking") && (
+        (dayCommand.kind === "cancel-booking" ||
+          (day &&
+            (dayCommand.kind === "remove" ||
+              dayCommand.kind === "postpone" ||
+              dayCommand.kind === "cancel"))) && (
           <section className="planning-day-action">
-            {dayCommand.kind === "add" ||
-            dayCommand.kind === "edit" ||
-            dayCommand.kind === "move" ? (
-              <>
-                <h2>
-                  {dayCommand.kind === "add"
-                    ? "Add event day"
-                    : dayCommand.kind === "move"
-                      ? "Move event day"
-                      : "Edit event day"}
-                </h2>
-                {day && (
-                  <p className="inquiry-secondary">{bookingDate(day.date)}</p>
-                )}
-                <InquiryDayEditor
-                  organizerId={organizerId}
-                  inquiryId={inquiryId}
-                  state={state}
-                  day={day}
-                  move={dayCommand.kind === "move"}
-                  pending={pending}
-                  feedback={feedback("days")}
-                  onSave={(action) => void save("days", action)}
-                  onCancel={() => openDayCommand(undefined)}
-                />
-              </>
-            ) : dayCommand.kind === "cancel-booking" ? (
+            {dayCommand.kind === "cancel-booking" ? (
               <>
                 <h2>Cancel booking</h2>
                 <p>

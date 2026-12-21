@@ -640,6 +640,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
           days: [
             {
               ...plannedDay,
+              packageId: "b6d05376-423e-4672-ac94-16f893b95627",
+              packageName: "Reception package",
               venueId: null,
               venueName: null,
               setup: null,
@@ -759,6 +761,101 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.equal(find("h2 time", editor()).dateTime, plannedDay.date);
         assert.match(editor().textContent, /Ends the next day/);
         assert.equal(checkbox("services").closest("fieldset").disabled, false);
+      },
+    );
+
+    await t.test(
+      "day editor preserves an incomplete draft after a failed save",
+      async () => {
+        await reset();
+        await click("Add day", planning());
+        const form = find("form", command());
+
+        await click("Tomorrow", form);
+        const date = form.elements.date.value;
+
+        await click("Quick times", form);
+        const panel = find(".planning-quick-times", form);
+
+        await click("9:00 AM", panel);
+        await click("3 hr", form);
+        assert.equal(clock("end").value, "12:00");
+
+        await click("End time", panel);
+        await click("9:00 PM", panel);
+        assert.equal(clock("start").value, "18:00");
+        assert.match(form.textContent, /Start time updated to 6:00 PM/);
+
+        await click("Manual", form);
+        await changeClock(clock("end"), "18:00");
+        await submit(form);
+        assert.match(form.textContent, /End must be after start/);
+        assert.equal(requests.length, 0);
+
+        await changeClock(clock("end"), "02:30");
+        assert.equal(clock("start").value, "18:00");
+        assert.ok(form.elements.endDate.value > date);
+
+        await click("Add venue", form);
+        await click("Close dialog", dialog("Choose a venue"));
+        assert.match(form.textContent, /No venue selected/);
+
+        failNextWrite = true;
+        await submit(form);
+        assert.equal(requests.length, 1);
+        assert.equal(clock("end").value, "02:30");
+        assert.equal(form.elements.date.value, date);
+
+        await submit(form);
+        assert.deepEqual(requests[1], requests[0]);
+        assert.equal(find("h2 time", editor()).dateTime, date);
+        assert.match(
+          find('[aria-label="Event days"]').textContent,
+          /Incomplete/,
+        );
+
+        await click("Edit day details", editor());
+        assert.equal(clock("start").value, "18:00");
+        assert.equal(clock("end").value, "02:30");
+        assert.ok(find("form", command()).elements.endDate.value > date);
+      },
+    );
+
+    await t.test(
+      "editing one selection preserves the other day details",
+      async () => {
+        await reset();
+        await click("Edit day details", editor());
+        const form = find("form", command());
+
+        assert.equal(form.elements.endDate, undefined);
+        await click("Change venue", form);
+        const picker = dialog("Choose a venue");
+
+        await click("Close dialog", picker);
+        await new Promise(requestAnimationFrame);
+        assert.equal(document.activeElement, button("Change venue", form));
+        assert.match(form.textContent, /Garden Hall/);
+        assert.equal(requests.length, 0);
+
+        await click("Change venue", form);
+        await click("Lakeside Hall", dialog("Choose a venue"));
+        await submit(form);
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "save_day",
+          eventDayId: dayId,
+          day: { ...plannedDayWrite, venueId },
+        });
+
+        await click("Remove day", editor());
+        await click("Back to planning", command());
+        assert.equal(requests.length, 1);
+        await click("Remove day", editor());
+        await click("Remove day", command());
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "remove_day",
+          eventDayId: dayId,
+        });
       },
     );
 
@@ -980,7 +1077,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         await click("Move day", planning());
         const form = container.querySelector(".planning-day-editor");
         assert.equal(form.elements.date_and_crew.disabled, true);
-        await changeClock(form.elements.date, "2099-03-09");
+        await click("In a week", form);
         const count = requests.length;
         await submit(form);
         assert.equal(requests.length, count);
@@ -990,12 +1087,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
         for (const group of groups)
           await act(async () => form.elements[group].click());
 
-        await act(async () => {
-          form.elements.date.value = "2099-03-10";
-          form.elements.date.dispatchEvent(
-            new Event("input", { bubbles: true }),
-          );
-        });
+        await click("Tomorrow", form);
+        const replacementDate = form.elements.date.value;
 
         for (const group of groups) {
           assert.equal(form.elements[group].checked, false);
@@ -1014,7 +1107,11 @@ test("inquiry Overview and Planning workflows", async (t) => {
           ["moved", "scheduled", "scheduled"],
         );
         await selectDay("2099-03-01");
-        assert.match(editor().textContent, /Moved to\s*March 10, 2099/);
+        assert.equal(
+          state.days.find(({ id }) => id === addedDayId).date,
+          replacementDate,
+        );
+        assert.match(editor().textContent, /Moved to/);
         await selectDay("2099-03-07");
 
         await click("Cancel day", planning());
