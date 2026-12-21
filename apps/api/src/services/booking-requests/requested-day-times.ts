@@ -8,13 +8,45 @@ import {
 } from "@event-management/contracts/inquiry-workflow";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 
-function localParts(instant: Date, timeZone: string) {
+export function localParts(instant: Date, timeZone: string) {
   const parts = zonedPartValues(zonedFormat(timeZone, "second"), instant);
 
   return {
-    date: `${parts.year}-${parts.month}-${parts.day}`,
+    date: `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`,
     clock: `${parts.hour}:${parts.minute}:${parts.second}`,
   };
+}
+
+// Resolve wall time in the given zone. A gap has no matching instant,
+// and a repeated clock has two. Neither can be silently moved to another time.
+export function localClockInstant(
+  date: string,
+  time: string,
+  timeZone: string,
+) {
+  const format = zonedFormat(timeZone, "second");
+  const wall = Date.parse(`${date}T${time}Z`);
+
+  const localTime = (instant: number) => {
+    const p = zonedPartValues(format, new Date(instant));
+
+    return Date.parse(
+      `${p.year.padStart(4, "0")}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`,
+    );
+  };
+
+  const offsets = new Set<number>();
+
+  for (const hours of [-36, 0, 36]) {
+    const sample = wall + hours * 3_600_000;
+    offsets.add(localTime(sample) - sample);
+  }
+
+  const matches = [...offsets]
+    .map((offset) => wall - offset)
+    .filter((instant) => localTime(instant) === wall);
+
+  return matches.length === 1 ? new Date(matches[0]!) : null;
 }
 
 // A valid instant can still describe a repeated local clock time. Find the timezone's

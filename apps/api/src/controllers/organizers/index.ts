@@ -1,3 +1,4 @@
+import { registerOrganizerDayChangeRoutes } from "./day-change-requests.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
@@ -128,6 +129,7 @@ routes.openapi(getDetailsRoute, getDetailsHandler);
 routes.openapi(saveDetailsRoute, saveDetailsHandler);
 routes.openapi(getPublicDetailsRoute, getPublicDetailsHandler);
 
+registerOrganizerDayChangeRoutes(routes);
 registerOrganizerSupportingDocumentRoutes(routes);
 
 export default routes;

@@ -1,3 +1,4 @@
+import { registerBookingDayChangeRoutes } from "./day-change-requests.js";
 import {
   getMyStatusHistoryRoute,
   getMyStatusHistoryRouteHandler,
@@ -114,6 +115,7 @@ routes.openapi(
   updateBookingCustomPackageRoute,
   updateBookingCustomPackageRouteHandler,
 );
+registerBookingDayChangeRoutes(routes);
 routes.route("/", quotationRoutes);
 
 export default routes;
