@@ -95,17 +95,17 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   const image = await readFile(
     new URL("../../public/images/wedding.jpg", import.meta.url),
   );
-  const media = await read<{ id: string }>(
-    await organizer.request.post(api("admin/catalog-media"), {
-      headers: catalogHeaders,
-      multipart: {
-        file: { name: "wedding.jpg", mimeType: "image/jpeg", buffer: image },
-      },
-    }),
-  );
+  async function createVenue(name: string) {
+    const media = await read<{ id: string }>(
+      await organizer.request.post(api("admin/catalog-media"), {
+        headers: catalogHeaders,
+        multipart: {
+          file: { name: "wedding.jpg", mimeType: "image/jpeg", buffer: image },
+        },
+      }),
+    );
 
-  const createVenue = async (name: string) =>
-    read<{ id: string }>(
+    return read<{ id: string }>(
       await organizer.request.post(api("admin/venues"), {
         headers: catalogHeaders,
         data: {
@@ -139,6 +139,7 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
         },
       }),
     );
+  }
 
   const venue = await createVenue(`Day change venue ${suffix}`);
   const newVenueName = `Garden hall ${suffix}`;
@@ -474,6 +475,25 @@ test("organizer decisions affect only the requested event day", async ({
     );
     expect(duplicate.status()).toBe(200);
     expect((await duplicate.json()).request.id).toBe(cancellationId);
+    const workflowUrl = new URL(
+      `organizer-operations/inquiries/${booking.bookingId}/workflow`,
+      api,
+    ).href;
+    const headers = { "X-Organizer-Id": booking.organizerId };
+    const workflow = await read<InquiryWorkflow>(
+      await organizer.request.get(workflowUrl, { headers }),
+    );
+    const bypass = await organizer.request.post(workflowUrl, {
+      headers,
+      data: {
+        requestId: randomUUID(),
+        expectedRevision: workflow.revision,
+        expectedBookingRevision: workflow.bookingRevision,
+        action: { kind: "cancel_day", eventDayId: booking.eventDays[1]!.id },
+      },
+    });
+    expect(bypass.status()).toBe(409);
+    expect(await bypass.text()).toContain("pending request");
     await decide("Decline");
     await expect(pencil(1)).toBeVisible();
     await customer.setViewportSize({ width: 390, height: 844 });
@@ -515,6 +535,12 @@ test("organizer decisions affect only the requested event day", async ({
     ).toBeVisible();
     await organizer.getByRole("button", { name: "History" }).click();
     await expect(requests).toHaveCount(3);
+    const finalWorkflow = await read<InquiryWorkflow>(
+      await organizer.request.get(workflowUrl, { headers }),
+    );
+    expect(
+      finalWorkflow.history.slice(0, 2).map((entry) => entry.summary),
+    ).toEqual(["Event day cancelled", "Event day moved"]);
   } finally {
     await context.close();
   }

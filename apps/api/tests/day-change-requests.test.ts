@@ -488,6 +488,16 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   ]);
 
   assert.deepEqual(approved, retry);
+  const history = await db
+    .selectFrom("audit_events")
+    .select("metadata")
+    .where("inquiry_workflow_booking_id", "=", f.booking)
+    .execute();
+  assert.equal(history.length, 1);
+  assert.equal(
+    (history[0]!.metadata as { summary: string }).summary,
+    "Event day moved",
+  );
   assert.ok(approved.replacementDayId);
   assert.equal(approved.status, "approved");
   const moved = await persistedDay(f.day);

@@ -428,6 +428,88 @@ async function persistWorkflow(
     .execute();
 }
 
+async function recordWorkflowHistory(
+  trx: Transaction<DB>,
+  target: InquiryTarget,
+  actorId: string,
+  input: SaveInquiryWorkflow,
+  state: InquiryWorkflow,
+  update: PrivateUpdate,
+  now: Date,
+) {
+  await createAuditEventData(trx, {
+    organizer_id: target.organizerId,
+    entity_id: target.bookingId,
+    entity_type: historyEntityType,
+    inquiry_workflow_booking_id: target.bookingId,
+    actor_id: actorId,
+    action: historyAction,
+    metadata: JSON.stringify({
+      revision: state.revision,
+      requestId: input.requestId.toLowerCase(),
+      request: input,
+      summary: update.summary,
+      note: update.note ?? null,
+      scope: update.scope ?? [],
+    }),
+    created_at: now,
+  });
+}
+
+// The decision transaction already owns the booking lock. Record the same
+// history as Planning even for older bookings without a conversation.
+export async function recordApprovedChange(
+  trx: Transaction<DB>,
+  bookingId: string,
+  actorId: string,
+  requestId: string,
+  action: Extract<InquiryWorkflowAction, { kind: "move_day" | "cancel_day" }>,
+  update: PrivateUpdate,
+) {
+  const booking = await findBookingRequestData(trx, bookingId);
+
+  if (!booking) throw new Error("Approved booking disappeared");
+
+  const target = {
+    bookingId,
+    organizerId: booking.organizer_id,
+    storefrontOnly: false,
+  };
+  const { state } = await loadWorkflowForBooking(trx, booking);
+  const input = { requestId, expectedRevision: state.revision, action };
+  state.revision++;
+  await persistWorkflow(trx, target, state);
+  await markStaleInquiryChecks(trx, target, state.checks);
+  await recordWorkflowHistory(
+    trx,
+    target,
+    actorId,
+    input,
+    state,
+    update,
+    new Date(),
+  );
+
+  if (update.milestone) {
+    const thread = await trx
+      .selectFrom("conversations")
+      .select("id")
+      .where("booking_request_id", "=", bookingId)
+      .where("organizer_id", "=", booking.organizer_id)
+      .where("customer_id", "=", booking.customer_id)
+      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (thread)
+      await postInquiryMilestone(trx, {
+        ...target,
+        actorId,
+        ...update.milestone,
+      });
+  }
+}
+
 export async function saveInquiryWorkflow(
   db: Kysely<DB>,
   target: InquiryTarget,
@@ -501,6 +583,29 @@ export async function saveInquiryWorkflow(
       return conflict(
         "The event brief changed. Reload the workflow before saving.",
       );
+
+    if (
+      action.kind === "cancel_booking" ||
+      action.kind === "move_day" ||
+      action.kind === "cancel_day" ||
+      action.kind === "postpone_day"
+    ) {
+      const pending = trx
+        .selectFrom("event_day_change_requests")
+        .select("id")
+        .where("booking_request_id", "=", booking.id)
+        .where("status", "=", "pending");
+
+      const affected =
+        action.kind === "cancel_booking"
+          ? pending
+          : pending.where("event_day_id", "=", action.eventDayId);
+
+      if (await affected.executeTakeFirst())
+        return conflict(
+          "Review the pending request in Change requests before changing this schedule.",
+        );
+    }
 
     if (action.kind === "record_check") {
       const day = await trx
@@ -600,23 +705,15 @@ export async function saveInquiryWorkflow(
       state.consultations = await listInquiryConsultations(trx, target);
     }
 
-    await createAuditEventData(trx, {
-      organizer_id: target.organizerId,
-      entity_id: target.bookingId,
-      entity_type: historyEntityType,
-      inquiry_workflow_booking_id: target.bookingId,
-      actor_id: actorId,
-      action: historyAction,
-      metadata: JSON.stringify({
-        revision: state.revision,
-        requestId: input.requestId.toLowerCase(),
-        request: input,
-        summary: update.summary,
-        note: update.note ?? null,
-        scope: update.scope ?? [],
-      }),
-      created_at: now,
-    });
+    await recordWorkflowHistory(
+      trx,
+      target,
+      actorId,
+      input,
+      state,
+      update,
+      now,
+    );
 
     if (!dayAction) return loadHistory(trx, target, loaded);
 

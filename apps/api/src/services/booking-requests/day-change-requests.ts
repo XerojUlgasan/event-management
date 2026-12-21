@@ -15,7 +15,7 @@ import {
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import type { DB } from "../../db/types.js";
 import { applyInquiryDayAction } from "./inquiry-day-actions.js";
-import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
+import { recordApprovedChange } from "./inquiry-workflow.js";
 import { localClockInstant, localParts } from "./requested-day-times.js";
 
 type SubmitChange = Pick<DayChangeRequest, "kind" | "proposedDate">;
@@ -238,6 +238,7 @@ export async function decideDayChangeRequest(
         [];
       const at = new Date().toISOString();
       const state = { days, bookingTimeZone: zone };
+      let action: Parameters<typeof recordApprovedChange>[4];
 
       if (request.kind === "reschedule") {
         if (input.availabilityConfirmed !== true)
@@ -262,59 +263,60 @@ export async function decideDayChangeRequest(
           ...input.selections,
         };
         const check = { status: "works", note: null } as const;
-        const result = await applyInquiryDayAction(
-          trx,
-          booking,
-          state,
-          actorId,
-          {
-            kind: "move_day",
-            eventDayId: original.id,
-            day: {
-              date,
-              ...times,
-              guestCount: original.guestCount,
-              setup: original.setup,
-              notes: original.notes,
-              ...selections,
-            },
-            checks: {
-              date_and_crew: check,
-              ...(selections.venueId !== null && { venue_and_setup: check }),
-              ...((selections.services ?? original.services).length > 0 && {
-                services: check,
-              }),
-            },
+        action = {
+          kind: "move_day",
+          eventDayId: original.id,
+          day: {
+            date,
+            ...times,
+            guestCount: original.guestCount,
+            setup: original.setup,
+            notes: original.notes,
+            ...selections,
           },
-          at,
-        );
+          checks: {
+            date_and_crew: check,
+            ...(selections.venueId !== null && { venue_and_setup: check }),
+            ...((selections.services ?? original.services).length > 0 && {
+              services: check,
+            }),
+          },
+        };
+      } else {
+        action = { kind: "cancel_day", eventDayId: request.eventDayId };
+      }
 
-        if (result && "error" in result) return result;
+      const result = await applyInquiryDayAction(
+        trx,
+        booking,
+        state,
+        actorId,
+        action,
+        at,
+      );
 
+      if (!result) throw new Error("Approved change did not update the day");
+
+      if ("error" in result) return result;
+
+      if (action.kind === "move_day") {
         const moved = await trx
           .selectFrom("event_days")
           .select("replacement_event_day_id")
-          .where("id", "=", original.id)
+          .where("id", "=", request.eventDayId)
           .executeTakeFirstOrThrow();
         replacementDayId = moved.replacement_event_day_id;
-      } else {
-        const result = await applyInquiryDayAction(
-          trx,
-          booking,
-          state,
-          actorId,
-          {
-            kind: "cancel_day",
-            eventDayId: request.eventDayId,
-          },
-          at,
-        );
-
-        if (result && "error" in result) return result;
       }
 
       await touchBookingRevisionData(trx, booking.id);
-      await refreshInquiryCheckStaleness(trx, booking.id);
+      await recordApprovedChange(
+        trx,
+        booking.id,
+        actorId,
+        request.id,
+        action,
+        result,
+      );
     }
 
     await trx
