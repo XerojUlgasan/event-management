@@ -5,6 +5,8 @@ description: Review a Clemora diff, branch, PR, working tree, or design with sou
 
 # Review
 
+Follow the [mandatory impact analysis](../../README.md#mandatory-impact-analysis). Independently trace unchanged consumers and parallel implementations outside the diff. Notify the user immediately of additional impacts. Report missing evidence separately from confirmed defects.
+
 Read the [code-review reference](references/code-review.md) and the affected area guides. Review remains read-only; implement accepted fixes only within a separately authorized change phase.
 
 1. Resolve the artifact and actual comparison base. Include staged, unstaged, and untracked contents for working-tree review; inspect full hunks and callers. Resolve repository/remote identity before relying on PR metadata.

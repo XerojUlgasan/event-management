@@ -34,7 +34,11 @@ async function put(root, path, content) {
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "guidance-check-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  await put(root, "AGENTS.md", "[Router](context-factory/README.md)\n");
+  await put(
+    root,
+    "AGENTS.md",
+    "[Router](context-factory/README.md#mandatory-impact-analysis)\n",
+  );
   await put(root, "README.md", "# Root\n");
   await put(root, "packages/ui/README.md", "# UI\n");
   await put(root, "packages/ui/STORYBOOK.md", "# Stories\n");
@@ -42,7 +46,8 @@ async function fixture(t) {
   await put(
     root,
     "context-factory/README.md",
-    routes.map((path) => `[${path}](${path})`).join(" ") +
+    "## Mandatory impact analysis\n" +
+      routes.map((path) => `[${path}](${path})`).join(" ") +
       "\n[Reference](workflows/review/references/review.md#review)\n",
   );
   for (const route of routes) {
@@ -50,6 +55,12 @@ async function fixture(t) {
       ? `---\nname: ${route.split("/").slice(0, 2).join("-")}\ndescription: A useful guide.\n---\n# Guide\n`
       : "# Guide\n";
     await put(root, `context-factory/${route}`, content);
+    if (route.startsWith("workflows/"))
+      await append(
+        root,
+        `context-factory/${route}`,
+        "[Impact](../../README.md#mandatory-impact-analysis)\n",
+      );
   }
   await put(
     root,
@@ -117,6 +128,25 @@ test("valid linked guidance passes and ignores example links", async (t) => {
     "\n```md\n[example](missing.md)\n```\n`[example](missing.md)`\n",
   );
   assert.deepEqual((await checkGuidance(root)).problems, []);
+});
+
+test("generic router links and commented instructions cannot replace the impact route", async (t) => {
+  const root = await fixture(t);
+  const entries = [
+    "AGENTS.md",
+    ...skills
+      .filter((s) => s.startsWith("workflows/"))
+      .map((s) => `context-factory/${s}/SKILL.md`),
+  ];
+  for (const entry of entries) {
+    const file = join(root, entry);
+    const source = await readFile(file, "utf8");
+    await writeFile(
+      file,
+      source.replace("#mandatory-impact-analysis", "") + `\n<!-- ${source} -->`,
+    );
+    await rejects(root, `${entry}: missing mandatory impact analysis link`);
+  }
 });
 
 test("missing targets and anchors are detected in incoming documentation", async (t) => {

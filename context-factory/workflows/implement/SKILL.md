@@ -5,7 +5,7 @@ description: Implement, debug, or refactor Clemora code or configuration with co
 
 # Implement
 
-Use after the requested change and affected flow are understood. Select the owning areas through the [router](../../README.md).
+Complete the [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before planning or editing. Recheck the map when evidence changes and reconcile every row with the final diff and results.
 
 ## Change and verify
 

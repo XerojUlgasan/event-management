@@ -5,6 +5,8 @@ description: Prepare, split, stack, open, or land authorized Clemora PR work wit
 
 # Pull requests
 
+Follow the [mandatory impact analysis](../../README.md#mandatory-impact-analysis). Reconcile the map and evidence against the complete proposed diff, including consumers outside it. Do not claim readiness with missing or unverified areas.
+
 Use when PR work is requested or already authorized. Implementation alone does not authorize branches, commits, publication, merges, or deployment.
 
 1. Resolve the repository, active checkout, dirty work, and requested/default base from actual Git/remote state. New agent branches use `codex/` unless instructed otherwise.

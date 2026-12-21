@@ -139,6 +139,8 @@ export async function checkGuidance(root = defaultRoot) {
   const problems = [];
   const documents = new Map();
   const edges = new Map();
+  const router = resolve(root, "context-factory/README.md");
+  const impactLinks = new Set();
   const local = (path) => slash(relative(root, path));
   const requiredFiles = [
     "AGENTS.md",
@@ -191,6 +193,8 @@ export async function checkGuidance(root = defaultRoot) {
           }
           if (!anchors(targetSource).has(decoded))
             problems.push(`${local(file)}: missing anchor ${href}`);
+          else if (target === router && decoded === "mandatory-impact-analysis")
+            impactLinks.add(file);
         }
       } catch (error) {
         if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
@@ -254,7 +258,15 @@ export async function checkGuidance(root = defaultRoot) {
     )
       problems.push(`${local(file)}: invalid skill description`);
   }
-  const router = resolve(root, "context-factory/README.md");
+  for (const file of documents.keys()) {
+    const path = local(file);
+    if (
+      (path === "AGENTS.md" ||
+        /^context-factory\/workflows\/[^/]+\/SKILL\.md$/.test(path)) &&
+      !impactLinks.has(file)
+    )
+      problems.push(`${path}: missing mandatory impact analysis link`);
+  }
   const mustLink = (from, to) => {
     const source = resolve(root, from),
       target = resolve(root, to);
@@ -294,16 +306,17 @@ export async function checkGuidance(root = defaultRoot) {
     "areas/api/references/auth-and-sessions.md",
     "areas/contracts/references/api-type-sync.md",
     "areas/contracts/references/shared-limits.md",
-    ...["ai", "api", "background-jobs", "frontend", "packages", "contracts"].map(
-      (name) => `areas/${name}/SKILL.md`,
-    ),
     ...[
-      "implement",
-      "review",
-      "qa",
-      "tickets",
-      "pull-requests",
-    ].map((name) => `workflows/${name}/SKILL.md`),
+      "ai",
+      "api",
+      "background-jobs",
+      "frontend",
+      "packages",
+      "contracts",
+    ].map((name) => `areas/${name}/SKILL.md`),
+    ...["implement", "review", "qa", "tickets", "pull-requests"].map(
+      (name) => `workflows/${name}/SKILL.md`,
+    ),
   ];
   for (const target of routerTargets)
     mustLink("context-factory/README.md", `context-factory/${target}`);

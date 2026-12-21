@@ -5,6 +5,8 @@ description: Verify Clemora browser flows with Playwright, authenticate API chec
 
 # QA
 
+Follow the [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before selecting cases. Match each mapped workflow to evidence or a blocker. Immediately report newly discovered impacts to the user, including failures outside the edited path.
+
 Use for behavior checks and evidence. Confirm the actual checkout, process, API/database target, roles, and available setup before execution. Read [API verification](../../areas/api/references/verification.md) for integration suites and [frontend verification](../../areas/frontend/references/styling-and-verification.md) for browser/UI claims.
 
 ## Choose the procedure
