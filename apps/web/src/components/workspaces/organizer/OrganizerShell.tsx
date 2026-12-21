@@ -101,6 +101,7 @@ export function OrganizerShell({
         }
       >
         {!isOverview &&
+          section !== "calendar" &&
           section !== "supporting-documents" &&
           section !== "preparation" && (
             <PageHeader

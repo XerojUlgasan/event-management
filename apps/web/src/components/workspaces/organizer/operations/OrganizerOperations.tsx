@@ -27,7 +27,6 @@ import {
   Icon,
   Input,
   Markdown,
-  MonthCalendar,
   Panel,
   Pagination,
   Textarea,
@@ -101,7 +100,7 @@ import { InquiryQuotations } from "./InquiryQuotations";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
 import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
-import { ScheduleAgenda, ScheduleDate } from "./ScheduleAgenda";
+import { ScheduleAgenda } from "./ScheduleAgenda";
 import "../../../../styles/workspaces/organizer/event-details.css";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
@@ -1727,104 +1726,31 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
 }
 
 function Schedule({ organizerSlug, workspaceHref }: Scope) {
-  const agendaId = useId();
-  const agendaHeading = useRef<HTMLHeadingElement>(null);
-  const focusAgendaAfterReset = useRef(false);
   const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
 
   const [month, setMonth] = useState(() => today.slice(0, 7));
-
-  const [selectedDate, setSelectedDate] = useState("");
-
-  useLayoutEffect(() => {
-    if (!selectedDate && focusAgendaAfterReset.current) {
-      focusAgendaAfterReset.current = false;
-      agendaHeading.current?.focus({ preventScroll: true });
-    }
-  }, [selectedDate]);
 
   const operation = useOperation(
     () => getOrganizerSchedule(organizerSlug, month),
     `${organizerSlug}:${month}`,
   );
 
-  const counts: Record<string, number> = {};
-
-  const scheduled =
-    operation.data?.eventDays.filter((day) => day.status === "scheduled") ?? [];
-
-  for (const { day } of scheduled) counts[day] = (counts[day] ?? 0) + 1;
-
   return (
-    <div className="organizer-schedule">
-      <div className="organizer-schedule-layout">
-        <MonthCalendar
-          month={month}
-          today={today}
-          onMonthChange={(value) => {
-            setMonth(value);
-            setSelectedDate("");
-            // A rapid return to the previous month still needs a fresh result.
-            operation.reload();
-          }}
-          selectedDate={selectedDate}
-          onDateSelect={(value) =>
-            setSelectedDate((current) => (value === current ? "" : value))
-          }
-          counts={counts}
-          countLabel="scheduled event day"
-          countDisplay="populated"
-          loading={!operation.data && !operation.error}
-          error={
-            operation.error && (
-              <>
-                {operation.error}{" "}
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={operation.reload}
-                >
-                  Try again
-                </Button>
-              </>
-            )
-          }
-        />
-        <Panel
-          as="section"
-          aria-labelledby={agendaId}
-          className="organizer-schedule-agenda"
-          title={
-            <h2 id={agendaId} ref={agendaHeading} tabIndex={-1}>
-              {selectedDate ? <ScheduleDate date={selectedDate} /> : "Agenda"}
-            </h2>
-          }
-          action={
-            selectedDate && (
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={() => {
-                  focusAgendaAfterReset.current = true;
-                  setSelectedDate("");
-                }}
-              >
-                Show full month
-              </Button>
-            )
-          }
-        >
-          {operation.data && (
-            <ScheduleAgenda
-              eventDays={scheduled}
-              month={month}
-              selectedDate={selectedDate}
-              workspaceHref={workspaceHref}
-            />
-          )}
-        </Panel>
-      </div>
-    </div>
+    <ScheduleAgenda
+      month={month}
+      today={today}
+      workspaceHref={workspaceHref}
+      eventDays={operation.data?.eventDays}
+      error={operation.error}
+      retry={operation.reload}
+      onMonthChange={(value) => {
+        if (value === month) return;
+
+        setMonth(value);
+        // A rapid return to the previous month still needs a fresh result.
+        operation.reload();
+      }}
+    />
   );
 }
 

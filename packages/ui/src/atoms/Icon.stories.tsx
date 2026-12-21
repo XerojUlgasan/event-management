@@ -4,6 +4,8 @@ import { Icon, type IconName } from "@event-management/ui";
 const names = [
   "grid",
   "calendar",
+  "person",
+  "globe",
   "users",
   "message",
   "box",
