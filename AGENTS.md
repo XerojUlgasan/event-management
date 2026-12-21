@@ -23,7 +23,7 @@ Start with the [task router](context-factory/README.md). Read the area and workf
 
 ## Required routes
 
-- **Browser testing and CI readiness:** agents MUST follow [QA](context-factory/workflows/qa/SKILL.md#playwright-browser-tests) before planning, delegating, writing, running, or accepting these checks. Use Playwright for functional browser tests and Computer Use or Browser Use for visual inspection, screenshots, and video.
+- **Browser testing:** agents MUST follow [QA](context-factory/workflows/qa/SKILL.md#playwright-browser-tests) before planning, delegating, writing, running, or accepting these checks. Use Playwright for functional browser tests and Computer Use or Browser Use for visual inspection, screenshots, and video.
 - **Every UI change**, including CSS, page-only, and mock work: read [frontend](context-factory/areas/frontend/SKILL.md), [packages](context-factory/areas/packages/SKILL.md), and their mandatory structure/reuse references. Inspect relevant current exports, components, stories, styles, tokens, and contracts before choosing an implementation; complete the reuse audit.
 - **Roles, permissions, or behavior:** trace the affected entry point, authorization, contracts, and tests. Confirm expected changes against the task and approved decisions. Ask when unresolved rules affect access or commitments.
 - **Continuation:** confirm the checkout, changes, and verification against the current issue, PR, or handoff. Carry forward unfinished work and its authorization limits.
