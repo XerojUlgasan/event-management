@@ -199,7 +199,11 @@ export function CustomerEventTimeline({
                             }
                           >
                             <strong>
-                              {day.packageName || item.eventType || "Event day"}
+                              {day.packageName ||
+                                new Intl.DateTimeFormat("en-PH", {
+                                  weekday: "long",
+                                  timeZone: "UTC",
+                                }).format(new Date(day.date + "T00:00:00Z"))}
                             </strong>
                             <span>
                               {bookingDate(day.date)}

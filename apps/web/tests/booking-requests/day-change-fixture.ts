@@ -87,7 +87,7 @@ export async function prepareChangeBooking(customer: Page, organizer: Page) {
   const headers = { "X-Organizer-Id": membership.id };
   const catalogHeaders = { "X-Organizer-Slug": membership.slug };
   const suffix = randomUUID().slice(0, 8);
-  const eventName = "Isabel & Mateo’s Wedding";
+  const eventName = `Wedding reception ${suffix}`;
   const dates = ["2032-07-09", "2032-07-10"] as const;
 
   const image = await readFile(

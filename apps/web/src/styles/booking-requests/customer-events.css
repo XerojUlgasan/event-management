@@ -434,3 +434,21 @@
   justify-content: flex-end;
   gap: 0.75rem;
 }
+
+.customer-day:last-child .customer-day-menu > div {
+  bottom: 100%;
+}
+.customer-itinerary-body > .badge {
+  margin-bottom: 12px;
+}
+.customer-day-link:hover strong,
+.customer-day-link:focus-visible strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.customer-day-actions > button:hover,
+.customer-day-menu summary:hover,
+.customer-day-menu button:hover {
+  background: var(--surface-warm);
+  border-radius: var(--radius-control);
+}

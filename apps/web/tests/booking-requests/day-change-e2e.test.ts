@@ -27,10 +27,12 @@ test("organizer decisions affect only the requested event day", async ({
   baseURL,
 }) => {
   test.setTimeout(180_000);
+  organizer.setDefaultTimeout(15000);
   const context = await browser.newContext({ baseURL });
 
   try {
     const customer = await context.newPage();
+    customer.setDefaultTimeout(15000);
     const api = await login(organizer, fixtures.organizerAdminEmails.amac);
     await login(customer, fixtures.customerEmails[0]!);
     const booking = await prepareChangeBooking(customer, organizer);
