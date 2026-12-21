@@ -386,9 +386,7 @@ function EditRequestedDayTimes({
     initialEnd = localInput(day.endsAt, item.timeZone);
   const [start, setStart] = useState(initialStart.slice(11));
   const [end, setEnd] = useState(initialEnd.slice(11));
-  const [nextDay, setNextDay] = useState(
-    !!initialEnd && initialEnd.slice(0, 10) !== day.date,
-  );
+  const [endDate, setEndDate] = useState(initialEnd.slice(0, 10) || day.date);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -401,7 +399,7 @@ function EditRequestedDayTimes({
       savedEnd = localInput(saved.endsAt, item.timeZone);
     setStart(savedStart.slice(11));
     setEnd(savedEnd.slice(11));
-    setNextDay(!!savedEnd && savedEnd.slice(0, 10) !== saved.date);
+    setEndDate(savedEnd.slice(0, 10) || saved.date);
     dirty.current = false;
   };
 
@@ -425,22 +423,18 @@ function EditRequestedDayTimes({
     setBusy(true);
 
     try {
-      if (!start || !end) throw new Error("Enter both start and end times.");
-
-      const date = new Date(`${day.date}T00:00:00Z`);
-
-      if (nextDay) date.setUTCDate(date.getUTCDate() + 1);
+      if (!start || !end || !endDate)
+        throw new Error("Enter the start time, end date and end time.");
 
       const startsAt = zonedInstant(`${day.date}T${start}`, item.timeZone),
-        endsAt = zonedInstant(
-          `${date.toISOString().slice(0, 10)}T${end}`,
-          item.timeZone,
-        );
+        endsAt =
+          day.endsAt &&
+          localInput(day.endsAt, item.timeZone) === `${endDate}T${end}`
+            ? day.endsAt
+            : zonedInstant(`${endDate}T${end}`, item.timeZone);
 
-      if (endsAt <= startsAt)
-        throw new Error(
-          "End time must be after start time. Select next day for an overnight event.",
-        );
+      if (Date.parse(endsAt) <= Date.parse(startsAt))
+        throw new Error("End time must be after start time.");
 
       const result = await updateRequestedDayTimes(item.id, day.id, {
         startsAt,
@@ -512,18 +506,21 @@ function EditRequestedDayTimes({
                 )}
               </FormField>
             </div>
-            <label className="requested-day-next">
-              <Input
-                variant="plain"
-                type="checkbox"
-                checked={nextDay}
-                onChange={(e) => {
-                  dirty.current = true;
-                  setNextDay(e.target.checked);
-                }}
-              />{" "}
-              <span>End on the next day</span>
-            </label>
+            <FormField label="End date">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  required
+                  min={day.date}
+                  value={endDate}
+                  onChange={(e) => {
+                    dirty.current = true;
+                    setEndDate(e.target.value);
+                  }}
+                />
+              )}
+            </FormField>
             {error && <p role="alert">{error}</p>}
             {bookingChanged && !error && (
               <p role="status">

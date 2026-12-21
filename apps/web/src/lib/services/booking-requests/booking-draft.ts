@@ -1,3 +1,4 @@
+import type { InquiryDraft } from "../salikha/storefront-intent";
 import type { PublicPackage } from "../../data/catalog/packages";
 import type { PublicService } from "../../data/catalog/services";
 
@@ -27,6 +28,7 @@ export type BookingDraftFields = {
 export type BookingDraft = {
   item: PublicPackage | null;
   fields: BookingDraftFields;
+  wizard?: InquiryDraft;
 };
 
 const KEY = "clemora-booking-draft-v2";
@@ -110,6 +112,24 @@ export function readBookingDraft(): BookingDraft | null {
     ) as BookingDraft | null;
 
     if (!draft || !validPackage(draft.item) || !validFields(draft.fields))
+      return null;
+
+    if (
+      draft.wizard &&
+      (!draft.wizard.fields ||
+        !Array.isArray(draft.wizard.days) ||
+        !draft.wizard.days.length ||
+        draft.wizard.days.length > 366 ||
+        !draft.wizard.days.every(
+          (day) =>
+            day &&
+            typeof day.id === "string" &&
+            typeof day.date === "string" &&
+            typeof day.guestCount === "string" &&
+            typeof day.notes === "string" &&
+            Array.isArray(day.selections?.services),
+        ))
+    )
       return null;
 
     return draft;

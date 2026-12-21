@@ -5,14 +5,9 @@ import {
   Badge,
   Button,
   Dialog,
-  FormField,
-  Input,
-  Textarea,
-  Toast,
   useNotifications,
 } from "@event-management/ui";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
-import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import {
   sendStorefrontInquiry,
   type PublicOrganizer,
@@ -28,7 +23,6 @@ import {
 import { ApiError } from "../../lib/http/request";
 import {
   clearStorefrontInquiryDraft,
-  inquiryCollections,
   inquiryFieldErrors,
   inquiryPayload,
   isInquiryCollection,
@@ -37,23 +31,13 @@ import {
   saveStorefrontInquiryDraft,
   selectInquiryListing,
   storefrontHref,
-  type InquiryDay,
   type InquiryDraft,
-  type InquiryValidationErrors,
   type StorefrontInquiryContext,
   type StorefrontIntent,
 } from "../../lib/services/salikha/storefront-intent";
-import {
-  earliestSelectableEventDate,
-  maxInquiryDates,
-} from "../../lib/utils/booking-requests/booking-dates";
 import { canUseCustomerWorkspace } from "../app/routes";
 import { AuthDialog } from "../auth/AuthDialog";
-import { StorefrontInquiryFields } from "./StorefrontInquiryFields";
-import {
-  InquirySelectionSummary,
-  StorefrontInquirySelections,
-} from "./StorefrontInquirySelections";
+import { BookingWizard } from "./BookingWizard";
 
 const bookLabels = {
   packages: "Book a package",
@@ -69,12 +53,12 @@ function newDraft(listing?: StorefrontListing): InquiryDraft {
     day.selections = selectInquiryListing(day.selections, listing);
 
   return {
+    applyToAll: true,
     fields: {
       eventType: "",
       contactName: "",
       phoneNumber: "",
-      timeZone:
-        Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Manila",
+      timeZone: "Asia/Manila",
       budget: "",
       details: "",
     },
@@ -125,7 +109,7 @@ export function StorefrontInquiry({
     null,
   );
   const [receipt, setReceipt] = useState<StorefrontInquiryReceipt | null>(null);
-  const [errors, setErrors] = useState<InquiryValidationErrors>({});
+  const [reset, resetWizard] = useState(0);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
@@ -171,7 +155,6 @@ export function StorefrontInquiry({
 
     setInquiry({ context: nextContext, draft: next });
     setHasSaved(saveStorefrontInquiryDraft(nextContext, next));
-    setErrors({});
     setError(next.rejection ?? "");
     setStage(restore && next.attempt ? "review" : "details");
   }
@@ -193,62 +176,6 @@ export function StorefrontInquiry({
     if (saved) setHasSaved(true);
 
     return saved;
-  }
-  function updateDay(id: string, change: Partial<InquiryDay>) {
-    if (draft && !draft.attempt)
-      save({
-        ...draft,
-        days: draft.days.map((day) =>
-          day.id === id ? { ...day, ...change } : day,
-        ),
-      });
-  }
-  function select(day: InquiryDay, item: StorefrontListing) {
-    if (!isInquiryCollection(item.collection)) return;
-
-    const selections = day.selections;
-
-    if (
-      item.collection === "services" &&
-      selections.services.some((service) => service.id === item.id)
-    )
-      updateDay(day.id, {
-        selections: {
-          ...selections,
-          services: selections.services.filter(
-            (service) => service.id !== item.id,
-          ),
-        },
-      });
-    else if (
-      item.collection === "packages" &&
-      selections.package?.id === item.id
-    )
-      updateDay(day.id, { selections: { ...selections, package: undefined } });
-    else if (item.collection === "venues" && selections.venue?.id === item.id)
-      updateDay(day.id, { selections: { ...selections, venue: undefined } });
-    else
-      updateDay(day.id, { selections: selectInquiryListing(selections, item) });
-  }
-  function review() {
-    if (!draft) return;
-
-    const nextErrors = inquiryFieldErrors(draft.fields, draft.days);
-    setErrors(nextErrors);
-
-    if (Object.keys(nextErrors).length) {
-      setError("Check the highlighted fields.");
-      window.requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>('.salikha-inquiry [aria-invalid="true"]')
-          ?.focus(),
-      );
-
-      return;
-    }
-
-    setError("");
-    setStage("review");
   }
   async function continueToSignIn() {
     if (status === "signed-in") {
@@ -279,7 +206,8 @@ export function StorefrontInquiry({
       Object.keys(inquiryFieldErrors(draft.fields, draft.days)).length
     ) {
       setStage("details");
-      review();
+      setError("Check your event days and selections before sending.");
+      resetWizard((value) => value + 1);
 
       return;
     }
@@ -317,6 +245,7 @@ export function StorefrontInquiry({
       if (!organizerInquirySchema.safeParse(payload).success) {
         setError("Check the event days and selections before sending.");
         setStage("details");
+        resetWizard((value) => value + 1);
 
         return;
       }
@@ -352,6 +281,7 @@ export function StorefrontInquiry({
         save({ ...draft, attempt: undefined });
         setError(message);
         setStage("details");
+        resetWizard((value) => value + 1);
       } else
         setError(
           notifyError(
@@ -363,6 +293,15 @@ export function StorefrontInquiry({
       busy.current = false;
       setPending(false);
     }
+  }
+
+  function close() {
+    if (busy.current) return;
+
+    setStage(null);
+    setReceipt(null);
+    setError("");
+    conversation?.onClose();
   }
 
   if ((!current || unavailableIntent) && !hasSaved && !stage) return null;
@@ -382,338 +321,87 @@ export function StorefrontInquiry({
               : "Plan a custom event"}
         </Button>
       )}
-      {stage && context && draft && (
+      {stage && stage !== "receipt" && context && draft && (
+        <BookingWizard
+          key={reset}
+          draft={draft}
+          onChange={(next) => {
+            if (!draft.attempt && !busy.current) save(next);
+          }}
+          items={items}
+          organizerName={context.organizerName}
+          error={error}
+          pending={pending}
+          initialReview={stage === "review"}
+          readOnly={Boolean(draft.attempt)}
+          onClose={close}
+          selectionStatus={
+            !current ? (
+              <ActionLink href={storefrontHref(context.organizerSlug)}>
+                Return to storefront
+              </ActionLink>
+            ) : undefined
+          }
+          reviewAction={
+            status === "loading" || sessionCheck === "checking" ? (
+              <p role="status">Checking your session…</p>
+            ) : sessionCheck === "unavailable" ? (
+              <Button onClick={() => void refreshSession(true).catch(() => {})}>
+                Retry session check
+              </Button>
+            ) : customerAccount && !accountMismatch ? (
+              <Button
+                pending={pending}
+                disabled={!current && !draft.attempt}
+                onClick={() => void send()}
+              >
+                Submit Booking Request
+              </Button>
+            ) : (
+              <Button pending={pending} onClick={() => void continueToSignIn()}>
+                {accountMismatch
+                  ? "Return to the original customer account"
+                  : status === "signed-in"
+                    ? "Sign in with another account"
+                    : "Sign in to continue"}
+              </Button>
+            )
+          }
+        />
+      )}
+      {stage === "receipt" && context && receipt && (
         <Dialog
           className="salikha-inquiry"
-          title={
-            stage === "details"
-              ? "Tell us about your event"
-              : stage === "review"
-                ? "Review your booking request"
-                : "Inquiry sent"
-          }
-          intro={
-            <>
-              To <strong>{context.organizerName}</strong>
-            </>
-          }
-          onClose={() => {
-            if (busy.current) return;
-
-            setStage(null);
-            setReceipt(null);
-            setError("");
-            conversation?.onClose();
-          }}
+          title="Inquiry sent"
+          onClose={close}
           actions={
             <>
-              {error && (
-                <Toast
-                  className="salikha-inquiry-error"
-                  tone="danger"
-                  placement="inline"
+              {conversation ? (
+                <Button onClick={close}>Back to conversation</Button>
+              ) : (
+                <ActionLink
+                  variant="solid"
+                  href={storefrontCustomerPath(
+                    customerConversationPath(receipt.conversationId),
+                    context.organizerSlug,
+                  )}
                 >
-                  {error}
-                </Toast>
+                  Open conversation
+                </ActionLink>
               )}
-              <div className="salikha-inquiry-actions">
-                {stage === "details" && (
-                  <Button className="salikha-primary" onClick={review}>
-                    Review booking request
-                  </Button>
+              <ActionLink
+                href={storefrontCustomerPath(
+                  customerBookingRequestPath(receipt.inquiryId),
+                  context.organizerSlug,
                 )}
-                {stage === "review" && (
-                  <>
-                    {!draft.attempt && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => setStage("details")}
-                      >
-                        Back
-                      </Button>
-                    )}
-                    {status === "loading" || sessionCheck === "checking" ? (
-                      <p role="status">Checking your session…</p>
-                    ) : sessionCheck === "unavailable" ? (
-                      <Button
-                        onClick={() =>
-                          void refreshSession(true).catch(() => {})
-                        }
-                      >
-                        Retry session check
-                      </Button>
-                    ) : customerAccount && !accountMismatch ? (
-                      <Button
-                        className="salikha-primary"
-                        pending={pending}
-                        disabled={!current && !draft.attempt}
-                        onClick={() => void send()}
-                      >
-                        Submit Booking Request
-                      </Button>
-                    ) : (
-                      <Button
-                        className="salikha-primary"
-                        pending={pending}
-                        onClick={() => void continueToSignIn()}
-                      >
-                        {accountMismatch
-                          ? "Return to the original customer account"
-                          : status === "signed-in"
-                            ? "Sign in with another account"
-                            : "Sign in to continue"}
-                      </Button>
-                    )}
-                  </>
-                )}
-                {stage === "receipt" && receipt && (
-                  <>
-                    {conversation ? (
-                      <Button onClick={conversation.onClose}>
-                        Back to conversation
-                      </Button>
-                    ) : (
-                      <ActionLink
-                        variant="solid"
-                        href={storefrontCustomerPath(
-                          customerConversationPath(receipt.conversationId),
-                          context.organizerSlug,
-                        )}
-                      >
-                        Open conversation
-                      </ActionLink>
-                    )}
-                    <ActionLink
-                      href={storefrontCustomerPath(
-                        customerBookingRequestPath(receipt.inquiryId),
-                        context.organizerSlug,
-                      )}
-                    >
-                      View in My Events
-                    </ActionLink>
-                  </>
-                )}
-              </div>
+              >
+                View in My Events
+              </ActionLink>
             </>
           }
         >
-          <div className="salikha-inquiry-body">
-            {stage !== "receipt" && (
-              <ol
-                className="salikha-inquiry-progress"
-                aria-label="Booking progress"
-              >
-                <li
-                  aria-current={stage === "details" ? "step" : undefined}
-                  data-complete={stage === "review" || undefined}
-                >
-                  <span>1</span> Event details
-                </li>
-                <li aria-current={stage === "review" ? "step" : undefined}>
-                  <span>2</span> Review
-                </li>
-              </ol>
-            )}
-            {stage === "details" && (
-              <div className="salikha-inquiry-form">
-                <StorefrontInquiryFields
-                  fields={draft.fields}
-                  errors={errors}
-                  onChange={(fields) => {
-                    if (!draft.attempt) save({ ...draft, fields });
-                  }}
-                />
-                {draft.days.map((day, index) => (
-                  <section
-                    key={day.id}
-                    className="salikha-inquiry-review-section"
-                    aria-label={`Event day ${index + 1}`}
-                  >
-                    <div className="salikha-inquiry-section-heading">
-                      <h3>Event day {index + 1}</h3>
-                      {draft.days.length > 1 && (
-                        <Button
-                          variant="link"
-                          onClick={() => {
-                            save({
-                              ...draft,
-                              days: draft.days.filter(
-                                (item) => item.id !== day.id,
-                              ),
-                            });
-                            window.requestAnimationFrame(() =>
-                              document
-                                .querySelector<HTMLInputElement>(
-                                  `[name="eventDate-${Math.max(1, index)}"]`,
-                                )
-                                ?.focus(),
-                            );
-                          }}
-                        >
-                          Remove event day {index + 1}
-                        </Button>
-                      )}
-                    </div>
-                    <FormField
-                      label={`Notes for event day ${index + 1} (optional)`}
-                      error={errors[`notes-${day.id}`]}
-                    >
-                      {(props) => (
-                        <Textarea
-                          {...props}
-                          name={`dayNotes-${index + 1}`}
-                          rows={3}
-                          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-                          value={day.notes}
-                          onChange={(event) =>
-                            updateDay(day.id, { notes: event.target.value })
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <div className="salikha-inquiry-pair">
-                      <FormField
-                        label={`Event date ${index + 1}`}
-                        error={errors[`date-${day.id}`]}
-                      >
-                        {(props) => (
-                          <Input
-                            {...props}
-                            type="date"
-                            name={`eventDate-${index + 1}`}
-                            required
-                            min={earliestSelectableEventDate()}
-                            value={day.date}
-                            onChange={(event) =>
-                              updateDay(day.id, { date: event.target.value })
-                            }
-                          />
-                        )}
-                      </FormField>
-                      <FormField
-                        label={`Guest count for event day ${index + 1} (optional)`}
-                        error={errors[`guestCount-${day.id}`]}
-                      >
-                        {(props) => (
-                          <Input
-                            {...props}
-                            type="number"
-                            min={1}
-                            step={1}
-                            name={`guestCount-${index + 1}`}
-                            value={day.guestCount}
-                            onChange={(event) =>
-                              updateDay(day.id, {
-                                guestCount: event.target.value,
-                              })
-                            }
-                          />
-                        )}
-                      </FormField>
-                    </div>
-                    <InquirySelectionSummary
-                      selections={day.selections}
-                      heading={`Selections for event day ${index + 1}`}
-                      errors={Object.fromEntries(
-                        Object.entries(errors)
-                          .filter(([key]) => key.endsWith(`-${day.id}`))
-                          .map(([key, value]) => [
-                            key.slice(0, -day.id.length - 1),
-                            value,
-                          ]),
-                      )}
-                      onChange={(selections) =>
-                        updateDay(day.id, { selections })
-                      }
-                    />
-                    <details className="salikha-inquiry-more">
-                      <summary>
-                        Choose catalog selections for event day {index + 1}
-                      </summary>
-                      <StorefrontInquirySelections
-                        items={items}
-                        selections={day.selections}
-                        collections={inquiryCollections}
-                        onSelect={(item) => select(day, item)}
-                      />
-                    </details>
-                  </section>
-                ))}
-                {errors.days && <p className="ui-field-error">{errors.days}</p>}
-                {draft.days.length < maxInquiryDates && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      save({
-                        ...draft,
-                        days: [...draft.days, newInquiryDay()],
-                      });
-                      window.requestAnimationFrame(() =>
-                        document
-                          .querySelector<HTMLInputElement>(
-                            `[name="eventDate-${draft.days.length + 1}"]`,
-                          )
-                          ?.focus(),
-                      );
-                    }}
-                  >
-                    Add event day
-                  </Button>
-                )}
-              </div>
-            )}
-            {stage === "review" && (
-              <>
-                <h3>Event details</h3>
-                <p>
-                  {draft.fields.eventType} · {draft.fields.contactName} ·{" "}
-                  {draft.fields.phoneNumber}
-                </p>
-                {draft.fields.budget && <p>Budget: {draft.fields.budget}</p>}
-                {draft.fields.details && <p>{draft.fields.details}</p>}
-                {[...draft.days]
-                  .sort((a, b) => a.date.localeCompare(b.date))
-                  .map((day, index) => (
-                    <section
-                      key={day.id}
-                      className="salikha-inquiry-review-section"
-                    >
-                      <h3>
-                        Event day {index + 1}: {day.date}
-                      </h3>
-                      <p>Guests: {day.guestCount || "Not provided"}</p>
-                      {day.notes && <p>Day notes: {day.notes}</p>}
-                      <InquirySelectionSummary selections={day.selections} />
-                    </section>
-                  ))}
-                <p className="salikha-inquiry-quote">
-                  The organizer will check availability and send a quote. Your
-                  request doesn’t reserve a date.
-                </p>
-                {draft.attempt && (
-                  <p className="salikha-note">
-                    Send again to check whether your earlier attempt went
-                    through.
-                  </p>
-                )}
-                {!current && !draft.attempt && (
-                  <ActionLink href={storefrontHref(context.organizerSlug)}>
-                    Return to storefront
-                  </ActionLink>
-                )}
-              </>
-            )}
-            {stage === "receipt" && receipt && (
-              <>
-                <Badge tone="info">Under review</Badge>
-                <p>
-                  {context.organizerName} received your inquiry. Follow its
-                  progress in My Events or message the organizer about your
-                  plans.
-                </p>
-              </>
-            )}
-          </div>
+          <Badge tone="info">Under review</Badge>
+          <p>{context.organizerName} received your inquiry.</p>
         </Dialog>
       )}
       {signInOpen && (

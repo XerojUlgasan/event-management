@@ -62,18 +62,39 @@ export function requestedDayTimesError(
   if (startLocal && startLocal.date !== date)
     return "Start must match the requested date in the booking time zone";
 
-  const next = new Date(`${date}T12:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  const nextDate = next.toISOString().slice(0, 10);
-
-  if (endLocal && endLocal.date !== date && endLocal.date !== nextDate)
-    return "End must be on the requested date or the following day";
+  if (endLocal && endLocal.date < date)
+    return "End must be on or after the requested date";
 
   if (
     (start && isAmbiguous(start, timeZone)) ||
     (end && isAmbiguous(end, timeZone))
   )
     return "Choose an unambiguous local time outside the daylight-saving transition";
+
+  return null;
+}
+
+export function submittedDayTimesError(
+  days: readonly {
+    date: string;
+    startsAt?: string | null;
+    endsAt?: string | null;
+  }[],
+  timeZone: string,
+) {
+  for (const { date, startsAt, endsAt } of days) {
+    if (Boolean(startsAt) !== Boolean(endsAt))
+      return "Start and end are required together";
+
+    const invalid = requestedDayTimesError(
+      date,
+      startsAt ?? null,
+      endsAt ?? null,
+      timeZone,
+    );
+
+    if (invalid) return invalid;
+  }
 
   return null;
 }

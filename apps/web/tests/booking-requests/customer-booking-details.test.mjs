@@ -388,7 +388,10 @@ test("My events shows public day arrangements and restores focus after viewing d
     const edits = dialog.querySelectorAll('button[aria-label^="Edit times"]');
     assert.equal(edits.length, 1);
     await act(async () => edits[0].click());
-    assert.equal(dialog.querySelector('input[type="checkbox"]').checked, true);
+    const endDate = dialog.querySelector('input[type="date"]');
+    assert.ok(endDate);
+    assert.equal(endDate.min, eventDay.date);
+    assert.equal(endDate.value, eventDay.endDate);
     assert.equal(dialog.querySelectorAll('input[type="time"]').length, 2);
     await act(async () =>
       dialog.dispatchEvent(new Event("cancel", { cancelable: true })),

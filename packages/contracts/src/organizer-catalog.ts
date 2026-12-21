@@ -38,6 +38,7 @@ export const organizerCatalogItemSchema = z.object({
   pricePesos: z.number().int().nullable(),
   hourlyRatePesos: z.number().int().nullable(),
   includedHours: z.number().int().nullable(),
+  includedServiceIds: z.array(z.guid()).optional(),
 });
 
 export const organizerCatalogDetailSchema = organizerCatalogItemSchema.extend({

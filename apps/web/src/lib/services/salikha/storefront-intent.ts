@@ -58,11 +58,20 @@ export type InquiryDay = {
   guestCount: string;
   notes: string;
   selections: InquirySelections;
+  startsAt?: string;
+  endsAt?: string;
+  schedule?: {
+    startDate: string;
+    startTime: string;
+    endDate: string;
+    endTime: string;
+  };
 };
 
 export type InquiryDraft = {
   fields: InquiryFields;
   days: InquiryDay[];
+  applyToAll?: boolean;
   attempt?: { submissionKey: string; customerId: string };
   rejection?: string;
 };
@@ -301,20 +310,25 @@ export function inquiryPayload(
     budget: fields.budget.trim() || undefined,
     notes: fields.details.trim() || undefined,
     // Browser keys identify unsaved rows only. The server assigns event day IDs.
-    requestedDays: days.map(({ date, guestCount, notes, selections }) => ({
-      date,
-      guestCount: guestCount ? Number(guestCount) : null,
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
-      packageId: selections.package?.id ?? null,
-      venueId: selections.venue?.id ?? null,
-      services: selections.services.map(
-        ({ id: serviceId, requestedHours, notes }) => ({
-          serviceId,
-          ...(requestedHours ? { requestedHours: Number(requestedHours) } : {}),
-          ...(notes?.trim() ? { notes: notes.trim() } : {}),
-        }),
-      ),
-    })),
+    requestedDays: days.map(
+      ({ date, startsAt, endsAt, guestCount, notes, selections }) => ({
+        date,
+        ...(startsAt && endsAt ? { startsAt, endsAt } : {}),
+        guestCount: guestCount ? Number(guestCount) : null,
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+        packageId: selections.package?.id ?? null,
+        venueId: selections.venue?.id ?? null,
+        services: selections.services.map(
+          ({ id: serviceId, requestedHours, notes }) => ({
+            serviceId,
+            ...(requestedHours
+              ? { requestedHours: Number(requestedHours) }
+              : {}),
+            ...(notes?.trim() ? { notes: notes.trim() } : {}),
+          }),
+        ),
+      }),
+    ),
   };
 }
 
@@ -373,6 +387,12 @@ function readStoredDraft(
       typeof day.date !== "string" ||
       typeof day.guestCount !== "string" ||
       typeof day.notes !== "string" ||
+      (day.startsAt !== undefined && typeof day.startsAt !== "string") ||
+      (day.endsAt !== undefined && typeof day.endsAt !== "string") ||
+      (day.schedule &&
+        !["startDate", "startTime", "endDate", "endTime"].every(
+          (key) => typeof day.schedule[key] === "string",
+        )) ||
       !day.selections ||
       !Array.isArray(day.selections.services) ||
       day.selections.services.length > MAX_BOOKING_ADDON_SERVICES
