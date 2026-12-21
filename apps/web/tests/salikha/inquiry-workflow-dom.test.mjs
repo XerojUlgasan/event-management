@@ -631,7 +631,6 @@ test("inquiry Overview and Planning workflows", async (t) => {
       "a saved package-only day needs only the crew check",
       async () => {
         await reset({
-          hasPackage: true,
           hasVenuePreference: true,
           submittedScope: {
             ...initialState.submittedScope,
@@ -640,6 +639,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
           days: [
             {
               ...plannedDay,
+              packageId: "a4a9302f-405c-4f05-b1c5-b8d14c716d19",
               venueId: null,
               venueName: null,
               setup: null,
@@ -662,6 +662,39 @@ test("inquiry Overview and Planning workflows", async (t) => {
           find('[aria-label="Event days"]', planning()).textContent,
           /Ready/,
         );
+      },
+    );
+
+    await t.test(
+      "saved empty days stay incomplete and a missing applicable check blocks Ready",
+      async () => {
+        const venueOnly = { ...plannedDay, packageId: null, services: [] };
+        const emptyDay = { ...venueOnly, venueId: null, venueName: null };
+        const crew = check(dayId, "date_and_crew", { status: "works" });
+        const venue = check(dayId, "venue_and_setup", { status: "works" });
+
+        const rail = () => find('[aria-label="Event days"]', planning());
+
+        await reset({ days: [emptyDay], checks: [] });
+        assert.match(rail().textContent, /0 of 1 days ready.*Incomplete/);
+        assert.match(editor().textContent, /Add a package, venue, or service/);
+        assert.doesNotMatch(editor().textContent, /0 of 0 checked/);
+
+        await reset({ days: [venueOnly], checks: [crew] });
+        assert.match(rail().textContent, /0 of 1 days ready/);
+        assert.match(editor().textContent, /1 of 2 checked/);
+
+        await reset({ days: [venueOnly], checks: [crew, venue] });
+        assert.match(rail().textContent, /1 of 1 days ready.*Ready/);
+        await click(`Remove venue ${venueOnly.venueName}`, editor());
+        assert.match(rail().textContent, /0 of 1 days ready.*Unsaved changes/);
+        await waitForAutoSave();
+        assert.equal(requests.at(-1).action.day.venueId, null);
+        assert.match(rail().textContent, /0 of 1 days ready.*Incomplete/);
+
+        key++;
+        await render();
+        assert.match(rail().textContent, /0 of 1 days ready.*Incomplete/);
       },
     );
 
@@ -919,27 +952,31 @@ test("inquiry Overview and Planning workflows", async (t) => {
     await t.test(
       "inquiry-only access can read planning without changing a day",
       async () => {
-        await reset({ canManageDays: false });
+        await reset({ canManageDays: false, checks: [] });
         assert.match(
           planning().textContent,
           /Only organizer managers can edit event days/,
         );
+        assert.doesNotMatch(planning().textContent, /\d+ of \d+ days ready/);
+        assert.doesNotMatch(planning().textContent, /\d+ \/ \d+ checks/);
+        assert.equal(
+          planning().querySelector(".inquiry-inline-checklist"),
+          null,
+        );
+        assert.match(
+          find('[aria-label="Event days"]', planning()).textContent,
+          /Planned/,
+        );
+        assert.match(editor().textContent, /Garden Hall/);
+        assert.match(editor().textContent, /On-site coordinator/);
         assert.equal(clock("start").readOnly, true);
         assert.equal(clock("end").readOnly, true);
-        assert.equal(
-          checkbox("date_and_crew").closest("fieldset").disabled,
-          true,
-        );
         assert.doesNotMatch(
           planning().textContent,
           /Add day|Remove day|Edit services/,
         );
         await selectDay("2099-03-07");
         assert.equal(find("h2 time", editor()).dateTime, "2099-03-07");
-        assert.equal(
-          checkbox("date_and_crew").closest("fieldset").disabled,
-          true,
-        );
         assert.equal(requests.length, 0);
         assert.doesNotMatch(overview().textContent, /Edit agreed details/);
       },

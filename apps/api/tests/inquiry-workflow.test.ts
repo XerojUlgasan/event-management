@@ -1556,13 +1556,51 @@ test("day checks, quotation scope and confirmation remain independent across thr
   );
 });
 
-test("a dated inquiry without selections cannot be checked, priced or confirmed", async () => {
+test("an organizer can save a day without selections, but cannot check, price or confirm it", async () => {
   const business = await organizer("Empty planning scope");
   const admin = await account(business, "admin");
   const customer = await account();
+  const place = await venue(business);
   const { inquiryId } = await submitInquiry(business, customer);
-  const state = await readWorkflow(inquiryId, admin);
-  const eventDayId = state.days[0]!.id;
+  let state = await readWorkflow(inquiryId, admin);
+  const day = state.days[0]!;
+  const eventDayId = day.id;
+  const plan = plannedDay(day, evening(day.date));
+  state = await changeWorkflow(inquiryId, admin, state, {
+    kind: "save_day",
+    eventDayId,
+    day: plan,
+  });
+
+  const dayChecks = () =>
+    state.checks.filter((check) => check.eventDayId === eventDayId);
+
+  state = await readWorkflow(inquiryId, admin);
+  assert.equal(
+    Date.parse(state.days.find((day) => day.id === eventDayId)?.startsAt ?? ""),
+    Date.parse(plan.startsAt!),
+  );
+  assert.deepEqual(dayChecks(), []);
+
+  state = await changeWorkflow(inquiryId, admin, state, {
+    kind: "save_day",
+    eventDayId,
+    day: { ...plan, venueId: place.id },
+  });
+  state = await recordReadyChecks(inquiryId, admin, state, eventDayId);
+  assert.deepEqual(
+    dayChecks().map(({ status }) => status),
+    ["works", "works"],
+  );
+
+  state = await changeWorkflow(inquiryId, admin, state, {
+    kind: "save_day",
+    eventDayId,
+    day: plan,
+  });
+  state = await readWorkflow(inquiryId, admin);
+  assert.equal(state.days.find((day) => day.id === eventDayId)?.venueId, null);
+  assert.deepEqual(dayChecks(), []);
   const denied = await call(
     workflowPath(inquiryId),
     409,
