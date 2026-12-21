@@ -1,5 +1,6 @@
 import type { ReplacementSelections } from "@event-management/contracts/inquiry-workflow";
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
+import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
 
 export type { DayChangeRequest };
@@ -27,6 +28,19 @@ export async function requestDayChange(
   );
 
   return result.request;
+}
+
+export async function changeRequestedDay(
+  booking: BookingRequest,
+  dayId: string,
+  input: Pick<DayChangeRequest, "kind" | "proposedDate">,
+) {
+  const result = await request<{ bookingRequest: BookingRequest }>(
+    `/booking-requests/${encodeURIComponent(booking.id)}/days/${encodeURIComponent(dayId)}/requested-change`,
+    { ...input, expectedUpdatedAt: booking.updatedAt },
+  );
+
+  return result.bookingRequest;
 }
 
 function organizerRequests(slug: string) {

@@ -362,9 +362,9 @@ test("My events shows public day arrangements and restores focus after viewing d
       popup.querySelector(".booking-overview-note").textContent,
       /guest book/,
     );
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 1);
     assert.match(rows[0].textContent, /Request details/);
-    assert.match(rows[1].textContent, /Request history/);
+    assert.doesNotMatch(popup.textContent, /Request history/);
     assert.ok([...rows].every((row) => row.querySelector("svg")));
     assert.equal(rows[0].parentElement.open, false);
     await act(async () => rows[0].click());

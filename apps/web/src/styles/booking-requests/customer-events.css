@@ -256,92 +256,135 @@
   }
 }
 
+.customer-booking-timeline {
+  --timeline-rail: 12px;
+  --timeline-indent: 32px;
+  position: relative;
+  gap: 24px;
+}
+
+.customer-booking-timeline::before {
+  content: "";
+  position: absolute;
+  inset-block: 16px 0;
+  inset-inline-start: var(--timeline-rail);
+  width: 1px;
+  background: var(--border-default);
+}
+
 .customer-itinerary {
-  min-width: 0;
-  border: 1px solid var(--border-default);
-  border-radius: 12px;
-  font-family: "DM Sans", sans-serif;
-}
-.customer-itinerary-hero {
-  border-radius: 11px 11px 0 0;
-  min-height: 149px;
-  padding: 24px;
-  color: var(--surface-base);
-  background:
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--overlay-umber) 95%, var(--transparent)),
-      color-mix(in srgb, var(--overlay-umber) 12%, var(--transparent))
-    ),
-    url("/images/catalog-ballroom.jpg") center/cover;
-}
-.customer-itinerary-hero p {
-  margin: 0 0 10px;
-  color: var(--surface-base);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-}
-.customer-itinerary-hero h3 {
-  margin: 0;
-  color: var(--surface-base);
-  font:
-    38px/1.1 "Playfair Display",
-    serif;
-}
-.customer-itinerary-body {
-  border-radius: 0 0 11px 11px;
-  padding: 19px 22px;
-  background: var(--surface-parchment);
-}
-.customer-itinerary-body h4 {
-  margin: 0 0 14px;
-  font-size: 21px;
-}
-.customer-day {
+  position: relative;
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto auto;
-  gap: 14px;
+  gap: 8px;
+  min-width: 0;
+  padding-inline-start: var(--timeline-indent);
+}
+
+.customer-booking-flag {
+  position: relative;
+  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 12px;
+  background: var(--accent-faint);
+  color: var(--ink);
+  border-radius: var(--radius-control);
+}
+
+.customer-booking-flag::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--timeline-rail) - var(--timeline-indent));
+  top: 50%;
+  translate: -50% -50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.customer-booking-flag h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.customer-booking-flag span,
+.customer-booking-empty,
+.customer-day-copy > span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.customer-booking-days {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-booking-empty {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: 10px;
-  padding: 13px 14px;
+  gap: 4px 12px;
+}
+
+.customer-day {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px 8px 14px;
   background: var(--surface-base);
   border: 1px solid var(--border-default);
-  border-radius: 11px;
+  border-radius: var(--radius-control);
 }
-.customer-day-date {
-  background: var(--surface-warm);
-  padding: 9px 0;
-  border-radius: 9px;
+
+.customer-day::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--timeline-rail) - var(--timeline-indent) - 1px);
+  top: 50%;
+  translate: -50% -50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.customer-day-copy {
   display: grid;
-  text-align: center;
-  color: var(--overlay-umber);
-  text-transform: uppercase;
-  font-size: 11px;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
 }
-.customer-day-date strong {
-  font-size: 25px;
-  line-height: 1.1;
-}
+
 .customer-day-link {
-  overflow-wrap: anywhere;
+  text-align: start;
   white-space: normal;
-  display: grid;
-  gap: 4px;
-  text-align: left;
-  color: inherit;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-weight: 650;
 }
-.customer-day-link strong {
-  font-size: 16px;
+
+.customer-day-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.customer-day-link span {
-  color: var(--text-muted);
-  font-size: 13px;
-}
+
 .customer-day-actions {
   display: flex;
   align-items: center;
+  gap: 8px;
 }
+
 .customer-day-actions > button,
 .customer-day-menu summary {
   display: grid;
@@ -349,49 +392,70 @@
   width: 44px;
   height: 44px;
   color: var(--ink);
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
+
 .customer-day-menu {
   position: relative;
 }
 .customer-day-menu summary {
   list-style: none;
 }
+.customer-day-menu summary:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
 .customer-day-menu summary::-webkit-details-marker {
   display: none;
 }
+
 .customer-day-menu > div {
   position: absolute;
   z-index: 2;
-  right: 0;
+  inset-inline-end: 0;
   min-width: 180px;
   padding: 6px;
   background: var(--surface-base);
   border: 1px solid var(--border-default);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   box-shadow: var(--shadow);
 }
+
 .customer-day-menu > div button {
   display: block;
   width: 100%;
   padding: 10px;
-  text-align: left;
+  text-align: start;
 }
+
+.customer-day-actions > button:hover,
+.customer-day-menu summary:hover,
+.customer-day-menu[open] summary,
+.customer-day-menu button:hover {
+  background: var(--surface-warm);
+  border-radius: var(--radius-control);
+}
+
 @media (max-width: 600px) {
-  .customer-itinerary-body {
-    padding: 16px;
+  .customer-booking-timeline {
+    --timeline-rail: 6px;
+    --timeline-indent: 22px;
   }
+
   .customer-day {
-    grid-template-columns: 48px minmax(0, 1fr) auto;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding-inline-start: 10px;
   }
+
   .customer-day > .badge {
-    grid-column: 2;
-    grid-row: 2;
+    grid-column: 1;
     justify-self: start;
   }
+
   .customer-day-actions {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 1 / span 2;
   }
 }
@@ -433,33 +497,4 @@
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
-}
-
-.customer-day:last-child .customer-day-menu > div {
-  bottom: 100%;
-}
-.customer-itinerary-body > .badge {
-  margin-bottom: 12px;
-}
-.customer-day-link:hover strong,
-.customer-day-link:focus-visible strong {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.customer-day-actions > button:hover,
-.customer-day-menu summary:hover,
-.customer-day-menu button:hover {
-  background: var(--surface-warm);
-  border-radius: var(--radius-control);
-}
-.customer-day-time::before {
-  content: " · ";
-}
-@media (max-width: 600px) {
-  .customer-day-time {
-    display: block;
-  }
-  .customer-day-time::before {
-    content: none;
-  }
 }

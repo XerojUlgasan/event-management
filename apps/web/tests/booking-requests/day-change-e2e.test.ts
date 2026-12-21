@@ -500,9 +500,11 @@ test("organizer decisions affect only the requested event day", async ({
     await organizer.setViewportSize({ width: 390, height: 844 });
     const moveId = await send(1, true);
     await decide("Approve", true);
-    await expect(days).toHaveCount(3);
-    await expect(days.last()).toContainText("Moved");
-    await expect(days.last()).toContainText("View replacement");
+    await expect(days).toHaveCount(2);
+    await expect(itinerary.getByText("History", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(itinerary.getByText("Moved", { exact: true })).toHaveCount(0);
     await expect(days.nth(1)).toContainText("Confirmed");
     const afterMove = await read<{ bookingRequest: unknown }>(
       await customer.request.get(
@@ -528,11 +530,11 @@ test("organizer decisions affect only the requested event day", async ({
     expect(repeat.status()).toBe(200);
     await send(1);
     await decide("Approve");
-    await expect(days).toHaveCount(3);
+    await expect(days).toHaveCount(1);
     await expect(days.first()).toContainText("Confirmed");
-    await expect(
-      itinerary.getByText("Cancelled", { exact: true }),
-    ).toBeVisible();
+    await expect(itinerary.getByText("Cancelled", { exact: true })).toHaveCount(
+      0,
+    );
     await organizer.getByRole("button", { name: "History" }).click();
     await expect(requests).toHaveCount(3);
     const finalWorkflow = await read<InquiryWorkflow>(
@@ -544,4 +546,93 @@ test("organizer decisions affect only the requested event day", async ({
   } finally {
     await context.close();
   }
+});
+
+test("customers can reschedule and cancel unconfirmed days immediately", async ({
+  page,
+}) => {
+  const api = await login(page, fixtures.customerEmails[0]!);
+  const eventName = `Requested day edits ${randomUUID().slice(0, 8)}`;
+  const booking = bookingRequestSchema.parse(
+    (
+      await read<{ bookingRequest: unknown }>(
+        await page.request.post(new URL("booking-requests", api).href, {
+          data: {
+            submissionKey: randomUUID(),
+            eventType: eventName,
+            contactName: "Isabel Rivera",
+            phoneNumber: "09171234567",
+            timeZone: "Asia/Manila",
+            requestedDays: [
+              {
+                date: "2032-08-09",
+                startsAt: "2032-08-09T02:00:00Z",
+                endsAt: "2032-08-09T08:00:00Z",
+              },
+              { date: "2032-08-10" },
+            ],
+          },
+        }),
+      )
+    ).bookingRequest,
+  );
+  const itinerary = page
+    .locator(".customer-itinerary")
+    .filter({ hasText: eventName });
+  const rows = itinerary.locator(".customer-day");
+  const editor = page.getByRole("dialog", { name: "Edit event day" });
+  const pencil = (index: number) =>
+    rows.nth(index).getByRole("button", { name: /Edit event day/ });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/events");
+  await expect(rows).toHaveCount(2);
+  await pencil(0).click();
+  await editor.getByLabel("Proposed date").fill("2032-08-10");
+  await editor.getByRole("button", { name: "Save new date" }).click();
+  await expect(editor.getByRole("alert")).toContainText("already requested");
+  await editor.getByLabel("Proposed date").fill("2032-08-11");
+  await editor.getByRole("button", { name: "Save new date" }).click();
+  await expect(editor).toHaveCount(0);
+
+  const updated = await read<{ bookingRequest: unknown }>(
+    await page.request.get(new URL(`booking-requests/${booking.id}`, api).href),
+  );
+  const moved = bookingRequestSchema
+    .parse(updated.bookingRequest)
+    .eventDays.find(({ id }) => id === booking.eventDays[0]!.id);
+  expect(moved).toMatchObject({ date: "2032-08-11", status: "requested" });
+  expect(new Date(moved!.startsAt!).toISOString()).toBe(
+    "2032-08-11T02:00:00.000Z",
+  );
+
+  await pencil(1).click();
+  await editor.getByLabel("Cancel this day").check();
+  await editor.getByRole("button", { name: "Cancel event day" }).click();
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().locator("time")).toHaveAttribute(
+    "datetime",
+    "2032-08-10",
+  );
+  await expect(
+    itinerary.getByText("Change pending", { exact: true }),
+  ).toHaveCount(0);
+  const finished = await read<{ bookingRequest: unknown }>(
+    await page.request.get(new URL(`booking-requests/${booking.id}`, api).href),
+  );
+  expect(bookingRequestSchema.parse(finished.bookingRequest).eventDays).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: booking.eventDays[0]!.id,
+        status: "cancelled",
+      }),
+      expect.objectContaining({
+        id: booking.eventDays[1]!.id,
+        status: "requested",
+        date: "2032-08-10",
+      }),
+    ]),
+  );
 });

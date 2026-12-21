@@ -38,7 +38,6 @@ import {
   bookingRequestLabel,
   BookingStatusBadge,
 } from "./BookingRequestDisplay";
-import { BookingStatusHistory } from "./BookingStatusHistory";
 
 const sections = [
   { value: "overview", label: "Overview" },
@@ -325,19 +324,6 @@ export function BookingDetails({
                       </dl>
                     </div>
                   </details>
-                  <BookingStatusHistory
-                    id={item.id}
-                    admin={false}
-                    revision={item.updatedAt}
-                    timeZone={item.timeZone}
-                    className="inquiry-brief-details booking-history"
-                    summary={
-                      <>
-                        <Icon name="clock" size={17} /> Request history{" "}
-                        <Icon name="chevron" size={16} />
-                      </>
-                    }
-                  />
                 </div>
               </div>
               <p className="booking-details-record">

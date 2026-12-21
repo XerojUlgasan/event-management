@@ -67,7 +67,7 @@ function BookingCards({
 }) {
   const { notify, notifyError } = useNotifications();
   const eventsPage = useRef<HTMLDivElement>(null);
-  const detailsOpener = useRef<HTMLButtonElement | null>(null);
+  const detailsOpener = useRef<HTMLElement | null>(null);
   const mounted = useRef(true);
   const generation = useRequestGeneration();
   const loadedOptionsRevision = useRef<number | null>(null);
@@ -330,9 +330,11 @@ function BookingCards({
           <CustomerEventTimeline
             items={items}
             now={now}
+            onSaved={saveItem}
             onDetails={(item, opener, section, dayId) => {
               setInitialDayId(dayId);
-              detailsOpener.current = opener;
+              detailsOpener.current =
+                opener.closest("details")?.querySelector("summary") ?? opener;
               setCancelError("");
               setInitialSection(section);
 
