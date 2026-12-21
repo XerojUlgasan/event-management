@@ -25,6 +25,7 @@
     "format": "prettier --write . && pnpm lint:fix",
     "format:check": "pnpm lint && prettier --check .",
     "check:guidance": "node context-factory/tools/check-guidance.mjs",
+    "check:impact": "node context-factory/tools/check-impact.mjs",
     "check:design": "node scripts/check-design.mjs",
     "agents:sync": "node scripts/sync-agents.mjs",
     "db:up": "pnpm --filter @event-management/api db:up",
@@ -44,7 +45,7 @@
     "prod:supabase:deploy": "node scripts/deploy-supabase.mjs",
     "build:edge": "pnpm --filter @event-management/api build:edge",
     "check:web-structure": "node scripts/check-web-structure.mjs",
-    "test:guidance": "node --test context-factory/tools/check-guidance.test.mjs",
+    "test:guidance": "node --test context-factory/tools/check-guidance.test.mjs context-factory/tools/check-impact.test.mjs",
     "worker:background-jobs": "pnpm --filter @event-management/api worker:background-jobs"
   },
   "devDependencies": {

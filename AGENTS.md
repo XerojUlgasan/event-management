@@ -2,9 +2,18 @@
 
 Start with the [task router](context-factory/README.md). Read the area and workflow guides that match the task. Recheck the route when scope changes.
 
+## Mandatory impact analysis
+
+These rules apply to every agent, including delegated and returning agents, even for a one-line change.
+
+1. **Investigate before planning or editing.** Follow the [impact analysis](context-factory/README.md#mandatory-impact-analysis) first. Trace direct callers, indirect effects and separate implementations of the same behavior. Show the user the impact map before proposing a plan, assigning changes or writing files.
+2. **Notify the user immediately** whenever another area is affected or may be affected, even during review or testing. Name the area, evidence, consequence and proposed action in chat before proceeding. Never defer notice to the final report.
+3. **If unsure, stop, ask the user and wait.** Do not decide scope, behavior or permissions for them. Notification alone never authorizes extra work.
+4. **Verify every mapped area.** For edits, run `pnpm check:impact --before` before planning or writing and `pnpm check:impact` against the final evidence. No completion claim with a missing area, unresolved decision, failed check or unverified effect.
+
 ## Standing rules
 
-1. Establish the requested outcome and authorization. Planning, investigation, and review stay read-only unless changes are authorized. Continue routine authorized work; ask about missing business decisions that affect correctness.
+1. Establish the requested outcome and authorization. Planning, investigation, and review stay read-only unless changes are authorized. Continue only within confirmed scope.
 2. Inspect the branch, revision, working-tree changes, relevant source, callers, configuration, contracts, and tests before editing. Preserve unrelated work. Use current source and tests to establish implemented behavior and confirm runtime claims against the relevant environment.
 3. Understand ownership and constraints, make the scoped change, then verify it with a check that could expose the relevant mistake. Keep contracts and callers coherent. Use `pnpm` and inspect actual package scripts before running commands.
 4. Check documentation impact at startup and completion. Follow affected links and incoming mentions. Keep contributor guidance focused on where to work, how to make changes, and how to verify them. Use workspace package scripts and environment examples for commands and configuration.

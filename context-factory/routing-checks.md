@@ -2,8 +2,14 @@
 
 For contributor-guidance changes, walk each affected row from [AGENTS.md](../AGENTS.md) through the [task router](README.md). Read the selected references to verify they give the procedure in the row.
 
+Every row starts with [mandatory impact analysis](README.md#mandatory-impact-analysis). Check notification timing and the stop condition as well as the selected routes.
+
 | Scenario | Expected route and completion boundary |
 | --- | --- |
+| Plan a change to a rule used by a form and separately by an AI tool | Investigate both paths and downstream readers before planning. Immediately tell the user about the tool and other effects. Show source, action and expected check for each path. Stay read-only for planning. |
+| QA discovers an unclear effect on historical records after editing | Immediately explain the impact, stop and ask the user. Wait for their decision. Retain prior rows, update the map, repeat the pre-change check and verify both old and new records as agreed. |
+| Delegate finds another consumer, or a review finds no proof for it | Relay the notice to the user immediately. Reconcile the unchanged consumer with the map and require evidence before claiming completion. |
+| One-line change with no additional impact | Show the searched paths and evidence for the boundary. Check the single mapped target before edits and verify it afterward. |
 | Explain package saving, no edits | API structure + frontend client layers. Explain actual request/service/query/result; no changes or invented generated client. |
 | CSS-only adjustment, mock page, shared color | Frontend + packages → project structure + mandatory reuse → relevant styling/theme/UI references. Inspect exports/stories/tokens; complete reuse audit and rendered checks. |
 | Organizer or platform workspace navigation | Frontend + packages → project structure, pages and application structure, and mandatory reuse. Walk links across documents and check direct record URLs, reload, and Back. Check authorization in the corresponding API. |
@@ -24,5 +30,7 @@ For contributor-guidance changes, walk each affected row from [AGENTS.md](../AGE
 | Resume unfinished work | Compare the issue, PR, or handoff with current Git state and verification evidence. Select the guides for the remaining task. Preserve unfinished work and authorization limits. |
 
 ## Checks
+
+For the impact procedure, run the example in the [router](README.md#mandatory-impact-analysis) through `pnpm check:impact --before` without results and `pnpm check:impact` with results. Check that omitting an unchanged consumer's result fails. These commands check the supplied records, not the completeness of discovery or actual chat delivery.
 
 Run `pnpm check:guidance` for links/anchors, metadata, reachability, obsolete paths, and required routing edges. Run `pnpm test:guidance` for valid and deliberately broken fixtures. Neither executes application behavior or guarantees future compliance. For relocated QA helpers, check syntax and `--help` without authenticating or opening a DB connection.

@@ -5,6 +5,8 @@ description: Create or rewrite implementation, bug, spike, and Epic tickets with
 
 # Tickets
 
+Complete the [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before drafting a plan or ticket. Carry the confirmed boundaries into scope and include verification for each affected workflow. Ask the user before resolving any unknown.
+
 Establish scope from approved requirements and current source, including route schemas, services, and tests. Trace actual screen/API/persistence before claiming an implemented capability. Use [QA](../qa/SKILL.md) for authorized reproduction evidence.
 
 ## Choose one format
