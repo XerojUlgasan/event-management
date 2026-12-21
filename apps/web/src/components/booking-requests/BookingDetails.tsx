@@ -12,7 +12,7 @@ import {
   Tabs,
   useNotifications,
 } from "@event-management/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   getMyBookingRequest,
@@ -53,6 +53,7 @@ const sections = [
 export function BookingDetails({
   item,
   initialSection = "overview",
+  initialQuotationDayId,
   onClose,
   onRestoreFocus,
   onOpenChat,
@@ -61,6 +62,7 @@ export function BookingDetails({
 }: {
   item: BookingRequest;
   initialSection?: "overview" | "quotation";
+  initialQuotationDayId?: string;
   onClose: () => void;
   onRestoreFocus: () => void;
   onOpenChat?: (bookingId: string) => void;
@@ -69,15 +71,19 @@ export function BookingDetails({
 }) {
   const [pageTab, setPageTab] = useState<string>(initialSection);
 
-  const [selectedDayId, setSelectedDayId] = useState(
-    () =>
-      [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0]?.id ??
-      "",
+  const [selection, setSelection] = useState(() => ({
+    dayId: initialQuotationDayId,
+    findingQuotation:
+      initialSection === "quotation" && item.eventDays.length > 1,
+  }));
+
+  const orderedDays = useMemo(
+    () => [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date)),
+    [item.eventDays],
   );
 
   const selectedDay =
-    item.eventDays.find((day) => day.id === selectedDayId) ??
-    [...item.eventDays].sort((a, b) => a.date.localeCompare(b.date))[0];
+    orderedDays.find((day) => day.id === selection.dayId) ?? orderedDays[0];
 
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
@@ -98,6 +104,49 @@ export function BookingDetails({
   }, [onRestoreFocus]);
 
   useEffect(() => {
+    if (!selection.findingQuotation || !selectedDay) return;
+
+    let active = true;
+    const preferredDayId = selectedDay.id;
+
+    async function findQuotationDay() {
+      const dayIds = new Set([
+        preferredDayId,
+        ...orderedDays.map(({ id }) => id),
+      ]);
+
+      let dayId = preferredDayId;
+
+      for (const candidateId of dayIds) {
+        const quote = await getLatestSentQuotation(
+          item.id,
+          false,
+          candidateId,
+        ).catch(() => null);
+
+        if (!active) return;
+
+        if (quote) {
+          dayId = candidateId;
+          break;
+        }
+      }
+
+      setSelection((current) =>
+        current.findingQuotation ? { dayId, findingQuotation: false } : current,
+      );
+    }
+
+    void findQuotationDay();
+
+    return () => {
+      active = false;
+    };
+  }, [item.id, orderedDays, selectedDay, selection.findingQuotation]);
+
+  useEffect(() => {
+    if (pageTab !== "overview") return;
+
     let active = true;
 
     if (!selectedDay) {
@@ -119,7 +168,7 @@ export function BookingDetails({
     return () => {
       active = false;
     };
-  }, [item.id, selectedDay?.id]);
+  }, [item.id, pageTab, selectedDay?.id]);
 
   useEffect(() => {
     if (pageTab === "quotation" && focusQuotation.current) {
@@ -181,7 +230,17 @@ export function BookingDetails({
           variant="underline"
           className="event-drawer-tabs"
           active={pageTab}
-          onChange={setPageTab}
+          onChange={(tab) => {
+            setPageTab(tab);
+
+            if (tab !== "quotation") {
+              setSelection((current) =>
+                current.findingQuotation
+                  ? { ...current, findingQuotation: false }
+                  : current,
+              );
+            }
+          }}
           aria-label="Booking sections"
           items={sections}
         />
@@ -191,15 +250,18 @@ export function BookingDetails({
               <Select
                 {...props}
                 value={selectedDay?.id ?? ""}
-                onChange={(event) => setSelectedDayId(event.target.value)}
+                onChange={(event) =>
+                  setSelection({
+                    dayId: event.target.value,
+                    findingQuotation: false,
+                  })
+                }
               >
-                {[...item.eventDays]
-                  .sort((a, b) => a.date.localeCompare(b.date))
-                  .map((day) => (
-                    <option key={day.id} value={day.id}>
-                      {bookingDate(day.date)}
-                    </option>
-                  ))}
+                {orderedDays.map((day) => (
+                  <option key={day.id} value={day.id}>
+                    {bookingDate(day.date)}
+                  </option>
+                ))}
               </Select>
             )}
           </FormField>
@@ -345,14 +407,18 @@ export function BookingDetails({
               admin={false}
             />
           )}
-          {pageTab === "quotation" && selectedDay && (
-            <Quotations
-              bookingId={item.id}
-              eventDayId={selectedDay.id}
-              eventDate={selectedDay.date}
-              admin={false}
-            />
-          )}
+          {pageTab === "quotation" &&
+            selectedDay &&
+            (selection.findingQuotation ? (
+              <p role="status">Finding a quotation…</p>
+            ) : (
+              <Quotations
+                bookingId={item.id}
+                eventDayId={selectedDay.id}
+                eventDate={selectedDay.date}
+                admin={false}
+              />
+            ))}
         </div>
       </div>
     </NativeDialog>,

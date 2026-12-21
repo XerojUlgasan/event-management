@@ -6,7 +6,7 @@ Give each event day a specific date. Choose that day's venue, package and servic
 
 Open **My events** or **Event details** in Messages to see each day's details and schedule. A package or service can appear on more than one day. Each day has its own quote versions and schedule status. For example, Friday can be scheduled while Saturday is still in planning.
 
-Open a quote from its message or notification to see the exact version sent for that day. Select a day when viewing quotations from the booking. Older versions retain their quoted names and prices.
+Open a quote from its message or notification to see the exact version sent for that day. In **My events**, **View quotation** opens the card’s date when it has a current offer and checks the other days for a sent quote when needed. Use the day selector to review another date. Older versions retain their quoted names and prices.
 
 When booking through the assistant, check the review before giving permission to submit. If you correct a detail, check the revised review first.
 

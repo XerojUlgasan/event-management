@@ -88,6 +88,7 @@ export function CustomerEventTimeline({
     item: BookingRequest,
     opener: HTMLButtonElement,
     section: "overview" | "quotation",
+    quotationDayId?: string,
   ) => void;
   onOpenChat?: (bookingId: string) => void;
 }) {
@@ -175,7 +176,12 @@ export function CustomerEventTimeline({
                     <Button
                       aria-haspopup="dialog"
                       onClick={(event) =>
-                        onDetails(item, event.currentTarget, "quotation")
+                        onDetails(
+                          item,
+                          event.currentTarget,
+                          "quotation",
+                          day?.id,
+                        )
                       }
                       aria-label={`View quotation for ${label}`}
                     >

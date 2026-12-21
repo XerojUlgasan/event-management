@@ -86,17 +86,17 @@ const json = (data, status = 200) =>
   });
 
 function fakeFetch(url, options = {}) {
-  const path = new URL(url).pathname;
+  const { pathname: path, search, searchParams } = new URL(url);
   const method = options.method ?? "GET";
   requests.push({
     path,
     method,
     body: options.body,
-    search: new URL(url).search,
+    search,
   });
 
   if (scenario.intercept) {
-    const result = scenario.intercept(path, method, options);
+    const result = scenario.intercept(path, method, options, searchParams);
 
     if (result) return result;
   }
@@ -477,6 +477,72 @@ for (const [status, salesMilestone, badge, editable] of [
 
     if (!editable) assert.doesNotMatch(dialog.textContent, /not reserved/);
 
+    assert.deepEqual(writes(), []);
+  });
+}
+
+for (const sentDayId of ["shown-day", "earlier-day"]) {
+  test(`My events opens a quotation on ${sentDayId} when it holds the sent offer`, async () => {
+    const booking = {
+      ...submittedBooking,
+      id: "booking-1",
+      eventType: "Wedding",
+      status: "accepted",
+      salesMilestone: "quote_sent",
+      timeZone: "Asia/Manila",
+      submittedAt: time,
+      createdAt: time,
+      updatedAt: time,
+      eventDays: [
+        {
+          ...quotedDay("2026-11-20"),
+          id: "earlier-day",
+          status: "requested",
+        },
+        {
+          ...quotedDay("2099-12-05"),
+          id: "shown-day",
+          status: "requested",
+        },
+      ],
+    };
+    scenario = {
+      intercept(path, _method, _options, query) {
+        if (path === "/v1/booking-requests/mine")
+          return json({ bookingRequests: [booking], nextCursor: null });
+
+        if (path === "/v1/booking-requests/booking-1/quotations") {
+          const eventDayId = query.get("eventDayId");
+          const currentOffer =
+            eventDayId === sentDayId ? { ...quotation(), eventDayId } : null;
+
+          return json({
+            eventDayId,
+            currentOffer,
+            quotations: currentOffer ? [currentOffer] : [],
+            nextCursor: null,
+          });
+        }
+      },
+    };
+    await render(BookingList);
+    assert.equal(
+      container.querySelector("article time").dateTime,
+      "2099-12-05",
+    );
+    const opener = button("View quotation");
+    opener.focus();
+    await click("View quotation");
+
+    const dialog = document.querySelector("dialog[open]");
+    assert.equal(dialog.querySelector("select").value, sentDayId);
+    assert.match(dialog.textContent, /Quote total/);
+    assert.equal(
+      document.activeElement,
+      dialog.querySelector('[role="tabpanel"]'),
+    );
+    await click("Close request details");
+    assert.equal(document.activeElement, opener);
     assert.deepEqual(writes(), []);
   });
 }
