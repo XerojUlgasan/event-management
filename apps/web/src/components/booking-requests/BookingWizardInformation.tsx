@@ -1,4 +1,4 @@
-import { FormField, Input, Textarea } from "@event-management/ui";
+import { FormField, Input } from "@event-management/ui";
 import {
   MAX_CONTACT_NAME_LENGTH,
   MAX_EVENT_TYPE_LENGTH,
@@ -7,6 +7,7 @@ import {
 } from "@event-management/contracts/limits/booking-requests";
 import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
 import { useId } from "react";
+import { BookingNoteField } from "./BookingNoteField";
 import "../../styles/booking-requests/booking-wizard-information.css";
 
 export type InfoData = {
@@ -231,29 +232,24 @@ export function BookingWizardInformation({
             />
           )}
         </FormField>
-        <FormField
+        <BookingNoteField
+          subject="special requests"
+          caption="Special requests"
           label="Special requests (optional)"
           error={
             validate &&
-            data.specialRequests.trim().length > MAX_SPECIAL_REQUESTS_LENGTH
+            (data.specialRequests.includes("\0") ||
+              data.specialRequests.trim().length > MAX_SPECIAL_REQUESTS_LENGTH)
               ? "Check the note length."
               : undefined
           }
-        >
-          {(props) => (
-            <Textarea
-              {...props}
-              rows={1}
-              name="requests"
-              placeholder="Anything we should know?"
-              maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-              value={data.specialRequests}
-              onChange={(event) =>
-                update({ specialRequests: event.target.value })
-              }
-            />
-          )}
-        </FormField>
+          rows={2}
+          name="requests"
+          placeholder="Anything we should know?"
+          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+          value={data.specialRequests}
+          onChange={(specialRequests) => update({ specialRequests })}
+        />
       </div>
     </div>
   );

@@ -9,6 +9,12 @@ const iconPaths = {
       <rect x="14" y="14" width="7" height="7" rx="2" />
     </>
   ),
+  note: (
+    <path d="M14 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9l-7 7ZM14 21v-5a2 2 0 0 1 2-2h5M7 8h10M7 12h5" />
+  ),
+  noteAdd: (
+    <path d="M14 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9l-7 7ZM14 21v-5a2 2 0 0 1 2-2h5M7 10h6m-3-3v6" />
+  ),
   calendar: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />

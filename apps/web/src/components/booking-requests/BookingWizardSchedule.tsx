@@ -5,10 +5,10 @@ import {
   Icon,
   Input,
   NativeDialog,
-  Textarea,
 } from "@event-management/ui";
 import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import { BookingNoteField } from "./BookingNoteField";
 import { InquiryDatePicker, shiftInquiryDate } from "./InquiryDatePicker";
 import {
   dateError,
@@ -68,7 +68,7 @@ export function dayError(day: Day, days: Day[], index: number): string {
     day.notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH ||
     day.notes.includes("\0")
   )
-    return "Check the day notes.";
+    return "Check the note.";
 
   return "";
 }
@@ -437,17 +437,13 @@ function Editor({
             />
           )}
         </FormField>
-        <FormField label="Day notes (optional)">
-          {(field) => (
-            <Textarea
-              {...field}
-              rows={2}
-              maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-              value={day.notes}
-              onChange={(e) => update({ notes: e.currentTarget.value })}
-            />
-          )}
-        </FormField>
+        <BookingNoteField
+          label="Note (optional)"
+          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+          placeholder="Add a note for this date…"
+          value={day.notes}
+          onChange={(notes) => update({ notes })}
+        />
       </div>
       {error && (
         <p className="schedule-error" tabIndex={-1} role="alert">

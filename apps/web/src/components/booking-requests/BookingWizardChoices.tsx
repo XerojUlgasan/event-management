@@ -6,7 +6,6 @@ import {
   Icon,
   Input,
   SearchField,
-  Textarea,
 } from "@event-management/ui";
 import {
   MAX_BOOKING_ADDON_HOURS,
@@ -18,6 +17,7 @@ import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import type { InquirySelections } from "../../lib/services/salikha/storefront-intent";
 import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
 import { servicePricingLabels } from "../../lib/utils/formatting/money";
+import { BookingNoteField } from "./BookingNoteField";
 import "../../styles/booking-requests/booking-wizard-choices.css";
 
 const find = (
@@ -317,87 +317,83 @@ export function BookingWizardChoices({
                         </span>
                       </label>
                       {collection === "services" && entry && (
-                        <div className="choice-service-fields">
-                          <FormField
-                            label={`${base != null ? "Extra hours" : "Total hours"} for ${item.name}`}
-                            description={
-                              base != null
-                                ? `${base} hours included · ${entry.requestedHours ?? defaultHours(item)} total`
-                                : "Enter whole hours, starting at 1."
-                            }
-                            error={
-                              error ===
-                              `Enter valid whole hours for ${entry.name}.`
-                                ? error
-                                : undefined
-                            }
-                          >
-                            {(props) => (
-                              <Input
-                                {...props}
-                                type="number"
-                                min={base != null ? 0 : 1}
-                                max={
-                                  base != null
-                                    ? MAX_BOOKING_ADDON_HOURS - base
-                                    : MAX_BOOKING_ADDON_HOURS
-                                }
-                                step={1}
-                                value={
-                                  base != null
-                                    ? entry.requestedHours === ""
-                                      ? ""
-                                      : String(
-                                          Number(
-                                            entry.requestedHours ??
-                                              defaultHours(item),
-                                          ) - base,
-                                        )
-                                    : (entry.requestedHours ??
-                                      defaultHours(item))
-                                }
-                                onChange={(event) =>
-                                  update(item.id, {
-                                    requestedHours:
-                                      event.target.value === ""
-                                        ? ""
-                                        : base != null
-                                          ? String(
-                                              Number(event.target.value) + base,
-                                            )
-                                          : event.target.value,
-                                  })
-                                }
-                              />
-                            )}
-                          </FormField>
-                          {isIncluded && (
-                            <p>
-                              The organizer will confirm any extra hours and
-                              charges.
-                            </p>
-                          )}
-                          <FormField
+                        <>
+                          <BookingNoteField
+                            subject={item.name}
+                            name={`notes-${item.id}`}
                             label={`Notes for ${item.name} (optional)`}
                             error={
                               error === `Check the notes for ${entry.name}.`
                                 ? error
                                 : undefined
                             }
-                          >
-                            {(props) => (
-                              <Textarea
-                                {...props}
-                                rows={2}
-                                maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-                                value={entry.notes ?? ""}
-                                onChange={(event) =>
-                                  update(item.id, { notes: event.target.value })
-                                }
-                              />
+                            maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                            value={entry.notes ?? ""}
+                            onChange={(notes) => update(item.id, { notes })}
+                          />
+                          <div className="choice-service-fields">
+                            <FormField
+                              label={`${base != null ? "Extra hours" : "Total hours"} for ${item.name}`}
+                              description={
+                                base != null
+                                  ? `${base} hours included · ${entry.requestedHours ?? defaultHours(item)} total`
+                                  : "Enter whole hours, starting at 1."
+                              }
+                              error={
+                                error ===
+                                `Enter valid whole hours for ${entry.name}.`
+                                  ? error
+                                  : undefined
+                              }
+                            >
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  type="number"
+                                  min={base != null ? 0 : 1}
+                                  max={
+                                    base != null
+                                      ? MAX_BOOKING_ADDON_HOURS - base
+                                      : MAX_BOOKING_ADDON_HOURS
+                                  }
+                                  step={1}
+                                  value={
+                                    base != null
+                                      ? entry.requestedHours === ""
+                                        ? ""
+                                        : String(
+                                            Number(
+                                              entry.requestedHours ??
+                                                defaultHours(item),
+                                            ) - base,
+                                          )
+                                      : (entry.requestedHours ??
+                                        defaultHours(item))
+                                  }
+                                  onChange={(event) =>
+                                    update(item.id, {
+                                      requestedHours:
+                                        event.target.value === ""
+                                          ? ""
+                                          : base != null
+                                            ? String(
+                                                Number(event.target.value) +
+                                                  base,
+                                              )
+                                            : event.target.value,
+                                    })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            {isIncluded && (
+                              <p>
+                                The organizer will confirm any extra hours and
+                                charges.
+                              </p>
                             )}
-                          </FormField>
-                        </div>
+                          </div>
+                        </>
                       )}
                     </div>
                   );

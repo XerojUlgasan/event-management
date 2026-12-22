@@ -385,29 +385,17 @@ function WorkflowContent({
             {dayCommand.kind === "add" ||
             dayCommand.kind === "edit" ||
             dayCommand.kind === "move" ? (
-              <>
-                <h2>
-                  {dayCommand.kind === "add"
-                    ? "Add event day"
-                    : dayCommand.kind === "move"
-                      ? "Move event day"
-                      : "Edit event day"}
-                </h2>
-                {day && (
-                  <p className="inquiry-secondary">{bookingDate(day.date)}</p>
-                )}
-                <InquiryDayEditor
-                  organizerId={organizerId}
-                  inquiryId={inquiryId}
-                  state={state}
-                  day={day}
-                  move={dayCommand.kind === "move"}
-                  pending={pending}
-                  feedback={feedback("days")}
-                  onSave={(action) => void save("days", action)}
-                  onCancel={() => openDayCommand(undefined)}
-                />
-              </>
+              <InquiryDayEditor
+                organizerId={organizerId}
+                inquiryId={inquiryId}
+                state={state}
+                day={day}
+                move={dayCommand.kind === "move"}
+                pending={pending}
+                feedback={feedback("days")}
+                onSave={(action) => void save("days", action)}
+                onCancel={() => openDayCommand(undefined)}
+              />
             ) : dayCommand.kind === "cancel-booking" ? (
               <>
                 <h2>Cancel booking</h2>

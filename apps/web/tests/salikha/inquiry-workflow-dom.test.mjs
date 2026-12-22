@@ -1017,7 +1017,15 @@ test("inquiry Overview and Planning workflows", async (t) => {
         await click("Move day", planning());
         const form = container.querySelector(".planning-day-editor");
         assert.equal(form.elements.date_and_crew.disabled, true);
-        await changeClock(form.elements.date, "2099-03-09");
+
+        const pickDate = async (number) =>
+          act(async () =>
+            [...form.querySelectorAll('[role="grid"] button')]
+              .find((item) => item.textContent === String(number))
+              .click(),
+          );
+
+        await pickDate(9);
         const count = requests.length;
         await submit(form);
         assert.equal(requests.length, count);
@@ -1027,12 +1035,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
         for (const group of groups)
           await act(async () => form.elements[group].click());
 
-        await act(async () => {
-          form.elements.date.value = "2099-03-10";
-          form.elements.date.dispatchEvent(
-            new Event("input", { bubbles: true }),
-          );
-        });
+        await pickDate(10);
+        await pickDate(10);
 
         for (const group of groups) {
           assert.equal(form.elements[group].checked, false);

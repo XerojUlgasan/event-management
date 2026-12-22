@@ -96,9 +96,14 @@
 }
 .schedule-extra {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
   gap: 0.8rem;
   padding: 0 1rem 1rem;
+}
+.schedule-extra > .booking-note-trigger {
+  min-block-size: 3rem;
+  min-inline-size: 3rem;
 }
 .schedule-error {
   margin: 0.5rem 1rem;
@@ -188,9 +193,6 @@
   .schedule-part + .schedule-part {
     border-left: 0;
     border-top: 1px solid var(--border-subtle);
-  }
-  .schedule-extra {
-    grid-template-columns: 1fr;
   }
   .schedule-presets {
     grid-template-columns: repeat(4, minmax(0, 1fr));

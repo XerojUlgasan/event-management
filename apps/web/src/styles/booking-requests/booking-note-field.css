@@ -1,0 +1,58 @@
+.booking-note-row,
+.planning-move-check.booking-note-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+}
+.booking-note-trigger.ui-button-plain {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-inline-size: var(--control-height-icon);
+  min-block-size: var(--control-height-icon);
+  padding: 0.5rem;
+  border-radius: var(--radius-control);
+  background: var(--transparent);
+  border: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.booking-note-trigger[data-filled="true"],
+.booking-note-trigger[aria-expanded="true"] {
+  color: var(--status-success-text);
+  background: var(--status-success-surface);
+}
+.booking-note-trigger:hover:not(:disabled) {
+  color: var(--brand-charcoal);
+  background: var(--surface-subtle);
+}
+.booking-note-panel {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+.booking-note-panel textarea {
+  width: 100%;
+  scroll-margin-block: 1rem;
+}
+.wizard-info__grid > .booking-note-trigger {
+  align-self: end;
+  justify-self: start;
+  min-block-size: 3rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--border-default);
+}
+
+.wizard-info__grid .booking-note-panel .ui-field > span:first-child,
+.preparation-fields .booking-note-panel .ui-field > span:first-child {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

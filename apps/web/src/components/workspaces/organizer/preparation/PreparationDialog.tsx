@@ -27,6 +27,7 @@ import {
   formatEnPhDate,
   formatEnPhDateTime,
 } from "../../../../lib/utils/formatting/dates";
+import { BookingNoteField } from "../../../booking-requests/BookingNoteField";
 
 type Task = EventPreparation["tasks"][number];
 
@@ -287,16 +288,27 @@ export function PreparationDialog({
             type: "datetime-local",
             defaultValue: localInput(item?.dueAt ?? null, timeZone),
           })}
-          <label className="preparation-required">
-            <Input
-              type="checkbox"
-              variant="plain"
-              name="required"
-              defaultChecked={item?.isRequired}
+          <div className="booking-note-row">
+            <label className="preparation-required">
+              <Input
+                type="checkbox"
+                variant="plain"
+                name="required"
+                defaultChecked={item?.isRequired}
+              />
+              Required
+            </label>
+            <BookingNoteField
+              caption="Private note"
+              privateNote
+              subject={task ? "this task" : "this requirement"}
+              label="Private note (optional)"
+              name="notes"
+              defaultValue={item?.notes ?? ""}
+              maxLength={PREPARATION_LIMITS.notes}
+              rows={3}
             />
-            Required
-          </label>
-          {longText("Notes", "notes", item?.notes, PREPARATION_LIMITS.notes)}
+          </div>
           {editor.kind === "requirement" && editor.item?.receivedAt && (
             <p className="preparation-receipt-detail">
               Received{" "}

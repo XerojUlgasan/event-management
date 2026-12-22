@@ -43,19 +43,26 @@ export function shiftInquiryDate(date: string, offset: number) {
 export function InquiryDatePicker({
   date,
   today,
+  range,
   name,
   label,
   onChange,
 }: {
   date: string;
   today: string;
+  range?: {
+    end: string;
+    label: string;
+    initialMonth: string;
+    onShortcut: (date: string) => void;
+  };
   name: string;
   label: string;
   onChange: (date: string) => void;
 }) {
   const monthId = useId();
   const gridId = useId();
-  const [cursor, setCursor] = useState(date);
+  const [cursor, setCursor] = useState(date || range?.initialMonth || today);
   const [expanded, setExpanded] = useState(false);
   const currentDay = useRef<HTMLButtonElement>(null);
   const focusDay = useRef(false);
@@ -73,9 +80,21 @@ export function InquiryDatePicker({
     }
   }, [cursor]);
 
-  function select(next: string) {
+  function select(next: string, shortcut = false) {
     setCursor(next);
-    onChange(next);
+
+    if (range && shortcut) range.onShortcut(next);
+    else onChange(next);
+  }
+
+  function rangePosition(key: string) {
+    if (!range || !date || range.end <= date) return undefined;
+
+    if (key === date) return "first";
+
+    if (key === range.end) return "last";
+
+    return key > date && key < range.end ? "middle" : undefined;
   }
 
   function moveMonth(amount: number) {
@@ -90,7 +109,7 @@ export function InquiryDatePicker({
       <legend>{label}</legend>
       <Input variant="plain" name={name} type="hidden" value={date} />
       <output className="inquiry-consultation-date-value">
-        {dateLabel(date)}
+        {range ? range.label : dateLabel(date)}
       </output>
       <Button
         className="inquiry-consultation-calendar-toggle"
@@ -101,7 +120,7 @@ export function InquiryDatePicker({
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >
-        {dateLabel(date)}
+        {range ? range.label : dateLabel(date)}
         <Icon name="chevron" size={14} />
       </Button>
       <div className="inquiry-consultation-options">
@@ -114,7 +133,7 @@ export function InquiryDatePicker({
               size="small"
               variant="secondary"
               aria-pressed={date === next}
-              onClick={() => select(next)}
+              onClick={() => select(next, true)}
             >
               {label}
             </Button>
@@ -157,7 +176,11 @@ export function InquiryDatePicker({
             <Icon name="chevron" size={16} />
           </Button>
         </div>
-        <table role="grid" aria-labelledby={monthId}>
+        <table
+          aria-multiselectable={range ? true : undefined}
+          role="grid"
+          aria-labelledby={monthId}
+        >
           <thead>
             <tr>
               {weekdays.map((day) => (
@@ -180,7 +203,11 @@ export function InquiryDatePicker({
                     const key = shiftInquiryDate(first, day - 1);
 
                     return (
-                      <td key={weekday} aria-selected={key === date}>
+                      <td
+                        key={weekday}
+                        aria-selected={key === date || key === range?.end}
+                        data-range={rangePosition(key)}
+                      >
                         <Button
                           variant="plain"
                           tabIndex={key === cursor ? 0 : -1}
