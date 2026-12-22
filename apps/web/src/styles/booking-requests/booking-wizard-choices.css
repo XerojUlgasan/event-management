@@ -91,6 +91,9 @@
   gap: 9px;
 }
 .choice-service {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--surface-base);
@@ -122,9 +125,19 @@
   flex: 1;
   min-width: 0;
 }
+.choice-service > .booking-note-trigger {
+  margin-inline-end: 0.625rem;
+}
+.choice-service > .booking-note-panel {
+  grid-row: 3;
+  padding: 0 12px 12px;
+  font-size: 13px;
+}
 .choice-service-fields {
+  grid-column: 1 / -1;
+  grid-row: 2;
   display: grid;
-  grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 12px;
   border-top: 1px solid var(--border-subtle);
@@ -154,9 +167,7 @@
   .choice-card-copy {
     padding-right: 34px;
   }
-  .choice-service-fields {
-    grid-template-columns: 1fr;
-  }
+
   .choice-service-select img {
     width: 42px;
     height: 42px;

@@ -701,16 +701,22 @@ test("load failure retries and failed form submission retains values", async () 
   assert.match(document.body.textContent, /Confirm venue/);
   await click("Add task");
   await fill("Task", "Book florist");
-  await fill("Notes", "Use local flowers");
+  const note = field("Private note (optional)");
+  assert.ok(note.closest("[hidden]"));
+  await click("Add private note for this task");
+  await fill("Private note (optional)", "Use local flowers");
+  await click("Edit private note for this task");
+  assert.ok(note.closest("[hidden]"));
   api.failNextWrite();
   await click("Save task");
   assert.match(document.body.textContent, /Save failed/);
   assert.equal(field("Task").value, "Book florist");
-  assert.equal(field("Notes").value, "Use local flowers");
+  assert.equal(note.value, "Use local flowers");
   const failed = lastAction(api);
   await click("Save task");
   assert.deepEqual(lastAction(api), failed);
   assert.equal(failed.kind, "add_task");
+  assert.equal(failed.notes, "Use local flowers");
 });
 
 test("requirement checkbox records receipt and reopens after reload", async () => {
@@ -740,7 +746,7 @@ test("requirement checkbox records receipt and reopens after reload", async () =
   assert.doesNotMatch(row("Guest list").textContent, /Overdue/);
   assert.match(row("Guest list").textContent, /Received at.*3:30 PM/);
   await click("Guest list");
-  assert.equal(field("Notes").value, "Keep private");
+  assert.equal(field("Private note (optional)").value, "Keep private");
   assert.ok(
     document.querySelector('dialog time[datetime="2026-12-09T07:30:00.000Z"]'),
   );
@@ -823,7 +829,7 @@ test("task and requirement editors send their fields in the event time zone", as
   const api = backend();
   await render();
   await click("Confirm venue");
-  assert.equal(field("Notes").value, "Call owner");
+  assert.equal(field("Private note (optional)").value, "Call owner");
   await fill("Task", "Confirm venue access");
   await fill("Due date and time", "2026-12-11T10:15");
   await click("Save task");
@@ -839,7 +845,9 @@ test("task and requirement editors send their fields in the event time zone", as
   });
   await click("Customer Requirements");
   await click("Guest list");
-  assert.equal(field("Notes").value, "Keep private");
+  await click("Edit private note for this requirement");
+  assert.equal(field("Private note (optional)").value, "Keep private");
+  await click("Edit private note for this requirement");
   await fill("Requirement", "Final guest list");
   await fill("Deadline", "2026-12-11T14:00");
   await click("Save requirement");

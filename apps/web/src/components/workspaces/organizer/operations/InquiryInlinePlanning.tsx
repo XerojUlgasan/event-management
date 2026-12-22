@@ -7,13 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  Badge,
-  Button,
-  CatalogThumbnail,
-  FormField,
-  Input,
-} from "@event-management/ui";
+import { Badge, Button, FormField, Input } from "@event-management/ui";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import {
   applicableInquiryDayChecks,
@@ -25,21 +19,22 @@ import {
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
-import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
-import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
+import {
+  CatalogExamples,
+  ClockField,
+  durations,
+  endAfter,
+} from "./InquiryDayFields";
+
 import {
   localInput,
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
-import {
-  formatClockTime,
-  formatEnPh,
-} from "../../../../lib/utils/formatting/dates";
+import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { InquiryEventDayCard } from "./InquiryEventDayCard";
 import { formatWorkflowValue, type DayCommand } from "./InquiryPlanning";
-import "../../../../styles/workspaces/organizer/inquiry-inline-planning.css";
 
 type Day = InquiryWorkflow["days"][number];
 
@@ -74,13 +69,6 @@ const dayStatuses = {
   moved: "Moved",
   cancelled: "Cancelled",
 } as const;
-
-const durations = [2, 3, 4, 6];
-
-const quickTimes = {
-  start: ["09:00", "12:00", "15:00", "18:00"],
-  end: ["12:00", "15:00", "18:00", "21:00"],
-};
 
 const validClock = (value: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
@@ -197,12 +185,6 @@ function validateDraft(day: Day, zone: string, fields: DayFields) {
         cause instanceof Error ? cause.message : "Enter valid event times.",
     };
   }
-}
-
-function endAfter(start: string, hours: number) {
-  const [hour, minute] = start.split(":");
-
-  return `${String((Number(hour) + hours) % 24).padStart(2, "0")}:${minute}`;
 }
 
 type Write = {
@@ -376,98 +358,6 @@ function ServiceHours({
         />
       )}
     </FormField>
-  );
-}
-
-function ClockField({
-  field,
-  value,
-  readOnly,
-  error,
-  onChange,
-}: {
-  field: keyof Clocks;
-  value: string;
-  readOnly: boolean;
-  error?: string;
-  onChange: (value: string) => void;
-}) {
-  const label = field === "start" ? "Start time" : "End time";
-
-  return (
-    <div className="inquiry-inline-clock">
-      <FormField label={label} error={error}>
-        {(props) => (
-          <Input
-            {...props}
-            type="time"
-            name={field}
-            autoComplete="off"
-            value={value}
-            readOnly={readOnly}
-            onChange={(event) => onChange(event.currentTarget.value)}
-          />
-        )}
-      </FormField>
-      {!readOnly && (
-        <div
-          className="inquiry-inline-options"
-          role="group"
-          aria-label={`Quick ${label.toLowerCase()}`}
-        >
-          {quickTimes[field].map((time) => (
-            <Button
-              key={time}
-              size="small"
-              variant="secondary"
-              aria-pressed={time === value}
-              onClick={() => onChange(time)}
-            >
-              {formatClockTime(time)}
-            </Button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CatalogExamples({
-  organizerId,
-  inquiryId,
-  kind,
-}: {
-  organizerId: string;
-  inquiryId: string;
-  kind: "venue" | "service";
-}) {
-  const [photos, setPhotos] = useState<string[]>([]);
-
-  useEffect(() => {
-    let active = true;
-    getInquiryCatalog(organizerId, inquiryId, kind, "").then(
-      ({ items }) => {
-        if (active)
-          setPhotos(
-            items
-              .flatMap(({ photoUrl }) => (photoUrl ? [photoUrl] : []))
-              .slice(0, 2),
-          );
-      },
-      () => undefined,
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [organizerId, inquiryId, kind]);
-
-  return (
-    <span className="inquiry-inline-examples" aria-hidden="true">
-      {photos.map((photo, index) => (
-        <CatalogThumbnail key={index} src={catalogMediaSrc(photo)} />
-      ))}
-    </span>
   );
 }
 
@@ -1035,7 +925,9 @@ export function InquiryInlinePlanning({
                       : editable &&
                           (locked ||
                             (checks.length > 0 &&
-                              checks.every(({ blockedReason }) => blockedReason)))
+                              checks.every(
+                                ({ blockedReason }) => blockedReason,
+                              )))
                         ? "Locked"
                         : `${readiness.verified} of ${readiness.expectedCount} checked`}
                   </Badge>
@@ -1049,8 +941,8 @@ export function InquiryInlinePlanning({
                   readiness?.hasSelection &&
                   checks.length < readiness.expectedCount && (
                     <p>
-                      Some day checks are unavailable. Reopen Event details to try
-                      again.
+                      Some day checks are unavailable. Reopen Event details to
+                      try again.
                     </p>
                   )}
                 {editable && blockedReasons.length > 0 && (
@@ -1087,7 +979,10 @@ export function InquiryInlinePlanning({
                             disabled={!!check.blockedReason}
                             checked={!check.stale && check.status === "works"}
                             onChange={(event) =>
-                              void recordCheck(check, event.currentTarget.checked)
+                              void recordCheck(
+                                check,
+                                event.currentTarget.checked,
+                              )
                             }
                           />
                           <span>{checkLabels[check.group]}</span>

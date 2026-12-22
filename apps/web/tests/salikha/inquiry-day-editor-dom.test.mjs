@@ -79,7 +79,7 @@ test("day editor preserves that day's selections when changing its date", async 
           serviceId: "743eca12-23a4-48de-b293-ba4ceaaccf09",
           name: "DJ",
           requestedHours: 6,
-          notes: null,
+          notes: "Bring a second speaker",
           included: false,
         },
       ],
@@ -89,6 +89,9 @@ test("day editor preserves that day's selections when changing its date", async 
     };
     const secondId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
     globalThis.fetch = async (url) => {
+      if (new URL(url).pathname.endsWith("/catalog"))
+        return Response.json({ items: [], nextCursor: null });
+
       assert.ok(
         [day.id, secondId].includes(
           new URL(url).searchParams.get("eventDayId"),
@@ -125,8 +128,32 @@ test("day editor preserves that day's selections when changing its date", async 
         }),
       ),
     );
-    const date = host.querySelector('input[name="date"]');
-    date.value = "2099-03-02";
+
+    const choose = async (number) =>
+      act(async () =>
+        [...host.querySelectorAll('[role="grid"] button')]
+          .find((item) => item.textContent === String(number))
+          .click(),
+      );
+
+    assert.equal(host.querySelector('[name="setup"]'), null);
+    assert.equal(host.querySelector("textarea[placeholder]"), null);
+    await act(async () =>
+      host.querySelector('[aria-label="Edit note"]').click(),
+    );
+    assert.equal(host.querySelector("textarea[placeholder]").value, "Keep");
+    await act(async () =>
+      host.querySelector('[aria-label="Edit note"]').click(),
+    );
+    const serviceNote = host.querySelector(".day-service-fields textarea");
+    const serviceButton = host.querySelector('[aria-label="Edit note for DJ"]');
+    assert.ok(serviceNote.closest("[hidden]"));
+    await act(async () => serviceButton.click());
+    assert.equal(serviceNote.value, "Bring a second speaker");
+    await act(async () => serviceButton.click());
+    assert.ok(serviceNote.closest("[hidden]"));
+    await choose(2);
+    await choose(2);
     await act(async () =>
       host
         .querySelector("form")
@@ -146,9 +173,35 @@ test("day editor preserves that day's selections when changing its date", async 
         packageId: day.packageId,
         setup: "Indoor",
         notes: "Keep",
-        services: [{ serviceId: day.services[0].serviceId, requestedHours: 6 }],
+        services: [
+          {
+            serviceId: day.services[0].serviceId,
+            requestedHours: 6,
+            notes: "Bring a second speaker",
+          },
+        ],
       },
     });
+    await choose(3);
+    await act(async () =>
+      host
+        .querySelector('[aria-label="Quick start time"] button:last-child')
+        .click(),
+    );
+    await act(async () =>
+      host
+        .querySelector('[aria-label="Quick end time"] button:first-child')
+        .click(),
+    );
+    await act(async () =>
+      host
+        .querySelector("form")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    assert.equal(saved.day.startsAt, "2099-03-02T10:00:00.000Z");
+    assert.equal(saved.day.endsAt, "2099-03-03T04:00:00.000Z");
     assert.equal(host.textContent.includes("Add custom service"), false);
     assert.equal(host.textContent.includes("Use a custom venue"), false);
 
@@ -157,7 +210,15 @@ test("day editor preserves that day's selections when changing its date", async 
         item.textContent.includes(label),
       );
 
-    await act(async () => button("Remove package").click());
+    await choose(4);
+    await act(async () => button("6 hr").click());
+    assert.equal(host.querySelector('[name="end"]').value, "00:00");
+    assert.equal(host.querySelector('[data-range="first"]').textContent, "4");
+    assert.equal(host.querySelector('[data-range="last"]').textContent, "5");
+
+    await act(async () =>
+      host.querySelector('[aria-label="Remove package"]').click(),
+    );
     await act(async () => button("Use private package").click());
     await act(async () =>
       host
@@ -195,6 +256,59 @@ test("day editor preserves that day's selections when changing its date", async 
     );
     assert.equal(saved.eventDayId, secondId);
     assert.equal(saved.day.packageId, day.packageId);
+    await act(async () =>
+      root.render(
+        createElement(InquiryDayEditor, {
+          key: "move",
+          organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+          inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+          day: {
+            ...day,
+            status: "scheduled",
+            startsAt: "2099-03-01T10:00:00.000Z",
+            endsAt: "2099-03-01T13:00:00.000Z",
+          },
+          move: true,
+          state: { bookingTimeZone: "Asia/Manila" },
+          pending: false,
+          feedback: null,
+          onSave: (action) => {
+            saved = action;
+          },
+          onCancel() {},
+        }),
+      ),
+    );
+    await act(async () =>
+      host.querySelector('[role="grid"] button:not([disabled])').click(),
+    );
+
+    for (const checkbox of host.querySelectorAll(".planning-move-check input"))
+      await act(async () => checkbox.click());
+
+    const moveNote = host.querySelector('[name="date_and_crew-note"]');
+    const moveButton = host.querySelector(
+      '[aria-label="Add note for the Date and crew check"]',
+    );
+    assert.ok(moveNote.closest("[hidden]"));
+    await act(async () => moveButton.click());
+    await act(async () => {
+      moveNote.value = "Crew confirmed";
+      moveNote.dispatchEvent(new browser.Event("input", { bubbles: true }));
+    });
+    await act(async () => moveButton.click());
+    assert.ok(moveNote.closest("[hidden]"));
+    await act(async () =>
+      host
+        .querySelector("form")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    const move = inquiryWorkflowActionSchema.parse(saved);
+    assert.equal(move.kind, "move_day");
+    assert.equal(move.checks.date_and_crew.note, "Crew confirmed");
+    assert.equal(move.checks.services.note, null);
   } finally {
     if (root) await act(async () => root.unmount());
 

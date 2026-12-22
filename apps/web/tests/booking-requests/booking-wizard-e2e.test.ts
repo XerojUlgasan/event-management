@@ -58,6 +58,78 @@ async function scheduleDay(
   await page.getByRole("button", { name: "Done", exact: true }).click();
 }
 
+async function openTwoDaySchedule(page: Page, specialRequests?: string) {
+  await page.goto(`/o/${slug}/packages/dapithapon-sunset-dinner-reception`);
+  const bookButton = page.getByRole("button", { name: "Book a package" });
+  await expect(
+    bookButton.locator("xpath=ancestor::astro-island"),
+  ).not.toHaveAttribute("ssr", "");
+  await bookButton.click();
+  const wizard = page.getByRole("dialog", {
+    name: "Tell us about your event",
+  });
+  await wizard.getByRole("radio", { name: "Wedding" }).check();
+  await wizard
+    .getByLabel("Contact name")
+    .fill(`Booking E2E ${crypto.randomUUID()}`);
+  await wizard.getByLabel("Phone number").fill("09171234567");
+
+  if (specialRequests) {
+    const note = wizard.getByLabel("Special requests (optional)");
+    await expect(note).toBeHidden();
+    await wizard
+      .getByRole("button", { name: "Add note for special requests" })
+      .click();
+    await expect(note).toBeFocused();
+    await note.fill(specialRequests);
+    await note.press("Escape");
+    await expect(note).toBeHidden();
+    await expect(
+      wizard.getByRole("button", { name: "Edit note for special requests" }),
+    ).toBeFocused();
+  }
+
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Number of event days").fill("2");
+  await page.getByRole("button", { name: "Continue" }).click();
+}
+
+test("Schedule keeps optional notes separate for each day", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  page.setDefaultTimeout(10_000);
+  const api = await signIn(page, 0);
+
+  try {
+    await openTwoDaySchedule(page);
+    const schedule = page.getByRole("dialog");
+    const add = schedule.getByRole("button", { name: "Add note" });
+    const edit = schedule.getByRole("button", { name: "Edit note" });
+    const note = schedule.getByLabel("Note (optional)", { exact: true });
+    await expect(note).toBeHidden();
+    await add.click();
+    await expect(note).toBeFocused();
+    await note.fill("Bring flowers");
+    await note.press("Escape");
+    await expect(edit).toBeFocused();
+    await expect(note).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await schedule.getByRole("button", { name: /^Day 2/ }).click();
+    await add.click();
+    await expect(note).toHaveValue("");
+    await schedule.getByRole("button", { name: /^Day 1/ }).click();
+    await expect(edit).toHaveAttribute("aria-expanded", "false");
+    await edit.click();
+    await expect(note).toHaveValue("Bring flowers");
+    await note.fill("");
+    await add.click();
+    await expect(add).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    await page.request.post(new URL("auth/logout", api).href);
+  }
+});
+
 test("storefront package preselection survives two-day review and submission", async ({
   page,
 }) => {
@@ -66,23 +138,12 @@ test("storefront package preselection survives two-day review and submission", a
   const api = await signIn(page, 0);
 
   try {
-    await page.goto(`/o/${slug}/packages/dapithapon-sunset-dinner-reception`);
-    const bookButton = page.getByRole("button", { name: "Book a package" });
-    await expect(
-      bookButton.locator("xpath=ancestor::astro-island"),
-    ).not.toHaveAttribute("ssr", "");
-    await bookButton.click();
-    const wizard = page.getByRole("dialog", {
-      name: "Tell us about your event",
-    });
-    await wizard.getByRole("radio", { name: "Wedding" }).check();
-    await wizard
-      .getByLabel("Contact name")
-      .fill(`Booking E2E ${crypto.randomUUID()}`);
-    await wizard.getByLabel("Phone number").fill("09171234567");
-    await wizard.getByRole("button", { name: "Continue" }).click();
-    await page.getByLabel("Number of event days").fill("2");
-    await page.getByRole("button", { name: "Continue" }).click();
+    await openTwoDaySchedule(page, "Use the garden entrance");
+    await page.getByRole("button", { name: "Add note" }).click();
+    await page
+      .getByLabel("Note (optional)", { exact: true })
+      .fill("Bring flowers");
+    await page.getByRole("button", { name: "Edit note" }).click();
     await scheduleDay(page, "Tomorrow", true);
     await scheduleDay(page, "In a week", false);
     await page.getByRole("button", { name: "Continue" }).click();
@@ -106,10 +167,27 @@ test("storefront package preselection survives two-day review and submission", a
     await expect(shared).toBeChecked();
     await shared.uncheck();
     await shared.check();
+    const serviceNote = services.getByLabel(
+      `Notes for ${serviceName} (optional)`,
+    );
+    await expect(serviceNote).toBeHidden();
+    await services
+      .getByRole("button", { name: `Add note for ${serviceName}` })
+      .click();
+    await expect(serviceNote).toBeFocused();
+    await serviceNote.fill("Play during dinner");
+    await serviceNote.press("Escape");
+    await expect(serviceNote).toBeHidden();
     await page.getByRole("button", { name: "Review request" }).click();
     const review = page.getByRole("dialog", {
       name: "Review your booking request",
     });
+    await expect(
+      review.getByText("Use the garden entrance", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      review.getByText("Bring flowers", { exact: true }),
+    ).toHaveCount(1);
     await expect(review.getByText(packageName, { exact: true })).toHaveCount(2);
     await expect(review.getByText(venueName, { exact: true })).toHaveCount(2);
     await expect(review.getByText(serviceName, { exact: true })).toHaveCount(2);
@@ -151,6 +229,15 @@ test("storefront package preselection survives two-day review and submission", a
     expect(bookingRequest.eventType).toBe("Wedding");
     expect(bookingRequest.eventDays).toHaveLength(2);
     const longDay = bookingRequest.eventDays[0];
+    const { requestedDays, notes } = response.request().postDataJSON();
+    expect(notes).toBe("Use the garden entrance");
+    expect(bookingRequest.inquiryDetails.notes).toBe(notes);
+    expect(requestedDays[0].notes).toBe("Bring flowers");
+    expect(requestedDays[1].notes).toBeUndefined();
+    expect(requestedDays[0].services[0].notes).toBe("Play during dinner");
+    expect(longDay.services[0].notes).toBeNull();
+    expect(longDay.notes).toBeNull();
+    expect(bookingRequest.eventDays[1].notes).toBeNull();
     expect(Date.parse(longDay.endDate) - Date.parse(longDay.date)).toBe(
       2 * 86_400_000,
     );
