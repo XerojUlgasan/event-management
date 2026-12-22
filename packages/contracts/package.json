@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./organizer-overview": "./src/organizer-overview.ts",
     "./ai-agent-settings": "./src/ai-agent-settings.ts",
     "./business-information": "./src/business-information.ts",
     "./event-preparation": "./src/event-preparation.ts",

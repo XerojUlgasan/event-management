@@ -184,9 +184,8 @@ export function OrganizerShell({
         ) : section === "overview" ? (
           <OrganizerOverview
             key={organizer.id}
-            organizer={organizer}
+            slug={organizer.slug}
             workspaceHref={base}
-            storefrontHref={storefront}
           />
         ) : section === "supporting-documents" ? (
           <SupportingDocumentsPage

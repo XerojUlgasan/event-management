@@ -111,6 +111,19 @@
   --accent-coral-dark: #514d49;
   --accent-coral-surface: #f3f0ee;
   --accent-coral-border: #d8cec7;
+  /* Organizer overview charts and activity scale. */
+  --overview-ink: #20243a;
+  --overview-muted: #626578;
+  --overview-line: #e2e3eb;
+  --overview-chart-1: #6256db;
+  --overview-chart-2: #25aa99;
+  --overview-chart-3: #f3a453;
+  --overview-chart-4: #dd7298;
+  --overview-chart-5: #4789da;
+  --overview-chart-6: #9b70cf;
+  --overview-heat-ink: #221d53;
+  --overview-heat-low: hsl(245 65% 97%);
+  --overview-heat-high: hsl(245 65% 43%);
   --overlay-ink: #272624;
   --overlay-accent: #272624;
   --overlay-black: #000000;
