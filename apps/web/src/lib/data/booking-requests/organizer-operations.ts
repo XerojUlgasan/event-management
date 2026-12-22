@@ -1,4 +1,8 @@
 import { request } from "../../http/request";
+import type {
+  OrganizerOverviewData,
+  OverviewQuery,
+} from "@event-management/contracts/organizer-overview";
 import type { BookingQuotation } from "@event-management/contracts/quotations";
 import type { EventDayStatus } from "@event-management/contracts/booking-requests";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
@@ -174,6 +178,12 @@ export const getOrganizerQuotation = (slug: string, id: string) =>
   operation<OrganizerQuotationDetail>(
     { "X-Organizer-Slug": slug },
     `/quotations/${encodeURIComponent(id)}`,
+  );
+
+export const getOrganizerOverview = (slug: string, query: OverviewQuery) =>
+  operation<OrganizerOverviewData>(
+    { "X-Organizer-Slug": slug },
+    `/overview?${new URLSearchParams(query)}`,
   );
 
 export const getOrganizerSchedule = (slug: string, month: string) =>

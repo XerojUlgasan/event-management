@@ -1,4 +1,5 @@
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
+import { overviewSchema } from "@event-management/contracts/organizer-overview";
 import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import {
   quotationPreparationSchema,
@@ -2350,6 +2351,67 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       })
       .execute();
 
+  const overview = "/organizer-operations/overview?period=day&category=";
+  await call(overview + "bookings", 401);
+  await call(
+    overview + "bookings",
+    403,
+    customer,
+    undefined,
+    manager.organizerSlug,
+  );
+  await call(
+    overview + "bookings",
+    403,
+    outsider,
+    undefined,
+    manager.organizerSlug,
+  );
+  await call(overview + "invalid", 400, manager);
+
+  for (const runtime of [app, edge]) {
+    const summary = overviewSchema.parse(
+      await call(
+        overview + "bookings",
+        200,
+        manager,
+        undefined,
+        undefined,
+        runtime,
+      ),
+    );
+    assert.equal(summary.values.length, 24);
+    assert.equal(
+      summary.values.reduce((a, b) => a + b, 0),
+      1,
+    );
+    assert.equal(summary.latest[0]?.id, booking.id);
+    assert.deepEqual(summary.breakdown, [{ name: "Packages", count: 2 }]);
+  }
+
+  for (const period of ["day", "week", "month", "year"]) {
+    for (const category of ["packages", "services", "venues", "events"]) {
+      const result = overviewSchema.parse(
+        await call(
+          `/organizer-operations/overview?period=${period}&category=${category}`,
+          200,
+          manager,
+        ),
+      );
+      assert.equal(
+        result.values.reduce((a, b) => a + b, 0),
+        category === "packages" ? 2 : 0,
+      );
+
+      if (category === "packages") {
+        assert.deepEqual(result.breakdown, [
+          { name: "Daily package", count: 2 },
+        ]);
+        assert.equal(result.latest[0]?.id, pkg.id);
+      }
+    }
+  }
+
   const header = await db
     .insertInto("booking_quotations")
     .values({
@@ -2539,6 +2601,22 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
   );
 
   assert.equal(confirmedDay.packageName, "Daily package");
+  const overviewBooking = overviewSchema.parse(
+    await call(overview + "bookings", 200, manager),
+  ).latest[0]!;
+  assert.equal(overviewBooking.milestone, "booking_confirmed");
+  assert.deepEqual(overviewBooking.eventDays.map((day) => day.status).sort(), [
+    "requested",
+    "scheduled",
+  ]);
+  assert.deepEqual(
+    overviewSchema.parse(await call(overview + "packages", 200, manager))
+      .breakdown,
+    [
+      { name: "Daily package", count: 1 },
+      { name: "Renamed package", count: 1 },
+    ],
+  );
   assert.equal(
     workflow.days.find((day: { id: string }) => day.id === days[1]!.id)
       .packageName,

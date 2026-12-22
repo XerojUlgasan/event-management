@@ -14,6 +14,16 @@ export function hidePrivateDayNotes(day: BookingEventDay): BookingEventDay {
   };
 }
 
+// Expects booking_requests as b and the optional inquiry_workflows row as w.
+export const bookingMilestone = sql<
+  "booking_confirmed" | "inquiry_closed" | "quote_sent" | null
+>`case
+      when exists (select 1 from inquiry_event_briefs brief where brief.booking_request_id = b.id and brief.confirmed_at is not null) then 'booking_confirmed'
+      when b.status in ('declined', 'cancelled') then null
+      when w.closed_at is not null then 'inquiry_closed'
+      when exists (select 1 from booking_quotations q where q.booking_request_id=b.id and q.sent_at is not null) then 'quote_sent'
+      end`;
+
 export async function bookingRequestDtos(
   db: Database,
   rows: (Selectable<BookingRequests> & { revision: string })[],
@@ -39,15 +49,7 @@ export async function bookingRequestDtos(
   const milestones = await db
     .selectFrom("booking_requests as b")
     .leftJoin("inquiry_workflows as w", "w.booking_request_id", "b.id")
-    .select([
-      "b.id",
-      sql<"booking_confirmed" | "inquiry_closed" | "quote_sent" | null>`case
-      when exists (select 1 from inquiry_event_briefs brief where brief.booking_request_id = b.id and brief.confirmed_at is not null) then 'booking_confirmed'
-      when b.status in ('declined', 'cancelled') then null
-      when w.closed_at is not null then 'inquiry_closed'
-      when exists (select 1 from booking_quotations q where q.booking_request_id=b.id and q.sent_at is not null) then 'quote_sent'
-      end`.as("milestone"),
-    ])
+    .select(["b.id", bookingMilestone.as("milestone")])
     .where(
       "b.id",
       "in",

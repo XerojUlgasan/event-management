@@ -1,4 +1,9 @@
 import { registerInquiryConfirmationRoutes } from "./inquiry-confirmation.js";
+import {
+  overviewQuery,
+  overviewSchema,
+} from "@event-management/contracts/organizer-overview";
+import { getOrganizerOverview } from "../../services/organizers/overview.js";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -90,7 +95,7 @@ for (const path of [
 ])
   routes.use(`/organizer-operations/${path}`, requireOrganizerInquiryMember);
 
-for (const path of ["schedule", "subscription", "subscription/*"])
+for (const path of ["overview", "schedule", "subscription", "subscription/*"])
   routes.use(`/organizer-operations/${path}`, requireOrganizerAdmin);
 
 routes.post(
@@ -99,6 +104,28 @@ routes.post(
 );
 
 registerInquiryDeskRoutes(routes);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizer-operations/overview",
+    tags: ["Organizer operations"],
+    request: { query: overviewQuery },
+    responses: {
+      ...errors,
+      200: success(overviewSchema, "Organizer overview"),
+    },
+  }),
+  async (c) =>
+    c.json(
+      await getOrganizerOverview(
+        c.get("db"),
+        c.get("organizer").id,
+        c.req.valid("query"),
+      ),
+      200,
+    ),
+);
 
 routes.openapi(
   createRoute({
