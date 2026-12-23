@@ -60,6 +60,10 @@ export async function prepareQuotationService(
           (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
         const safeItem = validHours ? item : { ...item, totalHours: null };
         const amount = validHours ? quotationItemAmount(safeItem) : null;
+        const line =
+          item.type === "service" && item.serviceId
+            ? basis.serviceLines.get(item.serviceId)
+            : undefined;
 
         const inactive =
           (item.type === "package" && basis.pkg?.archived_at) ||
@@ -69,9 +73,11 @@ export async function prepareQuotationService(
 
         const blockers = inactive
           ? [`${item.name} is unavailable`]
-          : amount === null
-            ? [`Set valid pricing and whole hours for ${item.name}`]
-            : [];
+          : line && !line.ok
+            ? [line.message]
+            : amount === null
+              ? [`Set valid pricing and whole hours for ${item.name}`]
+              : [];
 
         return {
           item: safeItem,
