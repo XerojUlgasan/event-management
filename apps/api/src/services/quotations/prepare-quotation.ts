@@ -93,6 +93,9 @@ export async function prepareQuotationService(
           ...(basis.day.workflow_closed_at
             ? ["This event day is closed for quotation"]
             : []),
+          ...(basis.day.status !== "requested"
+            ? ["This event day is closed for quotation"]
+            : []),
           ...items.flatMap((item) => item.blockers),
         ],
         items,

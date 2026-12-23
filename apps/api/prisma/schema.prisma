@@ -649,6 +649,8 @@ model BookingQuotation {
   createdBy String @map("created_by") @db.Uuid
   sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
   supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
+  expiredAt DateTime? @map("expired_at") @db.Timestamptz(6)
+  expirationReason String? @map("expiration_reason")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   booking BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -781,6 +783,7 @@ enum QuotationStatus {
   draft
   sent
   superseded
+  expired
 
   @@map("quotation_status")
 }

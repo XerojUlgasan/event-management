@@ -106,7 +106,7 @@ export async function findQuoteData(db: Database, id: string) {
       utcTimestampSql("bq.updated_at").as("revision"),
     ])
     .where("q.id", "=", id)
-    .where("bq.status", "in", ["sent", "superseded"])
+    .where("bq.status", "in", ["sent", "superseded", "expired"])
     .executeTakeFirst();
 
   if (!row) return undefined;

@@ -254,10 +254,12 @@ const quotationSummarySchema = z.object({
   eventType: z.string().nullable(),
   contactName: z.string().nullable(),
   version: z.number(),
-  status: z.string(),
+  status: bookingQuotationSchema.shape.status,
   amountMinor: z.number(),
   currency: z.string(),
   sentAt: z.iso.datetime().nullable(),
+  expiredAt: bookingQuotationSchema.shape.expiredAt,
+  expirationReason: bookingQuotationSchema.shape.expirationReason,
 });
 
 routes.openapi(
@@ -303,6 +305,8 @@ routes.openapi(
           conversationId: z.uuid().nullable(),
           previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
+          expiredAt: bookingQuotationSchema.shape.expiredAt,
+          expirationReason: bookingQuotationSchema.shape.expirationReason,
           days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",

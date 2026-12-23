@@ -10,6 +10,7 @@ import {
   respondToQuotation,
 } from "../../lib/data/quotations/quotations";
 import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
+import { quotationExpirationMessage } from "../../lib/utils/quotations/expiration-message";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 import {
   QuotationComposer,
@@ -125,18 +126,14 @@ function History({
 
   const current = versions.find((q) => q.status === "sent") ?? null;
 
-  const quote = versions.find((q) => q.id === selected) ?? current;
+  const quote =
+    versions.find((q) => q.id === selected) ?? current ?? versions[0] ?? null;
 
   const active = days
-    .filter((d) => ["requested", "postponed"].includes(d.status))
+    .filter((d) => d.status === "requested")
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const editable =
-    admin &&
-    organizerId &&
-    !readOnly &&
-    active.length > 0 &&
-    !days.some((d) => d.status === "scheduled");
+  const editable = admin && organizerId && !readOnly && active.length > 0;
 
   if (error)
     return (
@@ -151,7 +148,7 @@ function History({
   if (loading && !versions.length)
     return <p role="status">Loading quotation…</p>;
 
-  if (editable && (!current || editing))
+  if (editable && (editing || !quote))
     return (
       <QuotationComposer
         key={planningRevision}
@@ -161,7 +158,7 @@ function History({
         currentOffer={current}
         navigationRef={draftNavigationRef}
         onOpenPlanning={onOpenPlanning}
-        onClose={current ? () => edit(false) : undefined}
+        onClose={quote ? () => edit(false) : undefined}
         onSent={(q) => {
           edit(false);
           select(q.id);
@@ -207,7 +204,7 @@ function History({
       ) : (
         editable && (
           <Button icon="edit" onClick={() => edit(true)}>
-            Revise quotation
+            {current ? "Revise quotation" : "New quotation"}
           </Button>
         )
       )}
@@ -255,26 +252,24 @@ function Offer({
     return () => clearTimeout(timer);
   }, [q.expiresAt, q.canRespond]);
   const expired =
-    q.expiresAt && Date.parse(q.expiresAt) <= now && !q.customerResponse;
+    q.status === "expired" ||
+    (!!q.expiresAt && Date.parse(q.expiresAt) <= now && !q.customerResponse);
   const old = q.status === "superseded";
   const ready = !old && !expired && q.canRespond;
-  const state = old
-    ? "Previous version"
-    : q.withdrawnAt
-      ? "Approval withdrawn"
-      : q.customerResponse === "accepted"
-        ? "Accepted"
-        : q.customerResponse === "declined"
-          ? "Declined"
-          : q.customerResponse === "changes_requested"
-            ? "Changes requested"
-            : expired
-              ? "Expired"
-              : ready
-                ? admin
-                  ? "Awaiting response"
-                  : "Ready for review"
-                : "Needs review";
+  const state = (() => {
+    if (old) return "Previous version";
+    if (expired) return "Expired";
+    if (q.withdrawnAt) return "Approval withdrawn";
+    if (q.customerResponse === "accepted") return "Accepted";
+    if (q.customerResponse === "declined") return "Declined";
+    if (q.customerResponse === "changes_requested") return "Changes requested";
+
+    return ready
+      ? admin
+        ? "Awaiting response"
+        : "Ready for review"
+      : "Needs review";
+  })();
   function close() {
     if (!busy) {
       setAction(undefined);
@@ -335,6 +330,12 @@ function Offer({
         <div className="bq-note">
           <b>{admin ? "Customer’s message" : "Your message"}</b>
           <p>{q.responseMessage}</p>
+        </div>
+      )}
+      {q.status === "expired" && q.expirationReason && (
+        <div className="bq-note">
+          <b>Why this quotation expired</b>
+          <p>{quotationExpirationMessage(q.expirationReason)}</p>
         </div>
       )}
       {q.days.some((d) => d.revisionReason) && (
