@@ -32,11 +32,17 @@ test("validates each dated day independently and allows the same service across 
     /different date/,
   );
   assert.match(manualDayError([{ ...friday, guestCount: "0" }]), /guest count/);
-  assert.match(
+  assert.equal(
     manualDayError([
       { ...friday, services: [{ service, hours: "1.5", notes: "" }] },
     ]),
-    /whole requested hours/,
+    "",
+  );
+  assert.match(
+    manualDayError([
+      { ...friday, services: [{ service, hours: "0", notes: "" }] },
+    ]),
+    /requested hours/,
   );
   assert.match(
     manualDayError([

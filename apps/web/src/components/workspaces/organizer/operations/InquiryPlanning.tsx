@@ -336,11 +336,18 @@ export function EventChecks({
             <dd>
               {day.services.length
                 ? day.services
-                    .map(({ name, requestedHours }) =>
-                      requestedHours == null
-                        ? name
-                        : `${name} (${bookingHoursLabel(requestedHours)})`,
-                    )
+                    .map(({ name, requestedHours, requestedPax }) => {
+                      const detail = [
+                        requestedHours == null
+                          ? null
+                          : bookingHoursLabel(requestedHours),
+                        requestedPax == null ? null : `${requestedPax} pax`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
+
+                      return detail ? `${name} (${detail})` : name;
+                    })
                     .join(", ")
                 : "No services assigned"}
             </dd>
