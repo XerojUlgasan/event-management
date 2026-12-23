@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sectionsSchema } from "./catalog-canvas.js";
+import { houseRulesSchema } from "./catalog-service-terms.js";
 import { MAX_CATALOG_TEXT_LENGTH } from "./limits/catalog.js";
 
 export const catalogCollections = {
@@ -70,6 +71,17 @@ export const organizerCatalogSchema = z.object({
   items: z.array(organizerCatalogItemSchema),
 });
 
+const minorAmount = z
+  .number()
+  .int()
+  .min(0)
+  .max(Number.MAX_SAFE_INTEGER)
+  .nullable();
+
+const positiveMinutes = z.number().int().positive().max(2147483647).nullable();
+
+const nonNegativeMinutes = z.number().int().min(0).max(2147483647).nullable();
+
 export const venueInputSchema = z
   .object({
     name: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH),
@@ -83,6 +95,11 @@ export const venueInputSchema = z
       .max(2147483647)
       .nullable()
       .optional(),
+    includedMinutes: positiveMinutes.optional(),
+    overtimeRateMinor: minorAmount.optional(),
+    setupMinutes: nonNegativeMinutes.optional(),
+    cleanupMinutes: nonNegativeMinutes.optional(),
+    houseRules: houseRulesSchema.optional(),
     published: z.boolean(),
     thumbnailMediaId: z.string().uuid().nullable().optional(),
     sections: sectionsSchema,
@@ -114,6 +131,11 @@ export const venueUpdateSchema = venueInputSchema.safeExtend({
 export const adminVenueSchema = z.object({
   ...listingFields,
   fixedPricePesos: z.number().int().nullable(),
+  includedMinutes: z.number().int().nullable().optional(),
+  overtimeRateMinor: z.number().int().nullable().optional(),
+  setupMinutes: z.number().int().nullable().optional(),
+  cleanupMinutes: z.number().int().nullable().optional(),
+  houseRules: houseRulesSchema.optional(),
   updatedAt: z.string(),
   sections: sectionsSchema,
 });

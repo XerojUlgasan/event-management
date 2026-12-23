@@ -11,6 +11,8 @@ import {
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { error } from "../packages/package-rules.js";
+import { effectiveServicePricing } from "../../data/services/service-columns.js";
+import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
@@ -27,6 +29,16 @@ export async function createServiceService(
     )
   )
     return error("A service photo is required", 400);
+
+  const pricing = servicePricingTermsSchema.safeParse(
+    effectiveServicePricing(data),
+  );
+
+  if (!pricing.success)
+    return error(
+      pricing.error.issues.map((issue) => issue.message).join("; "),
+      400,
+    );
 
   try {
     const outcome = await db.transaction().execute(async (trx) => {

@@ -6,6 +6,7 @@ import { error } from "../packages/package-rules.js";
 import { listCatalogMediaIdsService } from "../catalog-canvas/read-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { hasCatalogListingReferenceData } from "../../data/catalog/has-catalog-listing-reference.js";
+import { findServiceContentsReferencesData } from "../../data/catalog/structured-catalog-references.js";
 
 export async function deleteServiceService(db: Kysely<DB>, id: string) {
   let media: string[] = [];
@@ -24,6 +25,12 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
       )
         return error(
           "Referenced services cannot be deleted; archive instead",
+          409,
+        );
+
+      if (await findServiceContentsReferencesData(trx, row.id))
+        return error(
+          "Services included in active packages cannot be deleted; remove the inclusion first",
           409,
         );
 
