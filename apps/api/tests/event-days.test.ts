@@ -326,6 +326,17 @@ test("moving an event day copies requested_pax to the replacement selections", a
   ).rows[0];
   assert.ok(day);
 
+  // Moves only apply to scheduled days; confirmation normally schedules them
+  // after quotation review, so the fixture schedules the day directly.
+  await pool.query(
+    `update event_days
+     set status = 'scheduled',
+       starts_at = '2099-08-01T01:00:00Z',
+       ends_at = '2099-08-01T05:00:00Z'
+     where id = $1`,
+    [day.id],
+  );
+
   const service = await db
     .insertInto("services")
     .values({
