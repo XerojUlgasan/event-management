@@ -155,6 +155,21 @@ export async function getBookingDetailsService({
       const latest = await latestStatusHistoryData(trx, plan.booking.id);
       abortSignal?.throwIfAborted();
 
+      const dayIds = plan.days.map((day) => day.id);
+      const paxRows = dayIds.length
+        ? await trx
+            .selectFrom("event_days_services")
+            .select(["event_day_id", "service_id", "requested_pax"])
+            .where("event_day_id", "in", dayIds)
+            .execute()
+        : [];
+      const requestedPax = new Map(
+        paxRows.map((row) => [
+          `${row.event_day_id}:${row.service_id}`,
+          row.requested_pax,
+        ]),
+      );
+
       return {
         status: "found" as const,
         bookingRequest: {
@@ -165,6 +180,7 @@ export async function getBookingDetailsService({
           notes: plan.booking.notes,
           eventDays: plan.days.map(
             ({
+              id,
               date,
               status,
               guestCount,
@@ -183,10 +199,13 @@ export async function getBookingDetailsService({
               setup,
               venueName,
               packageName,
-              services: services.map(({ name, requestedHours }) => ({
-                name,
-                requestedHours,
-              })),
+              services: services.map(
+                ({ serviceId, name, requestedHours }) => ({
+                  name,
+                  requestedHours,
+                  requestedPax: requestedPax.get(`${id}:${serviceId}`) ?? null,
+                }),
+              ),
             }),
           ),
         },

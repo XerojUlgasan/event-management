@@ -15,8 +15,15 @@ export async function loadCatalogKnowledge(
   owner?: { kind: "package" | "service"; id: string },
   candidates?: CatalogKnowledgeCandidates,
 ) {
-  const { packages, services, assetMap, rowsByOwner, sections } =
-    await loadKnowledgeSourcesData(db, owner, candidates);
+  const {
+    packages,
+    services,
+    assetMap,
+    rowsByOwner,
+    sections,
+    serviceNames,
+    venueNames,
+  } = await loadKnowledgeSourcesData(db, owner, candidates);
 
   const entries = [
     ...packages.map((record) => {
@@ -32,6 +39,8 @@ export async function loadCatalogKnowledge(
           kind: "package",
           record,
           sections: sections(record.canvas),
+          serviceNames,
+          venueNames,
         }),
         rowsByOwner.get(`package:${record.id}`) ?? [],
         assetMap,

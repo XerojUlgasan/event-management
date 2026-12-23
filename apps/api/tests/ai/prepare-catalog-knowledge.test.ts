@@ -13,6 +13,24 @@ const packageRecord = {
   description: "A small outdoor celebration.",
   price: 12500,
   max_guests: 80,
+  event_type: "Debut",
+  duration_minutes: 360,
+  default_down_payment_minor: "500000",
+  venue_id: "venue-id",
+  venue_is_optional: true,
+  contents: {
+    inclusions: [
+      {
+        type: "service",
+        service_id: "11111111-1111-4111-8111-111111111111",
+        pax: 50,
+        minutes: 240,
+      },
+      { type: "item", name: "Chair covers", quantity: 80, unit: "item" },
+      { type: "note", text: "Welcome drinks on arrival" },
+    ],
+    exclusions: ["Venue rental", "Audio equipment"],
+  },
   package_type: "catalog",
   archived_at: null,
 } satisfies Extract<
@@ -24,14 +42,35 @@ const serviceRecord = {
   id: "service-id",
   name: "Live music",
   description: "A live music service.",
-  hourly_rate_pesos: 900,
-  fixed_price_pesos: null,
-  included_hours: null,
+  category: "entertainment",
+  provider_type: "in_house",
+  available_quantity: 2,
+  available_unit: "team",
+  minimum_lead_days: 14,
+  pricing_mode: "base_excess",
+  base_price_minor: "90000",
+  included_pax: 40,
+  included_minutes: 180,
+  extra_pax_rate_minor: "15000",
+  extra_hour_rate_minor: "25000",
+  maximum_pax: 120,
+  maximum_minutes: 600,
   archived_at: null,
 } satisfies Extract<
   PrepareCatalogKnowledgeInput,
   { kind: "service" }
 >["record"];
+
+const fixedServiceRecord = {
+  ...serviceRecord,
+  pricing_mode: "fixed" as const,
+  included_pax: null,
+  included_minutes: null,
+  extra_pax_rate_minor: null,
+  extra_hour_rate_minor: null,
+  maximum_pax: null,
+  maximum_minutes: null,
+};
 
 function widget(
   type: CatalogWidget["type"],
@@ -64,136 +103,120 @@ function section(
   return { id, title, widgets };
 }
 
-test("package overview uses peso units and capacity", () => {
+test("package overview uses peso units, capacity, and structured fields", () => {
   const [overview] = prepareCatalogKnowledge({
     kind: "package",
     record: packageRecord,
     sections: [],
+    venueNames: new Map([["venue-id", "Garden Terrace"]]),
   });
 
   assert.equal(overview?.chunkKey, "text");
-  assert.match(
-    overview?.contentMarkdown ?? "",
-    /Price: PHP 12500 per package\./,
-  );
-  assert.match(overview?.contentMarkdown ?? "", /Capacity: up to 80 guests\./);
+  const text = overview?.contentMarkdown ?? "";
+  assert.match(text, /Price: PHP 12500 per package\./);
+  assert.match(text, /Capacity: up to 80 guests\./);
+  assert.match(text, /Event type: Debut/);
+  assert.match(text, /Duration: 360 minutes\./);
+  assert.match(text, /Default down payment: PHP 5000\./);
+  assert.match(text, /Venue: Garden Terrace \(optional\)\./);
 });
 
-test("package knowledge preserves local inclusion terms without borrowing catalog rates", () => {
-  const included = widget("service", "included", 0, 0, {
-    serviceId: "service-reference",
-    serviceTerms: { includedHours: 3, hourlyRatePesos: 800 },
-  });
+test("package contents serialize inclusions, items, notes, and exclusions", () => {
+  const serviceNames = new Map([
+    ["11111111-1111-4111-8111-111111111111", "Ceremony musicians"],
+  ]);
+  const text = prepareCatalogKnowledge({
+    kind: "package",
+    record: packageRecord,
+    sections: [],
+    serviceNames,
+    venueNames: new Map(),
+  })[0].contentMarkdown;
+
+  assert.match(text, /Included service: Ceremony musicians — pax: 50 — minutes: 240/);
+  assert.match(text, /Included item: Chair covers — 80 item/);
+  assert.match(text, /Note: Welcome drinks on arrival/);
+  assert.match(text, /- Venue rental/);
+  assert.match(text, /- Audio equipment/);
+
+  const unresolved = prepareCatalogKnowledge({
+    kind: "package",
+    record: packageRecord,
+    sections: [],
+  })[0].contentMarkdown;
+  assert.match(
+    unresolved,
+    /Included service ID: 11111111-1111-4111-8111-111111111111/,
+  );
+});
+
+test("structured field edits change the serialized text", () => {
   const input: PrepareCatalogKnowledgeInput = {
     kind: "package",
     record: packageRecord,
-    sections: [section("Inclusions", [included])],
+    sections: [],
+    serviceNames: new Map([
+      ["11111111-1111-4111-8111-111111111111", "Ceremony musicians"],
+    ]),
   };
   const text = prepareCatalogKnowledge(input)[0].contentMarkdown;
-  assert.match(text, /Included service ID: service-reference/);
-  assert.match(text, /Included in the package price/);
-  assert.match(text, /Included hours: 3/);
-  assert.match(text, /Excess hourly rate: PHP 800 per hour/);
   const changed = prepareCatalogKnowledge({
     ...input,
-    sections: [
-      section("Inclusions", [
-        {
-          ...included,
-          serviceTerms: { includedHours: 4, hourlyRatePesos: 900 },
-        },
-      ]),
-    ],
+    record: {
+      ...packageRecord,
+      contents: {
+        inclusions: [
+          {
+            type: "service",
+            service_id: "11111111-1111-4111-8111-111111111111",
+            pax: 60,
+            minutes: 240,
+          },
+        ],
+        exclusions: [],
+      },
+    },
   })[0].contentMarkdown;
   assert.notEqual(changed, text);
-  const legacy = prepareCatalogKnowledge({
-    ...input,
-    sections: [section("Inclusions", [widget("service", "legacy", 0, 0)])],
-  })[0].contentMarkdown;
-  assert.match(legacy, /Included hours: not specified/);
-  assert.match(legacy, /Excess hourly rate: not specified/);
-  const servicePage = prepareCatalogKnowledge({
-    kind: "service",
-    record: serviceRecord,
-    sections: input.sections,
-  })[0].contentMarkdown;
-  assert.doesNotMatch(servicePage, /Included in the package price/);
 });
 
-test("service overview distinguishes hourly pricing from included hours and extra time", () => {
-  const hourly = prepareCatalogKnowledge({
+test("service overview describes base_excess dual limits and fixed pricing", () => {
+  const excess = prepareCatalogKnowledge({
     kind: "service",
     record: serviceRecord,
     sections: [],
   })[0];
-  assert.match(
-    hourly?.contentMarkdown ?? "",
-    /Hourly rate: PHP 900 per hour\./,
-  );
-  assert.doesNotMatch(hourly?.contentMarkdown ?? "", /Fixed price/);
+  const excessText = excess?.contentMarkdown ?? "";
+  assert.match(excessText, /Pricing mode: base_excess/);
+  assert.match(excessText, /Base price: PHP 900\./);
+  assert.match(excessText, /Included pax: 40\./);
+  assert.match(excessText, /Included minutes: 180\./);
+  assert.match(excessText, /Extra pax rate: PHP 150 per pax\./);
+  assert.match(excessText, /Extra hour rate: PHP 250 per hour\./);
+  assert.match(excessText, /Maximum pax: 120\./);
+  assert.match(excessText, /Maximum minutes: 600\./);
+  assert.match(excessText, /Availability: 2 team/);
+  assert.match(excessText, /Minimum lead days: 14\./);
 
   const fixed = prepareCatalogKnowledge({
     kind: "service",
-    record: {
-      ...serviceRecord,
-      hourly_rate_pesos: 750,
-      fixed_price_pesos: 3000,
-      included_hours: 4,
-    },
+    record: fixedServiceRecord,
     sections: [],
   })[0];
-  assert.match(
-    fixed?.contentMarkdown ?? "",
-    /Fixed price: PHP 3000 for 4 included hours\./,
-  );
-  assert.match(
-    fixed?.contentMarkdown ?? "",
-    /Additional time: PHP 750 per hour\./,
-  );
+  const fixedText = fixed?.contentMarkdown ?? "";
+  assert.match(fixedText, /Pricing mode: fixed/);
+  assert.doesNotMatch(fixedText, /Included pax:/);
 });
 
-test("all sections combine exact Unicode Markdown and linked captions in reading order", () => {
-  const markdown = `🎉`.repeat(6_001) + "\n# Ending  ";
-  const input: PrepareCatalogKnowledgeInput = {
-    kind: "package",
-    record: packageRecord,
-    sections: [
-      section("Reception", [
-        widget("markdown", "later", 0, 4, { markdown: "Later row." }),
-        widget("markdown", "right", 8, 0, { markdown: "Right column." }),
-        widget("service", "linked", 0, 0, { caption: "Ask about music." }),
-        widget("markdown", "long", 0, 2, { markdown }),
-        widget("markdown", "tie", 0, 2, { markdown: "Same position." }),
-      ]),
-      section("Dinner", [
-        widget("markdown", "next", 0, 0, { markdown: "Dinner copy." }),
-      ]),
-    ],
-  };
-  const before = structuredClone(input);
-  const chunks = prepareCatalogKnowledge(input);
-  assert.deepEqual(input, before);
-  assert.equal(chunks.length, 1);
-  assert.equal(chunks[0]?.chunkKey, "text");
-  assert.equal(chunks[0]?.mediaId, null);
-  const text = chunks[0]?.contentMarkdown ?? "";
-  const parts = [
-    "Section: Reception",
-    "Ask about music.",
-    "Right column.",
-    markdown,
-    "Same position.",
-    "Later row.",
-    "Section: Dinner",
-    "Dinner copy.",
-  ];
-  let position = -1;
-
-  for (const part of parts) {
-    const next = text.indexOf(part, position + 1);
-    assert.ok(next > position, `Missing or out of order: ${part.slice(0, 30)}`);
-    position = next;
-  }
+test("rate-mode services produce no chunks", () => {
+  assert.deepEqual(
+    prepareCatalogKnowledge({
+      kind: "service",
+      record: { ...serviceRecord, pricing_mode: "rate" },
+      sections: [],
+    }),
+    [],
+  );
 });
 
 test("each sample or uploaded photo keeps its context and media reference while videos are skipped", () => {
@@ -319,48 +342,4 @@ test("preparation leaves the source input unchanged", () => {
   prepareCatalogKnowledge(input);
 
   assert.deepEqual(input, before);
-});
-
-test("linked catalog widgets index captions without copying target details or photos", () => {
-  const target = {
-    id: "target",
-    slug: "target",
-    name: "TARGET NAME",
-    description: "TARGET DESCRIPTION",
-    imageUrl: "/images/wedding.jpg",
-  };
-  const chunks = prepareCatalogKnowledge({
-    kind: "package",
-    record: packageRecord,
-    sections: [
-      section("Explore", [
-        widget("package", "linked-package", 0, 0, {
-          packageId: target.id,
-          package: target,
-          caption: "Discuss this package with our team.",
-        }),
-        widget("service", "linked-service", 6, 0, {
-          serviceId: target.id,
-          service: target,
-          caption: "Ask about this service.",
-        }),
-        widget("package", "no-caption", 0, 5, {
-          packageId: target.id,
-          package: target,
-        }),
-      ]),
-    ],
-  });
-
-  assert.equal(chunks.length, 1);
-  assert.equal(chunks[0]?.chunkKey, "text");
-  assert.match(
-    chunks[0]?.contentMarkdown ?? "",
-    /Discuss this package with our team/,
-  );
-  assert.match(chunks[0]?.contentMarkdown ?? "", /Ask about this service/);
-  assert.doesNotMatch(
-    JSON.stringify(chunks),
-    /TARGET NAME|TARGET DESCRIPTION|wedding\.jpg/,
-  );
 });

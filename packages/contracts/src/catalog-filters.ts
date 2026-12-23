@@ -2,7 +2,7 @@ import type { PaginationQuery } from "./pagination.js";
 
 export type CatalogKind = "packages" | "services";
 
-export type ServicePricingType = "fixed" | "hourly";
+export type ServicePricingType = "fixed" | "base_excess";
 
 export const EVENT_TYPES = [
   "Birthday",

@@ -2,6 +2,7 @@ import {
   sectionsSchema,
   storedSectionsSchema,
 } from "@event-management/contracts/catalog-canvas";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -36,6 +37,7 @@ export async function loadKnowledgeSourcesData(
           .selectFrom("services")
           .selectAll()
           .where("archived_at", "is", null)
+          .where("pricing_mode", "!=", "rate")
           .$if(!!owner, (q) => q.where("id", "=", owner!.id))
           .$if(!!candidates, (q) => q.where("id", "in", candidates!.ids))
           .execute(),
@@ -44,6 +46,43 @@ export async function loadKnowledgeSourcesData(
   const packageIds = packages.map((p) => p.id);
 
   const serviceIds = services.map((s) => s.id);
+
+  const contentServiceIds = new Set<string>();
+  const venueIds = new Set<string>();
+
+  for (const record of packages) {
+    const contents = packageContentsSchema.safeParse(record.contents);
+
+    if (contents.success)
+      for (const inclusion of contents.data.inclusions)
+        if (inclusion.type === "service")
+          contentServiceIds.add(inclusion.service_id.toLowerCase());
+
+    if (record.venue_id) venueIds.add(record.venue_id);
+  }
+
+  const [contentServices, venues] = await Promise.all([
+    contentServiceIds.size
+      ? db
+          .selectFrom("services")
+          .select(["id", "name"])
+          .where("id", "in", [...contentServiceIds])
+          .execute()
+      : Promise.resolve([]),
+    venueIds.size
+      ? db
+          .selectFrom("venues")
+          .select(["id", "name"])
+          .where("id", "in", [...venueIds])
+          .execute()
+      : Promise.resolve([]),
+  ]);
+
+  const serviceNames = new Map(
+    contentServices.map((row) => [row.id.toLowerCase(), row.name]),
+  );
+
+  const venueNames = new Map(venues.map((row) => [row.id, row.name]));
 
   const rows =
     packageIds.length || serviceIds.length
@@ -141,5 +180,7 @@ export async function loadKnowledgeSourcesData(
     assetMap,
     rowsByOwner,
     sections,
+    serviceNames,
+    venueNames,
   };
 }

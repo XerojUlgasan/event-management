@@ -6,7 +6,7 @@ import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { loadCatalogKnowledge } from "./load-catalog-knowledge.js";
 
 const includedServiceLine =
-  /^Included service ID: ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|not specified)$/gm;
+  /^Included service ID: ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})/gm;
 
 export async function getCatalogKnowledgeService(
   db: Kysely<DB>,
