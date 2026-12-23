@@ -215,11 +215,14 @@ export function InquiryDayEditor({
       packageId: selectedPackage.id,
       setup: day?.setup ?? null,
       notes: note.trim() || null,
-      services: services.map(({ serviceId, requestedHours, notes }) => ({
-        serviceId,
-        ...(requestedHours !== null && { requestedHours }),
-        ...(notes?.trim() && { notes: notes.trim() }),
-      })),
+      services: services.map(
+        ({ serviceId, requestedHours, requestedPax, notes }) => ({
+          serviceId,
+          ...(requestedHours !== null && { requestedHours }),
+          ...(requestedPax != null && { requestedPax }),
+          ...(notes?.trim() && { notes: notes.trim() }),
+        }),
+      ),
     });
 
     if (!parsed.success) {
@@ -512,8 +515,8 @@ export function InquiryDayEditor({
                       <Input
                         {...props}
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0"
+                        step="any"
                         max={MAX_BOOKING_ADDON_HOURS}
                         value={service.requestedHours ?? ""}
                         onChange={(event) => {
@@ -525,6 +528,32 @@ export function InquiryDayEditor({
                             current.map((item) =>
                               item.serviceId === service.serviceId
                                 ? { ...item, requestedHours: value }
+                                : item,
+                            ),
+                          );
+                          setVerified({});
+                        }}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="Pax">
+                    {(props) => (
+                      <Input
+                        {...props}
+                        type="number"
+                        min="1"
+                        step="1"
+                        max="2147483647"
+                        value={service.requestedPax ?? ""}
+                        onChange={(event) => {
+                          const value =
+                            event.target.value === ""
+                              ? null
+                              : event.target.valueAsNumber;
+                          setServices((current) =>
+                            current.map((item) =>
+                              item.serviceId === service.serviceId
+                                ? { ...item, requestedPax: value }
                                 : item,
                             ),
                           );
@@ -650,6 +679,7 @@ export function InquiryDayEditor({
                         serviceId: item.id,
                         name: item.name,
                         requestedHours: null,
+                        requestedPax: null,
                         notes: null,
                         included: false,
                       })),

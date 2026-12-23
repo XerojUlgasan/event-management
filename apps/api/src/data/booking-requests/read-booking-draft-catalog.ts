@@ -82,6 +82,8 @@ export async function readPublishedBookingServices(
       "hourly_rate_pesos",
       "fixed_price_pesos",
       "included_hours",
+      "maximum_pax",
+      "maximum_minutes",
     ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .orderBy("id");
@@ -100,7 +102,17 @@ export async function readPublishedBookingServices(
         includedHours: row.included_hours,
       });
 
-      return [row.id, { ...row, catalogPricing: pricing.data }] as const;
+      return [
+        row.id,
+        {
+          ...row,
+          catalogPricing: pricing.data,
+          serviceTerms: {
+            maximumPax: row.maximum_pax,
+            maximumMinutes: row.maximum_minutes,
+          },
+        },
+      ] as const;
     }),
   );
 }

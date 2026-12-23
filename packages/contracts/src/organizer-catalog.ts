@@ -40,6 +40,9 @@ export const organizerCatalogItemSchema = z.object({
   hourlyRatePesos: z.number().int().nullable(),
   includedHours: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
+  pricingMode: z.enum(["fixed", "base_excess", "rate"]).nullable().optional(),
+  maximumPax: z.number().int().positive().nullable().optional(),
+  maximumMinutes: z.number().int().positive().nullable().optional(),
 });
 
 export const organizerCatalogDetailSchema = organizerCatalogItemSchema.extend({

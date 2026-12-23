@@ -1,5 +1,4 @@
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import {
   businessInformationSchema,
   legacyBusinessInformation,
@@ -78,22 +77,32 @@ const noPrices = {
 };
 
 const packageCard = (
-  row: CanvasListing & { price: number; canvas: unknown },
-): OrganizerCatalogItem => ({
-  ...catalogCard(row),
-  collection: "packages",
-  ...noPrices,
-  pricePesos: row.price,
-  includedServiceIds: [
-    ...canvasServiceIds(storedSectionsSchema.safeParse(row.canvas).data ?? []),
-  ],
-});
+  row: CanvasListing & { price: number; contents: unknown },
+): OrganizerCatalogItem => {
+  const contents = packageContentsSchema.safeParse(row.contents);
+
+  return {
+    ...catalogCard(row),
+    collection: "packages",
+    ...noPrices,
+    pricePesos: row.price,
+    includedServiceIds: (contents.success ? contents.data.inclusions : [])
+      .flatMap((item) =>
+        item.type === "service" ? [item.service_id.toLowerCase()] : [],
+      ),
+  };
+};
 
 const serviceCard = (
   row: CanvasListing &
     Pick<
       Selectable<DB["services"]>,
-      "fixed_price_pesos" | "hourly_rate_pesos" | "included_hours"
+      | "fixed_price_pesos"
+      | "hourly_rate_pesos"
+      | "included_hours"
+      | "pricing_mode"
+      | "maximum_pax"
+      | "maximum_minutes"
     >,
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
@@ -101,6 +110,9 @@ const serviceCard = (
   pricePesos: row.fixed_price_pesos,
   hourlyRatePesos: row.hourly_rate_pesos,
   includedHours: row.included_hours,
+  pricingMode: row.pricing_mode,
+  maximumPax: row.maximum_pax,
+  maximumMinutes: row.maximum_minutes,
 });
 
 const venueCard = (
@@ -173,7 +185,7 @@ export async function listOrganizerCatalog(
 ) {
   const [packages, services, venues, showcases] = await Promise.all([
     packagesQuery(db, organizerId)
-      .select([...cardColumns, "price", "max_guests", "canvas"])
+      .select([...cardColumns, "price", "max_guests", "contents"])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )
@@ -186,6 +198,9 @@ export async function listOrganizerCatalog(
         "fixed_price_pesos",
         "hourly_rate_pesos",
         "included_hours",
+        "pricing_mode",
+        "maximum_pax",
+        "maximum_minutes",
       ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),

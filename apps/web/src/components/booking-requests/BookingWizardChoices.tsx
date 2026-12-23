@@ -12,6 +12,7 @@ import {
   MAX_BOOKING_ADDON_SERVICES,
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
+import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import type { InquirySelections } from "../../lib/services/salikha/storefront-intent";
@@ -26,37 +27,35 @@ const find = (
   id?: string,
 ) => items.find((item) => item.collection === collection && item.id === id);
 
-const baseHours = (item?: StorefrontListing) =>
-  item?.pricePesos != null && item.includedHours != null
-    ? item.includedHours
-    : undefined;
+const EMPTY_SELECTION_ERROR = "Choose a package, venue, or service.";
 
-const defaultHours = (item?: StorefrontListing) => String(baseHours(item) ?? 1);
+const validHours = (value: string) => {
+  const hours = Number(value);
 
-export function prepareBookingChoice(
-  choice: InquirySelections,
-  items: readonly StorefrontListing[],
-): InquirySelections {
-  return {
-    ...choice,
-    services: choice.services.map((service) => ({
-      ...service,
-      requestedHours:
-        service.requestedHours ??
-        defaultHours(find(items, "services", service.id)),
-    })),
-  };
-}
+  return (
+    Number.isFinite(hours) && hours > 0 && hours <= MAX_BOOKING_ADDON_HOURS
+  );
+};
+
+const validPax = (value: string) => {
+  const pax = Number(value);
+
+  return Number.isInteger(pax) && pax >= 1 && pax <= 2147483647;
+};
 
 export function bookingChoiceError(
   choice: InquirySelections,
   items: readonly StorefrontListing[],
+  guestCount?: string,
 ): string {
-  if (!find(items, "packages", choice.package?.id)) return "Choose a package.";
+  if (choice.package && !find(items, "packages", choice.package.id))
+    return "Choose an available package.";
 
-  if (!find(items, "venues", choice.venue?.id)) return "Choose a venue.";
+  if (choice.venue && !find(items, "venues", choice.venue.id))
+    return "Choose an available venue.";
 
-  if (!choice.services.length) return "Choose at least one service.";
+  if (!choice.package && !choice.venue && !choice.services.length)
+    return EMPTY_SELECTION_ERROR;
 
   if (
     choice.services.length > MAX_BOOKING_ADDON_SERVICES ||
@@ -68,16 +67,35 @@ export function bookingChoiceError(
 
   for (const service of choice.services) {
     const item = find(items, "services", service.id);
-    const value = service.requestedHours ?? defaultHours(item);
-    const hours = Number(value);
 
-    if (
-      !/^\d+$/.test(value) ||
-      !Number.isSafeInteger(hours) ||
-      hours < (baseHours(item) ?? 1) ||
-      hours > MAX_BOOKING_ADDON_HOURS
-    )
-      return `Enter valid whole hours for ${service.name}.`;
+    if (service.requestedHours && !validHours(service.requestedHours))
+      return `Enter valid hours for ${service.name}.`;
+
+    if (service.requestedPax && !validPax(service.requestedPax))
+      return `Enter valid pax for ${service.name}.`;
+
+    const effectivePax = service.requestedPax
+      ? Number(service.requestedPax)
+      : guestCount
+        ? Number(guestCount)
+        : null;
+
+    const limit = requestedServiceLimitError(
+      item
+        ? {
+            maximumPax: item.maximumPax ?? null,
+            maximumMinutes: item.maximumMinutes ?? null,
+          }
+        : null,
+      {
+        requestedHours: service.requestedHours
+          ? Number(service.requestedHours)
+          : null,
+        requestedPax: effectivePax,
+      },
+    );
+
+    if (limit) return `${service.name}: ${limit}`;
 
     if (
       service.notes?.includes("\0") ||
@@ -92,11 +110,13 @@ export function bookingChoiceError(
 export function BookingWizardChoices({
   items,
   choice,
+  guestCount,
   onChange,
   issue,
 }: {
   items: readonly StorefrontListing[];
   choice: InquirySelections;
+  guestCount?: string;
   onChange: (choice: InquirySelections) => void;
   issue: string;
 }) {
@@ -108,7 +128,7 @@ export function BookingWizardChoices({
     venues: "",
     services: "",
   });
-  const error = issue ? bookingChoiceError(choice, items) : "";
+  const error = issue ? bookingChoiceError(choice, items, guestCount) : "";
 
   const update = (
     serviceId: string,
@@ -123,6 +143,11 @@ export function BookingWizardChoices({
 
   return (
     <div className="choice-editor">
+      {error === EMPTY_SELECTION_ERROR && (
+        <p className="choice-error" role="alert">
+          {error}
+        </p>
+      )}
       {(["packages", "venues", "services"] as const).map((collection) => {
         const label =
           collection === "packages"
@@ -152,21 +177,15 @@ export function BookingWizardChoices({
 
         const groupError =
           collection === "packages"
-            ? error === "Choose a package."
+            ? error === "Choose an available package."
             : collection === "venues"
-              ? error === "Choose a venue."
-              : error === "Choose at least one service." ||
-                error === "Choose valid, unique services.";
+              ? error === "Choose an available venue."
+              : error === "Choose valid, unique services.";
 
         return (
           <fieldset className="choice-group" key={collection}>
             <legend>
-              {label}{" "}
-              <span>
-                {collection === "services"
-                  ? "Choose at least one"
-                  : "Choose one"}
-              </span>
+              {label} <span>Optional</span>
             </legend>
             {available.length > 0 && (
               <SearchField
@@ -221,7 +240,6 @@ export function BookingWizardChoices({
                       : collection === "venues"
                         ? choice.venue?.id === item.id
                         : !!entry;
-                  const base = baseHours(item);
                   const terms =
                     collection === "services"
                       ? servicePricingLabels({
@@ -281,13 +299,7 @@ export function BookingWizardChoices({
                               onChange({
                                 ...choice,
                                 services: event.target.checked
-                                  ? [
-                                      ...choice.services,
-                                      {
-                                        ...selection,
-                                        requestedHours: defaultHours(item),
-                                      },
-                                    ]
+                                  ? [...choice.services, selection]
                                   : choice.services.filter(
                                       (s) => s.id !== item.id,
                                     ),
@@ -333,54 +345,58 @@ export function BookingWizardChoices({
                           />
                           <div className="choice-service-fields">
                             <FormField
-                              label={`${base != null ? "Extra hours" : "Total hours"} for ${item.name}`}
-                              description={
-                                base != null
-                                  ? `${base} hours included · ${entry.requestedHours ?? defaultHours(item)} total`
-                                  : "Enter whole hours, starting at 1."
-                              }
+                              label={`Hours for ${item.name} (optional)`}
+                              description="Enter hours, decimals allowed. Leave blank if unsure."
                               error={
                                 error ===
-                                `Enter valid whole hours for ${entry.name}.`
+                                `Enter valid hours for ${entry.name}.`
                                   ? error
-                                  : undefined
+                                  : error?.startsWith(`${entry.name}: `) &&
+                                      error.includes("duration")
+                                    ? error
+                                    : undefined
                               }
                             >
                               {(props) => (
                                 <Input
                                   {...props}
                                   type="number"
-                                  min={base != null ? 0 : 1}
-                                  max={
-                                    base != null
-                                      ? MAX_BOOKING_ADDON_HOURS - base
-                                      : MAX_BOOKING_ADDON_HOURS
-                                  }
-                                  step={1}
-                                  value={
-                                    base != null
-                                      ? entry.requestedHours === ""
-                                        ? ""
-                                        : String(
-                                            Number(
-                                              entry.requestedHours ??
-                                                defaultHours(item),
-                                            ) - base,
-                                          )
-                                      : (entry.requestedHours ??
-                                        defaultHours(item))
-                                  }
+                                  min={0}
+                                  max={MAX_BOOKING_ADDON_HOURS}
+                                  step="any"
+                                  value={entry.requestedHours ?? ""}
                                   onChange={(event) =>
                                     update(item.id, {
-                                      requestedHours:
-                                        event.target.value === ""
-                                          ? ""
-                                          : base != null
-                                            ? String(
-                                                Number(event.target.value) +
-                                                  base,
-                                              )
-                                            : event.target.value,
+                                      requestedHours: event.target.value,
+                                    })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            <FormField
+                              label={`Guests for ${item.name} (optional)`}
+                              description="Defaults to the day's guest count."
+                              error={
+                                error ===
+                                `Enter valid pax for ${entry.name}.`
+                                  ? error
+                                  : error?.startsWith(`${entry.name}: `) &&
+                                      error.includes("pax")
+                                    ? error
+                                    : undefined
+                              }
+                            >
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  type="number"
+                                  min={1}
+                                  max={2147483647}
+                                  step={1}
+                                  value={entry.requestedPax || guestCount || ""}
+                                  onChange={(event) =>
+                                    update(item.id, {
+                                      requestedPax: event.target.value,
                                     })
                                   }
                                 />
