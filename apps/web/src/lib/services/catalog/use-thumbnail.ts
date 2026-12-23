@@ -2,7 +2,7 @@ import type {
   CatalogMedia,
   CatalogSection,
 } from "@event-management/contracts/catalog";
-import { mediaSchema } from "@event-management/contracts/catalog-canvas";
+import { mediaSchema } from "@event-management/contracts/catalog-media";
 import { unreferencedUploadIds } from "./save-catalog-media";
 import { useEffect, useRef, useState } from "react";
 import {

@@ -4,11 +4,11 @@ import {
 } from "@event-management/contracts/catalog-canvas";
 
 export {
-  mediaSchema,
   widgetSchema,
   sectionSchema,
   sectionsSchema,
 } from "@event-management/contracts/catalog-canvas";
+export { mediaSchema } from "@event-management/contracts/catalog-media";
 import { z } from "@hono/zod-openapi";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
