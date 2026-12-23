@@ -118,6 +118,7 @@ export function ReplacementSelections({
                       serviceId: item.id,
                       name: item.name,
                       requestedHours: null,
+                      requestedPax: null,
                       notes: null,
                       included: false,
                     })),
@@ -127,9 +128,10 @@ export function ReplacementSelections({
                     { ...day, services },
                     {
                       services: services.map(
-                        ({ serviceId, requestedHours, notes }) => ({
+                        ({ serviceId, requestedHours, requestedPax, notes }) => ({
                           serviceId,
                           ...(requestedHours !== null && { requestedHours }),
+                          ...(requestedPax != null && { requestedPax }),
                           ...(notes?.trim() && { notes }),
                         }),
                       ),

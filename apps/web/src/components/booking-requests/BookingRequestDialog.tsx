@@ -82,10 +82,11 @@ function toWizard({ fields, wizard }: BookingDraft): InquiryDraft {
           ? { id: day.package.id, name: day.package.name }
           : undefined,
         venue: day.venue ?? undefined,
-        services: day.services.map(({ service, hours, notes }) => ({
+        services: day.services.map(({ service, hours, pax, notes }) => ({
           id: service.id,
           name: service.name,
           requestedHours: hours || undefined,
+          requestedPax: pax || undefined,
           notes,
         })),
       },

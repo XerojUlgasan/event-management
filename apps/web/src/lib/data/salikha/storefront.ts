@@ -22,6 +22,9 @@ export type StorefrontListing = Pick<
       | "hourlyRatePesos"
       | "includedHours"
       | "includedServiceIds"
+      | "pricingMode"
+      | "maximumPax"
+      | "maximumMinutes"
     >
   >;
 

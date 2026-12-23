@@ -154,6 +154,33 @@ export const servicePricingTermsSchema = z
 
 export type ServicePricingTerms = z.infer<typeof servicePricingTermsSchema>;
 
+/**
+ * Hard intake caps for one requested service. `requestedHours` is decimal
+ * hours; `maximumMinutes` compares against `requestedHours * 60`.
+ */
+export function requestedServiceLimitError(
+  terms: Pick<ServicePricingTerms, "maximumPax" | "maximumMinutes"> | null,
+  request: { requestedPax?: number | null; requestedHours?: number | null },
+): string | null {
+  if (!terms) return null;
+
+  if (
+    terms.maximumPax !== null &&
+    request.requestedPax != null &&
+    request.requestedPax > terms.maximumPax
+  )
+    return `Requested pax exceeds the maximum of ${terms.maximumPax}.`;
+
+  if (
+    terms.maximumMinutes !== null &&
+    request.requestedHours != null &&
+    request.requestedHours * 60 > terms.maximumMinutes
+  )
+    return `Requested duration exceeds the maximum of ${terms.maximumMinutes} minutes.`;
+
+  return null;
+}
+
 export type BaseExcessResult =
   | { ok: true; totalMinor: bigint; extraPax: number; extraHours: number }
   | {
