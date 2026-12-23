@@ -4,6 +4,8 @@ import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
+import { effectiveServicePricing } from "../../data/services/service-columns.js";
+import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
 import { serviceAdminDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
@@ -38,6 +40,16 @@ export async function updateServiceService(
 
       if (current.updated_at.toISOString() !== data.expectedUpdatedAt)
         return error("Service changed. Refresh and try again", 409);
+
+      const pricing = servicePricingTermsSchema.safeParse(
+        effectiveServicePricing(data),
+      );
+
+      if (!pricing.success)
+        return error(
+          pricing.error.issues.map((issue) => issue.message).join("; "),
+          400,
+        );
 
       const sections =
         data.sections ??

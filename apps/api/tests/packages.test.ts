@@ -5656,3 +5656,429 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     assert.equal(publicNeighbor.id, other.id);
   }
 });
+
+test("catalog structured fields persist, validate, and price with dual limits", async () => {
+  const { calculateBaseExcessTotalMinor } =
+    await import("@event-management/contracts/catalog-service-terms");
+
+  const expectedColumns: Record<string, string[]> = {
+    packages: [
+      "duration_minutes",
+      "default_down_payment_minor",
+      "venue_id",
+      "venue_is_optional",
+      "contents",
+    ],
+    services: [
+      "category",
+      "provider_type",
+      "available_quantity",
+      "available_unit",
+      "minimum_lead_days",
+      "pricing_mode",
+      "base_price_minor",
+      "included_pax",
+      "included_minutes",
+      "extra_pax_rate_minor",
+      "extra_hour_rate_minor",
+      "maximum_pax",
+      "maximum_minutes",
+    ],
+    venues: [
+      "included_minutes",
+      "overtime_rate_minor",
+      "setup_minutes",
+      "cleanup_minutes",
+      "house_rules",
+    ],
+    event_days_services: ["requested_pax"],
+  };
+
+  for (const [table, columns] of Object.entries(expectedColumns)) {
+    const found = await pool.query(
+      `select column_name from information_schema.columns
+       where table_schema = 'public' and table_name = $1 and column_name = any($2::text[])`,
+      [table, columns],
+    );
+
+    assert.deepEqual(
+      found.rows.map((row) => row.column_name).sort(),
+      [...columns].sort(),
+      table,
+    );
+  }
+
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const photo = await read(await uploadCanvas(png, "image/png"), 201);
+  const sections = [
+    {
+      id: randomUUID(),
+      title: "",
+      widgets: [
+        {
+          id: randomUUID(),
+          type: "photo",
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 6,
+          markdown: "",
+          media: photo,
+          alt: "Service photo",
+          caption: "",
+        },
+      ],
+    },
+  ];
+  const base = {
+    name: `Structured ${randomUUID()}`,
+    description: "Structured pricing",
+    hourlyRatePesos: 500,
+    fixedPricePesos: null,
+    includedHours: null,
+  };
+
+  for (const override of [
+    { pricingMode: "rate" },
+    { category: "not-a-category" },
+    { providerType: "external" },
+    { availableQuantity: 2 },
+    { basePriceMinor: -1 },
+    { includedPax: 1.5 },
+    { maximumPax: 50, includedPax: 100, extraPaxRateMinor: 100 },
+    { includedPax: 100, maximumPax: null, extraPaxRateMinor: null },
+    { includedMinutes: 120, maximumMinutes: 60, extraHourRateMinor: 100 },
+  ])
+    await read(
+      await call(
+        "/admin/services",
+        "POST",
+        {
+          ...base,
+          name: `${base.name}-${randomUUID()}`,
+          sections,
+          ...override,
+        },
+        adminCookie,
+      ),
+      400,
+    );
+
+  const service = await read(
+    await call(
+      "/admin/services",
+      "POST",
+      {
+        ...base,
+        category: "catering",
+        providerType: "supplier",
+        availableQuantity: 2,
+        availableUnit: "team",
+        minimumLeadDays: 3,
+        pricingMode: "base_excess",
+        basePriceMinor: 250000,
+        includedPax: 100,
+        includedMinutes: 240,
+        extraPaxRateMinor: 15000,
+        extraHourRateMinor: 20000,
+        maximumPax: 200,
+        maximumMinutes: 480,
+        sections,
+      },
+      adminCookie,
+    ),
+    201,
+  );
+
+  assert.equal(service.pricingMode, "base_excess");
+  assert.equal(service.basePriceMinor, 250000);
+  assert.equal(service.includedPax, 100);
+  assert.equal(service.maximumMinutes, 480);
+  assert.equal(service.category, "catering");
+
+  const serviceRow = (
+    await pool.query(
+      `select pricing_mode, base_price_minor, included_pax, included_minutes,
+              extra_pax_rate_minor, extra_hour_rate_minor, maximum_pax,
+              maximum_minutes, category, provider_type, available_quantity,
+              available_unit, minimum_lead_days
+       from services where id = $1`,
+      [service.id],
+    )
+  ).rows[0];
+  assert.equal(serviceRow.pricing_mode, "base_excess");
+  assert.equal(Number(serviceRow.base_price_minor), 250000);
+  assert.equal(Number(serviceRow.extra_pax_rate_minor), 15000);
+  assert.equal(Number(serviceRow.extra_hour_rate_minor), 20000);
+  assert.equal(serviceRow.included_pax, 100);
+  assert.equal(serviceRow.included_minutes, 240);
+  assert.equal(serviceRow.maximum_pax, 200);
+  assert.equal(serviceRow.maximum_minutes, 480);
+  assert.equal(serviceRow.category, "catering");
+  assert.equal(serviceRow.provider_type, "supplier");
+  assert.equal(serviceRow.available_quantity, 2);
+  assert.equal(serviceRow.available_unit, "team");
+  assert.equal(serviceRow.minimum_lead_days, 3);
+
+  await assert.rejects(
+    pool.query(
+      `insert into services (name, slug, description, hourly_rate_pesos,
+         pricing_mode, base_price_minor, maximum_pax, included_pax)
+       values ('Check', $1, 'd', 1, 'base_excess', 100, 5, 10)`,
+      [`check-${randomUUID()}`],
+    ),
+    /maximum_pax/,
+  );
+
+  const thumbnail = await read(await uploadCanvas(png, "image/png"), 201);
+  const venue = await read(
+    await call(
+      "/admin/venues",
+      "POST",
+      {
+        name: `Structured venue ${randomUUID()}`,
+        description: "Structured venue",
+        location: "Manila",
+        maxGuests: 200,
+        fixedPricePesos: null,
+        includedMinutes: 180,
+        overtimeRateMinor: 25000,
+        setupMinutes: 60,
+        cleanupMinutes: 30,
+        houseRules: [{ title: "Noise", rule: "Music ends by 10pm" }],
+        published: false,
+        thumbnailMediaId: thumbnail.id,
+        sections: [],
+      },
+      adminCookie,
+    ),
+    201,
+  );
+  assert.equal(venue.includedMinutes, 180);
+  assert.equal(venue.overtimeRateMinor, 25000);
+  assert.equal(venue.setupMinutes, 60);
+  assert.equal(venue.cleanupMinutes, 30);
+  assert.deepEqual(venue.houseRules, [
+    { title: "Noise", rule: "Music ends by 10pm" },
+  ]);
+
+  const otherOrganizer = (
+    await pool.query(
+      "insert into organizers (slug, name, published_at) values ($1, 'Other Org', now()) returning id",
+      [`other-${randomUUID()}`],
+    )
+  ).rows[0].id;
+  const foreignVenue = (
+    await pool.query(
+      "insert into venues (organizer_id, name, slug) values ($1, 'Foreign', $2) returning id",
+      [otherOrganizer, `foreign-${randomUUID()}`],
+    )
+  ).rows[0].id;
+
+  const contents = {
+    inclusions: [
+      {
+        type: "service",
+        service_id: service.id,
+        pax: 100,
+        minutes: 240,
+      },
+      { type: "item", name: "Banquet chairs", quantity: 100, unit: "item" },
+      { type: "note", text: "Welcome drinks on arrival" },
+    ],
+    exclusions: ["Fireworks", "Corkage"],
+  };
+
+  for (const override of [
+    { venueId: foreignVenue },
+    { venueIsOptional: true },
+    {
+      contents: {
+        inclusions: [{ type: "service", service_id: randomUUID() }],
+        exclusions: [],
+      },
+    },
+    { durationMinutes: 0 },
+    { defaultDownPaymentMinor: -5 },
+    {
+      contents: {
+        inclusions: [{ type: "item", name: "x", quantity: 1.5, unit: "item" }],
+        exclusions: [],
+      },
+    },
+  ])
+    await read(
+      await call(
+        "/admin/packages",
+        "POST",
+        {
+          ...data,
+          name: `Bad package ${randomUUID()}`,
+          ...override,
+        },
+        adminCookie,
+      ),
+      400,
+    );
+
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      {
+        ...data,
+        name: `Structured package ${randomUUID()}`,
+        durationMinutes: 240,
+        defaultDownPaymentMinor: 50000,
+        venueId: venue.id,
+        venueIsOptional: true,
+        contents,
+      },
+      adminCookie,
+    ),
+    201,
+  );
+
+  assert.equal(pkg.durationMinutes, 240);
+  assert.equal(pkg.defaultDownPaymentMinor, 50000);
+  assert.equal(pkg.venueId, venue.id);
+  assert.equal(pkg.venueIsOptional, true);
+  assert.deepEqual(pkg.contents, contents);
+
+  const packageRow = (
+    await pool.query(
+      `select duration_minutes, default_down_payment_minor, venue_id,
+              venue_is_optional, contents
+       from packages where id = $1`,
+      [pkg.id],
+    )
+  ).rows[0];
+  assert.equal(packageRow.duration_minutes, 240);
+  assert.equal(Number(packageRow.default_down_payment_minor), 50000);
+  assert.equal(packageRow.venue_id, venue.id);
+  assert.equal(packageRow.venue_is_optional, true);
+  assert.equal(packageRow.contents.inclusions[0].service_id, service.id);
+  assert.equal(packageRow.contents.inclusions[1].unit, "item");
+
+  await read(
+    await call(
+      `/admin/services/${service.id}/archive`,
+      "POST",
+      undefined,
+      adminCookie,
+    ),
+    409,
+  );
+  await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "DELETE",
+      undefined,
+      adminCookie,
+    ),
+    409,
+  );
+
+  const emptied = await read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...data,
+        name: pkg.name,
+        durationMinutes: 240,
+        defaultDownPaymentMinor: 50000,
+        venueId: venue.id,
+        venueIsOptional: true,
+        contents: { inclusions: [], exclusions: ["Fireworks"] },
+        expectedUpdatedAt: pkg.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.deepEqual(emptied.contents, {
+    inclusions: [],
+    exclusions: ["Fireworks"],
+  });
+
+  await read(
+    await call(
+      `/admin/services/${service.id}/archive`,
+      "POST",
+      undefined,
+      adminCookie,
+    ),
+    200,
+  );
+  await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "DELETE",
+      undefined,
+      adminCookie,
+    ),
+    204,
+  );
+
+  const pricingInput = {
+    basePriceMinor: 100000n,
+    pax: 110,
+    minutes: 300,
+    includedPax: 100,
+    includedMinutes: 240,
+    extraPaxRateMinor: 5000n,
+    extraHourRateMinor: 8000n,
+    maximumPax: 200,
+    maximumMinutes: 480,
+  };
+
+  const under = calculateBaseExcessTotalMinor({
+    ...pricingInput,
+    pax: 80,
+    minutes: 120,
+  });
+  assert.deepEqual(under, {
+    ok: true,
+    totalMinor: 100000n,
+    extraPax: 0,
+    extraHours: 0,
+  });
+
+  const noIncluded = calculateBaseExcessTotalMinor({
+    ...pricingInput,
+    pax: 500,
+    minutes: 600,
+    includedPax: null,
+    includedMinutes: null,
+    maximumPax: null,
+    maximumMinutes: null,
+  });
+  assert.equal(noIncluded.ok, true);
+  assert.equal(noIncluded.ok && noIncluded.totalMinor, 100000n);
+
+  const excess = calculateBaseExcessTotalMinor(pricingInput);
+  assert.deepEqual(excess, {
+    ok: true,
+    totalMinor: 100000n + 10n * 5000n + 1n * 8000n,
+    extraPax: 10,
+    extraHours: 1,
+  });
+
+  assert.deepEqual(
+    calculateBaseExcessTotalMinor({ ...pricingInput, pax: 250 }),
+    { ok: false, reason: "max_pax_exceeded" },
+  );
+  assert.deepEqual(
+    calculateBaseExcessTotalMinor({ ...pricingInput, minutes: 600 }),
+    { ok: false, reason: "max_minutes_exceeded" },
+  );
+  assert.deepEqual(
+    calculateBaseExcessTotalMinor({
+      ...pricingInput,
+      extraHourRateMinor: null,
+      minutes: 400,
+    }),
+    { ok: false, reason: "missing_rate" },
+  );
+});
