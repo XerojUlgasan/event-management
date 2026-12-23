@@ -22,7 +22,6 @@ import { findAssetsForRecordsData } from "../../data/showcase-records/find-asset
 import { findGalleryForRecordsData } from "../../data/showcase-records/find-gallery-for-records.js";
 import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import { resolvePackageDetails } from "../packages/package-response.js";
-import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 
 type CanvasListing = Pick<
   Selectable<DB["venues"]>,
