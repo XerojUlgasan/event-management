@@ -923,8 +923,11 @@ test("discovery selects missing, partial, stale, and withdrawn owners and skips 
     archived: true,
   });
   const custom = await createCustomPackageRow("Discovery custom");
+  const withdrawnMediaId = await createMediaAsset("sample");
   await setCanvas({ kind: "service", id: withdrawn }, [
-    section("Removed", [markdownWidget(randomUUID(), "Removed")]),
+    section("Removed", [
+      mediaWidget(randomUUID(), withdrawnMediaId, { alt: "Withdrawn photo" }),
+    ]),
   ]);
 
   for (const id of [current, partial, stale, withdrawn]) {
@@ -934,9 +937,11 @@ test("discovery selects missing, partial, stale, and withdrawn owners and skips 
     });
   }
 
-  await setCanvas({ kind: "service", id: partial }, [
-    section("New", [markdownWidget(randomUUID(), "New")]),
-  ]);
+  await getDb()
+    .updateTable("services")
+    .set({ description: "Discovery partial edited" })
+    .where("id", "=", partial)
+    .execute();
   await setCanvas({ kind: "service", id: withdrawn }, []);
   await getDb()
     .updateTable("catalog_knowledge")
@@ -1564,7 +1569,7 @@ test("embeds only eligible catalog owners with text and actual sample/upload ima
   );
 
   const textCall = gatewayCalls.find((call) =>
-    call.body.values[0]?.includes("Markdown from the reception section"),
+    call.body.values[0]?.includes("Name: Eligible package"),
   );
 
   assert.ok(textCall);
@@ -1761,21 +1766,29 @@ test("content, photo context, embedding model, removal, and archive changes refr
   const markdownWidgetId = randomUUID();
   const owner = { kind: "package", id: packageId } as const;
 
-  const canvas = (markdown: string, alt: string) => [
+  const canvas = (alt: string) => [
     section("Refresh section", [
-      markdownWidget(markdownWidgetId, markdown),
+      markdownWidget(markdownWidgetId, "Section notes"),
       mediaWidget(photoWidgetId, mediaId, { alt }),
     ]),
   ];
 
-  await setCanvas(owner, canvas("Original Markdown", "Original alt"));
+  const setDescription = (description: string) =>
+    getDb()
+      .updateTable("packages")
+      .set({ description })
+      .where("id", "=", packageId)
+      .execute();
+
+  await setCanvas(owner, canvas("Original alt"));
+  await setDescription("Original description");
 
   const first = await refreshCatalogEmbeddingsService({ db: getDb(), owner });
   assert.equal(first.embedded, 2);
   const baselineCalls = gatewayCalls.length;
   const rowsBeforeChange = await knowledgeRows(owner);
 
-  await setCanvas(owner, canvas("Edited Markdown", "Original alt"));
+  await setDescription("Edited description");
   const textOnly = await refreshCatalogEmbeddingsService({
     db: getDb(),
     owner,
@@ -1795,7 +1808,7 @@ test("content, photo context, embedding model, removal, and archive changes refr
   assert.equal(photoAfter?.id, photoBefore?.id);
   assert.deepEqual(photoAfter?.embedding, photoBefore?.embedding);
 
-  await setCanvas(owner, canvas("Edited Markdown", "Edited alt"));
+  await setCanvas(owner, canvas("Edited alt"));
   const changed = await refreshCatalogEmbeddingsService({ db: getDb(), owner });
   assert.equal(changed.embedded, 1);
   assert.equal(changed.unchanged, 1);
@@ -1808,7 +1821,7 @@ test("content, photo context, embedding model, removal, and archive changes refr
     (row) => row.chunk_key === `photo:${photoWidgetId}`,
   );
 
-  assert.match(markdown?.content_markdown ?? "", /Edited Markdown/);
+  assert.match(markdown?.content_markdown ?? "", /Edited description/);
   assert.match(photo?.content_markdown ?? "", /Edited alt/);
   assert.ok(rowsBeforeChange.every((row) => row.embedding !== null));
   assert.ok(rowsAfterChange.every((row) => row.embedding !== null));
@@ -1837,14 +1850,13 @@ test("content, photo context, embedding model, removal, and archive changes refr
 
   await setCanvas(owner, [
     section("Refresh section", [
-      mediaWidget(photoWidgetId, mediaId, { alt: "Edited alt" }),
+      markdownWidget(markdownWidgetId, "Section notes"),
     ]),
   ]);
   await refreshCatalogEmbeddingsService({ db: getDb(), owner });
-  assert.doesNotMatch(
-    (await knowledgeRows(owner)).find((row) => row.chunk_key === "text")
-      ?.content_markdown ?? "",
-    /Edited Markdown/,
+  assert.deepEqual(
+    (await knowledgeRows(owner)).map((row) => row.chunk_key),
+    ["text"],
   );
 
   await getDb()
@@ -1894,6 +1906,7 @@ test("catalog create, update, and archive mutations refresh their owners", async
     packageListing.id,
     {
       ...packageContent("Garden package revised", "Revised package details"),
+      description: "Revised package details",
       expectedUpdatedAt: packageListing.updatedAt,
     },
     actorId,

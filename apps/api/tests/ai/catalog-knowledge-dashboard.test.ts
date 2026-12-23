@@ -384,6 +384,13 @@ test("package detail labels included services in prepared and saved chunks", asy
       slug: "music-package",
       price: 100,
       max_guests: 20,
+      contents: JSON.stringify({
+        inclusions: [serviceId, unavailableId].map((linkedId) => ({
+          type: "service",
+          service_id: linkedId,
+        })),
+        exclusions: [],
+      }),
       canvas: JSON.stringify([
         {
           id: randomUUID(),

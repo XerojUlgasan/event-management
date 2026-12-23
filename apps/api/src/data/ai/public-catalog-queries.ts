@@ -9,9 +9,9 @@ export function publicCatalogPackages(db: Database, organizerId?: string) {
     ? publishedPackages(db, organizerId)
     : db
         .selectFrom("packages")
-        .where("package_type", "=", "catalog")
-        .where("archived_at", "is", null)
-        .where("published_at", "is not", null);
+        .where("packages.package_type", "=", "catalog")
+        .where("packages.archived_at", "is", null)
+        .where("packages.published_at", "is not", null);
 
   return packages.where((eb) =>
     eb.exists(
