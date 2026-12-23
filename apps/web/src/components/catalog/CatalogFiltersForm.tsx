@@ -131,7 +131,11 @@ export function CatalogFiltersForm({
                 onChange={(event) => {
                   const value = event.target.value;
 
-                  if (value === "" || value === "fixed" || value === "hourly") {
+                  if (
+                    value === "" ||
+                    value === "fixed" ||
+                    value === "base_excess"
+                  ) {
                     setPricingType(value);
                     setMinPrice("");
                     setMaxPrice("");
@@ -140,8 +144,8 @@ export function CatalogFiltersForm({
                 }}
               >
                 <option value="">All service pricing</option>
-                <option value="fixed">Fixed price + excess hours</option>
-                <option value="hourly">Hourly only</option>
+                <option value="fixed">Fixed price</option>
+                <option value="base_excess">Base price + excess</option>
               </Select>
             )}
           </FormField>
@@ -156,7 +160,7 @@ export function CatalogFiltersForm({
                 kind === "services"
                   ? pricingType === "fixed"
                     ? "Min fixed price (₱)"
-                    : "Min hourly rate (₱)"
+                    : "Min base price (₱)"
                   : "Min price (₱)"
               }
             >
@@ -183,7 +187,7 @@ export function CatalogFiltersForm({
                 kind === "services"
                   ? pricingType === "fixed"
                     ? "Max fixed price (₱)"
-                    : "Max hourly rate (₱)"
+                    : "Max base price (₱)"
                   : "Max price (₱)"
               }
               error={error}
@@ -254,10 +258,10 @@ export function CatalogFiltersForm({
         {kind === "packages"
           ? "Prices are package totals. Enter your guest count to see packages that can fit your event."
           : pricingType === "fixed"
-            ? "Filter the fixed price covering the listed hours. Excess hourly rates are shown separately."
-            : pricingType === "hourly"
-              ? "Filter hourly-only services by their hourly rate. Services without a listed rate are excluded when filtering by price."
-              : "Choose fixed-price or hourly-only services to filter prices separately."}
+            ? "Filter fixed-price services by their listed price."
+            : pricingType === "base_excess"
+              ? "Filter base-price services by their base price. Excess pax and hourly rates are shown separately."
+              : "Choose a pricing type to filter service prices."}
       </p>
     </form>
   );

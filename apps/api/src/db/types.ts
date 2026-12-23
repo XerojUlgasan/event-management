@@ -77,6 +77,8 @@ export type QuotationStatus = "draft" | "sent" | "superseded";
 
 export type SelectionAddedBy = "customer" | "organizer";
 
+export type ServicePricingMode = "base_excess" | "fixed" | "rate";
+
 export type SubscriptionPaymentStatus = "canceled" | "expired" | "paid" | "pending";
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
@@ -342,6 +344,7 @@ export interface EventDaysServices {
   id: Generated<string>;
   notes: string | null;
   requested_hours: Numeric | null;
+  requested_pax: number | null;
   service_id: string;
   updated_at: Generated<Timestamp>;
 }
@@ -537,9 +540,12 @@ export interface OrganizerSubscriptions {
 export interface Packages {
   archived_at: Timestamp | null;
   canvas: Generated<Json>;
+  contents: Generated<Json>;
   created_at: Generated<Timestamp>;
   custom_for_booking_request_id: string | null;
+  default_down_payment_minor: Int8 | null;
   description: Generated<string>;
+  duration_minutes: number | null;
   event_type: CatalogEventType | null;
   id: Generated<string>;
   max_guests: number;
@@ -551,20 +557,35 @@ export interface Packages {
   slug: string;
   thumbnail_media_id: string | null;
   updated_at: Generated<Timestamp>;
+  venue_id: string | null;
+  venue_is_optional: Generated<boolean>;
 }
 
 export interface Services {
   archived_at: Timestamp | null;
+  available_quantity: number | null;
+  available_unit: string | null;
+  base_price_minor: Generated<Int8>;
   canvas: Generated<Json>;
+  category: string | null;
   created_at: Generated<Timestamp>;
   description: string;
   event_type: CatalogEventType | null;
+  extra_hour_rate_minor: Int8 | null;
+  extra_pax_rate_minor: Int8 | null;
   fixed_price_pesos: number | null;
   hourly_rate_pesos: number | null;
   id: Generated<string>;
   included_hours: number | null;
+  included_minutes: number | null;
+  included_pax: number | null;
+  maximum_minutes: number | null;
+  maximum_pax: number | null;
+  minimum_lead_days: Generated<number>;
   name: string;
   organizer_id: Generated<string>;
+  pricing_mode: Generated<ServicePricingMode>;
+  provider_type: Generated<string>;
   published_at: Generated<Timestamp>;
   slug: string;
   thumbnail_media_id: string | null;
@@ -637,15 +658,20 @@ export interface Users {
 export interface Venues {
   archived_at: Timestamp | null;
   canvas: Generated<Json>;
+  cleanup_minutes: number | null;
   created_at: Generated<Timestamp>;
   description: Generated<string>;
   fixed_price_pesos: number | null;
+  house_rules: Generated<Json>;
   id: Generated<string>;
+  included_minutes: number | null;
   location: string | null;
   max_guests: number | null;
   name: string;
   organizer_id: Generated<string>;
+  overtime_rate_minor: Int8 | null;
   published_at: Timestamp | null;
+  setup_minutes: number | null;
   slug: string;
   thumbnail_media_id: string | null;
   updated_at: Generated<Timestamp>;
