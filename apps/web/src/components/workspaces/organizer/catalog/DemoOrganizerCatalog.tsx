@@ -11,7 +11,6 @@ import {
   Textarea,
   useNotifications,
 } from "@event-management/ui";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-media";
 import type { CatalogSection } from "@event-management/contracts/catalog";
 import {
   getDemoListings,
@@ -26,23 +25,12 @@ import {
 } from "../../../../lib/services/salikha/catalog";
 import { CatalogCard } from "../../../catalog/CatalogCard";
 import { CatalogCreateDialog } from "../../../catalog/CatalogCreateDialog";
-import {
-  CatalogEditor,
-  newCatalogSection,
-} from "../../../catalog/CatalogEditor";
+import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
+import { newCatalogSection } from "../../../catalog/catalog-section-utils";
 
 const categories = Object.keys(storefrontCollections) as DemoCollection[];
 
 const nameMaxLength = 120;
-
-const samplePhotos = sampleCatalogPhotoPaths.map((url) => ({
-  url,
-  label: url
-    .replace(/^\/images\/(catalog-)?/, "")
-    .replace(/\.jpg$/, "")
-    .replaceAll("-", " ")
-    .replace(/^./, (letter) => letter.toUpperCase()),
-}));
 
 type ListingDraft = {
   collection: DemoCollection;
@@ -56,7 +44,7 @@ type ListingDraft = {
 type Edit = {
   slug?: string;
   initial: ListingDraft;
-  stage: "details" | "canvas";
+  stage: "details" | "editor";
 };
 
 function validateListing(draft: ListingDraft) {
@@ -163,7 +151,7 @@ export function DemoOrganizerCatalog({
           ? listing.sections
           : [newCatalogSection()],
       },
-      stage: listing ? "canvas" : "details",
+      stage: listing ? "editor" : "details",
     });
   }
 
@@ -262,49 +250,42 @@ export function DemoOrganizerCatalog({
           nameMaxLength={nameMaxLength}
           initial={edit.initial}
           onClose={() => setEdit(null)}
-          onContinue={(initial) => setEdit({ initial, stage: "canvas" })}
+          onContinue={(initial) => setEdit({ initial, stage: "editor" })}
           validate={validateListing}
           renderDetails={(draft, onChange) =>
             listingFields(draft, onChange, true)
           }
         />
       )}
-      {edit?.stage === "canvas" && (
-        <CatalogEditor
-          entity="listing"
-          nameMaxLength={nameMaxLength}
+      {edit?.stage === "editor" && (
+        <CatalogStudioEditor<ListingDraft>
           initial={edit.initial}
+          entity="listing"
+          title="Listing"
+          nameMaxLength={nameMaxLength}
           saveLabel="Save listing"
           validate={validateListing}
-          samplePhotos={samplePhotos}
           onClose={() => setEdit(null)}
           onSaved={() => setEdit(null)}
-          onSave={async ({
-            collection,
-            name,
-            description,
-            image,
-            summary,
-            sections,
-          }) => {
+          onSave={async (draft) => {
             saveDemoListing(
               organizer.id,
-              collection,
+              draft.collection,
               {
-                title: name,
-                description: description.trim(),
-                image,
-                summary: summary.trim() || undefined,
-                sections,
+                title: draft.name,
+                description: draft.description.trim(),
+                image: draft.image,
+                summary: draft.summary.trim() || undefined,
+                sections: draft.sections,
               },
               edit.slug,
             );
-            setCategory(collection);
+            setCategory(draft.collection);
             setSearch("");
           }}
-          renderDetails={(draft, onChange) => (
+          renderFields={(draft, setDraft) => (
             <>
-              {listingFields(draft, onChange, !edit.slug)}
+              {listingFields(draft, setDraft, !edit.slug)}
               {edit.slug && (
                 <Button variant="danger" onClick={removeListing}>
                   Remove listing
@@ -312,8 +293,8 @@ export function DemoOrganizerCatalog({
               )}
             </>
           )}
-          renderPreview={(draft, mode) =>
-            mode === "card" ? (
+          renderPreview={(draft) => (
+            <div className="demo-stack">
               <CatalogCard
                 image={draft.image}
                 eyebrow={storefrontCollections[draft.collection]}
@@ -325,7 +306,6 @@ export function DemoOrganizerCatalog({
                     : []
                 }
               />
-            ) : (
               <CatalogCanvas>
                 <div className="catalog-detail-intro">
                   <h2>{draft.name}</h2>
@@ -334,8 +314,8 @@ export function DemoOrganizerCatalog({
                 </div>
                 <CatalogSections sections={draft.sections} />
               </CatalogCanvas>
-            )
-          }
+            </div>
+          )}
         />
       )}
     </Panel>

@@ -23,7 +23,7 @@ import {
 import { capacityLabel } from "../../../../lib/utils/catalog/organizer-catalog";
 import { resolveSections } from "../../../catalog/CatalogContent";
 import { useThumbnail } from "../../../../lib/services/catalog/use-thumbnail";
-import { newCatalogSection } from "../../../catalog/CatalogEditor";
+import { newCatalogSection } from "../../../catalog/catalog-section-utils";
 import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
 
 function validateVenue(draft: VenueInput) {
