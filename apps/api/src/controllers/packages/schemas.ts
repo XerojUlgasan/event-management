@@ -86,6 +86,40 @@ export const publicSchema = z.object({
   venueId: z.string().uuid().nullable(),
   venueIsOptional: z.boolean(),
   contents: packageContentsSchema,
+  details: z
+    .object({
+      inclusions: z.array(
+        z.discriminatedUnion("type", [
+          z.object({
+            type: z.literal("service"),
+            serviceId: z.string().uuid(),
+            name: z.string().nullable(),
+            slug: z.string().nullable(),
+            imageUrl: z.string().nullable(),
+            pax: z.number().int().positive().optional(),
+            minutes: z.number().int().positive().optional(),
+          }),
+          z.object({
+            type: z.literal("item"),
+            name: z.string(),
+            quantity: z.number(),
+            unit: z.enum(["pax", "hour", "item", "team", "event"]),
+          }),
+          z.object({ type: z.literal("note"), text: z.string() }),
+        ]),
+      ),
+      venue: z
+        .object({
+          id: z.string().uuid(),
+          name: z.string(),
+          slug: z.string(),
+          location: z.string().nullable(),
+          imageUrl: z.string().nullable(),
+          fixedPricePesos: z.number().int().nullable(),
+        })
+        .nullable(),
+    })
+    .optional(),
 });
 
 export const adminSchema = publicSchema;

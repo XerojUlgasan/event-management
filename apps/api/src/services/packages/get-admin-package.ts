@@ -20,7 +20,10 @@ export async function getAdminPackageService(
             row,
             false,
             undefined,
-            organizerId ? { organizerId, includeDrafts: true } : undefined,
+            {
+              resolveReferences: true,
+              ...(organizerId ? { organizerId, includeDrafts: true } : {}),
+            },
           )
         : null;
     });

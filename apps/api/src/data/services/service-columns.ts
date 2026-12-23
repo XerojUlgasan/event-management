@@ -28,7 +28,7 @@ export function effectiveServicePricing(
     extraHourRateMinor:
       v.extraHourRateMinor !== undefined
         ? v.extraHourRateMinor
-        : v.hourlyRatePesos !== null
+        : v.hourlyRatePesos != null
           ? pesosToCentavos(v.hourlyRatePesos)
           : null,
     maximumPax: v.maximumPax !== undefined ? v.maximumPax : null,
@@ -42,7 +42,7 @@ export const columns = (v: ServiceContent, slug: string) => {
   return {
     name: v.name.trim(),
     slug,
-    hourly_rate_pesos: v.hourlyRatePesos,
+    hourly_rate_pesos: v.hourlyRatePesos ?? null,
     fixed_price_pesos: v.fixedPricePesos,
     included_hours: v.includedHours,
     description: v.description,
