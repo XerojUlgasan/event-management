@@ -177,6 +177,15 @@ export async function sendQuotationService(
           .orderBy("id")
           .execute();
         const items = rows.map(draftItem);
+
+        for (const item of basis.items) {
+          if (item.type !== "service" || !item.serviceId) continue;
+
+          const line = basis.serviceLines.get(item.serviceId);
+
+          if (line && !line.ok) return serviceError(line.message, 409);
+        }
+
         const invalid = validateSendItems(items);
 
         if (invalid) return serviceError(invalid, 400);
