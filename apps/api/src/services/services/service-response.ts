@@ -3,6 +3,10 @@ import type { DB, Services } from "../../db/types.js";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import type { CatalogResponseOptions } from "../packages/package-response.js";
+import {
+  serviceCategorySchema,
+  type ServiceCategory,
+} from "@event-management/contracts/catalog-service-terms";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
@@ -30,6 +34,11 @@ export async function serviceAdminDto(
     ? `/v1/catalog-media/${s.thumbnail_media_id}`
     : null;
 
+  const minor = (value: string | null) =>
+    value === null ? null : Number(value);
+
+  const category = serviceCategorySchema.safeParse(s.category);
+
   return {
     id: s.id,
     slug: s.slug,
@@ -37,6 +46,21 @@ export async function serviceAdminDto(
     hourlyRatePesos: s.hourly_rate_pesos,
     fixedPricePesos: s.fixed_price_pesos,
     includedHours: s.included_hours,
+    category: (category.success
+      ? category.data
+      : null) as ServiceCategory | null,
+    providerType: s.provider_type as "in_house" | "supplier",
+    availableQuantity: s.available_quantity,
+    availableUnit: s.available_unit,
+    minimumLeadDays: s.minimum_lead_days,
+    pricingMode: s.pricing_mode,
+    basePriceMinor: Number(s.base_price_minor),
+    includedPax: s.included_pax,
+    includedMinutes: s.included_minutes,
+    extraPaxRateMinor: minor(s.extra_pax_rate_minor),
+    extraHourRateMinor: minor(s.extra_hour_rate_minor),
+    maximumPax: s.maximum_pax,
+    maximumMinutes: s.maximum_minutes,
     description: s.description,
     imageUrl: thumbnailUrl,
     sections,

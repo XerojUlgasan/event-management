@@ -12,7 +12,12 @@ import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-med
 import { packageDto } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
-import { error, nextUpdate } from "./package-rules.js";
+import {
+  error,
+  nextUpdate,
+  validatePackageStructuredData,
+} from "./package-rules.js";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
@@ -46,6 +51,15 @@ export async function updatePackageService(
         return error("A package with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
+      const referenceError = await validatePackageStructuredData(
+        trx,
+        content,
+        organizerId ?? current.organizer_id ?? initialOrganizerId,
+        current.venue_id,
+      );
+
+      if (referenceError) return referenceError;
+
       await validateCatalogThumbnail(
         trx,
         actorId,

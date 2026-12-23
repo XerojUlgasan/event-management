@@ -1,4 +1,5 @@
 import { pesosToCentavos } from "@event-management/contracts/money";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import type { Selectable } from "kysely";
 import type { CatalogPackage } from "@event-management/contracts/catalog";
 import type { EventType } from "@event-management/contracts/catalog-filters";
@@ -55,5 +56,17 @@ export async function packageDto(
     updatedAt: row.updated_at.toISOString(),
     publishedAt: row.published_at?.toISOString() ?? null,
     eventType: (row.event_type as EventType | null) ?? null,
+    durationMinutes: row.duration_minutes,
+    defaultDownPaymentMinor:
+      row.default_down_payment_minor === null
+        ? null
+        : Number(row.default_down_payment_minor),
+    venueId: row.venue_id,
+    venueIsOptional: row.venue_is_optional,
+    contents: (() => {
+      const parsed = packageContentsSchema.safeParse(row.contents);
+
+      return parsed.success ? parsed.data : { inclusions: [], exclusions: [] };
+    })(),
   } satisfies CatalogPackage;
 }
