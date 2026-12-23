@@ -1,6 +1,7 @@
 import type { EventType } from "./catalog-filters.js";
 import type {
   PackageContents,
+  PackageInclusionUnit,
   ServiceCategory,
   ServicePricingTerms,
 } from "./catalog-service-terms.js";
@@ -80,6 +81,40 @@ export type IncludedServiceTerms = {
   hourlyRatePesos: number | null;
 };
 
+/** Resolved inclusion row for public package rendering. */
+export type ResolvedPackageInclusion =
+  | {
+      type: "service";
+      serviceId: string;
+      name: string | null;
+      slug: string | null;
+      imageUrl: string | null;
+      pax?: number;
+      minutes?: number;
+    }
+  | {
+      type: "item";
+      name: string;
+      quantity: number;
+      unit: PackageInclusionUnit;
+    }
+  | { type: "note"; text: string };
+
+export type PackageVenueSummary = {
+  id: string;
+  name: string;
+  slug: string;
+  location: string | null;
+  imageUrl: string | null;
+  fixedPricePesos: number | null;
+};
+
+/** Server-resolved references for structured package rendering. */
+export type PackageDetails = {
+  inclusions: ResolvedPackageInclusion[];
+  venue: PackageVenueSummary | null;
+};
+
 export type PackageAddonService = ServicePricing & {
   id: string;
   serviceId: string;
@@ -97,6 +132,14 @@ export type ServiceContent = ServicePricing & {
   availableUnit?: string | null;
   minimumLeadDays?: number;
   pricing?: ServicePricingTerms;
+  pricingMode?: "fixed" | "base_excess";
+  basePriceMinor?: number | null;
+  includedPax?: number | null;
+  includedMinutes?: number | null;
+  extraPaxRateMinor?: number | null;
+  extraHourRateMinor?: number | null;
+  maximumPax?: number | null;
+  maximumMinutes?: number | null;
 };
 
 export type PackagePrice = {
@@ -112,6 +155,12 @@ export type PackageContent = {
   price: PackagePrice;
   sections: CatalogSection[];
   eventType?: EventType | null;
+  durationMinutes?: number | null;
+  defaultDownPaymentMinor?: number | null;
+  venueId?: string | null;
+  venueIsOptional?: boolean;
+  contents?: PackageContents;
+  details?: PackageDetails;
 };
 
 export type CatalogPackage = PackageContent & {
@@ -136,4 +185,6 @@ export type CatalogPackage = PackageContent & {
   venueIsOptional: boolean;
   /** Ordered inclusions and exclusions replacing canvas service widgets. */
   contents: PackageContents;
+  /** Resolved inclusion names and linked venue for public rendering. */
+  details?: PackageDetails;
 };

@@ -4,6 +4,8 @@ import {
   businessInformationSchema,
   legacyBusinessInformation,
 } from "@event-management/contracts/business-information";
+import { houseRulesSchema } from "@event-management/contracts/catalog-service-terms";
+import { serviceCategorySchema } from "@event-management/contracts/catalog-service-terms";
 import type { Selectable } from "kysely";
 import type {
   OrganizerCatalogCollection,
@@ -16,6 +18,8 @@ import { buildShowcaseDto } from "../showcase/showcase-dto.js";
 import { findAssetsForRecordsData } from "../../data/showcase-records/find-assets-for-records.js";
 import { findGalleryForRecordsData } from "../../data/showcase-records/find-gallery-for-records.js";
 import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
+import { resolvePackageDetails } from "../packages/package-response.js";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 
 type CanvasListing = Pick<
   Selectable<DB["venues"]>,
@@ -236,11 +240,16 @@ export async function getPublicCatalogListing(
   const detail = async (
     row: { canvas: unknown },
     item: OrganizerCatalogItem,
+    extra: Record<string, unknown> = {},
   ) => ({
     ...item,
     sections: await resolveCatalogSectionsService(db, row.canvas, organizerId),
     gallery: [],
+    ...extra,
   });
+
+  const minor = (value: string | number | null) =>
+    value === null ? null : Number(value);
 
   switch (collection) {
     case "packages": {
@@ -250,7 +259,26 @@ export async function getPublicCatalogListing(
         .where("published_at", "is not", null)
         .executeTakeFirst();
 
-      return row && detail(row, packageCard(row));
+      if (!row) return;
+
+      const contents = packageContentsSchema.safeParse(row.contents);
+      const resolved = await resolvePackageDetails(
+        db,
+        row,
+        contents.success ? contents.data : undefined,
+      );
+
+      return detail(row, packageCard(row), {
+        packageDetails: {
+          durationMinutes: row.duration_minutes,
+          defaultDownPaymentMinor:
+            row.default_down_payment_minor === null
+              ? null
+              : Number(row.default_down_payment_minor),
+          venueIsOptional: row.venue_is_optional,
+          ...resolved,
+        },
+      });
     }
     case "services": {
       const row = await servicesQuery(db, organizerId)
@@ -259,7 +287,27 @@ export async function getPublicCatalogListing(
         .where("published_at", "is not", null)
         .executeTakeFirst();
 
-      return row && detail(row, serviceCard(row));
+      if (!row) return;
+
+      const category = serviceCategorySchema.safeParse(row.category);
+
+      return detail(row, serviceCard(row), {
+        serviceDetails: {
+          category: category.success ? category.data : null,
+          providerType: row.provider_type as "in_house" | "supplier",
+          availableQuantity: row.available_quantity,
+          availableUnit: row.available_unit,
+          minimumLeadDays: row.minimum_lead_days,
+          pricingMode: row.pricing_mode,
+          basePriceMinor: Number(row.base_price_minor),
+          includedPax: row.included_pax,
+          includedMinutes: row.included_minutes,
+          extraPaxRateMinor: minor(row.extra_pax_rate_minor),
+          extraHourRateMinor: minor(row.extra_hour_rate_minor),
+          maximumPax: row.maximum_pax,
+          maximumMinutes: row.maximum_minutes,
+        },
+      });
     }
     case "venues": {
       const row = await activeVenues(db, organizerId)
@@ -268,7 +316,19 @@ export async function getPublicCatalogListing(
         .where("published_at", "is not", null)
         .executeTakeFirst();
 
-      return row && detail(row, venueCard(row));
+      if (!row) return;
+
+      const houseRules = houseRulesSchema.safeParse(row.house_rules);
+
+      return detail(row, venueCard(row), {
+        venueDetails: {
+          includedMinutes: row.included_minutes,
+          overtimeRateMinor: minor(row.overtime_rate_minor),
+          setupMinutes: row.setup_minutes,
+          cleanupMinutes: row.cleanup_minutes,
+          houseRules: houseRules.success ? houseRules.data : [],
+        },
+      });
     }
     case "showcases": {
       const row = await showcasesQuery(db, organizerId)

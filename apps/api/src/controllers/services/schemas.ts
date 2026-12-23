@@ -25,7 +25,13 @@ const optionalMinor = z
 
 export const contentSchema = z.object({
   name: text,
-  hourlyRatePesos: z.number().int().positive().max(2147483647),
+  hourlyRatePesos: z
+    .number()
+    .int()
+    .positive()
+    .max(2147483647)
+    .nullable()
+    .optional(),
   fixedPricePesos: z.number().int().positive().max(2147483647).nullable(),
   includedHours: z.number().int().positive().max(2147483647).nullable(),
   description: text,
