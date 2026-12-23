@@ -313,3 +313,65 @@ test("overnight times persist on the selected day without changing its sibling",
     [],
   );
 });
+
+test("moving an event day copies requested_pax to the replacement selections", async () => {
+  const inquiry = await booking(["2099-08-01"]);
+  await accept(inquiry.id);
+
+  const day = (
+    await pool.query(
+      "select id from event_days where booking_request_id = $1 order by event_date limit 1",
+      [inquiry.id],
+    )
+  ).rows[0];
+  assert.ok(day);
+
+  const service = await db
+    .insertInto("services")
+    .values({
+      name: "Move service",
+      slug: `move-service-${randomUUID()}`,
+      description: "Copied on reschedule",
+      hourly_rate_pesos: 100,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("event_days_services")
+    .values({
+      event_day_id: day.id,
+      service_id: service.id,
+      requested_hours: 3,
+      requested_pax: 42,
+      added_by: "organizer",
+    })
+    .execute();
+
+  const moved = await read(
+    await call(`/admin/event-days/${day.id}/move`, "POST", {
+      day: "2099-08-03",
+      startsAt: "2099-08-03T01:00:00Z",
+      endsAt: "2099-08-03T05:00:00Z",
+    }),
+    200,
+  );
+
+  const replacement = moved.eventDay;
+  assert.notEqual(replacement.id, day.id);
+
+  const copied = await pool.query(
+    `select requested_hours::text as hours, requested_pax
+     from event_days_services where event_day_id = $1`,
+    [replacement.id],
+  );
+  assert.equal(copied.rows.length, 1);
+  assert.equal(Number(copied.rows[0].hours), 3);
+  assert.equal(copied.rows[0].requested_pax, 42);
+
+  const source = await pool.query(
+    "select status from event_days where id = $1",
+    [day.id],
+  );
+  assert.equal(source.rows[0].status, "moved");
+});
