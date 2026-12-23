@@ -21,7 +21,6 @@ let window,
   PackageEditor,
   ServiceEditor,
   VenueEditor,
-  CatalogEditor,
   CustomerCatalogPage,
   PublicCatalog,
   Provider;
@@ -188,9 +187,6 @@ before(async () => {
   ));
   ({ VenueEditor } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/catalog/VenueEditor.tsx",
-  ));
-  ({ CatalogEditor } = await server.ssrLoadModule(
-    "/src/components/catalog/CatalogEditor.tsx",
   ));
   ({ CustomerCatalogPage } = await server.ssrLoadModule(
     "/src/components/workspaces/customer/catalog/CustomerCatalogPage.tsx",
@@ -841,25 +837,6 @@ test("blank editor name keeps the editor open and focuses its name field", async
   assert.equal(document.querySelector("dialog.modal-backdrop"), null);
 });
 
-test("service canvas validation returns to the editor rather than details", async () => {
-  await render(CatalogEditor, {
-    initial: { name: "Service", sections: [] },
-    entity: "service",
-    onClose: () => {},
-    onSaved: () => {},
-    onSave: async () => {},
-    validate: () => undefined,
-    validateCanvas: () => "Add a service image before saving.",
-    renderDetails: () => "Details content",
-    renderPreview: () => "Preview content",
-  });
-  await click("Preview");
-  await click("Save changes");
-  assert.match(document.body.textContent, /Add a service image before saving/);
-  assert.equal(document.querySelector("dialog.modal-backdrop"), null);
-  assert.ok(button("Preview"));
-});
-
 test("catalog editor does not show private add-on controls", async () => {
   await render(PackageEditor, {
     initial: packageItem,
@@ -870,44 +847,7 @@ test("catalog editor does not show private add-on controls", async () => {
   assert.doesNotMatch(document.body.textContent, /Add-on services/);
 });
 
-test("the private package palette adds widgets without a section dropdown", async () => {
-  await render(PackageEditor, {
-    initial: {
-      ...packageItem,
-      sections: [
-        ...packageItem.sections,
-        {
-          id: "77777777-7777-4777-8777-777777777777",
-          title: "Second section",
-          widgets: [],
-        },
-      ],
-    },
-    onClose: () => {},
-    onSaved: () => {},
-    saveCustom: async () => {},
-  });
-
-  const sections = () => [...document.querySelectorAll(".pe-editor-section")];
-
-  assert.equal(sections().length, 2);
-  assert.doesNotMatch(document.body.textContent, /Add to section/);
-
-  await click("Add Markdown");
-  assert.deepEqual(
-    sections().map((section) => section.querySelectorAll(".pe-widget").length),
-    [2, 0],
-  );
-
-  await click("+ Add section");
-  await click("Add Markdown");
-  assert.deepEqual(
-    sections().map((section) => section.querySelectorAll(".pe-widget").length),
-    [2, 0, 1],
-  );
-});
-
-test("an organizer listing reuses the canvas and persists sample content in this browser", async () => {
+test("an organizer listing edits details in the studio editor and persists in this browser", async () => {
   const { DemoOrganizerCatalog } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/catalog/DemoOrganizerCatalog.tsx",
   );
@@ -943,21 +883,20 @@ test("an organizer listing reuses the canvas and persists sample content in this
       ),
     );
     await click(`Edit ${listing.title}`);
-    await click("Add Markdown");
-    await click("Add photo");
-    await click("Photo settings");
 
-    const photoSelect = input("Sample photo");
-    const alternate = photoSelect.options[1].value;
-    await act(async () => {
-      photoSelect.value = alternate;
-      photoSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
-    });
-    await click("Done");
+    const editor = document.querySelector(
+      'dialog[aria-label="Listing editor"]',
+    );
+
+    assert.ok(editor?.open);
+    assert.ok(editor.textContent.includes(listing.title));
     assert.equal(
       document.querySelector("dialog.pe-overlay input[type=file]"),
       null,
     );
+
+    await change("Description", "Updated studio description.");
+    await change("Sample price", "From ₱99,000");
     await click("Save listing");
 
     const updated = getDemoListings(
@@ -965,77 +904,19 @@ test("an organizer listing reuses the canvas and persists sample content in this
       "packages",
     ).find(({ slug }) => slug === listing.slug);
 
+    assert.equal(updated.description, "Updated studio description.");
+    assert.equal(updated.summary, "From ₱99,000");
     assert.equal(updated.image, listing.image);
-    assert.deepEqual(
-      updated.sections[0].widgets.map(({ type }) => type),
-      ["markdown", "photo"],
-    );
-    assert.equal(updated.sections[0].widgets[1].media.url, alternate);
+    assert.equal(updated.sections.length, 1);
+    assert.deepEqual(updated.sections[0].widgets, []);
     assert.deepEqual(requests, []);
-    await click(`Edit ${listing.title}`);
-    assert.equal(
-      document.querySelectorAll("dialog.pe-overlay .pe-widget").length,
-      2,
-    );
+
+    await click(`Edit ${updated.title}`);
+    assert.equal(input("Description").value, "Updated studio description.");
+    assert.equal(input("Sample price").value, "From ₱99,000");
   } finally {
     window.localStorage.clear();
   }
-});
-
-test("Markdown widgets edit in place, render on blur, and save the source", async () => {
-  let saved;
-  await render(PackageEditor, {
-    initial: packageItem,
-    onClose: () => {},
-    onSaved: () => {},
-    saveCustom: async (content) => {
-      saved = structuredClone(content);
-    },
-  });
-  await click("Add Markdown");
-  const widgetBody = button("Edit Markdown widget").closest(".pe-widget-body");
-  assert.equal(widgetBody.querySelector("h2")?.textContent, "Your heading");
-
-  await click("Edit Markdown widget");
-  const source = widgetBody.querySelector(
-    'textarea[aria-label="Markdown content"]',
-  );
-  const markdown = "## New heading\n\nSome **bold text**.";
-  assert.equal(document.activeElement, source);
-  assert.match(source.value, /^## Your heading/);
-  assert.equal(widgetBody.querySelector("h2"), null);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLTextAreaElement.prototype,
-      "value",
-    ).set;
-    setter.call(source, markdown);
-    source.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  const name = document.querySelector('[aria-label="Private package name"]');
-  await act(async () => name.focus());
-  assert.equal(document.activeElement, name);
-  assert.equal(widgetBody.querySelector("textarea"), null);
-  assert.equal(widgetBody.querySelector("h2")?.textContent, "New heading");
-  assert.equal(widgetBody.querySelector("strong")?.textContent, "bold text");
-
-  await click("Edit Markdown");
-  const reopened = widgetBody.querySelector("textarea");
-  assert.equal(reopened.value, markdown);
-  const escape = new window.KeyboardEvent("keydown", {
-    key: "Escape",
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => reopened.dispatchEvent(escape));
-  assert.ok(escape.defaultPrevented);
-  assert.equal(document.activeElement, button("Edit Markdown widget"));
-
-  await click("Undo");
-  assert.equal(widgetBody.querySelector("h2")?.textContent, "Your heading");
-  await click("Redo");
-  await click("Save private package");
-  assert.equal(saved.sections[0].widgets[1].markdown, markdown);
 });
 
 test("private editor keeps changes after a failed save and can retry", async () => {

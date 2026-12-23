@@ -12,7 +12,7 @@
     "test:auth": "node --test tests/auth/provider-session.test.mjs tests/auth/public-account-link.test.mjs tests/auth/starter-plan-link.test.mjs tests/auth/login-return.test.mjs tests/navigation/routes.test.ts",
     "test:booking": "timeout --kill-after=5s 90s node --test --test-concurrency=1 --test-timeout=30000 tests/booking-requests/customer-booking-details.test.mjs tests/salikha/inquiry-consultations-dom.test.mjs tests/salikha/inquiry-workflow-dom.test.mjs tests/salikha/storefront-intent.test.mjs",
     "test:e2e": "playwright test",
-    "test:catalog": "node --test tests/catalog/catalog-ssr.test.mjs tests/catalog/package-service-dom.test.mjs tests/catalog/organizer-catalog-dom.test.mjs tests/catalog/details-validation.test.ts tests/catalog/canvas-validation.test.ts",
+    "test:catalog": "node --test tests/catalog/catalog-ssr.test.mjs tests/catalog/package-service-dom.test.mjs tests/catalog/organizer-catalog-dom.test.mjs tests/catalog/details-validation.test.ts",
     "test:proposal-status": "node --test tests/quotations/proposal-status.test.mjs"
   },
   "dependencies": {
