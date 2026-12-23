@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Classic Debut package</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body { color:var(--color-ink); background:var(--color-paper); font-family:var(--font-sans); }
+    .frame { width:100%; max-width:816px; margin:auto; padding:32px 0 8px; }
+    header { margin:0 5.88235%; }
+    .eyebrow { color:var(--color-muted); font:500 10px var(--font-mono); letter-spacing:.18em; margin-bottom:6px; }
+    h1 { font:400 28px/1.15 var(--font-serif); letter-spacing:-.02em; }
+    .diagram-container { width:100%; overflow-x:auto; }
+    svg { width:100%; min-width:680px; display:block; }
+    text { fill:var(--color-ink); font-family:var(--font-sans); font-size:12px; font-weight:600; }
+    .branch,.section { font-family:var(--font-mono); font-size:8px; fill:var(--color-muted); font-weight:500; letter-spacing:.06em; }
+    .section { letter-spacing:.16em; white-space:pre; }
+    .legend { font-size:11px; font-weight:400; }
+    @media print {
+      @page { size:portrait; margin:8mm; }
+      .frame { padding:0; max-width:12cm; }
+      .diagram-container { overflow-x:visible; }
+      svg { min-width:0; }
+    }
+
+    .field { font-size:12px; font-weight:400; }
+    .link-label { fill:#2e5aa8; text-decoration:underline; }
+    svg a:focus-visible text { text-decoration-thickness:2px; fill:#183f86; }
+    .detail-list { margin:8px 5.88235% 18px; padding:0; }
+    .detail-list h2 { font-size:14px; margin-bottom:8px; }
+    .detail-list dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+    .detail-list dl div { border-top:1px solid #bfc0c0; padding:8px 4px; font-size:12px; }
+    .detail-list dl div:target { outline:2px solid #2e5aa8; outline-offset:2px; }
+    .detail-list dt { font-weight:600; }
+    .detail-list dd { color:#4f5d75; margin-top:2px; }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <div class="diagram-container" role="region" aria-label="Package diagram" tabindex="0">
+      <svg viewBox="0 0 680 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="classic-debut-package-title classic-debut-package-desc">
+        <title id="classic-debut-package-title">Classic Debut package</title>
+        <desc id="classic-debut-package-desc">Six groups organize this package: basics, limits, price, inclusions, exclusions, and add-ons.</desc>
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect x="16" y="16" width="648" height="456" rx="8" fill="#ececec" stroke="#bfc0c0"/>
+        <text x="40" y="41" class="section">PACKAGE</text>
+        <text x="40" y="74" style="font-family:var(--font-serif);font-size:28px;font-weight:400">Classic Debut</text>
+        <g><rect x="40" y="96" width="224" height="120" rx="6" fill="#f5f5f5" stroke="#bfc0c0"/><text x="56" y="119">Basics</text></g>
+        <text x="56" y="145" class="field">Name</text>
+        <text x="56" y="166" class="field">Description</text>
+        <text x="56" y="187" class="field">Event type</text>
+        <g><rect x="40" y="232" width="224" height="96" rx="6" fill="#f5f5f5" stroke="#bfc0c0"/><text x="56" y="255">Limits</text></g>
+        <text x="56" y="281" class="field">Max guests</text>
+        <text x="56" y="302" class="field">Duration in hours</text>
+        <g><rect x="40" y="344" width="224" height="104" rx="6" fill="#f5f5f5" stroke="#bfc0c0"/><text x="56" y="367">Price</text></g>
+        <text x="56" y="393" class="field">Base price</text>
+        <text x="56" y="414" class="field">Required down payment</text>
+        <g><rect x="280" y="96" width="360" height="160" rx="6" fill="#f5f5f5" stroke="#bfc0c0"/><text x="296" y="119">Inclusions</text></g>
+        <path d="M296 140 l3 3 6 -7" fill="none" stroke="#217343" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"/>
+        <a href="#venue" aria-label="Venue (optional) example"><text x="316" y="145" class="field link-label">Venue (optional)</text></a>
+        <path d="M296 162 l3 3 6 -7" fill="none" stroke="#217343" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"/>
+        <a href="#catering" aria-label="Catering ×100 example"><text x="316" y="167" class="field link-label">Catering ×100</text></a>
+        <path d="M296 184 l3 3 6 -7" fill="none" stroke="#217343" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"/>
+        <a href="#host" aria-label="Host ×1 example"><text x="316" y="189" class="field link-label">Host ×1</text></a>
+        <path d="M296 206 l3 3 6 -7" fill="none" stroke="#217343" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"/>
+        <text x="316" y="211" class="field">Chairs ×100</text>
+        <text x="296" y="233" class="field">Plain-text inclusion (example)</text>
+        <g><rect x="280" y="272" width="360" height="96" rx="6" fill="#f5f5f5" stroke="#bfc0c0"/><text x="296" y="295">Exclusions</text></g>
+        <path d="M296 320 l7 7 m0 -7 l-7 7" fill="none" stroke="#af2b2b" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"/>
+        <text x="316" y="329" class="field">Fireworks</text>
+        <path d="M401 320 l7 7 m0 -7 l-7 7" fill="none" stroke="#af2b2b" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"/>
+        <text x="421" y="329" class="field">Corkage</text>
+        <path d="M504 320 l7 7 m0 -7 l-7 7" fill="none" stroke="#af2b2b" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"/>
+        <text x="524" y="329" class="field">Overtime</text>
+        <g><rect x="280" y="384" width="360" height="64" rx="6" fill="#f5f5f5" stroke="#bfc0c0"/><text x="296" y="407">Add-ons</text></g>
+        <text x="296" y="429" class="field">Extra guest (per head)</text>
+        <text x="476" y="429" class="field">Extra hour</text>
+      </svg>
+    </div>
+    <section class="detail-list" aria-labelledby="example-heading">
+      <h2 id="example-heading">Example catalog entries</h2>
+      <dl>
+        <div id="venue"><dt>Venue</dt><dd>Optional location</dd></div>
+        <div id="catering"><dt>Catering</dt><dd>Service · 100 included</dd></div>
+        <div id="host"><dt>Host</dt><dd>Service · 1 included</dd></div>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>
