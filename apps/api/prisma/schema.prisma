@@ -305,6 +305,12 @@ model Package {
   canvas          Json              @default("[]") @db.JsonB
   thumbnailMediaId String?          @map("thumbnail_media_id") @db.Uuid
   eventType       CatalogEventType? @map("event_type")
+  durationMinutes       Int?            @map("duration_minutes")
+  defaultDownPaymentMinor BigInt?      @map("default_down_payment_minor")
+  venueId         String?          @map("venue_id") @db.Uuid
+  venueIsOptional Boolean          @default(false) @map("venue_is_optional")
+  contents        Json             @default("{\"inclusions\":[],\"exclusions\":[]}") @db.JsonB
+  venue           Venue?           @relation(fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
@@ -331,6 +337,19 @@ model Service {
   hourlyRatePesos Int? @map("hourly_rate_pesos")
   fixedPricePesos Int? @map("fixed_price_pesos")
   includedHours Int? @map("included_hours")
+  category String?
+  providerType String @default("in_house") @map("provider_type")
+  availableQuantity Int? @map("available_quantity")
+  availableUnit String? @map("available_unit")
+  minimumLeadDays Int @default(0) @map("minimum_lead_days")
+  pricingMode ServicePricingMode @default(fixed) @map("pricing_mode")
+  basePriceMinor BigInt @default(0) @map("base_price_minor")
+  includedPax Int? @map("included_pax")
+  includedMinutes Int? @map("included_minutes")
+  extraPaxRateMinor BigInt? @map("extra_pax_rate_minor")
+  extraHourRateMinor BigInt? @map("extra_hour_rate_minor")
+  maximumPax Int? @map("maximum_pax")
+  maximumMinutes Int? @map("maximum_minutes")
   publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
   canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
@@ -358,6 +377,11 @@ model Venue {
   location String?
   maxGuests Int? @map("max_guests")
   fixedPricePesos Int? @map("fixed_price_pesos")
+  includedMinutes Int? @map("included_minutes")
+  overtimeRateMinor BigInt? @map("overtime_rate_minor")
+  setupMinutes Int? @map("setup_minutes")
+  cleanupMinutes Int? @map("cleanup_minutes")
+  houseRules Json @default("[]") @db.JsonB
   canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   // The migration clears only the nullable reference when the parent is deleted.
@@ -365,6 +389,7 @@ model Venue {
 
   eventDaySelections EventDayVenue[]
   quotationItems EventDayQuotationItem[]
+  packages Package[]
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@index([organizerId, thumbnailMediaId])
@@ -618,6 +643,7 @@ model EventDayService {
   eventDayId String @map("event_day_id") @db.Uuid
   serviceId String @map("service_id") @db.Uuid
   requestedHours Decimal? @map("requested_hours") @db.Decimal
+  requestedPax Int? @map("requested_pax")
   addedBy SelectionAddedBy @map("added_by")
   notes String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1069,6 +1095,14 @@ enum NotificationType {
   human_review_requested
 
   @@map("notification_type")
+}
+
+enum ServicePricingMode {
+  fixed
+  base_excess
+  rate
+
+  @@map("service_pricing_mode")
 }
 
 enum PackageType {
