@@ -13,6 +13,7 @@ import {
 } from "@event-management/contracts/organizer-catalog";
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
 import type { StorefrontListing } from "../../data/salikha/storefront";
+import { LOGIN_PATH } from "../../navigation/login-continuation";
 import {
   dateError,
   earliestSelectableEventDate,
@@ -171,14 +172,10 @@ export function storefrontIntentHref({
   organizerSlug,
   listing,
 }: StorefrontIntent) {
-  const params = new URLSearchParams({ storefront: organizerSlug });
+  void organizerSlug;
+  void listing;
 
-  if (listing) {
-    params.set("collection", listing.collection);
-    params.set("listing", listing.slug);
-  }
-
-  return `/login?${params}`;
+  return LOGIN_PATH;
 }
 
 export function storefrontResumeHref({

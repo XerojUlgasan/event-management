@@ -14,6 +14,7 @@ import {
 } from "../../../../lib/data/messages/organizer-inbox";
 import { ApiError } from "../../../../lib/http/request";
 import { endSession } from "../../../../lib/data/auth/session";
+import { LOGIN_PATH } from "../../../../lib/navigation/login-continuation";
 import { organizerInboxHref } from "../../../../lib/navigation/salikha-routes";
 import { useConversationList } from "../../../../lib/services/messages/use-conversation-list";
 import { conversationLoadError } from "../../../../lib/services/messages/load-error";
@@ -237,7 +238,7 @@ export function OrganizerInbox({
               variant="plain"
               onClick={() => {
                 void endSession().then(
-                  () => location.assign("/login"),
+                  () => location.assign(LOGIN_PATH),
                   () => setSignOutError("Unable to sign out. Try again."),
                 );
               }}

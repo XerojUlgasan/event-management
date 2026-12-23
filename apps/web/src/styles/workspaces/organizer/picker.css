@@ -130,6 +130,25 @@
   margin-top: 1.25rem;
 }
 
+.organizer-setup-auth {
+  display: grid;
+  gap: 1.25rem;
+  width: min(100%, 44rem);
+  margin-inline: auto;
+}
+
+.organizer-setup-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin-top: 1.25rem;
+}
+
+.organizer-picker-empty .organizer-setup-auth-actions .button {
+  margin-top: 0;
+}
+
 .organizer-picker-actions:empty {
   display: none;
 }

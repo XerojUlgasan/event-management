@@ -1,5 +1,21 @@
 ---
 import WorkspaceDocument from "../layouts/WorkspaceDocument.astro";
+import {
+  decodeLoginContinuation,
+  LOGIN_CONTINUATION_COOKIE,
+} from "../lib/navigation/login-continuation";
+
+const continuationCookie = Astro.cookies.get(LOGIN_CONTINUATION_COOKIE);
+
+const initialLoginContinuation = continuationCookie?.value
+  ? decodeLoginContinuation(encodeURIComponent(continuationCookie.value))
+  : null;
+
+if (continuationCookie)
+  Astro.cookies.delete(LOGIN_CONTINUATION_COOKIE, { path: "/" });
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex");
 ---
 
-<WorkspaceDocument />
+<WorkspaceDocument loginContinuation={initialLoginContinuation} />

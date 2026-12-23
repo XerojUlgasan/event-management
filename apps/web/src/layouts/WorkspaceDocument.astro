@@ -16,6 +16,8 @@ const organizer = storefrontSlug
   : null;
 
 const initialBrandName = organizer?.name || defaultWorkspaceTitle;
+const loginContinuation = Astro.props.loginContinuation as
+  string | null | undefined;
 ---
 
 <!doctype html>
@@ -33,6 +35,7 @@ const initialBrandName = organizer?.name || defaultWorkspaceTitle;
       initialPath={pathname}
       initialSearch={search}
       initialBrandName={initialBrandName}
+      initialLoginContinuation={loginContinuation}
     />
   </body>
 </html>

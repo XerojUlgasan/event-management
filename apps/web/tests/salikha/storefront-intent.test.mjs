@@ -246,19 +246,11 @@ async function enter(selector, value) {
   });
 }
 
-test("continuation URLs carry only a validated storefront and listing path", () => {
+test("copied storefront sign-in links use the clean login URL", () => {
   const href = service.storefrontIntentHref(context);
+  assert.equal(href, "/login");
   assert.equal(
-    href,
-    "/login?storefront=first-organizer&collection=packages&listing=garden",
-  );
-  const intent = service.parseStorefrontIntent(href.slice(href.indexOf("?")));
-  assert.deepEqual(intent, {
-    organizerSlug: organizer.slug,
-    listing: context.listing,
-  });
-  assert.equal(
-    service.storefrontResumeHref(intent),
+    service.storefrontResumeHref(context),
     "/o/first-organizer/packages/garden?inquiry=resume",
   );
 

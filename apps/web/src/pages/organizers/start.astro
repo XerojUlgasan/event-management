@@ -1,14 +1,39 @@
 ---
+import { OrganizerSetupAuth } from "../../components/auth/OrganizerSetupAuth";
+import SalikhaDocument from "../../layouts/SalikhaDocument.astro";
 import {
   organizerSetupDialogHref,
   organizerSetupLocation,
 } from "../../lib/navigation/salikha-routes";
+import {
+  workspaceError,
+  workspaceRequest,
+} from "../../lib/server/http/workspace-request";
+import "../../styles/workspaces/organizer/picker.css";
 
-const redirect = Astro.redirect(
-  organizerSetupDialogHref(organizerSetupLocation(Astro.url.searchParams)),
-);
+const setup = organizerSetupLocation(Astro.url.searchParams);
 
-redirect.headers.set("Cache-Control", "private, no-store");
+const meResponse = await workspaceRequest(Astro.request, "/me");
 
-return redirect;
+if (meResponse.ok) {
+  const redirect = Astro.redirect(organizerSetupDialogHref(setup));
+  redirect.headers.set("Cache-Control", "private, no-store");
+
+  return redirect;
+}
+
+if (meResponse.status !== 401) return workspaceError(meResponse.status);
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex");
 ---
+
+<SalikhaDocument
+  title="Set up your event business"
+  description="Sign in to create or resume a private organizer workspace."
+  loginDestination={organizerSetupDialogHref(setup)}
+>
+  <section class="salikha-wrap salikha-section">
+    <OrganizerSetupAuth client:load {setup} />
+  </section>
+</SalikhaDocument>

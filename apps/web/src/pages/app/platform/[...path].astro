@@ -13,6 +13,7 @@ import {
   platformSubscriptionStatus,
   type PlatformSubscriptionRow,
 } from "../../../lib/services/salikha/platform-subscriptions";
+import { loginRedirect } from "../../../lib/server/auth/login-redirect";
 import "../../../styles/workspaces/platform/platform.css";
 
 const [section = "", recordId, ...rest] = Astro.params.path?.split("/") ?? [];
@@ -27,8 +28,6 @@ const titles = {
 
 const view = section as keyof typeof titles;
 
-const loginHref = `/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`;
-
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
 const path =
@@ -36,7 +35,8 @@ const path =
 
 const response = await workspaceRequest(Astro.request, path);
 
-if (response.status === 401) return Astro.redirect(loginHref);
+if (response.status === 401)
+  return loginRedirect(Astro.url, Astro.url.pathname + Astro.url.search);
 
 if (!response.ok) return workspaceError(response.status);
 
@@ -66,7 +66,8 @@ if (view === "subscriptions") {
     "/platform/subscriptions",
   );
 
-  if (result.status === 401) return Astro.redirect(loginHref);
+  if (result.status === 401)
+    return loginRedirect(Astro.url, Astro.url.pathname + Astro.url.search);
 
   if (!result.ok) return workspaceError(result.status);
 
