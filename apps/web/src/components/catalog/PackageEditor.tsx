@@ -7,7 +7,7 @@ import {
 } from "./PackageContentsFields";
 import { PackageDetailsFields } from "./PackageDetailsFields";
 import { validatePackageDetails } from "../../lib/utils/catalog/details-validation";
-import { newCatalogSection } from "./CatalogEditor";
+import { newCatalogSection } from "./catalog-section-utils";
 import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import {
