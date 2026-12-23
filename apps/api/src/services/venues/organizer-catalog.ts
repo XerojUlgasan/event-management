@@ -5,6 +5,10 @@ import {
   legacyBusinessInformation,
 } from "@event-management/contracts/business-information";
 import type { Selectable } from "kysely";
+import {
+  servicePricingTermsSchema,
+  type ServicePricingTerms,
+} from "@event-management/contracts/catalog-service-terms";
 import type {
   OrganizerCatalogCollection,
   OrganizerCatalogItem,
@@ -66,7 +70,8 @@ const servicesQuery = (db: Database, organizerId: string) =>
   db
     .selectFrom("services")
     .where("organizer_id", "=", organizerId)
-    .where("archived_at", "is", null);
+    .where("archived_at", "is", null)
+    .where("pricing_mode", "!=", "rate");
 
 const showcasesQuery = (db: Database, organizerId: string) =>
   db.selectFrom("showcase_records").where("organizer_id", "=", organizerId);
@@ -89,11 +94,53 @@ const packageCard = (
   ],
 });
 
+const servicePricingTerms = (
+  row: Pick<
+    Selectable<DB["services"]>,
+    | "pricing_mode"
+    | "base_price_minor"
+    | "included_pax"
+    | "included_minutes"
+    | "extra_pax_rate_minor"
+    | "extra_hour_rate_minor"
+    | "maximum_pax"
+    | "maximum_minutes"
+  >,
+): ServicePricingTerms | undefined => {
+  if (row.pricing_mode === "rate") return undefined;
+
+  const minor = (value: string | null) =>
+    value === null ? null : Number(value);
+
+  const parsed = servicePricingTermsSchema.safeParse({
+    pricingMode: row.pricing_mode,
+    basePriceMinor: Number(row.base_price_minor),
+    includedPax: row.included_pax,
+    includedMinutes: row.included_minutes,
+    extraPaxRateMinor: minor(row.extra_pax_rate_minor),
+    extraHourRateMinor: minor(row.extra_hour_rate_minor),
+    maximumPax: row.maximum_pax,
+    maximumMinutes: row.maximum_minutes,
+  });
+
+  return parsed.success ? parsed.data : undefined;
+};
+
 const serviceCard = (
   row: CanvasListing &
     Pick<
       Selectable<DB["services"]>,
-      "fixed_price_pesos" | "hourly_rate_pesos" | "included_hours"
+      | "fixed_price_pesos"
+      | "hourly_rate_pesos"
+      | "included_hours"
+      | "pricing_mode"
+      | "base_price_minor"
+      | "included_pax"
+      | "included_minutes"
+      | "extra_pax_rate_minor"
+      | "extra_hour_rate_minor"
+      | "maximum_pax"
+      | "maximum_minutes"
     >,
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
@@ -101,6 +148,7 @@ const serviceCard = (
   pricePesos: row.fixed_price_pesos,
   hourlyRatePesos: row.hourly_rate_pesos,
   includedHours: row.included_hours,
+  pricing: servicePricingTerms(row),
 });
 
 const venueCard = (
@@ -186,6 +234,14 @@ export async function listOrganizerCatalog(
         "fixed_price_pesos",
         "hourly_rate_pesos",
         "included_hours",
+        "pricing_mode",
+        "base_price_minor",
+        "included_pax",
+        "included_minutes",
+        "extra_pax_rate_minor",
+        "extra_hour_rate_minor",
+        "maximum_pax",
+        "maximum_minutes",
       ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),

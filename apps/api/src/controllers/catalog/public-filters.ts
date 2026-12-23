@@ -57,7 +57,7 @@ export const packageCatalogQuerySchema = paginationQuerySchema
 export const serviceCatalogQuerySchema = paginationQuerySchema
   .extend({
     ...bookingPicker,
-    pricingType: z.enum(["fixed", "hourly"]).optional(),
+    pricingType: z.enum(["fixed", "base_excess"]).optional(),
     minPricePesos: price,
     maxPricePesos: price,
     eventType,
@@ -70,7 +70,7 @@ export const serviceCatalogQuerySchema = paginationQuerySchema
       (value.minPricePesos === undefined && value.maxPricePesos === undefined),
     {
       message:
-        "Choose fixed-price or hourly-only pricing before filtering by price",
+        "Choose fixed-price or base-plus-excess pricing before filtering by price",
       path: ["pricingType"],
     },
   );

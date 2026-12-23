@@ -81,6 +81,7 @@ export async function getMyPackageService({
             maxGuests: day.packageMaxGuests ?? pkg.maxGuests,
             price: pkg.price,
             updatedAt: pkg.updatedAt,
+            contents: pkg.contents,
             sections: pkg.sections,
           },
         });

@@ -133,9 +133,16 @@ test("validates filters and never embeds queryless searches", async () => {
     false,
   );
   assert.equal(
+    searchPublicCatalogInputSchema.safeParse({
+      catalogType: "service",
+      pricingType: "hourly",
+    }).success,
+    false,
+  );
+  assert.equal(
     searchPublicCatalogInputSchema.safeParse({ catalogType: "service", pax: 5 })
       .success,
-    false,
+    true,
   );
   assert.equal(
     searchPublicCatalogInputSchema.safeParse({
@@ -364,7 +371,8 @@ test("semantic cursor paginates equal scores and is bound to the normalized quer
         name: `Semantic ${i}`,
         slug: `semantic-${i}`,
         description: "garden",
-        hourly_rate_pesos: 200,
+        pricing_mode: "base_excess",
+        base_price_minor: "20000",
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -377,7 +385,8 @@ test("semantic cursor paginates equal scores and is bound to the normalized quer
       name: "Archived semantic",
       slug: "archived-semantic",
       description: "garden",
-      hourly_rate_pesos: 200,
+      pricing_mode: "base_excess",
+      base_price_minor: "20000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -390,7 +399,7 @@ test("semantic cursor paginates equal scores and is bound to the normalized quer
   const input = {
     catalogType: "service" as const,
     query: " garden ",
-    pricingType: "hourly" as const,
+    pricingType: "base_excess" as const,
     minPricePesos: 200,
   };
   const first = await searchPublicCatalogService({ db, input });
@@ -428,7 +437,7 @@ test("semantic cursor paginates equal scores and is bound to the normalized quer
   );
 });
 
-test("service price filters use the selected rate and return full rate units", async () => {
+test("service price filters use centavo bounds on the base price", async () => {
   await db
     .insertInto("services")
     .values([
@@ -436,15 +445,21 @@ test("service price filters use the selected rate and return full rate units", a
         name: "Fixed",
         slug: "fixed",
         description: "",
-        fixed_price_pesos: 500,
-        included_hours: 3,
-        hourly_rate_pesos: 100,
+        pricing_mode: "fixed",
+        base_price_minor: "50000",
       },
       {
-        name: "Hourly",
-        slug: "hourly",
+        name: "Excess",
+        slug: "excess",
         description: "",
-        hourly_rate_pesos: 100,
+        pricing_mode: "base_excess",
+        base_price_minor: "10000",
+        included_pax: 40,
+        included_minutes: 180,
+        extra_pax_rate_minor: "15000",
+        extra_hour_rate_minor: "25000",
+        maximum_pax: 120,
+        maximum_minutes: 600,
       },
     ])
     .execute();
@@ -456,26 +471,20 @@ test("service price filters use the selected rate and return full rate units", a
     fixed.results.map((r) => r.name),
     ["Fixed"],
   );
-  assert.deepEqual(fixed.results[0]?.price, {
-    type: "fixed",
-    amountPesos: 500,
-    includedHours: 3,
-    additionalHourlyRatePesos: 100,
-    unit: "fixed",
-    currency: "PHP",
-  });
-  const hourly = await searchPublicCatalogService({
+  assert.equal(fixed.results[0]?.price.type, "fixed");
+  const excess = await searchPublicCatalogService({
     db,
     input: {
       catalogType: "service",
-      pricingType: "hourly",
+      pricingType: "base_excess",
       maxPricePesos: 100,
     },
   });
   assert.deepEqual(
-    hourly.results.map((r) => r.name),
-    ["Hourly"],
+    excess.results.map((r) => r.name),
+    ["Excess"],
   );
+  assert.equal(excess.results[0]?.price.type, "base_excess");
 });
 
 async function photoCanvas(altLabels: string[], organizerId = testOrganizerId) {
@@ -726,7 +735,7 @@ test("photo-only service search embeds the original WebP, retains pricing type a
 
   for (const [slug, fixed] of [
     ["photo-fixed", 500],
-    ["photo-hourly", null],
+    ["photo-excess", null],
   ] as const) {
     const { id } = await db
       .insertInto("services")
@@ -734,9 +743,8 @@ test("photo-only service search embeds the original WebP, retains pricing type a
         name: slug,
         slug,
         description: "",
-        fixed_price_pesos: fixed,
-        included_hours: fixed ? 3 : null,
-        hourly_rate_pesos: 75,
+        pricing_mode: fixed ? "fixed" : "base_excess",
+        base_price_minor: fixed ? "50000" : "7500",
         canvas: sql`${JSON.stringify(canvas)}::jsonb`,
       })
       .returning("id")

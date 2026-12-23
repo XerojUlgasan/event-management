@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { sectionsSchema } from "./catalog-canvas.js";
-import { houseRulesSchema } from "./catalog-service-terms.js";
+import {
+  houseRulesSchema,
+  servicePricingTermsSchema,
+} from "./catalog-service-terms.js";
 import { MAX_CATALOG_TEXT_LENGTH } from "./limits/catalog.js";
 
 export const catalogCollections = {
@@ -40,6 +43,7 @@ export const organizerCatalogItemSchema = z.object({
   hourlyRatePesos: z.number().int().nullable(),
   includedHours: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
+  pricing: servicePricingTermsSchema.optional(),
 });
 
 export const organizerCatalogDetailSchema = organizerCatalogItemSchema.extend({
