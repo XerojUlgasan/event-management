@@ -91,12 +91,18 @@ function inclusionLines(
 
   for (const inclusion of contents.inclusions) {
     if (inclusion.type === "service") {
-      const name = serviceNames?.get(inclusion.service_id.toLowerCase());
+      const name = serviceNames
+        ?.get(inclusion.service_id.toLowerCase())
+        ?.trim()
+        .replace(/\s+/g, " ");
 
       lines.push(
         [
           name
-            ? `Included service: ${name}`
+            ? `Included service: ${name.replace(
+                /[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g,
+                "\\$&",
+              )}`
             : `Included service ID: ${inclusion.service_id}`,
           `pax: ${inclusion.pax ?? "not specified"}`,
           `minutes: ${inclusion.minutes ?? "not specified"}`,
