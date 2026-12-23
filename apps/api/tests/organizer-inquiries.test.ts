@@ -1736,7 +1736,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   const {
     rows: [service],
   } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, published_at) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 1500, now()) returning id",
+    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, published_at) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 1500, 'base_excess', 150000, 60, 150000, now()) returning id",
     [betaId],
   );
   const created = await expectDeskResponse(
