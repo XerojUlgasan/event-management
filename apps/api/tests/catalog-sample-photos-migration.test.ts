@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Pool } from "pg";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-canvas";
+import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-media";
 import { readSampleCatalogPhoto } from "../src/utils/sample-catalog-photos.js";
 import { Image } from "imagescript";
 

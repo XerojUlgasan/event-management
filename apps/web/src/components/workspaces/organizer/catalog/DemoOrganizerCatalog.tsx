@@ -11,7 +11,7 @@ import {
   Textarea,
   useNotifications,
 } from "@event-management/ui";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-canvas";
+import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-media";
 import type { CatalogSection } from "@event-management/contracts/catalog";
 import {
   getDemoListings,
