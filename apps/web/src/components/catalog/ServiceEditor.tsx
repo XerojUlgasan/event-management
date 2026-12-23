@@ -4,11 +4,16 @@ import type {
   ServiceContent,
 } from "../../lib/data/catalog/services";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
-import { servicePricingLabels } from "../../lib/utils/formatting/money";
+import {
+  serviceTermsExcessLabel,
+  serviceTermsPriceLabel,
+} from "../../lib/utils/catalog/service-terms";
 import { useThumbnail } from "../../lib/services/catalog/use-thumbnail";
 import { validateServiceDetails } from "../../lib/utils/catalog/details-validation";
-import { CatalogEditor, newCatalogSection } from "./CatalogEditor";
-import { CatalogCard, CatalogCardActions } from "./CatalogCard";
+import { validateServiceTerms } from "../../lib/utils/catalog/service-terms";
+import { newCatalogSection } from "./CatalogEditor";
+import { CatalogStudioEditor } from "./CatalogStudioEditor";
+import { CatalogCard } from "./CatalogCard";
 import { ServiceCanvas } from "./CatalogContent";
 import { ServiceDetailsFields } from "./ServiceDetailsFields";
 
@@ -22,17 +27,27 @@ const content = (version: AdminService | null): ServiceContent => ({
     ? version.sections
     : [newCatalogSection()],
   eventType: version?.eventType ?? null,
+  category: version?.category ?? null,
+  providerType: version?.providerType ?? "in_house",
+  availableQuantity: version?.availableQuantity ?? null,
+  availableUnit: version?.availableUnit ?? null,
+  minimumLeadDays: version?.minimumLeadDays,
+  pricingMode: version?.pricingMode,
+  basePriceMinor: version?.basePriceMinor,
+  includedPax: version?.includedPax ?? null,
+  includedMinutes: version?.includedMinutes ?? null,
+  extraPaxRateMinor: version?.extraPaxRateMinor ?? null,
+  extraHourRateMinor: version?.extraHourRateMinor ?? null,
+  maximumPax: version?.maximumPax ?? null,
+  maximumMinutes: version?.maximumMinutes ?? null,
 });
 
 function serviceMetadata(item: ServiceContent) {
-  const pricing = servicePricingLabels(item);
+  const excess = serviceTermsExcessLabel(item);
 
   return [
-    {
-      label: pricing.excess ? "Fixed price" : "Hourly rate",
-      value: pricing.price,
-    },
-    ...(pricing.excess ? [{ label: "Extra time", value: pricing.excess }] : []),
+    { label: "Price", value: serviceTermsPriceLabel(item) },
+    ...(excess ? [{ label: "Terms", value: excess }] : []),
   ];
 }
 
@@ -62,7 +77,6 @@ export function ServiceEditor({
   onClose,
   onSaved,
   organizerSlug,
-  catalogScope,
 }: {
   initial: AdminService | null;
   organizerSlug?: string;
@@ -79,48 +93,35 @@ export function ServiceEditor({
   const thumbnail = useThumbnail(initial?.imageUrl, organizerSlug);
 
   return (
-    <CatalogEditor
+    <CatalogStudioEditor<ServiceContent>
       initial={draft}
       entity="service"
-      nameBadge={(c) => (c.eventType ? <span>{c.eventType}</span> : null)}
+      title="Service"
       onClose={onClose}
-      onSave={(form) => onSave(form, thumbnail.mediaId)}
-      thumbnail={thumbnail}
-      organizerSlug={organizerSlug}
-      catalogScope={catalogScope}
-      setupMetadata={initial ? undefined : serviceMetadata}
       onSaved={onSaved}
-      validate={validateServiceDetails}
-      validateCanvas={(form) => {
-        if (
-          !form.sections.some((section) =>
-            section.widgets.some(
-              (widget) => widget.type === "photo" && widget.media,
-            ),
-          )
-        )
-          return "Add a service image before saving.";
-      }}
-      renderDetails={(form, setForm) => (
-        <ServiceDetailsFields content={form} onChange={setForm} />
-      )}
-      renderPreview={(form, mode) =>
-        mode === "customer" ? (
-          <ServiceCanvas item={form} />
-        ) : (
-          <div className="pe-card-preview">
-            <ServiceCard
-              item={{ ...form, imageUrl: thumbnail.previewUrl }}
-              action={
-                <CatalogCardActions
-                  name={form.name}
-                  status={{ tone: "success", label: "Published" }}
-                />
-              }
-            />
-          </div>
+      thumbnail={thumbnail}
+      saveLabel="Save service"
+      nameBadge={(c) => (c.eventType ? <span>{c.eventType}</span> : null)}
+      onSave={(form) =>
+        onSave(
+          {
+            ...form,
+            // Structured terms are authoritative; keep legacy mirrors clear so
+            // stale whole-peso rates cannot contradict the new pricing fields.
+            hourlyRatePesos: null,
+            fixedPricePesos: null,
+            includedHours: null,
+          },
+          thumbnail.mediaId,
         )
       }
+      validate={(form) =>
+        validateServiceDetails(form) ?? validateServiceTerms(form)
+      }
+      renderFields={(form, setForm) => (
+        <ServiceDetailsFields content={form} onChange={setForm} />
+      )}
+      renderPreview={(form) => <ServiceCanvas item={form} />}
     />
   );
 }

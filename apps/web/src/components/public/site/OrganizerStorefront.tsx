@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import type { OrganizerDetails } from "@event-management/contracts/organizer-details";
 import { AuthProvider } from "../../../lib/auth/AuthProvider";
 import { catalogMediaSrc } from "../../../lib/data/catalog/media";
+import { formatPesosFromMinor } from "../../../lib/utils/formatting/money";
 import { storefrontCustomerPath } from "../../../lib/navigation/workspace-navigation";
 import {
   capacityLabel,
@@ -33,6 +34,7 @@ import {
   OrganizerStorefrontFooter,
 } from "./OrganizerStorefrontFooter";
 import { ShowcaseCover } from "./ShowcaseCard";
+import "../../../styles/catalog/studio-editor.css";
 import { ShowcaseGallery } from "./ShowcaseGallery";
 import { StorefrontInquiry } from "../../booking-requests/StorefrontInquiry";
 import PublicChat from "./PublicChat";
@@ -149,6 +151,7 @@ function OrganizerStorefrontContent({
             }
           />
         </div>
+        <ListingStructuredDetails listing={listing} />
         {!!listing.sections.some(({ widgets }) => widgets.length) && (
           <CatalogCanvas>
             <CatalogSections
@@ -298,6 +301,205 @@ function OrganizerStorefrontContent({
       />
     </div>
   );
+}
+
+const hours = (minutes: number) =>
+  minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`;
+
+function VenueStructuredDetails({
+  details,
+}: {
+  details: NonNullable<OrganizerCatalogDetail["venueDetails"]>;
+}) {
+  const rows: [string, string][] = [];
+
+  if (details.includedMinutes != null)
+    rows.push(["Included time", hours(details.includedMinutes)]);
+
+  if (details.overtimeRateMinor != null)
+    rows.push([
+      "Overtime rate",
+      `${formatPesosFromMinor(details.overtimeRateMinor)} / hour`,
+    ]);
+
+  if (details.setupMinutes != null)
+    rows.push(["Setup buffer", `${details.setupMinutes} minutes`]);
+
+  if (details.cleanupMinutes != null)
+    rows.push(["Cleanup buffer", `${details.cleanupMinutes} minutes`]);
+
+  if (!rows.length && !details.houseRules.length) return null;
+
+  return (
+    <section className="salikha-wrap salikha-section salikha-listing-details">
+      {rows.length > 0 && (
+        <div>
+          <h2>Rates &amp; timing</h2>
+          <dl className="salikha-detail-rows">
+            {rows.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+      {details.houseRules.length > 0 && (
+        <div>
+          <h2>House rules</h2>
+          <ol className="salikha-house-rules">
+            {details.houseRules.map((rule, index) => (
+              <li key={index}>
+                <strong>{rule.title}</strong>
+                <span>{rule.rule}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ServiceStructuredDetails({
+  details,
+}: {
+  details: NonNullable<OrganizerCatalogDetail["serviceDetails"]>;
+}) {
+  const rows: [string, string][] = [];
+
+  if (details.availableQuantity != null)
+    rows.push([
+      "Availability",
+      `${details.availableQuantity}${details.availableUnit ? ` ${details.availableUnit}` : ""}`,
+    ]);
+
+  if (details.minimumLeadDays)
+    rows.push([
+      "Lead time",
+      `${details.minimumLeadDays} day${details.minimumLeadDays === 1 ? "" : "s"}`,
+    ]);
+
+  if (details.pricingMode === "fixed") rows.push(["Pricing", "Fixed price"]);
+  else if (details.pricingMode === "base_excess")
+    rows.push(["Pricing", "Base price + excess"]);
+
+  const limits: string[] = [];
+
+  if (details.maximumPax != null)
+    limits.push(`up to ${details.maximumPax} guests`);
+
+  if (details.maximumMinutes != null)
+    limits.push(`up to ${hours(details.maximumMinutes)}`);
+
+  if (limits.length)
+    rows.push([
+      "Limits",
+      `Ends when whichever maximum is reached first — ${limits.join(" or ")}.`,
+    ]);
+
+  const excess: string[] = [];
+
+  if (details.extraPaxRateMinor != null)
+    excess.push(
+      `${formatPesosFromMinor(details.extraPaxRateMinor)} / extra guest`,
+    );
+
+  if (details.extraHourRateMinor != null)
+    excess.push(
+      `${formatPesosFromMinor(details.extraHourRateMinor)} / extra hour`,
+    );
+
+  if (excess.length) rows.push(["Excess rates", excess.join(" · ")]);
+
+  if (!rows.length) return null;
+
+  return (
+    <section className="salikha-wrap salikha-section salikha-listing-details">
+      <dl className="salikha-detail-rows">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function PackageStructuredDetails({
+  details,
+}: {
+  details: NonNullable<OrganizerCatalogDetail["packageDetails"]>;
+}) {
+  if (!details.inclusions.length && !details.venue) return null;
+
+  return (
+    <section className="salikha-wrap salikha-section salikha-listing-details">
+      {details.inclusions.length > 0 && (
+        <div>
+          <h2>What&apos;s included</h2>
+          <ul className="salikha-inclusion-list">
+            {details.inclusions.map((inclusion, index) => (
+              <li key={index}>
+                <strong>
+                  {inclusion.type === "service"
+                    ? (inclusion.name ?? "Included service")
+                    : inclusion.type === "item"
+                      ? inclusion.name
+                      : inclusion.text}
+                </strong>
+                {inclusion.type !== "note" && (
+                  <span>
+                    {inclusion.type === "service"
+                      ? [
+                          inclusion.pax != null
+                            ? `${inclusion.pax} guests`
+                            : null,
+                          inclusion.minutes != null
+                            ? `${Math.round(inclusion.minutes / 60)} hours`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Included service"
+                      : `${inclusion.quantity} ${inclusion.unit}`}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {details.venue && (
+        <div>
+          <h2>Venue</h2>
+          <p>
+            <strong>{details.venue.name}</strong>
+            {details.venue.location ? ` · ${details.venue.location}` : ""}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ListingStructuredDetails({
+  listing,
+}: {
+  listing: OrganizerCatalogDetail;
+}) {
+  if (listing.venueDetails)
+    return <VenueStructuredDetails details={listing.venueDetails} />;
+
+  if (listing.serviceDetails)
+    return <ServiceStructuredDetails details={listing.serviceDetails} />;
+
+  if (listing.packageDetails)
+    return <PackageStructuredDetails details={listing.packageDetails} />;
+
+  return null;
 }
 
 function StorefrontCollection({
