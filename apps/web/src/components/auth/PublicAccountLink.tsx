@@ -5,13 +5,15 @@ import {
   appHome,
   canUseCustomerWorkspace,
   loginReturnPath,
+  workspaceReturnPath,
 } from "../app/routes";
+import { LOGIN_PATH } from "../../lib/navigation/login-continuation";
 import { AuthDialog } from "./AuthDialog";
 
 type PublicAccountLinkProps = {
   className?: string;
-  loginHref?: string;
   customerHref?: string;
+  loginDestination?: string;
 };
 
 export function PublicAccountLink(props: PublicAccountLinkProps) {
@@ -26,8 +28,8 @@ export function PublicAccountLink(props: PublicAccountLinkProps) {
 
 export function AccountLink({
   className,
-  loginHref,
   customerHref,
+  loginDestination,
 }: PublicAccountLinkProps) {
   const { profile } = useAuth();
   const [open, setOpen] = useState(false);
@@ -36,7 +38,7 @@ export function AccountLink({
       ? customerHref
       : profile
         ? appHome(profile)
-        : (loginHref ?? "/login");
+        : LOGIN_PATH;
 
   return (
     <>
@@ -44,6 +46,7 @@ export function AccountLink({
         className={className}
         href={accountHref}
         aria-haspopup={profile ? undefined : "dialog"}
+        data-login-destination={profile ? undefined : loginDestination}
         onClick={(event) => {
           if (
             profile ||
@@ -64,9 +67,21 @@ export function AccountLink({
       </a>
       {open && (
         <AuthDialog
-          showWorkspaceSelector={loginHref === undefined}
+          showWorkspaceSelector={
+            !customerHref && loginDestination === undefined
+          }
           onClose={() => setOpen(false)}
           onAuthenticated={(profile, workspace) => {
+            if (loginDestination !== undefined) {
+              const target =
+                workspaceReturnPath(profile, loginDestination) ??
+                appHome(profile);
+
+              window.location.assign(target);
+
+              return;
+            }
+
             if (customerHref && canUseCustomerWorkspace(profile)) {
               window.location.assign(customerHref);
 
@@ -75,7 +90,7 @@ export function AccountLink({
 
             if (workspace) {
               window.location.assign(
-                loginReturnPath(profile, `?workspace=${workspace}`),
+                loginReturnPath(profile, "", null, "", workspace),
               );
 
               return;

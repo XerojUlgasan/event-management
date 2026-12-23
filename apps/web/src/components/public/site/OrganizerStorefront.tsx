@@ -22,10 +22,7 @@ import {
   capacityLabel,
   organizerListingPrice,
 } from "../../../lib/utils/catalog/organizer-catalog";
-import {
-  storefrontIntentHref,
-  type StorefrontIntent,
-} from "../../../lib/services/salikha/storefront-intent";
+import { type StorefrontIntent } from "../../../lib/services/salikha/storefront-intent";
 import { AccountLink } from "../../auth/PublicAccountLink";
 import { customerPaths } from "../../app/routes";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
@@ -99,13 +96,6 @@ function OrganizerStorefrontContent({
     <a href={`#${organizerContactId}`}>Contact</a>
   ) : null;
   const base = `/o/${encodeURIComponent(organizer.slug)}`;
-  const intent = {
-    organizerSlug: organizer.slug,
-    ...(listing
-      ? { listing: { collection: listing.collection, slug: listing.slug } }
-      : {}),
-  };
-  const loginHref = storefrontIntentHref(intent) ?? "/login";
   const inquiry = (
     <StorefrontInquiry
       organizer={organizer}
@@ -268,7 +258,6 @@ function OrganizerStorefrontContent({
         </nav>
         <div className="header-actions">
           <AccountLink
-            loginHref={loginHref}
             customerHref={storefrontCustomerPath(
               customerPaths.Home,
               organizer.slug,

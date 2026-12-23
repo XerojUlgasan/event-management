@@ -1,5 +1,6 @@
 ---
 import { PublicAccountLink } from "../components/auth/PublicAccountLink";
+import { loginContinuationClickScript } from "../lib/navigation/login-continuation";
 import { Icon } from "@event-management/ui";
 import "../styles/app.css";
 import "../styles/showcases/public.css";
@@ -10,9 +11,16 @@ interface Props {
   description: string;
   storefront?: boolean;
   demo?: boolean;
+  loginDestination?: string;
 }
 
-const { title, description, storefront = false, demo = false } = Astro.props;
+const {
+  title,
+  description,
+  storefront = false,
+  demo = false,
+  loginDestination,
+} = Astro.props;
 
 const links = [
   { href: "/organizers", label: "Browse" },
@@ -29,6 +37,7 @@ const links = [
     {(demo || storefront) && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/salikha-mark.svg" type="image/svg+xml" />
     <title>{title} · SALIKHA</title>
+    <script is:inline set:html={loginContinuationClickScript}></script>
   </head>
   <body>
     <div class="salikha-site">
@@ -54,7 +63,11 @@ const links = [
               ))}
             </nav>
             <div class="salikha-header-actions">
-              <PublicAccountLink className="salikha-sign-in" client:load />
+              <PublicAccountLink
+                className="salikha-sign-in"
+                client:load
+                loginDestination={loginDestination}
+              />
               <details class="salikha-mobile-nav">
                 <summary aria-label="Open navigation">
                   <Icon name="menu" />

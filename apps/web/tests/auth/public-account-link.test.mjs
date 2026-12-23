@@ -138,7 +138,6 @@ test("public sign-in uses the selected workspace destination and preserves store
       globalThis.accountDialog.onClose();
     });
     await open({
-      loginHref: "/login?storefront=test",
       customerHref: "/app/home?organizer=test",
     });
     assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
@@ -152,14 +151,36 @@ test("public sign-in uses the selected workspace destination and preserves store
       root.render(
         createElement(AccountLink, {
           customerHref: "/app/home?organizer=test",
+          loginDestination: "/app/organizers?setup=1",
         }),
       );
     });
-    assert.equal(container.querySelector("a").textContent, "Account");
+    const accountAnchor = container.querySelector("a");
+    assert.equal(accountAnchor.textContent, "Account");
     assert.equal(
-      container.querySelector("a").getAttribute("href"),
+      accountAnchor.getAttribute("href"),
       "/app/home?organizer=test",
     );
+    assert.equal(accountAnchor.getAttribute("data-login-destination"), null);
+    globalThis.accountProfile = null;
+    await open({
+      loginDestination: "/app/organizers?setup=1",
+    });
+    assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
+    const loginAnchor = container.querySelector("a");
+    assert.equal(
+      loginAnchor.getAttribute("data-login-destination"),
+      "/app/organizers?setup=1",
+    );
+    assert.equal(loginAnchor.getAttribute("href"), "/login");
+    await authenticate({ role: "customer" });
+    assert.equal(assigned, "/app/organizers?setup=1");
+    await open({
+      loginDestination: "/not-a-workspace",
+    });
+    assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
+    await authenticate({ role: "super_admin" });
+    assert.equal(assigned, "/app/platform");
   } finally {
     await act(async () => {
       root.unmount();

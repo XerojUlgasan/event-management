@@ -1,6 +1,7 @@
 import type { NavKey } from "./navigation-types";
 import type { DemoPlan } from "../../demo/salikha/organizers";
 import type { OrganizerMembership } from "../../lib/data/auth/session";
+import { LOGIN_PATH } from "../../lib/navigation/login-continuation.ts";
 import {
   readWorkspaceMode,
   type WorkspaceMode,
@@ -233,7 +234,7 @@ export function workspaceReturnPath(
   }
 }
 
-export const starterLoginHref = "/login?starter=1";
+export const starterLoginHref = LOGIN_PATH;
 
 function isStarterLogin(params: URLSearchParams) {
   return params.size === 1 && params.get("starter") === "1";
@@ -296,12 +297,9 @@ export type OrganizerLoginIntent =
   { action: "open" } | { action: "create"; plan?: DemoPlan };
 
 export function organizerLoginHref(intent: OrganizerLoginIntent) {
-  const params = new URLSearchParams({ organizer: intent.action });
+  void intent;
 
-  if (intent.action === "create" && intent.plan)
-    params.set("plan", intent.plan);
-
-  return `/login?${params}`;
+  return LOGIN_PATH;
 }
 
 export function parseOrganizerLoginIntent(
@@ -342,7 +340,19 @@ export function loginReturnPath(
   search: string,
   storefrontReturnHref: string | null = null,
   inheritedHash = "",
+  workspace?: WorkspaceMode,
 ) {
+  if (search.startsWith("/"))
+    return workspaceReturnPath(profile, search) ?? appHome(profile);
+
+  if (workspace) {
+    if (workspace === "organizer" && profile.role !== "super_admin")
+      return organizerWorkspacesPath;
+
+    if (workspace === "customer" && canUseCustomerWorkspace(profile))
+      return customerPaths["My events"];
+  }
+
   const params = new URLSearchParams(search);
   const mode = workspaceLoginMode(search);
 

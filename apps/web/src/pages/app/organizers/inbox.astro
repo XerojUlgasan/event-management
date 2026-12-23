@@ -3,6 +3,7 @@ import { getServerApiUrl } from "../../../lib/server/http/api-url";
 import type { OrganizerInboxMembership } from "../../../lib/data/messages/organizer-inbox";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
 import { OrganizerInbox } from "../../../components/workspaces/organizer/operations/OrganizerInbox";
+import { loginRedirect } from "../../../lib/server/auth/login-redirect";
 
 const response = await fetch(`${getServerApiUrl()}/organizer-workspaces`, {
   headers: { cookie: Astro.request.headers.get("cookie") ?? "" },
@@ -11,11 +12,8 @@ const response = await fetch(`${getServerApiUrl()}/organizer-workspaces`, {
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
-if (response?.status === 401) {
-  return Astro.redirect(
-    `/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`,
-  );
-}
+if (response?.status === 401)
+  return loginRedirect(Astro.url, Astro.url.pathname + Astro.url.search);
 
 if (!response?.ok) {
   const forbidden = response?.status === 403;

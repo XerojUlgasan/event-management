@@ -236,7 +236,7 @@ const service = {
 test("public package renders the canonical canvas with the booking action", () => {
   const action = createElement(
     "a",
-    { className: "button button-primary", href: "/login?book=celebration" },
+    { className: "button button-primary", href: "/login" },
     "Book now",
   );
   const actual = render(publicPackage.PublicPackageDetail, {

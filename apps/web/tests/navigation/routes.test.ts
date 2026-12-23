@@ -376,11 +376,8 @@ test("organizer sign-in returns customers to the resolver or planned account set
   const open = { action: "open" } as const;
   const create = { action: "create", plan: "studio" } as const;
 
-  assert.equal(organizerLoginHref(open), "/login?organizer=open");
-  assert.equal(
-    organizerLoginHref(create),
-    "/login?organizer=create&plan=studio",
-  );
+  assert.equal(organizerLoginHref(open), "/login");
+  assert.equal(organizerLoginHref(create), "/login");
   assert.equal(loginReturnPath(customer, "?organizer=open"), "/app/organizers");
   assert.equal(
     loginReturnPath(customer, "?organizer=create&plan=studio"),

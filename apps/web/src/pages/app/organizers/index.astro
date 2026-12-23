@@ -1,43 +1,88 @@
 ---
+import { Icon } from "@event-management/ui";
+import { OrganizerSetupAuth } from "../../../components/auth/OrganizerSetupAuth";
 import { OrganizerWorkspacePicker } from "../../../components/workspaces/organizer/setup/OrganizerWorkspacePicker";
 import SalikhaWorkspaceDocument from "../../../layouts/SalikhaWorkspaceDocument.astro";
+import type { Profile } from "../../../lib/data/auth/session";
 import type { OrganizerWorkspaceDraft } from "../../../lib/data/salikha/onboarding";
-import { platformPath } from "../../../lib/navigation/salikha-routes";
-import { workspaceRequest } from "../../../lib/server/http/workspace-request";
+import {
+  organizerSetupLocation,
+  platformPath,
+} from "../../../lib/navigation/salikha-routes";
+import {
+  workspaceError,
+  workspaceRequest,
+} from "../../../lib/server/http/workspace-request";
 import { loadWorkspaceProfile } from "../../../lib/server/organizers/load-workspace-profile";
 import "../../../styles/workspaces/organizer/picker.css";
 
-const profile = await loadWorkspaceProfile(Astro.request, Astro.url);
+const isSetupRequest = Astro.url.searchParams.get("setup") === "1";
 
-if (profile instanceof Response) return profile;
+let profile: Profile | null = null;
+
+if (isSetupRequest) {
+  const meResponse = await workspaceRequest(Astro.request, "/me");
+
+  if (meResponse.ok) profile = await meResponse.json();
+  else if (meResponse.status !== 401) return workspaceError(meResponse.status);
+} else {
+  const loaded = await loadWorkspaceProfile(Astro.request, Astro.url);
+
+  if (loaded instanceof Response) return loaded;
+
+  profile = loaded;
+}
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
-if (profile.role === "super_admin") {
+if (!profile) {
+  Astro.response.headers.set("X-Robots-Tag", "noindex");
+} else if (profile.role === "super_admin") {
   const redirect = Astro.redirect(platformPath);
   redirect.headers.set("Cache-Control", "private, no-store");
 
   return redirect;
 }
 
-const draftResponse = await workspaceRequest(
-  Astro.request,
-  "/organizer-onboarding/draft",
-);
+const draftResponse = profile
+  ? await workspaceRequest(Astro.request, "/organizer-onboarding/draft")
+  : null;
 
 const onboarding: Pick<OrganizerWorkspaceDraft, "organizer" | "status"> | null =
-  draftResponse.ok ? await draftResponse.json() : null;
+  draftResponse?.ok ? await draftResponse.json() : null;
 ---
 
-<SalikhaWorkspaceDocument title="Organizer workspaces">
-  <OrganizerWorkspacePicker
-    client:load
-    accountId={profile.id}
-    memberships={profile.organizerMemberships}
-    initialDraft={
-      onboarding?.status === "active" ? null : (onboarding?.organizer ?? null)
-    }
-    draftUnavailable={!draftResponse.ok}
-    initialLocation={Astro.url.pathname + Astro.url.search}
-  />
+<SalikhaWorkspaceDocument
+  title={profile ? "Organizer workspaces" : "Set up your event business"}
+>
+  {profile ? (
+    <OrganizerWorkspacePicker
+      client:load
+      accountId={profile.id}
+      memberships={profile.organizerMemberships}
+      initialDraft={
+        onboarding?.status === "active" ? null : (onboarding?.organizer ?? null)
+      }
+      draftUnavailable={!draftResponse?.ok}
+      initialLocation={Astro.url.pathname + Astro.url.search}
+    />
+  ) : (
+    <div class="organizer-picker-page">
+      <a class="sr-only focus:not-sr-only" href="#organizer-picker">
+        Skip to organizer setup
+      </a>
+      <header class="organizer-picker-header">
+        <a class="organizer-picker-brand demo-wordmark" href="/" translate="no">
+          <Icon name="spark" size={22} />
+          SALIKHA
+        </a>
+      </header>
+      <main id="organizer-picker" class="organizer-picker" tabindex={-1}>
+        <OrganizerSetupAuth
+          client:load
+          setup={organizerSetupLocation(Astro.url.searchParams)}
+        />
+      </main>
+    </div>
+  )}
 </SalikhaWorkspaceDocument>
