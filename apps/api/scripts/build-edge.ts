@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-canvas";
+import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-media";
 
 const externalPostgres: Plugin = {
   name: "external-postgres",
