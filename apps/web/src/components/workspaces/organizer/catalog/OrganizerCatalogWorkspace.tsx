@@ -400,6 +400,14 @@ function OrganizerCatalogContent({
                 thumbnailMediaId,
               );
           }}
+          references={{
+            services: (items ?? [])
+              .filter(({ collection }) => collection === "services")
+              .map(({ id, name }) => ({ id, name })),
+            venues: (items ?? [])
+              .filter(({ collection }) => collection === "venues")
+              .map(({ id, name }) => ({ id, name })),
+          }}
         />
       )}
       {edit?.collection === "services" && (
