@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-canvas";
+import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-media";
 
 // The Edge build embeds these same checked-in files; never fetch arbitrary URLs.
 export { sampleCatalogPhotoPaths };
