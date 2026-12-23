@@ -1,4 +1,6 @@
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import { hasAtLeastOneSelection } from "@event-management/contracts/booking-draft";
+import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import type { DB } from "../../db/types.js";
@@ -257,7 +259,11 @@ export async function createBookingRequestInTransaction(
     : [];
   const services = serviceIds.length
     ? await publishedServices(trx, organizerId)
-        .select("id")
+        .select([
+          "id",
+          "maximum_pax",
+          "maximum_minutes",
+        ])
         .where("id", "in", serviceIds)
         .orderBy("id")
         .forUpdate()
@@ -284,6 +290,30 @@ export async function createBookingRequestInTransaction(
       code: "listing_unavailable" as const,
       resourceId: unavailable,
     };
+
+  const serviceTerms = new Map(
+    services.map((service) => [
+      service.id,
+      {
+        maximumPax: service.maximum_pax,
+        maximumMinutes: service.maximum_minutes,
+      },
+    ]),
+  );
+
+  for (const day of input.requestedDays) {
+    if (!hasAtLeastOneSelection(day))
+      return error("Each event day needs a package, venue, or service.", 400);
+
+    for (const service of day.services ?? []) {
+      const limit = requestedServiceLimitError(
+        serviceTerms.get(service.serviceId) ?? null,
+        service,
+      );
+
+      if (limit) return error(limit, 400);
+    }
+  }
 
   const values = {
     organizer_id: organizerId,

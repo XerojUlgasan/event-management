@@ -35,7 +35,13 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
   const services = days.length
     ? await db
         .selectFrom("event_days_services")
-        .select(["event_day_id", "service_id", "requested_hours", "notes"])
+        .select([
+          "event_day_id",
+          "service_id",
+          "requested_hours",
+          "requested_pax",
+          "notes",
+        ])
         .where(
           "event_day_id",
           "in",
@@ -64,6 +70,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
           ...(service.requested_hours == null
             ? {}
             : { requestedHours: Number(service.requested_hours) }),
+          ...(service.requested_pax == null
+            ? {}
+            : { requestedPax: service.requested_pax }),
           ...(service.notes == null ? {} : { notes: service.notes }),
         })),
     })),
@@ -231,6 +240,7 @@ export async function writeBookingIntakeData(
       if (
         !previous ||
         (service.requestedHours === previous.requestedHours &&
+          service.requestedPax === (previous.requestedPax ?? undefined) &&
           service.notes === previous.notes)
       )
         continue;
@@ -239,6 +249,7 @@ export async function writeBookingIntakeData(
         .updateTable("event_days_services")
         .set({
           requested_hours: service.requestedHours?.toString() ?? null,
+          requested_pax: service.requestedPax ?? null,
           notes: service.notes ?? null,
           updated_at: sql<Date>`clock_timestamp()`,
         })
@@ -259,6 +270,7 @@ export async function writeBookingIntakeData(
             event_day_id: id,
             service_id: service.serviceId,
             requested_hours: service.requestedHours?.toString() ?? null,
+            requested_pax: service.requestedPax ?? null,
             notes: service.notes ?? null,
             added_by: "customer" as const,
           })),
