@@ -7,6 +7,7 @@ import type { Kysely, Transaction } from "kysely";
 import { sql } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import {
   dayChangeResponse,
   selectDayChangeRequests,
@@ -329,6 +330,23 @@ export async function decideDayChangeRequest(
       })
       .where("id", "=", requestId)
       .execute();
+
+    if (booking.customer_id)
+      await createNotificationData(
+        trx,
+        { userId: booking.customer_id, organizerId: booking.organizer_id },
+        request.id,
+        {
+          type: "day_change_decided",
+          payload: {
+            bookingRequestId: booking.id,
+            kind: request.kind,
+            decision: status === "approved" ? "approved" : "declined",
+            eventDayId: request.eventDayId,
+            proposedDate: request.proposedDate,
+          },
+        },
+      );
 
     return {
       request: dayChangeResponse(await query.executeTakeFirstOrThrow()),

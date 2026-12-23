@@ -108,6 +108,23 @@ function presentation(content: Notification): NotificationPresentation {
         action: "View conversation",
         path: customerConversationPath(content.payload.conversationId),
       };
+    case "day_change_decided": {
+      const { kind, decision, proposedDate } = content.payload;
+      const change =
+        kind === "cancel"
+          ? "cancellation"
+          : proposedDate
+            ? `move to ${bookingDate(proposedDate)}`
+            : "reschedule";
+
+      return {
+        title: `Event day ${change} ${decision}`,
+        details: eventDetails.join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+    }
     default: {
       const exhaustive: never = content;
 

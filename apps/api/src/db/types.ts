@@ -59,7 +59,7 @@ export type MediaSource = "sample" | "upload";
 
 export type MessageSenderRole = "admin" | "assistant" | "customer";
 
-export type NotificationType = "booking_request_created" | "booking_status_updated" | "human_review_requested" | "quotation_sent";
+export type NotificationType = "booking_request_created" | "booking_status_updated" | "human_review_requested" | "quotation_sent" | "day_change_decided";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 

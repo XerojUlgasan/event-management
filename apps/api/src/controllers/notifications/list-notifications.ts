@@ -89,7 +89,8 @@ export const listNotificationsRouteHandler: AppRouteHandler<
     if (
       query.includeBookingDetails &&
       (notification.type === "booking_status_updated" ||
-        notification.type === "booking_request_created")
+        notification.type === "booking_request_created" ||
+        notification.type === "day_change_decided")
     )
       bookingIds.add(notification.payload.bookingRequestId.toLowerCase());
 
