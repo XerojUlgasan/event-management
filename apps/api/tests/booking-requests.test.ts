@@ -1353,13 +1353,23 @@ test("customer directory searches and pages customers while keeping population s
 });
 
 test("general conversation submits once and failed linking rolls back all intake writes", async () => {
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Conversation package",
+      slug: "conversation-package",
+      max_guests: 100,
+      price: 150_000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
     timeZone: "Asia/Manila",
     contactName: "Customer",
     phoneNumber: "09123456789",
-    requestedDays: [{ date: "2099-04-01" }],
+    requestedDays: [{ date: "2099-04-01", packageId: pkg.id }],
   };
   const thread = await db
     .insertInto("conversations")
@@ -1409,7 +1419,7 @@ test("general conversation submits once and failed linking rolls back all intake
 
   assert.equal(receipts[0].bookingRequest.id, receipts[1].bookingRequest.id);
   const created = receipts[0].bookingRequest;
-  assert.equal(created.eventDays[0].packageId, null);
+  assert.equal(created.eventDays[0].packageId, pkg.id);
   const linked = await db
     .selectFrom("conversations")
     .selectAll()
@@ -1573,6 +1583,10 @@ test("manual daily service selections validate and persist atomically", async ()
           ],
         },
       ]),
+      contents: JSON.stringify({
+        inclusions: [{ type: "service", service_id: fixed.id }],
+        exclusions: [],
+      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1743,6 +1757,16 @@ test("conversational intake preserves partial corrections and rechecks public ca
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  const service2 = await db
+    .insertInto("services")
+    .values({
+      slug: "draft-included-second",
+      name: "Draft fixture service two",
+      description: "Fixture",
+      hourly_rate_pesos: 100,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const pkg = await db
     .insertInto("packages")
     .values({
@@ -1793,7 +1817,12 @@ test("conversational intake preserves partial corrections and rechecks public ca
             { serviceId: service.id, requestedHours: 3, notes: "Set up early" },
           ],
         },
-        { eventDayId: secondDayId, date: "2099-09-04", guestCount: 8 },
+        {
+          eventDayId: secondDayId,
+          date: "2099-09-04",
+          guestCount: 8,
+          services: [{ serviceId: service2.id }],
+        },
       ].map(({ eventDayId: _id, ...day }) => day),
       budget: "PHP 5000 including extras",
       specialRequests: "Evening, accessible entrance",
@@ -1869,7 +1898,7 @@ test("conversational intake preserves partial corrections and rechecks public ca
       resolveBookingDraft(trx, optional, false, undefined, submissionKey),
     );
 
-  assert.deepEqual(noPackage.missingFields, []);
+  assert.deepEqual(noPackage.missingFields, ["selections"]);
   assert.equal(noPackage.days[0]!.selectedPackage, null);
   assert.deepEqual(noPackage.days[0]!.selectedServices, []);
   assert.equal(optional.budget, undefined);
@@ -2146,6 +2175,16 @@ test("an unsubmitted request stays out of booking detail, management and calenda
 });
 
 test("manual submission retains separate daily attendance and retries once", async () => {
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Daily attendance package",
+      slug: "daily-attendance-package",
+      max_guests: 100,
+      price: 150_000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -2153,8 +2192,8 @@ test("manual submission retains separate daily attendance and retries once", asy
     phoneNumber: "+639171234567",
     timeZone: "Asia/Manila",
     requestedDays: [
-      { date: "2099-09-02", guestCount: 80 },
-      { date: "2099-09-01", guestCount: 30 },
+      { date: "2099-09-02", guestCount: 80, packageId: pkg.id },
+      { date: "2099-09-01", guestCount: 30, packageId: pkg.id },
     ],
   };
   const first = await read(
