@@ -139,6 +139,12 @@ export async function seedRolloutCatalog(
       fixed_price_pesos: copy.fixed,
       hourly_rate_pesos: copy.rate,
       included_hours: copy.hours,
+      pricing_mode:
+        copy.fixed !== null || copy.rate !== null ? "base_excess" : "fixed",
+      base_price_minor: BigInt((copy.fixed ?? copy.rate ?? 0) * 100),
+      included_minutes: copy.hours === null ? null : copy.hours * 60,
+      extra_hour_rate_minor:
+        copy.rate === null ? null : BigInt(copy.rate * 100),
     });
 
     if (inserted)

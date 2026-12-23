@@ -930,6 +930,10 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
         slug: "acoustic-music",
         description: "A live acoustic set",
         hourly_rate_pesos: 1200,
+        pricing_mode: "base_excess",
+        base_price_minor: 120000,
+        included_minutes: 60,
+        extra_hour_rate_minor: 120000,
         published_at: new Date(),
       })),
     )
