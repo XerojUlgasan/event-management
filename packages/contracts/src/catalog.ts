@@ -1,4 +1,19 @@
 import type { EventType } from "./catalog-filters.js";
+import type {
+  PackageContents,
+  ServiceCategory,
+  ServicePricingTerms,
+} from "./catalog-service-terms.js";
+
+export type {
+  HouseRule,
+  PackageContents,
+  PackageInclusion,
+  PackageInclusionUnit,
+  ServiceCategory,
+  ServicePricingMode,
+  ServicePricingTerms,
+} from "./catalog-service-terms.js";
 
 export const MAX_PACKAGE_ADDON_SERVICES = 100;
 
@@ -76,6 +91,12 @@ export type ServiceContent = ServicePricing & {
   description: string;
   sections: CatalogSection[];
   eventType?: EventType | null;
+  category?: ServiceCategory | null;
+  providerType?: "in_house" | "supplier";
+  availableQuantity?: number | null;
+  availableUnit?: string | null;
+  minimumLeadDays?: number;
+  pricing?: ServicePricingTerms;
 };
 
 export type PackagePrice = {
@@ -105,4 +126,14 @@ export type CatalogPackage = PackageContent & {
   updatedAt: string;
   publishedAt: string | null;
   eventType: EventType | null;
+  /** Planned event length in minutes. Null when unset. */
+  durationMinutes: number | null;
+  /** Default down payment in centavos. Null or 0 means no default. */
+  defaultDownPaymentMinor: number | null;
+  /** Linked venue ID. Null when the package has no venue. */
+  venueId: string | null;
+  /** Whether the linked venue is optional for this package. */
+  venueIsOptional: boolean;
+  /** Ordered inclusions and exclusions replacing canvas service widgets. */
+  contents: PackageContents;
 };

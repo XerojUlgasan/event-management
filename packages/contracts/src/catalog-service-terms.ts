@@ -53,3 +53,245 @@ export const packageAddonServicesSchema = z
         });
     }
   });
+
+export const SERVICE_PRICING_MODES = ["fixed", "base_excess", "rate"] as const;
+
+export type ServicePricingMode = (typeof SERVICE_PRICING_MODES)[number];
+
+/** Modes accepted by active write paths. `rate` stays reserved until confirmed. */
+export const ACTIVE_SERVICE_PRICING_MODES = ["fixed", "base_excess"] as const;
+
+export type ActiveServicePricingMode =
+  (typeof ACTIVE_SERVICE_PRICING_MODES)[number];
+
+export const SERVICE_CATEGORIES = [
+  "catering",
+  "hosting",
+  "photography",
+  "videography",
+  "decoration",
+  "entertainment",
+  "makeup",
+  "attire",
+  "transport",
+  "audio_visual",
+  "planning",
+  "other",
+] as const;
+
+export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number];
+
+export const serviceCategorySchema = z.enum(SERVICE_CATEGORIES);
+
+const positiveMinor = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+const optionalPositiveInt = positiveWholeNumber.nullable();
+
+const optionalMinor = positiveMinor.nullable();
+
+export const servicePricingTermsSchema = z
+  .object({
+    pricingMode: z.enum(ACTIVE_SERVICE_PRICING_MODES),
+    basePriceMinor: positiveMinor,
+    includedPax: optionalPositiveInt,
+    includedMinutes: optionalPositiveInt,
+    extraPaxRateMinor: optionalMinor,
+    extraHourRateMinor: optionalMinor,
+    maximumPax: optionalPositiveInt,
+    maximumMinutes: optionalPositiveInt,
+  })
+  .strict()
+  .superRefine((terms, ctx) => {
+    if (
+      terms.maximumPax !== null &&
+      terms.includedPax !== null &&
+      terms.maximumPax < terms.includedPax
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Maximum pax must be at least the included pax",
+        path: ["maximumPax"],
+      });
+
+    if (
+      terms.maximumMinutes !== null &&
+      terms.includedMinutes !== null &&
+      terms.maximumMinutes < terms.includedMinutes
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Maximum minutes must be at least the included minutes",
+        path: ["maximumMinutes"],
+      });
+
+    if (terms.pricingMode !== "base_excess") return;
+
+    const excessPaxPossible =
+      terms.includedPax !== null &&
+      (terms.maximumPax === null || terms.maximumPax > terms.includedPax);
+
+    if (excessPaxPossible && terms.extraPaxRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "An excess pax rate is required when pax can exceed the included amount",
+        path: ["extraPaxRateMinor"],
+      });
+
+    const excessMinutesPossible =
+      terms.includedMinutes !== null &&
+      (terms.maximumMinutes === null ||
+        terms.maximumMinutes > terms.includedMinutes);
+
+    if (excessMinutesPossible && terms.extraHourRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "An excess hour rate is required when minutes can exceed the included amount",
+        path: ["extraHourRateMinor"],
+      });
+  });
+
+export type ServicePricingTerms = z.infer<typeof servicePricingTermsSchema>;
+
+export type BaseExcessResult =
+  | { ok: true; totalMinor: bigint; extraPax: number; extraHours: number }
+  | {
+      ok: false;
+      reason: "max_pax_exceeded" | "max_minutes_exceeded" | "missing_rate";
+    };
+
+export function calculateBaseExcessTotalMinor(input: {
+  basePriceMinor: bigint;
+  pax: number | null;
+  minutes: number | null;
+  includedPax: number | null;
+  includedMinutes: number | null;
+  extraPaxRateMinor: bigint | null;
+  extraHourRateMinor: bigint | null;
+  maximumPax: number | null;
+  maximumMinutes: number | null;
+}): BaseExcessResult {
+  if (
+    input.maximumPax !== null &&
+    input.pax !== null &&
+    input.pax > input.maximumPax
+  )
+    return { ok: false, reason: "max_pax_exceeded" };
+
+  if (
+    input.maximumMinutes !== null &&
+    input.minutes !== null &&
+    input.minutes > input.maximumMinutes
+  )
+    return { ok: false, reason: "max_minutes_exceeded" };
+
+  const extraPax =
+    input.includedPax !== null && input.pax !== null
+      ? Math.max(0, input.pax - input.includedPax)
+      : 0;
+  const extraMinutes =
+    input.includedMinutes !== null && input.minutes !== null
+      ? Math.max(0, input.minutes - input.includedMinutes)
+      : 0;
+  const extraHours = Math.ceil(extraMinutes / 60);
+
+  if (extraPax > 0 && input.extraPaxRateMinor === null)
+    return { ok: false, reason: "missing_rate" };
+
+  if (extraHours > 0 && input.extraHourRateMinor === null)
+    return { ok: false, reason: "missing_rate" };
+
+  const totalMinor =
+    input.basePriceMinor +
+    BigInt(extraPax) * (input.extraPaxRateMinor ?? 0n) +
+    BigInt(extraHours) * (input.extraHourRateMinor ?? 0n);
+
+  return { ok: true, totalMinor, extraPax, extraHours };
+}
+
+export const PACKAGE_INCLUSION_UNITS = [
+  "pax",
+  "hour",
+  "item",
+  "team",
+  "event",
+] as const;
+
+export type PackageInclusionUnit = (typeof PACKAGE_INCLUSION_UNITS)[number];
+
+export const packageInclusionUnitSchema = z.enum(PACKAGE_INCLUSION_UNITS);
+
+const MAX_PACKAGE_CONTENTS_ITEMS = 100;
+const MAX_PACKAGE_EXCLUSIONS = 50;
+const MAX_HOUSE_RULES = 50;
+
+export const packageServiceInclusionSchema = z
+  .object({
+    type: z.literal("service"),
+    service_id: z.string().uuid(),
+    pax: positiveWholeNumber.optional(),
+    minutes: positiveWholeNumber.optional(),
+  })
+  .strict();
+
+export const packageItemInclusionSchema = z
+  .object({
+    type: z.literal("item"),
+    name: z.string().trim().min(1).max(500),
+    quantity: z.number().positive().max(1_000_000),
+    unit: packageInclusionUnitSchema,
+  })
+  .strict()
+  .superRefine((item, ctx) => {
+    if (item.unit === "hour") {
+      if (!Number.isFinite(item.quantity))
+        ctx.addIssue({
+          code: "custom",
+          message: "Hourly quantities must be finite",
+          path: ["quantity"],
+        });
+    } else if (!Number.isInteger(item.quantity))
+      ctx.addIssue({
+        code: "custom",
+        message: "Quantities must be whole numbers for this unit",
+        path: ["quantity"],
+      });
+  });
+
+export const packageNoteInclusionSchema = z
+  .object({
+    type: z.literal("note"),
+    text: z.string().trim().min(1).max(2000),
+  })
+  .strict();
+
+export const packageInclusionSchema = z.discriminatedUnion("type", [
+  packageServiceInclusionSchema,
+  packageItemInclusionSchema,
+  packageNoteInclusionSchema,
+]);
+
+export const packageContentsSchema = z
+  .object({
+    inclusions: z.array(packageInclusionSchema).max(MAX_PACKAGE_CONTENTS_ITEMS),
+    exclusions: z
+      .array(z.string().trim().min(1).max(500))
+      .max(MAX_PACKAGE_EXCLUSIONS),
+  })
+  .strict();
+
+export type PackageContents = z.infer<typeof packageContentsSchema>;
+
+export type PackageInclusion = z.infer<typeof packageInclusionSchema>;
+
+export const houseRuleSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    rule: z.string().trim().min(1).max(2000),
+  })
+  .strict();
+
+export const houseRulesSchema = z.array(houseRuleSchema).max(MAX_HOUSE_RULES);
+
+export type HouseRule = z.infer<typeof houseRuleSchema>;
