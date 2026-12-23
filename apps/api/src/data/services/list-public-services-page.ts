@@ -1,4 +1,5 @@
 import { sql, type Kysely, type Transaction } from "kysely";
+import { pesosToCentavos } from "@event-management/contracts/money";
 import type { DB } from "../../db/types.js";
 import {
   catalogTextMatch,
@@ -32,29 +33,33 @@ export function listPublicServicesPageData(
     .selectAll()
     .select(utcTimestampSql("published_at").as("page_sort"));
 
-  query = query.where("archived_at", "is", null);
+  query = query
+    .where("archived_at", "is", null)
+    .where("pricing_mode", "!=", "rate");
 
-  if (bookingOrganizerId)
-    query = query
-      .where("organizer_id", "=", bookingOrganizerId)
-      .where("hourly_rate_pesos", "is not", null);
+  if (bookingOrganizerId) query = query.where("organizer_id", "=", bookingOrganizerId);
 
   if (options.search) query = query.where(catalogTextMatch(options.search));
 
   if (options.pricingType === "fixed")
-    query = query.where("fixed_price_pesos", "is not", null);
+    query = query.where("pricing_mode", "=", "fixed");
 
-  if (options.pricingType === "hourly")
-    query = query.where("fixed_price_pesos", "is", null);
-
-  const priceColumn =
-    options.pricingType === "fixed" ? "fixed_price_pesos" : "hourly_rate_pesos";
+  if (options.pricingType === "base_excess")
+    query = query.where("pricing_mode", "=", "base_excess");
 
   if (options.minPricePesos !== undefined)
-    query = query.where(priceColumn, ">=", options.minPricePesos);
+    query = query.where(
+      "base_price_minor",
+      ">=",
+      String(pesosToCentavos(options.minPricePesos)),
+    );
 
   if (options.maxPricePesos !== undefined)
-    query = query.where(priceColumn, "<=", options.maxPricePesos);
+    query = query.where(
+      "base_price_minor",
+      "<=",
+      String(pesosToCentavos(options.maxPricePesos)),
+    );
 
   if (options.eventType !== undefined)
     query = query.where("event_type", "=", options.eventType);

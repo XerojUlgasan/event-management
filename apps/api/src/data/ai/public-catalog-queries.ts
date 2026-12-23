@@ -29,7 +29,9 @@ export function publicCatalogServices(db: Database, organizerId?: string) {
     ? publishedServices(db, organizerId)
     : db.selectFrom("services").where("archived_at", "is", null);
 
-  return services.where((eb) =>
+  return services
+    .where("pricing_mode", "!=", "rate")
+    .where((eb) =>
     eb.exists(
       eb
         .selectFrom("organizers as public_organizer")
