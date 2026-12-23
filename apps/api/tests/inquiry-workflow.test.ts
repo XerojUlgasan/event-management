@@ -227,6 +227,10 @@ async function catalogService(organizerId: string) {
       fixed_price_pesos: 5000,
       included_hours: 4,
       hourly_rate_pesos: 500,
+      pricing_mode: "base_excess",
+      base_price_minor: 500000,
+      included_minutes: 240,
+      extra_hour_rate_minor: 50000,
       published_at: new Date(),
     })
     .returning("id")

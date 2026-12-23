@@ -98,7 +98,7 @@ before(async () => {
   );
   serviceId = randomUUID();
   await pool.query(
-    "insert into services (id, organizer_id, slug, name, description, fixed_price_pesos, included_hours, hourly_rate_pesos) values ($1,$2,$3,'DJ','Music',5000,4,500)",
+    "insert into services (id, organizer_id, slug, name, description, fixed_price_pesos, included_hours, hourly_rate_pesos, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor) values ($1,$2,$3,'DJ','Music',5000,4,500,'base_excess',500000,240,50000)",
     [serviceId, testOrganizerId, `dj-${serviceId}`],
   );
 });
@@ -964,6 +964,294 @@ test("revised lines require a reason and allow named fees and discounts", async 
   ).quotation;
   assert.equal(next.previousQuotationId, original.id);
   assert.equal(next.totalAmountMinor, 1105000);
+});
+
+test("structured catalog pricing dedupes inclusions, applies dual limits and invalidates drafts", async () => {
+  const includedServiceId = randomUUID();
+  const dualServiceId = randomUUID();
+  const shortServiceId = randomUUID();
+  const packageId = randomUUID();
+
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_pax, included_minutes, extra_pax_rate_minor, extra_hour_rate_minor) values ($1,$2,$3,'Included service','Music','base_excess',100000,50,240,5000,20000)",
+    [includedServiceId, testOrganizerId, `inc-${includedServiceId}`],
+  );
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_pax, included_minutes, extra_pax_rate_minor, extra_hour_rate_minor, maximum_pax, maximum_minutes) values ($1,$2,$3,'Dual service','Coordination','base_excess',50000,100,120,1000,20000,200,600)",
+    [dualServiceId, testOrganizerId, `dual-${dualServiceId}`],
+  );
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_pax, included_minutes, extra_pax_rate_minor, extra_hour_rate_minor) values ($1,$2,$3,'Short service','Setup','base_excess',30000,50,120,2000,15000)",
+    [shortServiceId, testOrganizerId, `short-${shortServiceId}`],
+  );
+  await pool.query(
+    "insert into packages (id, organizer_id, name, slug, max_guests, price, contents) values ($1,$2,'Bundle',$3,100,2000,$4::jsonb)",
+    [
+      packageId,
+      testOrganizerId,
+      `bundle-${packageId.slice(0, 8)}`,
+      JSON.stringify({
+        inclusions: [
+          { type: "service", service_id: includedServiceId },
+        ],
+        exclusions: [],
+      }),
+    ],
+  );
+
+  const bookingId = randomUUID();
+  const dayId = randomUUID();
+  await pool.query(
+    "insert into booking_requests (id, organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at) values ($1,$2,$3,'Wedding','Asia/Manila','Customer','09123456789',now())",
+    [bookingId, testOrganizerId, customerId],
+  );
+  await pool.query(
+    "insert into event_days (id, booking_request_id, event_date, guest_count) values ($1,$2,'2099-02-01',50)",
+    [dayId, bookingId],
+  );
+  await pool.query(
+    "insert into conversations (organizer_id, booking_request_id, customer_id) values ($1,$2,$3)",
+    [testOrganizerId, bookingId, customerId],
+  );
+  await pool.query(
+    "insert into event_days_package (event_day_id, package_id, added_by) values ($1,$2,'customer')",
+    [dayId, packageId],
+  );
+  await pool.query(
+    "insert into event_days_services (event_day_id, service_id, requested_hours, requested_pax, added_by) values ($1,$2,1,10,'customer'),($1,$3,2.25,110,'customer'),($1,$4,1,40,'customer')",
+    [dayId, includedServiceId, dualServiceId, shortServiceId],
+  );
+
+  const first = await prepare(bookingId, dayId);
+
+  const byService = new Map(
+    first.items.map((entry) => [entry.item.serviceId, entry]),
+  );
+
+  // The package contents inclusion suppresses the extra service line.
+  assert.equal(first.items.length, 3);
+  assert.equal(byService.has(includedServiceId), false);
+  assert.equal(byService.get(dualServiceId)?.amountMinor, 80000);
+  assert.equal(byService.get(shortServiceId)?.amountMinor, 30000);
+  assert.equal(
+    first.items.find((entry) => entry.item.type === "package")?.amountMinor,
+    200000,
+  );
+  assert.deepEqual(first.blockers, []);
+
+  // Draft persists the breakdown inside day_snapshot.
+  await saveDay(bookingId, dayId);
+  const snapshot = (
+    await pool.query(
+      "select q.day_snapshot from event_days_quotations q join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1",
+      [bookingId],
+    )
+  ).rows[0].day_snapshot;
+  const parsed =
+    typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot;
+  assert.equal(
+    parsed.servicePricing[`service:${dualServiceId}`].extraPax,
+    10,
+  );
+  assert.equal(
+    parsed.servicePricing[`service:${dualServiceId}`].extraHours,
+    1,
+  );
+  assert.equal(
+    parsed.servicePricing[`service:${dualServiceId}`].amountMinor,
+    80000,
+  );
+
+  // Editing packages.contents invalidates pricingRevision and unblocks the
+  // previously included service as a charged line.
+  const beforeContents = await prepare(bookingId, dayId);
+  await pool.query(
+    "update packages set contents=$2::jsonb, updated_at=now() where id=$1",
+    [
+      packageId,
+      JSON.stringify({ inclusions: [], exclusions: [] }),
+    ],
+  );
+  const afterContents = await prepare(bookingId, dayId);
+  assert.notEqual(
+    afterContents.expectedPricingRevision,
+    beforeContents.expectedPricingRevision,
+  );
+  assert.equal(afterContents.items.length, 4);
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...draftInput(beforeContents),
+    }),
+    409,
+  );
+  await pool.query(
+    "update packages set contents=$2::jsonb, updated_at=now() where id=$1",
+    [
+      packageId,
+      JSON.stringify({
+        inclusions: [{ type: "service", service_id: includedServiceId }],
+        exclusions: [],
+      }),
+    ],
+  );
+
+  // Editing service dual-limit columns invalidates pricingRevision too.
+  const beforePricing = await prepare(bookingId, dayId);
+  await pool.query(
+    "update services set extra_pax_rate_minor=2000, updated_at=now() where id=$1",
+    [dualServiceId],
+  );
+  const afterPricing = await prepare(bookingId, dayId);
+  assert.notEqual(
+    afterPricing.expectedPricingRevision,
+    beforePricing.expectedPricingRevision,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...draftInput(beforePricing),
+    }),
+    409,
+  );
+  await pool.query(
+    "update services set extra_pax_rate_minor=1000, updated_at=now() where id=$1",
+    [dualServiceId],
+  );
+
+  // Editing requested_pax invalidates scopeRevision.
+  const beforeScope = await prepare(bookingId, dayId);
+  await pool.query(
+    "update event_days_services set requested_pax=111 where event_day_id=$1 and service_id=$2",
+    [dayId, dualServiceId],
+  );
+  const afterScope = await prepare(bookingId, dayId);
+  assert.notEqual(
+    afterScope.expectedScopeRevision,
+    beforeScope.expectedScopeRevision,
+  );
+  await pool.query(
+    "update event_days_services set requested_pax=110 where event_day_id=$1 and service_id=$2",
+    [dayId, dualServiceId],
+  );
+
+  // Send the reviewed day and prove the snapshot stays immutable.
+  const sent = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [dayId]),
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(sent.totalAmountMinor, 310000);
+
+  const history = await read(
+    await call(
+      `/booking-requests/${bookingId}/quotations`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(history.quotations[0].totalAmountMinor, 310000);
+
+  await pool.query(
+    "update services set base_price_minor=99000, updated_at=now() where id=$1",
+    [dualServiceId],
+  );
+  const afterEdit = await read(
+    await call(
+      `/booking-requests/${bookingId}/quotations`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(afterEdit.quotations[0].totalAmountMinor, 310000);
+  assert.equal(afterEdit.currentOffer.canRespond, false);
+});
+
+test("rate pricing and hard caps block quotation drafts with clear errors", async () => {
+  const rateServiceId = randomUUID();
+  const cappedPaxServiceId = randomUUID();
+  const cappedMinutesServiceId = randomUUID();
+
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor) values ($1,$2,$3,'Rate service','Metered','rate',0)",
+    [rateServiceId, testOrganizerId, `rate-${rateServiceId}`],
+  );
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_pax, extra_pax_rate_minor, maximum_pax) values ($1,$2,$3,'Capped pax','Crew','base_excess',10000,50,500,150)",
+    [cappedPaxServiceId, testOrganizerId, `capx-${cappedPaxServiceId}`],
+  );
+  await pool.query(
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, maximum_minutes) values ($1,$2,$3,'Capped time','Rental','base_excess',10000,60,10000,90)",
+    [cappedMinutesServiceId, testOrganizerId, `capm-${cappedMinutesServiceId}`],
+  );
+
+  const bookingId = randomUUID();
+  const dayId = randomUUID();
+  await pool.query(
+    "insert into booking_requests (id, organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at) values ($1,$2,$3,'Wedding','Asia/Manila','Customer','09123456789',now())",
+    [bookingId, testOrganizerId, customerId],
+  );
+  await pool.query(
+    "insert into event_days (id, booking_request_id, event_date, guest_count) values ($1,$2,'2099-02-02',200)",
+    [dayId, bookingId],
+  );
+  await pool.query(
+    "insert into conversations (organizer_id, booking_request_id, customer_id) values ($1,$2,$3)",
+    [testOrganizerId, bookingId, customerId],
+  );
+  await pool.query(
+    "insert into event_days_services (event_day_id, service_id, requested_hours, requested_pax, added_by) values ($1,$2,2,160,'customer'),($1,$3,2,50,'customer'),($1,$4,1,50,'customer')",
+    [
+      dayId,
+      cappedPaxServiceId,
+      cappedMinutesServiceId,
+      rateServiceId,
+    ],
+  );
+
+  const preparation = await prepare(bookingId, dayId);
+
+  const blockers = preparation.items.flatMap((entry) => entry.blockers);
+
+  assert.ok(
+    blockers.some((text) => text.includes("rate pricing")),
+    JSON.stringify(blockers),
+  );
+  assert.ok(
+    blockers.some((text) => text.includes("maximum of 150 pax")),
+    JSON.stringify(blockers),
+  );
+  assert.ok(
+    blockers.some((text) => text.includes("maximum of 90 minutes")),
+    JSON.stringify(blockers),
+  );
+
+  const response = await call(`${prefix(bookingId)}/draft`, "POST", {
+    ...draftInput(preparation),
+    reviewed: true,
+  });
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.ok(
+    typeof body.error === "string" && body.error.length > 0,
+    JSON.stringify(body),
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "select count(*)::int as count from booking_quotations where booking_request_id=$1",
+        [bookingId],
+      )
+    ).rows[0].count,
+    0,
+  );
 });
 
 test("concurrent day edit and revision never lose a pending review", async () => {
