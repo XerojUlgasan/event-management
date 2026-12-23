@@ -55,7 +55,7 @@ export function CatalogCreateDialog<
         privateProposal
           ? "Fill in the details first. Fields marked * are required. Next, add content in the editor. Saving creates a private package for this request."
           : entity === "listing"
-            ? "Fill in the details, then arrange the listing’s content in the editor. The demo stores your edits in this browser."
+            ? "Fill in the details, then review the listing in the editor. The demo stores your edits in this browser."
             : undefined
       }
       onClose={onClose}
