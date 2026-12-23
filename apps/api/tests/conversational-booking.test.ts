@@ -35,6 +35,7 @@ const liveGatewayKey = process.env.AI_GATEWAY_API_KEY;
 const database = `em_review_test_${randomUUID().replaceAll("-", "")}`;
 
 const duo = randomUUID();
+const hall = randomUUID();
 
 const requestedDates = ["2099-07-11", "2099-07-13"];
 
@@ -46,7 +47,7 @@ const fields = {
       guestCount: 75,
       services: [{ serviceId: duo, requestedHours: 2 }],
     },
-    { date: requestedDates[1], guestCount: 45 },
+    { date: requestedDates[1], guestCount: 45, venueId: hall },
   ],
   timeZone: "Asia/Manila",
   contactName: "Test Customer",
@@ -91,6 +92,10 @@ before(async () => {
   await pool.query(
     "insert into services (id,organizer_id,slug,name,description) values ($1,$2,'duo','Acoustic duo','Live music')",
     [duo, testOrganizerId],
+  );
+  await pool.query(
+    "insert into venues (id,organizer_id,slug,name,published_at) values ($1,$2,'hall','Test hall',now())",
+    [hall, testOrganizerId],
   );
   setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
@@ -381,7 +386,7 @@ function notifications(bookingId: string) {
 
 const form = {
   eventType: fields.eventType,
-  requestedDays: requestedDates.map((date) => ({ date })),
+  requestedDays: requestedDates.map((date) => ({ date, venueId: hall })),
   timeZone: fields.timeZone,
   contactName: "Form customer",
   phoneNumber: fields.phoneNumber,
@@ -810,6 +815,7 @@ test("changed catalog, draft, AI version, and intervening turns invalidate earli
       upsertDays: [
         {
           date: requestedDates[0],
+          venueId: hall,
           ...(change === "package" ? { packageId: pkg.id } : {}),
           ...(change === "service"
             ? { services: [{ serviceId: service.id }] }
@@ -1600,8 +1606,8 @@ test("daily draft review promotes the same days once and denies another customer
     contactName: "Customer",
     phoneNumber: "09123456789",
     upsertDays: [
-      { date: "2099-07-13", guestCount: 40 },
-      { date: "2099-07-11", guestCount: 80 },
+      { date: "2099-07-13", guestCount: 40, venueId: hall },
+      { date: "2099-07-11", guestCount: 80, venueId: hall },
     ],
   });
   const original = await readBookingDraftData(db, chat.id);
@@ -1695,8 +1701,8 @@ test("guest claim retains day identities and requires a new signed-in review", a
     contactName: "Customer",
     phoneNumber: "09123456789",
     upsertDays: [
-      { date: "2099-07-13", guestCount: 40 },
-      { date: "2099-07-11", guestCount: 80 },
+      { date: "2099-07-13", guestCount: 40, venueId: hall },
+      { date: "2099-07-11", guestCount: 80, venueId: hall },
     ],
   });
   const draft = await readBookingDraftData(db, chat.id);

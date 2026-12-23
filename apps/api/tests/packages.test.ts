@@ -1558,19 +1558,19 @@ test("public package and service filters apply before pagination", async () => {
   }
 
   await pool.query(
-    "UPDATE services SET hourly_rate_pesos = NULL WHERE id = $1",
+    "UPDATE services SET hourly_rate_pesos = NULL, base_price_minor = '100' WHERE id = $1",
     [services[2].id],
   );
   const servicePage = await read(
     await call(
-      "/services?pricingType=hourly&limit=1&minPricePesos=765000&maxPricePesos=765000",
+      "/services?pricingType=base_excess&limit=1&minPricePesos=765000&maxPricePesos=765000",
     ),
     200,
   );
   assert.ok(servicePage.nextCursor);
   const serviceNext = await read(
     await call(
-      `/services?pricingType=hourly&limit=1&minPricePesos=765000&maxPricePesos=765000&cursor=${encodeURIComponent(servicePage.nextCursor)}`,
+      `/services?pricingType=base_excess&limit=1&minPricePesos=765000&maxPricePesos=765000&cursor=${encodeURIComponent(servicePage.nextCursor)}`,
     ),
     200,
   );
@@ -1581,7 +1581,7 @@ test("public package and service filters apply before pagination", async () => {
   assert.equal(serviceNext.nextCursor, null);
   await read(
     await call(
-      `/services?pricingType=hourly&minPricePesos=765001&cursor=${encodeURIComponent(servicePage.nextCursor)}`,
+      `/services?pricingType=base_excess&minPricePesos=765001&cursor=${encodeURIComponent(servicePage.nextCursor)}`,
     ),
     400,
   );
@@ -1595,6 +1595,7 @@ test("public package and service filters apply before pagination", async () => {
         fixedPricePesos: 765000,
         includedHours: 6,
         hourlyRatePesos: 12,
+        pricingMode: "fixed",
       }),
     );
 
@@ -1619,19 +1620,29 @@ test("public package and service filters apply before pagination", async () => {
   assert.equal(fixedNext.nextCursor, null);
   await read(
     await call(
-      `/services?pricingType=hourly&limit=1&minPricePesos=765000&maxPricePesos=765000&cursor=${encodeURIComponent(fixedPage.nextCursor)}`,
+      `/services?pricingType=base_excess&limit=1&minPricePesos=765000&maxPricePesos=765000&cursor=${encodeURIComponent(fixedPage.nextCursor)}`,
     ),
     400,
   );
+  const smallRateService = await createServiceWithPhoto({
+    name: "Filter small rate service",
+    description: "Filter test",
+    hourlyRatePesos: 12,
+  });
   const hourlyWithSmallRate = await read(
     await call(
-      "/services?pricingType=hourly&minPricePesos=12&maxPricePesos=12",
+      "/services?pricingType=base_excess&minPricePesos=12&maxPricePesos=12",
     ),
     200,
   );
   assert.ok(
+    hourlyWithSmallRate.services.some(
+      (s: { id: string }) => s.id === smallRateService.id,
+    ),
+  );
+  assert.ok(
     hourlyWithSmallRate.services.every(
-      (s: { fixedPricePesos: number | null }) => s.fixedPricePesos === null,
+      (s: { pricingMode: string }) => s.pricingMode === "base_excess",
     ),
   );
 
@@ -1639,7 +1650,7 @@ test("public package and service filters apply before pagination", async () => {
     "minPricePesos=765000",
     "pricingType=unknown",
     "pricingType=fixed&minPricePesos=2&maxPricePesos=1",
-    "pricingType=hourly&minPricePesos=1.5",
+    "pricingType=base_excess&minPricePesos=1.5",
   ])
     await read(await call(`/services?${query}`), 400);
 
@@ -2200,7 +2211,7 @@ test("public catalog pages batch repeated canvas references and preserve detail 
     serviceIds.push(
       (
         await pool.query<{ id: string }>(
-          "INSERT INTO services (organizer_id, name, slug, canvas, hourly_rate_pesos, description) VALUES ($1, $2, $3, $4, $5, '') RETURNING id",
+          "INSERT INTO services (organizer_id, name, slug, canvas, hourly_rate_pesos, description, pricing_mode, base_price_minor) VALUES ($1, $2, $3, $4, $5::integer, '', 'base_excess', $5::bigint * 100) RETURNING id",
           values,
         )
       ).rows[0]!.id,
@@ -2231,7 +2242,7 @@ test("public catalog pages batch repeated canvas references and preserve detail 
     ["services", serviceIds],
   ] as const) {
     selectQueries.length = 0;
-    const pricing = kind === "services" ? "&pricingType=hourly" : "";
+    const pricing = kind === "services" ? "&pricingType=base_excess" : "";
     const page = await read(
       await call(
         "/" +
@@ -2253,10 +2264,15 @@ test("public catalog pages batch repeated canvas references and preserve detail 
       new Set(ids),
     );
 
-    for (const item of page[kind]) {
+    for (const item of page[kind] as any[]) {
       const detail = await read(await call("/" + kind + "/" + item.id), 200);
-      assert.deepEqual(item, detail);
-      const widgets = item.sections[0].widgets;
+      // Detail responses additionally resolve structured references.
+      const { details: _details, ...detailRest } = detail as Record<
+        string,
+        unknown
+      >;
+      assert.deepEqual(item, detailRest);
+      const widgets = (item as any).sections[0].widgets;
 
       if (item.id === ids.at(-1)) {
         assert.deepEqual(
@@ -3677,7 +3693,11 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     eventType: "Wedding",
     requestedDays: [
       { date: "2099-01-02", guestCount: 50, packageId: original.id },
-      { date: "2099-01-03", guestCount: 60 },
+      {
+        date: "2099-01-03",
+        guestCount: 60,
+        services: [{ serviceId: includedService.id }],
+      },
     ],
     timeZone: "Asia/Manila",
     contactName: "Customer",
@@ -4248,8 +4268,13 @@ test("linked service widgets are validated, hydrated, and protect references", a
 
   const serviceChunk = chunks.rows.find((row) => row.chunk_key === "text");
 
-  assert.match(serviceChunk.content_markdown, /Our recommendation/);
-  assert.doesNotMatch(serviceChunk.content_markdown, /Forged|Linked service/);
+  // Knowledge indexes structured fields only; legacy canvas captions are not embedded.
+  assert.match(serviceChunk.content_markdown, /Catalog package/);
+  assert.match(serviceChunk.content_markdown, /Linked package/);
+  assert.doesNotMatch(
+    serviceChunk.content_markdown,
+    /Our recommendation|Forged|Linked service/,
+  );
   assert.equal(serviceChunk.media_id, null);
   const publicPackage = await read(await call(`/packages/${pkg.id}`), 200);
   assert.equal(

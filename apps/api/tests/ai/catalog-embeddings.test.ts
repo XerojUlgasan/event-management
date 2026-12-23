@@ -988,6 +988,9 @@ test("discovery selects missing, partial, stale, and withdrawn owners and skips 
     await getDb().deleteFrom("catalog_knowledge").execute();
     await getDb().deleteFrom("background_jobs").execute();
     await getDb().deleteFrom("packages").where("id", "=", custom).execute();
+    await getDb().deleteFrom("event_days_services").execute();
+    await getDb().deleteFrom("event_days_package").execute();
+    await getDb().deleteFrom("event_days").execute();
     await getDb().deleteFrom("booking_requests").execute();
     await getDb().deleteFrom("packages").execute();
   }
