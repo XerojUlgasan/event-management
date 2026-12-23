@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { Button, useNotifications } from "@event-management/ui";
 import type { PackageContent } from "@event-management/contracts/catalog";
 import { CatalogCreateDialog } from "./CatalogCreateDialog";
+import {
+  PackageContentsFields,
+  type PackageReferences,
+} from "./PackageContentsFields";
 import { PackageDetailsFields } from "./PackageDetailsFields";
 import { validatePackageDetails } from "../../lib/utils/catalog/details-validation";
-import { CatalogEditor, newCatalogSection } from "./CatalogEditor";
+import { newCatalogSection } from "./CatalogEditor";
+import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import {
   createPackage,
@@ -25,6 +29,21 @@ const blank = (): PackageContent => ({
   price: { kind: "fixed", currency: "PHP", amountMinor: 0 },
   sections: [newCatalogSection()],
   eventType: null,
+  contents: { inclusions: [], exclusions: [] },
+});
+
+const toContent = (item: AdminPackage): PackageContent => ({
+  name: item.name,
+  description: item.description,
+  maxGuests: item.maxGuests,
+  price: item.price,
+  sections: item.sections,
+  eventType: item.eventType ?? null,
+  durationMinutes: item.durationMinutes ?? null,
+  defaultDownPaymentMinor: item.defaultDownPaymentMinor ?? null,
+  venueId: item.venueId ?? null,
+  venueIsOptional: item.venueIsOptional ?? false,
+  contents: item.contents ?? { inclusions: [], exclusions: [] },
 });
 
 export function PackageCard({
@@ -60,7 +79,7 @@ export function PackageEditor({
   onSave,
   saveCustom,
   organizerSlug,
-  catalogScope,
+  references,
 }: {
   initial: AdminPackage | null;
   organizerSlug?: string;
@@ -75,12 +94,12 @@ export function PackageEditor({
     content: PackageContent,
     thumbnailMediaId?: string | null,
   ) => Promise<void>;
+  /** Same-organizer services/venues for inclusion and venue pickers. */
+  references?: PackageReferences;
 }) {
-  const { notify } = useNotifications();
   const [draft, setDraft] = useState(blank);
   const [prepared, setPrepared] = useState(false);
 
-  // Seed the preview URL from the existing imageUrl when editing.
   const thumbnail = useThumbnail(initial?.imageUrl, organizerSlug);
 
   const cancel = () => {
@@ -113,42 +132,25 @@ export function PackageEditor({
     );
   }
 
+  const studioInitial = initial ? toContent(initial) : draft;
+
   return (
-    <CatalogEditor<PackageContent>
-      nameBadge={(c) => (c.eventType ? <span>{c.eventType}</span> : null)}
-      initial={
-        initial
-          ? {
-              name: initial.name,
-              description: initial.description,
-              maxGuests: initial.maxGuests,
-              price: initial.price,
-              sections: initial.sections,
-              eventType: initial.eventType ?? null,
-            }
-          : draft
+    <CatalogStudioEditor<PackageContent>
+      nameBadge={(c) =>
+        saveCustom ? (
+          <span className="pe-private-badge">Private</span>
+        ) : c.eventType ? (
+          <span>{c.eventType}</span>
+        ) : null
       }
+      initial={studioInitial}
       entity="package"
-      organizerSlug={organizerSlug}
-      catalogScope={saveCustom ? undefined : catalogScope}
-      thumbnail={saveCustom ? undefined : thumbnail}
-      setupMetadata={
-        !initial && !saveCustom
-          ? (content) => [
-              {
-                label: "Total price",
-                value: content.price.amountMinor
-                  ? priceLabel(content.price).replace(/ total$/, "")
-                  : "—",
-              },
-              { label: "Max. guests", value: content.maxGuests || "—" },
-            ]
-          : undefined
-      }
+      title={saveCustom ? "Private package" : "Package"}
       privateProposal={!!saveCustom}
-      saveLabel={saveCustom ? "Save private package" : undefined}
+      saveLabel={saveCustom ? "Save private package" : "Save package"}
       onClose={saveCustom ? cancel : onClose}
       onSaved={onSaved}
+      thumbnail={saveCustom ? undefined : thumbnail}
       uploadingThumbnail={thumbnail.uploading}
       validate={validatePackageDetails}
       onSave={async (content) => {
@@ -176,41 +178,33 @@ export function PackageEditor({
           );
         else await createPackage(content, thumbnailId, organizerSlug);
       }}
-      renderDetails={(content, setContent) => (
-        <PackageDetailsFields
-          content={content}
-          onChange={setContent}
-          privateProposal={!!saveCustom}
-          thumbnail={saveCustom ? thumbnail : undefined}
+      renderFields={(content, setContent) => (
+        <>
+          <PackageDetailsFields
+            content={content}
+            onChange={setContent}
+            privateProposal={!!saveCustom}
+            thumbnail={saveCustom ? thumbnail : undefined}
+          />
+          <PackageContentsFields
+            content={content}
+            onChange={setContent}
+            references={references}
+          />
+        </>
+      )}
+      renderPreview={(content) => (
+        <PackageCanvas
+          item={content}
+          bookingAction={
+            !saveCustom ? (
+              <span className="catalog-detail-action-note">
+                Booking opens after the package is saved.
+              </span>
+            ) : undefined
+          }
         />
       )}
-      renderPreview={(content, mode) =>
-        mode === "customer" ? (
-          <PackageCanvas
-            bookingAction={
-              !saveCustom ? (
-                <Button
-                  onClick={() =>
-                    notify(
-                      "Booking is available after saving and opening the package.",
-                      "info",
-                    )
-                  }
-                >
-                  Book now
-                </Button>
-              ) : undefined
-            }
-            item={content}
-          />
-        ) : (
-          <div className="pe-card-preview">
-            <PackageCard
-              item={{ ...content, imageUrl: thumbnail.previewUrl }}
-            />
-          </div>
-        )
-      }
     />
   );
 }

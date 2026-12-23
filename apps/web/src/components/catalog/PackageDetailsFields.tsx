@@ -31,8 +31,8 @@ export function PackageDetailsFields({
             max="2147483647"
             step="1"
             value={content.maxGuests || ""}
-            onChange={(e) =>
-              onChange({ ...content, maxGuests: Number(e.target.value) })
+            onChange={(event) =>
+              onChange({ ...content, maxGuests: Number(event.target.value) })
             }
           />
         )}
@@ -55,12 +55,12 @@ export function PackageDetailsFields({
                 ? centavosToPesos(content.price.amountMinor)
                 : ""
             }
-            onChange={(e) =>
+            onChange={(event) =>
               onChange({
                 ...content,
                 price: {
                   ...content.price,
-                  amountMinor: pesosToCentavos(Number(e.target.value)),
+                  amountMinor: pesosToCentavos(Number(event.target.value)),
                 },
               })
             }
@@ -87,8 +87,8 @@ export function PackageDetailsFields({
             {...field}
             maxLength={MAX_CATALOG_TEXT_LENGTH}
             value={content.description}
-            onChange={(e) =>
-              onChange({ ...content, description: e.target.value })
+            onChange={(event) =>
+              onChange({ ...content, description: event.target.value })
             }
           />
         )}
