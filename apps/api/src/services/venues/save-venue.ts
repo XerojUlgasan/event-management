@@ -17,11 +17,22 @@ import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-se
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
 import { catalogCard } from "./organizer-catalog.js";
+import { houseRulesSchema } from "@event-management/contracts/catalog-service-terms";
 
 export async function adminVenueDto(db: Database, venue: Selectable<Venues>) {
+  const houseRules = houseRulesSchema.safeParse(venue.house_rules);
+
+  const minor = (value: string | null) =>
+    value === null ? null : Number(value);
+
   return {
     ...catalogCard(venue),
     fixedPricePesos: venue.fixed_price_pesos,
+    includedMinutes: venue.included_minutes,
+    overtimeRateMinor: minor(venue.overtime_rate_minor),
+    setupMinutes: venue.setup_minutes,
+    cleanupMinutes: venue.cleanup_minutes,
+    houseRules: houseRules.success ? houseRules.data : [],
     updatedAt: venue.updated_at.toISOString(),
     sections: await resolveCatalogSectionsService(
       db,
@@ -134,6 +145,28 @@ export async function saveVenueService(
           input.fixedPricePesos === undefined
             ? (previous?.fixed_price_pesos ?? null)
             : input.fixedPricePesos,
+        included_minutes:
+          input.includedMinutes === undefined
+            ? (previous?.included_minutes ?? null)
+            : input.includedMinutes,
+        overtime_rate_minor:
+          input.overtimeRateMinor === undefined
+            ? (previous?.overtime_rate_minor ?? null)
+            : input.overtimeRateMinor,
+        setup_minutes:
+          input.setupMinutes === undefined
+            ? (previous?.setup_minutes ?? null)
+            : input.setupMinutes,
+        cleanup_minutes:
+          input.cleanupMinutes === undefined
+            ? (previous?.cleanup_minutes ?? null)
+            : input.cleanupMinutes,
+        house_rules:
+          input.houseRules === undefined
+            ? previous
+              ? sql<JsonValue>`${JSON.stringify(previous.house_rules)}::jsonb`
+              : sql<JsonValue>`'[]'::jsonb`
+            : sql<JsonValue>`${JSON.stringify(input.houseRules)}::jsonb`,
         thumbnail_media_id: thumbnailId,
         canvas: sql<JsonValue>`${JSON.stringify(sections)}::jsonb`,
         published_at: input.published

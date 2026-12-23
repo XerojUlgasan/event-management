@@ -15,7 +15,10 @@ import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 
 const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
-import { packageAddonServicesSchema } from "@event-management/contracts/catalog-service-terms";
+import {
+  packageAddonServicesSchema,
+  packageContentsSchema,
+} from "@event-management/contracts/catalog-service-terms";
 
 const text = z.string().trim().max(MAX_CATALOG_TEXT_LENGTH);
 
@@ -39,6 +42,23 @@ export const contentSchema = z
     sections: sectionsSchema,
     thumbnailMediaId: z.string().uuid().nullable().optional(),
     eventType: eventTypeSchema,
+    durationMinutes: z
+      .number()
+      .int()
+      .positive()
+      .max(2147483647)
+      .nullable()
+      .optional(),
+    defaultDownPaymentMinor: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .nullable()
+      .optional(),
+    venueId: z.string().uuid().nullable().optional(),
+    venueIsOptional: z.boolean().optional(),
+    contents: packageContentsSchema.optional(),
   })
   .strict();
 
@@ -61,6 +81,11 @@ export const publicSchema = z.object({
   packageType: z.enum(["catalog", "custom"]),
   customForBookingRequestId: z.string().uuid().nullable(),
   eventType: z.enum(EVENT_TYPES).nullable(),
+  durationMinutes: z.number().int().nullable(),
+  defaultDownPaymentMinor: z.number().int().nullable(),
+  venueId: z.string().uuid().nullable(),
+  venueIsOptional: z.boolean(),
+  contents: packageContentsSchema,
 });
 
 export const adminSchema = publicSchema;
