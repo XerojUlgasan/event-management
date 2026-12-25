@@ -5,9 +5,6 @@
   color: var(--color-catalog-ink);
   text-align: left;
 }
-.catalog-detail :is([id]) {
-  scroll-margin-top: 56px;
-}
 .catalog-detail-hero,
 .catalog-detail-body {
   display: grid;

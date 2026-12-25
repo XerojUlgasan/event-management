@@ -546,7 +546,7 @@ test("package saves contents, add-ons and the chosen cover, keeping the stored c
     initial: { ...packageItem, gallery: [] },
     references: {
       services: [{ id: service.id, name: service.name }],
-      venues: [],
+      venues: [{ id: "venue-1", name: "Garden hall" }],
     },
     onClose: () => {},
     onSaved: () => {},
@@ -565,7 +565,21 @@ test("package saves contents, add-ons and the chosen cover, keeping the stored c
   await click("Photo 2: Celebration photo 2");
   await click("Set as cover");
   await tab("Inclusions");
-  await click("Add service");
+
+  const venueOptions = () =>
+    document.querySelectorAll('[aria-label="Venues"] input[type="radio"]');
+
+  assert.equal(venueOptions()[0].checked, true);
+  await act(async () => venueOptions()[1].click());
+
+  const serviceOption = () =>
+    document.querySelector('[aria-label="Services"] input[type="checkbox"]');
+
+  await act(async () => serviceOption().click());
+  assert.equal(serviceOption().checked, true);
+  await act(async () => serviceOption().click());
+  assert.equal(serviceOption().checked, false);
+  await act(async () => serviceOption().click());
   await click("Add item");
   await change("Item", "Banquet chairs");
   await click("Add note");
@@ -585,6 +599,8 @@ test("package saves contents, add-ons and the chosen cover, keeping the stored c
   assert.equal(id, second.id);
   assert.deepEqual(content.galleryMediaIds, [first.id, second.id]);
   assert.equal(content.durationMinutes, 240);
+  assert.equal(content.venueId, "venue-1");
+  assert.equal(content.venueIsOptional, false);
   assert.equal(content.defaultDownPaymentMinor, 200000);
   assert.deepEqual(
     content.contents.inclusions.map(({ type }) => type),

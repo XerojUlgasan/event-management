@@ -10,7 +10,6 @@ import {
   PriceSummaryCard,
   PriceSummaryRow,
   QuantityStepper,
-  SectionNav,
   type ChecklistItem,
   type DetailRow,
   type MetaInlineItem,
@@ -85,9 +84,7 @@ const count = (value: number, unit: string) =>
   `${value} ${unit}${value === 1 ? "" : "s"}`;
 
 const duration = (minutes: number) =>
-  minutes % 30 === 0
-    ? count(minutes / 60, "hour")
-    : count(minutes, "minute");
+  minutes % 30 === 0 ? count(minutes / 60, "hour") : count(minutes, "minute");
 
 /** The cover first, followed by the gallery without repeating it. */
 const photosFor = (
@@ -137,8 +134,6 @@ function useReference(preview: boolean) {
   };
 }
 
-type DetailSection = { id: string; label: string };
-
 function CatalogDetail({
   id,
   name,
@@ -147,7 +142,6 @@ function CatalogDetail({
   meta,
   photos,
   price,
-  sections,
   main,
   aside,
   preview = false,
@@ -166,12 +160,10 @@ function CatalogDetail({
     unit?: string;
     note?: ReactNode;
   };
-  sections: DetailSection[];
   main: ReactNode;
   aside?: (action: ReactNode) => ReactNode;
 }) {
   const overview = `${id}overview`;
-  const [active, setActive] = useState(overview);
   const actionRef = useRef<HTMLDivElement>(null);
 
   // One booking flow per page: the estimate button opens the hero action.
@@ -193,14 +185,6 @@ function CatalogDetail({
     <div
       className={`catalog-detail ui-catalog-theme${preview ? " catalog-detail-preview" : ""}`}
     >
-      {!preview && (
-        <SectionNav
-          sticky
-          activeId={active}
-          onSelect={setActive}
-          items={[{ id: overview, label: "Overview" }, ...sections]}
-        />
-      )}
       <div className="catalog-detail-hero" id={overview}>
         <PhotoGallery
           photos={photos}
@@ -230,7 +214,7 @@ function CatalogDetail({
           )}
         </div>
       </div>
-      {(sections.length > 0 || asideContent) && (
+      {(main || asideContent) && (
         <div
           className={`catalog-detail-body${asideContent ? "" : " catalog-detail-body-single"}`}
         >
@@ -267,7 +251,7 @@ function Block({
   const Heading = preview ? "h3" : "h2";
 
   return (
-    <section id={id} aria-labelledby={`${id}title`}>
+    <section aria-labelledby={`${id}title`}>
       <Heading id={`${id}title`}>{title}</Heading>
       {children}
     </section>
@@ -359,12 +343,6 @@ export function PackageDetail({
 
   const hasInclusions = rows.length > 0 || notes.length > 0;
 
-  const sections = [
-    hasInclusions && { id: `${id}inclusions`, label: "Inclusions" },
-    exclusions.length > 0 && { id: `${id}exclusions`, label: "Exclusions" },
-    addons.length > 0 && { id: `${id}addons`, label: "Add-ons" },
-  ].filter((section): section is DetailSection => Boolean(section));
-
   const meta: MetaInlineItem[] = [];
 
   if (item.maxGuests)
@@ -408,46 +386,46 @@ export function PackageDetail({
           </>
         ) : undefined,
       }}
-      sections={sections}
       main={
-        <>
-          {hasInclusions && (
-            <Block
-              id={`${id}inclusions`}
-              title="What’s included"
-              preview={preview}
-            >
-              <ChecklistRows items={rows} />
-              {notes.map((note, index) => (
-                <p className="catalog-detail-note" key={index}>
-                  {note}
-                </p>
-              ))}
-            </Block>
-          )}
-          {exclusions.length > 0 && (
-            <Block
-              id={`${id}exclusions`}
-              title="What’s excluded"
-              preview={preview}
-            >
-              <ChecklistRows
-                tone="excluded"
-                variant="inline"
-                items={exclusions.map((title, index) => ({
-                  id: String(index),
-                  title,
-                }))}
-              />
-            </Block>
-          )}
-        </>
+        (hasInclusions || exclusions.length > 0) && (
+          <>
+            {hasInclusions && (
+              <Block
+                id={`${id}inclusions`}
+                title="What’s included"
+                preview={preview}
+              >
+                <ChecklistRows items={rows} />
+                {notes.map((note, index) => (
+                  <p className="catalog-detail-note" key={index}>
+                    {note}
+                  </p>
+                ))}
+              </Block>
+            )}
+            {exclusions.length > 0 && (
+              <Block
+                id={`${id}exclusions`}
+                title="What’s excluded"
+                preview={preview}
+              >
+                <ChecklistRows
+                  tone="excluded"
+                  variant="inline"
+                  items={exclusions.map((title, index) => ({
+                    id: String(index),
+                    title,
+                  }))}
+                />
+              </Block>
+            )}
+          </>
+        )
       }
       aside={
         addons.length
           ? (action) => (
               <PriceSummaryCard
-                id={`${id}addons`}
                 title="Optional add-ons"
                 headingLevel={preview ? 3 : 2}
                 items={
@@ -680,11 +658,6 @@ export function ServiceDetail({
 
   const hasDetails = rows.length > 0 || Boolean(limit);
 
-  const sections = [
-    hasDetails && { id: `${id}details`, label: "Details" },
-    result && { id: `${id}estimate`, label: "Estimate" },
-  ].filter((section): section is DetailSection => Boolean(section));
-
   return (
     <CatalogDetail
       id={id}
@@ -708,14 +681,9 @@ export function ServiceDetail({
         amount: base == null ? serviceTermsPriceLabel(flat) : peso(base),
         unit,
       }}
-      sections={sections}
       main={
         hasDetails && (
-          <Block
-            id={`${id}details`}
-            title="Service details"
-            preview={preview}
-          >
+          <Block id={`${id}details`} title="Service details" preview={preview}>
             <DetailRows items={rows} />
             {limit && <p className="catalog-detail-note">{limit}</p>}
           </Block>
@@ -725,7 +693,6 @@ export function ServiceDetail({
         result
           ? (action) => (
               <PriceSummaryCard
-                id={`${id}estimate`}
                 title="Estimate your total"
                 headingLevel={preview ? 3 : 2}
                 note={formula()}
@@ -810,11 +777,6 @@ export function VenueDetail({
   const hasDetails = access.length > 0 || rules.length > 0;
   const estimates = base != null && overtime != null;
 
-  const sections = [
-    hasDetails && { id: `${id}details`, label: "Details" },
-    estimates && { id: `${id}estimate`, label: "Estimate" },
-  ].filter((section): section is DetailSection => Boolean(section));
-
   const meta: MetaInlineItem[] = [];
 
   if (item.maxGuests)
@@ -859,10 +821,9 @@ export function VenueDetail({
             ? `for ${duration(item.includedMinutes)}`
             : undefined,
       }}
-      sections={sections}
       main={
         hasDetails && (
-          <div className="catalog-detail-stack" id={`${id}details`}>
+          <div className="catalog-detail-stack">
             {access.length > 0 && (
               <Block
                 id={`${id}access`}
@@ -890,7 +851,6 @@ export function VenueDetail({
         estimates
           ? (action) => (
               <PriceSummaryCard
-                id={`${id}estimate`}
                 title="Estimate your total"
                 headingLevel={preview ? 3 : 2}
                 note={`${peso(base)} + ${extraHours} × ${peso(overtime)} overtime`}

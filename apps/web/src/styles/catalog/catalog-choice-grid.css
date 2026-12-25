@@ -1,0 +1,83 @@
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.choice-card {
+  position: relative;
+  overflow: hidden;
+  display: block;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--surface-base);
+  cursor: pointer;
+}
+.choice-card:has(input:focus-visible) {
+  outline: 2px solid var(--brand-charcoal);
+  outline-offset: 2px;
+}
+.choice-card.is-selected {
+  border-color: var(--brand-charcoal);
+  box-shadow: 0 0 0 1px var(--brand-charcoal);
+}
+.choice-card input {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  accent-color: var(--brand-charcoal);
+  width: 18px;
+  height: 18px;
+}
+.choice-card-select {
+  display: block;
+  cursor: pointer;
+}
+.choice-art {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+.choice-card .choice-art {
+  width: 100%;
+  height: 92px;
+}
+.choice-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.choice-card-copy {
+  display: grid;
+  gap: 4px;
+  padding: 11px;
+}
+.choice-card strong {
+  font-size: 14px;
+  line-height: 1.3;
+}
+.choice-card small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+@media (max-width: 460px) {
+  .choice-grid {
+    grid-template-columns: 1fr;
+  }
+  .choice-card,
+  .choice-card-select {
+    display: flex;
+    align-items: stretch;
+  }
+  .choice-card .choice-art {
+    width: 82px;
+    min-height: 82px;
+    height: auto;
+    flex: none;
+  }
+  .choice-card-copy {
+    padding-right: 34px;
+  }
+}

@@ -15,15 +15,25 @@ import {
   FormField,
   Input,
   InputGroup,
+  SearchField,
   Select,
   Textarea,
+  type IconName,
 } from "@event-management/ui";
+import { useId, useState } from "react";
 import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
+import { CatalogChoiceGrid } from "./CatalogChoiceGrid";
 
-export type PackageReferenceOption = { id: string; name: string };
+export type PackageReferenceOption = {
+  id: string;
+  name: string;
+  imageUrl?: string | null;
+  location?: string | null;
+  priceLabel?: string;
+};
 
 export type PackageReferences = {
   services: PackageReferenceOption[];
@@ -203,9 +213,7 @@ function InclusionFields({
             {inclusion.service_id &&
               !references?.services.some(
                 (service) => service.id === inclusion.service_id,
-              ) && (
-                <option value={inclusion.service_id}>Linked service</option>
-              )}
+              ) && <option value={inclusion.service_id}>Linked service</option>}
           </Select>
         )}
       </FormField>
@@ -253,6 +261,79 @@ function InclusionFields({
   );
 }
 
+/** Above this many options the grid gets a search field. */
+const SEARCHABLE_OPTIONS = 6;
+
+function ReferenceGrid({
+  label,
+  type,
+  icon,
+  options,
+  selected,
+  onSelect,
+  noneLabel,
+}: {
+  label: string;
+  type: "radio" | "checkbox";
+  icon: IconName;
+  options: PackageReferenceOption[];
+  selected: string[];
+  onSelect: (id: string, checked: boolean) => void;
+  /** Adds a first card with an empty id that clears the choice. */
+  noneLabel?: string;
+}) {
+  const name = useId();
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+
+  const results = options.filter(
+    (option) =>
+      selected.includes(option.id) ||
+      [option.name, option.location].some((value) =>
+        value?.toLowerCase().includes(query),
+      ),
+  );
+
+  return (
+    <div className="pes-picker">
+      {options.length > SEARCHABLE_OPTIONS && (
+        <SearchField
+          type="search"
+          aria-label={`Search ${label.toLowerCase()}`}
+          placeholder={`Search ${label.toLowerCase()}`}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      )}
+      {!results.length && query && (
+        <p role="status">No {label.toLowerCase()} match your search.</p>
+      )}
+      <CatalogChoiceGrid
+        type={type}
+        name={name}
+        role={type === "radio" ? "radiogroup" : "group"}
+        aria-label={label}
+        onSelect={onSelect}
+        choices={[
+          ...(noneLabel
+            ? [{ id: "", name: noneLabel, icon, selected: !selected.length }]
+            : []),
+          ...results.map((option) => ({
+            id: option.id,
+            name: option.name,
+            imageUrl: option.imageUrl,
+            icon,
+            subline: [option.location, option.priceLabel]
+              .filter(Boolean)
+              .join(" · "),
+            selected: selected.includes(option.id),
+          })),
+        ]}
+      />
+    </div>
+  );
+}
+
 export function PackageInclusionsFields({
   content,
   onChange,
@@ -267,39 +348,36 @@ export function PackageInclusionsFields({
   const set = (next: PackageInclusion[]) =>
     onChange({ ...content, contents: { ...contents, inclusions: next } });
 
+  const venues = references?.venues ?? [];
+  const services = references?.services ?? [];
+
   return (
     <>
       <section className="pes-section">
         <h3>Venue</h3>
+        <ReferenceGrid
+          label="Venues"
+          type="radio"
+          icon="location"
+          noneLabel="No venue"
+          options={
+            content.venueId &&
+            !venues.some((venue) => venue.id === content.venueId)
+              ? [...venues, { id: content.venueId, name: "Linked venue" }]
+              : venues
+          }
+          selected={content.venueId ? [content.venueId] : []}
+          onSelect={(venueId) =>
+            onChange({
+              ...content,
+              venueId: venueId || null,
+              venueIsOptional: venueId
+                ? (content.venueIsOptional ?? false)
+                : false,
+            })
+          }
+        />
         <div className="form-grid">
-          <FormField label="Linked venue">
-            {(field) => (
-              <Select
-                {...field}
-                value={content.venueId ?? ""}
-                onChange={(event) =>
-                  onChange({
-                    ...content,
-                    venueId: event.target.value || null,
-                    venueIsOptional: event.target.value
-                      ? (content.venueIsOptional ?? false)
-                      : false,
-                  })
-                }
-              >
-                <option value="">No venue</option>
-                {(references?.venues ?? []).map((venue) => (
-                  <option key={venue.id} value={venue.id}>
-                    {venue.name}
-                  </option>
-                ))}
-                {content.venueId &&
-                  !references?.venues.some(
-                    (venue) => venue.id === content.venueId,
-                  ) && <option value={content.venueId}>Linked venue</option>}
-              </Select>
-            )}
-          </FormField>
           {content.venueId && (
             <FormField label="Venue requirement">
               {(field) => (
@@ -323,6 +401,30 @@ export function PackageInclusionsFields({
       </section>
       <section className="pes-section">
         <h3>What’s included</h3>
+        {services.length > 0 ? (
+          <ReferenceGrid
+            label="Services"
+            type="checkbox"
+            icon="spark"
+            options={services}
+            selected={inclusions.flatMap((inclusion) =>
+              inclusion.type === "service" ? [inclusion.service_id] : [],
+            )}
+            onSelect={(serviceId, checked) =>
+              set(
+                checked
+                  ? [...inclusions, { type: "service", service_id: serviceId }]
+                  : inclusions.filter(
+                      (inclusion) =>
+                        inclusion.type !== "service" ||
+                        inclusion.service_id !== serviceId,
+                    ),
+              )
+            }
+          />
+        ) : (
+          <p>No services available to add.</p>
+        )}
         {inclusions.length > 0 && (
           <ul className="pes-rows">
             {inclusions.map((inclusion, index) => (
@@ -345,30 +447,13 @@ export function PackageInclusionsFields({
                   index={index}
                   count={inclusions.length}
                   onMove={(to) => set(move(inclusions, index, to))}
-                  onRemove={() =>
-                    set(inclusions.filter((_, i) => i !== index))
-                  }
+                  onRemove={() => set(inclusions.filter((_, i) => i !== index))}
                 />
               </li>
             ))}
           </ul>
         )}
         <div className="pes-add">
-          <Button
-            variant="secondary"
-            icon="plus"
-            onClick={() =>
-              set([
-                ...inclusions,
-                {
-                  type: "service",
-                  service_id: references?.services[0]?.id ?? "",
-                },
-              ])
-            }
-          >
-            Add service
-          </Button>
           <Button
             variant="secondary"
             icon="plus"
@@ -456,9 +541,7 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
 
   const update = (index: number, patch: Partial<PackageAddon>) =>
     set(
-      addons.map((addon, i) =>
-        i === index ? { ...addon, ...patch } : addon,
-      ),
+      addons.map((addon, i) => (i === index ? { ...addon, ...patch } : addon)),
     );
 
   return (

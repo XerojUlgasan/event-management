@@ -1,25 +1,18 @@
 import { useId, useState } from "react";
-import {
-  Button,
-  CatalogThumbnail,
-  FormField,
-  Icon,
-  Input,
-  SearchField,
-} from "@event-management/ui";
+import { Button, FormField, Input, SearchField } from "@event-management/ui";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
 import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
-import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import type { InquirySelections } from "../../lib/services/salikha/storefront-intent";
 import {
   organizerListingPrice,
   serviceListingLabels,
 } from "../../lib/utils/catalog/organizer-catalog";
+import { CatalogChoiceGrid } from "../catalog/CatalogChoiceGrid";
 import { BookingNoteField } from "./BookingNoteField";
 import "../../styles/booking-requests/booking-wizard-choices.css";
 
@@ -132,6 +125,9 @@ export function BookingWizardChoices({
   });
   const error = issue ? bookingChoiceError(choice, items, guestCount) : "";
 
+  const isIncluded = (serviceId: string) =>
+    included.includes(serviceId.toLowerCase());
+
   const update = (
     serviceId: string,
     changes: Partial<InquirySelections["services"][number]>,
@@ -176,6 +172,12 @@ export function BookingWizardChoices({
             item.id === choice.venue?.id ||
             choice.services.some((service) => service.id === item.id),
         );
+
+        const selectedServices = available.flatMap((item) => {
+          const entry = choice.services.find((s) => s.id === item.id);
+
+          return entry ? [{ item, entry }] : [];
+        });
 
         const groupError =
           collection === "packages"
@@ -228,191 +230,69 @@ export function BookingWizardChoices({
             ) : !results.length ? (
               <p role="status">No {collection} match your search.</p>
             ) : (
-              <div
-                className={
-                  collection === "services" ? "choice-services" : "choice-grid"
+              <CatalogChoiceGrid
+                type={collection === "services" ? "checkbox" : "radio"}
+                name={`${id}-${collection}`}
+                invalid={groupError}
+                describedBy={
+                  groupError ? `${id}-${collection}-error` : undefined
                 }
-              >
-                {results.map((item) => {
-                  const entry = choice.services.find((s) => s.id === item.id);
-
+                choices={results.map((item) => {
                   const selected =
                     collection === "packages"
                       ? choice.package?.id === item.id
                       : collection === "venues"
                         ? choice.venue?.id === item.id
-                        : !!entry;
+                        : choice.services.some((s) => s.id === item.id);
+
                   const terms =
                     collection === "services"
                       ? serviceListingLabels(item)
                       : null;
-                  const isIncluded =
-                    collection === "services" &&
-                    included.includes(item.id.toLowerCase());
-                  const price = isIncluded
-                    ? "Included in selected package"
-                    : terms
-                      ? [terms.price, terms.excess].filter(Boolean).join(" · ")
-                      : (organizerListingPrice(item) ?? "Price on request");
-                  const image = item.imageUrl
-                    ? catalogMediaSrc(item.imageUrl)
-                    : undefined;
+                  const price =
+                    collection === "services" && isIncluded(item.id)
+                      ? "Included in selected package"
+                      : terms
+                        ? [terms.price, terms.excess]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : (organizerListingPrice(item) ?? "Price on request");
 
-                  return (
-                    <div
-                      key={item.id}
-                      className={`${collection === "services" ? "choice-service" : "choice-card"} ${selected ? "is-selected" : ""}`}
-                    >
-                      <label
-                        className={
-                          collection === "services"
-                            ? "choice-service-select"
-                            : "choice-card-select"
-                        }
-                      >
-                        <Input
-                          variant="plain"
-                          type={
-                            collection === "services" ? "checkbox" : "radio"
-                          }
-                          name={`${id}-${collection}`}
-                          checked={selected}
-                          aria-invalid={groupError || undefined}
-                          aria-describedby={
-                            groupError ? `${id}-${collection}-error` : undefined
-                          }
-                          disabled={
-                            collection === "services" &&
-                            !selected &&
-                            choice.services.length >= MAX_BOOKING_ADDON_SERVICES
-                          }
-                          onChange={(event) => {
-                            const selection = { id: item.id, name: item.name };
-
-                            if (collection === "packages")
-                              onChange({ ...choice, package: selection });
-                            else if (collection === "venues")
-                              onChange({ ...choice, venue: selection });
-                            else
-                              onChange({
-                                ...choice,
-                                services: event.target.checked
-                                  ? [...choice.services, selection]
-                                  : choice.services.filter(
-                                      (s) => s.id !== item.id,
-                                    ),
-                              });
-                          }}
-                        />
-                        <span className="choice-art">
-                          {image ? (
-                            <CatalogThumbnail src={image} />
-                          ) : (
-                            <Icon
-                              name={
-                                collection === "packages"
-                                  ? "box"
-                                  : collection === "venues"
-                                    ? "location"
-                                    : "spark"
-                              }
-                            />
-                          )}
-                        </span>
-                        <span className="choice-card-copy">
-                          <strong>{item.name}</strong>
-                          <small>
-                            {[item.location, price].filter(Boolean).join(" · ")}
-                          </small>
-                        </span>
-                      </label>
-                      {collection === "services" && entry && (
-                        <>
-                          <BookingNoteField
-                            subject={item.name}
-                            name={`notes-${item.id}`}
-                            label={`Notes for ${item.name} (optional)`}
-                            error={
-                              error === `Check the notes for ${entry.name}.`
-                                ? error
-                                : undefined
-                            }
-                            maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-                            value={entry.notes ?? ""}
-                            onChange={(notes) => update(item.id, { notes })}
-                          />
-                          <div className="choice-service-fields">
-                            <FormField
-                              label={`Hours for ${item.name} (optional)`}
-                              description="Enter hours, decimals allowed. Leave blank if unsure."
-                              error={
-                                error ===
-                                `Enter valid hours for ${entry.name}.`
-                                  ? error
-                                  : error?.startsWith(`${entry.name}: `) &&
-                                      error.includes("duration")
-                                    ? error
-                                    : undefined
-                              }
-                            >
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  type="number"
-                                  min={0}
-                                  max={MAX_BOOKING_ADDON_HOURS}
-                                  step="any"
-                                  value={entry.requestedHours ?? ""}
-                                  onChange={(event) =>
-                                    update(item.id, {
-                                      requestedHours: event.target.value,
-                                    })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            <FormField
-                              label={`Guests for ${item.name} (optional)`}
-                              description="Defaults to the day's guest count."
-                              error={
-                                error ===
-                                `Enter valid pax for ${entry.name}.`
-                                  ? error
-                                  : error?.startsWith(`${entry.name}: `) &&
-                                      error.includes("pax")
-                                    ? error
-                                    : undefined
-                              }
-                            >
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  type="number"
-                                  min={1}
-                                  max={2147483647}
-                                  step={1}
-                                  value={entry.requestedPax || guestCount || ""}
-                                  onChange={(event) =>
-                                    update(item.id, {
-                                      requestedPax: event.target.value,
-                                    })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            {isIncluded && (
-                              <p>
-                                The organizer will confirm any extra hours and
-                                charges.
-                              </p>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
+                  return {
+                    id: item.id,
+                    name: item.name,
+                    imageUrl: item.imageUrl,
+                    icon:
+                      collection === "packages"
+                        ? "box"
+                        : collection === "venues"
+                          ? "location"
+                          : "spark",
+                    subline: [item.location, price].filter(Boolean).join(" · "),
+                    selected,
+                    disabled:
+                      collection === "services" &&
+                      !selected &&
+                      choice.services.length >= MAX_BOOKING_ADDON_SERVICES,
+                  };
                 })}
-              </div>
+                onSelect={(itemId, checked) => {
+                  const item = find(items, collection, itemId)!;
+                  const selection = { id: item.id, name: item.name };
+
+                  if (collection === "packages")
+                    onChange({ ...choice, package: selection });
+                  else if (collection === "venues")
+                    onChange({ ...choice, venue: selection });
+                  else
+                    onChange({
+                      ...choice,
+                      services: checked
+                        ? [...choice.services, selection]
+                        : choice.services.filter((s) => s.id !== itemId),
+                    });
+                }}
+              />
             )}
             {collection === "services" &&
               choice.services.length >= MAX_BOOKING_ADDON_SERVICES && (
@@ -421,6 +301,93 @@ export function BookingWizardChoices({
                   {MAX_BOOKING_ADDON_SERVICES}.
                 </p>
               )}
+            {selectedServices.length > 0 && collection === "services" && (
+              <div className="choice-selected">
+                <h3>Selected services</h3>
+                {selectedServices.map(({ item, entry }) => (
+                  <div className="choice-selected-service" key={item.id}>
+                    <h4>{item.name}</h4>
+                    <BookingNoteField
+                      subject={item.name}
+                      name={`notes-${item.id}`}
+                      label={`Notes for ${item.name} (optional)`}
+                      error={
+                        error === `Check the notes for ${entry.name}.`
+                          ? error
+                          : undefined
+                      }
+                      maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                      value={entry.notes ?? ""}
+                      onChange={(notes) => update(item.id, { notes })}
+                    />
+                    <div className="choice-service-fields">
+                      <FormField
+                        label={`Hours for ${item.name} (optional)`}
+                        description="Enter hours, decimals allowed. Leave blank if unsure."
+                        error={
+                          error === `Enter valid hours for ${entry.name}.`
+                            ? error
+                            : error?.startsWith(`${entry.name}: `) &&
+                                error.includes("duration")
+                              ? error
+                              : undefined
+                        }
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="number"
+                            min={0}
+                            max={MAX_BOOKING_ADDON_HOURS}
+                            step="any"
+                            value={entry.requestedHours ?? ""}
+                            onChange={(event) =>
+                              update(item.id, {
+                                requestedHours: event.target.value,
+                              })
+                            }
+                          />
+                        )}
+                      </FormField>
+                      <FormField
+                        label={`Guests for ${item.name} (optional)`}
+                        description="Defaults to the day's guest count."
+                        error={
+                          error === `Enter valid pax for ${entry.name}.`
+                            ? error
+                            : error?.startsWith(`${entry.name}: `) &&
+                                error.includes("pax")
+                              ? error
+                              : undefined
+                        }
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="number"
+                            min={1}
+                            max={2147483647}
+                            step={1}
+                            value={entry.requestedPax || guestCount || ""}
+                            onChange={(event) =>
+                              update(item.id, {
+                                requestedPax: event.target.value,
+                              })
+                            }
+                          />
+                        )}
+                      </FormField>
+                      {isIncluded(item.id) && (
+                        <p>
+                          The organizer will confirm any extra hours and
+                          charges.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {groupError && (
               <p
                 id={`${id}-${collection}-error`}

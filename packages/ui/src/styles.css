@@ -2329,7 +2329,7 @@ a.ui-listing-card-main:hover,
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-:is(.ui-stepper-value, .ui-section-nav a, .ui-checklist a):focus-visible,
+:is(.ui-stepper-value, .ui-checklist a):focus-visible,
 .ui-gallery-main:focus-visible,
 .ui-gallery .ui-button-plain:focus-visible,
 .ui-photo-strip .ui-button-plain:focus-visible,
@@ -2540,39 +2540,6 @@ a.ui-listing-card-main:hover,
 }
 .ui-checklist-inline li {
   gap: 9px;
-}
-
-.ui-section-nav {
-  max-width: 100%;
-  overflow-x: auto;
-}
-.ui-section-nav-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  border-bottom: 1px solid var(--color-catalog-line);
-  background: var(--color-catalog-paper);
-}
-.ui-section-nav ul {
-  width: max-content;
-  display: flex;
-  gap: 36px;
-  margin: 0 auto;
-  padding: 4px 4px 0;
-  list-style: none;
-}
-.ui-section-nav a {
-  display: block;
-  padding: 10px 0;
-  border-bottom: 2px solid var(--transparent);
-  color: var(--color-catalog-ink);
-  font-size: 14px;
-  font-weight: 500;
-  outline-offset: -2px;
-}
-.ui-section-nav a[aria-current] {
-  border-color: var(--color-catalog-accent);
-  color: var(--color-catalog-accent);
 }
 
 .ui-headline {

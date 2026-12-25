@@ -749,10 +749,7 @@ test("service listing prices read structured terms before legacy fields", async 
     price({ ...base, includedPax: 50, includedMinutes: 240 }),
     "₱6,000 for 50 guests or 4 hours",
   );
-  assert.equal(
-    price({ ...base, extraHourRateMinor: 600000 }),
-    "₱6,000 / hour",
-  );
+  assert.equal(price({ ...base, extraHourRateMinor: 600000 }), "₱6,000 / hour");
   assert.equal(price(undefined, { hourlyRatePesos: 800 }), "₱800 / hour");
   assert.equal(price(undefined), "Rate on request");
 });
@@ -968,10 +965,11 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     /aria-label="Increase Extra guest"/,
     /Estimated total/,
     /1 \/ 2/,
-    /aria-label="Page sections"/,
     /Back to top/,
   ])
     assert.match(html, pattern);
+
+  assert.doesNotMatch(html, /aria-label="Page sections"/);
 
   // The estimate action only exists when the page can actually book.
   assert.doesNotMatch(html, /Inquire with this estimate/);
@@ -1060,8 +1058,5 @@ test("unavailable shared service preserves package-owned included terms", () => 
     includedService: true,
   });
   assert.match(html, /This service is unavailable/);
-  assert.match(
-    html,
-    /Included · 6 hours included · ₱1,250 \/ additional hour/,
-  );
+  assert.match(html, /Included · 6 hours included · ₱1,250 \/ additional hour/);
 });

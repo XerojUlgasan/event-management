@@ -77,8 +77,6 @@ export type {
   ChecklistItem,
   ChecklistRowsProps,
 } from "./molecules/ChecklistRows";
-export { SectionNav } from "./molecules/SectionNav";
-export type { SectionNavProps } from "./molecules/SectionNav";
 export { CatalogHeadline } from "./molecules/CatalogHeadline";
 export type { CatalogHeadlineProps } from "./molecules/CatalogHeadline";
 export { MetaInline } from "./molecules/MetaInline";
