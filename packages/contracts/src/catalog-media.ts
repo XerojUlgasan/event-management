@@ -16,37 +16,33 @@ export const sampleCatalogPhotoPaths: readonly string[] = [
 
 const sampleImages = new Set(sampleCatalogPhotoPaths);
 
-export function createMediaSchema(allowMissingUploadId: boolean) {
-  return z
-    .object({
-      id: z.string().uuid().optional(),
-      kind: z.enum(["image", "video"]),
-      source: z.enum(["upload", "sample"]),
-      url: z.string().max(2048),
-      mimeType: z.string().max(100).optional(),
-    })
-    .strict()
-    .superRefine((media, ctx) => {
-      if (media.source === "upload" && !media.id && !allowMissingUploadId)
-        ctx.addIssue({
-          code: "custom",
-          message: "Choose an uploaded file",
-          path: ["id"],
-        });
+export const mediaSchema = z
+  .object({
+    id: z.string().uuid().optional(),
+    kind: z.enum(["image", "video"]),
+    source: z.enum(["upload", "sample"]),
+    url: z.string().max(2048),
+    mimeType: z.string().max(100).optional(),
+  })
+  .strict()
+  .superRefine((media, ctx) => {
+    if (media.source === "upload" && !media.id)
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose an uploaded file",
+        path: ["id"],
+      });
 
-      if (
-        media.source === "sample" &&
-        (media.kind !== "image" || !sampleImages.has(media.url))
-      )
-        ctx.addIssue({
-          code: "custom",
-          message: "Unknown sample photo",
-          path: ["url"],
-        });
-    });
-}
-
-export const mediaSchema = createMediaSchema(false);
+    if (
+      media.source === "sample" &&
+      (media.kind !== "image" || !sampleImages.has(media.url))
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Unknown sample photo",
+        path: ["url"],
+      });
+  });
 
 /** Ordered gallery writes. The API deduplicates and checks organizer ownership. */
 export const galleryMediaIdsSchema = z

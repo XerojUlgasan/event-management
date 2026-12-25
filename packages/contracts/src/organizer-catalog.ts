@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { sectionsSchema } from "./catalog-canvas.js";
 import {
   houseRulesSchema,
   packageAddonsSchema,
@@ -46,9 +45,8 @@ const listingFields = {
 export const organizerCatalogItemSchema = z.object({
   ...listingFields,
   collection: catalogCollectionSchema,
+  /** Package and venue price. Services use `pricing`. */
   pricePesos: z.number().int().nullable(),
-  hourlyRatePesos: z.number().int().nullable(),
-  includedHours: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
   pricingMode: z.enum(["fixed", "base_excess", "rate"]).nullable().optional(),
   rateUnit: serviceRateUnitSchema.nullable().optional(),
@@ -138,7 +136,6 @@ export const packageDetailsSchema = z.object({
 });
 
 export const organizerCatalogDetailSchema = organizerCatalogItemSchema.extend({
-  sections: sectionsSchema,
   gallery: z.array(
     z.object({
       id: z.guid(),
@@ -201,29 +198,10 @@ export const venueInputSchema = z
     published: z.boolean(),
     thumbnailMediaId: z.string().uuid().nullable().optional(),
     galleryMediaIds: galleryMediaIdsSchema.optional(),
-    sections: sectionsSchema,
   })
-  .strict()
-  .superRefine((venue, ctx) => {
-    const widgets = venue.sections.flatMap((section) => section.widgets);
+  .strict();
 
-    if (
-      widgets.some(
-        (widget) =>
-          widget.type === "package" ||
-          widget.type === "service" ||
-          widget.media?.source === "sample",
-      )
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["sections"],
-        message: "Use uploaded media and Markdown on venue pages.",
-      });
-    }
-  });
-
-export const venueUpdateSchema = venueInputSchema.safeExtend({
+export const venueUpdateSchema = venueInputSchema.extend({
   expectedUpdatedAt: z.iso.datetime(),
 });
 
@@ -237,7 +215,6 @@ export const adminVenueSchema = z.object({
   houseRules: houseRulesSchema.optional(),
   gallery: z.array(catalogGalleryImageSchema).optional(),
   updatedAt: z.string(),
-  sections: sectionsSchema,
 });
 
 export type OrganizerCatalogItem = z.infer<typeof organizerCatalogItemSchema>;

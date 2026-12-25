@@ -302,7 +302,6 @@ model Package {
   eventDaySelections EventDayPackage[]
   quotationItems EventDayQuotationItem[]
   knowledge CatalogKnowledge[]
-  canvas          Json              @default("[]") @db.JsonB
   thumbnailMediaId String?          @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   addons Json @default("[]") @db.JsonB
@@ -316,7 +315,6 @@ model Package {
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
-  @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "packages_canvas_idx")
   @@index([galleryMediaIds], type: Gin, map: "packages_gallery_media_ids_idx")
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
@@ -337,9 +335,6 @@ model Service {
   name String
   slug String
   description String
-  hourlyRatePesos Int? @map("hourly_rate_pesos")
-  fixedPricePesos Int? @map("fixed_price_pesos")
-  includedHours Int? @map("included_hours")
   category String?
   providerType String @default("in_house") @map("provider_type")
   availableQuantity Int? @map("available_quantity")
@@ -354,7 +349,6 @@ model Service {
   maximumPax Int? @map("maximum_pax")
   maximumMinutes Int? @map("maximum_minutes")
   publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
-  canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   minimumPax Int? @map("minimum_pax")
@@ -363,7 +357,6 @@ model Service {
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("ServiceThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
   knowledge CatalogKnowledge[]
-  @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "services_canvas_idx")
   @@index([galleryMediaIds], type: Gin, map: "services_gallery_media_ids_idx")
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
@@ -389,7 +382,6 @@ model Venue {
   setupMinutes Int? @map("setup_minutes")
   cleanupMinutes Int? @map("cleanup_minutes")
   houseRules Json @default("[]") @db.JsonB
-  canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   // The migration clears only the nullable reference when the parent is deleted.
@@ -401,7 +393,6 @@ model Venue {
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@index([organizerId, thumbnailMediaId])
-  @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "venues_canvas_idx")
   @@index([galleryMediaIds], type: Gin, map: "venues_gallery_media_ids_idx")
   @@map("venues")
 }
@@ -732,8 +723,6 @@ model EventDayQuotationItem {
   name String
   description String?
   fixedPriceMinor BigInt @map("fixed_price_minor")
-  includedHours Decimal? @map("included_hours") @db.Decimal
-  hourlyRateMinor BigInt? @map("hourly_rate_minor")
   totalHours Decimal? @map("total_hours") @db.Decimal
   sortOrder Int @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

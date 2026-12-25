@@ -323,9 +323,7 @@ export interface EventDaysQuotationsItems {
   created_at: Generated<Timestamp>;
   description: string | null;
   fixed_price_minor: Int8;
-  hourly_rate_minor: Int8 | null;
   id: Generated<string>;
-  included_hours: Numeric | null;
   item_type: QuotationItemType;
   name: string;
   package_id: string | null;
@@ -540,7 +538,6 @@ export interface OrganizerSubscriptions {
 export interface Packages {
   addons: Generated<Json>;
   archived_at: Timestamp | null;
-  canvas: Generated<Json>;
   contents: Generated<Json>;
   created_at: Generated<Timestamp>;
   custom_for_booking_request_id: string | null;
@@ -568,18 +565,14 @@ export interface Services {
   available_quantity: number | null;
   available_unit: string | null;
   base_price_minor: Generated<Int8>;
-  canvas: Generated<Json>;
   category: string | null;
   created_at: Generated<Timestamp>;
   description: string;
   event_type: CatalogEventType | null;
   extra_hour_rate_minor: Int8 | null;
   extra_pax_rate_minor: Int8 | null;
-  fixed_price_pesos: number | null;
   gallery_media_ids: Generated<string[]>;
-  hourly_rate_pesos: number | null;
   id: Generated<string>;
-  included_hours: number | null;
   included_minutes: number | null;
   included_pax: number | null;
   maximum_minutes: number | null;
@@ -662,7 +655,6 @@ export interface Users {
 
 export interface Venues {
   archived_at: Timestamp | null;
-  canvas: Generated<Json>;
   cleanup_minutes: number | null;
   created_at: Generated<Timestamp>;
   description: Generated<string>;

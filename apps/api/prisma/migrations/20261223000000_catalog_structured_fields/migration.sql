@@ -15,8 +15,8 @@ ALTER TABLE public.services
   ADD COLUMN available_quantity integer,
   ADD COLUMN available_unit text,
   ADD COLUMN minimum_lead_days integer NOT NULL DEFAULT 0,
-  ADD COLUMN pricing_mode public.service_pricing_mode,
-  ADD COLUMN base_price_minor bigint,
+  ADD COLUMN pricing_mode public.service_pricing_mode NOT NULL DEFAULT 'fixed',
+  ADD COLUMN base_price_minor bigint NOT NULL DEFAULT 0,
   ADD COLUMN included_pax integer,
   ADD COLUMN included_minutes integer,
   ADD COLUMN extra_pax_rate_minor bigint,
@@ -33,55 +33,6 @@ ALTER TABLE public.venues
 
 ALTER TABLE public.event_days_services
   ADD COLUMN requested_pax integer;
-
--- Backfill service pricing from the legacy whole-peso columns. Legacy
--- fixed_price_pesos + included_hours pairs become base_excess so the included
--- window and hourly excess rate survive the transition.
-UPDATE public.services
-SET
-  pricing_mode = CASE
-    WHEN fixed_price_pesos IS NOT NULL OR hourly_rate_pesos IS NOT NULL
-      THEN 'base_excess'::public.service_pricing_mode
-    ELSE 'fixed'::public.service_pricing_mode
-  END,
-  base_price_minor = COALESCE(fixed_price_pesos, hourly_rate_pesos, 0)::bigint * 100,
-  included_minutes = included_hours * 60,
-  extra_hour_rate_minor = hourly_rate_pesos::bigint * 100
-WHERE pricing_mode IS NULL;
-
-ALTER TABLE public.services
-  ALTER COLUMN pricing_mode SET DEFAULT 'fixed'::public.service_pricing_mode,
-  ALTER COLUMN pricing_mode SET NOT NULL,
-  ALTER COLUMN base_price_minor SET DEFAULT 0,
-  ALTER COLUMN base_price_minor SET NOT NULL;
-
--- Backfill packages.contents from legacy canvas service widgets, preserving
--- section/widget order. serviceTerms.includedHours maps to inclusion minutes.
-UPDATE public.packages p
-SET contents = jsonb_build_object(
-  'inclusions', COALESCE(inc.inclusions, '[]'::jsonb),
-  'exclusions', '[]'::jsonb
-)
-FROM (
-  SELECT p2.id,
-    jsonb_agg(
-      jsonb_strip_nulls(jsonb_build_object(
-        'type', 'service',
-        'service_id', lower(w.widget ->> 'serviceId'),
-        'minutes', CASE
-          WHEN w.widget -> 'serviceTerms' ->> 'includedHours' IS NOT NULL
-            THEN (w.widget -> 'serviceTerms' ->> 'includedHours')::integer * 60
-        END
-      )) ORDER BY s.s_ord, w.w_ord
-    ) AS inclusions
-  FROM public.packages p2
-  CROSS JOIN LATERAL jsonb_array_elements(p2.canvas) WITH ORDINALITY AS s(section, s_ord)
-  CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'widgets') WITH ORDINALITY AS w(widget, w_ord)
-  WHERE w.widget ->> 'type' = 'service'
-    AND w.widget ->> 'serviceId' IS NOT NULL
-  GROUP BY p2.id
-) inc
-WHERE p.id = inc.id;
 
 ALTER TABLE public.packages
   ADD CONSTRAINT packages_duration_minutes_positive
