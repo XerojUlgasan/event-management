@@ -153,7 +153,7 @@ export async function seedRolloutCatalog(
         copy.extraHourRateMinor === null
           ? null
           : BigInt(copy.extraHourRateMinor),
-      minimum_pax: 10,
+      minimum_pax: copy.rateUnit ? null : 10,
       // Above every seeded guest count, so sample quotations stay valid.
       maximum_pax: largestParty,
     });

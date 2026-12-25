@@ -497,7 +497,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       UNION ALL
       SELECT slug FROM services
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
-        OR minimum_pax IS NULL OR maximum_pax IS NULL
+        OR (minimum_pax IS NULL AND pricing_mode <> 'rate') OR maximum_pax IS NULL
       UNION ALL
       SELECT slug FROM venues
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4

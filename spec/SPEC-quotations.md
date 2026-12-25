@@ -1,5 +1,7 @@
 # Spec: Quotations, Dual-Limit Pricing & History Preservation (`quotations`) — V1
 
+> **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
+
 ## Objective
 
 Update quotation calculation, draft revision hashing, and send checks so they read included services from `packages.contents` (preventing double-charging after drag-and-drop removal), calculate dual `pax` + `minutes` `base_excess` pricing from per-service selections (Option B), and leave all previously sent and confirmed quotation snapshots immutable.
@@ -74,7 +76,7 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
 
 - **Always:** Keep line totals server-calculated (never trust client totals). Keep `sent` / `superseded` snapshots immutable. Check `hasActiveQuotationManager` and organizer scoping before draft/send writes.
 - **Ask first:** Automatically adding venue overtime fees to quote line items, altering `down_payment_minor` rules for multi-day quotes, or enabling `pricing_mode = 'rate'`.
-- **Never:** Delete or backfill-overwrite historical quotation snapshots, drop `canvasServiceIds` fallback before `packages.contents` backfill is complete and verified, or bypass stale-draft revision checks.
+- **Never:** Delete or backfill-overwrite historical quotation snapshots, or bypass stale-draft revision checks.
 
 ## Success Criteria
 

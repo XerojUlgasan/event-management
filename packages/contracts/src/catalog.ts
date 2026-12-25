@@ -24,9 +24,9 @@ export type {
 } from "./catalog-service-terms.js";
 
 export type CatalogMedia = {
-  id?: string;
+  id: string;
   kind: "image" | "video";
-  source: "upload" | "sample";
+  source: "upload";
   url: string;
   mimeType?: string;
 };

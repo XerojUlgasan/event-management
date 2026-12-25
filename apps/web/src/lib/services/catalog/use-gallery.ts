@@ -87,12 +87,7 @@ export function useGallery(source?: GallerySource, organizerSlug?: string) {
           await uploadCatalogMedia(file, organizerSlug),
         );
 
-        if (
-          !media.id ||
-          !media.url ||
-          media.source !== "upload" ||
-          media.kind !== "image"
-        )
+        if (!media.url || media.kind !== "image")
           throw new Error("Invalid photo upload.");
 
         if (activeUpload.current !== current) {
@@ -135,8 +130,7 @@ export function useGallery(source?: GallerySource, organizerSlug?: string) {
 
   const ids = photos.flatMap(({ id }) => (id === EXTERNAL_COVER ? [] : [id]));
 
-  const galleryChanged =
-    ids.join() !== saved.stored.map(({ id }) => id).join();
+  const galleryChanged = ids.join() !== saved.stored.map(({ id }) => id).join();
 
   const dirty =
     coverId !== saved.cover ||
@@ -147,8 +141,7 @@ export function useGallery(source?: GallerySource, organizerSlug?: string) {
   const finish = () => {
     activeUpload.current = null;
 
-    for (const id of uploads.current)
-      if (!ids.includes(id)) discardUpload(id);
+    for (const id of uploads.current) if (!ids.includes(id)) discardUpload(id);
 
     uploads.current = [];
   };

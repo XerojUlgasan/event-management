@@ -135,9 +135,9 @@ test("photo coverage checks metadata and stored digest without fetching bytes", 
     id: "photo-id",
     organizer_id: "00000000-0000-4000-8000-000000000001",
     kind: "image" as MediaAssets["kind"],
-    source: "sample" as MediaAssets["source"],
-    url: "/images/wedding.jpg",
-    storage_key: null,
+    source: "upload" as MediaAssets["source"],
+    url: null,
+    storage_key: "photo-key",
     mime_type: null,
     byte_size: null,
     created_by: null,
@@ -164,7 +164,7 @@ test("photo coverage checks metadata and stored digest without fetching bytes", 
     new Map([[asset.id, asset]]),
   );
   assert.equal(result.listing.status, "indexed");
-  assert.equal(result.chunks[0]?.mediaUrl, "/images/wedding.jpg");
+  assert.equal(result.chunks[0]?.mediaUrl, "/v1/catalog-media/photo-id");
   assert.equal(
     assessKnowledgeListing(owner, [photo], [photoRow], new Map()).listing
       .status,

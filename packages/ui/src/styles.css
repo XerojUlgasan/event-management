@@ -1954,9 +1954,6 @@ a.ui-listing-card-main:hover,
   height: 100%;
   object-fit: cover;
 }
-.ui-catalog-reference-card > .ui-catalog-thumbnail > img {
-  object-fit: cover;
-}
 .ui-catalog-thumbnail:has(> img:not([hidden])) > .ui-catalog-thumbnail-brand {
   display: none;
 }

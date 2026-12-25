@@ -1,5 +1,7 @@
 # Spec: Catalog Organizer Editors & Public Pages (`catalog-pages`) — V1
 
+> **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
+
 ## Objective
 
 Replace the drag-and-drop `CatalogEditor` and legacy public `CatalogCanvas` pages with structured, form-driven organizer editors and public detail views aligned with the approved HTML mockups and the new dual-limit `catalog-data` schema.
