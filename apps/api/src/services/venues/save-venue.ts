@@ -98,6 +98,9 @@ export async function saveVenueService(
         input.thumbnailMediaId === undefined
           ? (previous?.thumbnail_media_id ?? null)
           : (input.thumbnailMediaId?.toLowerCase() ?? null);
+      if (input.published && !thumbnailId)
+        return serviceError("Add a photo before publishing this venue.", 400);
+
       const requestedIds = new Set(mediaIds);
 
       if (thumbnailId) requestedIds.add(thumbnailId);

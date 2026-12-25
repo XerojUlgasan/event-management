@@ -540,18 +540,45 @@ test("services save directly, validate complete content, and enforce permissions
   for (const cookie of [customerCookie, otherCustomerCookie])
     await read(await call("/admin/services", "POST", content, cookie), 403);
 
-  for (const hourlyRatePesos of [null, 0, -1, 1.5, 2147483648])
+  // A null hourly rate is contract-valid (the field is nullable), so invalid
+  // numbers and structured pricing are the rejected inputs.
+  for (const invalid of [
+    { hourlyRatePesos: 0 },
+    { hourlyRatePesos: -1 },
+    { hourlyRatePesos: 1.5 },
+    { hourlyRatePesos: 2147483648 },
+    { pricingMode: "rate" },
+    { fixedPricePesos: 2000 },
+  ])
     await read(
       await call(
         "/admin/services",
         "POST",
-        { ...content, hourlyRatePesos },
+        { ...content, ...invalid },
         adminCookie,
       ),
       400,
     );
 
-  await read(await call("/admin/services", "POST", content, adminCookie), 400);
+  // Canvas photos are optional: cover and gallery images serve as photos.
+  const withoutCanvasPhoto = await read(
+    await call(
+      "/admin/services",
+      "POST",
+      { ...content, name: "Photo without canvas" },
+      adminCookie,
+    ),
+    201,
+  );
+  await read(
+    await call(
+      `/admin/services/${withoutCanvasPhoto.id}`,
+      "DELETE",
+      undefined,
+      adminCookie,
+    ),
+    204,
+  );
   const created = await createServiceWithPhoto(content);
   assert.equal(created.name, content.name);
   assert.equal(created.hourlyRatePesos, 500);
@@ -868,16 +895,18 @@ test("service canvas photos replace legacy image uploads and clean up removed me
     ),
     409,
   );
-  await read(
+  assert.equal((await app.request(newPhoto.url)).status, 200);
+  // Editing sections no longer needs a canvas photo, so an empty canvas saves.
+  const emptied = await read(
     await call(
       `/admin/services/${created.id}`,
       "PATCH",
       { ...content, sections: [], expectedUpdatedAt: edited.updatedAt },
       adminCookie,
     ),
-    400,
+    200,
   );
-  assert.equal((await app.request(newPhoto.url)).status, 200);
+  assert.deepEqual(emptied.sections, []);
   await read(
     await call(
       `/admin/services/${created.id}`,
@@ -5511,8 +5540,15 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     ),
     400,
   );
+  // Publishing no longer needs a canvas photo (the card thumbnail is checked
+  // instead), so the invalid publish here uses a video as the card thumbnail.
   await read(
-    await call(adminDetail, "PUT", { ...edit, published: true }, firstAdmin),
+    await call(
+      adminDetail,
+      "PUT",
+      { ...edit, published: true, thumbnailMediaId: video.id },
+      firstAdmin,
+    ),
     400,
   );
   const saved = await read(
