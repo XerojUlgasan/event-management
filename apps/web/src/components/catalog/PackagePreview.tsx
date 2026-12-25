@@ -92,7 +92,7 @@ export function PackagePreview({
                   variant="solid"
                   href={`/packages/${encodeURIComponent(item.slug)}?catalogId=${encodeURIComponent(item.id)}&inquiry=start`}
                 >
-                  Book a package
+                  Inquire about this package
                 </ActionLink>
               ) : (
                 <Button onClick={book}>Book now</Button>

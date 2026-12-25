@@ -1,4 +1,8 @@
 import type {
+  ServiceContent,
+  ServicePricing,
+} from "@event-management/contracts/catalog";
+import type {
   OrganizerCatalog,
   OrganizerCatalogCollection,
   OrganizerCatalogItem,
@@ -9,12 +13,87 @@ import {
   servicePricingLabels,
 } from "../formatting/money";
 
-type ServiceListing = Partial<
+type FlatTerms = Partial<
   Pick<
-    OrganizerCatalogItem,
-    "pricing" | "pricePesos" | "hourlyRatePesos" | "includedHours"
+    ServiceContent,
+    | "rateUnit"
+    | "basePriceMinor"
+    | "includedPax"
+    | "includedMinutes"
+    | "extraPaxRateMinor"
+    | "extraHourRateMinor"
   >
->;
+> & { pricingMode?: OrganizerCatalogItem["pricingMode"] };
+
+/** Listings nest terms in `pricing`; service and chat responses carry them flat. */
+type ServiceListing = FlatTerms &
+  Partial<
+    Pick<
+      OrganizerCatalogItem,
+      "pricing" | "pricePesos" | "hourlyRatePesos" | "includedHours"
+    >
+  > & { fixedPricePesos?: number | null };
+
+function structuredTerms(item: ServiceListing) {
+  if (item.pricing) return item.pricing;
+
+  const { pricingMode, basePriceMinor } = item;
+
+  // An unpriced row stores zero, which the terms schema rejects.
+  return pricingMode && basePriceMinor
+    ? { ...item, pricingMode, basePriceMinor }
+    : undefined;
+}
+
+const legacyPricing = (item: ServiceListing): ServicePricing => ({
+  fixedPricePesos: item.fixedPricePesos ?? item.pricePesos ?? null,
+  hourlyRatePesos: item.hourlyRatePesos ?? null,
+  includedHours: item.includedHours ?? null,
+});
+
+const wholePesos = (amountMinor: number | null | undefined) =>
+  amountMinor != null && amountMinor % 100 === 0
+    ? centavosToPesos(amountMinor)
+    : null;
+
+/**
+ * Structured terms as the whole-peso shape used by included-service settings.
+ * Amounts that shape cannot express stay unset.
+ */
+export function serviceWholePesoPricing(item: ServiceListing): ServicePricing {
+  const terms = structuredTerms(item);
+
+  if (!terms) return legacyPricing(item);
+
+  const base = wholePesos(terms.basePriceMinor);
+  const none = {
+    fixedPricePesos: null,
+    hourlyRatePesos: null,
+    includedHours: null,
+  };
+
+  if (terms.pricingMode === "fixed")
+    return { ...none, fixedPricePesos: base };
+
+  if (terms.pricingMode === "rate")
+    return terms.rateUnit === "hour"
+      ? { ...none, hourlyRatePesos: base }
+      : none;
+
+  const hours =
+    terms.includedMinutes != null && terms.includedMinutes % 60 === 0
+      ? terms.includedMinutes / 60
+      : null;
+
+  return terms.includedMinutes == null &&
+    terms.extraHourRateMinor === terms.basePriceMinor
+    ? { ...none, hourlyRatePesos: base }
+    : {
+        fixedPricePesos: base,
+        hourlyRatePesos: wholePesos(terms.extraHourRateMinor),
+        includedHours: hours,
+      };
+}
 
 const pesos = (amountMinor: number) =>
   new Intl.NumberFormat("en-PH", {
@@ -32,14 +111,9 @@ export function serviceListingLabels(item: ServiceListing): {
   price: string;
   excess: string | null;
 } {
-  const terms = item.pricing;
+  const terms = structuredTerms(item);
 
-  if (!terms)
-    return servicePricingLabels({
-      fixedPricePesos: item.pricePesos ?? null,
-      hourlyRatePesos: item.hourlyRatePesos ?? null,
-      includedHours: item.includedHours ?? null,
-    });
+  if (!terms) return servicePricingLabels(legacyPricing(item));
 
   const price = pesos(terms.basePriceMinor);
 

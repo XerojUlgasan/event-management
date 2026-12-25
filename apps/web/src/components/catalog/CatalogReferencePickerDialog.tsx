@@ -14,6 +14,7 @@ import type {
   ServicePricing,
 } from "@event-management/contracts/catalog";
 import { CatalogPicker } from "./CatalogPicker";
+import { serviceWholePesoPricing } from "../../lib/utils/catalog/organizer-catalog";
 
 // API pages include pricing and nested canvases; widgets only carry this preview.
 const preview = ({
@@ -42,11 +43,7 @@ async function loadServices(search: string, cursor?: string) {
   return {
     items: page.services.map((service) => ({
       ...preview(service),
-      pricing: {
-        fixedPricePesos: service.fixedPricePesos,
-        includedHours: service.includedHours,
-        hourlyRatePesos: service.hourlyRatePesos,
-      },
+      pricing: serviceWholePesoPricing(service),
     })),
     nextCursor: page.nextCursor,
   };

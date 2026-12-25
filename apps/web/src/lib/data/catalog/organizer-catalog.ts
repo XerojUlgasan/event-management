@@ -6,6 +6,7 @@ import type {
   VenueInput,
 } from "@event-management/contracts/organizer-catalog";
 import { request } from "../../http/request";
+import { serviceWholePesoPricing } from "../../utils/catalog/organizer-catalog";
 import type { AdminPackage, PackageContent } from "./packages";
 import type { AdminService, ServiceContent } from "./services";
 
@@ -23,11 +24,7 @@ export const listAdminOrganizerCatalog = (slug: string) =>
 export function organizerServicePricing(
   service: OrganizerCatalogItem,
 ): ServicePricing {
-  return {
-    fixedPricePesos: service.pricePesos,
-    hourlyRatePesos: service.hourlyRatePesos,
-    includedHours: service.includedHours,
-  };
+  return serviceWholePesoPricing(service);
 }
 
 export async function getOrganizerServicePricing(

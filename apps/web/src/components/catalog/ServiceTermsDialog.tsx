@@ -5,6 +5,7 @@ import type { IncludedServiceTerms } from "@event-management/contracts/catalog";
 import { includedServiceTermsSchema } from "@event-management/contracts/catalog-service-terms";
 import { getAdminService } from "../../lib/data/catalog/services";
 import { getOrganizerServicePricing } from "../../lib/data/catalog/organizer-catalog";
+import { serviceWholePesoPricing } from "../../lib/utils/catalog/organizer-catalog";
 
 export function ServiceTermsDialog({
   serviceId,
@@ -30,7 +31,7 @@ export function ServiceTermsDialog({
     try {
       const service = organizerSlug
         ? await getOrganizerServicePricing(organizerSlug, serviceId)
-        : await getAdminService(serviceId);
+        : serviceWholePesoPricing(await getAdminService(serviceId));
       setValue({
         includedHours: service.includedHours,
         hourlyRatePesos: service.hourlyRatePesos,
