@@ -21,7 +21,6 @@ import { activeVenues } from "../../data/venues/venue-queries.js";
 import { buildShowcaseDto } from "../showcase/showcase-dto.js";
 import { findAssetsForRecordsData } from "../../data/showcase-records/find-assets-for-records.js";
 import { findGalleryForRecordsData } from "../../data/showcase-records/find-gallery-for-records.js";
-import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import {
   parseAddons,
   resolvePackageDetails,
@@ -30,7 +29,7 @@ import { pricedService } from "../../data/services/priced-service-filter.js";
 import { findListingGalleryData } from "../../data/catalog-media/find-listing-gallery.js";
 import { galleryDto } from "../../utils/catalog-gallery.js";
 
-type CanvasListing = Pick<
+type ListingRow = Pick<
   Selectable<DB["venues"]>,
   | "id"
   | "slug"
@@ -42,7 +41,7 @@ type CanvasListing = Pick<
 > &
   Partial<Pick<Selectable<DB["venues"]>, "location" | "max_guests">>;
 
-export function catalogCard(row: CanvasListing) {
+export function catalogCard(row: ListingRow) {
   return {
     id: row.id,
     slug: row.slug,
@@ -85,21 +84,14 @@ const servicesQuery = (db: Database, organizerId: string) =>
 const showcasesQuery = (db: Database, organizerId: string) =>
   db.selectFrom("showcase_records").where("organizer_id", "=", organizerId);
 
-const noPrices = {
-  pricePesos: null,
-  hourlyRatePesos: null,
-  includedHours: null,
-};
-
 const packageCard = (
-  row: CanvasListing & { price: number; contents: unknown },
+  row: ListingRow & { price: number; contents: unknown },
 ): OrganizerCatalogItem => {
   const contents = packageContentsSchema.safeParse(row.contents);
 
   return {
     ...catalogCard(row),
     collection: "packages",
-    ...noPrices,
     pricePesos: row.price,
     includedServiceIds: (contents.success
       ? contents.data.inclusions
@@ -145,12 +137,9 @@ const servicePricingTerms = (
 };
 
 const serviceCard = (
-  row: CanvasListing &
+  row: ListingRow &
     Pick<
       Selectable<DB["services"]>,
-      | "fixed_price_pesos"
-      | "hourly_rate_pesos"
-      | "included_hours"
       | "pricing_mode"
       | "base_price_minor"
       | "included_pax"
@@ -165,9 +154,7 @@ const serviceCard = (
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "services",
-  pricePesos: row.fixed_price_pesos,
-  hourlyRatePesos: row.hourly_rate_pesos,
-  includedHours: row.included_hours,
+  pricePesos: null,
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as ServiceRateUnit | null,
   minimumPax: row.minimum_pax,
@@ -177,11 +164,10 @@ const serviceCard = (
 });
 
 const venueCard = (
-  row: CanvasListing & Pick<Selectable<DB["venues"]>, "fixed_price_pesos">,
+  row: ListingRow & Pick<Selectable<DB["venues"]>, "fixed_price_pesos">,
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "venues",
-  ...noPrices,
   pricePesos: row.fixed_price_pesos,
 });
 
@@ -200,7 +186,7 @@ function showcaseCard(
     archivedAt: null,
     location: null,
     maxGuests: null,
-    ...noPrices,
+    pricePesos: null,
   };
 }
 
@@ -256,9 +242,6 @@ export async function listOrganizerCatalog(
     servicesQuery(db, organizerId)
       .select([
         ...cardColumns,
-        "fixed_price_pesos",
-        "hourly_rate_pesos",
-        "included_hours",
         "pricing_mode",
         "base_price_minor",
         "included_pax",
@@ -335,12 +318,11 @@ export async function getPublicCatalogListing(
   slug: string,
 ) {
   const detail = async (
-    row: { canvas: unknown; gallery_media_ids: string[] },
+    row: { gallery_media_ids: string[] },
     item: OrganizerCatalogItem,
     extra: Record<string, unknown> = {},
   ) => ({
     ...item,
-    sections: await resolveCatalogSectionsService(db, row.canvas, organizerId),
     gallery: await listingGallery(db, organizerId, row.gallery_media_ids),
     ...extra,
   });
@@ -451,7 +433,6 @@ export async function getPublicCatalogListing(
 
       return {
         ...showcaseCard(row, showcase.coverUrl),
-        sections: [],
         gallery: showcase.media,
       };
     }

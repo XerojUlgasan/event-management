@@ -1,26 +1,19 @@
 import { sql, type Kysely, type Selectable } from "kysely";
 import type { VenueInput } from "@event-management/contracts/organizer-catalog";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import type { DB, JsonValue, Venues } from "../../db/types.js";
-import type { Database } from "../../data/catalog/catalog-types.js";
 import { lockVenueData } from "../../data/venues/venue-queries.js";
 import { lockCatalogMediaSetData } from "../../data/catalog-media/lock-catalog-media.js";
 import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
 import { catalogTitle, duplicateTitle } from "../../utils/catalog-title.js";
-import {
-  canvasMediaIds,
-  storedCanvasWidget,
-} from "../../utils/catalog-reference.js";
 import { serviceError } from "../../utils/service-result.js";
 import { galleryDto, galleryIds } from "../../utils/catalog-gallery.js";
 import { nextUpdate } from "../packages/package-rules.js";
-import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
 import { catalogCard } from "./organizer-catalog.js";
 import { houseRulesSchema } from "@event-management/contracts/catalog-service-terms";
 
-export async function adminVenueDto(db: Database, venue: Selectable<Venues>) {
+export function adminVenueDto(venue: Selectable<Venues>) {
   const houseRules = houseRulesSchema.safeParse(venue.house_rules);
 
   const minor = (value: string | null) =>
@@ -36,11 +29,6 @@ export async function adminVenueDto(db: Database, venue: Selectable<Venues>) {
     cleanupMinutes: venue.cleanup_minutes,
     houseRules: houseRules.success ? houseRules.data : [],
     updatedAt: venue.updated_at.toISOString(),
-    sections: await resolveCatalogSectionsService(
-      db,
-      venue.canvas,
-      venue.organizer_id,
-    ),
   };
 }
 
@@ -51,18 +39,6 @@ export async function saveVenueService(
   input: VenueInput,
   edit?: { id: string; expectedUpdatedAt: string },
 ) {
-  const sections = storedSectionsSchema.parse(
-    input.sections.map((section) => ({
-      ...section,
-      id: section.id.toLowerCase(),
-      widgets: section.widgets.map((widget) =>
-        storedCanvasWidget(widget, widget.media?.id?.toLowerCase() ?? null),
-      ),
-    })),
-  );
-
-  const mediaIds = canvasMediaIds(sections);
-
   if (!edit && !input.thumbnailMediaId)
     return serviceError("Choose a card thumbnail.", 400);
 
@@ -84,14 +60,10 @@ export async function saveVenueService(
           409,
         );
 
-      const previousMedia = previous
-        ? canvasMediaIds(storedSectionsSchema.parse(previous.canvas))
-        : [];
+      const previousMedia = [...(previous?.gallery_media_ids ?? [])];
 
       if (previous?.thumbnail_media_id)
         previousMedia.push(previous.thumbnail_media_id);
-
-      previousMedia.push(...(previous?.gallery_media_ids ?? []));
 
       const previousIds = new Set(previousMedia);
       const thumbnailId =
@@ -102,14 +74,11 @@ export async function saveVenueService(
       if (input.published && !thumbnailId)
         return serviceError("Add a photo before publishing this venue.", 400);
 
-      const requestedIds = new Set(mediaIds);
-
-      if (thumbnailId) requestedIds.add(thumbnailId);
-
       const gallery =
         galleryIds(input.galleryMediaIds) ?? previous?.gallery_media_ids ?? [];
+      const requestedIds = new Set(gallery);
 
-      for (const id of gallery) requestedIds.add(id);
+      if (thumbnailId) requestedIds.add(thumbnailId);
 
       const ids = [...new Set([...previousIds, ...requestedIds])];
       const byId = await lockCatalogMediaSetData(trx, ids, organizerId);
@@ -117,21 +86,7 @@ export async function saveVenueService(
       for (const id of requestedIds) {
         const asset = byId.get(id);
 
-        const mismatchedKind = sections.some(({ widgets }) =>
-          widgets.some(
-            (widget) =>
-              widget.mediaId === id &&
-              asset?.kind !== (widget.type === "video" ? "video" : "image"),
-          ),
-        );
-
-        if (
-          !asset ||
-          asset.source !== "upload" ||
-          ((id === thumbnailId || gallery.includes(id)) &&
-            asset.kind !== "image") ||
-          mismatchedKind
-        )
+        if (!asset || asset.source !== "upload" || asset.kind !== "image")
           return serviceError("Selected media is unavailable.", 400);
 
         if (
@@ -175,7 +130,6 @@ export async function saveVenueService(
             : sql<JsonValue>`${JSON.stringify(input.houseRules)}::jsonb`,
         thumbnail_media_id: thumbnailId,
         gallery_media_ids: gallery,
-        canvas: sql<JsonValue>`${JSON.stringify(sections)}::jsonb`,
         published_at: input.published
           ? (previous?.published_at ?? new Date())
           : null,
@@ -202,7 +156,7 @@ export async function saveVenueService(
             .executeTakeFirstOrThrow();
 
       return {
-        venue: await adminVenueDto(trx, row),
+        venue: adminVenueDto(row),
         removed: [...previousIds].filter(
           (id) => byId.has(id) && !requestedIds.has(id),
         ),
