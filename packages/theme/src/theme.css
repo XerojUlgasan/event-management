@@ -144,6 +144,18 @@
   --font-size-control-small: 12px;
   --field-gap: 6px;
 
+  /* Catalog studio and public catalog pages */
+  --color-catalog-accent: #77263f;
+  --color-catalog-accent-hover: #621f34;
+  --color-catalog-tint: #f8efec;
+  --color-catalog-paper: #faf8f5;
+  --color-catalog-ink: #302426;
+  --color-catalog-muted: #716469;
+  --color-catalog-line: #e4ddda;
+  --color-catalog-included: #265f4e;
+  --color-catalog-excluded: #a8324a;
+  --radius-catalog-card: 14px;
+
   /* Organizer schedule */
   --schedule-pine: #233e31;
   --schedule-grid: #e7e5e1;
