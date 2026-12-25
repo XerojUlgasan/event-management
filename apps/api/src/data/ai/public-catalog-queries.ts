@@ -1,4 +1,4 @@
-import type { Database } from "../catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../catalog/catalog-types.js";
 import {
   publishedPackages,
   publishedServices,
@@ -30,13 +30,15 @@ export function publicCatalogServices(db: Database, organizerId?: string) {
     ? publishedServices(db, organizerId)
     : db.selectFrom("services").where("archived_at", "is", null);
 
-  return services.where(pricedService()).where((eb) =>
-    eb.exists(
-      eb
-        .selectFrom("organizers as public_organizer")
-        .select("public_organizer.id")
-        .whereRef("public_organizer.id", "=", "services.organizer_id")
-        .where("public_organizer.published_at", "is not", null),
-    ),
-  );
+  return services
+    .where(pricedService())
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("organizers as public_organizer")
+          .select("public_organizer.id")
+          .whereRef("public_organizer.id", "=", "services.organizer_id")
+          .where("public_organizer.published_at", "is not", null),
+      ),
+    );
 }

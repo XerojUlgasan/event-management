@@ -1,4 +1,4 @@
-import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../../data/catalog/catalog-types.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import {
   CatalogMediaNotFound,

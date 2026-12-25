@@ -2,16 +2,15 @@ import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { createServiceData } from "../../data/services/create-service.js";
-import { serviceAdminDto } from "./service-response.js";
+import { serviceDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+} from "../catalog-media/validate-catalog-images.js";
 import { error } from "../packages/package-rules.js";
-import { effectiveServicePricing } from "../../data/services/service-columns.js";
+import { servicePricingTerms } from "../../data/services/service-columns.js";
 import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
@@ -24,7 +23,7 @@ export async function createServiceService(
   organizerId?: string,
 ) {
   const pricing = servicePricingTermsSchema.safeParse(
-    effectiveServicePricing(data),
+    servicePricingTerms(data),
   );
 
   if (!pricing.success)
@@ -50,14 +49,6 @@ export async function createServiceService(
 
       await validateCatalogImages(trx, actorId, data, undefined, organizerId);
       const row = await createServiceData(trx, data, title.slug, organizerId);
-      await replaceCatalogSectionsService(
-        trx,
-        { kind: "service", id: row.id, organizerId: row.organizer_id },
-        { sections: data.sections ?? [] },
-        actorId,
-        undefined,
-        organizerId ? { enforceOrganizerScope: true } : undefined,
-      );
       const chunks = await syncCatalogKnowledge(trx, {
         kind: "service",
         id: row.id,
@@ -68,13 +59,7 @@ export async function createServiceService(
           serviceId: row.id,
         });
 
-      return serviceAdminDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return serviceDto(row);
     });
 
     if (!("status" in outcome)) {

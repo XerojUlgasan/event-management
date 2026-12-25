@@ -15,9 +15,8 @@ import { createCustomPackageData } from "../../data/booking-requests/create-cust
 import { listOwnerMediaIdsData } from "../../data/catalog-media/catalog-media-ownership.js";
 import {
   InvalidCatalogMedia,
-  replaceCatalogSectionsService,
   validateCatalogImages,
-} from "../catalog-canvas/replace-catalog-sections.js";
+} from "../catalog-media/validate-catalog-images.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
 import { updatePackageData } from "../../data/packages/update-package.js";

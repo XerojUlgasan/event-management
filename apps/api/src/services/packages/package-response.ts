@@ -13,12 +13,9 @@ import type {
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import type { Packages } from "../../db/types.js";
 import { galleryDto } from "../../utils/catalog-gallery.js";
-import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
-import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../../data/catalog/catalog-types.js";
 
 export type CatalogResponseOptions = {
-  organizerId?: string;
-  includeDrafts?: boolean;
   /** Resolve inclusion service names and the linked venue for detail reads. */
   resolveReferences?: boolean;
 };
@@ -123,23 +120,8 @@ export async function resolvePackageDetails(
 export async function packageDto(
   db: Database,
   row: Selectable<Packages>,
-  publicRead = false,
-  resolvedSections?: Awaited<ReturnType<typeof readCatalogSectionsService>>,
   options?: CatalogResponseOptions,
 ) {
-  const organizerId =
-    options?.organizerId ?? (publicRead ? row.organizer_id : undefined);
-  const sections =
-    resolvedSections ??
-    (await readCatalogSectionsService(
-      db,
-      {
-        kind: "package",
-        id: row.id,
-      },
-      organizerId,
-      options?.includeDrafts ? { includeDrafts: true } : undefined,
-    ));
   const thumbnailUrl = row.thumbnail_media_id
     ? `/v1/catalog-media/${row.thumbnail_media_id}`
     : null;
@@ -160,7 +142,6 @@ export async function packageDto(
       currency: "PHP",
       amountMinor: pesosToCentavos(row.price),
     },
-    sections,
     description: row.description,
     imageUrl: thumbnailUrl,
     archivedAt: row.archived_at?.toISOString() ?? null,

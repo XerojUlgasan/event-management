@@ -9,7 +9,5 @@ export async function getPublicPackageBySlugService(
 ) {
   const row = await findPublicPackageBySlugData(db, slug);
 
-  return row
-    ? packageDto(db, row, true, undefined, { resolveReferences: true })
-    : null;
+  return row ? packageDto(db, row, { resolveReferences: true }) : null;
 }

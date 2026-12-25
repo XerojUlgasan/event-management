@@ -1,4 +1,3 @@
-import { sectionsSchema } from "../packages/schemas.js";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { z } from "@hono/zod-openapi";
 import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
@@ -30,25 +29,7 @@ const optionalMinor = z
 
 export const contentSchema = z.object({
   name: text,
-  hourlyRatePesos: z
-    .number()
-    .int()
-    .positive()
-    .max(2147483647)
-    .nullable()
-    .optional(),
-  fixedPricePesos: z.number().int().positive().max(2147483647).nullable(),
-  includedHours: z.number().int().positive().max(2147483647).nullable(),
   description: text,
-  sections: sectionsSchema
-    .refine(
-      (sections) =>
-        sections.every((section) =>
-          section.widgets.every((widget) => widget.serviceTerms === undefined),
-        ),
-      "Package service terms are not allowed on service pages",
-    )
-    .optional(),
   thumbnailMediaId: z.string().uuid().nullable().optional(),
   eventType: eventTypeSchema,
   category: serviceCategorySchema.nullable().optional(),
@@ -56,13 +37,8 @@ export const contentSchema = z.object({
   availableQuantity: positiveInt.nullable().optional(),
   availableUnit: z.string().trim().min(1).max(100).nullable().optional(),
   minimumLeadDays: z.number().int().min(0).max(2147483647).optional(),
-  pricingMode: z.enum(ACTIVE_SERVICE_PRICING_MODES).optional(),
-  basePriceMinor: z
-    .number()
-    .int()
-    .min(0)
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional(),
+  pricingMode: z.enum(ACTIVE_SERVICE_PRICING_MODES),
+  basePriceMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   includedPax: optionalPositiveInt,
   includedMinutes: optionalPositiveInt,
   extraPaxRateMinor: optionalMinor,
@@ -76,11 +52,6 @@ export const contentSchema = z.object({
 
 export type ServiceContent = z.infer<typeof contentSchema>;
 
-const validPricing = (value: {
-  fixedPricePesos: number | null;
-  includedHours: number | null;
-}) => (value.fixedPricePesos === null) === (value.includedHours === null);
-
 const validAvailability = (value: {
   availableQuantity?: number | null;
   availableUnit?: string | null;
@@ -88,9 +59,6 @@ const validAvailability = (value: {
 
 export const serviceInputSchema = contentSchema
   .strict()
-  .refine(validPricing, {
-    message: "Fixed price and included hours must be provided together",
-  })
   .refine(validAvailability, {
     message: "An available unit is required when a quantity is set",
   });
@@ -98,9 +66,6 @@ export const serviceInputSchema = contentSchema
 export const serviceEditSchema = contentSchema
   .extend({ expectedUpdatedAt: z.string().datetime() })
   .strict()
-  .refine(validPricing, {
-    message: "Fixed price and included hours must be provided together",
-  })
   .refine(validAvailability, {
     message: "An available unit is required when a quantity is set",
   });
@@ -109,9 +74,6 @@ export const adminSchema = z.object({
   id: z.string().uuid(),
   slug: z.string(),
   name: z.string(),
-  hourlyRatePesos: z.number().int().nullable(),
-  fixedPricePesos: z.number().int().nullable(),
-  includedHours: z.number().int().nullable(),
   category: serviceCategorySchema.nullable(),
   providerType: z.enum(["in_house", "supplier"]),
   availableQuantity: z.number().int().nullable(),
@@ -130,7 +92,6 @@ export const adminSchema = z.object({
   gallery: z.array(catalogGalleryImageSchema),
   description: z.string(),
   imageUrl: z.string().nullable(),
-  sections: sectionsSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),

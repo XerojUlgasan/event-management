@@ -9,7 +9,7 @@ import {
   catalogCursor,
   type CatalogListOptions,
 } from "../../utils/catalog-pagination.js";
-import { serviceAdminDto } from "./service-response.js";
+import { serviceDto } from "./service-response.js";
 
 export async function listAdminServicesPageService(
   db: Kysely<DB>,
@@ -24,9 +24,7 @@ export async function listAdminServicesPageService(
   const page = createPage(rows, options.limit, cursorFor);
 
   return {
-    services: await Promise.all(
-      page.items.map((row) => serviceAdminDto(db, row)),
-    ),
+    services: page.items.map(serviceDto),
     nextCursor: page.nextCursor,
     counts,
   };

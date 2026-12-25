@@ -6,8 +6,7 @@ import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+} from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { packageDto } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
@@ -69,20 +68,6 @@ export async function updatePackageService(
         now,
         organizerId,
       );
-      previousMediaIds = await replaceCatalogSectionsService(
-        trx,
-        {
-          kind: "package",
-          id,
-          organizerId: current.organizer_id,
-          previousThumbnailId: current.thumbnail_media_id,
-          previousGalleryIds: current.gallery_media_ids,
-        },
-        content,
-        actorId,
-        undefined,
-        organizerId ? { enforceOrganizerScope: true } : undefined,
-      );
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
@@ -96,13 +81,7 @@ export async function updatePackageService(
           packageId: id,
         });
 
-      return packageDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return packageDto(trx, row);
     });
 
     if (!("status" in outcome)) {

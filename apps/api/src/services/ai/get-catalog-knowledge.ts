@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
-import { listCanvasServicesData } from "../../data/catalog-canvas/catalog-canvas-queries.js";
+import { listServiceReferencesData } from "../../data/catalog/list-service-references.js";
 import type { DB } from "../../db/types.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { loadCatalogKnowledge } from "./load-catalog-knowledge.js";
@@ -53,7 +53,7 @@ export async function getCatalogKnowledgeService(
       }
 
       const services = new Map(
-        (await listCanvasServicesData(trx, [...ids])).map(({ id, name }) => [
+        (await listServiceReferencesData(trx, [...ids])).map(({ id, name }) => [
           id,
           name.trim().replace(/\s+/g, " "),
         ]),

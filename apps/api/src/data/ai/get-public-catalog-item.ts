@@ -2,7 +2,7 @@ import {
   publicCatalogPackages,
   publicCatalogServices,
 } from "./public-catalog-queries.js";
-import type { Database } from "../catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../catalog/catalog-types.js";
 
 export async function getPublicCatalogItemData(
   db: Database,

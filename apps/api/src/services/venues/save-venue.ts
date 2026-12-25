@@ -2,7 +2,7 @@ import { sql, type Kysely, type Selectable } from "kysely";
 import type { VenueInput } from "@event-management/contracts/organizer-catalog";
 import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import type { DB, JsonValue, Venues } from "../../db/types.js";
-import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../../data/catalog/catalog-types.js";
 import { lockVenueData } from "../../data/venues/venue-queries.js";
 import { lockCatalogMediaSetData } from "../../data/catalog-media/lock-catalog-media.js";
 import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
@@ -10,7 +10,7 @@ import { catalogTitle, duplicateTitle } from "../../utils/catalog-title.js";
 import {
   canvasMediaIds,
   storedCanvasWidget,
-} from "../../utils/catalog-canvas.js";
+} from "../../utils/catalog-reference.js";
 import { serviceError } from "../../utils/service-result.js";
 import { galleryDto, galleryIds } from "../../utils/catalog-gallery.js";
 import { nextUpdate } from "../packages/package-rules.js";

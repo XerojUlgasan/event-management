@@ -4,16 +4,15 @@ import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
-import { effectiveServicePricing } from "../../data/services/service-columns.js";
+import { servicePricingTerms } from "../../data/services/service-columns.js";
 import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
-import { serviceAdminDto } from "./service-response.js";
+import { serviceDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+} from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
@@ -51,7 +50,7 @@ export async function updateServiceService(
             : data.rateUnit,
       };
       const pricing = servicePricingTermsSchema.safeParse(
-        effectiveServicePricing(content),
+        servicePricingTerms(content),
       );
 
       if (!pricing.success)
@@ -78,22 +77,6 @@ export async function updateServiceService(
         organizerId,
       );
 
-      if (data.sections !== undefined)
-        previousMedia = await replaceCatalogSectionsService(
-          trx,
-          {
-            kind: "service",
-            id,
-            organizerId: current.organizer_id,
-            previousThumbnailId: current.thumbnail_media_id,
-            previousGalleryIds: current.gallery_media_ids,
-          },
-          { sections: data.sections },
-          actorId,
-          undefined,
-          organizerId ? { enforceOrganizerScope: true } : undefined,
-        );
-
       if (current.thumbnail_media_id)
         previousMedia.push(current.thumbnail_media_id);
 
@@ -106,13 +89,7 @@ export async function updateServiceService(
           serviceId: id,
         });
 
-      return serviceAdminDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return serviceDto(row);
     });
 
     if (!("status" in outcome)) {

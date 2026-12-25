@@ -311,7 +311,7 @@ model Package {
   venueId         String?          @map("venue_id") @db.Uuid
   venueIsOptional Boolean          @default(false) @map("venue_is_optional")
   contents        Json             @default("{\"inclusions\":[],\"exclusions\":[]}") @db.JsonB
-  venue           Venue?           @relation(fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
+  venue           Venue?           @relation(fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "packages_venue_same_organizer_fkey")
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
@@ -381,7 +381,7 @@ model Venue {
   overtimeRateMinor BigInt? @map("overtime_rate_minor")
   setupMinutes Int? @map("setup_minutes")
   cleanupMinutes Int? @map("cleanup_minutes")
-  houseRules Json @default("[]") @db.JsonB
+  houseRules Json @default("[]") @map("house_rules") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   // The migration clears only the nullable reference when the parent is deleted.

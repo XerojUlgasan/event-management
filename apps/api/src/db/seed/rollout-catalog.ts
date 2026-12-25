@@ -9,7 +9,7 @@ import {
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import type { JsonValue } from "../types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
+import { canvasServiceIds } from "../../utils/catalog-reference.js";
 import { seedSampleShowcases } from "../seed-showcases.js";
 import { seedAssetUpload } from "./asset-upload.js";
 import { insertIfNew, scenarioId, type SeedDb } from "./context.js";

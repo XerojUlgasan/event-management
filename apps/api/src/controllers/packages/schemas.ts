@@ -1,13 +1,3 @@
-import {
-  sectionSchema,
-  sectionsSchema,
-} from "@event-management/contracts/catalog-canvas";
-
-export {
-  widgetSchema,
-  sectionSchema,
-  sectionsSchema,
-} from "@event-management/contracts/catalog-canvas";
 export { mediaSchema } from "@event-management/contracts/catalog-media";
 import { z } from "@hono/zod-openapi";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
@@ -16,7 +6,6 @@ import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
 import {
-  packageAddonServicesSchema,
   packageAddonsSchema,
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
@@ -45,7 +34,6 @@ export const contentSchema = z
     description: text.optional(),
     maxGuests: z.number().int().positive().max(2147483647),
     price: packagePriceSchema,
-    sections: sectionsSchema,
     thumbnailMediaId: z.string().uuid().nullable().optional(),
     eventType: eventTypeSchema,
     durationMinutes: z
@@ -77,7 +65,6 @@ export const publicSchema = z.object({
   name: z.string(),
   maxGuests: z.number(),
   price: priceSchema,
-  sections: z.array(sectionSchema),
   id: z.string().uuid(),
   slug: z.string(),
   description: z.string(),
@@ -135,10 +122,3 @@ export const publicSchema = z.object({
 export const adminSchema = publicSchema;
 
 export const errorSchema = z.object({ error: z.string() });
-
-// Old audit records can contain package-owned add-ons; current packages cannot.
-export const packageHistorySnapshotSchema = publicSchema.extend({
-  gallery: publicSchema.shape.gallery.optional(),
-  addons: publicSchema.shape.addons.optional(),
-  addonServices: packageAddonServicesSchema.optional(),
-});

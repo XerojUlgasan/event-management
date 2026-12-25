@@ -15,16 +15,9 @@ export async function getAdminPackageService(
       const row = await findPackageData(trx, id, organizerId);
 
       return row
-        ? packageDto(
-            trx,
-            row,
-            false,
-            undefined,
-            {
-              resolveReferences: true,
-              ...(organizerId ? { organizerId, includeDrafts: true } : {}),
-            },
-          )
+        ? packageDto(trx, row, {
+            resolveReferences: true,
+          })
         : null;
     });
 }

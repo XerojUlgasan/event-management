@@ -5,8 +5,7 @@ import { createPackageData } from "../../data/packages/create-package.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+} from "../catalog-media/validate-catalog-images.js";
 import { packageDto } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
@@ -60,14 +59,6 @@ export async function createPackageService(
         now,
         organizerId,
       );
-      await replaceCatalogSectionsService(
-        trx,
-        { kind: "package", id: row.id, organizerId: row.organizer_id },
-        content,
-        actorId,
-        undefined,
-        organizerId ? { enforceOrganizerScope: true } : undefined,
-      );
       const chunks = await syncCatalogKnowledge(trx, {
         kind: "package",
         id: row.id,
@@ -78,13 +69,7 @@ export async function createPackageService(
           packageId: row.id,
         });
 
-      return packageDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return packageDto(trx, row);
     });
 
     if (!("status" in outcome)) {

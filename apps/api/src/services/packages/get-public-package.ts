@@ -10,8 +10,6 @@ export async function getPublicPackageService(db: Kysely<DB>, id: string) {
     .execute(async (trx) => {
       const row = (await listPublicPackagesData(trx, id))[0];
 
-      return row
-        ? packageDto(trx, row, true, undefined, { resolveReferences: true })
-        : null;
+      return row ? packageDto(trx, row, { resolveReferences: true }) : null;
     });
 }

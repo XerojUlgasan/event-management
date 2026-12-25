@@ -15,9 +15,9 @@ import {
   listPublicServiceNamesData,
 } from "../../data/ai/get-public-catalog-item.js";
 import { listTurnCatalogLookupsData } from "../../data/ai/list-turn-catalog-lookups.js";
-import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../../data/catalog/catalog-types.js";
 import type { DB } from "../../db/types.js";
-import { canvasReference } from "../../utils/catalog-canvas.js";
+import { catalogReference } from "../../utils/catalog-reference.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 
 const listingType = z.enum(["package", "service"]);
@@ -57,7 +57,7 @@ async function readRecommendation(
   if (!listing) return null;
 
   const reference = {
-    ...canvasReference(listing),
+    ...catalogReference(listing),
     ...(organizerCatalog && {
       url: publicCatalogUrl(listing.type, listing.slug, organizerCatalog),
     }),
@@ -101,24 +101,26 @@ async function readRecommendation(
     organizerCatalog?.id,
   );
 
-  const inclusions = parsed.inclusions.flatMap((inclusion) => {
-    if (inclusion.type !== "service") return [];
+  const inclusions = parsed.inclusions
+    .flatMap((inclusion) => {
+      if (inclusion.type !== "service") return [];
 
-    const name = serviceNames.get(inclusion.service_id.toLowerCase());
+      const name = serviceNames.get(inclusion.service_id.toLowerCase());
 
-    return name
-      ? [
-          {
-            name,
-            includedHours: null,
-            hourlyRatePesos: null,
-            serviceId: inclusion.service_id,
-            pax: inclusion.pax ?? null,
-            minutes: inclusion.minutes ?? null,
-          },
-        ]
-      : [];
-  }).slice(0, 6);
+      return name
+        ? [
+            {
+              name,
+              includedHours: null,
+              hourlyRatePesos: null,
+              serviceId: inclusion.service_id,
+              pax: inclusion.pax ?? null,
+              minutes: inclusion.minutes ?? null,
+            },
+          ]
+        : [];
+    })
+    .slice(0, 6);
 
   return {
     ...reference,

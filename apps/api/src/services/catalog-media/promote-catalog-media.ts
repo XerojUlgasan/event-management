@@ -1,6 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import type { CanvasOwner } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { ListingOwner } from "../../data/catalog/catalog-types.js";
 import { lockCatalogMediaData } from "../../data/catalog-media/lock-catalog-media.js";
 import {
   findMediaOwnersData,
@@ -21,7 +21,7 @@ import {
 /** Promote newly attached uploads after the owner save commits. */
 export async function promoteOwnerCatalogMediaService(
   db: Kysely<DB>,
-  owner: CanvasOwner | { kind: "venue"; id: string },
+  owner: ListingOwner | { kind: "venue"; id: string },
 ) {
   const stats = { promoted: 0, skipped: 0, failed: 0 };
   let ids: string[];

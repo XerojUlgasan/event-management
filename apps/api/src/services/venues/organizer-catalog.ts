@@ -16,7 +16,7 @@ import type {
   OrganizerCatalogItem,
 } from "@event-management/contracts/organizer-catalog";
 import type { DB } from "../../db/types.js";
-import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../../data/catalog/catalog-types.js";
 import { activeVenues } from "../../data/venues/venue-queries.js";
 import { buildShowcaseDto } from "../showcase/showcase-dto.js";
 import { findAssetsForRecordsData } from "../../data/showcase-records/find-assets-for-records.js";
@@ -101,10 +101,12 @@ const packageCard = (
     collection: "packages",
     ...noPrices,
     pricePesos: row.price,
-    includedServiceIds: (contents.success ? contents.data.inclusions : [])
-      .flatMap((item) =>
-        item.type === "service" ? [item.service_id.toLowerCase()] : [],
-      ),
+    includedServiceIds: (contents.success
+      ? contents.data.inclusions
+      : []
+    ).flatMap((item) =>
+      item.type === "service" ? [item.service_id.toLowerCase()] : [],
+    ),
   };
 };
 
@@ -317,9 +319,7 @@ async function listingGallery(
 
   const assets = await findListingGalleryData(db, organizerId, ids);
 
-  const mimeTypes = new Map(
-    assets.map((asset) => [asset.id, asset.mime_type]),
-  );
+  const mimeTypes = new Map(assets.map((asset) => [asset.id, asset.mime_type]));
 
   return galleryDto(ids).map((image) => ({
     ...image,
