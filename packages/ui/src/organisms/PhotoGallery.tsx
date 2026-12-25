@@ -10,6 +10,8 @@ export type PhotoGalleryProps = {
   "aria-label"?: string;
   emptyLabel?: string;
   className?: string;
+  /** Shows only the first photo, without navigation or thumbnails. */
+  coverOnly?: boolean;
 };
 
 export function PhotoGallery({
@@ -17,6 +19,7 @@ export function PhotoGallery({
   "aria-label": ariaLabel = "Photos",
   emptyLabel = "No photos yet",
   className = "",
+  coverOnly = false,
 }: PhotoGalleryProps) {
   const [activeId, setActiveId] = useState<string>();
 
@@ -34,6 +37,15 @@ export function PhotoGallery({
         <div className="ui-gallery-main ui-gallery-empty">
           <Icon name="image" size={32} />
           <p>{emptyLabel}</p>
+        </div>
+      </div>
+    );
+
+  if (coverOnly)
+    return (
+      <div className={rootClass}>
+        <div className="ui-gallery-main">
+          <img src={photos[0]!.url} alt={photos[0]!.alt} />
         </div>
       </div>
     );

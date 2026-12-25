@@ -16,8 +16,10 @@ import { requestedServiceLimitError } from "@event-management/contracts/catalog-
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import type { InquirySelections } from "../../lib/services/salikha/storefront-intent";
-import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
-import { servicePricingLabels } from "../../lib/utils/formatting/money";
+import {
+  organizerListingPrice,
+  serviceListingLabels,
+} from "../../lib/utils/catalog/organizer-catalog";
 import { BookingNoteField } from "./BookingNoteField";
 import "../../styles/booking-requests/booking-wizard-choices.css";
 
@@ -242,11 +244,7 @@ export function BookingWizardChoices({
                         : !!entry;
                   const terms =
                     collection === "services"
-                      ? servicePricingLabels({
-                          fixedPricePesos: item.pricePesos ?? null,
-                          includedHours: item.includedHours ?? null,
-                          hourlyRatePesos: item.hourlyRatePesos ?? null,
-                        })
+                      ? serviceListingLabels(item)
                       : null;
                   const isIncluded =
                     collection === "services" &&

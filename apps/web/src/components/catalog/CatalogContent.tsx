@@ -202,7 +202,11 @@ function CatalogDetail({
         />
       )}
       <div className="catalog-detail-hero" id={overview}>
-        <PhotoGallery photos={photos} aria-label={`${name} photos`} />
+        <PhotoGallery
+          photos={photos}
+          aria-label={`${name} photos`}
+          coverOnly={preview}
+        />
         <div className="catalog-detail-copy">
           <CatalogHeadline
             title={name}
@@ -914,9 +918,3 @@ export function VenueDetail({
     />
   );
 }
-
-/** @deprecated Use PackageDetail. */
-export const PackageCanvas = PackageDetail;
-
-/** @deprecated Use ServiceDetail. */
-export const ServiceCanvas = ServiceDetail;

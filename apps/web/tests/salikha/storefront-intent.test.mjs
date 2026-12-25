@@ -294,7 +294,7 @@ async function field(label, value) {
 }
 
 async function startWizard(days = 1) {
-  await click("Book a package");
+  await click("Inquire about this package");
   await selectLabel("Wedding");
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");

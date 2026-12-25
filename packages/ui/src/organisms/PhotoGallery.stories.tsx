@@ -27,3 +27,5 @@ export const SinglePhoto: Story = {
 };
 
 export const Empty: Story = { args: { photos: [] } };
+
+export const CoverOnly: Story = { args: { coverOnly: true } };

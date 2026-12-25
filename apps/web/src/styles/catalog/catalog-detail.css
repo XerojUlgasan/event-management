@@ -156,6 +156,27 @@
   gap: 24px;
   padding-block: 16px;
 }
+.catalog-detail-preview .catalog-detail-hero {
+  padding-top: 0;
+}
+.catalog-detail-preview .ui-gallery-main {
+  border-radius: 0;
+}
+.catalog-detail-preview :is(.catalog-detail-copy, .catalog-detail-body > *) {
+  padding-inline: 1.5rem;
+}
+/* Public headline cap and one wrapping row of exclusions. */
+.catalog-detail:not(.catalog-detail-preview) .ui-headline h1 {
+  font-size: clamp(2.5rem, 5cqw, 4rem);
+}
+.catalog-detail .ui-checklist-inline {
+  column-gap: 1.5rem;
+}
+@container catalog-detail (max-width: 519px) {
+  .catalog-detail .ui-checklist-inline {
+    flex-direction: column;
+  }
+}
 .catalog-detail-storefront {
   padding-inline: clamp(16px, 4vw, 48px);
   background: var(--color-catalog-paper);

@@ -715,6 +715,48 @@ test("discovery interleaves organizers, keeps successful catalogs, and skips rem
   );
 });
 
+test("service listing prices read structured terms before legacy fields", async () => {
+  const { organizerListingPrice } = await server.ssrLoadModule(
+    "/src/lib/utils/catalog/organizer-catalog.ts",
+  );
+
+  const price = (pricing, legacy) =>
+    organizerListingPrice({
+      collection: "services",
+      pricePesos: null,
+      hourlyRatePesos: null,
+      includedHours: null,
+      ...legacy,
+      pricing: pricing && {
+        includedPax: null,
+        includedMinutes: null,
+        extraHourRateMinor: null,
+        ...pricing,
+      },
+    });
+
+  const base = { pricingMode: "base_excess", basePriceMinor: 600000 };
+
+  assert.equal(
+    price({ pricingMode: "fixed", basePriceMinor: 600000 }),
+    "₱6,000 per booking",
+  );
+  assert.equal(
+    price({ pricingMode: "rate", rateUnit: "pax", basePriceMinor: 25050 }),
+    "₱250.50 / pax",
+  );
+  assert.equal(
+    price({ ...base, includedPax: 50, includedMinutes: 240 }),
+    "₱6,000 for 50 guests or 4 hours",
+  );
+  assert.equal(
+    price({ ...base, extraHourRateMinor: 600000 }),
+    "₱6,000 / hour",
+  );
+  assert.equal(price(undefined, { hourlyRatePesos: 800 }), "₱800 / hour");
+  assert.equal(price(undefined), "Rate on request");
+});
+
 test("catalog links, preview buttons, and management actions share the listing card", async () => {
   const { CatalogListingCard } = await server.ssrLoadModule(
     "/src/components/catalog/CatalogListingCards.tsx",

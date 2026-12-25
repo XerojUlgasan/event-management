@@ -60,7 +60,7 @@ async function scheduleDay(
 
 async function openTwoDaySchedule(page: Page, specialRequests?: string) {
   await page.goto(`/o/${slug}/packages/dapithapon-sunset-dinner-reception`);
-  const bookButton = page.getByRole("button", { name: "Book a package" });
+  const bookButton = page.getByRole("button", { name: "Inquire about this package" });
   await expect(
     bookButton.locator("xpath=ancestor::astro-island"),
   ).not.toHaveAttribute("ssr", "");

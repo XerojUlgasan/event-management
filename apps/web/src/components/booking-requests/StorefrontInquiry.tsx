@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Dialog,
+  Icon,
   useNotifications,
 } from "@event-management/ui";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
@@ -40,9 +41,9 @@ import { AuthDialog } from "../auth/AuthDialog";
 import { BookingWizard } from "./BookingWizard";
 
 const bookLabels = {
-  packages: "Book a package",
-  services: "Book a service",
-  venues: "Book a venue",
+  packages: "Inquire about this package",
+  services: "Inquire about this service",
+  venues: "Inquire about this venue",
   showcases: "Plan a custom event",
 };
 
@@ -116,6 +117,12 @@ export function StorefrontInquiry({
   const [hasSaved, setHasSaved] = useState(false);
   const busy = useRef(false);
   const context = inquiry?.context;
+  // Listings with their own inquiry label only appear on their detail page.
+  const listingCta =
+    !!current &&
+    !unavailableIntent &&
+    !!listing &&
+    listing.collection !== "showcases";
   const draft = inquiry?.draft;
   const customerAccount = profile ? canUseCustomerWorkspace(profile) : false;
   const accountMismatch = Boolean(
@@ -311,7 +318,7 @@ export function StorefrontInquiry({
       {!conversation && (current || hasSaved) && (
         <Button
           className="salikha-primary"
-          icon="message"
+          icon={listingCta ? undefined : "message"}
           onClick={() => openInquiry()}
         >
           {!current || unavailableIntent
@@ -319,6 +326,7 @@ export function StorefrontInquiry({
             : listing
               ? bookLabels[listing.collection]
               : "Plan a custom event"}
+          {listingCta && <Icon name="arrow" size={18} />}
         </Button>
       )}
       {stage && stage !== "receipt" && context && draft && (
