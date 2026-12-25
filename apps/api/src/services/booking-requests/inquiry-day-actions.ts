@@ -101,14 +101,12 @@ async function savePlan(
 
   const selectedServices = (
     day.services ??
-    oldServices.map(
-      ({ serviceId, requestedHours, requestedPax, notes }) => ({
-        serviceId,
-        ...(requestedHours != null && { requestedHours }),
-        ...(requestedPax != null && { requestedPax }),
-        ...(notes != null && { notes }),
-      }),
-    )
+    oldServices.map(({ serviceId, requestedHours, requestedPax, notes }) => ({
+      serviceId,
+      ...(requestedHours != null && { requestedHours }),
+      ...(requestedPax != null && { requestedPax }),
+      ...(notes != null && { notes }),
+    }))
   ).map((service) => ({
     serviceId: service.serviceId,
     requestedHours: service.requestedHours ?? null,
@@ -213,9 +211,14 @@ async function savePlan(
           .select([
             "id",
             "name",
-            "fixed_price_pesos",
-            "hourly_rate_pesos",
-            "included_hours",
+            "pricing_mode",
+            "base_price_minor",
+            "rate_unit",
+            "minimum_pax",
+            "included_pax",
+            "included_minutes",
+            "extra_pax_rate_minor",
+            "extra_hour_rate_minor",
             "maximum_pax",
             "maximum_minutes",
             "archived_at",
@@ -480,9 +483,20 @@ async function savePlan(
         ? {
             id: s.id,
             name: s.name,
-            fixedPricePesos: s.fixed_price_pesos,
-            hourlyRatePesos: s.hourly_rate_pesos,
-            includedHours: s.included_hours,
+            pricingMode: s.pricing_mode,
+            basePriceMinor: Number(s.base_price_minor),
+            rateUnit: s.rate_unit,
+            minimumPax: s.minimum_pax,
+            includedPax: s.included_pax,
+            includedMinutes: s.included_minutes,
+            extraPaxRateMinor:
+              s.extra_pax_rate_minor === null
+                ? null
+                : Number(s.extra_pax_rate_minor),
+            extraHourRateMinor:
+              s.extra_hour_rate_minor === null
+                ? null
+                : Number(s.extra_hour_rate_minor),
             requestedHours: item.requestedHours,
             requestedPax: item.requestedPax,
             notes: item.notes,

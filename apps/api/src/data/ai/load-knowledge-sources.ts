@@ -1,7 +1,3 @@
-import {
-  sectionsSchema,
-  storedSectionsSchema,
-} from "@event-management/contracts/catalog-canvas";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -112,17 +108,7 @@ export async function loadKnowledgeSourcesData(
       : [];
 
   const mediaIds = [
-    ...new Set(
-      [...packages, ...services].flatMap((record) =>
-        storedSectionsSchema
-          .parse(record.canvas)
-          .flatMap((section) =>
-            section.widgets.flatMap((widget) =>
-              widget.mediaId ? [widget.mediaId] : [],
-            ),
-          ),
-      ),
-    ),
+    ...new Set(rows.flatMap((row) => (row.media_id ? [row.media_id] : []))),
   ];
 
   const assets = mediaIds.length
@@ -146,39 +132,11 @@ export async function loadKnowledgeSourcesData(
     rowsByOwner.set(ownerKey, list);
   }
 
-  function sections(canvas: unknown) {
-    return sectionsSchema.parse(
-      storedSectionsSchema.parse(canvas).map((section) => ({
-        ...section,
-        widgets: section.widgets.map(({ mediaId, ...widget }) => {
-          const media = mediaId ? assetMap.get(mediaId) : undefined;
-
-          return {
-            ...widget,
-            media: media
-              ? {
-                  id: media.id,
-                  kind: media.kind,
-                  source: media.source,
-                  url:
-                    media.source === "upload"
-                      ? `/v1/catalog-media/${media.id}`
-                      : media.url,
-                  ...(media.mime_type ? { mimeType: media.mime_type } : {}),
-                }
-              : null,
-          };
-        }),
-      })),
-    );
-  }
-
   return {
     packages,
     services,
     assetMap,
     rowsByOwner,
-    sections,
     serviceNames,
     venueNames,
   };

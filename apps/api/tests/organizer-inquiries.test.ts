@@ -157,7 +157,7 @@ before(async () => {
     ({ slug }) => slug === "celebration",
   ).id;
   const alphaService = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Alpha Florals', 'florals', 'Fresh flowers', 1000) returning id",
+    "insert into services (organizer_id, name, slug, description, base_price_minor) values ($1, 'Alpha Florals', 'florals', 'Fresh flowers', 100000) returning id",
     [alphaId],
   );
   alphaServiceId = alphaService.rows[0].id;
@@ -397,9 +397,9 @@ test("the chat booking picker lists packages accepted by the legacy booking rout
 
 test("manual service picker searches only priced services from its organizer and scopes cursors", async (t) => {
   const { rows } = await pool.query(
-    `insert into services (organizer_id,name,slug,description,hourly_rate_pesos,pricing_mode) values
-      ($1,'Other Florals','other-florals','Fresh flowers',300,'base_excess'),
-      ($2,'Unpriced Florals','unpriced-florals','Fresh flowers',null,'rate') returning id`,
+    `insert into services (organizer_id,name,slug,description,base_price_minor,pricing_mode) values
+      ($1,'Other Florals','other-florals','Fresh flowers',30000,'base_excess'),
+      ($2,'Unpriced Florals','unpriced-florals','Fresh flowers',0,'rate') returning id`,
     [betaId, alphaId],
   );
   t.after(async () => {
@@ -439,7 +439,7 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     [privateId],
   );
   const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Private Service', 'private-service', 'Hidden', 1000) returning id",
+    "insert into services (organizer_id, name, slug, description, base_price_minor) values ($1, 'Private Service', 'private-service', 'Hidden', 100000) returning id",
     [privateId],
   );
   const asset = await pool.query(
@@ -490,68 +490,24 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     );
   }
 
-  const sections = [
-    {
-      id: randomUUID(),
-      title: "Linked listings",
-      widgets: [
-        {
-          id: randomUUID(),
-          type: "package",
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 4,
-          markdown: "",
-          mediaId: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-          packageId: pkg.rows[0].id,
-        },
-        {
-          id: randomUUID(),
-          type: "service",
-          x: 6,
-          y: 0,
-          w: 6,
-          h: 4,
-          markdown: "",
-          mediaId: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-          serviceId: service.rows[0].id,
-        },
-      ],
-    },
-  ];
-  await pool.query("update packages set canvas = $2::jsonb where id = $1", [
+  await pool.query("update packages set contents = $2::jsonb where id = $1", [
     alphaPackageId,
-    JSON.stringify(sections),
+    JSON.stringify({
+      inclusions: [{ type: "service", service_id: service.rows[0].id }],
+      exclusions: [],
+    }),
   ]);
-  await pool.query(
-    "update services set canvas = $2::jsonb where organizer_id = $1 and slug = 'florals'",
-    [alphaId, JSON.stringify(sections)],
+  const linked = await request(`/packages/${alphaPackageId}`);
+  assert.equal(linked.status, 200);
+  const [inclusion] = (await linked.json()).details.inclusions;
+  assert.deepEqual(
+    [inclusion.name, inclusion.slug, inclusion.imageUrl],
+    [null, null, null],
   );
 
-  for (const path of [
-    `/packages/${alphaPackageId}`,
-    "/services/slug/florals",
-  ]) {
-    const response = await request(path);
-    assert.equal(response.status, 200, path);
-    const body = await response.json();
-    assert.equal(body.sections[0].widgets[0].package, null);
-    assert.equal(body.sections[0].widgets[1].service, null);
-  }
-
-  await pool.query("update packages set canvas = '[]'::jsonb where id = $1", [
-    alphaPackageId,
-  ]);
   await pool.query(
-    "update services set canvas = '[]'::jsonb where organizer_id = $1 and slug = 'florals'",
-    [alphaId],
+    `update packages set contents = '{"inclusions":[],"exclusions":[]}'::jsonb where id = $1`,
+    [alphaPackageId],
   );
   assert.equal((await request(`/packages/${alphaPackageId}`)).status, 200);
   assert.equal((await request("/services/slug/florals")).status, 200);
@@ -965,9 +921,7 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
   const { notes, requestedDays, ...fields } = submission();
   const created = await request("/booking-requests", buyer, {
     ...fields,
-    requestedDays: [
-      { ...requestedDays[0], packageId: alphaPackageId },
-    ],
+    requestedDays: [{ ...requestedDays[0], packageId: alphaPackageId }],
     specialRequests: notes,
   });
   assert.equal(created.status, 201, await created.clone().text());
@@ -1146,15 +1100,15 @@ test("My events filters use daily selections across pages and stay customer scop
   const {
     rows: [betaService],
   } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, published_at) values ($1, 'Alpha Florals', 'filter-florals', 'Fresh flowers', 1000, now()) returning id",
+    "insert into services (organizer_id, name, slug, description, base_price_minor, published_at) values ($1, 'Alpha Florals', 'filter-florals', 'Fresh flowers', 100000, now()) returning id",
     [betaId],
   );
   const {
     rows: [organizerService, dayService],
   } = await pool.query(
-    `insert into services (organizer_id, name, slug, description, hourly_rate_pesos, published_at)
-     values ($1, 'Organizer Florals', 'filter-organizer-florals', 'Flowers', 1000, now()),
-       ($1, 'Day Florals', 'filter-day-florals', 'Flowers', 1000, now()) returning id`,
+    `insert into services (organizer_id, name, slug, description, base_price_minor, published_at)
+     values ($1, 'Organizer Florals', 'filter-organizer-florals', 'Flowers', 100000, now()),
+       ($1, 'Day Florals', 'filter-day-florals', 'Flowers', 100000, now()) returning id`,
     [alphaId],
   );
 
@@ -1637,7 +1591,10 @@ async function sendInquiryQuotation(
       dayId,
       options.drafts?.[dayId] ?? {},
     );
-    revisions.set(dayId, (result as { draft: { revision: string } }).draft.revision);
+    revisions.set(
+      dayId,
+      (result as { draft: { revision: string } }).draft.revision,
+    );
   }
 
   const days = [];
@@ -1652,10 +1609,12 @@ async function sendInquiryQuotation(
       expectedDraftRevision: revisions.get(dayId),
       expectedPendingReviewIds:
         options.pendingReviews?.[dayId] ??
-        (((comparison as { reviews?: { id: string; status: string }[] })
-          ?.reviews ?? [])
+        (
+          (comparison as { reviews?: { id: string; status: string }[] })
+            ?.reviews ?? []
+        )
           .filter((review) => review.status === "pending")
-          .map((review) => review.id)),
+          .map((review) => review.id),
     });
   }
 
@@ -1737,7 +1696,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   const {
     rows: [service],
   } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, published_at) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 1500, 'base_excess', 150000, 60, 150000, now()) returning id",
+    "insert into services (organizer_id, name, slug, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, published_at) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 'base_excess', 150000, 60, 150000, now()) returning id",
     [betaId],
   );
   const created = await expectDeskResponse(
@@ -1798,8 +1757,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
     packageId: null,
     venueId: null,
     serviceId: null,
-    includedHours: null,
-    hourlyRateMinor: null,
     totalHours: null,
   });
 
@@ -1827,7 +1784,10 @@ test("organizers can quote and revise package-free storefront inquiries within t
   });
   const { draft } = await call("/quotations/draft", 200, draftInput);
 
-  const sendBody = (expectedDraftRevision: string, requestId = randomUUID()) => ({
+  const sendBody = (
+    expectedDraftRevision: string,
+    requestId = randomUUID(),
+  ) => ({
     requestId,
     days: [
       {
@@ -1900,9 +1860,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
     revisionReason: "Customer asked about pricing for 120 guests",
     items: revisedItems,
   });
-  const revisedRevision = (
-    revisedDraft as { draft: { revision: string } }
-  ).draft.revision;
+  const revisedRevision = (revisedDraft as { draft: { revision: string } })
+    .draft.revision;
   const reviews = await pendingReviews(originalDay.id);
   assert.equal(reviews.length, 1);
 
@@ -2026,10 +1985,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
       .quotation,
   );
   assert.equal(earlier.status, "superseded");
-  assert.deepEqual(
-    quotationDay(earlier, day.id).items,
-    originalDay.items,
-  );
+  assert.deepEqual(quotationDay(earlier, day.id).items, originalDay.items);
   assert.equal(
     (await expectDeskResponse(request(`/quotations/${update.id}`, buyer)))
       .quotation.totalAmountMinor,
@@ -2056,37 +2012,14 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     [betaId],
   );
   const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, thumbnail_media_id, published_at) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 1200, $2, now()) returning id",
+    "insert into services (organizer_id, name, slug, description, base_price_minor, thumbnail_media_id, published_at) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 120000, $2, now()) returning id",
     [betaId, thumbnail.id],
   );
   const serviceId = service.rows[0].id;
   const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, canvas, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $2::jsonb, $4::jsonb, $3, now()) returning id",
+    "insert into packages (organizer_id, name, slug, max_guests, price, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $3::jsonb, $2, now()) returning id",
     [
       betaId,
-      JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included services",
-          widgets: [
-            {
-              id: randomUUID(),
-              type: "service",
-              serviceId,
-              x: 0,
-              y: 0,
-              w: 6,
-              h: 4,
-              markdown: "",
-              mediaId: null,
-              alt: "",
-              caption: "",
-              autoplay: false,
-              serviceTerms: { includedHours: 3, hourlyRatePesos: 1200 },
-            },
-          ],
-        },
-      ]),
       cover.id,
       JSON.stringify({
         inclusions: [{ type: "service", service_id: serviceId }],
@@ -2204,11 +2137,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   assert.equal(additional.packageId, null);
   assert.deepEqual(additional.services, []);
 
-  await currentQuoteInput(
-    call,
-    first.id,
-    "Remove day venue and services",
-  );
+  await currentQuoteInput(call, first.id, "Remove day venue and services");
   const reviews = await pendingReviews(firstSentDay.id);
   assert.ok(reviews.length > 0);
   const revised = await sendInquiryQuotation(call, inquiryId, {
@@ -2231,15 +2160,9 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   );
 
   assert.equal(old.status, "superseded");
-  assert.deepEqual(
-    quotationDay(old, first.id).items,
-    firstSentDay.items,
-  );
+  assert.deepEqual(quotationDay(old, first.id).items, firstSentDay.items);
   assert.equal(firstHistory.currentOffer.id, revised.id);
-  assert.equal(
-    quotationDay(revised, sibling.id).totalAmountMinor,
-    1100000,
-  );
+  assert.equal(quotationDay(revised, sibling.id).totalAmountMinor, 1100000);
 
   await pool.query("update packages set archived_at = now() where id = $1", [
     packageId,
@@ -2317,10 +2240,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       [sibling.id]: { revisionReason: "Replace archived catalog package" },
     },
   });
-  assert.equal(
-    quotationDay(replaced, first.id).totalAmountMinor,
-    900000,
-  );
+  assert.equal(quotationDay(replaced, first.id).totalAmountMinor, 900000);
   assert.equal(
     (await call(`/package?eventDayId=${sibling.id}`, 200)).customPackage.id,
     replacement.id,
@@ -2468,11 +2388,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   });
   assert.equal((await call(confirmationPath, 200)).canConfirm, false);
   const draftInput = {
-    ...(await currentQuoteInput(
-      call,
-      eventDayId,
-      "Confirmed guest count",
-    )),
+    ...(await currentQuoteInput(call, eventDayId, "Confirmed guest count")),
     reviewed: true,
     terms,
   };
@@ -2483,7 +2399,10 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     403,
     draftInput,
   );
-  assert.equal((await call(confirmationPath, 200)).currentQuote.id, firstDayQuote.id);
+  assert.equal(
+    (await call(confirmationPath, 200)).currentQuote.id,
+    firstDayQuote.id,
+  );
   const readyDraft = await currentQuoteInput(
     call,
     eventDayId,
@@ -2611,10 +2530,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     setup: _setup,
     ...pinnedDayQuote
   } = secondDayQuote;
-  const {
-    updatedAt: _pinnedUpdatedAt,
-    ...pinnedQuotation
-  } = pinned.brief!.quotation;
+  const { updatedAt: _pinnedUpdatedAt, ...pinnedQuotation } =
+    pinned.brief!.quotation;
   const { updatedAt: _dayUpdatedAt, ...expectedQuotation } = pinnedDayQuote;
   assert.deepEqual(pinnedQuotation, expectedQuotation);
   assert.equal(pinned.brief?.timeZone, "Asia/Manila");
@@ -2657,7 +2574,13 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
         [inquiryId],
       )
     ).rows,
-    [{ event_day_id: eventDayId, quotation_id: secondDayQuote.id, evidence: null }],
+    [
+      {
+        event_day_id: eventDayId,
+        quotation_id: secondDayQuote.id,
+        evidence: null,
+      },
+    ],
   );
   const thread = await request(
     `/messages/conversations/${conversationId}`,
@@ -2677,8 +2600,9 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     ),
   );
   assert.deepEqual(
-    customerHistory.quotations.map((quotation: unknown) =>
-      quotationDay(bookingQuotationSchema.parse(quotation), eventDayId).items,
+    customerHistory.quotations.map(
+      (quotation: unknown) =>
+        quotationDay(bookingQuotationSchema.parse(quotation), eventDayId).items,
     ),
     [secondDayQuote.items, firstDayQuote.items],
   );
@@ -3072,7 +2996,7 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
   const {
     rows: [service],
   } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos, archived_at, thumbnail_media_id) values ($1, 'Desk Styling', 'desk-styling', 'Styling reference', 1000, now(), $2) returning id",
+    "insert into services (organizer_id, name, slug, description, base_price_minor, archived_at, thumbnail_media_id) values ($1, 'Desk Styling', 'desk-styling', 'Styling reference', 100000, now(), $2) returning id",
     [alphaId, photo.id],
   );
   const mediaPath = `/catalog-media/${photo.id}`;

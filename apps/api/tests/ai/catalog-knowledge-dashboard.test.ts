@@ -246,8 +246,13 @@ before(async () => {
   await db
     .insertInto("services")
     .values([
-      { name: "Alpha", slug: "alpha", description: "", hourly_rate_pesos: 1 },
-      { name: "Beta", slug: "beta", description: "", hourly_rate_pesos: 1 },
+      {
+        name: "Alpha",
+        slug: "alpha",
+        description: "",
+        base_price_minor: "100",
+      },
+      { name: "Beta", slug: "beta", description: "", base_price_minor: "100" },
     ])
     .execute();
   app = new OpenAPIHono<HonoEnv>();
@@ -373,7 +378,7 @@ test("package detail labels included services in prepared and saved chunks", asy
       name: "Music *Live*",
       slug: "music-live",
       description: "",
-      hourly_rate_pesos: 1,
+      base_price_minor: "100",
     })
     .execute();
 
@@ -391,26 +396,6 @@ test("package detail labels included services in prepared and saved chunks", asy
         })),
         exclusions: [],
       }),
-      canvas: JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included services",
-          widgets: [serviceId, unavailableId].map((linkedId, index) => ({
-            id: randomUUID(),
-            type: "service",
-            x: index,
-            y: 0,
-            w: 1,
-            h: 1,
-            markdown: "",
-            mediaId: null,
-            alt: "",
-            caption: "",
-            autoplay: false,
-            serviceId: linkedId,
-          })),
-        },
-      ]),
     })
     .returning("id")
     .executeTakeFirstOrThrow();

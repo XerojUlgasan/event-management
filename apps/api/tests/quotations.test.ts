@@ -98,7 +98,7 @@ before(async () => {
   );
   serviceId = randomUUID();
   await pool.query(
-    "insert into services (id, organizer_id, slug, name, description, fixed_price_pesos, included_hours, hourly_rate_pesos, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor) values ($1,$2,$3,'DJ','Music',5000,4,500,'base_excess',500000,240,50000)",
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor) values ($1,$2,$3,'DJ','Music','base_excess',500000,240,50000)",
     [serviceId, testOrganizerId, `dj-${serviceId}`],
   );
 });
@@ -371,7 +371,7 @@ test("booking offer retains daily prices, sends once, and isolates customer and 
 
   try {
     await pool.query(
-      "update services set name='Renamed DJ', fixed_price_pesos=9000 where id=$1",
+      "update services set name='Renamed DJ', base_price_minor=900000 where id=$1",
       [serviceId],
     );
     const history = await read(
@@ -388,7 +388,7 @@ test("booking offer retains daily prices, sends once, and isolates customer and 
     assert.equal(history.currentOffer.canRespond, false);
   } finally {
     await pool.query(
-      "update services set name='DJ', fixed_price_pesos=5000 where id=$1",
+      "update services set name='DJ', base_price_minor=500000 where id=$1",
       [serviceId],
     );
   }
@@ -918,8 +918,6 @@ test("revised lines require a reason and allow named fees and discounts", async 
     venueId: null,
     serviceId: null,
     fixedPriceMinor: amount,
-    includedHours: null,
-    hourlyRateMinor: null,
     totalHours: null,
     sortOrder: order,
   });
@@ -991,9 +989,7 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
       testOrganizerId,
       `bundle-${packageId.slice(0, 8)}`,
       JSON.stringify({
-        inclusions: [
-          { type: "service", service_id: includedServiceId },
-        ],
+        inclusions: [{ type: "service", service_id: includedServiceId }],
         exclusions: [],
       }),
     ],
@@ -1047,16 +1043,9 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
       [bookingId],
     )
   ).rows[0].day_snapshot;
-  const parsed =
-    typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot;
-  assert.equal(
-    parsed.servicePricing[`service:${dualServiceId}`].extraPax,
-    10,
-  );
-  assert.equal(
-    parsed.servicePricing[`service:${dualServiceId}`].extraHours,
-    1,
-  );
+  const parsed = typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot;
+  assert.equal(parsed.servicePricing[`service:${dualServiceId}`].extraPax, 10);
+  assert.equal(parsed.servicePricing[`service:${dualServiceId}`].extraHours, 1);
   assert.equal(
     parsed.servicePricing[`service:${dualServiceId}`].amountMinor,
     80000,
@@ -1067,10 +1056,7 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
   const beforeContents = await prepare(bookingId, dayId);
   await pool.query(
     "update packages set contents=$2::jsonb, updated_at=now() where id=$1",
-    [
-      packageId,
-      JSON.stringify({ inclusions: [], exclusions: [] }),
-    ],
+    [packageId, JSON.stringify({ inclusions: [], exclusions: [] })],
   );
   const afterContents = await prepare(bookingId, dayId);
   assert.notEqual(
@@ -1208,12 +1194,7 @@ test("rate pricing and hard caps block quotation drafts with clear errors", asyn
   );
   await pool.query(
     "insert into event_days_services (event_day_id, service_id, requested_hours, requested_pax, added_by) values ($1,$2,2,160,'customer'),($1,$3,2,50,'customer'),($1,$4,1,50,'customer')",
-    [
-      dayId,
-      cappedPaxServiceId,
-      cappedMinutesServiceId,
-      rateServiceId,
-    ],
+    [dayId, cappedPaxServiceId, cappedMinutesServiceId, rateServiceId],
   );
 
   const preparation = await prepare(bookingId, dayId);
@@ -1343,10 +1324,7 @@ test("rate services price per pax with a minimum and per hour half-up", async ()
   const preparation = await prepare(valid.bookingId, valid.dayId);
 
   const amounts = new Map(
-    preparation.items.map((entry) => [
-      entry.item.serviceId,
-      entry.amountMinor,
-    ]),
+    preparation.items.map((entry) => [entry.item.serviceId, entry.amountMinor]),
   );
 
   assert.deepEqual(preparation.blockers, []);

@@ -24,36 +24,10 @@ export function quotationItemAmount(item: QuotationItemInput): number | null {
 
   if (fixed === null) return null;
 
-  if (item.type !== "service") {
-    if (
-      item.includedHours !== null ||
-      item.hourlyRateMinor !== null ||
-      item.totalHours !== null
-    )
-      return null;
+  // Total hours describe a service line only. Its amount is already priced.
+  if (item.type !== "service" && item.totalHours !== null) return null;
 
-    return fixed;
-  }
-
-  if (
-    (item.hourlyRateMinor !== null || item.includedHours !== null) &&
-    item.totalHours === null
-  )
-    return null;
-
-  if (
-    item.includedHours !== null &&
-    item.hourlyRateMinor === null &&
-    item.totalHours !== null &&
-    item.totalHours > item.includedHours
-  )
-    return null;
-
-  const extra = Math.max(0, (item.totalHours ?? 0) - (item.includedHours ?? 0));
-  const total =
-    BigInt(fixed) + BigInt(extra) * BigInt(item.hourlyRateMinor ?? 0);
-
-  return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
+  return fixed;
 }
 
 export function mapQuotationItem(
@@ -68,8 +42,6 @@ export function mapQuotationItem(
     name: row.name,
     description: row.description,
     fixedPriceMinor: safeInteger(row.fixed_price_minor)!,
-    includedHours: safeInteger(row.included_hours),
-    hourlyRateMinor: safeInteger(row.hourly_rate_minor),
     totalHours: safeInteger(row.total_hours),
     sortOrder: row.sort_order,
   } as QuotationItemInput;

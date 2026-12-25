@@ -343,7 +343,7 @@ test("moving an event day copies requested_pax to the replacement selections", a
       name: "Move service",
       slug: `move-service-${randomUUID()}`,
       description: "Copied on reschedule",
-      hourly_rate_pesos: 100,
+      base_price_minor: "10000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();

@@ -82,7 +82,6 @@ export async function getMyPackageService({
             price: pkg.price,
             updatedAt: pkg.updatedAt,
             contents: pkg.contents,
-            sections: pkg.sections,
           },
         });
       }

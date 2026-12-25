@@ -20,7 +20,6 @@ export async function loadCatalogKnowledge(
     services,
     assetMap,
     rowsByOwner,
-    sections,
     serviceNames,
     venueNames,
   } = await loadKnowledgeSourcesData(db, owner, candidates);
@@ -38,7 +37,6 @@ export async function loadCatalogKnowledge(
         prepareCatalogKnowledge({
           kind: "package",
           record,
-          sections: sections(record.canvas),
           serviceNames,
           venueNames,
         }),
@@ -55,11 +53,7 @@ export async function loadCatalogKnowledge(
 
       return assessKnowledgeListing(
         owner,
-        prepareCatalogKnowledge({
-          kind: "service",
-          record,
-          sections: sections(record.canvas),
-        }),
+        prepareCatalogKnowledge({ kind: "service", record }),
         rowsByOwner.get(`service:${record.id}`) ?? [],
         assetMap,
       );
@@ -82,5 +76,5 @@ export async function loadCatalogKnowledge(
     else summary.attention++;
   }
 
-  return { entries, summary };
+  return { entries, summary, packages };
 }

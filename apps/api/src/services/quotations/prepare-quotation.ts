@@ -21,10 +21,6 @@ export function draftItem(
     name: row.name,
     description: row.description,
     fixedPriceMinor: Number(row.fixed_price_minor),
-    includedHours:
-      row.included_hours === null ? null : Number(row.included_hours),
-    hourlyRateMinor:
-      row.hourly_rate_minor === null ? null : Number(row.hourly_rate_minor),
     totalHours: row.total_hours === null ? null : Number(row.total_hours),
     sortOrder: row.sort_order,
   });

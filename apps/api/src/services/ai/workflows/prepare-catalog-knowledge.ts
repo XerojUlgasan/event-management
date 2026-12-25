@@ -1,5 +1,5 @@
-import type { CatalogSection } from "@event-management/contracts/catalog";
 import {
+  packageAddonsSchema,
   packageContentsSchema,
   type PackageContents,
 } from "@event-management/contracts/catalog-service-terms";
@@ -20,6 +20,7 @@ type PackageRecord = Pick<
   | "venue_id"
   | "venue_is_optional"
   | "contents"
+  | "addons"
   | "package_type"
   | "archived_at"
 >;
@@ -51,14 +52,12 @@ export type PrepareCatalogKnowledgeInput =
   | {
       kind: "package";
       record: PackageRecord;
-      sections: CatalogSection[];
       serviceNames?: ReadonlyMap<string, string>;
       venueNames?: ReadonlyMap<string, string>;
     }
   | {
       kind: "service";
       record: ServiceRecord;
-      sections: CatalogSection[];
     };
 
 type PreparedCatalogKnowledgeChunk = {
@@ -66,10 +65,6 @@ type PreparedCatalogKnowledgeChunk = {
   contentMarkdown: string;
   mediaId: string | null;
 };
-
-function listingLabel(input: PrepareCatalogKnowledgeInput) {
-  return `Catalog ${input.kind}: ${input.record.name}`;
-}
 
 function nonemptyLine(label: string, value: string | null | undefined) {
   return value ? [`${label}: ${value}`] : [];
@@ -122,7 +117,9 @@ function inclusionLines(
   return lines;
 }
 
-function packageOverview(input: Extract<PrepareCatalogKnowledgeInput, { kind: "package" }>) {
+function packageOverview(
+  input: Extract<PrepareCatalogKnowledgeInput, { kind: "package" }>,
+) {
   const { record } = input;
   const contents = packageContents(record);
   const downPayment = minorToPesos(record.default_down_payment_minor);
@@ -157,12 +154,28 @@ function packageOverview(input: Extract<PrepareCatalogKnowledgeInput, { kind: "p
   if (inclusions.length) lines.push("Included:", ...inclusions);
 
   if (contents.exclusions.length)
-    lines.push("Exclusions:", ...contents.exclusions.map((item) => `- ${item}`));
+    lines.push(
+      "Exclusions:",
+      ...contents.exclusions.map((item) => `- ${item}`),
+    );
+
+  const addons = packageAddonsSchema.safeParse(record.addons);
+
+  if (addons.success && addons.data.length)
+    lines.push(
+      "Optional add-ons:",
+      ...addons.data.map(
+        (addon) =>
+          `- ${addon.label}: PHP ${centavosToPesos(addon.priceMinor)} per ${addon.unit}`,
+      ),
+    );
 
   return lines.join("\n");
 }
 
-function serviceOverview(input: Extract<PrepareCatalogKnowledgeInput, { kind: "service" }>) {
+function serviceOverview(
+  input: Extract<PrepareCatalogKnowledgeInput, { kind: "service" }>,
+) {
   const { record } = input;
   const basePrice = minorToPesos(record.base_price_minor);
 
@@ -215,37 +228,6 @@ function serviceOverview(input: Extract<PrepareCatalogKnowledgeInput, { kind: "s
   return lines.join("\n");
 }
 
-function prepareMedia(input: PrepareCatalogKnowledgeInput) {
-  const photos: PreparedCatalogKnowledgeChunk[] = [];
-
-  for (const section of input.sections) {
-    const widgets = section.widgets
-      .map((widget, index) => ({ widget, index }))
-      .sort(
-        (left, right) =>
-          left.widget.y - right.widget.y ||
-          left.widget.x - right.widget.x ||
-          left.index - right.index,
-      );
-
-    for (const { widget } of widgets) {
-      if (widget.type !== "photo") continue;
-
-      photos.push({
-        chunkKey: `photo:${widget.id}`,
-        contentMarkdown: [
-          `${listingLabel(input)}\nSection: ${section.title}`,
-          ...(widget.alt ? [`Alt text: ${widget.alt}`] : []),
-          ...(widget.caption ? [`Caption: ${widget.caption}`] : []),
-        ].join("\n"),
-        mediaId: widget.media?.id ?? null,
-      });
-    }
-  }
-
-  return photos;
-}
-
 export function prepareCatalogKnowledge(
   input: PrepareCatalogKnowledgeInput,
 ): PreparedCatalogKnowledgeChunk[] {
@@ -262,16 +244,7 @@ export function prepareCatalogKnowledge(
     return [];
 
   const overview =
-    input.kind === "package"
-      ? packageOverview(input)
-      : serviceOverview(input);
+    input.kind === "package" ? packageOverview(input) : serviceOverview(input);
 
-  return [
-    {
-      chunkKey: "text",
-      contentMarkdown: overview,
-      mediaId: null,
-    },
-    ...prepareMedia(input),
-  ];
+  return [{ chunkKey: "text", contentMarkdown: overview, mediaId: null }];
 }
