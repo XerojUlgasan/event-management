@@ -8,7 +8,7 @@ import {
   validateCatalogImages,
 } from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
-import { packageDto } from "./package-response.js";
+import { packageDto, parseContents } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
@@ -54,7 +54,10 @@ export async function updatePackageService(
         trx,
         content,
         organizerId ?? current.organizer_id ?? initialOrganizerId,
-        current.venue_id,
+        {
+          venueId: current.venue_id,
+          contents: parseContents(current.contents),
+        },
       );
 
       if (referenceError) return referenceError;

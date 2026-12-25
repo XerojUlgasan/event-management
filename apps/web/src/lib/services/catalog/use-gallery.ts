@@ -87,8 +87,7 @@ export function useGallery(source?: GallerySource, organizerSlug?: string) {
           await uploadCatalogMedia(file, organizerSlug),
         );
 
-        if (!media.url || media.kind !== "image")
-          throw new Error("Invalid photo upload.");
+        if (!media.url) throw new Error("Invalid photo upload.");
 
         if (activeUpload.current !== current) {
           discardUpload(media.id);

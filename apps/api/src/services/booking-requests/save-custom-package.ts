@@ -25,7 +25,10 @@ import {
   parseAddons,
   parseContents,
 } from "../packages/package-response.js";
-import { nextUpdate } from "../packages/package-rules.js";
+import {
+  nextUpdate,
+  validateIncludedServices,
+} from "../packages/package-rules.js";
 import { customPackageResult } from "./custom-package-result.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { pendingCatalogMediaKey } from "../../utils/catalog-media-paths.js";
@@ -281,6 +284,15 @@ export async function saveCustomPackageService(
           "Custom package state changed. Refresh and try again",
           409,
         );
+
+      const inclusionError = await validateIncludedServices(
+        trx,
+        content.contents,
+        currentBooking.organizer_id,
+        current && parseContents(current.contents),
+      );
+
+      if (inclusionError) return inclusionError;
 
       await validateCatalogImages(
         trx,

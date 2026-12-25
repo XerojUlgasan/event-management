@@ -25,7 +25,7 @@ export type {
 
 export type CatalogMedia = {
   id: string;
-  kind: "image" | "video";
+  kind: "image";
   source: "upload";
   url: string;
   mimeType?: string;

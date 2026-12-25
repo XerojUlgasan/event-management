@@ -4,7 +4,7 @@ import { MAX_CATALOG_GALLERY_MEDIA } from "./limits/catalog.js";
 export const mediaSchema = z
   .object({
     id: z.string().uuid(),
-    kind: z.enum(["image", "video"]),
+    kind: z.literal("image"),
     source: z.literal("upload"),
     url: z.string().max(2048),
     mimeType: z.string().max(100).optional(),

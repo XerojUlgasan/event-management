@@ -2355,6 +2355,8 @@ test("pending media stays private and cleanup preserves saved assets", async () 
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
   await read(await uploadCatalogMedia(mp4, "video/mp4", customerCookie), 403);
   await read(await uploadCatalogMedia(mp4, "image/png"), 400);
+  // Listings show photos only, so catalog uploads refuse videos.
+  await read(await uploadCatalogMedia(mp4, "video/mp4"), 400);
   const media = await read(await uploadCatalogMedia(png, "image/png"), 201);
   const thumbnail = await read(await uploadCatalogMedia(png, "image/png"), 201);
   const adminId = await actorIdForCookie(adminCookie);
@@ -2423,7 +2425,7 @@ test("pending media stays private and cleanup preserves saved assets", async () 
     ).rows[0].count,
     "0",
   );
-  const pending = await read(await uploadCatalogMedia(mp4, "video/mp4"), 201);
+  const pending = await read(await uploadCatalogMedia(png, "image/png"), 201);
   await read(
     await call(
       `/admin/catalog-media/${pending.id}`,
@@ -2846,11 +2848,47 @@ test("admin archived media is private and unclaimed uploads cannot be taken by a
   );
 });
 
+test("new package inclusions need an active service while saved ones stay", async () => {
+  const service = await createService({
+    name: `Archived ${randomUUID()}`,
+    description: "Coverage",
+  });
+  const contents = {
+    inclusions: [{ type: "service", service_id: service.id }],
+    exclusions: [],
+  };
+
+  const create = (name: string) =>
+    call("/admin/packages", "POST", { ...data, name, contents }, adminCookie);
+
+  const saved = await read(await create(`Kept ${randomUUID()}`), 201);
+  await pool.query("UPDATE services SET archived_at=now() WHERE id=$1", [
+    service.id,
+  ]);
+  const rejected = await read(await create(`New ${randomUUID()}`), 400);
+  assert.equal(rejected.error, "An included service is unavailable");
+  const kept = await read(
+    await call(
+      `/admin/packages/${saved.id}`,
+      "PATCH",
+      {
+        ...data,
+        name: saved.name,
+        contents,
+        expectedUpdatedAt: saved.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.equal(kept.contents.inclusions[0].service_id, service.id);
+});
+
 test("catalog transport boundaries are enforced", async () => {
   const { CATALOG_JSON_BODY_LIMIT_BYTES } =
     await import("../src/constants/http.js");
-  const { MAX_VIDEO_SIZE_BYTES } =
-    await import("@event-management/contracts/limits/videos");
+  const { MAX_IMAGE_SIZE_BYTES } =
+    await import("@event-management/contracts/limits/images");
   const oversized = await app.request("/v1/admin/packages", {
     method: "POST",
     headers: { Cookie: adminCookie, "Content-Type": "application/json" },
@@ -2861,8 +2899,8 @@ test("catalog transport boundaries are enforced", async () => {
   assert.equal(oversized.status, 413);
   await read(
     await uploadCatalogMedia(
-      new Uint8Array(MAX_VIDEO_SIZE_BYTES + 1),
-      "video/mp4",
+      new Uint8Array(MAX_IMAGE_SIZE_BYTES + 1),
+      "image/png",
     ),
     413,
   );
@@ -3007,6 +3045,32 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     ),
     400,
   );
+  const foreignService = (
+    await pool.query(
+      `WITH owner AS (INSERT INTO organizers(slug,name) VALUES ($1,'Other') RETURNING id)
+       INSERT INTO services(organizer_id,slug,name,description)
+       SELECT id,'foreign','Foreign','Other organizer' FROM owner RETURNING id`,
+      [`other-${randomUUID()}`],
+    )
+  ).rows[0].id;
+
+  for (const serviceId of [foreignService, randomUUID()])
+    await read(
+      await call(
+        `/admin/booking-requests/${booking.id}/custom-package`,
+        "POST",
+        {
+          ...save,
+          contents: {
+            inclusions: [{ type: "service", service_id: serviceId }],
+            exclusions: [],
+          },
+        },
+        adminCookie,
+      ),
+      400,
+    );
+
   const saved = await read(
     await call(
       `/admin/booking-requests/${booking.id}/custom-package`,
@@ -3862,17 +3926,15 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await uploadCatalogMedia(png, "image/png", firstAdmin),
     201,
   );
-  const video = await read(
-    await uploadCatalogMedia(
-      new Uint8Array([
-        0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0, 105,
-        115, 111, 109,
-      ]),
-      "video/mp4",
-      firstAdmin,
-    ),
-    201,
-  );
+  // Showcases can still own videos, which a venue must not accept.
+  const video = (
+    await pool.query(
+      `INSERT INTO media_assets(organizer_id,kind,source,storage_key,mime_type,byte_size,created_by)
+       SELECT organizer_id,'video','upload',$2,'video/mp4',20,created_by
+       FROM media_assets WHERE id=$1 RETURNING id`,
+      [thumbnail.id, `pending/${randomUUID()}.mp4`],
+    )
+  ).rows[0];
   const withThumbnail = { ...draft, thumbnailMediaId: thumbnail.id };
 
   for (const thumbnailMediaId of [undefined, null, video.id, randomUUID()]) {

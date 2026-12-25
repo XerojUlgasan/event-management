@@ -1,9 +1,10 @@
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import type { PackageContents } from "@event-management/contracts/catalog-service-terms";
 import type { Content } from "../../controllers/packages/schemas.js";
 import {
-  findCatalogServicesData,
   findCatalogVenueData,
+  lockAvailableServicesData,
 } from "../../data/catalog/structured-catalog-references.js";
 import { serviceError } from "../../utils/service-result.js";
 
@@ -14,14 +15,43 @@ export function nextUpdate(previous: Date) {
   return new Date(Math.max(Date.now(), previous.getTime() + 1));
 }
 
+const serviceIds = (contents: PackageContents | undefined) =>
+  (contents?.inclusions ?? []).flatMap((item) =>
+    item.type === "service" ? [item.service_id.toLowerCase()] : [],
+  );
+
+/** Services the package already includes stay valid; new ones must be active. */
+export async function validateIncludedServices(
+  trx: Transaction<DB>,
+  contents: PackageContents | undefined,
+  organizerId: string,
+  existing?: PackageContents,
+) {
+  const kept = new Set(serviceIds(existing));
+
+  const added = [...new Set(serviceIds(contents))].filter(
+    (id) => !kept.has(id),
+  );
+
+  if (!added.length) return null;
+
+  const available = await lockAvailableServicesData(trx, organizerId, added);
+
+  return available.length === added.length
+    ? null
+    : error("An included service is unavailable", 400);
+}
+
 export async function validatePackageStructuredData(
   trx: Transaction<DB>,
   content: Content,
   organizerId: string,
-  existingVenueId?: string | null,
+  existing?: { venueId: string | null; contents: PackageContents },
 ) {
   const venueId =
-    content.venueId !== undefined ? content.venueId : (existingVenueId ?? null);
+    content.venueId !== undefined
+      ? content.venueId
+      : (existing?.venueId ?? null);
 
   if (content.venueIsOptional === true && !venueId)
     return error("A venue must be linked before it can be optional", 400);
@@ -33,22 +63,10 @@ export async function validatePackageStructuredData(
       return error("Linked venue is unavailable", 400);
   }
 
-  const serviceIds = [
-    ...new Set(
-      (content.contents?.inclusions ?? []).flatMap((item) =>
-        item.type === "service" ? [item.service_id.toLowerCase()] : [],
-      ),
-    ),
-  ];
-
-  if (serviceIds.length) {
-    const found = await findCatalogServicesData(trx, organizerId, serviceIds);
-
-    const foundIds = new Set(found.map((row) => row.id.toLowerCase()));
-
-    if (serviceIds.some((id) => !foundIds.has(id)))
-      return error("An included service is unavailable", 400);
-  }
-
-  return null;
+  return validateIncludedServices(
+    trx,
+    content.contents,
+    organizerId,
+    existing?.contents,
+  );
 }

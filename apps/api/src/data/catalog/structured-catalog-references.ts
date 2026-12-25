@@ -15,16 +15,20 @@ export const findCatalogVenueData = (
     .where("id", "=", venueId)
     .executeTakeFirst();
 
-export const findCatalogServicesData = (
-  db: Database,
+/** Holds the services so they cannot be archived or deleted before the save. */
+export const lockAvailableServicesData = (
+  trx: Transaction<DB>,
   organizerId: string,
   ids: string[],
 ) =>
-  db
+  trx
     .selectFrom("services")
     .select("id")
     .where("organizer_id", "=", organizerId)
     .where("id", "in", ids)
+    .where("archived_at", "is", null)
+    .orderBy("id")
+    .forShare()
     .execute();
 
 const contentsIncludeService = (serviceId: string) =>
