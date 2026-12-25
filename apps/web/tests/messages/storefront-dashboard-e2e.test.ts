@@ -90,6 +90,7 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const login = await signedIn;
   expect(login.ok()).toBe(true);
+
   return new URL("/v1/", login.url());
 }
 
@@ -175,8 +176,11 @@ test("dashboard New chat keeps the storefront after switching catalog categories
   await page.goto(`/o/${organizerSlug}`);
   const signInLink = page.getByRole("link", { name: "Sign in", exact: true });
   await expect(signInLink).toHaveAttribute("href", "/login");
+  // Before hydration the link is a plain navigation to the sign-in page.
+  await expect(
+    signInLink.locator("xpath=ancestor::astro-island"),
+  ).not.toHaveAttribute("ssr", "");
   await signInLink.click();
-  await expect(page).toHaveTitle("SALIKHA");
   await expect(page.getByRole("dialog")).toBeVisible();
   await signIn(page, fixtures.customerEmails.at(-1)!);
 
