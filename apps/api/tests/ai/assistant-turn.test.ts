@@ -308,6 +308,22 @@ function call(path: string, cookie: string, body?: unknown) {
   });
 }
 
+// A booking review needs a package, venue, or service on every day.
+async function openVenue() {
+  const { id } = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Review venue",
+      slug: `review-${randomUUID()}`,
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
 async function conversation() {
   return (
     await db
@@ -756,12 +772,13 @@ test("published agent personality and switches shape the next assistant turn", a
 
 test("service clarification defers review while saving other draft changes", async () => {
   const id = await conversation();
+  const venueId = await openVenue();
   useToolCalls([
     {
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        upsertDays: [{ date: "2099-12-12", guestCount: 50 }],
+        upsertDays: [{ date: "2099-12-12", guestCount: 50, venueId }],
         timeZone: "Asia/Manila",
         contactName: "Test Customer",
         phoneNumber: "09123456789",
@@ -1101,12 +1118,13 @@ test("native tools collect, review and submit the same draft once", async () => 
 
 test("confirmation retries after provider failure once and replays its receipt after takeover", async () => {
   const id = await conversation();
+  const venueId = await openVenue();
   useToolCalls([
     {
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        upsertDays: [{ date: "2099-12-12" }],
+        upsertDays: [{ date: "2099-12-12", venueId }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1160,12 +1178,23 @@ test("confirmation retries after provider failure once and replays its receipt a
 
 test("package shopping returns the catalog answer while saving complete event details", async () => {
   const id = await conversation();
+  const venueId = await openVenue();
+  // The day's selection is already saved, so the shopping turn only completes
+  // the contact details. A new selection would show the review instead.
   useToolCalls([
     {
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        upsertDays: [{ date: "2099-12-12" }],
+        upsertDays: [{ date: "2099-12-12", venueId }],
+      },
+    },
+  ]);
+  await send(id, "My birthday is on December 12, 2099 at your venue.");
+  useToolCalls([
+    {
+      toolName: "updateBookingDraft",
+      input: {
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1465,12 +1494,13 @@ test("a long request stays available with other draft details in model context",
 
 test("an invalid consent decision cannot submit and the same saved reply can retry", async () => {
   const id = await conversation();
+  const venueId = await openVenue();
   useToolCalls([
     {
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        upsertDays: [{ date: "2099-12-12" }],
+        upsertDays: [{ date: "2099-12-12", venueId }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1541,12 +1571,13 @@ test("an invalid consent decision cannot submit and the same saved reply can ret
 
 test("a mixed approval and correction gets a new review and an old pin cannot authorize it", async () => {
   const id = await conversation();
+  const venueId = await openVenue();
   useToolCalls([
     {
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        upsertDays: [{ date: "2099-12-12" }],
+        upsertDays: [{ date: "2099-12-12", venueId }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -1645,12 +1676,13 @@ test("a mixed approval and correction gets a new review and an old pin cannot au
 
 test("retry after a saved non-consent assessment cannot turn it into approval", async () => {
   const id = await conversation();
+  const venueId = await openVenue();
   useToolCalls([
     {
       toolName: "updateBookingDraft",
       input: {
         eventType: "Birthday",
-        upsertDays: [{ date: "2099-12-12" }],
+        upsertDays: [{ date: "2099-12-12", venueId }],
         timeZone: "Asia/Manila",
         contactName: "Test Person",
         phoneNumber: "09123456789",
@@ -2617,7 +2649,11 @@ test("status follow-up gets only the latest change and audits it without the rea
       eventDays: {
         guestCount: number;
         venueName: string;
-        services: { name: string; requestedHours: number | null }[];
+        services: {
+          name: string;
+          requestedHours: number | null;
+          requestedPax: number | null;
+        }[];
       }[];
     };
     latestChange: unknown;
@@ -2630,8 +2666,8 @@ test("status follow-up gets only the latest change and audits it without the rea
   assert.deepEqual(
     updatedDay.services.sort((a, b) => a.name.localeCompare(b.name)),
     [
-      { name: "Host", requestedHours: null },
-      { name: "Lighting", requestedHours: 4 },
+      { name: "Host", requestedHours: null, requestedPax: null },
+      { name: "Lighting", requestedHours: 4, requestedPax: null },
     ],
   );
   assert.deepEqual(otherDay, firstOutput.bookingRequest.eventDays[1]);
@@ -6692,6 +6728,7 @@ test("supporting document lookup distinguishes no matches from an unavailable pr
 test("a completed booking draft uses the standard review after a supporting document lookup", async (t) => {
   t.mock.property(config, "EMBEDDING_MODEL", "google/gemini-embedding-2");
   const originalFetch = globalThis.fetch;
+  const venueId = await openVenue();
   const vector = JSON.stringify([1, ...Array<number>(767).fill(0)]);
   const document = await db
     .insertInto("supporting_documents")
@@ -6733,7 +6770,7 @@ test("a completed booking draft uses the standard review after a supporting docu
           toolName: "updateBookingDraft",
           input: {
             eventType: "Birthday",
-            upsertDays: [{ date: "2099-12-12", guestCount: 50 }],
+            upsertDays: [{ date: "2099-12-12", guestCount: 50, venueId }],
             timeZone: "Asia/Manila",
             contactName: "Test Customer",
             phoneNumber: "09123456789",

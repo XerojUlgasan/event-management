@@ -449,11 +449,15 @@ test("booking facts omit private service notes and read each day's saved quotati
     [
       {
         date: "2099-01-01",
-        services: [{ name: "New music", requestedHours: 6 }],
+        services: [
+          { name: "New music", requestedHours: 6, requestedPax: null },
+        ],
       },
       {
         date: "2099-01-02",
-        services: [{ name: "New music", requestedHours: 3 }],
+        services: [
+          { name: "New music", requestedHours: 3, requestedPax: null },
+        ],
       },
     ],
   );
