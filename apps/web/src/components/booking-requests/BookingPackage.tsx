@@ -33,7 +33,7 @@ import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
-import { PackageCanvas } from "../catalog/CatalogContent";
+import { PackageDetail } from "../catalog/CatalogContent";
 import { PackageEditor } from "../catalog/PackageEditor";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { MAX_QUOTATION_AMOUNT_MINOR } from "@event-management/contracts/quotations";
@@ -403,19 +403,13 @@ export function BookingPackage({
               <details>
                 <summary>Previous content</summary>
                 <p>{entry.before.description}</p>
-                <PackageCanvas
-                  item={entry.before}
-                  historicalAddons={entry.before.addonServices}
-                />
+                <PackageDetail item={entry.before} preview />
               </details>
             )}
             <details>
               <summary>Saved content</summary>
               <p>{entry.after.description}</p>
-              <PackageCanvas
-                item={entry.after}
-                historicalAddons={entry.after.addonServices}
-              />
+              <PackageDetail item={entry.after} preview />
             </details>
           </details>
         ))}
@@ -545,7 +539,7 @@ export function BookingPackage({
                 planning.
               </p>
             )}
-          {loaded.package && <PackageCanvas item={loaded.package} />}
+          {loaded.package && <PackageDetail item={loaded.package} preview />}
         </>
       )}
       {compact &&
@@ -577,7 +571,7 @@ export function BookingPackage({
             className="quotation-package-dialog"
             onClose={() => setShowDetails(false)}
           >
-            <PackageCanvas item={selectedPackage} titleAs="h3" />
+            <PackageDetail item={selectedPackage} preview />
             {packageHistory}
           </Dialog>,
           document.body,

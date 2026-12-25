@@ -36,6 +36,7 @@ export const bookingDayServiceSchema = z.object({
   serviceId: id,
   name: z.string(),
   requestedHours: z.number().positive().nullable(),
+  requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
 });

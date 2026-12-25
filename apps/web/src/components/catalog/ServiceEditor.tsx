@@ -4,35 +4,56 @@ import type {
   ServiceContent,
 } from "../../lib/data/catalog/services";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
-import { servicePricingLabels } from "../../lib/utils/formatting/money";
-import { useThumbnail } from "../../lib/services/catalog/use-thumbnail";
+import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
+import {
+  serviceTerms,
+  serviceTermsExcessLabel,
+  serviceTermsPriceLabel,
+} from "../../lib/utils/catalog/service-terms";
+import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { validateServiceDetails } from "../../lib/utils/catalog/details-validation";
-import { CatalogEditor, newCatalogSection } from "./CatalogEditor";
-import { CatalogCard, CatalogCardActions } from "./CatalogCard";
-import { ServiceCanvas } from "./CatalogContent";
-import { ServiceDetailsFields } from "./ServiceDetailsFields";
+import { validateServiceTerms } from "../../lib/utils/catalog/service-terms";
+import { CatalogStudioEditor } from "./CatalogStudioEditor";
+import { CatalogCard } from "./CatalogCard";
+import { ServiceDetail } from "./CatalogContent";
+import { CatalogPhotosField } from "./CatalogPhotosField";
+import { baseExcessUnit, ServiceDetailsFields } from "./ServiceDetailsFields";
 
 const content = (version: AdminService | null): ServiceContent => ({
   name: version?.name ?? "",
   description: version?.description ?? "",
-  hourlyRatePesos: version?.hourlyRatePesos ?? null,
-  fixedPricePesos: version?.fixedPricePesos ?? null,
-  includedHours: version?.includedHours ?? null,
-  sections: version?.sections?.length
-    ? version.sections
-    : [newCatalogSection()],
   eventType: version?.eventType ?? null,
+  category: version?.category ?? null,
+  providerType: version?.providerType ?? "in_house",
+  availableQuantity: version?.availableQuantity ?? null,
+  availableUnit: version?.availableUnit ?? null,
+  minimumLeadDays: version?.minimumLeadDays,
+  ...(version ? serviceTerms(version) : {}),
 });
 
+/** Request body with only the fields the chosen pricing uses. */
+function writable(
+  form: ServiceContent,
+  galleryMediaIds: string[] | undefined,
+): ServiceContent {
+  const mode = form.pricingMode ?? "base_excess";
+  const rateUnit = mode === "rate" ? (form.rateUnit ?? "pax") : null;
+
+  return {
+    ...form,
+    pricingMode: mode,
+    rateUnit,
+    minimumPax: rateUnit === "pax" ? (form.minimumPax ?? null) : null,
+    ...(galleryMediaIds ? { galleryMediaIds } : {}),
+  };
+}
+
 function serviceMetadata(item: ServiceContent) {
-  const pricing = servicePricingLabels(item);
+  const excess = serviceTermsExcessLabel(item);
 
   return [
-    {
-      label: pricing.excess ? "Fixed price" : "Hourly rate",
-      value: pricing.price,
-    },
-    ...(pricing.excess ? [{ label: "Extra time", value: pricing.excess }] : []),
+    { label: "Price", value: serviceTermsPriceLabel(item) },
+    ...(excess ? [{ label: "Terms", value: excess }] : []),
   ];
 }
 
@@ -50,7 +71,7 @@ export function ServiceCard({
       title={item.name || "Untitled service"}
       description={item.description}
       metadata={serviceMetadata(item)}
-      eventTypeBadge={item.eventType ?? null}
+      eventTypeBadge={item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null}
       action={action}
     />
   );
@@ -62,7 +83,6 @@ export function ServiceEditor({
   onClose,
   onSaved,
   organizerSlug,
-  catalogScope,
 }: {
   initial: AdminService | null;
   organizerSlug?: string;
@@ -76,51 +96,44 @@ export function ServiceEditor({
 }) {
   const [draft] = useState(() => content(initial));
 
-  const thumbnail = useThumbnail(initial?.imageUrl, organizerSlug);
+  const gallery = useGallery(initial, organizerSlug);
 
   return (
-    <CatalogEditor
+    <CatalogStudioEditor<ServiceContent>
       initial={draft}
       entity="service"
-      nameBadge={(c) => (c.eventType ? <span>{c.eventType}</span> : null)}
+      isNew={!initial}
       onClose={onClose}
-      onSave={(form) => onSave(form, thumbnail.mediaId)}
-      thumbnail={thumbnail}
-      organizerSlug={organizerSlug}
-      catalogScope={catalogScope}
-      setupMetadata={initial ? undefined : serviceMetadata}
       onSaved={onSaved}
-      validate={validateServiceDetails}
-      validateCanvas={(form) => {
-        if (
-          !form.sections.some((section) =>
-            section.widgets.some(
-              (widget) => widget.type === "photo" && widget.media,
-            ),
-          )
-        )
-          return "Add a service image before saving.";
-      }}
-      renderDetails={(form, setForm) => (
-        <ServiceDetailsFields content={form} onChange={setForm} />
-      )}
-      renderPreview={(form, mode) =>
-        mode === "customer" ? (
-          <ServiceCanvas item={form} />
-        ) : (
-          <div className="pe-card-preview">
-            <ServiceCard
-              item={{ ...form, imageUrl: thumbnail.previewUrl }}
-              action={
-                <CatalogCardActions
-                  name={form.name}
-                  status={{ tone: "success", label: "Published" }}
-                />
-              }
-            />
-          </div>
-        )
+      gallery={gallery}
+      onSave={(form) =>
+        onSave(writable(form, gallery.galleryMediaIds), gallery.mediaId)
       }
+      validate={(form) =>
+        validateServiceDetails(form) ??
+        validateServiceTerms({
+          ...form,
+          minimumPax:
+            form.pricingMode === "rate" && baseExcessUnit(form) === "pax"
+              ? form.minimumPax
+              : null,
+          rateUnit: form.rateUnit ?? "pax",
+        }) ??
+        (!initial && !gallery.coverId ? "Add at least one photo." : undefined)
+      }
+      renderFields={(form, setForm) => (
+        <ServiceDetailsFields
+          content={form}
+          onChange={setForm}
+          photos={<CatalogPhotosField gallery={gallery} name={form.name} />}
+        />
+      )}
+      renderPreview={(form) => (
+        <ServiceDetail
+          preview
+          item={{ ...writable(form, undefined), ...gallery.preview }}
+        />
+      )}
     />
   );
 }

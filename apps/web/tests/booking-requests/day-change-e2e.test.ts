@@ -116,26 +116,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
           fixedPricePesos: 15000,
           thumbnailMediaId: media.id,
           published: true,
-          sections: [
-            {
-              id: randomUUID(),
-              title: "",
-              widgets: [
-                {
-                  id: randomUUID(),
-                  type: "photo",
-                  x: 0,
-                  y: 0,
-                  w: 12,
-                  h: 6,
-                  markdown: "",
-                  media,
-                  alt: "Wedding fixture photo",
-                  caption: "",
-                },
-              ],
-            },
-          ],
         },
       }),
     );
@@ -553,6 +533,19 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
 }) => {
   const api = await login(page, fixtures.customerEmails[0]!);
   const eventName = `Requested day edits ${randomUUID().slice(0, 8)}`;
+  // Every requested day needs at least one selection.
+  const { items } = await read<{
+    items: { collection: string; id: string; name: string }[];
+  }>(
+    await page.request.get(
+      new URL("organizers/styled-by-amac/catalog", api).href,
+    ),
+  );
+
+  const venueId = items.find(
+    (item) => item.name === "Hiraya Garden Pavilion",
+  )!.id;
+
   const booking = bookingRequestSchema.parse(
     (
       await read<{ bookingRequest: unknown }>(
@@ -568,8 +561,9 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
                 date: "2032-08-09",
                 startsAt: "2032-08-09T02:00:00Z",
                 endsAt: "2032-08-09T08:00:00Z",
+                venueId,
               },
-              { date: "2032-08-10" },
+              { date: "2032-08-10", venueId },
             ],
           },
         }),

@@ -2,7 +2,7 @@ import {
   publicCatalogPackages,
   publicCatalogServices,
 } from "./public-catalog-queries.js";
-import type { Database } from "../catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../catalog/catalog-types.js";
 
 export async function getPublicCatalogItemData(
   db: Database,
@@ -11,17 +11,25 @@ export async function getPublicCatalogItemData(
 ) {
   if (input.catalogType === "package") {
     const row = await publicCatalogPackages(db, organizerId)
+      .leftJoin("venues as venue", "venue.id", "packages.venue_id")
       .select([
-        "id",
-        "name",
-        "slug",
-        "description",
-        "thumbnail_media_id",
-        "updated_at",
-        "price",
-        "max_guests",
+        "packages.id",
+        "packages.name",
+        "packages.slug",
+        "packages.description",
+        "packages.thumbnail_media_id",
+        "packages.updated_at",
+        "packages.price",
+        "packages.max_guests",
+        "packages.event_type",
+        "packages.duration_minutes",
+        "packages.default_down_payment_minor",
+        "packages.venue_id",
+        "packages.venue_is_optional",
+        "packages.contents",
+        "venue.name as venue_name",
       ])
-      .where("id", "=", input.id)
+      .where("packages.id", "=", input.id)
       .executeTakeFirst();
 
     return row ? { type: "package" as const, ...row } : null;
@@ -35,9 +43,21 @@ export async function getPublicCatalogItemData(
       "description",
       "thumbnail_media_id",
       "updated_at",
-      "fixed_price_pesos",
-      "hourly_rate_pesos",
-      "included_hours",
+      "pricing_mode",
+      "minimum_pax",
+      "rate_unit",
+      "base_price_minor",
+      "included_pax",
+      "included_minutes",
+      "extra_pax_rate_minor",
+      "extra_hour_rate_minor",
+      "maximum_pax",
+      "maximum_minutes",
+      "category",
+      "provider_type",
+      "available_quantity",
+      "available_unit",
+      "minimum_lead_days",
     ])
     .where("id", "=", input.id)
     .executeTakeFirst();
@@ -73,4 +93,19 @@ export async function listPublicLinkedServiceIdsData(
     .execute();
 
   return new Set(rows.map((row) => row.id));
+}
+
+export async function listPublicServiceNamesData(
+  db: Database,
+  ids: string[],
+  organizerId?: string,
+) {
+  if (!ids.length) return new Map<string, string>();
+
+  const rows = await publicCatalogServices(db, organizerId)
+    .select(["id", "name"])
+    .where("id", "in", ids)
+    .execute();
+
+  return new Map(rows.map((row) => [row.id.toLowerCase(), row.name]));
 }

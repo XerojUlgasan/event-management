@@ -3,9 +3,9 @@ import type { DB } from "../../db/types.js";
 import { deleteServiceData } from "../../data/services/delete-service.js";
 import { lockServiceData } from "../../data/services/lock-service.js";
 import { error } from "../packages/package-rules.js";
-import { listCatalogMediaIdsService } from "../catalog-canvas/read-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { hasCatalogListingReferenceData } from "../../data/catalog/has-catalog-listing-reference.js";
+import { findServiceContentsReferencesData } from "../../data/catalog/structured-catalog-references.js";
 
 export async function deleteServiceService(db: Kysely<DB>, id: string) {
   let media: string[] = [];
@@ -15,6 +15,12 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
       const row = await lockServiceData(trx, id);
 
       if (!row) return error("Service not found", 404);
+
+      if (await findServiceContentsReferencesData(trx, row.id))
+        return error(
+          "Services included in active packages cannot be deleted; remove the inclusion first",
+          409,
+        );
 
       if (
         await hasCatalogListingReferenceData(trx, {
@@ -27,9 +33,9 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
           409,
         );
 
-      media = await listCatalogMediaIdsService(trx, { kind: "service", id });
-
       if (row.thumbnail_media_id) media.push(row.thumbnail_media_id);
+
+      media.push(...row.gallery_media_ids);
 
       await deleteServiceData(trx, id);
 

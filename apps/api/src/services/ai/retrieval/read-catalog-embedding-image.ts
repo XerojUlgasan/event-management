@@ -5,7 +5,6 @@ import {
   detectCatalogMediaType,
   getCatalogMedia,
 } from "../../../utils/catalog-media-storage.js";
-import { readSampleCatalogPhoto } from "../../../utils/sample-catalog-photos.js";
 
 export async function readCatalogEmbeddingImage(
   asset: Selectable<MediaAssets>,
@@ -18,9 +17,7 @@ export async function readCatalogEmbeddingImage(
 
   let bytes: Uint8Array;
 
-  if (asset.source === "sample" && asset.url) {
-    bytes = await readSampleCatalogPhoto(asset.url);
-  } else if (asset.source === "upload" && asset.storage_key) {
+  if (asset.source === "upload" && asset.storage_key) {
     const stream = await readUpload(asset.storage_key, undefined, abortSignal);
     const reader = stream.getReader();
     const chunks: Uint8Array[] = [];

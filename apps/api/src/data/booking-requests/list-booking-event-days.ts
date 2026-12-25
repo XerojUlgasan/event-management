@@ -4,11 +4,10 @@ import {
   type BookingEventDay,
 } from "@event-management/contracts/booking-requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import type { DB } from "../../db/types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 
 export type PlanningDay = BookingEventDay;
 
@@ -69,7 +68,7 @@ export async function listBookingEventDaysData(
       "dp.package_id",
       "p.name as package_name",
       "p.max_guests as package_max_guests",
-      "p.canvas",
+      "p.contents",
       "brief.rule_snapshot",
     ])
     .where("d.booking_request_id", "in", bookingIds)
@@ -86,6 +85,7 @@ export async function listBookingEventDaysData(
           "ds.event_day_id",
           "ds.service_id",
           "ds.requested_hours",
+          "ds.requested_pax",
           "ds.notes",
           "s.name",
         ])
@@ -107,9 +107,13 @@ export async function listBookingEventDaysData(
       selections?.services.map((service) => [service.serviceId, service]),
     );
 
-    const included = row.canvas
-      ? canvasServiceIds(storedSectionsSchema.parse(row.canvas))
-      : new Set<string>();
+    const contents = packageContentsSchema.safeParse(row.contents);
+
+    const included = new Set(
+      (contents.success ? contents.data.inclusions : []).flatMap((item) =>
+        item.type === "service" ? [item.service_id.toLowerCase()] : [],
+      ),
+    );
 
     const day = bookingEventDaySchema.parse({
       id: row.id,
@@ -142,6 +146,7 @@ export async function listBookingEventDaysData(
             service.requested_hours == null
               ? null
               : Number(service.requested_hours),
+          requestedPax: service.requested_pax,
           notes: service.notes,
           included:
             confirmedServices.get(service.service_id)?.included ??

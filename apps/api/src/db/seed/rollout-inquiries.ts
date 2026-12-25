@@ -4,6 +4,10 @@ import {
 } from "@event-management/contracts/notifications";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
+  calculateServiceTotalMinor,
+  type ServiceRateUnit,
+} from "@event-management/contracts/catalog-service-terms";
+import {
   addUtcDays,
   insertIfNew,
   manilaInterval,
@@ -290,8 +294,6 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         name: pkg.name,
         description: pkg.description,
         fixed_price_minor: minor(pkg.price, "package"),
-        included_hours: null,
-        hourly_rate_minor: null,
         total_hours: null,
       },
       {
@@ -302,18 +304,33 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         name: catalog.venue.name,
         description: catalog.venue.description,
         fixed_price_minor: minor(catalog.venue.fixed_price_pesos, "venue"),
-        included_hours: null,
-        hourly_rate_minor: null,
         total_hours: null,
       },
       ...catalog.services
         .filter((service) => !catalog.includedServiceIds.has(service.id))
         .map((service) => {
-          if (
-            service.fixed_price_pesos === null &&
-            service.hourly_rate_pesos === null
-          )
-            throw new Error(`Missing price for seeded service ${service.id}`);
+          const hours = requestedHours[position];
+          const price = calculateServiceTotalMinor({
+            pricingMode: service.pricing_mode,
+            rateUnit: service.rate_unit as ServiceRateUnit | null,
+            basePriceMinor: BigInt(service.base_price_minor),
+            pax: null,
+            minutes: hours * 60,
+            includedPax: null,
+            includedMinutes: service.included_minutes,
+            extraPaxRateMinor: null,
+            extraHourRateMinor:
+              service.extra_hour_rate_minor === null
+                ? null
+                : BigInt(service.extra_hour_rate_minor),
+            maximumPax: service.maximum_pax,
+            maximumMinutes: service.maximum_minutes,
+          });
+
+          if (!price.ok)
+            throw new Error(
+              `Invalid price for seeded service ${service.id}: ${price.reason}`,
+            );
 
           return {
             item_type: "service" as const,
@@ -322,23 +339,14 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
             service_id: service.id,
             name: service.name,
             description: service.description,
-            fixed_price_minor: minor(service.fixed_price_pesos ?? 0, "service"),
-            included_hours: service.included_hours,
-            hourly_rate_minor:
-              service.hourly_rate_pesos === null
-                ? null
-                : minor(service.hourly_rate_pesos, "service hourly rate"),
-            total_hours: requestedHours[position],
+            fixed_price_minor: Number(price.totalMinor),
+            total_hours: hours,
           };
         }),
     ];
 
     const total = quoteItems.reduce(
-      (sum, item) =>
-        sum +
-        item.fixed_price_minor +
-        (item.hourly_rate_minor ?? 0) *
-          Math.max(0, (item.total_hours ?? 0) - (item.included_hours ?? 0)),
+      (sum, item) => sum + item.fixed_price_minor,
       0,
     );
 

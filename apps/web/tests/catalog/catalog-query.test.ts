@@ -50,7 +50,7 @@ test("service price filters preserve their pricing type and isolate cursor histo
   assert.equal(params.get("minPricePesos"), "0");
   assert.notEqual(
     catalogFilterScope("services", fixed),
-    catalogFilterScope("services", { ...fixed, pricingType: "hourly" }),
+    catalogFilterScope("services", { ...fixed, pricingType: "base_excess" }),
   );
   assert.notEqual(
     catalogFilterScope("services", { pricingType: "fixed" }),

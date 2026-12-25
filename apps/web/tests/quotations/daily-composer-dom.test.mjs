@@ -23,9 +23,7 @@ const item = {
   serviceId: "service-1",
   name: "DJ",
   description: null,
-  fixedPriceMinor: 100000,
-  hourlyRateMinor: 20000,
-  includedHours: 2,
+  fixedPriceMinor: 120000,
   totalHours: 3,
   sortOrder: 0,
 };

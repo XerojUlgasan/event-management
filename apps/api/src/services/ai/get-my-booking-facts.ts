@@ -183,10 +183,13 @@ export async function getBookingDetailsService({
               setup,
               venueName,
               packageName,
-              services: services.map(({ name, requestedHours }) => ({
-                name,
-                requestedHours,
-              })),
+              services: services.map(
+                ({ name, requestedHours, requestedPax }) => ({
+                  name,
+                  requestedHours,
+                  requestedPax,
+                }),
+              ),
             }),
           ),
         },

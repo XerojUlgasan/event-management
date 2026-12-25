@@ -3,8 +3,8 @@ import type { CatalogRecommendation } from "@event-management/contracts/messages
 import { packageImageSrc } from "../../lib/data/catalog/packages";
 import {
   priceLabel,
-  servicePricingLabels,
 } from "../../lib/utils/formatting/money";
+import { serviceListingLabels } from "../../lib/utils/catalog/organizer-catalog";
 import "../../styles/messages/catalog-recommendations.css";
 
 function RecommendationLink({
@@ -67,7 +67,7 @@ export function CatalogRecommendations({
           );
         }
 
-        const pricing = servicePricingLabels(recommendation);
+        const pricing = serviceListingLabels(recommendation);
 
         return (
           <li key={`${recommendation.type}-${recommendation.id}`}>

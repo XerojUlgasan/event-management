@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-canvas";
 
 const externalPostgres: Plugin = {
   name: "external-postgres",
@@ -40,32 +39,6 @@ const result = await build({
   conditions: ["import", "module", "default"],
   plugins: [
     externalPostgres,
-    {
-      name: "catalog-sample-photos",
-      setup(configured) {
-        configured.onLoad(
-          { filter: /sample-catalog-photos\.ts$/ },
-          async () => {
-            const photos: Record<string, string> = {};
-
-            for (const url of sampleCatalogPhotoPaths)
-              photos[url] = (
-                await readFile(path.resolve(apiRoot, `../web/public${url}`))
-              ).toString("base64");
-
-            return {
-              contents: `const photos = ${JSON.stringify(photos)};
-export const sampleCatalogPhotoPaths = Object.keys(photos);
-export async function readSampleCatalogPhoto(url) {
-  if (!Object.hasOwn(photos, url)) throw new Error("Unknown catalog sample photo");
-  return Buffer.from(photos[url], "base64");
-}`,
-              loader: "js",
-            };
-          },
-        );
-      },
-    },
     {
       name: "edge-environment",
       setup(configured) {

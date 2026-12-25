@@ -8,7 +8,7 @@ export function catalogKnowledgeDigest(value: string | Uint8Array) {
 
 // Version the exact preprocessing/model space so future changes require reindexing.
 export const catalogKnowledgePipeline =
-  "gemini-embedding-2:768:document-v1:webp-png-2048-v1";
+  "gemini-embedding-2:768:document-v2:webp-png-2048-v1";
 
 export function catalogKnowledgeSourceHash(
   content: string,

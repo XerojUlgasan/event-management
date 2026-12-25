@@ -2,7 +2,7 @@ import { authorizeManagedBooking } from "../../middleware/admin-organizer-access
 import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { packageHistorySnapshotSchema } from "../packages/schemas.js";
+import { publicSchema } from "../packages/schemas.js";
 import { idParams } from "./schemas.js";
 import { errors, json } from "./http.js";
 import { paginationQuerySchema } from "../../utils/pagination.js";
@@ -28,8 +28,8 @@ export const getAdminBookingPackageHistoryRoute = createRoute({
               actorId: z.string().uuid().nullable(),
               actorName: z.string().nullable(),
               action: z.string(),
-              before: packageHistorySnapshotSchema.nullable(),
-              after: packageHistorySnapshotSchema,
+              before: publicSchema.nullable(),
+              after: publicSchema,
               createdAt: z.string(),
             }),
           ),

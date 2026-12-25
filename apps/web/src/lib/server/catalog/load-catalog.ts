@@ -15,7 +15,7 @@ export function readCatalogFilters(
   const requestedPricing = params.get("pricingType");
   const pricingType =
     kind === "services" &&
-    (requestedPricing === "fixed" || requestedPricing === "hourly")
+    (requestedPricing === "fixed" || requestedPricing === "base_excess")
       ? requestedPricing
       : undefined;
   const priceRangeType = params.get("priceRangeType");

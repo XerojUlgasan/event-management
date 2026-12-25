@@ -38,6 +38,20 @@ import { ServiceEditor } from "../../../catalog/ServiceEditor";
 import { VenueEditor } from "./VenueEditor";
 import "../../../../styles/workspaces/organizer/catalog.css";
 
+const referenceOptions = (
+  items: OrganizerCatalogItem[],
+  collection: "services" | "venues",
+) =>
+  items
+    .filter((item) => item.collection === collection)
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      imageUrl: item.imageUrl,
+      location: item.location,
+      priceLabel: organizerListingPrice(item) ?? "Price on request",
+    }));
+
 const categories = [
   { value: "all", label: "All" },
   ...Object.entries(catalogCollections).map(([value, label]) => ({
@@ -399,6 +413,10 @@ function OrganizerCatalogContent({
                 content,
                 thumbnailMediaId,
               );
+          }}
+          references={{
+            services: referenceOptions(items ?? [], "services"),
+            venues: referenceOptions(items ?? [], "venues"),
           }}
         />
       )}

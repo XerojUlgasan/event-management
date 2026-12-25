@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { Kysely, PostgresDialect, sql } from "kysely";
+import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
 import {
   provisionTestOrganizer,
@@ -15,7 +15,6 @@ import {
   getMyPackageInputSchema,
   getMyPackageService,
 } from "../../src/services/ai/get-my-package.js";
-import { readCatalogSectionsService } from "../../src/services/catalog-canvas/read-catalog-sections.js";
 
 const database = `em_proposal_${randomUUID().replaceAll("-", "")}`;
 
@@ -127,22 +126,7 @@ async function conversation(
   ).id;
 }
 
-const widget = (type: "markdown" | "photo" | "service", extra: object) => ({
-  id: randomUUID(),
-  type,
-  x: 1,
-  y: 2,
-  w: 6,
-  h: 4,
-  markdown: "",
-  mediaId: null,
-  alt: "",
-  caption: "",
-  autoplay: false,
-  ...extra,
-});
-
-test("proposal is scoped to the authenticated conversation and reads current private canvas without truncation", async () => {
+test("proposal is scoped to the authenticated conversation and reads current private contents without truncation", async () => {
   const customerId = await user();
   const otherId = await user();
   const catalog = await db
@@ -172,43 +156,29 @@ test("proposal is scoped to the authenticated conversation and reads current pri
   const otherConversation = await conversation(customerId);
   const otherBooking = await booking(otherId, catalog);
   const foreignConversation = await conversation(otherId, otherBooking);
-  const media = await db
-    .insertInto("media_assets")
-    .values({ kind: "image", source: "sample", url: "/images/wedding.jpg" })
-    .returning("id")
-    .executeTakeFirstOrThrow();
   const service = await db
     .insertInto("services")
     .values({
       slug: `service-${randomUUID()}`,
       name: "Linked service",
       description: "",
-      hourly_rate_pesos: 50,
+      base_price_minor: "5000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const markdown = "😀".repeat(5000) + "é".repeat(10000);
-  const sections = [
-    {
-      id: randomUUID(),
-      title: "Private details",
-      widgets: [
-        widget("markdown", { markdown }),
-        widget("photo", {
-          y: 6,
-          mediaId: media.id,
-          alt: "Table",
-          caption: "Setup",
-        }),
-        widget("service", {
-          y: 10,
-          serviceId: service.id,
-          caption: "Music",
-          serviceTerms: { includedHours: 4, hourlyRatePesos: 75 },
-        }),
-      ],
-    },
-  ];
+  const note = "😀".repeat(500) + "é".repeat(1000);
+  const contents = {
+    inclusions: [
+      {
+        type: "service" as const,
+        service_id: service.id,
+        pax: 40,
+        minutes: 240,
+      },
+      { type: "note" as const, text: note },
+    ],
+    exclusions: ["Transport"],
+  };
   const updatedAt = new Date("2098-01-01T00:00:00.000Z");
   const custom = await db
     .insertInto("packages")
@@ -222,7 +192,7 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       custom_for_booking_request_id: bookingId,
       published_at: null,
       updated_at: updatedAt,
-      canvas: sql`${JSON.stringify(sections)}::jsonb`,
+      contents: JSON.stringify(contents),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -279,21 +249,8 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     updatedAt.toISOString(),
   );
   assert.equal("addonServices" in result.proposals[0]!.proposal, false);
-  assert.deepEqual(
-    result.proposals[0]!.proposal.sections[0].widgets[2].serviceTerms,
-    {
-      includedHours: 4,
-      hourlyRatePesos: 75,
-    },
-  );
-  assert.deepEqual(
-    result.proposals[0]!.proposal.sections,
-    await readCatalogSectionsService(db, { kind: "package", id: custom.id }),
-  );
-  assert.equal(
-    result.proposals[0]!.proposal.sections[0].widgets[0].markdown,
-    markdown,
-  );
+  assert.deepEqual(result.proposals[0]!.proposal.contents, contents);
+  assert.equal("sections" in result.proposals[0]!.proposal, false);
   assert.deepEqual(
     await getMyPackageService({
       db,
@@ -325,7 +282,10 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     .updateTable("packages")
     .set({
       name: "Saved edit",
-      canvas: sql`${JSON.stringify([{ ...sections[0], widgets: [widget("markdown", { markdown: "Edited text" })] }])}::jsonb`,
+      contents: JSON.stringify({
+        inclusions: [{ type: "note", text: "Edited text" }],
+        exclusions: [],
+      }),
     })
     .where("id", "=", custom.id)
     .execute();
@@ -340,10 +300,9 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     throw new Error("Expected updated proposal");
 
   assert.equal(refreshed.proposals[0]!.proposal.name, "Saved edit");
-  assert.equal(
-    refreshed.proposals[0]!.proposal.sections[0].widgets[0].markdown,
-    "Edited text",
-  );
+  assert.deepEqual(refreshed.proposals[0]!.proposal.contents.inclusions, [
+    { type: "note", text: "Edited text" },
+  ]);
 });
 
 test("unprepared inquiries and strict empty input are explicit", async () => {
@@ -402,9 +361,10 @@ test("booking facts omit private service notes and read each day's saved quotati
       name: "Music",
       slug: `music-${randomUUID()}`,
       description: "Music",
-      fixed_price_pesos: 5000,
-      included_hours: 4,
-      hourly_rate_pesos: 500,
+      pricing_mode: "base_excess",
+      base_price_minor: "500000",
+      included_minutes: 240,
+      extra_hour_rate_minor: "50000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -452,9 +412,8 @@ test("booking facts omit private service notes and read each day's saved quotati
         item_type: "service",
         service_id: service.id,
         name: "Original music",
-        fixed_price_minor: 500000,
-        included_hours: 4,
-        hourly_rate_minor: 50000,
+        // The saved line amount already includes hours past the included four.
+        fixed_price_minor: hours > 4 ? 600000 : 500000,
         total_hours: hours,
         sort_order: 0,
       })
@@ -469,7 +428,7 @@ test("booking facts omit private service notes and read each day's saved quotati
 
   await db
     .updateTable("services")
-    .set({ name: "New music", fixed_price_pesos: 7500 })
+    .set({ name: "New music", base_price_minor: "750000" })
     .where("id", "=", service.id)
     .execute();
 
@@ -490,11 +449,15 @@ test("booking facts omit private service notes and read each day's saved quotati
     [
       {
         date: "2099-01-01",
-        services: [{ name: "New music", requestedHours: 6 }],
+        services: [
+          { name: "New music", requestedHours: 6, requestedPax: null },
+        ],
       },
       {
         date: "2099-01-02",
-        services: [{ name: "New music", requestedHours: 3 }],
+        services: [
+          { name: "New music", requestedHours: 3, requestedPax: null },
+        ],
       },
     ],
   );

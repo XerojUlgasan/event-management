@@ -93,7 +93,7 @@ before(async () => {
   );
   serviceId = randomUUID();
   await pool.query(
-    "insert into services (id, organizer_id, slug, name, description, fixed_price_pesos, included_hours, hourly_rate_pesos) values ($1,$2,$3,'DJ','Music',5000,4,500)",
+    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor) values ($1,$2,$3,'DJ','Music','base_excess',500000,240,50000)",
     [serviceId, testOrganizerId, `dj-${serviceId}`],
   );
 });

@@ -7,7 +7,6 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Pool } from "pg";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import fixtures from "../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { seedAssetUpload } from "../src/db/seed/asset-upload.js";
@@ -143,12 +142,10 @@ async function ids() {
   }
 
   for (const table of ["packages", "services", "venues"]) {
-    const result = await pool.query<{ id: string; canvas: unknown }>(
-      `SELECT id, canvas FROM ${table} ORDER BY id`,
+    const result = await pool.query<{ row: string }>(
+      `SELECT to_jsonb(t)::text AS row FROM ${table} t ORDER BY id`,
     );
-    snapshot[`${table}_canvas`] = result.rows.map((row) =>
-      JSON.stringify([row.id, row.canvas]),
-    );
+    snapshot[`${table}_rows`] = result.rows.map(({ row }) => row);
   }
 
   return snapshot;
@@ -180,30 +177,15 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
       `${venue.name} needs a demo price`,
     );
 
-    const widgets = storedSectionsSchema
-      .parse(venue.canvas)
-      .flatMap((section) => section.widgets);
+    assert.ok((venue.description ?? "").length > 100);
+    assert.equal(venue.gallery_media_ids.length, 2);
+    assert.ok(venue.gallery_media_ids.includes(venue.thumbnail_media_id!));
 
-    assert.ok(
-      widgets.some(
-        (widget) => widget.type === "markdown" && widget.markdown.length > 100,
-      ),
-    );
-
-    const photos = widgets.filter((widget) => widget.type === "photo");
-
-    assert.equal(photos.length, 2);
-    assert.ok(
-      photos.some((photo) => photo.mediaId === venue.thumbnail_media_id),
-    );
-
-    for (const photo of photos) {
-      assert.ok(photo.alt.trim());
-      assert.ok(photo.mediaId);
+    for (const mediaId of venue.gallery_media_ids) {
       const media = await db
         .selectFrom("media_assets")
         .selectAll()
-        .where("id", "=", photo.mediaId)
+        .where("id", "=", mediaId)
         .executeTakeFirstOrThrow();
       assert.equal(media.organizer_id, venue.organizer_id);
       assert.equal(media.source, "upload");
@@ -211,7 +193,7 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
         media.storage_key &&
           media.storage_key.startsWith(`venues/${venue.id}/images/`),
       );
-      const response = await app.request(`/v1/catalog-media/${photo.mediaId}`);
+      const response = await app.request(`/v1/catalog-media/${mediaId}`);
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("content-type"), "image/jpeg");
       const bytes = Buffer.from(await response.arrayBuffer());
@@ -224,18 +206,11 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
   assert.equal(checksums.size, 6);
 
   const [venue] = seededVenues;
-  const canvas = storedSectionsSchema.parse(venue.canvas);
   const thumbnailId = venue.thumbnail_media_id;
   assert.ok(thumbnailId);
 
-  const galleryPhoto = canvas
-    .flatMap((section) => section.widgets)
-    .find(
-      (widget) => widget.type === "photo" && widget.mediaId !== thumbnailId,
-    );
+  const galleryId = venue.gallery_media_ids.find((id) => id !== thumbnailId);
 
-  assert.ok(galleryPhoto?.type === "photo");
-  const galleryId = galleryPhoto.mediaId;
   assert.ok(galleryId);
   const otherOrganizer = randomUUID();
   await db
@@ -262,16 +237,9 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
   assert.notEqual(otherVenue.id, venue.id);
   assert.notEqual(otherVenue.thumbnail_media_id, thumbnailId);
 
-  const editedCanvas = canvas.map((section) => ({
-    ...section,
-    widgets: section.widgets.filter(
-      (widget) => widget.type !== "photo" || widget.mediaId !== thumbnailId,
-    ),
-  }));
-
-  await pool.query("UPDATE venues SET canvas=$2 WHERE id=$1", [
+  await pool.query("UPDATE venues SET gallery_media_ids=$2 WHERE id=$1", [
     venue.id,
-    JSON.stringify(editedCanvas),
+    [galleryId],
   ]);
   assert.equal(
     (await app.request(`/v1/catalog-media/${thumbnailId}`)).status,
@@ -323,13 +291,13 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
     edited,
   );
 
-  await pool.query("UPDATE venues SET canvas=$2 WHERE id=$1", [
+  await pool.query("UPDATE venues SET gallery_media_ids=$2 WHERE id=$1", [
     otherVenue.id,
-    JSON.stringify(canvas),
+    [thumbnailId, galleryId],
   ]);
 
   for (const id of [thumbnailId, galleryId]) {
-    // The archived venue retains its photos. A published cross-organizer canvas cannot serve them.
+    // The archived venue retains its photos. A published cross-organizer gallery cannot serve them.
     assert.equal((await app.request(`/v1/catalog-media/${id}`)).status, 404);
     assert.ok(await hasCatalogMediaReferenceData(db, id));
   }
@@ -468,7 +436,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     await applyMigrations(rolloutPool);
     const originalWrites = storage.writes;
     await assert.rejects(
-      runSeed(rolloutDatabase, ["--legacy"]),
+      runSeed(rolloutDatabase, ["--unknown"]),
       /Usage: pnpm db:seed/,
     );
     assert.equal(
@@ -516,6 +484,50 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     await rolloutPool.query("DELETE FROM organizers");
 
     await runSeed(rolloutDatabase);
+
+    // Every seeded listing carries the structured data the public pages show.
+    const incomplete = (
+      await rolloutPool.query(`
+      SELECT slug FROM packages
+      WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
+        OR jsonb_array_length(addons) NOT BETWEEN 1 AND 2
+        OR jsonb_array_length(contents -> 'inclusions') = 0
+        OR jsonb_array_length(contents -> 'exclusions') = 0
+        OR venue_id IS NULL
+      UNION ALL
+      SELECT slug FROM services
+      WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
+        OR (minimum_pax IS NULL AND pricing_mode <> 'rate') OR maximum_pax IS NULL
+      UNION ALL
+      SELECT slug FROM venues
+      WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
+        OR jsonb_array_length(house_rules) = 0
+        OR setup_minutes IS NULL OR cleanup_minutes IS NULL
+    `)
+    ).rows;
+    assert.deepEqual(incomplete, []);
+
+    const packageCounts = await rolloutPool.query(`
+      SELECT count(*)::int AS packages,
+        count(*) FILTER (WHERE price > 0)::int AS priced,
+        sum(cardinality(gallery_media_ids))::int AS photos,
+        sum((SELECT count(*) FROM jsonb_array_elements(contents -> 'inclusions') i
+          WHERE i ->> 'type' = 'service'
+            AND EXISTS (SELECT 1 FROM services s WHERE s.id::text = i ->> 'service_id'
+              AND s.organizer_id = p.organizer_id)))::int AS service_inclusions,
+        sum((SELECT count(*) FROM jsonb_array_elements(contents -> 'inclusions') i
+          WHERE i ->> 'type' = 'item'))::int AS item_inclusions
+      FROM packages p
+    `);
+    assert.deepEqual(packageCounts.rows, [
+      {
+        packages: 6,
+        priced: 6,
+        photos: 18,
+        service_inclusions: 6,
+        item_inclusions: 12,
+      },
+    ]);
 
     assert.deepEqual(
       (
@@ -780,12 +792,9 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     const amounts = await rolloutPool.query(`
       SELECT q.id, o.slug, d.status, count(i.id)::int AS item_count,
         sum(CASE WHEN i.item_type = 'discount' THEN -1 ELSE 1 END *
-          (i.fixed_price_minor + CASE WHEN i.item_type = 'service' AND i.hourly_rate_minor IS NOT NULL
-            THEN greatest(0, i.total_hours - coalesce(i.included_hours, 0)) * i.hourly_rate_minor
-            ELSE 0 END))::text AS total_minor,
+          i.fixed_price_minor)::text AS total_minor,
         json_agg(json_build_object('type', i.item_type, 'fixed', i.fixed_price_minor::text,
-          'included', i.included_hours::text, 'hours', i.total_hours::text,
-          'rate', i.hourly_rate_minor::text) ORDER BY i.sort_order) AS items
+          'hours', i.total_hours::text) ORDER BY i.sort_order) AS items
       FROM event_days_quotations q JOIN event_days_quotations_items i ON i.quotation_id = q.id
       JOIN booking_quotations h ON h.id = q.booking_quotation_id
       JOIN event_days d ON d.id = q.event_day_id
@@ -810,17 +819,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       let total = 0n;
 
       for (const item of quote.items) {
-        let line = BigInt(item.fixed);
-
-        if (item.type === "service" && item.rate !== null) {
-          assert.match(item.hours, /^\d+(?:\.0+)?$/);
-          assert.match(item.included ?? "0", /^\d+(?:\.0+)?$/);
-          const hours = BigInt(item.hours.split(".")[0]);
-          const included = BigInt((item.included ?? "0").split(".")[0]);
-          line +=
-            (hours > included ? hours - included : 0n) * BigInt(item.rate);
-        }
-
+        const line = BigInt(item.fixed);
         total += item.type === "discount" ? -line : line;
       }
 
@@ -838,11 +837,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       SELECT q.id FROM event_days_quotations q
       JOIN event_days_package p ON p.event_day_id = q.event_day_id
       JOIN packages pkg ON pkg.id = p.package_id
-      CROSS JOIN LATERAL jsonb_array_elements(pkg.canvas) section
-      CROSS JOIN LATERAL jsonb_array_elements(section -> 'widgets') widget
+      CROSS JOIN LATERAL jsonb_array_elements(pkg.contents -> 'inclusions') inclusion
       JOIN event_days_services s ON s.event_day_id = q.event_day_id
-        AND widget ->> 'serviceId' = s.service_id::text
-      WHERE widget ->> 'type' = 'service'
+        AND inclusion ->> 'service_id' = s.service_id::text
+      WHERE inclusion ->> 'type' = 'service'
         AND NOT EXISTS (SELECT 1 FROM event_days_quotations_items i
           WHERE i.quotation_id = q.id AND i.service_id = s.service_id)
     `);
@@ -880,8 +878,8 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       HAVING jsonb_array_length(b.rule_snapshot->'selections'->'services') = count(*)
         AND b.rule_snapshot->'selections'->'services' @> jsonb_agg(jsonb_build_object(
           'serviceId', service.id, 'name', service.name, 'included',
-          pkg.canvas @> jsonb_build_array(jsonb_build_object('widgets', jsonb_build_array(
-            jsonb_build_object('type', 'service', 'serviceId', service.id))))))
+          pkg.contents -> 'inclusions' @> jsonb_build_array(
+            jsonb_build_object('type', 'service', 'service_id', service.id))))
     `);
     assert.equal(pinnedSelections.rowCount, 3);
 
@@ -908,7 +906,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       },
     ]);
 
-    const snapshot = async (includeUsers = true) => {
+    const snapshot = async () => {
       const rows = [];
 
       for (const table of [
@@ -917,8 +915,6 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         "organizer_memberships",
         "business_information",
       ]) {
-        if (table === "users" && !includeUsers) continue;
-
         rows.push(
           (
             await rolloutPool.query(
@@ -934,75 +930,22 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     const accountIdentity = () =>
       rolloutPool.query("SELECT id, email, role FROM users ORDER BY id");
 
-    const beforeUpgrade = await accountIdentity();
-    const linkedRows = await snapshot(false);
+    const firstAccounts = (await accountIdentity()).rows;
+
+    for (const { id, email } of firstAccounts)
+      assert.equal(id, scenarioId(`rollout:account:${email}`));
+
+    // A second run of an untouched rollout succeeds without duplicates.
+    const firstRun = await snapshot();
+    const afterFirstWrites = storage.writes;
+    await runSeed(rolloutDatabase);
+    assert.deepEqual(await snapshot(), firstRun);
+    assert.equal(storage.writes, afterFirstWrites);
+
     const { hashPassword } = await import("../src/utils/password.js");
-    const legacyHash = await hashPassword(
+    const editedHash = await hashPassword(
       randomBytes(24).toString("base64url"),
     );
-
-    const legacyAddresses = [
-      [
-        "superadmin1@gmail.com",
-        "super-admin@salikha.example.test",
-        "super_admin",
-      ],
-      ["admin1@gmail.com", "amac-admin@salikha.example.test", "admin"],
-      ["admin2@gmail.com", "dapithapon-admin@salikha.example.test", "admin"],
-      ["admin3@gmail.com", "luntian-admin@salikha.example.test", "admin"],
-      ...Array.from({ length: 10 }, (_, index) => {
-        const number = index + 1;
-
-        return [
-          `customer${number}@gmail.com`,
-          `customer${String(number).padStart(2, "0")}@salikha.example.test`,
-          "customer",
-        ];
-      }),
-    ];
-
-    for (const [email, legacyEmail, role] of legacyAddresses) {
-      const id = scenarioId(`rollout:account:${legacyEmail}`);
-      assert.deepEqual(
-        beforeUpgrade.rows.find((row) => row.email === email),
-        { id, email, role },
-      );
-      await rolloutPool.query(
-        "UPDATE users SET email = $1, password_hash = $2 WHERE id = $3",
-        [legacyEmail, legacyHash, id],
-      );
-    }
-
-    await rolloutPool.query(
-      "INSERT INTO users (email, firebase_uid) VALUES (' CUSTOMER10@GMAIL.COM ', 'legacy-upgrade-collision')",
-    );
-    const withCollision = await snapshot();
-    const afterFirstWrites = storage.writes;
-    await assert.rejects(
-      runSeed(rolloutDatabase),
-      /duplicate key value violates unique constraint/,
-    );
-    assert.deepEqual(await snapshot(), withCollision);
-    assert.equal(storage.writes, afterFirstWrites);
-    await rolloutPool.query(
-      "DELETE FROM users WHERE firebase_uid = 'legacy-upgrade-collision'",
-    );
-
-    await runSeed(rolloutDatabase);
-    assert.deepEqual((await accountIdentity()).rows, beforeUpgrade.rows);
-    assert.deepEqual(await snapshot(false), linkedRows);
-    assert.equal(storage.writes, afterFirstWrites);
-
-    for (const { password_hash } of (
-      await rolloutPool.query<{ password_hash: string }>(
-        "SELECT password_hash FROM users",
-      )
-    ).rows) {
-      assert.equal(
-        await verifyPassword(password_hash, fixtures.password),
-        true,
-      );
-    }
 
     await rolloutPool.query(
       "UPDATE organizers SET slug = 'amac-edited' WHERE id = $1",
@@ -1018,11 +961,11 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     );
     await rolloutPool.query(
       "UPDATE users SET email = 'edited@example.test', password_hash = $1 WHERE email = 'admin1@gmail.com'",
-      [legacyHash],
+      [editedHash],
     );
     await rolloutPool.query(
       "UPDATE users SET password_hash = $1 WHERE email = 'customer1@gmail.com'",
-      [legacyHash],
+      [editedHash],
     );
     await rolloutPool.query(
       "INSERT INTO users (email, firebase_uid) VALUES ('unrelated@example.test', 'unrelated-retry-test')",

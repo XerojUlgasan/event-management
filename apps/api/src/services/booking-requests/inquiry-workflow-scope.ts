@@ -87,14 +87,21 @@ export function feasibilityScope(
 
   return [
     ...schedule,
-    ...day.services.flatMap(({ serviceId, name, requestedHours, notes }) => [
-      scopeDetail(
-        name,
-        requestedHours == null ? "Hours not specified" : `${requestedHours} h`,
-        serviceId,
-      ),
-      ...(notes ? [scopeDetail(`${name} notes`, notes)] : []),
-    ]),
+    ...day.services.flatMap(
+      ({ serviceId, name, requestedHours, requestedPax, notes }) => [
+        scopeDetail(
+          name,
+          requestedHours == null
+            ? "Hours not specified"
+            : `${requestedHours} h`,
+          serviceId,
+        ),
+        ...(requestedPax != null
+          ? [scopeDetail(`${name} pax`, requestedPax)]
+          : []),
+        ...(notes ? [scopeDetail(`${name} notes`, notes)] : []),
+      ],
+    ),
   ];
 }
 

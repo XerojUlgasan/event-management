@@ -28,56 +28,6 @@
   font-size: 12px;
   font-weight: 400;
 }
-.choice-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.choice-card {
-  position: relative;
-  overflow: hidden;
-  display: block;
-  border: 1px solid var(--border-default);
-  border-radius: 10px;
-  background: var(--surface-base);
-  cursor: pointer;
-}
-.choice-card:has(input:focus-visible),
-.choice-service:has(input:focus-visible) {
-  outline: 2px solid var(--brand-charcoal);
-  outline-offset: 2px;
-}
-.choice-card.is-selected,
-.choice-service.is-selected {
-  border-color: var(--brand-charcoal);
-  box-shadow: 0 0 0 1px var(--brand-charcoal);
-}
-.choice-card input {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  accent-color: var(--brand-charcoal);
-  width: 18px;
-  height: 18px;
-}
-.choice-card img {
-  display: block;
-  width: 100%;
-  height: 92px;
-  object-fit: cover;
-}
-.choice-card-copy {
-  display: grid;
-  gap: 4px;
-  padding: 11px;
-}
-.choice-card strong,
-.choice-service strong {
-  font-size: 14px;
-  line-height: 1.3;
-}
-.choice-card small,
-.choice-service small,
 .choice-hint {
   color: var(--text-muted);
   font-size: 12px;
@@ -86,60 +36,36 @@
 .choice-hint {
   margin: -3px 0 12px;
 }
-.choice-services {
+.choice-selected {
   display: grid;
   gap: 9px;
+  margin-top: 16px;
 }
-.choice-service {
+.choice-selected h3,
+.choice-selected h4 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.choice-selected-service {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--surface-base);
-  overflow: hidden;
 }
-.choice-service-select {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  cursor: pointer;
+.choice-selected-service .booking-note-trigger {
+  justify-self: start;
 }
-.choice-service-select input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  accent-color: var(--brand-charcoal);
-}
-.choice-service-select img {
-  flex: none;
-  width: 55px;
-  height: 50px;
-  border-radius: 6px;
-  object-fit: cover;
-}
-.choice-service-select > span {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-.choice-service > .booking-note-trigger {
-  margin-inline-end: 0.625rem;
-}
-.choice-service > .booking-note-panel {
-  grid-row: 3;
-  padding: 0 12px 12px;
+.choice-selected-service .booking-note-panel {
   font-size: 13px;
 }
 .choice-service-fields {
-  grid-column: 1 / -1;
-  grid-row: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  padding: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
 .choice-service-fields .ui-field {
@@ -151,65 +77,6 @@
   font-size: 13px;
   margin: 8px 0 0;
 }
-@media (max-width: 460px) {
-  .choice-grid {
-    grid-template-columns: 1fr;
-  }
-  .choice-card {
-    display: flex;
-    align-items: stretch;
-  }
-  .choice-card img {
-    width: 82px;
-    height: auto;
-    min-height: 82px;
-  }
-  .choice-card-copy {
-    padding-right: 34px;
-  }
-
-  .choice-service-select img {
-    width: 42px;
-    height: 42px;
-  }
-}
 .choice-group > .ui-search-field {
   margin-bottom: 12px;
-}
-.choice-card-select {
-  display: block;
-  cursor: pointer;
-}
-.choice-art {
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  background: var(--surface-muted);
-}
-.choice-card .choice-art {
-  width: 100%;
-  height: 92px;
-}
-.choice-service .choice-art {
-  flex: none;
-  width: 55px;
-  height: 50px;
-  border-radius: 6px;
-}
-.choice-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-@media (max-width: 460px) {
-  .choice-card-select {
-    display: flex;
-    align-items: stretch;
-  }
-  .choice-card .choice-art {
-    width: 82px;
-    min-height: 82px;
-    height: auto;
-    flex: none;
-  }
 }

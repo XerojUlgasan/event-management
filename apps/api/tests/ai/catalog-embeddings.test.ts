@@ -29,16 +29,10 @@ import { refreshCatalogEmbeddingsService } from "../../src/services/ai/workflows
 import { runOneBackgroundJob } from "../../src/services/background-jobs/run-one-background-job.js";
 import { claimJobData } from "../../src/data/background-jobs/claim-job.js";
 import { finishJobData } from "../../src/data/background-jobs/finish-job.js";
-import { readCatalogEmbeddingImage } from "../../src/services/ai/retrieval/read-catalog-embedding-image.js";
 import { loadCatalogKnowledge } from "../../src/services/ai/load-catalog-knowledge.js";
 import { syncCatalogKnowledge } from "../../src/services/ai/workflows/sync-catalog-knowledge.js";
-import {
-  sectionsSchema,
-  type Content,
-} from "../../src/controllers/packages/schemas.js";
+import type { Content } from "../../src/controllers/packages/schemas.js";
 import type { ServiceContent } from "../../src/controllers/services/schemas.js";
-import type { Selectable } from "kysely";
-import type { MediaAssets } from "../../src/db/types.js";
 import { localR2Fetch, r2Fixture } from "../helpers/r2-fixture.js";
 import { setTestConfig } from "../helpers/set-test-config.js";
 import { grantLegacyAdmin } from "../helpers/legacy-admin-fixture.js";
@@ -50,7 +44,6 @@ import {
 const database = `em_catalog_embeddings_${randomUUID().replaceAll("-", "")}`;
 
 const embeddingModel = "google/gemini-embedding-2";
-const samplePhotoUrl = "/images/wedding.jpg";
 
 const uploadedPhotoBytes = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4,
@@ -163,62 +156,6 @@ afterEach(async () => {
   if (db) await db.deleteFrom("background_jobs").execute();
 });
 
-function mediaWidget(
-  id: string,
-  mediaId: string,
-  values: { alt: string; caption?: string; x?: number; y?: number },
-) {
-  return {
-    id,
-    type: "photo",
-    x: values.x ?? 0,
-    y: values.y ?? 0,
-    w: 6,
-    h: 5,
-    markdown: "",
-    mediaId,
-    alt: values.alt,
-    caption: values.caption ?? "",
-    autoplay: false,
-  };
-}
-
-function markdownWidget(id: string, markdown: string, x = 0, y = 0) {
-  return {
-    id,
-    type: "markdown",
-    x,
-    y,
-    w: 12,
-    h: 4,
-    markdown,
-    mediaId: null,
-    alt: "",
-    caption: "",
-    autoplay: false,
-  };
-}
-
-function videoWidget(id: string, mediaId: string) {
-  return {
-    id,
-    type: "video",
-    x: 0,
-    y: 9,
-    w: 12,
-    h: 6,
-    markdown: "",
-    mediaId,
-    alt: "",
-    caption: "Video content is excluded",
-    autoplay: false,
-  };
-}
-
-function section(title: string, widgets: unknown[]) {
-  return { id: randomUUID(), title, widgets };
-}
-
 async function createPackageRow(options: { name: string; archived?: boolean }) {
   const row = await getDb()
     .insertInto("packages")
@@ -244,9 +181,7 @@ async function createServiceRow(options: { name: string; archived?: boolean }) {
       slug: `${options.name.toLowerCase().replaceAll(" ", "-")}-${randomUUID()}`,
       name: options.name,
       description: `Description for ${options.name}`,
-      hourly_rate_pesos: 800,
-      fixed_price_pesos: null,
-      included_hours: null,
+      base_price_minor: "80000",
       archived_at: options.archived ? new Date() : null,
     })
     .returning("id")
@@ -285,118 +220,22 @@ async function createCustomPackageRow(name: string) {
   return row.id;
 }
 
-async function createMediaAsset(source: "sample" | "upload") {
-  const id = randomUUID();
-  await getDb()
-    .insertInto("media_assets")
-    .values({
-      id,
-      kind: "image",
-      source,
-      url: source === "sample" ? samplePhotoUrl : null,
-      storage_key: source === "upload" ? `catalog-media/${id}` : null,
-      mime_type: source === "upload" ? "image/png" : "image/jpeg",
-      byte_size: source === "upload" ? uploadedPhotoBytes.length : null,
-      created_by: null,
-    })
-    .execute();
-
-  return id;
-}
-
-async function setCanvas(owner: CatalogKnowledgeOwner, sections: unknown[]) {
-  const table = owner.kind === "package" ? "packages" : "services";
-  await getDb()
-    .updateTable(table)
-    .set({ canvas: sql`${JSON.stringify(sections)}::jsonb` })
-    .where("id", "=", owner.id)
-    .executeTakeFirstOrThrow();
-}
-
-function packageContent(name: string, markdown = "Package details") {
+function packageContent(name: string, note = "Package details") {
   return {
     name,
     description: `${name} description`,
     maxGuests: 40,
     price: { kind: "fixed", currency: "PHP", amountMinor: 150000 },
-    sections: [
-      {
-        id: randomUUID(),
-        title: "Celebration",
-        widgets: [
-          {
-            id: randomUUID(),
-            type: "photo",
-            x: 0,
-            y: 0,
-            w: 6,
-            h: 5,
-            markdown: "",
-            media: { kind: "image", source: "sample", url: samplePhotoUrl },
-            alt: `${name} table setting`,
-            caption: "",
-            autoplay: false,
-          },
-          {
-            id: randomUUID(),
-            type: "markdown",
-            x: 0,
-            y: 5,
-            w: 12,
-            h: 4,
-            markdown,
-            media: null,
-            alt: "",
-            caption: "",
-            autoplay: false,
-          },
-        ],
-      },
-    ],
+    contents: { inclusions: [{ type: "note", text: note }], exclusions: [] },
   } satisfies Content;
 }
 
-function serviceContent(name: string, markdown = "Service details") {
+function serviceContent(name: string, details = "Service details") {
   return {
     name,
-    description: `${name} description`,
-    hourlyRatePesos: 800,
-    fixedPricePesos: null,
-    includedHours: null,
-    sections: [
-      {
-        id: randomUUID(),
-        title: "Service details",
-        widgets: [
-          {
-            id: randomUUID(),
-            type: "photo",
-            x: 0,
-            y: 0,
-            w: 6,
-            h: 5,
-            markdown: "",
-            media: { kind: "image", source: "sample", url: samplePhotoUrl },
-            alt: `${name} photo`,
-            caption: "",
-            autoplay: false,
-          },
-          {
-            id: randomUUID(),
-            type: "markdown",
-            x: 0,
-            y: 5,
-            w: 12,
-            h: 4,
-            markdown,
-            media: null,
-            alt: "",
-            caption: "",
-            autoplay: false,
-          },
-        ],
-      },
-    ],
+    description: `${name} description. ${details}`,
+    pricingMode: "fixed",
+    basePriceMinor: 80000,
   } satisfies ServiceContent;
 }
 
@@ -636,7 +475,7 @@ test("manual replay preserves a failing owner job and its backoff", async () => 
   }
 });
 
-test("admin submits all pending owners without provider configuration and workers index text and photos", async () => {
+test("admin submits all pending owners without provider configuration and workers index text", async () => {
   const app = new OpenAPIHono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("db", getDb());
@@ -718,10 +557,6 @@ test("admin submits all pending owners without provider configuration and worker
     name: "Index archived",
     archived: true,
   });
-  const media = await createMediaAsset("upload");
-  await setCanvas({ kind: "service", id: first }, [
-    section("Photos", [mediaWidget(randomUUID(), media, { alt: "Fixture" })]),
-  ]);
   const apiKey = process.env.AI_GATEWAY_API_KEY;
   const storageKey = process.env.R2_SECRET_ACCESS_KEY;
   setTestConfig({ AI_GATEWAY_API_KEY: undefined });
@@ -804,14 +639,14 @@ test("admin submits all pending owners without provider configuration and worker
     await drainCatalogJobs(getDb());
     assert.equal(
       (await knowledgeRows({ kind: "service", id: first })).length,
-      2,
+      1,
     );
     assert.equal(
       (await knowledgeRows({ kind: "service", id: archived })).length,
       0,
     );
-    assert.equal(gatewayCalls.length, 3);
-    assert.equal(storageRequests, 1);
+    assert.equal(gatewayCalls.length, 2);
+    assert.equal(storageRequests, 0);
     const search = await searchCatalogKnowledgeService(getDb(), "fixture");
     assert.ok(search.results.some((item) => item.listing.id === first));
     const done = await request({}, admin);
@@ -849,7 +684,7 @@ test("discovery submits a large catalog and recovers after an owner transaction 
         name: `Fixture ${id}`,
         slug: `fixture-${id}`,
         description: "Fixture",
-        hourly_rate_pesos: 1,
+        base_price_minor: "100",
       })),
     )
     .execute();
@@ -923,9 +758,6 @@ test("discovery selects missing, partial, stale, and withdrawn owners and skips 
     archived: true,
   });
   const custom = await createCustomPackageRow("Discovery custom");
-  await setCanvas({ kind: "service", id: withdrawn }, [
-    section("Removed", [markdownWidget(randomUUID(), "Removed")]),
-  ]);
 
   for (const id of [current, partial, stale, withdrawn]) {
     await refreshCatalogEmbeddingsService({
@@ -934,10 +766,22 @@ test("discovery selects missing, partial, stale, and withdrawn owners and skips 
     });
   }
 
-  await setCanvas({ kind: "service", id: partial }, [
-    section("New", [markdownWidget(randomUUID(), "New")]),
-  ]);
-  await setCanvas({ kind: "service", id: withdrawn }, []);
+  await getDb()
+    .updateTable("services")
+    .set({ description: "Discovery partial edited" })
+    .where("id", "=", partial)
+    .execute();
+  await getDb()
+    .insertInto("catalog_knowledge")
+    .values({
+      service_id: withdrawn,
+      package_id: null,
+      chunk_key: "photo:removed",
+      content_markdown: "Removed photo",
+      content_hash: "removed",
+      media_id: null,
+    })
+    .execute();
   await getDb()
     .updateTable("catalog_knowledge")
     .set({ embedding_model: "old-model" })
@@ -988,6 +832,9 @@ test("discovery selects missing, partial, stale, and withdrawn owners and skips 
     await getDb().deleteFrom("catalog_knowledge").execute();
     await getDb().deleteFrom("background_jobs").execute();
     await getDb().deleteFrom("packages").where("id", "=", custom).execute();
+    await getDb().deleteFrom("event_days_services").execute();
+    await getDb().deleteFrom("event_days_package").execute();
+    await getDb().deleteFrom("event_days").execute();
     await getDb().deleteFrom("booking_requests").execute();
     await getDb().deleteFrom("packages").execute();
   }
@@ -1004,7 +851,7 @@ test("cancellation rolls back the active submission and preserves its committed 
         name: `Cancel ${id}`,
         slug: `cancel-${id}`,
         description: "Fixture",
-        hourly_rate_pesos: 1,
+        base_price_minor: "100",
       })),
     )
     .execute();
@@ -1386,7 +1233,7 @@ test("owner is reassessed after waiting for indexing, archival, or deletion", as
   }
 });
 
-test("embeds only eligible catalog owners with text and actual sample/upload images", async () => {
+test("embeds only eligible catalog owners with structured text", async () => {
   setGatewayHandler();
   const packageId = await createPackageRow({ name: "Eligible package" });
   const activeServiceId = await createServiceRow({ name: "Active service" });
@@ -1399,54 +1246,19 @@ test("embeds only eligible catalog owners with text and actual sample/upload ima
     name: "Archived package",
     archived: true,
   });
-
-  const sampleMediaId = await createMediaAsset("sample");
-  const uploadedMediaId = await createMediaAsset("upload");
-  const sampleWidgetId = randomUUID();
-  const uploadedWidgetId = randomUUID();
-  const packageMarkdownWidgetId = randomUUID();
-  const videoMediaId = randomUUID();
   await getDb()
-    .insertInto("media_assets")
-    .values({
-      id: videoMediaId,
-      kind: "video",
-      source: "upload",
-      url: null,
-      storage_key: `catalog-media/${videoMediaId}`,
-      mime_type: "video/mp4",
-      byte_size: 20,
-      created_by: null,
+    .updateTable("packages")
+    .set({
+      contents: JSON.stringify({
+        inclusions: [{ type: "item", name: "Arch", quantity: 1, unit: "item" }],
+        exclusions: ["Transport"],
+      }),
+      addons: JSON.stringify([
+        { id: "lights", label: "Lights", unit: "item", priceMinor: 50000 },
+      ]),
     })
+    .where("id", "=", packageId)
     .execute();
-  await setCanvas({ kind: "package", id: packageId }, [
-    section("Reception", [
-      videoWidget(randomUUID(), videoMediaId),
-      markdownWidget(
-        packageMarkdownWidgetId,
-        "Markdown from the reception section.",
-        0,
-        2,
-      ),
-      mediaWidget(sampleWidgetId, sampleMediaId, {
-        alt: "Sample garden arch",
-        caption: "Sample photo caption",
-        x: 0,
-        y: 0,
-      }),
-      mediaWidget(uploadedWidgetId, uploadedMediaId, {
-        alt: "Uploaded table setting",
-        caption: "Uploaded photo caption",
-        x: 6,
-        y: 0,
-      }),
-    ]),
-  ]);
-  await setCanvas({ kind: "service", id: activeServiceId }, [
-    section("Details", [
-      markdownWidget(randomUUID(), "Active service details."),
-    ]),
-  ]);
 
   const owners = await listCatalogKnowledgeOwnersData(getDb());
   assert.ok(
@@ -1471,9 +1283,9 @@ test("embeds only eligible catalog owners with text and actual sample/upload ima
     db: getDb(),
     owner: serviceOwner,
   });
-  assert.equal(packageResult.embedded, 3);
+  assert.equal(packageResult.embedded, 1);
   assert.equal(serviceResult.embedded, 1);
-  assert.equal(gatewayCalls.length, 4);
+  assert.equal(gatewayCalls.length, 2);
 
   for (const owner of [
     { kind: "package", id: customPackageId },
@@ -1488,12 +1300,12 @@ test("embeds only eligible catalog owners with text and actual sample/upload ima
     assert.equal((await knowledgeRows(owner)).length, 0);
   }
 
-  assert.equal(gatewayCalls.length, 4);
+  assert.equal(gatewayCalls.length, 2);
 
   const packageRows = await knowledgeRows(packageOwner);
   assert.deepEqual(
-    packageRows.map((row) => row.chunk_key).sort(),
-    ["text", `photo:${sampleWidgetId}`, `photo:${uploadedWidgetId}`].sort(),
+    packageRows.map((row) => row.chunk_key),
+    ["text"],
   );
 
   const overview = packageRows.find((row) => row.chunk_key === "text");
@@ -1504,69 +1316,18 @@ test("embeds only eligible catalog owners with text and actual sample/upload ima
     /Archived linked service/,
   );
 
-  const sampleRow = packageRows.find((row) => row.media_id === sampleMediaId);
-
-  assert.match(sampleRow?.content_markdown ?? "", /Section: Reception/);
-  assert.match(
-    sampleRow?.content_markdown ?? "",
-    /Alt text: Sample garden arch/,
-  );
-  assert.match(
-    sampleRow?.content_markdown ?? "",
-    /Caption: Sample photo caption/,
-  );
-
-  const uploadedRow = packageRows.find(
-    (row) => row.media_id === uploadedMediaId,
-  );
-
-  assert.match(
-    uploadedRow?.content_markdown ?? "",
-    /Alt text: Uploaded table setting/,
-  );
-
-  const sampleAsset = await getDb()
-    .selectFrom("media_assets")
-    .selectAll()
-    .where("id", "=", sampleMediaId)
-    .executeTakeFirstOrThrow();
-  const expectedSampleImage = await readCatalogEmbeddingImage(
-    sampleAsset as Selectable<MediaAssets>,
-  );
-
-  const sampleCall = gatewayCalls.find((call) =>
-    call.body.values[0]?.includes("Sample garden arch"),
-  );
-
-  assert.ok(sampleCall);
-  assert.equal(sampleCall.body.values[0]?.includes("Reception"), true);
-  assert.equal(
-    sampleCall.body.providerOptions?.google.content[0]?.[0]?.inlineData
-      .mimeType,
-    expectedSampleImage.mimeType,
-  );
-  assert.equal(
-    sampleCall.body.providerOptions?.google.content[0]?.[0]?.inlineData.data,
-    Buffer.from(expectedSampleImage.bytes).toString("base64"),
-  );
-
-  const uploadedCall = gatewayCalls.find((call) =>
-    call.body.values[0]?.includes("Uploaded table setting"),
-  );
-
-  assert.ok(uploadedCall);
-  assert.equal(
-    uploadedCall.body.providerOptions?.google.content[0]?.[0]?.inlineData.data,
-    Buffer.from(uploadedPhotoBytes).toString("base64"),
-  );
+  const text = overview?.content_markdown ?? "";
+  assert.match(text, /Included item: Arch — 1 item/);
+  assert.match(text, /- Transport/);
+  assert.match(text, /- Lights: PHP 500 per item/);
 
   const textCall = gatewayCalls.find((call) =>
-    call.body.values[0]?.includes("Markdown from the reception section"),
+    call.body.values[0]?.includes("Name: Eligible package"),
   );
 
   assert.ok(textCall);
   assert.equal(textCall.body.providerOptions, undefined);
-  assert.equal(storageRequests, 1);
+  assert.equal(storageRequests, 0);
 
   const callsBeforeRepeat = gatewayCalls.length;
   const unchangedPackage = await refreshCatalogEmbeddingsService({
@@ -1577,126 +1338,24 @@ test("embeds only eligible catalog owners with text and actual sample/upload ima
     db: getDb(),
     owner: serviceOwner,
   });
-  assert.equal(unchangedPackage.unchanged, 3);
+  assert.equal(unchangedPackage.unchanged, 1);
   assert.equal(unchangedService.unchanged, 1);
   assert.equal(gatewayCalls.length, callsBeforeRepeat);
 });
 
-test("re-saving the same sample photo retains its embedding after media replacement", async () => {
+test("unknown chunk rows are withdrawn until sync replaces them", async () => {
   setGatewayHandler();
-  const actorId = await createAdminId();
-  const listing = await createPackageService(
-    getDb(),
-    packageContent("Stable sample package"),
-    actorId,
-  );
-  assert.ok(!("status" in listing));
-  await drainCatalogJobs(getDb());
-
-  const originalSections = sectionsSchema.parse(listing.sections);
-
-  const originalPhoto = originalSections
-    .flatMap((section) => section.widgets)
-    .find((widget) => widget.type === "photo");
-
-  assert.ok(originalPhoto?.media?.id);
-  const originalMediaId = originalPhoto.media.id;
-  const originalPhotoWidgetId = originalPhoto.id;
-  const originalSectionId = originalSections[0]?.id;
-  assert.ok(originalSectionId);
-  const owner = { kind: "package", id: listing.id } as const;
-
-  const originalKnowledge = (await knowledgeRows(owner)).find(
-    (row) => row.chunk_key === `photo:${originalPhotoWidgetId}`,
-  );
-
-  assert.ok(originalKnowledge?.embedding);
-  assert.equal(originalKnowledge.media_id, originalMediaId);
-  const previousGatewayCalls = gatewayCalls.length;
-
-  const updated = await updatePackageService(
-    getDb(),
-    listing.id,
-    {
-      name: listing.name,
-      description: listing.description,
-      maxGuests: listing.maxGuests,
-      price: listing.price,
-      sections: originalSections,
-      expectedUpdatedAt: listing.updatedAt,
-    },
-    actorId,
-  );
-  assert.ok(!("status" in updated));
-  assert.equal(
-    gatewayCalls.length,
-    previousGatewayCalls,
-    "updates defer provider work",
-  );
-  await drainCatalogJobs(getDb());
-
-  const updatedSections = sectionsSchema.parse(updated.sections);
-  assert.equal(updatedSections[0]?.id, originalSectionId);
-
-  const updatedPhoto = updatedSections
-    .flatMap((section) => section.widgets)
-    .find((widget) => widget.id === originalPhotoWidgetId);
-
-  assert.ok(updatedPhoto?.media?.id);
-  assert.notEqual(updatedPhoto.media.id, originalMediaId);
-  const updatedMedia = await getDb()
-    .selectFrom("media_assets")
-    .select("id")
-    .where("id", "=", updatedPhoto.media.id)
-    .executeTakeFirst();
-  assert.ok(updatedMedia);
-  const removedMedia = await getDb()
-    .selectFrom("media_assets")
-    .select("id")
-    .where("id", "=", originalMediaId)
-    .executeTakeFirst();
-  assert.equal(removedMedia, undefined);
-
-  const updatedKnowledge = (await knowledgeRows(owner)).find(
-    (row) => row.chunk_key === `photo:${originalPhotoWidgetId}`,
-  );
-
-  assert.ok(updatedKnowledge?.embedding);
-  assert.equal(updatedKnowledge.id, originalKnowledge.id);
-  assert.equal(updatedKnowledge.media_id, updatedPhoto.media.id);
-  assert.equal(updatedKnowledge.embedding_model, embeddingModel);
-  assert.ok(updatedKnowledge.embedded_at);
-  assert.equal(gatewayCalls.length, previousGatewayCalls);
-});
-
-test("legacy text rows are withdrawn until sync replaces them and preserves photo embeddings", async () => {
-  setGatewayHandler();
-  const packageId = await createPackageRow({ name: "Legacy package" });
-  const mediaId = await createMediaAsset("sample");
-  const photoId = randomUUID();
+  const packageId = await createPackageRow({ name: "Unknown chunks" });
   const owner = { kind: "package", id: packageId } as const;
-  await setCanvas(owner, [
-    section("Details", [
-      markdownWidget(randomUUID(), "Current details"),
-      mediaWidget(photoId, mediaId, { alt: "Unchanged photo" }),
-    ]),
-  ]);
   await refreshCatalogEmbeddingsService({ db: getDb(), owner });
-  const initial = await knowledgeRows(owner);
-
-  const originalText = initial.find((row) => row.chunk_key === "text");
-
-  const originalPhoto = initial.find(
-    (row) => row.chunk_key === `photo:${photoId}`,
-  );
-
-  assert.ok(originalText && originalPhoto?.embedding);
+  const originalText = (await knowledgeRows(owner))[0];
+  assert.ok(originalText?.embedding);
   await getDb()
     .updateTable("catalog_knowledge")
     .set({ chunk_key: "overview" })
     .where("id", "=", originalText.id)
     .execute();
-  const legacyKeys = [
+  const unknownKeys = [
     "overview",
     "overview:1",
     "markdown:old:0",
@@ -1704,15 +1363,15 @@ test("legacy text rows are withdrawn until sync replaces them and preserves phot
     "package:old",
   ];
 
-  for (const key of legacyKeys.slice(1)) {
+  for (const key of unknownKeys.slice(1)) {
     await getDb()
       .insertInto("catalog_knowledge")
       .values({
         package_id: packageId,
         service_id: null,
         chunk_key: key,
-        content_markdown: "Legacy text",
-        content_hash: "legacy",
+        content_markdown: "Old text",
+        content_hash: "old",
         media_id: null,
         embedding: null,
         embedding_model: null,
@@ -1728,7 +1387,7 @@ test("legacy text rows are withdrawn until sync replaces them and preserves phot
     "pending",
   );
 
-  for (const key of legacyKeys)
+  for (const key of unknownKeys)
     assert.equal(
       before?.chunks.find((chunk) => chunk.key === key)?.withdrawn,
       true,
@@ -1736,112 +1395,51 @@ test("legacy text rows are withdrawn until sync replaces them and preserves phot
 
   const result = await refreshCatalogEmbeddingsService({ db: getDb(), owner });
   assert.equal(result.embedded, 1);
-  assert.equal(result.unchanged, 1);
-  const after = await knowledgeRows(owner);
   assert.deepEqual(
-    after.map((row) => row.chunk_key).sort(),
-    ["text", `photo:${photoId}`].sort(),
+    (await knowledgeRows(owner)).map((row) => row.chunk_key),
+    ["text"],
   );
-
-  const retained = after.find((row) => row.chunk_key === `photo:${photoId}`);
-
-  assert.equal(retained?.id, originalPhoto.id);
-  assert.equal(retained?.content_hash, originalPhoto.content_hash);
-  assert.deepEqual(retained?.embedding, originalPhoto.embedding);
 });
 
-test("content, photo context, embedding model, removal, and archive changes refresh the corpus", async () => {
+test("content, embedding model, and archive changes refresh the corpus", async () => {
   setGatewayHandler();
   const packageId = await createPackageRow({ name: "Refresh package" });
-  const mediaId = await createMediaAsset("sample");
-  const photoWidgetId = randomUUID();
-  const markdownWidgetId = randomUUID();
   const owner = { kind: "package", id: packageId } as const;
 
-  const canvas = (markdown: string, alt: string) => [
-    section("Refresh section", [
-      markdownWidget(markdownWidgetId, markdown),
-      mediaWidget(photoWidgetId, mediaId, { alt }),
-    ]),
-  ];
+  const setDescription = (description: string) =>
+    getDb()
+      .updateTable("packages")
+      .set({ description })
+      .where("id", "=", packageId)
+      .execute();
 
-  await setCanvas(owner, canvas("Original Markdown", "Original alt"));
-
+  await setDescription("Original description");
   const first = await refreshCatalogEmbeddingsService({ db: getDb(), owner });
-  assert.equal(first.embedded, 2);
+  assert.equal(first.embedded, 1);
   const baselineCalls = gatewayCalls.length;
-  const rowsBeforeChange = await knowledgeRows(owner);
 
-  await setCanvas(owner, canvas("Edited Markdown", "Original alt"));
-  const textOnly = await refreshCatalogEmbeddingsService({
-    db: getDb(),
-    owner,
-  });
-  assert.equal(textOnly.embedded, 1);
-  assert.equal(textOnly.unchanged, 1);
-  const textOnlyRows = await knowledgeRows(owner);
-
-  const photoBefore = rowsBeforeChange.find(
-    (row) => row.chunk_key === `photo:${photoWidgetId}`,
-  );
-
-  const photoAfter = textOnlyRows.find(
-    (row) => row.chunk_key === `photo:${photoWidgetId}`,
-  );
-
-  assert.equal(photoAfter?.id, photoBefore?.id);
-  assert.deepEqual(photoAfter?.embedding, photoBefore?.embedding);
-
-  await setCanvas(owner, canvas("Edited Markdown", "Edited alt"));
+  await setDescription("Edited description");
   const changed = await refreshCatalogEmbeddingsService({ db: getDb(), owner });
   assert.equal(changed.embedded, 1);
-  assert.equal(changed.unchanged, 1);
-  assert.equal(gatewayCalls.length, baselineCalls + 2);
-  const rowsAfterChange = await knowledgeRows(owner);
+  assert.equal(gatewayCalls.length, baselineCalls + 1);
+  const row = (await knowledgeRows(owner))[0];
+  assert.match(row?.content_markdown ?? "", /Edited description/);
+  assert.ok(row?.embedding);
 
-  const markdown = rowsAfterChange.find((row) => row.chunk_key === "text");
-
-  const photo = rowsAfterChange.find(
-    (row) => row.chunk_key === `photo:${photoWidgetId}`,
-  );
-
-  assert.match(markdown?.content_markdown ?? "", /Edited Markdown/);
-  assert.match(photo?.content_markdown ?? "", /Edited alt/);
-  assert.ok(rowsBeforeChange.every((row) => row.embedding !== null));
-  assert.ok(rowsAfterChange.every((row) => row.embedding !== null));
-
-  const overview = rowsAfterChange.find((row) => row.chunk_key === "text");
-
-  assert.ok(overview);
   await getDb()
     .updateTable("catalog_knowledge")
     .set({ embedding_model: "google/previous-embedding-model" })
-    .where("id", "=", overview.id)
+    .where("id", "=", row.id)
     .execute();
   const modelChanged = await refreshCatalogEmbeddingsService({
     db: getDb(),
     owner,
   });
   assert.equal(modelChanged.embedded, 1);
-  assert.equal(modelChanged.unchanged, 1);
-  assert.equal(gatewayCalls.length, baselineCalls + 3);
-
-  const refreshedOverview = (await knowledgeRows(owner)).find(
-    (row) => row.chunk_key === "text",
-  );
-
-  assert.equal(refreshedOverview?.embedding_model, embeddingModel);
-
-  await setCanvas(owner, [
-    section("Refresh section", [
-      mediaWidget(photoWidgetId, mediaId, { alt: "Edited alt" }),
-    ]),
-  ]);
-  await refreshCatalogEmbeddingsService({ db: getDb(), owner });
-  assert.doesNotMatch(
-    (await knowledgeRows(owner)).find((row) => row.chunk_key === "text")
-      ?.content_markdown ?? "",
-    /Edited Markdown/,
+  assert.equal(gatewayCalls.length, baselineCalls + 2);
+  assert.equal(
+    (await knowledgeRows(owner))[0]?.embedding_model,
+    embeddingModel,
   );
 
   await getDb()
@@ -1877,9 +1475,6 @@ test("catalog create, update, and archive mutations refresh their owners", async
   const packageOwner = { kind: "package", id: packageListing.id } as const;
   const initialPackageRows = await knowledgeRows(packageOwner);
   assert.ok(initialPackageRows.some((row) => row.chunk_key === "text"));
-  assert.ok(
-    initialPackageRows.some((row) => row.chunk_key.startsWith("photo:")),
-  );
   assert.match(
     initialPackageRows.find((row) => row.chunk_key === "text")
       ?.content_markdown ?? "",
@@ -1891,6 +1486,7 @@ test("catalog create, update, and archive mutations refresh their owners", async
     packageListing.id,
     {
       ...packageContent("Garden package revised", "Revised package details"),
+      description: "Revised package details",
       expectedUpdatedAt: packageListing.updatedAt,
     },
     actorId,
@@ -2064,7 +1660,7 @@ test("automatic save stays successful with missing embedding config and manual r
 
     const owner = { kind: "package", id: listing.id } as const;
     const pendingRows = await knowledgeRows(owner);
-    assert.equal(pendingRows.length, 2);
+    assert.equal(pendingRows.length, 1);
     assert.ok(
       pendingRows.every(
         (row) =>
@@ -2080,8 +1676,8 @@ test("automatic save stays successful with missing embedding config and manual r
       db: getDb(),
       owner,
     });
-    assert.equal(recovered.embedded, 2);
-    assert.equal(gatewayCalls.length, 2);
+    assert.equal(recovered.embedded, 1);
+    assert.equal(gatewayCalls.length, 1);
     const completedRows = await knowledgeRows(owner);
     assert.ok(
       completedRows.every(
@@ -2180,7 +1776,7 @@ test("package and service creates and updates roll back when enqueue fails", asy
     assert.deepEqual(
       await snapshot(),
       before,
-      "listing, canvas, media, knowledge and jobs must commit together",
+      "listing, media, knowledge and jobs must commit together",
     );
     assert.equal(gatewayCalls.length, 0);
   } finally {
@@ -2193,7 +1789,7 @@ test("package and service creates and updates roll back when enqueue fails", asy
   }
 });
 
-test("catalog saves leave text and photo embeddings to the background worker", async () => {
+test("catalog saves leave text embeddings to the background worker", async () => {
   const actorId = await createAdminId();
   setGatewayHandler();
   const packageListing = await createPackageService(
@@ -2221,17 +1817,9 @@ test("catalog saves leave text and photo embeddings to the background worker", a
   assert.deepEqual(packageJob.payload, { packageId: packageListing.id });
 
   await drainCatalogJobs(getDb());
-  assert.equal(gatewayCalls.length, 2);
+  assert.equal(gatewayCalls.length, 1);
   assert.ok(
     (await knowledgeRows(packageOwner)).every((row) => row.embedding !== null),
-  );
-  assert.ok(
-    gatewayCalls.some((call) =>
-      call.body.providerOptions?.google.content.some((parts) =>
-        parts.some((part) => part.inlineData.data.length > 0),
-      ),
-    ),
-    "worker embeds actual photo bytes",
   );
   assert.equal(
     (
@@ -2260,7 +1848,7 @@ test("catalog saves leave text and photo embeddings to the background worker", a
   assert.equal(gatewayCalls.length, 0);
   const serviceOwner = { kind: "service", id: serviceListing.id } as const;
   await drainCatalogJobs(getDb());
-  assert.equal(gatewayCalls.length, 2);
+  assert.equal(gatewayCalls.length, 1);
   assert.ok(
     (await knowledgeRows(serviceOwner)).every((row) => row.embedding === null),
   );
@@ -2285,7 +1873,7 @@ test("catalog saves leave text and photo embeddings to the background worker", a
     .where("id", "=", serviceJob.id)
     .execute();
   await drainCatalogJobs(getDb());
-  assert.equal(gatewayCalls.length, 2);
+  assert.equal(gatewayCalls.length, 1);
   assert.ok(
     (await knowledgeRows(serviceOwner)).every((row) => row.embedding !== null),
   );

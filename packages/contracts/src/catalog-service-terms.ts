@@ -1,55 +1,414 @@
 import { z } from "zod";
-import { MAX_PACKAGE_ADDON_SERVICES } from "@event-management/contracts/catalog";
+import {
+  MAX_PACKAGE_ADDON_LABEL_LENGTH,
+  MAX_PACKAGE_ADDONS,
+} from "./limits/catalog.js";
 
 const positiveWholeNumber = z.number().int().positive().max(2147483647);
 
-export const includedServiceTermsSchema = z
+export const SERVICE_PRICING_MODES = ["fixed", "base_excess", "rate"] as const;
+
+export type ServicePricingMode = (typeof SERVICE_PRICING_MODES)[number];
+
+/** Modes accepted by active write paths. */
+export const ACTIVE_SERVICE_PRICING_MODES = [
+  "fixed",
+  "base_excess",
+  "rate",
+] as const;
+
+export type ActiveServicePricingMode =
+  (typeof ACTIVE_SERVICE_PRICING_MODES)[number];
+
+/** Unit for `rate` pricing, where `basePriceMinor` is the rate amount. */
+export const SERVICE_RATE_UNITS = ["pax", "hour"] as const;
+
+export type ServiceRateUnit = (typeof SERVICE_RATE_UNITS)[number];
+
+export const serviceRateUnitSchema = z.enum(SERVICE_RATE_UNITS);
+
+export const SERVICE_CATEGORIES = [
+  "catering",
+  "hosting",
+  "photography",
+  "videography",
+  "decoration",
+  "entertainment",
+  "makeup",
+  "attire",
+  "transport",
+  "audio_visual",
+  "planning",
+  "other",
+] as const;
+
+export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number];
+
+export const serviceCategorySchema = z.enum(SERVICE_CATEGORIES);
+
+const positiveMinor = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+const optionalPositiveInt = positiveWholeNumber.nullable();
+
+const optionalMinor = positiveMinor.nullable();
+
+export const servicePricingTermsSchema = z
   .object({
-    includedHours: positiveWholeNumber.nullable(),
-    hourlyRatePesos: positiveWholeNumber.nullable(),
+    pricingMode: z.enum(ACTIVE_SERVICE_PRICING_MODES),
+    basePriceMinor: positiveMinor,
+    includedPax: optionalPositiveInt,
+    includedMinutes: optionalPositiveInt,
+    extraPaxRateMinor: optionalMinor,
+    extraHourRateMinor: optionalMinor,
+    maximumPax: optionalPositiveInt,
+    maximumMinutes: optionalPositiveInt,
+    minimumPax: optionalPositiveInt.optional(),
+    /** Required in `rate` mode and ignored otherwise. */
+    rateUnit: serviceRateUnitSchema.nullable().optional(),
+  })
+  .strict()
+  .superRefine((terms, ctx) => {
+    if (
+      terms.maximumPax !== null &&
+      terms.minimumPax != null &&
+      terms.maximumPax < terms.minimumPax
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Maximum pax must be at least the minimum pax",
+        path: ["maximumPax"],
+      });
+
+    if (terms.pricingMode === "rate" && !terms.rateUnit)
+      ctx.addIssue({
+        code: "custom",
+        message: "A rate unit is required for rate pricing",
+        path: ["rateUnit"],
+      });
+
+    // Included amounts and excess rates only apply to base-plus-excess pricing.
+    if (terms.pricingMode !== "base_excess") return;
+
+    if (
+      terms.maximumPax !== null &&
+      terms.includedPax !== null &&
+      terms.maximumPax < terms.includedPax
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Maximum pax must be at least the included pax",
+        path: ["maximumPax"],
+      });
+
+    if (
+      terms.maximumMinutes !== null &&
+      terms.includedMinutes !== null &&
+      terms.maximumMinutes < terms.includedMinutes
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Maximum minutes must be at least the included minutes",
+        path: ["maximumMinutes"],
+      });
+
+    const excessPaxPossible =
+      terms.includedPax !== null &&
+      (terms.maximumPax === null || terms.maximumPax > terms.includedPax);
+
+    if (excessPaxPossible && terms.extraPaxRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "An excess pax rate is required when pax can exceed the included amount",
+        path: ["extraPaxRateMinor"],
+      });
+
+    const excessMinutesPossible =
+      terms.includedMinutes !== null &&
+      (terms.maximumMinutes === null ||
+        terms.maximumMinutes > terms.includedMinutes);
+
+    if (excessMinutesPossible && terms.extraHourRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "An excess hour rate is required when minutes can exceed the included amount",
+        path: ["extraHourRateMinor"],
+      });
+  });
+
+export type ServicePricingTerms = z.infer<typeof servicePricingTermsSchema>;
+
+/**
+ * Hard intake caps for one requested service. `requestedHours` is decimal
+ * hours; `maximumMinutes` compares against `requestedHours * 60`.
+ */
+export function requestedServiceLimitError(
+  terms: Pick<ServicePricingTerms, "maximumPax" | "maximumMinutes"> | null,
+  request: { requestedPax?: number | null; requestedHours?: number | null },
+): string | null {
+  if (!terms) return null;
+
+  if (
+    terms.maximumPax !== null &&
+    request.requestedPax != null &&
+    request.requestedPax > terms.maximumPax
+  )
+    return `Requested pax exceeds the maximum of ${terms.maximumPax}.`;
+
+  if (
+    terms.maximumMinutes !== null &&
+    request.requestedHours != null &&
+    request.requestedHours * 60 > terms.maximumMinutes
+  )
+    return `Requested duration exceeds the maximum of ${terms.maximumMinutes} minutes.`;
+
+  return null;
+}
+
+export type BaseExcessResult =
+  | { ok: true; totalMinor: bigint; extraPax: number; extraHours: number }
+  | {
+      ok: false;
+      reason: "max_pax_exceeded" | "max_minutes_exceeded" | "missing_rate";
+    };
+
+export function calculateBaseExcessTotalMinor(input: {
+  basePriceMinor: bigint;
+  pax: number | null;
+  minutes: number | null;
+  includedPax: number | null;
+  includedMinutes: number | null;
+  extraPaxRateMinor: bigint | null;
+  extraHourRateMinor: bigint | null;
+  maximumPax: number | null;
+  maximumMinutes: number | null;
+}): BaseExcessResult {
+  if (
+    input.maximumPax !== null &&
+    input.pax !== null &&
+    input.pax > input.maximumPax
+  )
+    return { ok: false, reason: "max_pax_exceeded" };
+
+  if (
+    input.maximumMinutes !== null &&
+    input.minutes !== null &&
+    input.minutes > input.maximumMinutes
+  )
+    return { ok: false, reason: "max_minutes_exceeded" };
+
+  const extraPax =
+    input.includedPax !== null && input.pax !== null
+      ? Math.max(0, input.pax - input.includedPax)
+      : 0;
+  const extraMinutes =
+    input.includedMinutes !== null && input.minutes !== null
+      ? Math.max(0, input.minutes - input.includedMinutes)
+      : 0;
+  const extraHours = Math.ceil(extraMinutes / 60);
+
+  if (extraPax > 0 && input.extraPaxRateMinor === null)
+    return { ok: false, reason: "missing_rate" };
+
+  if (extraHours > 0 && input.extraHourRateMinor === null)
+    return { ok: false, reason: "missing_rate" };
+
+  const totalMinor =
+    input.basePriceMinor +
+    BigInt(extraPax) * (input.extraPaxRateMinor ?? 0n) +
+    BigInt(extraHours) * (input.extraHourRateMinor ?? 0n);
+
+  return { ok: true, totalMinor, extraPax, extraHours };
+}
+
+export type ServiceTotalFailure =
+  | "max_pax_exceeded"
+  | "max_minutes_exceeded"
+  | "missing_rate"
+  | "missing_rate_unit"
+  | "missing_pax"
+  | "missing_minutes";
+
+export type ServiceTotalResult =
+  | {
+      ok: true;
+      totalMinor: bigint;
+      extraPax: number;
+      extraHours: number;
+      /** Pax charged by a per-pax rate, after the minimum applies. */
+      billedPax: number | null;
+    }
+  | { ok: false; reason: ServiceTotalFailure };
+
+/**
+ * Totals one service line. `rate` charges `basePriceMinor` per pax (at least
+ * `minimumPax`) or per hour (pro-rated by minute, half-up to whole centavos).
+ * Other modes follow `calculateBaseExcessTotalMinor`.
+ */
+export function calculateServiceTotalMinor(
+  input: Parameters<typeof calculateBaseExcessTotalMinor>[0] & {
+    pricingMode: ServicePricingMode;
+    rateUnit?: ServiceRateUnit | null;
+    minimumPax?: number | null;
+  },
+): ServiceTotalResult {
+  if (input.pricingMode !== "rate") {
+    const result = calculateBaseExcessTotalMinor(
+      input.pricingMode === "fixed"
+        ? { ...input, includedPax: null, includedMinutes: null }
+        : input,
+    );
+
+    return result.ok ? { ...result, billedPax: null } : result;
+  }
+
+  if (
+    input.maximumPax !== null &&
+    input.pax !== null &&
+    input.pax > input.maximumPax
+  )
+    return { ok: false, reason: "max_pax_exceeded" };
+
+  if (
+    input.maximumMinutes !== null &&
+    input.minutes !== null &&
+    input.minutes > input.maximumMinutes
+  )
+    return { ok: false, reason: "max_minutes_exceeded" };
+
+  const total = { ok: true as const, extraPax: 0, extraHours: 0 };
+
+  if (input.rateUnit === "pax") {
+    if (input.pax === null) return { ok: false, reason: "missing_pax" };
+
+    const billedPax = Math.max(input.pax, input.minimumPax ?? 1);
+
+    return {
+      ...total,
+      billedPax,
+      totalMinor: input.basePriceMinor * BigInt(billedPax),
+    };
+  }
+
+  if (input.rateUnit === "hour") {
+    if (input.minutes === null) return { ok: false, reason: "missing_minutes" };
+
+    return {
+      ...total,
+      billedPax: null,
+      totalMinor: (input.basePriceMinor * BigInt(input.minutes) + 30n) / 60n,
+    };
+  }
+
+  return { ok: false, reason: "missing_rate_unit" };
+}
+
+export const PACKAGE_ADDON_UNITS = ["guest", "hour", "item"] as const;
+
+export type PackageAddonUnit = (typeof PACKAGE_ADDON_UNITS)[number];
+
+export const packageAddonSchema = z
+  .object({
+    id: z.string().min(1).max(100),
+    label: z.string().trim().min(1).max(MAX_PACKAGE_ADDON_LABEL_LENGTH),
+    unit: z.enum(PACKAGE_ADDON_UNITS),
+    priceMinor: positiveMinor,
   })
   .strict();
 
-export const servicePricingSchema = z
-  .object({
-    hourlyRatePesos: positiveWholeNumber,
-    fixedPricePesos: positiveWholeNumber.nullable(),
-    includedHours: positiveWholeNumber.nullable(),
-  })
-  .strict()
+export const packageAddonsSchema = z
+  .array(packageAddonSchema)
+  .max(MAX_PACKAGE_ADDONS)
   .refine(
-    (value) =>
-      (value.fixedPricePesos === null) === (value.includedHours === null),
-    { message: "Fixed price and included hours must be provided together" },
+    (addons) => new Set(addons.map(({ id }) => id)).size === addons.length,
+    "Add-on ids must be unique",
   );
 
-export const packageAddonServiceSchema = servicePricingSchema.safeExtend({
-  id: z.string().uuid(),
-  serviceId: z.string().uuid(),
-  service: z
-    .object({
-      id: z.string().uuid(),
-      slug: z.string(),
-      name: z.string(),
-      description: z.string(),
-      imageUrl: z.string().nullable(),
-    })
-    .strict()
-    .nullable()
-    .optional(),
-});
+export type PackageAddon = z.infer<typeof packageAddonSchema>;
 
-export const packageAddonServicesSchema = z
-  .array(packageAddonServiceSchema)
-  .max(MAX_PACKAGE_ADDON_SERVICES)
-  .superRefine((addons, ctx) => {
-    for (const field of ["id", "serviceId"] as const) {
-      const values = addons.map((addon) => addon[field].toLowerCase());
+export const PACKAGE_INCLUSION_UNITS = [
+  "pax",
+  "hour",
+  "item",
+  "team",
+  "event",
+] as const;
 
-      if (new Set(values).size !== values.length)
+export type PackageInclusionUnit = (typeof PACKAGE_INCLUSION_UNITS)[number];
+
+export const packageInclusionUnitSchema = z.enum(PACKAGE_INCLUSION_UNITS);
+
+const MAX_PACKAGE_CONTENTS_ITEMS = 100;
+const MAX_PACKAGE_EXCLUSIONS = 50;
+const MAX_HOUSE_RULES = 50;
+
+export const packageServiceInclusionSchema = z
+  .object({
+    type: z.literal("service"),
+    service_id: z.string().uuid(),
+    pax: positiveWholeNumber.optional(),
+    minutes: positiveWholeNumber.optional(),
+  })
+  .strict();
+
+export const packageItemInclusionSchema = z
+  .object({
+    type: z.literal("item"),
+    name: z.string().trim().min(1).max(500),
+    quantity: z.number().positive().max(1_000_000),
+    unit: packageInclusionUnitSchema,
+  })
+  .strict()
+  .superRefine((item, ctx) => {
+    if (item.unit === "hour") {
+      if (!Number.isFinite(item.quantity))
         ctx.addIssue({
           code: "custom",
-          message: `Add-on ${field} values must be unique`,
+          message: "Hourly quantities must be finite",
+          path: ["quantity"],
         });
-    }
+    } else if (!Number.isInteger(item.quantity))
+      ctx.addIssue({
+        code: "custom",
+        message: "Quantities must be whole numbers for this unit",
+        path: ["quantity"],
+      });
   });
+
+export const packageNoteInclusionSchema = z
+  .object({
+    type: z.literal("note"),
+    text: z.string().trim().min(1).max(2000),
+  })
+  .strict();
+
+export const packageInclusionSchema = z.discriminatedUnion("type", [
+  packageServiceInclusionSchema,
+  packageItemInclusionSchema,
+  packageNoteInclusionSchema,
+]);
+
+export const packageContentsSchema = z
+  .object({
+    inclusions: z.array(packageInclusionSchema).max(MAX_PACKAGE_CONTENTS_ITEMS),
+    exclusions: z
+      .array(z.string().trim().min(1).max(500))
+      .max(MAX_PACKAGE_EXCLUSIONS),
+  })
+  .strict();
+
+export type PackageContents = z.infer<typeof packageContentsSchema>;
+
+export type PackageInclusion = z.infer<typeof packageInclusionSchema>;
+
+export const houseRuleSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    rule: z.string().trim().min(1).max(2000),
+  })
+  .strict();
+
+export const houseRulesSchema = z.array(houseRuleSchema).max(MAX_HOUSE_RULES);
+
+export type HouseRule = z.infer<typeof houseRuleSchema>;

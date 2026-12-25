@@ -1,8 +1,6 @@
 import {
   ActionLink,
   Brand,
-  CatalogCanvas,
-  CatalogSections,
   CatalogThumbnail,
   Icon,
   NotificationProvider,
@@ -17,6 +15,8 @@ import type { ReactNode } from "react";
 import type { OrganizerDetails } from "@event-management/contracts/organizer-details";
 import { AuthProvider } from "../../../lib/auth/AuthProvider";
 import { catalogMediaSrc } from "../../../lib/data/catalog/media";
+import type { PublicPackage } from "../../../lib/data/catalog/packages";
+import type { PublicService } from "../../../lib/data/catalog/services";
 import { storefrontCustomerPath } from "../../../lib/navigation/workspace-navigation";
 import {
   capacityLabel,
@@ -26,7 +26,12 @@ import { type StorefrontIntent } from "../../../lib/services/salikha/storefront-
 import { AccountLink } from "../../auth/PublicAccountLink";
 import { customerPaths } from "../../app/routes";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
-import { resolveSections } from "../../catalog/CatalogContent";
+import {
+  CatalogReferenceBase,
+  PackageDetail,
+  ServiceDetail,
+  VenueDetail,
+} from "../../catalog/CatalogContent";
 import {
   hasOrganizerContact,
   organizerContactId,
@@ -47,6 +52,8 @@ type OrganizerStorefrontProps = {
   details?: OrganizerDetails | null;
   collection?: OrganizerCatalogCollection;
   listing: OrganizerCatalogDetail | null;
+  packageItem?: PublicPackage | null;
+  serviceItem?: PublicService | null;
   unavailable: boolean;
   resume: boolean;
   inquiryIntent?: StorefrontIntent;
@@ -67,6 +74,8 @@ function OrganizerStorefrontContent({
   details = null,
   collection,
   listing,
+  packageItem,
+  serviceItem,
   unavailable,
   resume,
   inquiryIntent,
@@ -107,7 +116,6 @@ function OrganizerStorefrontContent({
 
   const heroImage = items.find(({ imageUrl }) => imageUrl)?.imageUrl;
 
-  const price = listing ? organizerListingPrice(listing) : undefined;
   let content;
 
   if (unavailable) {
@@ -126,21 +134,36 @@ function OrganizerStorefrontContent({
         <ActionLink href={base}>Return to {organizer.name}</ActionLink>
       </section>
     );
+  } else if (listing && listing.collection !== "showcases") {
+    const detail = { organizerName: organizer.name, bookingAction: inquiry };
+    content = (
+      <div className="catalog-detail-storefront">
+        <CatalogReferenceBase.Provider value={base}>
+          {listing.collection === "packages" && packageItem && (
+            <PackageDetail key={listing.id} item={packageItem} {...detail} />
+          )}
+          {listing.collection === "services" && serviceItem && (
+            <ServiceDetail key={listing.id} item={serviceItem} {...detail} />
+          )}
+          {listing.collection === "venues" && (
+            <VenueDetail
+              key={listing.id}
+              item={venueContent(listing)}
+              {...detail}
+            />
+          )}
+        </CatalogReferenceBase.Provider>
+      </div>
+    );
   } else if (listing) {
-    const label = catalogCollections[listing.collection];
-    const capacity = capacityLabel(listing.maxGuests);
     content = (
       <article>
         <div className="salikha-wrap salikha-section salikha-listing">
           <div>
-            <ActionLink href={`${base}/${listing.collection}`}>
-              All {label.toLowerCase()}
-            </ActionLink>
+            <ActionLink href={`${base}/showcases`}>All showcases</ActionLink>
             <h1>{listing.name}</h1>
             <p>{listing.description}</p>
             {listing.location && <p>{listing.location}</p>}
-            {capacity && <p>{capacity}</p>}
-            {price && <p className="salikha-card-price">{price}</p>}
             {inquiry}
           </div>
           <CatalogThumbnail
@@ -149,15 +172,6 @@ function OrganizerStorefrontContent({
             }
           />
         </div>
-        {!!listing.sections.some(({ widgets }) => widgets.length) && (
-          <CatalogCanvas>
-            <CatalogSections
-              sections={resolveSections(listing.sections)}
-              includedServices={listing.collection === "packages"}
-              referenceBase={base}
-            />
-          </CatalogCanvas>
-        )}
         {!!listing.gallery.length && (
           <section
             className="salikha-wrap salikha-section"
@@ -299,6 +313,17 @@ function OrganizerStorefrontContent({
     </div>
   );
 }
+
+const venueContent = (listing: OrganizerCatalogDetail) => ({
+  name: listing.name,
+  description: listing.description,
+  location: listing.location,
+  maxGuests: listing.maxGuests,
+  fixedPricePesos: listing.pricePesos,
+  imageUrl: listing.imageUrl,
+  gallery: listing.gallery.filter(({ kind }) => kind === "image"),
+  ...listing.venueDetails,
+});
 
 function StorefrontCollection({
   catalog,

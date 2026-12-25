@@ -51,6 +51,7 @@ Use for behavior checks and evidence. Confirm the actual checkout, process, API/
 ## Local test suites
 
 - Run `pnpm --dir apps/web run test:booking` for the booking DOM tests on Linux. The command limits each test to 30 seconds and the whole run to 90 seconds.
+- `test:catalog` and `test:proposal-status` run one file at a time. Each test is limited to 30 seconds and the whole run to 5 minutes. While editing, run only the affected file, then the full script once at the end.
 - Use [disposable PostgreSQL](references/local-workspaces.md#database-tests) for database suites. Keep database resets away from the seeded room. `test:auth` starts the Firebase Auth emulator.
 - For `test:edge`, set `EDGE_API_URL` to the direct function URL from the [Edge-enabled room](references/accounts.md#test-rooms).
 - Close test pools before dropping a private database. Use ordinary `DROP DATABASE` so PostgreSQL can wait for disconnects. `WITH (FORCE)` can interrupt idle clients that are still closing after `pool.end()` resolves.

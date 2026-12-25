@@ -153,9 +153,10 @@ function dayPlan(day: Day, zone: string, fields: DayFields): EventDayPlan {
   const venue = fields.venue ?? day;
 
   const services = dayServices(day, fields.services).map(
-    ({ serviceId, requestedHours, notes }) => ({
+    ({ serviceId, requestedHours, requestedPax, notes }) => ({
       serviceId,
       ...(requestedHours !== null && { requestedHours }),
+      ...(requestedPax != null && { requestedPax }),
       ...(notes?.trim() && { notes: notes.trim() }),
     }),
   );
@@ -320,12 +321,12 @@ function ServiceHours({
     const hours = Number(value);
 
     if (
-      !Number.isInteger(hours) ||
-      hours < 1 ||
+      !Number.isFinite(hours) ||
+      hours <= 0 ||
       hours > MAX_BOOKING_ADDON_HOURS
     ) {
       setError(
-        `Enter whole hours from 1 to ${MAX_BOOKING_ADDON_HOURS}, or leave blank.`,
+        `Enter hours above 0 up to ${MAX_BOOKING_ADDON_HOURS}, or leave blank.`,
       );
 
       return;
@@ -346,8 +347,74 @@ function ServiceHours({
         <Input
           {...props}
           type="number"
-          min="1"
+          min="0"
           max={MAX_BOOKING_ADDON_HOURS}
+          step="any"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      )}
+    </FormField>
+  );
+}
+
+function ServicePax({
+  service,
+  onChange,
+}: {
+  service: Service;
+  onChange: (pax: number | null) => void;
+}) {
+  const [value, setValue] = useState(
+    service.requestedPax == null ? "" : String(service.requestedPax),
+  );
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    setValue(
+      service.requestedPax == null ? "" : String(service.requestedPax),
+    );
+    setError(undefined);
+  }, [service.requestedPax]);
+
+  function commit() {
+    if (value === "") {
+      setError(undefined);
+
+      if (service.requestedPax !== null) onChange(null);
+
+      return;
+    }
+
+    const pax = Number(value);
+
+    if (!Number.isInteger(pax) || pax < 1 || pax > 2147483647) {
+      setError("Enter a whole number of guests, or leave blank.");
+
+      return;
+    }
+
+    setError(undefined);
+
+    if (pax !== service.requestedPax) onChange(pax);
+  }
+
+  return (
+    <FormField
+      label={`Guests for ${service.name}`}
+      error={error}
+      className="inquiry-inline-service-pax"
+    >
+      {(props) => (
+        <Input
+          {...props}
+          type="number"
+          min="1"
+          max="2147483647"
           step="1"
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -711,6 +778,9 @@ export function InquiryInlinePlanning({
                         {service.requestedHours == null
                           ? "Hours open"
                           : `${service.requestedHours} ${service.requestedHours === 1 ? "hour" : "hours"}`}
+                        {service.requestedPax != null
+                          ? ` · ${service.requestedPax} ${service.requestedPax === 1 ? "guest" : "guests"}`
+                          : ""}
                       </small>
                     )}
                   </span>
@@ -741,6 +811,22 @@ export function InquiryInlinePlanning({
                             [serviceKey(service)]: {
                               ...service,
                               requestedHours: hours,
+                            },
+                          },
+                        })
+                      }
+                    />
+                  )}
+                  {editable && (
+                    <ServicePax
+                      service={service}
+                      onChange={(pax) =>
+                        edit(item.id, {
+                          services: {
+                            ...draft?.fields.services,
+                            [serviceKey(service)]: {
+                              ...service,
+                              requestedPax: pax,
                             },
                           },
                         })
@@ -1147,6 +1233,7 @@ export function InquiryInlinePlanning({
                               serviceId: item.id,
                               name: item.name,
                               requestedHours: null,
+                              requestedPax: null,
                               notes: null,
                               included: false,
                             };

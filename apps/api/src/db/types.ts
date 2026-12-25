@@ -13,7 +13,7 @@ export type BackgroundJobStatus = "completed" | "failed" | "pending" | "running"
 
 export type BookingStatus = "accepted" | "cancelled" | "declined" | "needs_details" | "under_review";
 
-export type CatalogEventType = "Birthday" | "Corporate" | "Debut" | "Wedding";
+export type CatalogEventType = "Birthday" | "Christening" | "Corporate" | "Debut" | "Graduation" | "Other" | "Wedding";
 
 export type CurrencyCode = "PHP";
 
@@ -76,6 +76,8 @@ export type QuotationReviewStatus = "no_revision_needed" | "pending" | "revised"
 export type QuotationStatus = "draft" | "sent" | "superseded";
 
 export type SelectionAddedBy = "customer" | "organizer";
+
+export type ServicePricingMode = "base_excess" | "fixed" | "rate";
 
 export type SubscriptionPaymentStatus = "canceled" | "expired" | "paid" | "pending";
 
@@ -321,9 +323,7 @@ export interface EventDaysQuotationsItems {
   created_at: Generated<Timestamp>;
   description: string | null;
   fixed_price_minor: Int8;
-  hourly_rate_minor: Int8 | null;
   id: Generated<string>;
-  included_hours: Numeric | null;
   item_type: QuotationItemType;
   name: string;
   package_id: string | null;
@@ -342,6 +342,7 @@ export interface EventDaysServices {
   id: Generated<string>;
   notes: string | null;
   requested_hours: Numeric | null;
+  requested_pax: number | null;
   service_id: string;
   updated_at: Generated<Timestamp>;
 }
@@ -535,12 +536,16 @@ export interface OrganizerSubscriptions {
 }
 
 export interface Packages {
+  addons: Generated<Json>;
   archived_at: Timestamp | null;
-  canvas: Generated<Json>;
+  contents: Generated<Json>;
   created_at: Generated<Timestamp>;
   custom_for_booking_request_id: string | null;
+  default_down_payment_minor: Int8 | null;
   description: Generated<string>;
+  duration_minutes: number | null;
   event_type: CatalogEventType | null;
+  gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
   max_guests: number;
   name: string;
@@ -551,21 +556,35 @@ export interface Packages {
   slug: string;
   thumbnail_media_id: string | null;
   updated_at: Generated<Timestamp>;
+  venue_id: string | null;
+  venue_is_optional: Generated<boolean>;
 }
 
 export interface Services {
   archived_at: Timestamp | null;
-  canvas: Generated<Json>;
+  available_quantity: number | null;
+  available_unit: string | null;
+  base_price_minor: Generated<Int8>;
+  category: string | null;
   created_at: Generated<Timestamp>;
   description: string;
   event_type: CatalogEventType | null;
-  fixed_price_pesos: number | null;
-  hourly_rate_pesos: number | null;
+  extra_hour_rate_minor: Int8 | null;
+  extra_pax_rate_minor: Int8 | null;
+  gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
-  included_hours: number | null;
+  included_minutes: number | null;
+  included_pax: number | null;
+  maximum_minutes: number | null;
+  maximum_pax: number | null;
+  minimum_lead_days: Generated<number>;
+  minimum_pax: number | null;
   name: string;
   organizer_id: Generated<string>;
+  pricing_mode: Generated<ServicePricingMode>;
+  provider_type: Generated<string>;
   published_at: Generated<Timestamp>;
+  rate_unit: string | null;
   slug: string;
   thumbnail_media_id: string | null;
   updated_at: Generated<Timestamp>;
@@ -636,16 +655,21 @@ export interface Users {
 
 export interface Venues {
   archived_at: Timestamp | null;
-  canvas: Generated<Json>;
+  cleanup_minutes: number | null;
   created_at: Generated<Timestamp>;
   description: Generated<string>;
   fixed_price_pesos: number | null;
+  gallery_media_ids: Generated<string[]>;
+  house_rules: Generated<Json>;
   id: Generated<string>;
+  included_minutes: number | null;
   location: string | null;
   max_guests: number | null;
   name: string;
   organizer_id: Generated<string>;
+  overtime_rate_minor: Int8 | null;
   published_at: Timestamp | null;
+  setup_minutes: number | null;
   slug: string;
   thumbnail_media_id: string | null;
   updated_at: Generated<Timestamp>;

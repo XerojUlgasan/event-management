@@ -43,6 +43,7 @@ export const bookingReviewCopySchema = z.object({
   services: copyText,
   oneHour: template("[[hours]]"),
   multipleHours: template("[[hours]]"),
+  servicePax: template("[[pax]]").default("[[pax]] pax"),
   included: copyText,
   capacityWarning: template("[[capacity]]"),
   signIn: copyText,
@@ -72,6 +73,7 @@ const englishBookingReviewCopy: BookingReviewCopy = {
   services: "Requested services",
   oneHour: "[[hours]] hour",
   multipleHours: "[[hours]] hours",
+  servicePax: "[[pax]] pax",
   included: "Included in package",
   capacityWarning:
     "Your guest count exceeds this package’s listed capacity of [[capacity]]. SALIKHA will review the fit.",
@@ -121,6 +123,7 @@ export const bookingReviewPresets = {
     services: "Mga serbisyong gusto mo",
     oneHour: "[[hours]] oras",
     multipleHours: "[[hours]] oras",
+    servicePax: "[[pax]] katao",
     included: "Kasama sa package",
     capacityWarning:
       "Lampas sa [[capacity]] ang dami ng bisita mo. Titingnan ng SALIKHA team kung kasya sa package.",
@@ -303,6 +306,11 @@ export function bookingReviewBody(
             label.replace("[[hours]]", String(service.requestedHours)),
           );
         }
+
+        if (service.requestedPax != null)
+          details.push(
+            copy.servicePax.replace("[[pax]]", String(service.requestedPax)),
+          );
 
         if (service.notes) details.push(service.notes);
 

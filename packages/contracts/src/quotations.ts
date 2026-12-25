@@ -90,8 +90,6 @@ const itemFields = {
     .max(MAX_QUOTATION_DESCRIPTION_LENGTH)
     .nullable(),
   fixedPriceMinor: amount.nullable(),
-  includedHours: hours.nullable(),
-  hourlyRateMinor: amount.nullable(),
   totalHours: hours.nullable(),
   sortOrder: z.number().int().nonnegative().max(2147483647),
 };

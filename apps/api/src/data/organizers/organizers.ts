@@ -4,23 +4,23 @@ import type { DB } from "../../db/types.js";
 export function publishedPackages(db: Kysely<DB>, organizerId: string) {
   return db
     .selectFrom("packages")
-    .where("organizer_id", "=", organizerId)
-    .where("package_type", "=", "catalog")
-    .where("archived_at", "is", null)
-    .where("published_at", "is not", null);
+    .where("packages.organizer_id", "=", organizerId)
+    .where("packages.package_type", "=", "catalog")
+    .where("packages.archived_at", "is", null)
+    .where("packages.published_at", "is not", null);
 }
 
 export function publishedServices(db: Kysely<DB>, organizerId: string) {
   return db
     .selectFrom("services")
-    .where("organizer_id", "=", organizerId)
-    .where("archived_at", "is", null)
-    .where("published_at", "is not", null);
+    .where("services.organizer_id", "=", organizerId)
+    .where("services.archived_at", "is", null)
+    .where("services.published_at", "is not", null);
 }
 
 export function publishedShowcases(db: Kysely<DB>, organizerId: string) {
   return db
     .selectFrom("showcase_records")
-    .where("organizer_id", "=", organizerId)
-    .where("published_at", "is not", null);
+    .where("showcase_records.organizer_id", "=", organizerId)
+    .where("showcase_records.published_at", "is not", null);
 }

@@ -36,8 +36,8 @@ export async function moveEventDayService(
     await sql`insert into event_days_package (event_day_id, package_id, notes, added_by)
       select ${replacement}::uuid, package_id, notes, added_by
       from event_days_package where event_day_id = ${id}::uuid`.execute(trx);
-    await sql`insert into event_days_services (event_day_id, service_id, requested_hours, notes, added_by)
-      select ${replacement}::uuid, service_id, requested_hours, notes, added_by
+    await sql`insert into event_days_services (event_day_id, service_id, requested_hours, requested_pax, notes, added_by)
+      select ${replacement}::uuid, service_id, requested_hours, requested_pax, notes, added_by
       from event_days_services where event_day_id = ${id}::uuid`.execute(trx);
     await endEventDayData(trx, id, "moved", replacement);
     await touchBookingRevisionData(trx, day.booking_request_id);

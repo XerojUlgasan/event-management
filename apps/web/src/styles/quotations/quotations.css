@@ -160,7 +160,7 @@
   opacity: 0.65;
 }
 
-.quotation-package-dialog > :is(.quotation-stack, .ui-catalog-canvas, details) {
+.quotation-package-dialog > :is(.quotation-stack, .catalog-detail, details) {
   margin-block-start: 1rem;
 }
 

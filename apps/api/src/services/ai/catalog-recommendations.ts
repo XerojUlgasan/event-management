@@ -12,13 +12,13 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 import {
   getPublicCatalogItemData,
-  listPublicLinkedServiceIdsData,
+  listPublicServiceNamesData,
 } from "../../data/ai/get-public-catalog-item.js";
 import { listTurnCatalogLookupsData } from "../../data/ai/list-turn-catalog-lookups.js";
-import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
+import type { Database } from "../../data/catalog/catalog-types.js";
 import type { DB } from "../../db/types.js";
-import { canvasReference } from "../../utils/catalog-canvas.js";
-import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
+import { catalogReference } from "../../utils/catalog-reference.js";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 
 const listingType = z.enum(["package", "service"]);
 
@@ -57,59 +57,64 @@ async function readRecommendation(
   if (!listing) return null;
 
   const reference = {
-    ...canvasReference(listing),
+    ...catalogReference(listing),
     ...(organizerCatalog && {
       url: publicCatalogUrl(listing.type, listing.slug, organizerCatalog),
     }),
     description: Array.from(listing.description).slice(0, 240).join(""),
   };
 
+  const minor = (value: string | null) =>
+    value === null ? null : Number(value);
+
   if (listing.type === "service")
     return {
       ...reference,
       type: "service",
-      fixedPricePesos: listing.fixed_price_pesos,
-      hourlyRatePesos: listing.hourly_rate_pesos,
-      includedHours: listing.included_hours,
+      pricingMode: listing.pricing_mode,
+      rateUnit: listing.rate_unit as "pax" | "hour" | null,
+      minimumPax: listing.minimum_pax,
+      basePriceMinor: Number(listing.base_price_minor),
+      includedPax: listing.included_pax,
+      includedMinutes: listing.included_minutes,
+      extraPaxRateMinor: minor(listing.extra_pax_rate_minor),
+      extraHourRateMinor: minor(listing.extra_hour_rate_minor),
+      maximumPax: listing.maximum_pax,
+      maximumMinutes: listing.maximum_minutes,
     };
 
-  const sections = await readCatalogSectionsService(
+  const contents = packageContentsSchema.safeParse(listing.contents);
+  const parsed = contents.success
+    ? contents.data
+    : { inclusions: [], exclusions: [] };
+
+  const serviceIds = parsed.inclusions.flatMap((inclusion) =>
+    inclusion.type === "service" ? [inclusion.service_id] : [],
+  );
+
+  const serviceNames = await listPublicServiceNamesData(
     db,
-    {
-      kind: "package",
-      id: listing.id,
-    },
+    serviceIds,
     organizerCatalog?.id,
   );
 
-  const widgets = sections.flatMap(({ widgets }) => widgets);
+  const inclusions = parsed.inclusions
+    .flatMap((inclusion) => {
+      if (inclusion.type !== "service") return [];
 
-  const publicServices = organizerCatalog
-    ? await listPublicLinkedServiceIdsData(
-        db,
-        widgets.flatMap((widget) =>
-          widget.type === "service" && widget.serviceId
-            ? [widget.serviceId]
-            : [],
-        ),
-        organizerCatalog.id,
-      )
-    : null;
+      const name = serviceNames.get(inclusion.service_id.toLowerCase());
 
-  const inclusions = widgets
-    .flatMap((widget) =>
-      widget.type === "service" &&
-      widget.service &&
-      (!publicServices || publicServices.has(widget.service.id))
+      return name
         ? [
             {
-              name: widget.service.name,
-              includedHours: widget.serviceTerms?.includedHours ?? null,
-              hourlyRatePesos: widget.serviceTerms?.hourlyRatePesos ?? null,
+              name,
+              serviceId: inclusion.service_id,
+              pax: inclusion.pax ?? null,
+              minutes: inclusion.minutes ?? null,
             },
           ]
-        : [],
-    )
+        : [];
+    })
     .slice(0, 6);
 
   return {

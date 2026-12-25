@@ -1,21 +1,19 @@
-import {
-  sectionSchema,
-  sectionsSchema,
-} from "@event-management/contracts/catalog-canvas";
-
-export {
-  mediaSchema,
-  widgetSchema,
-  sectionSchema,
-  sectionsSchema,
-} from "@event-management/contracts/catalog-canvas";
+export { mediaSchema } from "@event-management/contracts/catalog-media";
 import { z } from "@hono/zod-openapi";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 
 const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
-import { packageAddonServicesSchema } from "@event-management/contracts/catalog-service-terms";
+import {
+  packageAddonsSchema,
+  packageContentsSchema,
+} from "@event-management/contracts/catalog-service-terms";
+
+import {
+  catalogGalleryImageSchema,
+  galleryMediaIdsSchema,
+} from "@event-management/contracts/catalog-media";
 
 const text = z.string().trim().max(MAX_CATALOG_TEXT_LENGTH);
 
@@ -36,9 +34,27 @@ export const contentSchema = z
     description: text.optional(),
     maxGuests: z.number().int().positive().max(2147483647),
     price: packagePriceSchema,
-    sections: sectionsSchema,
     thumbnailMediaId: z.string().uuid().nullable().optional(),
     eventType: eventTypeSchema,
+    durationMinutes: z
+      .number()
+      .int()
+      .positive()
+      .max(2147483647)
+      .nullable()
+      .optional(),
+    defaultDownPaymentMinor: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .nullable()
+      .optional(),
+    venueId: z.string().uuid().nullable().optional(),
+    venueIsOptional: z.boolean().optional(),
+    contents: packageContentsSchema.optional(),
+    galleryMediaIds: galleryMediaIdsSchema.optional(),
+    addons: packageAddonsSchema.optional(),
   })
   .strict();
 
@@ -49,7 +65,6 @@ export const publicSchema = z.object({
   name: z.string(),
   maxGuests: z.number(),
   price: priceSchema,
-  sections: z.array(sectionSchema),
   id: z.string().uuid(),
   slug: z.string(),
   description: z.string(),
@@ -61,13 +76,49 @@ export const publicSchema = z.object({
   packageType: z.enum(["catalog", "custom"]),
   customForBookingRequestId: z.string().uuid().nullable(),
   eventType: z.enum(EVENT_TYPES).nullable(),
+  durationMinutes: z.number().int().nullable(),
+  defaultDownPaymentMinor: z.number().int().nullable(),
+  venueId: z.string().uuid().nullable(),
+  venueIsOptional: z.boolean(),
+  contents: packageContentsSchema,
+  gallery: z.array(catalogGalleryImageSchema),
+  addons: packageAddonsSchema,
+  details: z
+    .object({
+      inclusions: z.array(
+        z.discriminatedUnion("type", [
+          z.object({
+            type: z.literal("service"),
+            serviceId: z.string().uuid(),
+            name: z.string().nullable(),
+            slug: z.string().nullable(),
+            imageUrl: z.string().nullable(),
+            pax: z.number().int().positive().optional(),
+            minutes: z.number().int().positive().optional(),
+          }),
+          z.object({
+            type: z.literal("item"),
+            name: z.string(),
+            quantity: z.number(),
+            unit: z.enum(["pax", "hour", "item", "team", "event"]),
+          }),
+          z.object({ type: z.literal("note"), text: z.string() }),
+        ]),
+      ),
+      venue: z
+        .object({
+          id: z.string().uuid(),
+          name: z.string(),
+          slug: z.string(),
+          location: z.string().nullable(),
+          imageUrl: z.string().nullable(),
+          fixedPricePesos: z.number().int().nullable(),
+        })
+        .nullable(),
+    })
+    .optional(),
 });
 
 export const adminSchema = publicSchema;
 
 export const errorSchema = z.object({ error: z.string() });
-
-// Old audit records can contain package-owned add-ons; current packages cannot.
-export const packageHistorySnapshotSchema = publicSchema.extend({
-  addonServices: packageAddonServicesSchema.optional(),
-});

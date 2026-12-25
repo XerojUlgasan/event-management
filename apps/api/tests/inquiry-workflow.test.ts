@@ -148,10 +148,16 @@ const inquiryCustomers = new Map<string, Record<string, string>>();
 async function submitInquiry(
   organizerId: string,
   customer: Record<string, string>,
-  requestedDays: OrganizerInquiryInput["requestedDays"] = [
-    { date: "2099-12-05", guestCount: 22 },
-  ],
+  requestedDays?: OrganizerInquiryInput["requestedDays"],
 ) {
+  // Submission needs a package, venue, or service on every day.
+  const days = requestedDays ?? [
+    {
+      date: "2099-12-05",
+      guestCount: 22,
+      venueId: (await venue(organizerId)).id,
+    },
+  ];
   const result = (await call(
     `/organizers/${organizerId}/inquiries`,
     201,
@@ -162,7 +168,7 @@ async function submitInquiry(
       contactName: "Ana Luna",
       phoneNumber: "+63 917 123 4567",
       timeZone: "Asia/Manila",
-      requestedDays,
+      requestedDays: days,
     },
   )) as { inquiryId: string; conversationId: string };
   inquiryCustomers.set(result.inquiryId, customer);
@@ -224,9 +230,10 @@ async function catalogService(organizerId: string) {
       slug: randomUUID(),
       name: "Photography",
       description: "Photo coverage",
-      fixed_price_pesos: 5000,
-      included_hours: 4,
-      hourly_rate_pesos: 500,
+      pricing_mode: "base_excess",
+      base_price_minor: 500000,
+      included_minutes: 240,
+      extra_hour_rate_minor: 50000,
       published_at: new Date(),
     })
     .returning("id")
@@ -977,7 +984,7 @@ test("customer time edits flag only previously checked date inputs, under the bo
   const selectedVenue = await venue(business);
   const { inquiryId } = await submitInquiry(business, customer, [
     { date: "2099-12-05", guestCount: 22, venueId: selectedVenue.id },
-    { date: "2099-12-07", guestCount: 30 },
+    { date: "2099-12-07", guestCount: 30, venueId: selectedVenue.id },
   ]);
   const path = workflowPath(inquiryId);
   let state = inquiryWorkflowSchema.parse(await call(path, 200, admin));
@@ -1565,7 +1572,7 @@ test("an organizer can save a day without selections, but cannot check, price or
   let state = await readWorkflow(inquiryId, admin);
   const day = state.days[0]!;
   const eventDayId = day.id;
-  const plan = plannedDay(day, evening(day.date));
+  const plan = plannedDay(day, { ...evening(day.date), venueId: null });
   state = await changeWorkflow(inquiryId, admin, state, {
     kind: "save_day",
     eventDayId,

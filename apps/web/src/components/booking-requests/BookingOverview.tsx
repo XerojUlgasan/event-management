@@ -48,6 +48,7 @@ function ServiceGroup({
     name: string;
     serviceId: string | null;
     requestedHours: number | null;
+    requestedPax?: number | null;
     notes: string | null;
   }[];
 }) {
@@ -58,7 +59,7 @@ function ServiceGroup({
   const remaining = items.length - previewCount;
 
   const rows = items.map(
-    ({ serviceId, name, requestedHours, notes }, index) => (
+    ({ serviceId, name, requestedHours, requestedPax, notes }, index) => (
       <li key={`${serviceId ?? name}-${index}`}>
         {serviceId && index < previewCount && (
           <CatalogPhoto kind="service" id={serviceId} />
@@ -66,6 +67,7 @@ function ServiceGroup({
         <span>
           {name}
           {requestedHours != null && ` · ${requestedHours} h`}
+          {requestedPax != null && ` · ${requestedPax} pax`}
           {showPlanningNotes && notes && ` · ${notes}`}
         </span>
       </li>

@@ -4,13 +4,13 @@ import type { Content } from "../../controllers/packages/schemas.js";
 import { createPackageData } from "../../data/packages/create-package.js";
 import {
   InvalidCatalogMedia,
-  validateCatalogThumbnail,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+  validateCatalogImages,
+} from "../catalog-media/validate-catalog-images.js";
 import { packageDto } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
-import { error } from "./package-rules.js";
+import { error, validatePackageStructuredData } from "./package-rules.js";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
@@ -37,7 +37,15 @@ export async function createPackageService(
         return error("A package with this title already exists", 409);
 
       const now = new Date();
-      await validateCatalogThumbnail(
+      const referenceError = await validatePackageStructuredData(
+        trx,
+        content,
+        organizerId ?? initialOrganizerId,
+      );
+
+      if (referenceError) return referenceError;
+
+      await validateCatalogImages(
         trx,
         actorId,
         content,
@@ -51,14 +59,6 @@ export async function createPackageService(
         now,
         organizerId,
       );
-      await replaceCatalogSectionsService(
-        trx,
-        { kind: "package", id: row.id, organizerId: row.organizer_id },
-        content,
-        actorId,
-        undefined,
-        organizerId ? { enforceOrganizerScope: true } : undefined,
-      );
       const chunks = await syncCatalogKnowledge(trx, {
         kind: "package",
         id: row.id,
@@ -69,13 +69,7 @@ export async function createPackageService(
           packageId: row.id,
         });
 
-      return packageDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return packageDto(trx, row);
     });
 
     if (!("status" in outcome)) {

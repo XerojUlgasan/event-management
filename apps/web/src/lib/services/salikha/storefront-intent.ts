@@ -50,7 +50,11 @@ export type InquirySelection = { id: string; name: string };
 export type InquirySelections = {
   package?: InquirySelection;
   venue?: InquirySelection;
-  services: (InquirySelection & { requestedHours?: string; notes?: string })[];
+  services: (InquirySelection & {
+    requestedHours?: string;
+    requestedPax?: string;
+    notes?: string;
+  })[];
 };
 
 export type InquiryDay = {
@@ -261,14 +265,18 @@ export function inquiryFieldErrors(
   return errors;
 }
 
-export function inquirySelectionErrors({ services }: InquirySelections) {
+export function inquirySelectionErrors(selections: InquirySelections) {
+  const { services } = selections;
   const errors: InquiryValidationErrors = {};
   const ids = new Set<string>();
+
+  if (!selections.package && !selections.venue && !services.length)
+    errors.selections = "Choose a package, venue, or service.";
 
   if (services.length > MAX_BOOKING_ADDON_SERVICES)
     errors.services = `Choose at most ${MAX_BOOKING_ADDON_SERVICES} services.`;
 
-  for (const { id, requestedHours, notes } of services) {
+  for (const { id, requestedHours, requestedPax, notes } of services) {
     if (ids.has(id.toLowerCase()))
       errors[`service-${id}`] = "Choose each service only once per day.";
 
@@ -277,10 +285,19 @@ export function inquirySelectionErrors({ services }: InquirySelections) {
 
     if (
       requestedHours &&
-      (!Number.isInteger(hours) || hours < 1 || hours > MAX_BOOKING_ADDON_HOURS)
+      (!Number.isFinite(hours) || hours <= 0 || hours > MAX_BOOKING_ADDON_HOURS)
     )
       errors[`requestedHours-${id}`] =
-        `Enter a whole number from 1 to ${MAX_BOOKING_ADDON_HOURS}.`;
+        `Enter hours above 0 up to ${MAX_BOOKING_ADDON_HOURS}.`;
+
+    const pax = Number(requestedPax);
+
+    if (
+      requestedPax &&
+      (!Number.isInteger(pax) || pax < 1 || pax > maxInquiryGuests)
+    )
+      errors[`requestedPax-${id}`] =
+        `Enter a whole number from 1 to ${maxInquiryGuests}.`;
 
     if (
       notes &&
@@ -316,13 +333,18 @@ export function inquiryPayload(
         packageId: selections.package?.id ?? null,
         venueId: selections.venue?.id ?? null,
         services: selections.services.map(
-          ({ id: serviceId, requestedHours, notes }) => ({
-            serviceId,
-            ...(requestedHours
-              ? { requestedHours: Number(requestedHours) }
-              : {}),
-            ...(notes?.trim() ? { notes: notes.trim() } : {}),
-          }),
+          ({ id: serviceId, requestedHours, requestedPax, notes }) => {
+            const pax = requestedPax || guestCount;
+
+            return {
+              serviceId,
+              ...(requestedHours
+                ? { requestedHours: Number(requestedHours) }
+                : {}),
+              ...(pax ? { requestedPax: Number(pax) } : {}),
+              ...(notes?.trim() ? { notes: notes.trim() } : {}),
+            };
+          },
         ),
       }),
     ),
@@ -417,6 +439,8 @@ function readStoredDraft(
           item.custom !== undefined ||
           (item.requestedHours !== undefined &&
             typeof item.requestedHours !== "string") ||
+          (item.requestedPax !== undefined &&
+            typeof item.requestedPax !== "string") ||
           (item.notes !== undefined && typeof item.notes !== "string"))
       )
         return null;

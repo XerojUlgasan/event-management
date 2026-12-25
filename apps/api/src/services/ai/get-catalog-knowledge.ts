@@ -1,12 +1,12 @@
 import { z } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
-import { listCanvasServicesData } from "../../data/catalog-canvas/catalog-canvas-queries.js";
+import { listServiceReferencesData } from "../../data/catalog/list-service-references.js";
 import type { DB } from "../../db/types.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { loadCatalogKnowledge } from "./load-catalog-knowledge.js";
 
 const includedServiceLine =
-  /^Included service ID: ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|not specified)$/gm;
+  /^Included service ID: ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})/gm;
 
 export async function getCatalogKnowledgeService(
   db: Kysely<DB>,
@@ -53,10 +53,13 @@ export async function getCatalogKnowledgeService(
       }
 
       const services = new Map(
-        (await listCanvasServicesData(trx, [...ids])).map(({ id, name }) => [
-          id,
-          name.trim().replace(/\s+/g, " "),
-        ]),
+        (
+          await listServiceReferencesData(
+            trx,
+            [...ids],
+            result.packages[0].organizer_id,
+          )
+        ).map(({ id, name }) => [id, name.trim().replace(/\s+/g, " ")]),
       );
 
       // Present saved and pending text with readable labels without changing the

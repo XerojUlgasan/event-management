@@ -26,7 +26,7 @@
     "./catalog-knowledge": "./src/catalog-knowledge.ts",
     "./supporting-documents": "./src/supporting-documents.ts",
     "./catalog-service-terms": "./src/catalog-service-terms.ts",
-    "./catalog-canvas": "./src/catalog-canvas.ts",
+    "./catalog-media": "./src/catalog-media.ts",
     "./catalog-filters": "./src/catalog-filters.ts",
     "./catalog-slug": "./src/catalog-slug.ts",
     "./quotations": "./src/quotations.ts",

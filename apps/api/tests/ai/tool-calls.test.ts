@@ -604,9 +604,8 @@ test("the most recently displayed recommendations win when earlier turns finish 
             name: "Fixture service",
             description: "",
             imageUrl: null,
-            fixedPricePesos: null,
-            hourlyRatePesos: 1200,
-            includedHours: null,
+            pricingMode: "fixed",
+            basePriceMinor: 120000,
           },
         ]),
       })

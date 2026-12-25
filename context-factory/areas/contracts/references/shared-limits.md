@@ -2,7 +2,7 @@
 
 Find the canonical value in the [contract exports](../../../../packages/contracts/package.json) and [domain limit modules](../../../../packages/contracts/src/limits/). Inspect the full shared schema for document, collection, or field interactions. The route schema owns enforcement. Browser hints and validation messages should use the same exports.
 
-For persisted catalog-canvas limits, trace [catalog-canvas.ts](../../../../packages/contracts/src/catalog-canvas.ts) through the editor, API, stored-document readers, and seed writers. Verify the affected draft, upload, and complete-document boundaries, including legacy sections.
+For stored package contents and add-ons, trace [catalog-service-terms.ts](../../../../packages/contracts/src/catalog-service-terms.ts) through the editor, API, readers, and seed writers. Verify the affected draft, upload, and complete-document boundaries.
 
 ## API request-body caps
 
