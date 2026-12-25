@@ -34,7 +34,15 @@ test("draft revision distinguishes microseconds and quotation identity", () => {
 test("service prices ignore total hours and only service lines carry them", () => {
   assert.equal(quotationItemAmount(service), 500000);
   assert.equal(quotationItemAmount({ ...service, totalHours: null }), 500000);
-  assert.equal(quotationItemAmount({ ...service, type: "venue" }), null);
+  assert.equal(
+    quotationItemAmount({
+      ...service,
+      type: "venue",
+      venueId: service.id,
+      serviceId: null,
+    }),
+    null,
+  );
   assert.equal(
     quotationItemAmount({ ...service, fixedPriceMinor: null }),
     null,
