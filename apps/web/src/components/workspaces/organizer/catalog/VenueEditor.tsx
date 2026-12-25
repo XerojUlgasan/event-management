@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Badge,
   Button,
-  CatalogCanvas,
-  CatalogSections,
   FormField,
   Input,
+  InputGroup,
   Tabs,
   Textarea,
 } from "@event-management/ui";
@@ -20,54 +19,87 @@ import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../../../lib/utils/formatting/money";
-import { capacityLabel } from "../../../../lib/utils/catalog/organizer-catalog";
-import { resolveSections } from "../../../catalog/CatalogContent";
-import { useThumbnail } from "../../../../lib/services/catalog/use-thumbnail";
-import { newCatalogSection } from "../../../catalog/catalog-section-utils";
+import { useGallery } from "../../../../lib/services/catalog/use-gallery";
+import { VenueDetail } from "../../../catalog/CatalogContent";
+import { CatalogPhotosField } from "../../../catalog/CatalogPhotosField";
 import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
+import { RowTools } from "../../../catalog/PackageContentsFields";
+
+const positive = (value: number | null | undefined) =>
+  value == null ||
+  (Number.isInteger(value) && value > 0 && value <= 2147483647);
+
+const nonNegative = (value: number | null | undefined) =>
+  value == null || (Number.isInteger(value) && value >= 0);
 
 function validateVenue(draft: VenueInput) {
   if (!draft.name.trim()) return "Enter a venue name.";
 
   if (!draft.description.trim()) return "Enter a description.";
 
-  if (
-    draft.fixedPricePesos != null &&
-    (!Number.isInteger(draft.fixedPricePesos) ||
-      draft.fixedPricePesos < 1 ||
-      draft.fixedPricePesos > 2147483647)
-  )
+  if (!positive(draft.fixedPricePesos))
     return "Price must be a positive whole peso amount within the allowed range.";
 
-  if (
-    draft.maxGuests !== null &&
-    (!Number.isInteger(draft.maxGuests) ||
-      draft.maxGuests < 1 ||
-      draft.maxGuests > 2147483647)
-  )
+  if (!positive(draft.maxGuests))
     return "Capacity must be a positive whole number within the allowed range.";
 
-  if (
-    draft.includedMinutes != null &&
-    (!Number.isInteger(draft.includedMinutes) || draft.includedMinutes < 1)
-  )
-    return "Included minutes must be a positive whole number.";
+  if (!positive(draft.includedMinutes))
+    return "Included time must be more than zero.";
+
+  if (!nonNegative(draft.overtimeRateMinor))
+    return "Overtime rate must be zero or more.";
+
+  if (!nonNegative(draft.setupMinutes) || !nonNegative(draft.cleanupMinutes))
+    return "Setup and cleanup must be whole minutes, zero or more.";
 
   if (
-    draft.overtimeRateMinor != null &&
-    (!Number.isInteger(draft.overtimeRateMinor) ||
-      draft.overtimeRateMinor < 0)
+    draft.houseRules?.some(({ title, rule }) => !title.trim() || !rule.trim())
   )
-    return "Overtime rate must be a non-negative whole number of centavos.";
+    return "Every house rule needs a title and a rule.";
 }
 
-const minorInput = (value: number | null | undefined) =>
-  value == null ? "" : String(centavosToPesos(value));
+function NumberField({
+  label,
+  value,
+  onChange,
+  unit,
+  leading,
+  step = "1",
+}: {
+  label: string;
+  value: number | string;
+  onChange: (value: number | null) => void;
+  unit?: string;
+  leading?: ReactNode;
+  step?: string;
+}) {
+  return (
+    <FormField label={label}>
+      {(field) => (
+        <InputGroup
+          leading={leading}
+          trailing={unit ? <span>{unit}</span> : undefined}
+        >
+          <Input
+            {...field}
+            variant="plain"
+            type="number"
+            min="0"
+            step={step}
+            value={value}
+            onChange={(event) =>
+              onChange(
+                event.target.value === "" ? null : Number(event.target.value),
+              )
+            }
+          />
+        </InputGroup>
+      )}
+    </FormField>
+  );
+}
 
-const minorValue = (value: string) =>
-  value === "" ? null : pesosToCentavos(Number(value));
-
-function HouseRulesEditor({
+function HouseRulesFields({
   rules,
   onChange,
 }: {
@@ -81,263 +113,207 @@ function HouseRulesEditor({
     onChange(next);
   };
 
+  const update = (index: number, patch: Partial<HouseRule>) =>
+    onChange(
+      rules.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+    );
+
   return (
-    <div className="pe-contents-section">
-      <h3>House rules</h3>
-      <p className="pe-field-note">
-        Ordered rules shown on the public venue page.
-      </p>
+    <>
+      <div className="pes-add">
+        <Button
+          variant="secondary"
+          icon="plus"
+          onClick={() => onChange([...rules, { title: "", rule: "" }])}
+        >
+          Add rule
+        </Button>
+      </div>
       {rules.length > 0 && (
-        <ul className="pe-inclusions">
+        <ul className="pes-rows">
           {rules.map((rule, index) => (
-            <li className="pe-inclusion" key={index}>
-              <div className="pe-inclusion-tools">
-                <Button
-                  variant="secondary"
-                  aria-label="Move rule up"
-                  disabled={index === 0}
-                  onClick={() => move(index, index - 1)}
-                >
-                  ↑
-                </Button>
-                <Button
-                  variant="secondary"
-                  aria-label="Move rule down"
-                  disabled={index === rules.length - 1}
-                  onClick={() => move(index, index + 1)}
-                >
-                  ↓
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  icon="trash"
-                  aria-label="Remove rule"
-                  onClick={() =>
-                    onChange(rules.filter((_, i) => i !== index))
-                  }
-                />
-              </div>
-              <div className="pe-inclusion-fields">
+            <li className="pes-row pes-rule" key={index}>
+              <div className="pes-rule-fields">
                 <FormField label="Title">
                   {(field) => (
                     <Input
                       {...field}
-                      required
                       maxLength={200}
-                      placeholder="e.g. Noise curfew"
+                      placeholder="e.g. Curfew"
                       value={rule.title}
                       onChange={(event) =>
-                        onChange(
-                          rules.map((item, i) =>
-                            i === index
-                              ? { ...item, title: event.target.value }
-                              : item,
-                          ),
-                        )
+                        update(index, { title: event.target.value })
                       }
                     />
                   )}
                 </FormField>
-                <FormField label="Rule" className="pe-inclusion-note">
+                <FormField label="Rule">
                   {(field) => (
                     <Input
                       {...field}
-                      required
                       maxLength={2000}
                       placeholder="What customers must follow"
                       value={rule.rule}
                       onChange={(event) =>
-                        onChange(
-                          rules.map((item, i) =>
-                            i === index
-                              ? { ...item, rule: event.target.value }
-                              : item,
-                          ),
-                        )
+                        update(index, { rule: event.target.value })
                       }
                     />
                   )}
                 </FormField>
               </div>
+              <RowTools
+                name={`rule ${index + 1}`}
+                index={index}
+                count={rules.length}
+                onMove={(to) => move(index, to)}
+                onRemove={() => onChange(rules.filter((_, i) => i !== index))}
+              />
             </li>
           ))}
         </ul>
       )}
-      <Button
-        variant="secondary"
-        icon="plus"
-        onClick={() => onChange([...rules, { title: "", rule: "" }])}
-      >
-        Add house rule
-      </Button>
-    </div>
+    </>
   );
 }
 
-function venueFields(draft: VenueInput, change: (draft: VenueInput) => void) {
+function VenueFields({
+  draft,
+  change,
+  photos,
+}: {
+  draft: VenueInput;
+  change: (draft: VenueInput) => void;
+  photos: ReactNode;
+}) {
+  const set = (patch: Partial<VenueInput>) => change({ ...draft, ...patch });
+
   return (
-    <div className="form-grid">
-      <FormField className="full" label="Description *">
-        {(field) => (
-          <Textarea
-            {...field}
-            required
-            rows={3}
-            maxLength={MAX_CATALOG_TEXT_LENGTH}
-            value={draft.description}
-            onChange={(event) =>
-              change({ ...draft, description: event.target.value })
-            }
-          />
-        )}
-      </FormField>
-      <FormField label="Location">
-        {(field) => (
-          <Input
-            {...field}
-            maxLength={MAX_CATALOG_TEXT_LENGTH}
-            value={draft.location ?? ""}
-            onChange={(event) =>
-              change({
-                ...draft,
-                location: event.target.value || null,
-              })
-            }
-          />
-        )}
-      </FormField>
-      <FormField label="Capacity">
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min={1}
-            max={2147483647}
-            step={1}
+    <>
+      <section className="pes-section">
+        <h3>Venue details</h3>
+        <div className="form-grid">
+          <FormField label="Venue name">
+            {(field) => (
+              <Input
+                {...field}
+                data-editor-name
+                maxLength={MAX_CATALOG_TEXT_LENGTH}
+                value={draft.name}
+                onChange={(event) => set({ name: event.target.value })}
+              />
+            )}
+          </FormField>
+          <NumberField
+            label="Guest capacity"
+            unit="guests"
             value={draft.maxGuests ?? ""}
-            onChange={(event) =>
-              change({
-                ...draft,
-                maxGuests:
-                  event.target.value === "" ? null : event.target.valueAsNumber,
-              })
-            }
+            onChange={(maxGuests) => set({ maxGuests })}
           />
-        )}
-      </FormField>
-      <FormField
-        label="Fixed price (PHP)"
-        description="Whole pesos charged once per assigned event day."
-      >
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min={1}
-            max={2147483647}
-            step={1}
+          <FormField className="full" label="Address">
+            {(field) => (
+              <Input
+                {...field}
+                maxLength={MAX_CATALOG_TEXT_LENGTH}
+                value={draft.location ?? ""}
+                onChange={(event) =>
+                  set({ location: event.target.value || null })
+                }
+              />
+            )}
+          </FormField>
+          <FormField className="full" label="Description">
+            {(field) => (
+              <Textarea
+                {...field}
+                rows={3}
+                maxLength={MAX_CATALOG_TEXT_LENGTH}
+                value={draft.description}
+                onChange={(event) => set({ description: event.target.value })}
+              />
+            )}
+          </FormField>
+          <div className="full catalog-options">
+            <span>Visibility</span>
+            <Tabs
+              variant="segmented"
+              aria-label="Visibility"
+              active={draft.published ? "published" : "draft"}
+              items={[
+                { value: "draft", label: "Draft" },
+                { value: "published", label: "Published" },
+              ]}
+              onChange={(value) => set({ published: value === "published" })}
+            />
+          </div>
+        </div>
+      </section>
+      <section className="pes-section">
+        <h3>Rates &amp; timing</h3>
+        <div className="form-grid">
+          <NumberField
+            label="Venue rate"
+            leading={<span>₱</span>}
             value={draft.fixedPricePesos ?? ""}
-            onChange={(event) =>
-              change({
-                ...draft,
-                fixedPricePesos:
-                  event.target.value === "" ? null : event.target.valueAsNumber,
-              })
-            }
+            onChange={(fixedPricePesos) => set({ fixedPricePesos })}
           />
-        )}
-      </FormField>
-      <FormField label="Included minutes">
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min={1}
-            step={1}
-            value={draft.includedMinutes ?? ""}
-            onChange={(event) =>
-              change({
-                ...draft,
+          <NumberField
+            label="Included time"
+            unit="hours"
+            step="0.5"
+            value={
+              draft.includedMinutes == null ? "" : draft.includedMinutes / 60
+            }
+            onChange={(hours) =>
+              set({
                 includedMinutes:
-                  event.target.value === "" ? null : event.target.valueAsNumber,
+                  hours === null ? null : Math.round(hours * 60),
               })
             }
           />
-        )}
-      </FormField>
-      <FormField
-        label="Overtime rate (PHP / hour)"
-        description="Charged per hour beyond the included minutes."
-      >
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min="0"
-            step="0.01"
-            value={minorInput(draft.overtimeRateMinor)}
-            onChange={(event) =>
-              change({
-                ...draft,
-                overtimeRateMinor: minorValue(event.target.value),
-              })
-            }
-          />
-        )}
-      </FormField>
-      <FormField label="Setup buffer (minutes)">
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min={0}
-            step={1}
+          <div className="full">
+            <NumberField
+              label="Overtime per hour"
+              leading={<span>₱</span>}
+              step="0.01"
+              value={
+                draft.overtimeRateMinor == null
+                  ? ""
+                  : centavosToPesos(draft.overtimeRateMinor)
+              }
+              onChange={(pesos) =>
+                set({
+                  overtimeRateMinor:
+                    pesos === null ? null : pesosToCentavos(pesos),
+                })
+              }
+            />
+          </div>
+          <NumberField
+            label="Setup before event"
+            unit="minutes"
             value={draft.setupMinutes ?? ""}
-            onChange={(event) =>
-              change({
-                ...draft,
-                setupMinutes:
-                  event.target.value === "" ? null : event.target.valueAsNumber,
-              })
-            }
+            onChange={(setupMinutes) => set({ setupMinutes })}
           />
-        )}
-      </FormField>
-      <FormField label="Cleanup buffer (minutes)">
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min={0}
-            step={1}
+          <NumberField
+            label="Cleanup after event"
+            unit="minutes"
             value={draft.cleanupMinutes ?? ""}
-            onChange={(event) =>
-              change({
-                ...draft,
-                cleanupMinutes:
-                  event.target.value === "" ? null : event.target.valueAsNumber,
-              })
-            }
+            onChange={(cleanupMinutes) => set({ cleanupMinutes })}
           />
-        )}
-      </FormField>
-      <div className="full catalog-options">
-        <span>Visibility</span>
-        <Tabs
-          variant="segmented"
-          aria-label="Visibility"
-          active={draft.published ? "published" : "draft"}
-          items={[
-            { value: "draft", label: "Draft" },
-            { value: "published", label: "Published" },
-          ]}
-          onChange={(value) =>
-            change({ ...draft, published: value === "published" })
-          }
+        </div>
+      </section>
+      <section className="pes-section">
+        <h3>House rules</h3>
+        <HouseRulesFields
+          rules={draft.houseRules ?? []}
+          onChange={(houseRules) => set({ houseRules })}
         />
-      </div>
-    </div>
+      </section>
+      <section className="pes-section">
+        <h3>Venue photos</h3>
+        {photos}
+      </section>
+    </>
   );
 }
 
@@ -364,67 +340,55 @@ export function VenueEditor({
     cleanupMinutes: venue?.cleanupMinutes ?? undefined,
     houseRules: venue?.houseRules ?? [],
     published: Boolean(venue?.publishedAt),
-    sections: venue?.sections.length ? venue.sections : [newCatalogSection()],
+    // Required by the write schema; passed back exactly as stored.
+    sections: venue?.sections ?? [],
   }));
 
-  const thumbnail = useThumbnail(venue?.imageUrl, organizerSlug);
+  const gallery = useGallery(venue, organizerSlug);
 
   return (
     <CatalogStudioEditor<VenueInput>
       entity="venue"
-      title="Venue"
-      saveLabel="Save venue"
+      isNew={!venue}
       initial={initial}
-      thumbnail={thumbnail}
-      nameBadge={(draft) => (
-        <Badge tone={draft.published ? "success" : "neutral"}>
-          {draft.published ? "Published on save" : "Draft"}
+      gallery={gallery}
+      badge={
+        <Badge tone={venue?.publishedAt ? "success" : "neutral"}>
+          {venue?.publishedAt ? "Published" : "Draft"}
         </Badge>
-      )}
+      }
       onClose={onClose}
       onSaved={onSaved}
-      validate={validateVenue}
+      validate={(draft) =>
+        validateVenue(draft) ??
+        (!venue && !gallery.coverId ? "Add at least one photo." : undefined)
+      }
       onSave={async (draft) => {
         await saveAdminVenue(
           organizerSlug,
           {
             ...draft,
-            thumbnailMediaId: thumbnail.mediaId,
+            thumbnailMediaId: gallery.mediaId,
+            ...(gallery.galleryMediaIds
+              ? { galleryMediaIds: gallery.galleryMediaIds }
+              : {}),
             location: draft.location?.trim() || null,
           },
-          venue ? { id: venue.id, expectedUpdatedAt: venue.updatedAt } : undefined,
+          venue
+            ? { id: venue.id, expectedUpdatedAt: venue.updatedAt }
+            : undefined,
         );
       }}
       renderFields={(draft, setDraft) => (
-        <>
-          {venueFields(draft, (next) => setDraft(next))}
-          <HouseRulesEditor
-            rules={draft.houseRules ?? []}
-            onChange={(rules) => setDraft({ ...draft, houseRules: rules })}
-          />
-        </>
+        <VenueFields
+          draft={draft}
+          change={setDraft}
+          photos={<CatalogPhotosField gallery={gallery} name={draft.name} />}
+        />
       )}
-      renderPreview={(draft) => {
-        const capacity = capacityLabel(draft.maxGuests);
-
-        return (
-          <CatalogCanvas>
-            <div className="catalog-detail-intro">
-              <h2>{draft.name}</h2>
-              <p>{draft.description}</p>
-              {draft.location && <p>{draft.location}</p>}
-              {capacity && <p>{capacity}</p>}
-              {draft.fixedPricePesos != null && (
-                <p>
-                  ₱{draft.fixedPricePesos.toLocaleString("en-PH")} per event day
-                </p>
-              )}
-
-            </div>
-            <CatalogSections sections={resolveSections(draft.sections)} />
-          </CatalogCanvas>
-        );
-      }}
+      renderPreview={(draft) => (
+        <VenueDetail preview item={{ ...draft, ...gallery.preview }} />
+      )}
     />
   );
 }

@@ -1,6 +1,5 @@
 ---
 import { Toast } from "@event-management/ui";
-import { PublicCatalogInquiry } from "../../components/public/catalog/PublicCatalogInquiry";
 import { loadCatalogInquiry } from "../../lib/server/catalog/load-public-discovery";
 import PublicCatalogDetailLayout from "../../layouts/PublicCatalogDetailLayout.astro";
 import { PublicServiceDetail } from "../../components/public/catalog/PublicCatalogDetail";
@@ -45,9 +44,5 @@ const description = item?.description || "This service is not available.";
   {!unavailable && !item && (
     <p class="catalog-status">This service is not available.</p>
   )}
-  {item && (
-    <PublicServiceDetail item={item}>
-      {inquiry && <PublicCatalogInquiry {...inquiry} {autoOpen} client:load />}
-    </PublicServiceDetail>
-  )}
+  {item && <PublicServiceDetail {item} {inquiry} {autoOpen} client:load />}
 </PublicCatalogDetailLayout>

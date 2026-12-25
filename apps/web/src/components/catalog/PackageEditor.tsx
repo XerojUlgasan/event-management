@@ -1,13 +1,17 @@
 import { useState } from "react";
 import type { PackageContent } from "@event-management/contracts/catalog";
+import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
+import { Badge, Tabs } from "@event-management/ui";
 import { CatalogCreateDialog } from "./CatalogCreateDialog";
 import {
-  PackageContentsFields,
+  PackageAddonsFields,
+  PackageExclusionsFields,
+  PackageInclusionsFields,
   type PackageReferences,
 } from "./PackageContentsFields";
 import { PackageDetailsFields } from "./PackageDetailsFields";
+import { CatalogPhotosField } from "./CatalogPhotosField";
 import { validatePackageDetails } from "../../lib/utils/catalog/details-validation";
-import { newCatalogSection } from "./catalog-section-utils";
 import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import {
@@ -17,8 +21,8 @@ import {
   type AdminPackage,
 } from "../../lib/data/catalog/packages";
 import { priceLabel } from "../../lib/utils/formatting/money";
-import { PackageCanvas } from "./CatalogContent";
-import { useThumbnail } from "../../lib/services/catalog/use-thumbnail";
+import { PackageDetail } from "./CatalogContent";
+import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { ApiError } from "../../lib/http/request";
 import "../../styles/catalog/package-editor.css";
 
@@ -27,9 +31,10 @@ const blank = (): PackageContent => ({
   description: "",
   maxGuests: 100,
   price: { kind: "fixed", currency: "PHP", amountMinor: 0 },
-  sections: [newCatalogSection()],
+  sections: [],
   eventType: null,
   contents: { inclusions: [], exclusions: [] },
+  addons: [],
 });
 
 const toContent = (item: AdminPackage): PackageContent => ({
@@ -37,6 +42,7 @@ const toContent = (item: AdminPackage): PackageContent => ({
   description: item.description,
   maxGuests: item.maxGuests,
   price: item.price,
+  // Required by the write schema; passed back exactly as stored.
   sections: item.sections,
   eventType: item.eventType ?? null,
   durationMinutes: item.durationMinutes ?? null,
@@ -44,7 +50,45 @@ const toContent = (item: AdminPackage): PackageContent => ({
   venueId: item.venueId ?? null,
   venueIsOptional: item.venueIsOptional ?? false,
   contents: item.contents ?? { inclusions: [], exclusions: [] },
+  addons: item.addons ?? [],
 });
+
+/** Resolves picker names so the preview reads like the published package. */
+const previewDetails = (
+  content: PackageContent,
+  references?: PackageReferences,
+) => {
+  const venue = references?.venues.find(({ id }) => id === content.venueId);
+
+  return {
+    inclusions: (content.contents?.inclusions ?? []).map((inclusion) =>
+      inclusion.type === "service"
+        ? {
+            type: "service" as const,
+            serviceId: inclusion.service_id,
+            name:
+              references?.services.find(
+                ({ id }) => id === inclusion.service_id,
+              )?.name ?? null,
+            slug: null,
+            imageUrl: null,
+            pax: inclusion.pax,
+            minutes: inclusion.minutes,
+          }
+        : inclusion,
+    ),
+    venue: venue
+      ? {
+          id: venue.id,
+          name: venue.name,
+          slug: "",
+          location: null,
+          imageUrl: null,
+          fixedPricePesos: null,
+        }
+      : null,
+  };
+};
 
 export function PackageCard({
   item,
@@ -66,7 +110,9 @@ export function PackageCard({
         },
         { label: "Maximum guests", value: `Up to ${item.maxGuests} guests` },
       ]}
-      eventTypeBadge={item.eventType ?? null}
+      eventTypeBadge={
+        item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null
+      }
       action={action}
     />
   );
@@ -99,11 +145,12 @@ export function PackageEditor({
 }) {
   const [draft, setDraft] = useState(blank);
   const [prepared, setPrepared] = useState(false);
+  const [tab, setTab] = useState("overview");
 
-  const thumbnail = useThumbnail(initial?.imageUrl, organizerSlug);
+  const gallery = useGallery(initial, organizerSlug);
 
   const cancel = () => {
-    thumbnail.cancelAndCleanup();
+    gallery.cancelAndCleanup();
     onClose();
   };
 
@@ -111,9 +158,9 @@ export function PackageEditor({
     return (
       <CatalogCreateDialog
         entity="package"
-        privateProposal={!!saveCustom}
+        privateProposal
         initial={draft}
-        uploading={thumbnail.uploading}
+        uploading={gallery.uploading}
         onClose={cancel}
         onContinue={(content) => {
           setDraft(content);
@@ -124,45 +171,48 @@ export function PackageEditor({
           <PackageDetailsFields
             content={content}
             onChange={setContent}
-            privateProposal={!!saveCustom}
-            thumbnail={thumbnail}
+            privateProposal
+            showName={false}
+            photos={
+              <CatalogPhotosField gallery={gallery} name={content.name} />
+            }
           />
         )}
       />
     );
   }
 
-  const studioInitial = initial ? toContent(initial) : draft;
-
   return (
     <CatalogStudioEditor<PackageContent>
-      nameBadge={(c) =>
-        saveCustom ? (
-          <span className="pe-private-badge">Private</span>
-        ) : c.eventType ? (
-          <span>{c.eventType}</span>
-        ) : null
-      }
-      initial={studioInitial}
+      badge={saveCustom && <Badge tone="warning">Private</Badge>}
+      initial={initial ? toContent(initial) : draft}
       entity="package"
-      title={saveCustom ? "Private package" : "Package"}
-      privateProposal={!!saveCustom}
-      saveLabel={saveCustom ? "Save private package" : "Save package"}
-      onClose={saveCustom ? cancel : onClose}
+      isNew={!initial}
+      saveLabel={saveCustom ? "Save private package" : "Save changes"}
+      onClose={onClose}
       onSaved={onSaved}
-      thumbnail={saveCustom ? undefined : thumbnail}
-      uploadingThumbnail={thumbnail.uploading}
-      validate={validatePackageDetails}
-      onSave={async (content) => {
-        const thumbnailId = thumbnail.mediaId;
+      gallery={gallery}
+      validate={(content) =>
+        validatePackageDetails(content) ??
+        (!initial && !saveCustom && !gallery.coverId
+          ? "Add at least one photo."
+          : undefined)
+      }
+      onSave={async (values) => {
+        const content: PackageContent = {
+          ...values,
+          ...(gallery.galleryMediaIds
+            ? { galleryMediaIds: gallery.galleryMediaIds }
+            : {}),
+        };
+        const thumbnailId = gallery.mediaId;
 
         if (saveCustom) {
           try {
             await saveCustom(content, thumbnailId);
-            thumbnail.finish(content.sections);
           } catch (error) {
             if (error instanceof ApiError && error.status === 409)
-              thumbnail.cancelAndCleanup();
+              gallery.cancelAndCleanup();
 
             throw error;
           }
@@ -178,31 +228,79 @@ export function PackageEditor({
           );
         else await createPackage(content, thumbnailId, organizerSlug);
       }}
-      renderFields={(content, setContent) => (
-        <>
-          <PackageDetailsFields
-            content={content}
-            onChange={setContent}
-            privateProposal={!!saveCustom}
-            thumbnail={saveCustom ? thumbnail : undefined}
-          />
-          <PackageContentsFields
-            content={content}
-            onChange={setContent}
-            references={references}
-          />
-        </>
-      )}
+      renderFields={(content, setContent) => {
+        const props = { content, onChange: setContent };
+        const tabs = [
+          { value: "overview", label: "Overview" },
+          {
+            value: "inclusions",
+            label: "Inclusions",
+            count: content.contents?.inclusions.length ?? 0,
+          },
+          {
+            value: "exclusions",
+            label: "Exclusions",
+            count: content.contents?.exclusions.length ?? 0,
+          },
+          {
+            value: "addons",
+            label: "Add-ons",
+            count: content.addons?.length ?? 0,
+          },
+        ];
+
+        return (
+          <>
+            <Tabs
+              role="tablist"
+              className="pes-tabs"
+              aria-label="Package sections"
+              active={tab}
+              onChange={setTab}
+              items={tabs.map((item) => ({
+                ...item,
+                id: `package-tab-${item.value}`,
+                panelId: "package-panel",
+              }))}
+            />
+            <div
+              id="package-panel"
+              role="tabpanel"
+              aria-labelledby={`package-tab-${tab}`}
+            >
+              {tab === "overview" ? (
+                <PackageDetailsFields
+                  {...props}
+                  privateProposal={!!saveCustom}
+                  photos={
+                    <CatalogPhotosField
+                      gallery={gallery}
+                      name={content.name}
+                    />
+                  }
+                />
+              ) : tab === "inclusions" ? (
+                <PackageInclusionsFields
+                  {...props}
+                  references={references}
+                />
+              ) : tab === "exclusions" ? (
+                <PackageExclusionsFields {...props} />
+              ) : (
+                <PackageAddonsFields {...props} />
+              )}
+            </div>
+          </>
+        );
+      }}
       renderPreview={(content) => (
-        <PackageCanvas
-          item={content}
-          bookingAction={
-            !saveCustom ? (
-              <span className="catalog-detail-action-note">
-                Booking opens after the package is saved.
-              </span>
-            ) : undefined
-          }
+        <PackageDetail
+          preview
+          item={{
+            ...content,
+            ...gallery.preview,
+            details: previewDetails(content, references),
+          }}
         />
       )}
     />

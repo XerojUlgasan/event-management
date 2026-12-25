@@ -1,9 +1,4 @@
-import type {
-  CatalogSection,
-  CatalogWidget,
-  ServiceContent,
-} from "@event-management/contracts/catalog";
-import { CATALOG_COLUMNS } from "@event-management/contracts/catalog";
+import type { ServiceContent } from "@event-management/contracts/catalog";
 import {
   centavosToPesos,
   pesosToCentavos,
@@ -13,7 +8,9 @@ import type { ServicePricing } from "@event-management/contracts/catalog";
 
 /** Structured pricing/limit fields shown by the service editor and public page. */
 export type ServiceTermsDraft = {
-  pricingMode: "fixed" | "base_excess";
+  pricingMode: "fixed" | "base_excess" | "rate";
+  rateUnit: "pax" | "hour" | null;
+  minimumPax: number | null;
   basePriceMinor: number | null;
   includedPax: number | null;
   includedMinutes: number | null;
@@ -30,6 +27,8 @@ export type ServiceTermsDraft = {
  */
 export function serviceTerms(item: {
   pricingMode?: ServiceContent["pricingMode"];
+  rateUnit?: ServiceContent["rateUnit"];
+  minimumPax?: number | null;
   basePriceMinor?: number | null;
   includedPax?: number | null;
   includedMinutes?: number | null;
@@ -43,7 +42,9 @@ export function serviceTerms(item: {
 }): ServiceTermsDraft {
   if (item.pricingMode != null || item.basePriceMinor != null)
     return {
-      pricingMode: item.pricingMode === "fixed" ? "fixed" : "base_excess",
+      pricingMode: item.pricingMode ?? "base_excess",
+      rateUnit: item.rateUnit ?? null,
+      minimumPax: item.minimumPax ?? null,
       basePriceMinor: item.basePriceMinor ?? null,
       includedPax: item.includedPax ?? null,
       includedMinutes: item.includedMinutes ?? null,
@@ -62,6 +63,8 @@ export function serviceTerms(item: {
 
   return {
     pricingMode: "base_excess",
+    rateUnit: null,
+    minimumPax: null,
     basePriceMinor: fixedMinor ?? hourlyMinor,
     includedPax: null,
     includedMinutes:
@@ -105,7 +108,11 @@ export function serviceTermsPriceLabel(item: Parameters<typeof serviceTerms>[0])
 
   if (terms.basePriceMinor == null) return "Price on request";
 
-  if (terms.pricingMode === "fixed") return `${pesos(terms.basePriceMinor)} per booking`;
+  if (terms.pricingMode === "fixed")
+    return `${pesos(terms.basePriceMinor)} per booking`;
+
+  if (terms.pricingMode === "rate")
+    return `${pesos(terms.basePriceMinor)} per ${terms.rateUnit === "hour" ? "hour" : "pax"}`;
 
   return pesos(terms.basePriceMinor);
 }
@@ -172,6 +179,8 @@ const nonNegativeInt = (value: number | null | undefined) =>
 /** Per-field problems keyed by form field name, for inline editor errors. */
 export function serviceTermsFieldErrors(item: {
   pricingMode?: ServiceContent["pricingMode"];
+  rateUnit?: ServiceContent["rateUnit"];
+  minimumPax?: number | null;
   basePriceMinor?: number | null;
   includedPax?: number | null;
   includedMinutes?: number | null;
@@ -200,21 +209,31 @@ export function serviceTermsFieldErrors(item: {
   if (!positiveInt(terms.maximumMinutes) && terms.maximumMinutes != null)
     errors.maximumMinutes = "Must be a positive whole number of minutes.";
 
+  if (terms.pricingMode === "rate" && !terms.rateUnit)
+    errors.rateUnit = "Choose a rate unit.";
+
   if (
     terms.maximumPax != null &&
-    terms.includedPax != null &&
-    terms.maximumPax < terms.includedPax
+    terms.minimumPax != null &&
+    terms.maximumPax < terms.minimumPax
   )
-    errors.maximumPax = "Must be at least the included pax.";
-
-  if (
-    terms.maximumMinutes != null &&
-    terms.includedMinutes != null &&
-    terms.maximumMinutes < terms.includedMinutes
-  )
-    errors.maximumMinutes = "Must be at least the included minutes.";
+    errors.maximumPax = "Must be at least the minimum pax.";
 
   if (terms.pricingMode === "base_excess") {
+    if (
+      terms.maximumPax != null &&
+      terms.includedPax != null &&
+      terms.maximumPax < terms.includedPax
+    )
+      errors.maximumPax = "Must be at least the included pax.";
+
+    if (
+      terms.maximumMinutes != null &&
+      terms.includedMinutes != null &&
+      terms.maximumMinutes < terms.includedMinutes
+    )
+      errors.maximumMinutes = "Must be at least the included time.";
+
     const excessPaxPossible =
       terms.includedPax != null &&
       (terms.maximumPax == null || terms.maximumPax > terms.includedPax);
@@ -245,6 +264,8 @@ export function serviceTermsFieldErrors(item: {
  */
 export function validateServiceTerms(item: {
   pricingMode?: ServiceContent["pricingMode"];
+  rateUnit?: ServiceContent["rateUnit"];
+  minimumPax?: number | null;
   basePriceMinor?: number | null;
   includedPax?: number | null;
   includedMinutes?: number | null;
@@ -256,49 +277,4 @@ export function validateServiceTerms(item: {
   availableUnit?: string | null;
 }): string | undefined {
   return Object.values(serviceTermsFieldErrors(item))[0];
-}
-
-/** Ensures a full-width photo widget exists so the cover image renders publicly. */
-export function withCoverPhotoSection(
-  sections: CatalogSection[],
-  mediaId: string | null,
-): CatalogSection[] {
-  if (
-    !mediaId ||
-    sections.some((section) =>
-      section.widgets.some(
-        (widget) => widget.type === "photo" && widget.media?.id === mediaId,
-      ),
-    )
-  )
-    return sections;
-
-  const widget: CatalogWidget = {
-    id: crypto.randomUUID(),
-    type: "photo",
-    x: 0,
-    y: 0,
-    w: CATALOG_COLUMNS,
-    h: 6,
-    markdown: "",
-    media: {
-      id: mediaId,
-      kind: "image",
-      source: "upload",
-      url: `/v1/catalog-media/${mediaId}`,
-    },
-    alt: "",
-    caption: "",
-    autoplay: false,
-  };
-
-  return [
-    {
-      id: crypto.randomUUID(),
-      title: "",
-      columns: CATALOG_COLUMNS,
-      widgets: [widget],
-    },
-    ...sections,
-  ];
 }

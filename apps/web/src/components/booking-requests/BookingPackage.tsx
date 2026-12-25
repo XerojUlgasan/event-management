@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   CatalogThumbnail,
+  DetailRows,
   Dialog,
   FormField,
   Input,
@@ -32,14 +33,37 @@ import { useRequestGeneration } from "../../lib/pagination/use-request-generatio
 import {
   centavosToPesos,
   pesosToCentavos,
+  servicePricingLabels,
 } from "../../lib/utils/formatting/money";
-import { PackageCanvas } from "../catalog/CatalogContent";
+import { PackageDetail } from "../catalog/CatalogContent";
 import { PackageEditor } from "../catalog/PackageEditor";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { MAX_QUOTATION_AMOUNT_MINOR } from "@event-management/contracts/quotations";
 import { ApiError } from "../../lib/http/request";
+import type { PackageAddonService } from "@event-management/contracts/catalog";
 
 type ProposalField = "name" | "maxGuests" | "price";
+
+function HistoricalAddons({ addons }: { addons?: PackageAddonService[] }) {
+  if (!addons?.length) return null;
+
+  return (
+    <section aria-label="Historical add-on services">
+      <h3>Historical add-on services</h3>
+      <DetailRows
+        items={addons.map((addon) => {
+          const pricing = servicePricingLabels(addon);
+
+          return {
+            id: addon.id,
+            label: addon.service?.name ?? "Unavailable service",
+            value: [pricing.price, pricing.excess].filter(Boolean).join(" · "),
+          };
+        })}
+      />
+    </section>
+  );
+}
 
 export function BookingPackage({
   id,
@@ -403,19 +427,15 @@ export function BookingPackage({
               <details>
                 <summary>Previous content</summary>
                 <p>{entry.before.description}</p>
-                <PackageCanvas
-                  item={entry.before}
-                  historicalAddons={entry.before.addonServices}
-                />
+                <PackageDetail item={entry.before} preview />
+                <HistoricalAddons addons={entry.before.addonServices} />
               </details>
             )}
             <details>
               <summary>Saved content</summary>
               <p>{entry.after.description}</p>
-              <PackageCanvas
-                item={entry.after}
-                historicalAddons={entry.after.addonServices}
-              />
+              <PackageDetail item={entry.after} preview />
+              <HistoricalAddons addons={entry.after.addonServices} />
             </details>
           </details>
         ))}
@@ -545,7 +565,7 @@ export function BookingPackage({
                 planning.
               </p>
             )}
-          {loaded.package && <PackageCanvas item={loaded.package} />}
+          {loaded.package && <PackageDetail item={loaded.package} preview />}
         </>
       )}
       {compact &&
@@ -577,7 +597,7 @@ export function BookingPackage({
             className="quotation-package-dialog"
             onClose={() => setShowDetails(false)}
           >
-            <PackageCanvas item={selectedPackage} titleAs="h3" />
+            <PackageDetail item={selectedPackage} preview />
             {packageHistory}
           </Dialog>,
           document.body,

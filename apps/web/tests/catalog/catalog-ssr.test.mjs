@@ -233,7 +233,7 @@ const service = {
   sections,
 };
 
-test("public package renders the canonical canvas with the booking action", () => {
+test("public package renders the structured detail with the booking action", () => {
   const action = createElement(
     "a",
     { className: "button button-primary", href: "/login" },
@@ -245,7 +245,7 @@ test("public package renders the canonical canvas with the booking action", () =
   });
   assert.equal(
     actual,
-    render(canvas.PackageCanvas, { item: packageItem, bookingAction: action }),
+    render(canvas.PackageDetail, { item: packageItem, bookingAction: action }),
   );
 
   for (const value of [
@@ -259,48 +259,70 @@ test("public package renders the canonical canvas with the booking action", () =
   assert.match(actual, /1,250/);
   assert.doesNotMatch(actual, /Package services|Included|Optional/);
 });
-test("public service renders its canonical canvas and metadata", () => {
+test("public service renders its structured detail and metadata", () => {
   const serviceHtml = render(publicDetails.PublicServiceDetail, {
     item: service,
   });
-  assert.equal(serviceHtml, render(canvas.ServiceCanvas, { item: service }));
+  assert.equal(serviceHtml, render(canvas.ServiceDetail, { item: service }));
   assert.match(serviceHtml, /321/);
   assert.match(serviceHtml, /<strong>summary<\/strong>/);
 });
-test("SSR renders complete sanitized Markdown and media on every catalog", () => {
+test("catalog details never render legacy canvas sections", () => {
   for (const [component, item] of [
     [publicPackage.PublicPackageDetail, packageItem],
     [publicDetails.PublicServiceDetail, service],
   ]) {
-    const html = render(component, { item });
+    const html = render(component, {
+      item: {
+        ...item,
+        sections: [
+          ...sections,
+          { id: "links", title: "Explore", widgets: [serviceWidget] },
+        ],
+      },
+    });
 
-    for (const pattern of [
-      /<h1[^>]*>.*?Heading<\/h1>/,
-      /<em>italic<\/em>/,
-      /<strong>bold<\/strong>/,
-      /<ul>/,
-      /<li>First item<\/li>/,
-      /href="https:\/\/example.com"/,
-      /<table>/,
-      /<td>Two<\/td>/,
-      /alt="Table setting"/,
-      /Photo caption/,
-      /Film caption/,
-    ])
-      assert.match(html, pattern);
-
-    assert.doesNotMatch(html, /<script|javascript:|onerror=/i);
-    const videos = html.match(/<video\b[^>]*>/g) ?? [];
-    assert.equal(videos.length, 2);
-    assert.match(videos[0], /controls=""/);
-    assert.match(videos[0], /autoPlay=""/);
-    assert.match(videos[0], /muted=""/);
-    assert.match(videos[0], /playsInline=""/);
-    assert.match(videos[1], /controls=""/);
-    assert.doesNotMatch(videos[1], /autoPlay=|muted=/);
-    assert.match(videos[1], /playsInline=""/);
+    assert.doesNotMatch(
+      html,
+      /A section|Explore|Heading|Photo caption|Film caption|Photo booth|<video|ui-catalog-(canvas|section|widget)/,
+    );
   }
 });
+
+test("SSR renders complete sanitized Markdown in the service description", () => {
+  const html = render(publicDetails.PublicServiceDetail, {
+    item: { ...service, description: markdown.markdown },
+  });
+
+  for (const pattern of [
+    /<h1[^>]*>.*?Heading<\/h1>/,
+    /<em>italic<\/em>/,
+    /<strong>bold<\/strong>/,
+    /<ul>/,
+    /<li>First item<\/li>/,
+    /href="https:\/\/example.com"/,
+    /<table>/,
+    /<td>Two<\/td>/,
+  ])
+    assert.match(html, pattern);
+
+  assert.doesNotMatch(html, /<script|javascript:|onerror=/i);
+});
+
+test("shared videos keep controls and mute only when they autoplay", () => {
+  const [on, off] = ["on", "off"].map((id) =>
+    render(ui.CatalogWidgetContent, { widget: video(id, id === "on") }),
+  );
+
+  assert.match(on, /controls=""/);
+  assert.match(on, /autoPlay=""/);
+  assert.match(on, /muted=""/);
+  assert.match(on, /playsInline=""/);
+  assert.match(off, /controls=""/);
+  assert.doesNotMatch(off, /autoPlay=|muted=/);
+  assert.match(off, /playsInline=""/);
+});
+
 test("editing media retains caption and suppresses autoplay without suppressing controls", () => {
   const html = render(ui.CatalogWidgetContent, {
     widget: video("on", true),
@@ -319,7 +341,7 @@ test("editing media retains caption and suppresses autoplay without suppressing 
 });
 
 test("private package canvas retains description without a booking action", () => {
-  const html = render(canvas.PackageCanvas, {
+  const html = render(canvas.PackageDetail, {
     item: packageItem,
   });
   assert.match(html, /Package summary/);
@@ -338,11 +360,12 @@ test("fixed service renders its price, included hours and excess billing terms",
     hourlyRatePesos: 800,
   };
   const html = render(publicDetails.PublicServiceDetail, { item });
-  assert.equal(html, render(canvas.ServiceCanvas, { item }));
-  assert.match(html, /6,000 for 6 hours/);
-  assert.match(html, /800 \/ additional hour/);
+  assert.equal(html, render(canvas.ServiceDetail, { item }));
+  assert.match(html, /<strong>₱6,000<\/strong><span>for 6 hours<\/span>/);
+  assert.match(html, /Extra hour<\/dt><dd>₱800 per hour/);
+  assert.match(html, /Estimate your total/);
   assert.doesNotMatch(html, /round up/);
-  const single = render(canvas.ServiceCanvas, {
+  const single = render(canvas.ServiceDetail, {
     item: { ...item, includedHours: 1 },
   });
   assert.match(single, /for 1 hour</);
@@ -403,29 +426,13 @@ const serviceWidget = {
   },
 };
 
-test("linked service cards render on public and private canvases", () => {
-  const item = {
-    ...packageItem,
-    sections: [
-      { id: "linked-services", title: "Explore", widgets: [serviceWidget] },
-    ],
-  };
-
-  for (const html of [
-    render(publicPackage.PublicPackageDetail, { item }),
-    render(canvas.PackageCanvas, { item }),
-    render(canvas.ServiceCanvas, {
-      item: { ...service, sections: item.sections },
-    }),
-  ]) {
-    assert.match(html, /Photo booth/);
-    assert.match(html, /Portraits for your guests/);
-    assert.match(html, /href="\/services\/photo-booth"/);
-    assert.match(html, /Ask us about a photo booth for your event/);
-    assert.match(html, /src="\/images\/wedding.jpg"/);
-  }
-
+test("linked service cards keep their link, caption and image", () => {
   const card = render(ui.CatalogWidgetContent, { widget: serviceWidget });
+  assert.match(card, /Photo booth/);
+  assert.match(card, /Portraits for your guests/);
+  assert.match(card, /href="\/services\/photo-booth"/);
+  assert.match(card, /Ask us about a photo booth for your event/);
+  assert.match(card, /src="\/images\/wedding.jpg"/);
   assert.doesNotMatch(card, /₱|\b(?:PHP|hour|rate|price)\b/i);
 });
 
@@ -515,32 +522,15 @@ const packageWidget = {
   },
 };
 
-test("linked package cards share public and private canvases without prices or inclusion claims", () => {
-  const sections = [
-    { id: "linked-packages", title: "Explore", widgets: [packageWidget] },
-  ];
-
-  for (const html of [
-    render(publicPackage.PublicPackageDetail, {
-      item: { ...packageItem, sections },
-    }),
-    render(canvas.PackageCanvas, {
-      item: { ...packageItem, sections },
-    }),
-    render(canvas.ServiceCanvas, { item: { ...service, sections } }),
-  ]) {
-    assert.match(html, /Celebration package/);
-    assert.match(html, /A thoughtful setting for your celebration/);
-    assert.match(html, /href="\/packages\/celebration"/);
-    assert.match(html, /Explore this arrangement with our team/);
-    assert.match(html, /src="\/images\/wedding.jpg"/);
-    assert.doesNotMatch(html, /Included|Optional|additional charge/);
-  }
-
-  assert.doesNotMatch(
-    render(ui.CatalogWidgetContent, { widget: packageWidget }),
-    /₱|\b(?:PHP|hour|rate|price)\b/i,
-  );
+test("linked package cards keep their link without prices or inclusion claims", () => {
+  const card = render(ui.CatalogWidgetContent, { widget: packageWidget });
+  assert.match(card, /Celebration package/);
+  assert.match(card, /A thoughtful setting for your celebration/);
+  assert.match(card, /href="\/packages\/celebration"/);
+  assert.match(card, /Explore this arrangement with our team/);
+  assert.match(card, /src="\/images\/wedding.jpg"/);
+  assert.doesNotMatch(card, /Included|Optional|additional charge/);
+  assert.doesNotMatch(card, /₱|\b(?:PHP|hour|rate|price)\b/i);
 });
 test("package cards use a single whole-card action and inert editor or unavailable content", () => {
   const publicCard = render(ui.CatalogWidgetContent, { widget: packageWidget });
@@ -878,100 +868,158 @@ test("public cards with matching slugs load each selected listing by ID", async 
   }
 });
 
-test("package services display local terms while service pages stay neutral and add-ons stay private", () => {
-  const service = {
-    id: "s",
-    slug: "s",
-    name: "Photography",
-    description: "Coverage",
-    imageUrl: null,
-  };
-  const widget = {
-    ...photo,
-    id: "service",
-    type: "service",
-    media: null,
-    serviceId: "s",
-    service,
-    serviceTerms: { includedHours: 3, hourlyRatePesos: 800 },
-  };
-  const sections = [{ id: "section", title: "", widgets: [widget] }];
-  const addon = {
-    id: "addon",
-    serviceId: "s",
-    service,
-    fixedPricePesos: null,
-    includedHours: null,
-    hourlyRatePesos: 1200,
-  };
+test("package detail lists structured contents, add-ons and a de-duplicated gallery", () => {
   const item = {
-    name: "Package",
-    description: "",
-    maxGuests: 100,
-    price: { kind: "fixed", currency: "PHP", amountMinor: 100000 },
-    sections,
-    addonServices: [addon],
-  };
-  const publicHtml = render(canvas.PackageCanvas, { item });
-  assert.match(
-    publicHtml,
-    /Included · 3 hours included · ₱800 \/ additional hour/,
-  );
-  assert.doesNotMatch(publicHtml, /Addon Services/);
-  const privateHtml = render(canvas.PackageCanvas, {
-    item,
-    historicalAddons: [addon],
-  });
-  assert.match(privateHtml, /Historical add-on services/);
-  assert.match(privateHtml, /₱1,200 \/ hour/);
-  assert.ok(
-    privateHtml.indexOf("catalog-addons") >
-      privateHtml.indexOf("ui-catalog-section"),
-  );
-  const addonHtml = privateHtml.slice(privateHtml.indexOf("catalog-addons"));
-  assert.match(addonHtml, /ui-catalog-reference-card/);
-  assert.doesNotMatch(addonHtml, /Included ·/);
-  const serviceHtml = render(canvas.ServiceCanvas, {
-    item: {
-      ...item,
-      fixedPricePesos: null,
-      includedHours: null,
-      hourlyRatePesos: 800,
-    },
-  });
-  assert.doesNotMatch(serviceHtml, /Included ·/);
-  const legacyHtml = render(canvas.PackageCanvas, {
-    item: {
-      ...item,
-      sections: [
-        { ...sections[0], widgets: [{ ...widget, serviceTerms: undefined }] },
+    ...packageItem,
+    name: "Classic Debut",
+    eventType: "Debut",
+    durationMinutes: 240,
+    defaultDownPaymentMinor: 2000000,
+    venueId: "v",
+    venueIsOptional: true,
+    imageUrl: "/images/cover.jpg",
+    gallery: [
+      { id: "a", url: "/images/cover.jpg" },
+      { id: "b", url: "/images/hall.jpg" },
+    ],
+    contents: {
+      inclusions: [
+        { type: "service", service_id: "s", pax: 100 },
+        { type: "item", name: "Banquet chairs", quantity: 100, unit: "item" },
+        { type: "note", text: "Includes a birthday toast." },
       ],
+      exclusions: ["Fireworks"],
     },
-  });
+    details: {
+      inclusions: [
+        {
+          type: "service",
+          serviceId: "s",
+          name: "Dinner catering",
+          slug: "dinner",
+        },
+      ],
+      venue: { id: "v", name: "Grand Ballroom", slug: "grand-ballroom" },
+    },
+    addons: [
+      { id: "g", label: "Extra guest", unit: "guest", priceMinor: 85000 },
+    ],
+  };
+  const html = render(canvas.PackageDetail, { item });
+
+  for (const pattern of [
+    /18th birthday package/,
+    /Classic <em>Debut<\/em>/,
+    /4 hours/,
+    /₱20,000 down payment/,
+    /Grand Ballroom/,
+    /Optional venue/,
+    /href="\/services\/dinner\?catalogId=s"/,
+    /100 guests/,
+    /Banquet chairs/,
+    /100 items/,
+    /Includes a birthday toast/,
+    /What’s excluded/,
+    /Fireworks/,
+    /Optional add-ons/,
+    /₱850 per guest/,
+    /aria-label="Increase Extra guest"/,
+    /Estimated total/,
+    /1 \/ 2/,
+    /aria-label="Page sections"/,
+    /Back to top/,
+  ])
+    assert.match(html, pattern);
+
+  // The estimate action only exists when the page can actually book.
+  assert.doesNotMatch(html, /Inquire with this estimate/);
   assert.match(
-    legacyHtml,
-    /Included · Hours unspecified · Excess rate unspecified/,
+    render(canvas.PackageDetail, {
+      item,
+      bookingAction: createElement("a", { href: "/book" }, "Book now"),
+    }),
+    /Inquire with this estimate/,
+  );
+
+  const preview = render(canvas.PackageDetail, { item, preview: true });
+  assert.match(preview, /Dinner catering/);
+  assert.doesNotMatch(
+    preview,
+    /aria-label="Page sections"|Back to top|href="\/services/,
   );
 });
 
-test("unavailable service preserves package-owned included terms only in package context", () => {
+test("service detail estimates a per-guest rate from the minimum", () => {
+  const html = render(canvas.ServiceDetail, {
+    item: {
+      ...service,
+      category: "catering",
+      providerType: "in_house",
+      pricingMode: "rate",
+      rateUnit: "pax",
+      basePriceMinor: 65000,
+      minimumPax: 50,
+      minimumLeadDays: 7,
+    },
+  });
+
+  for (const pattern of [
+    /Catering service/,
+    /<strong>₱650<\/strong><span>per guest<\/span>/,
+    /7 days’ notice/,
+    /In-house/,
+    /Book at least 7 days ahead/,
+    /50 guests × ₱650/,
+    /₱32,500/,
+  ])
+    assert.match(html, pattern);
+});
+
+test("venue detail shows access, house rules and an overtime estimate", () => {
+  const html = render(canvas.VenueDetail, {
+    item: {
+      name: "The Grand Ballroom",
+      description: "A bright hall",
+      location: "Cebu City",
+      maxGuests: 180,
+      fixedPricePesos: 45000,
+      includedMinutes: 300,
+      overtimeRateMinor: 450000,
+      setupMinutes: 90,
+      cleanupMinutes: 60,
+      houseRules: [{ title: "Curfew", rule: "Music ends at 10 PM" }],
+    },
+  });
+
+  for (const pattern of [
+    /Event venue/,
+    /Cebu City/,
+    /Up to 180 guests/,
+    /5 hours included/,
+    /₱45,000/,
+    /90 minutes/,
+    /₱4,500 per hour/,
+    /Curfew/,
+    /Music ends at 10 PM/,
+    /aria-label="Increase Extra hours"/,
+    /₱45,000 \+ 0 × ₱4,500 overtime/,
+  ])
+    assert.match(html, pattern);
+});
+
+test("unavailable shared service preserves package-owned included terms", () => {
   const widget = {
     ...serviceWidget,
     service: null,
     serviceTerms: { includedHours: 6, hourlyRatePesos: 1250 },
   };
-  const sections = [{ id: "unavailable", title: "", widgets: [widget] }];
-  const packageHtml = render(canvas.PackageCanvas, {
-    item: { ...packageItem, sections },
+  const html = render(ui.CatalogWidgetContent, {
+    widget,
+    includedService: true,
   });
-  assert.match(packageHtml, /This service is unavailable/);
+  assert.match(html, /This service is unavailable/);
   assert.match(
-    packageHtml,
+    html,
     /Included · 6 hours included · ₱1,250 \/ additional hour/,
   );
-  const serviceHtml = render(canvas.ServiceCanvas, {
-    item: { ...service, sections },
-  });
-  assert.match(serviceHtml, /This service is unavailable/);
-  assert.doesNotMatch(serviceHtml, /Included|₱1,250|additional hour/);
 });

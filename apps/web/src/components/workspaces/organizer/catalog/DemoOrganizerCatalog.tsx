@@ -261,8 +261,7 @@ export function DemoOrganizerCatalog({
         <CatalogStudioEditor<ListingDraft>
           initial={edit.initial}
           entity="listing"
-          title="Listing"
-          nameMaxLength={nameMaxLength}
+          isNew={!edit.slug}
           saveLabel="Save listing"
           validate={validateListing}
           onClose={() => setEdit(null)}
@@ -284,14 +283,28 @@ export function DemoOrganizerCatalog({
             setSearch("");
           }}
           renderFields={(draft, setDraft) => (
-            <>
+            <section className="pes-section">
+              <h3>Listing details</h3>
+              <FormField className="full" label="Listing name">
+                {(field) => (
+                  <Input
+                    {...field}
+                    data-editor-name
+                    maxLength={nameMaxLength}
+                    value={draft.name}
+                    onChange={(event) =>
+                      setDraft({ ...draft, name: event.target.value })
+                    }
+                  />
+                )}
+              </FormField>
               {listingFields(draft, setDraft, !edit.slug)}
               {edit.slug && (
                 <Button variant="danger" onClick={removeListing}>
                   Remove listing
                 </Button>
               )}
-            </>
+            </section>
           )}
           renderPreview={(draft) => (
             <div className="demo-stack">

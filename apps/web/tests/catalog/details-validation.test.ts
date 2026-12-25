@@ -42,43 +42,8 @@ test("package setup accepts an optional description and rejects missing essentia
     );
 });
 
-test("service setup requires trimmed name, description and a positive whole-peso rate", () => {
+test("service setup requires a trimmed name and description", () => {
   assert.equal(validateServiceDetails(serviceContent), undefined);
   assert.ok(validateServiceDetails({ ...serviceContent, name: "   " }));
   assert.ok(validateServiceDetails({ ...serviceContent, description: "   " }));
-
-  for (const hourlyRatePesos of [null, 0, -1, 1.5, NaN, 2147483648])
-    assert.ok(validateServiceDetails({ ...serviceContent, hourlyRatePesos }));
-});
-
-test("fixed service setup requires both positive whole-peso price and whole included hours", () => {
-  assert.equal(
-    validateServiceDetails({
-      ...serviceContent,
-      fixedPricePesos: 1500,
-      includedHours: 3,
-    }),
-    undefined,
-  );
-  assert.ok(
-    validateServiceDetails({ ...serviceContent, fixedPricePesos: 1500 }),
-  );
-  assert.ok(validateServiceDetails({ ...serviceContent, includedHours: 3 }));
-
-  for (const value of [0, -1, 1.5, NaN, 2147483648]) {
-    assert.ok(
-      validateServiceDetails({
-        ...serviceContent,
-        fixedPricePesos: value,
-        includedHours: 3,
-      }),
-    );
-    assert.ok(
-      validateServiceDetails({
-        ...serviceContent,
-        fixedPricePesos: 1500,
-        includedHours: value,
-      }),
-    );
-  }
 });

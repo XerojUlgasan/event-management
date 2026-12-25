@@ -1,26 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Input, NativeDialog } from "@event-management/ui";
-import type { CatalogSection } from "@event-management/contracts/catalog";
-import { withCoverPhotoSection } from "../../lib/utils/catalog/service-terms";
-import type { useThumbnail } from "../../lib/services/catalog/use-thumbnail";
+import { Button, Icon, NativeDialog } from "@event-management/ui";
+import type { CatalogGallery } from "../../lib/services/catalog/use-gallery";
 import { lockCatalogScroll } from "./catalog-scroll-lock";
 import "../../styles/catalog/package-editor.css";
 import "../../styles/catalog/studio-editor.css";
 
-type StudioContent = {
-  name: string;
-  sections: CatalogSection[];
-};
-
 /**
- * Structured replacement for the drag-and-drop `CatalogEditor`: a named form
- * pane on the left and a live customer preview on the right. Canvas sections
- * are preserved untouched so existing page content keeps rendering.
+ * Full-screen listing editor: the form card on the left and a live customer
+ * preview on the right.
  */
-export function CatalogStudioEditor<T extends StudioContent>({
+export function CatalogStudioEditor<T extends { name: string }>({
   initial,
   entity,
-  title,
+  isNew = false,
   saveLabel = "Save changes",
   onClose,
   onSaved,
@@ -28,16 +20,13 @@ export function CatalogStudioEditor<T extends StudioContent>({
   validate,
   renderFields,
   renderPreview,
-  nameBadge,
-  thumbnail,
-  uploadingThumbnail = thumbnail?.uploading ?? false,
-  privateProposal = false,
-  nameMaxLength,
+  gallery,
+  badge,
 }: {
   initial: T;
   entity: string;
-  /** Dialog heading, e.g. "Service". Defaults to a capitalized entity. */
-  title?: string;
+  /** Titles the page "New …" instead of "Edit …". */
+  isNew?: boolean;
   saveLabel?: string;
   onClose: () => void;
   onSaved: () => void;
@@ -45,28 +34,26 @@ export function CatalogStudioEditor<T extends StudioContent>({
   validate?: (content: T) => string | undefined;
   renderFields: (content: T, setContent: (next: T) => void) => ReactNode;
   renderPreview?: (content: T) => ReactNode;
-  nameBadge?: (content: T) => ReactNode;
-  thumbnail?: ReturnType<typeof useThumbnail>;
-  uploadingThumbnail?: boolean;
-  privateProposal?: boolean;
-  nameMaxLength?: number;
+  gallery?: CatalogGallery;
+  badge?: ReactNode;
 }) {
-  const [content, setContentState] = useState<T>(() => structuredClone(initial));
+  const [content, setContent] = useState<T>(() => structuredClone(initial));
   const initialRef = useRef(initial);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const heading = title ?? entity[0].toUpperCase() + entity.slice(1);
+  const heading = `${isNew ? "New" : "Edit"} ${entity}`;
 
   const dirty =
-    JSON.stringify(content) !== JSON.stringify(initialRef.current);
+    JSON.stringify(content) !== JSON.stringify(initialRef.current) ||
+    Boolean(gallery?.dirty);
 
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null;
     const unlockScroll = lockCatalogScroll();
     dialogRef.current?.showModal();
     dialogRef.current
-      ?.querySelector<HTMLInputElement>(".pe-name input")
+      ?.querySelector<HTMLInputElement>("[data-editor-name]")
       ?.focus();
 
     return () => {
@@ -76,15 +63,14 @@ export function CatalogStudioEditor<T extends StudioContent>({
     };
   }, []);
 
-  const setContent = (next: T) => setContentState(next);
-
   const cancel = () => {
-    thumbnail?.cancelAndCleanup();
+    gallery?.cancelAndCleanup();
     onClose();
   };
 
   const discard = () => {
-    setContentState(structuredClone(initialRef.current));
+    gallery?.cancelAndCleanup();
+    setContent(structuredClone(initialRef.current));
     setError("");
   };
 
@@ -100,14 +86,8 @@ export function CatalogStudioEditor<T extends StudioContent>({
     setError("");
 
     try {
-      const mediaId = thumbnail?.mediaId ?? null;
-      const payload: T = {
-        ...content,
-        sections: withCoverPhotoSection(content.sections, mediaId),
-      };
-
-      await onSave(payload);
-      thumbnail?.finish(payload.sections);
+      await onSave(content);
+      gallery?.finish();
       onSaved();
     } catch (cause) {
       setError(
@@ -120,83 +100,84 @@ export function CatalogStudioEditor<T extends StudioContent>({
     }
   };
 
+  const status = dirty
+    ? "Unsaved changes"
+    : isNew
+      ? "Not saved yet"
+      : "Saved";
+
   return (
     <NativeDialog
       ref={dialogRef}
-      className="pe-overlay"
-      aria-label={`${heading} editor`}
+      className="pe-overlay pe-studio-editor ui-catalog-theme"
+      aria-label={`${entity[0].toUpperCase()}${entity.slice(1)} editor`}
       onCancel={(event) => {
         event.preventDefault();
         cancel();
       }}
     >
       <fieldset disabled={busy} className="pe-editor-fields">
-        <header className="pe-bar">
-          <Button
-            variant="plain"
-            className="pe-back"
-            onClick={cancel}
-            aria-label={`Back to ${entity}s`}
-          >
-            ←
-          </Button>
-          <label className="pe-name">
-            <small>{heading.toUpperCase()} NAME</small>
-            <Input
+        <div className="pes-scroll">
+          <header className="pes-header">
+            <Button
               variant="plain"
-              aria-label={`${heading} name`}
-              maxLength={nameMaxLength}
-              value={content.name}
-              placeholder={`Untitled ${entity}`}
-              onChange={(event) =>
-                setContent({ ...content, name: event.target.value })
-              }
-            />
-            {nameBadge && (
-              <span className="pe-name-badge">{nameBadge(content)}</span>
-            )}
-          </label>
-          <div className="pe-bar-actions">
-            <Button
-              variant="secondary"
-              onClick={discard}
-              disabled={!dirty || busy}
-            >
-              Discard
-            </Button>
-            <Button
-              variant="secondary"
-              size="icon"
-              icon="close"
-              aria-label="Cancel"
-              title="Cancel"
+              className="pes-back"
+              icon="chevronLeft"
               onClick={cancel}
-              disabled={busy}
+              aria-label={`Back to ${entity}s`}
             />
-            <Button
-              icon="save"
-              aria-label={busy ? "Saving…" : saveLabel}
-              title={busy ? "Saving…" : saveLabel}
-              pending={busy}
-              disabled={uploadingThumbnail}
-              onClick={() => void save()}
-            >
-              Save
-            </Button>
+            <h1>{heading}</h1>
+            {badge}
+            <p className="pes-status" role="status">
+              {!dirty && !isNew && <Icon name="check" size={14} />}
+              {status}
+            </p>
+            <div className="pes-actions">
+              <Button
+                variant="secondary"
+                onClick={discard}
+                disabled={!dirty || busy}
+              >
+                Discard
+              </Button>
+              <Button
+                variant="secondary"
+                size="icon"
+                icon="close"
+                aria-label="Cancel"
+                title="Cancel"
+                onClick={cancel}
+                disabled={busy}
+              />
+              <Button
+                icon="check"
+                pending={busy}
+                disabled={gallery?.uploading}
+                onClick={() => void save()}
+              >
+                {busy ? "Saving…" : saveLabel}
+              </Button>
+            </div>
+            {error && (
+              <p className="pe-error" role="alert">
+                {error}
+              </p>
+            )}
+          </header>
+          <div
+            className={`pes-layout${renderPreview ? "" : " pes-layout-single"}`}
+          >
+            <div className="pes-form">{renderFields(content, setContent)}</div>
+            {renderPreview && (
+              <aside className="pes-preview" aria-label="Live preview">
+                <h2>
+                  <Icon name="eye" size={18} />
+                  Live preview
+                </h2>
+                <div className="pes-preview-card">{renderPreview(content)}</div>
+              </aside>
+            )}
           </div>
-        </header>
-        {error && (
-          <p className="pe-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className={`pe-studio${renderPreview ? "" : " pe-studio-single"}`}>
-          <div className="pe-studio-form">{renderFields(content, setContent)}</div>
-          {renderPreview && (
-            <aside className="pe-studio-preview" aria-label="Preview">
-              {renderPreview(content)}
-            </aside>
-          )}
         </div>
       </fieldset>
     </NativeDialog>

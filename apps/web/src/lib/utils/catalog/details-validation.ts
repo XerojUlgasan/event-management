@@ -37,7 +37,16 @@ export function validatePackageDetails(
 
     if (inclusion.type === "note" && !inclusion.text.trim())
       return "Every note needs text.";
+
+    if (inclusion.type === "service" && !inclusion.service_id)
+      return "Choose a service for every service inclusion.";
   }
+
+  if (content.contents?.exclusions.some((exclusion) => !exclusion.trim()))
+    return "Fill in or remove every empty exclusion.";
+
+  if (content.addons?.some((addon) => !addon.label.trim()))
+    return "Every add-on needs a name.";
 }
 
 export function validateServiceDetails(

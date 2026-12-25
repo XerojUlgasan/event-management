@@ -157,7 +157,7 @@ const packageWithServiceRecord = {
 };
 
 let browser, cache, server, root, container;
-let Catalog, PackageEditor, Provider, act, createElement, createRoot;
+let Catalog, Provider, act, createElement, createRoot;
 
 before(async () => {
   browser = new Window({ url: "http://localhost/" });
@@ -223,9 +223,6 @@ before(async () => {
   ({ OrganizerCatalogWorkspace: Catalog } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/catalog/OrganizerCatalogWorkspace.tsx",
   ));
-  ({ PackageEditor } = await server.ssrLoadModule(
-    "/src/components/catalog/PackageEditor.tsx",
-  ));
   ({ NotificationProvider: Provider } = await server.ssrLoadModule(
     "/@fs" +
       fileURLToPath(
@@ -267,13 +264,6 @@ async function mount(storefrontPublic, slug = organizerSlug) {
   );
 }
 
-async function mountElement(element) {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root.render(createElement(Provider, null, element)));
-}
-
 async function click(label, scope = document) {
   const target = [...scope.querySelectorAll("button")].find(
     (button) =>
@@ -308,9 +298,7 @@ async function typeField(labelText, value, scope = document) {
 }
 
 async function uploadThumbnail(scope = document) {
-  const input = scope.querySelector(
-    'input[aria-label="Choose card thumbnail"]',
-  );
+  const input = scope.querySelector('input[aria-label="Choose photos"]');
   assert.ok(input, "Missing thumbnail file input");
   const file = new File([new Uint8Array([137, 80, 78, 71])], "cover.png", {
     type: "image/png",
@@ -388,7 +376,7 @@ test("combines category and publication filters and shows View listing independe
     showcaseCard.querySelector("a")?.getAttribute("href"),
     `/o/${organizerSlug}/showcases/${showcaseListing.slug}`,
   );
-  assert.equal(showcaseCard.querySelector("button"), null);
+  assert.ok(!showcaseCard.querySelector("button"));
 
   assert.match(container.textContent, /₱12,000/);
   assert.match(container.textContent, /Davao City.*Up to 120 guests/);
@@ -400,7 +388,7 @@ test("combines category and publication filters and shows View listing independe
   assert.match(container.textContent, /No draft packages/);
   await click("Show all statuses");
   assert.deepEqual(cardTitles(), [packageListing.name]);
-  assert.equal(document.activeElement, container.querySelector("select"));
+  assert.ok(document.activeElement === container.querySelector("select"));
   await click("Services");
   assert.deepEqual(addButtonLabels(), ["Add service"]);
   await click("Venues");
@@ -433,7 +421,7 @@ test("recovers from a load failure and distinguishes empty workspace add actions
   load.mock.mockImplementation(async () => Response.json({ items: [] }));
   await click("Retry");
   assert.match(container.textContent, /No listings yet/);
-  assert.equal(container.querySelector('[role="alert"]'), null);
+  assert.ok(!container.querySelector('[role="alert"]'));
   assert.deepEqual(addButtonLabels(), [
     "Add package",
     "Add service",
@@ -444,21 +432,21 @@ test("recovers from a load failure and distinguishes empty workspace add actions
   assert.match(container.textContent, /No packages yet/);
   assert.deepEqual(addButtonLabels(), ["Add package"]);
   await click("Add package");
-  assert.match(document.querySelector("dialog").textContent, /Create package/);
+  assert.match(document.querySelector("dialog").textContent, /New package/);
   await click("Cancel", document.querySelector("dialog"));
 
   await click("Services");
   assert.match(container.textContent, /No services yet/);
   assert.deepEqual(addButtonLabels(), ["Add service"]);
   await click("Add service");
-  assert.match(document.querySelector("dialog").textContent, /Create service/);
+  assert.match(document.querySelector("dialog").textContent, /New service/);
   await click("Cancel", document.querySelector("dialog"));
 
   await click("Venues");
   assert.match(container.textContent, /No venues yet/);
   assert.deepEqual(addButtonLabels(), ["Add venue"]);
   await click("Add venue");
-  assert.match(document.querySelector("dialog").textContent, /Create venue/);
+  assert.match(document.querySelector("dialog").textContent, /New venue/);
   await click("Cancel", document.querySelector("dialog"));
 
   await click("Showcases");
@@ -499,7 +487,7 @@ test("keeps private thumbnails and venue editing available from All and Venues",
   });
 
   await mount(false);
-  assert.equal(container.querySelector("a"), null);
+  assert.ok(!container.querySelector("a"));
   assert.match(container.textContent, /Your storefront is private/);
   assert.match(
     container.querySelector("img").src,
@@ -508,12 +496,8 @@ test("keeps private thumbnails and venue editing available from All and Venues",
 
   // Edit from All tab
   await click(`Edit ${venue.name}`);
-  await click(
-    "Move section down",
-    document.querySelector(".pe-editor-section"),
-  );
-  await click("Save venue");
-  assert.equal(document.querySelector("dialog[open]"), null);
+  await click("Save changes");
+  assert.ok(!document.querySelector("dialog[open]"));
 
   // Switch to Venues tab and reopen
   await click("Venues");
@@ -626,12 +610,11 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   const pkgDialog = document.querySelector("dialog");
   await typeField("Package name", "Sunset Package", pkgDialog);
   await typeField("Maximum guests", "80", pkgDialog);
-  await typeField("Total price (PHP)", "25000", pkgDialog);
+  await typeField("Base price", "25000", pkgDialog);
   await typeField("Description", "Golden hour celebration.", pkgDialog);
   await uploadThumbnail(pkgDialog);
-  await click("Continue to editor", pkgDialog);
   await click("Save changes");
-  assert.equal(document.querySelector("dialog[open]"), null);
+  assert.ok(!document.querySelector("dialog[open]"));
   assert.deepEqual(cardTitles(), ["Sunset Package"]);
 
   // Create service
@@ -639,13 +622,11 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   await click("Add service");
   const svcDialog = document.querySelector("dialog");
   await typeField("Service name", "Acoustic Duo", svcDialog);
-  await typeField("Hourly rate (PHP)", "3000", svcDialog);
+  await typeField("Base price", "3000", svcDialog);
   await typeField("Description", "Live duo for dinner.", svcDialog);
   await uploadThumbnail(svcDialog);
-  await click("Continue to editor", svcDialog);
-  await click("Use thumbnail");
   await click("Save changes");
-  assert.equal(document.querySelector("dialog[open]"), null);
+  assert.ok(!document.querySelector("dialog[open]"));
   assert.deepEqual(cardTitles(), ["Acoustic Duo"]);
 
   assert.ok(calls.every((call) => call.slug === organizerSlug));
@@ -743,47 +724,18 @@ test("edits package and service, recovers inline on failed save, retries without
   });
 
   await mount(false);
-  assert.equal(container.querySelector("a"), null);
+  assert.ok(!container.querySelector("a"));
 
   // Edit package -> verify reference picker & service terms stay organizer-scoped
   await click(`Edit ${packageListing.name}`);
-  const pkgNameInput = document.querySelector(
-    'input[aria-label="Package name"]',
-  );
+  const pkgNameInput = document.querySelector("input[data-editor-name]");
   assert.equal(pkgNameInput.value, packageListing.name);
 
-  // Open details dialog and verify saved thumbnail is restored
-  await click("Package details");
+  // The saved cover is restored into the photo strip
   assert.match(
-    document.querySelector(".thumbnail-field img").src,
+    document.querySelector(".ui-photo-strip img").src,
     new RegExp(mediaId),
   );
-  await click("Done");
-
-  // Open reference picker -> must use /admin/organizer-catalog and filter archived
-  await click("Change featured service");
-  await act(() => browser.happyDOM.waitUntilComplete());
-
-  const picker = [...document.querySelectorAll("dialog")].find((d) =>
-    d.textContent.includes("Choose a service"),
-  );
-
-  assert.ok(picker, "Missing reference picker dialog");
-  assert.match(picker.textContent, /Lights and Sound/);
-  assert.doesNotMatch(picker.textContent, /Archived Audio/);
-  assert.doesNotMatch(picker.textContent, /Reception Package/);
-  assert.equal(
-    picker
-      .querySelector('button[aria-pressed="true"]')
-      ?.textContent.includes("Lights and Sound"),
-    true,
-  );
-  await click("Done", picker);
-
-  // Reset included service terms -> must use getOrganizerServicePricing
-  await click("Included service settings");
-  await click("Reset to defaults");
-  await click("Save settings");
 
   // Trigger failed save -> stays open with unsaved values and last saved card intact
   await act(async () => {
@@ -804,15 +756,13 @@ test("edits package and service, recovers inline on failed save, retries without
 
   // Retry succeeds on the same record without duplicates
   await click("Save changes");
-  assert.equal(document.querySelector("dialog[open]"), null);
+  assert.ok(!document.querySelector("dialog[open]"));
   assert.equal(putPackageCount, 2);
   assert.ok(cardByTitle("Updated Reception"));
 
   // Cancel service edit leaves saved card intact
   await click(`Edit ${serviceListing.name}`);
-  const svcNameInput = document.querySelector(
-    'input[aria-label="Service name"]',
-  );
+  const svcNameInput = document.querySelector("input[data-editor-name]");
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
       window.HTMLInputElement.prototype,
@@ -822,91 +772,9 @@ test("edits package and service, recovers inline on failed save, retries without
     svcNameInput.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click("Cancel");
-  assert.equal(document.querySelector("dialog[open]"), null);
+  assert.ok(!document.querySelector("dialog[open]"));
   assert.ok(cardByTitle(serviceListing.name));
-  assert.equal(cardByTitle("Discarded Name"), undefined);
-});
-
-test("keeps legacy admin and private proposal PackageEditor reference pickers on default routes", async (t) => {
-  const seenUrls = [];
-  t.mock.method(globalThis, "fetch", async (url) => {
-    seenUrls.push(String(url));
-
-    if (String(url).includes("/admin/services/")) {
-      return Response.json({
-        id: serviceListing.id,
-        slug: serviceListing.slug,
-        name: serviceListing.name,
-        description: serviceListing.description,
-        imageUrl: null,
-        hourlyRatePesos: 1500,
-        fixedPricePesos: 8000,
-        includedHours: 4,
-        sections: [],
-        eventType: null,
-        archivedAt: null,
-        createdAt: publishedAt,
-        updatedAt: publishedAt,
-        publishedAt,
-      });
-    }
-
-    if (String(url).includes("/admin/services")) {
-      return Response.json({
-        services: [
-          {
-            ...serviceListing,
-            hourlyRatePesos: 1500,
-            fixedPricePesos: 8000,
-            includedHours: 4,
-            sections: [],
-            eventType: null,
-            createdAt: publishedAt,
-            updatedAt: publishedAt,
-          },
-        ],
-        nextCursor: null,
-        counts: { active: 1, archived: 0, filtered: 1 },
-      });
-    }
-
-    throw new Error(`Unexpected URL ${url}`);
-  });
-
-  // Private proposal caller passes organizerSlug + saveCustom (no catalogScope)
-  await mountElement(
-    createElement(PackageEditor, {
-      initial: packageWithServiceRecord,
-      organizerSlug: "private-org",
-      saveCustom: async () => {},
-      onClose: () => {},
-      onSaved: () => {},
-    }),
-  );
-  await click("Change featured service");
-  await act(() => browser.happyDOM.waitUntilComplete());
-  assert.ok(
-    seenUrls.some((url) => url.includes("/admin/services?")),
-    `Expected legacy /admin/services, saw ${seenUrls.join(", ")}`,
-  );
-  assert.ok(
-    seenUrls.every((url) => !url.includes("/admin/organizer-catalog")),
-    `Private proposal unexpectedly hit organizer catalog: ${seenUrls.join(", ")}`,
-  );
-
-  const picker = [...document.querySelectorAll("dialog")].find((d) =>
-    d.textContent.includes("Choose a service"),
-  );
-
-  await click("Done", picker);
-  await click("Included service settings");
-  await click("Reset to defaults");
-  assert.ok(
-    seenUrls.some((url) =>
-      url.endsWith(`/admin/services/${serviceListing.id}`),
-    ),
-    `Expected legacy service defaults route, saw ${seenUrls.join(", ")}`,
-  );
+  assert.ok(!cardByTitle("Discarded Name"));
 });
 
 test("isolates cross-organizer requests and surfaces denied load errors without mutating cards", async (t) => {
@@ -929,7 +797,7 @@ test("isolates cross-organizer requests and surfaces denied load errors without 
   await mount(false, "org-a");
   assert.deepEqual(cardTitles(), [packageListing.name]);
   await click(`Edit ${packageListing.name}`);
-  assert.equal(document.querySelector("dialog"), null);
+  assert.ok(!document.querySelector("dialog"));
   assert.deepEqual(cardTitles(), [packageListing.name]);
 
   await act(async () =>

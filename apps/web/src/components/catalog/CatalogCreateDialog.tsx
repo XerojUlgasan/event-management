@@ -2,7 +2,6 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button, Dialog, FormField, Input } from "@event-management/ui";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 
-import { ThumbnailField, type ThumbnailFieldProps } from "./ThumbnailField";
 
 export function CatalogCreateDialog<
   T extends { name: string; description?: string },
@@ -14,9 +13,7 @@ export function CatalogCreateDialog<
   validate,
   renderDetails,
   privateProposal = false,
-  thumbnail,
-  metadata,
-  uploading = thumbnail?.uploading ?? false,
+  uploading = false,
   nameMaxLength = MAX_CATALOG_TEXT_LENGTH,
 }: {
   entity: "package" | "service" | "listing" | "venue";
@@ -29,27 +26,18 @@ export function CatalogCreateDialog<
     content: T,
     setContent: React.Dispatch<React.SetStateAction<T>>,
   ) => ReactNode;
-  /** When true the Continue button is disabled (e.g. a thumbnail upload is in progress). */
+  /** When true the Continue button is disabled (e.g. a photo upload is in progress). */
   uploading?: boolean;
-  thumbnail?: ThumbnailFieldProps;
-  metadata?: (
-    content: T,
-  ) => NonNullable<ThumbnailFieldProps["card"]>["metadata"];
   nameMaxLength?: number;
 }) {
   const [content, setContent] = useState(initial);
   const [attempted, setAttempted] = useState(false);
-  const error =
-    validate(content) ||
-    (thumbnail && !thumbnail.previewUrl && !uploading && !thumbnail.error
-      ? "Add a card thumbnail to continue."
-      : undefined);
+  const error = validate(content);
   const nameInput = useRef<HTMLInputElement>(null);
 
   return (
     <Dialog
       title={privateProposal ? "Create private package" : `Create ${entity}`}
-      className={thumbnail ? "catalog-setup" : undefined}
       initialFocus={nameInput}
       intro={
         privateProposal
@@ -66,53 +54,35 @@ export function CatalogCreateDialog<
 
           setAttempted(true);
 
-          if (!error && !uploading && !thumbnail?.error) onContinue(content);
+          if (!error && !uploading) onContinue(content);
         }}
       >
-        <div className="catalog-setup-layout">
-          <div>
-            <div className="form-grid">
-              <FormField
-                className="full"
-                label={`${entity[0].toUpperCase()}${entity.slice(1)} name *`}
-              >
-                {(field) => (
-                  <Input
-                    {...field}
-                    ref={nameInput}
-                    required
-                    maxLength={nameMaxLength}
-                    value={content.name}
-                    onChange={(event) =>
-                      setContent({ ...content, name: event.target.value })
-                    }
-                  />
-                )}
-              </FormField>
-            </div>
-            {renderDetails(content, setContent)}
-          </div>
-          {thumbnail && (
-            <ThumbnailField
-              {...thumbnail}
-              required
-              card={{
-                title: content.name.trim() || "Untitled " + entity,
-                description: content.description ?? "",
-                metadata: metadata?.(content) ?? [],
-              }}
-            />
-          )}
+        <div className="form-grid">
+          <FormField
+            className="full"
+            label={`${entity[0].toUpperCase()}${entity.slice(1)} name *`}
+          >
+            {(field) => (
+              <Input
+                {...field}
+                ref={nameInput}
+                required
+                maxLength={nameMaxLength}
+                value={content.name}
+                onChange={(event) =>
+                  setContent({ ...content, name: event.target.value })
+                }
+              />
+            )}
+          </FormField>
         </div>
+        {renderDetails(content, setContent)}
         {attempted && error && <p role="alert">{error}</p>}
         <div className="form-actions">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            type="submit"
-            disabled={uploading || Boolean(thumbnail?.error)}
-          >
+          <Button type="submit" disabled={uploading}>
             {uploading ? "Uploading…" : "Continue to editor"}
           </Button>
         </div>

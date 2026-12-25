@@ -3,8 +3,21 @@ import type {
   PackageInclusion,
   PackageInclusionUnit,
 } from "@event-management/contracts/catalog";
-import { PACKAGE_INCLUSION_UNITS } from "@event-management/contracts/catalog-service-terms";
-import { Button, FormField, Input, Select, Textarea } from "@event-management/ui";
+import {
+  PACKAGE_ADDON_UNITS,
+  PACKAGE_INCLUSION_UNITS,
+  type PackageAddon,
+  type PackageAddonUnit,
+} from "@event-management/contracts/catalog-service-terms";
+import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
+import {
+  Button,
+  FormField,
+  Input,
+  InputGroup,
+  Select,
+  Textarea,
+} from "@event-management/ui";
 import {
   centavosToPesos,
   pesosToCentavos,
@@ -17,6 +30,11 @@ export type PackageReferences = {
   venues: PackageReferenceOption[];
 };
 
+type FieldsProps = {
+  content: PackageContent;
+  onChange: (content: PackageContent) => void;
+};
+
 const UNIT_LABELS: Record<PackageInclusionUnit, string> = {
   pax: "Per guest",
   hour: "Per hour",
@@ -25,12 +43,11 @@ const UNIT_LABELS: Record<PackageInclusionUnit, string> = {
   event: "Per event",
 };
 
-const inclusionLabel = (inclusion: PackageInclusion) => {
-  if (inclusion.type === "service") return "Linked service";
-  if (inclusion.type === "item")
-    return `${inclusion.quantity} × ${inclusion.name || "item"}`;
-  return inclusion.text;
-};
+const contentsOf = (content: PackageContent) =>
+  content.contents ?? { inclusions: [], exclusions: [] };
+
+const optionalNumber = (value: string) =>
+  value === "" ? undefined : Number(value);
 
 function move<T>(list: T[], from: number, to: number): T[] {
   const next = [...list];
@@ -39,226 +56,219 @@ function move<T>(list: T[], from: number, to: number): T[] {
   return next;
 }
 
-function InclusionRow({
-  inclusion,
+export function RowTools({
+  name,
   index,
   count,
-  references,
-  onChange,
-  onRemove,
   onMove,
+  onRemove,
 }: {
-  inclusion: PackageInclusion;
+  name: string;
   index: number;
   count: number;
-  references?: PackageReferences;
-  onChange: (next: PackageInclusion) => void;
-  onRemove: () => void;
   onMove: (to: number) => void;
+  onRemove: () => void;
 }) {
   return (
-    <li className="pe-inclusion">
-      <div className="pe-inclusion-tools">
-        <Button
-          variant="secondary"
-          aria-label={`Move ${inclusionLabel(inclusion)} up`}
-          disabled={index === 0}
-          onClick={() => onMove(index - 1)}
-        >
-          ↑
-        </Button>
-        <Button
-          variant="secondary"
-          aria-label={`Move ${inclusionLabel(inclusion)} down`}
-          disabled={index === count - 1}
-          onClick={() => onMove(index + 1)}
-        >
-          ↓
-        </Button>
-        <Button
-          variant="secondary"
-          size="icon"
-          icon="trash"
-          aria-label={`Remove ${inclusionLabel(inclusion)}`}
-          onClick={onRemove}
-        />
-      </div>
-      {inclusion.type === "service" ? (
-        <div className="pe-inclusion-fields">
-          <FormField label="Service" className="pe-inclusion-service">
-            {(field) => (
-              <Select
-                {...field}
-                value={inclusion.service_id}
-                onChange={(event) =>
-                  onChange({
-                    ...inclusion,
-                    service_id: event.target.value,
-                  })
-                }
-              >
-                <option value="" disabled>
-                  Choose a service…
-                </option>
-                {(references?.services ?? []).map((service) => (
-                  <option key={service.id} value={service.id}>
-                    {service.name}
-                  </option>
-                ))}
-                {!references?.services.some(
-                  (service) => service.id === inclusion.service_id,
-                ) && (
-                  <option value={inclusion.service_id}>
-                    Linked service
-                  </option>
-                )}
-              </Select>
-            )}
-          </FormField>
-          <FormField label="Guests">
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="1"
-                step="1"
-                value={inclusion.pax ?? ""}
-                onChange={(event) =>
-                  onChange({
-                    ...inclusion,
-                    pax:
-                      event.target.value === ""
-                        ? undefined
-                        : Number(event.target.value),
-                  })
-                }
-              />
-            )}
-          </FormField>
-          <FormField label="Minutes">
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="1"
-                step="1"
-                value={inclusion.minutes ?? ""}
-                onChange={(event) =>
-                  onChange({
-                    ...inclusion,
-                    minutes:
-                      event.target.value === ""
-                        ? undefined
-                        : Number(event.target.value),
-                  })
-                }
-              />
-            )}
-          </FormField>
-        </div>
-      ) : inclusion.type === "item" ? (
-        <div className="pe-inclusion-fields">
-          <FormField label="Item" className="pe-inclusion-name">
-            {(field) => (
-              <Input
-                {...field}
-                required
-                maxLength={500}
-                placeholder="e.g. Welcome drinks"
-                value={inclusion.name}
-                onChange={(event) =>
-                  onChange({ ...inclusion, name: event.target.value })
-                }
-              />
-            )}
-          </FormField>
-          <FormField label="Quantity">
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="0"
-                step={inclusion.unit === "hour" ? "0.5" : "1"}
-                value={inclusion.quantity}
-                onChange={(event) =>
-                  onChange({
-                    ...inclusion,
-                    quantity: Number(event.target.value),
-                  })
-                }
-              />
-            )}
-          </FormField>
-          <FormField label="Unit">
-            {(field) => (
-              <Select
-                {...field}
-                value={inclusion.unit}
-                onChange={(event) =>
-                  onChange({
-                    ...inclusion,
-                    unit: event.target.value as PackageInclusionUnit,
-                  })
-                }
-              >
-                {PACKAGE_INCLUSION_UNITS.map((unit) => (
-                  <option key={unit} value={unit}>
-                    {UNIT_LABELS[unit]}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </FormField>
-        </div>
-      ) : (
-        <FormField label="Note" className="pe-inclusion-note">
+    <div className="pes-row-tools">
+      <Button
+        variant="plain"
+        className="pes-move-up"
+        icon="chevron"
+        aria-label={`Move ${name} up`}
+        disabled={index === 0}
+        onClick={() => onMove(index - 1)}
+      />
+      <Button
+        variant="plain"
+        className="pes-move-down"
+        icon="chevron"
+        aria-label={`Move ${name} down`}
+        disabled={index === count - 1}
+        onClick={() => onMove(index + 1)}
+      />
+      <Button
+        variant="plain"
+        icon="trash"
+        aria-label={`Remove ${name}`}
+        onClick={onRemove}
+      />
+    </div>
+  );
+}
+
+function InclusionFields({
+  inclusion,
+  references,
+  onChange,
+}: {
+  inclusion: PackageInclusion;
+  references?: PackageReferences;
+  onChange: (next: PackageInclusion) => void;
+}) {
+  if (inclusion.type === "note")
+    return (
+      <FormField label="Note" className="full">
+        {(field) => (
+          <Textarea
+            {...field}
+            rows={2}
+            maxLength={2000}
+            placeholder="Plain-text detail shown to customers"
+            value={inclusion.text}
+            onChange={(event) =>
+              onChange({ ...inclusion, text: event.target.value })
+            }
+          />
+        )}
+      </FormField>
+    );
+
+  if (inclusion.type === "item")
+    return (
+      <>
+        <FormField label="Item" className="full">
           {(field) => (
-            <Textarea
+            <Input
               {...field}
-              required
-              rows={2}
-              maxLength={2000}
-              placeholder="Plain-text detail shown to customers"
-              value={inclusion.text}
+              maxLength={500}
+              placeholder="e.g. Banquet chairs"
+              value={inclusion.name}
               onChange={(event) =>
-                onChange({ ...inclusion, text: event.target.value })
+                onChange({ ...inclusion, name: event.target.value })
               }
             />
           )}
         </FormField>
-      )}
-    </li>
+        <FormField label="Quantity">
+          {(field) => (
+            <Input
+              {...field}
+              type="number"
+              min="0"
+              step={inclusion.unit === "hour" ? "0.5" : "1"}
+              value={inclusion.quantity || ""}
+              onChange={(event) =>
+                onChange({
+                  ...inclusion,
+                  quantity: Number(event.target.value),
+                })
+              }
+            />
+          )}
+        </FormField>
+        <FormField label="Unit">
+          {(field) => (
+            <Select
+              {...field}
+              value={inclusion.unit}
+              onChange={(event) =>
+                onChange({
+                  ...inclusion,
+                  unit: event.target.value as PackageInclusionUnit,
+                })
+              }
+            >
+              {PACKAGE_INCLUSION_UNITS.map((unit) => (
+                <option key={unit} value={unit}>
+                  {UNIT_LABELS[unit]}
+                </option>
+              ))}
+            </Select>
+          )}
+        </FormField>
+      </>
+    );
+
+  return (
+    <>
+      <FormField label="Service" className="full">
+        {(field) => (
+          <Select
+            {...field}
+            value={inclusion.service_id}
+            onChange={(event) =>
+              onChange({ ...inclusion, service_id: event.target.value })
+            }
+          >
+            <option value="" disabled>
+              Choose a service…
+            </option>
+            {(references?.services ?? []).map((service) => (
+              <option key={service.id} value={service.id}>
+                {service.name}
+              </option>
+            ))}
+            {inclusion.service_id &&
+              !references?.services.some(
+                (service) => service.id === inclusion.service_id,
+              ) && (
+                <option value={inclusion.service_id}>Linked service</option>
+              )}
+          </Select>
+        )}
+      </FormField>
+      <FormField label="Guests">
+        {(field) => (
+          <InputGroup trailing={<span>guests</span>}>
+            <Input
+              {...field}
+              variant="plain"
+              type="number"
+              min="1"
+              step="1"
+              value={inclusion.pax ?? ""}
+              onChange={(event) =>
+                onChange({
+                  ...inclusion,
+                  pax: optionalNumber(event.target.value),
+                })
+              }
+            />
+          </InputGroup>
+        )}
+      </FormField>
+      <FormField label="Time">
+        {(field) => (
+          <InputGroup trailing={<span>minutes</span>}>
+            <Input
+              {...field}
+              variant="plain"
+              type="number"
+              min="1"
+              step="1"
+              value={inclusion.minutes ?? ""}
+              onChange={(event) =>
+                onChange({
+                  ...inclusion,
+                  minutes: optionalNumber(event.target.value),
+                })
+              }
+            />
+          </InputGroup>
+        )}
+      </FormField>
+    </>
   );
 }
 
-export function PackageContentsFields({
+export function PackageInclusionsFields({
   content,
   onChange,
   references,
-}: {
-  content: PackageContent;
-  onChange: (content: PackageContent) => void;
+}: FieldsProps & {
+  /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
 }) {
-  const contents = content.contents ?? { inclusions: [], exclusions: [] };
+  const contents = contentsOf(content);
+  const { inclusions } = contents;
 
-  const setContents = (next: typeof contents) =>
-    onChange({ ...content, contents: next });
-
-  const setInclusions = (inclusions: PackageInclusion[]) =>
-    setContents({ ...contents, inclusions });
-
-  const updateInclusion = (index: number, next: PackageInclusion) =>
-    setInclusions(
-      contents.inclusions.map((item, i) => (i === index ? next : item)),
-    );
-
-  const addInclusion = (inclusion: PackageInclusion) =>
-    setInclusions([...contents.inclusions, inclusion]);
+  const set = (next: PackageInclusion[]) =>
+    onChange({ ...content, contents: { ...contents, inclusions: next } });
 
   return (
-    <div className="pe-contents">
-      <section className="pe-contents-section">
+    <>
+      <section className="pes-section">
         <h3>Venue</h3>
         <div className="form-grid">
           <FormField label="Linked venue">
@@ -285,9 +295,7 @@ export function PackageContentsFields({
                 {content.venueId &&
                   !references?.venues.some(
                     (venue) => venue.id === content.venueId,
-                  ) && (
-                    <option value={content.venueId}>Linked venue</option>
-                  )}
+                  ) && <option value={content.venueId}>Linked venue</option>}
               </Select>
             )}
           </FormField>
@@ -312,103 +320,50 @@ export function PackageContentsFields({
           )}
         </div>
       </section>
-
-      <section className="pe-contents-section">
-        <h3>Timing &amp; payment</h3>
-        <div className="form-grid">
-          <FormField label="Duration (hours)">
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="0"
-                step="0.5"
-                value={
-                  content.durationMinutes != null
-                    ? content.durationMinutes / 60
-                    : ""
-                }
-                onChange={(event) =>
-                  onChange({
-                    ...content,
-                    durationMinutes:
-                      event.target.value === ""
-                        ? null
-                        : Math.round(Number(event.target.value) * 60),
-                  })
-                }
-              />
-            )}
-          </FormField>
-          <FormField
-            label="Required down payment (PHP)"
-            description="Leave blank for no default down payment."
-          >
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  content.defaultDownPaymentMinor != null
-                    ? String(centavosToPesos(content.defaultDownPaymentMinor))
-                    : ""
-                }
-                onChange={(event) =>
-                  onChange({
-                    ...content,
-                    defaultDownPaymentMinor:
-                      event.target.value === ""
-                        ? null
-                        : pesosToCentavos(Number(event.target.value)),
-                  })
-                }
-              />
-            )}
-          </FormField>
-        </div>
-      </section>
-
-      <section className="pe-contents-section">
-        <h3>Inclusions</h3>
-        {contents.inclusions.length > 0 && (
-          <ul className="pe-inclusions">
-            {contents.inclusions.map((inclusion, index) => (
-              <InclusionRow
-                key={index}
-                inclusion={inclusion}
-                index={index}
-                count={contents.inclusions.length}
-                references={references}
-                onChange={(next) => updateInclusion(index, next)}
-                onRemove={() =>
-                  setInclusions(
-                    contents.inclusions.filter((_, i) => i !== index),
-                  )
-                }
-                onMove={(to) =>
-                  setInclusions(move(contents.inclusions, index, to))
-                }
-              />
+      <section className="pes-section">
+        <h3>What’s included</h3>
+        {inclusions.length > 0 && (
+          <ul className="pes-rows">
+            {inclusions.map((inclusion, index) => (
+              <li className="pes-row" key={index}>
+                <div className="form-grid">
+                  <InclusionFields
+                    inclusion={inclusion}
+                    references={references}
+                    onChange={(next) =>
+                      set(
+                        inclusions.map((item, i) =>
+                          i === index ? next : item,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                <RowTools
+                  name={`inclusion ${index + 1}`}
+                  index={index}
+                  count={inclusions.length}
+                  onMove={(to) => set(move(inclusions, index, to))}
+                  onRemove={() =>
+                    set(inclusions.filter((_, i) => i !== index))
+                  }
+                />
+              </li>
             ))}
           </ul>
         )}
-        <div className="pe-inclusion-add">
+        <div className="pes-add">
           <Button
             variant="secondary"
             icon="plus"
-            disabled={!references?.services.length}
-            title={
-              references?.services.length
-                ? undefined
-                : "Add services to this organizer's catalog first"
-            }
             onClick={() =>
-              addInclusion({
-                type: "service",
-                service_id: references?.services[0]?.id ?? "",
-              })
+              set([
+                ...inclusions,
+                {
+                  type: "service",
+                  service_id: references?.services[0]?.id ?? "",
+                },
+              ])
             }
           >
             Add service
@@ -417,7 +372,10 @@ export function PackageContentsFields({
             variant="secondary"
             icon="plus"
             onClick={() =>
-              addInclusion({ type: "item", name: "", quantity: 1, unit: "item" })
+              set([
+                ...inclusions,
+                { type: "item", name: "", quantity: 1, unit: "item" },
+              ])
             }
           >
             Add item
@@ -425,98 +383,180 @@ export function PackageContentsFields({
           <Button
             variant="secondary"
             icon="plus"
-            onClick={() => addInclusion({ type: "note", text: "" })}
+            onClick={() => set([...inclusions, { type: "note", text: "" }])}
           >
             Add note
           </Button>
         </div>
       </section>
+    </>
+  );
+}
 
-      <section className="pe-contents-section">
-        <h3>Exclusions</h3>
-        <p className="pe-field-note">
-          Things customers should know are not part of this package.
-        </p>
-        {contents.exclusions.length > 0 && (
-          <ul className="pe-inclusions">
-            {contents.exclusions.map((exclusion, index) => (
-              <li className="pe-inclusion" key={index}>
-                <div className="pe-inclusion-tools">
-                  <Button
-                    variant="secondary"
-                    aria-label="Move exclusion up"
-                    disabled={index === 0}
-                    onClick={() =>
-                      setContents({
-                        ...contents,
-                        exclusions: move(contents.exclusions, index, index - 1),
-                      })
-                    }
-                  >
-                    ↑
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    aria-label="Move exclusion down"
-                    disabled={index === contents.exclusions.length - 1}
-                    onClick={() =>
-                      setContents({
-                        ...contents,
-                        exclusions: move(contents.exclusions, index, index + 1),
-                      })
-                    }
-                  >
-                    ↓
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    icon="trash"
-                    aria-label="Remove exclusion"
-                    onClick={() =>
-                      setContents({
-                        ...contents,
-                        exclusions: contents.exclusions.filter(
-                          (_, i) => i !== index,
+export function PackageExclusionsFields({ content, onChange }: FieldsProps) {
+  const contents = contentsOf(content);
+  const { exclusions } = contents;
+
+  const set = (next: string[]) =>
+    onChange({ ...content, contents: { ...contents, exclusions: next } });
+
+  return (
+    <section className="pes-section">
+      <h3>What’s excluded</h3>
+      {exclusions.length > 0 && (
+        <ul className="pes-rows">
+          {exclusions.map((exclusion, index) => (
+            <li className="pes-row" key={index}>
+              <FormField label={`Exclusion ${index + 1}`}>
+                {(field) => (
+                  <Input
+                    {...field}
+                    maxLength={500}
+                    placeholder="e.g. Corkage"
+                    value={exclusion}
+                    onChange={(event) =>
+                      set(
+                        exclusions.map((item, i) =>
+                          i === index ? event.target.value : item,
                         ),
-                      })
+                      )
                     }
                   />
-                </div>
-                <FormField label="Exclusion" className="pe-inclusion-note">
+                )}
+              </FormField>
+              <RowTools
+                name={`exclusion ${index + 1}`}
+                index={index}
+                count={exclusions.length}
+                onMove={(to) => set(move(exclusions, index, to))}
+                onRemove={() => set(exclusions.filter((_, i) => i !== index))}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="pes-add">
+        <Button
+          variant="secondary"
+          icon="plus"
+          onClick={() => set([...exclusions, ""])}
+        >
+          Add exclusion
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+export function PackageAddonsFields({ content, onChange }: FieldsProps) {
+  const addons = content.addons ?? [];
+
+  const set = (next: PackageAddon[]) => onChange({ ...content, addons: next });
+
+  const update = (index: number, patch: Partial<PackageAddon>) =>
+    set(
+      addons.map((addon, i) =>
+        i === index ? { ...addon, ...patch } : addon,
+      ),
+    );
+
+  return (
+    <section className="pes-section">
+      <h3>Optional add-ons</h3>
+      {addons.length > 0 && (
+        <ul className="pes-rows">
+          {addons.map((addon, index) => (
+            <li className="pes-row" key={addon.id}>
+              <div className="form-grid">
+                <FormField label="Add-on" className="full">
                   {(field) => (
                     <Input
                       {...field}
-                      required
-                      maxLength={500}
-                      value={exclusion}
+                      maxLength={200}
+                      placeholder="e.g. Extra guest"
+                      value={addon.label}
                       onChange={(event) =>
-                        setContents({
-                          ...contents,
-                          exclusions: contents.exclusions.map((item, i) =>
-                            i === index ? event.target.value : item,
-                          ),
-                        })
+                        update(index, { label: event.target.value })
                       }
                     />
                   )}
                 </FormField>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="pe-inclusion-add">
-          <Button
-            variant="secondary"
-            icon="plus"
-            onClick={() =>
-              setContents({ ...contents, exclusions: [...contents.exclusions, ""] })
-            }
-          >
-            Add exclusion
-          </Button>
-        </div>
-      </section>
-    </div>
+                <FormField label="Price">
+                  {(field) => (
+                    <InputGroup leading={<span>₱</span>}>
+                      <Input
+                        {...field}
+                        variant="plain"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={
+                          addon.priceMinor
+                            ? centavosToPesos(addon.priceMinor)
+                            : ""
+                        }
+                        onChange={(event) =>
+                          update(index, {
+                            priceMinor: pesosToCentavos(
+                              Number(event.target.value),
+                            ),
+                          })
+                        }
+                      />
+                    </InputGroup>
+                  )}
+                </FormField>
+                <FormField label="Charged per">
+                  {(field) => (
+                    <Select
+                      {...field}
+                      value={addon.unit}
+                      onChange={(event) =>
+                        update(index, {
+                          unit: event.target.value as PackageAddonUnit,
+                        })
+                      }
+                    >
+                      {PACKAGE_ADDON_UNITS.map((unit) => (
+                        <option key={unit} value={unit}>
+                          {unit[0].toUpperCase() + unit.slice(1)}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </FormField>
+              </div>
+              <RowTools
+                name={`add-on ${index + 1}`}
+                index={index}
+                count={addons.length}
+                onMove={(to) => set(move(addons, index, to))}
+                onRemove={() => set(addons.filter((_, i) => i !== index))}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="pes-add">
+        <Button
+          variant="secondary"
+          icon="plus"
+          disabled={addons.length >= MAX_PACKAGE_ADDONS}
+          onClick={() =>
+            set([
+              ...addons,
+              {
+                id: crypto.randomUUID(),
+                label: "",
+                unit: "guest",
+                priceMinor: 0,
+              },
+            ])
+          }
+        >
+          Add add-on
+        </Button>
+      </div>
+    </section>
   );
 }

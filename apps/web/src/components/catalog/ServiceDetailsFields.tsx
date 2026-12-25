@@ -1,19 +1,30 @@
+import type { ReactNode } from "react";
 import type { ServiceContent } from "@event-management/contracts/catalog";
+import {
+  EVENT_TYPE_LABELS,
+  EVENT_TYPES,
+  type EventType,
+} from "@event-management/contracts/catalog-filters";
 import {
   SERVICE_CATEGORIES,
   type ServiceCategory,
 } from "@event-management/contracts/catalog-service-terms";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
-import { FormField, Input, Select, Tabs, Textarea } from "@event-management/ui";
+import {
+  FormField,
+  Input,
+  InputGroup,
+  Select,
+  Textarea,
+} from "@event-management/ui";
 import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
 import {
+  serviceTerms,
   serviceTermsFieldErrors,
-  type ServiceTermsDraft,
 } from "../../lib/utils/catalog/service-terms";
-import { EventTypeField } from "./EventTypeField";
 
 const CATEGORY_LABELS: Record<ServiceCategory, string> = {
   catering: "Catering",
@@ -30,322 +41,392 @@ const CATEGORY_LABELS: Record<ServiceCategory, string> = {
   other: "Other",
 };
 
-const PROVIDER_LABELS = {
-  in_house: "In-house",
-  supplier: "Supplier",
-} as const;
+const UNIT_OPTIONS = ["Teams", "Units", "Items", "Staff"];
 
-const numberOrNull = (value: string) =>
-  value === "" ? null : Number(value);
+type Change = (content: ServiceContent) => void;
 
-const minorOrNull = (value: string) =>
-  value === "" ? null : pesosToCentavos(Number(value));
+type PricingType = "fixed" | "pax" | "hour";
 
-const minorInput = (value: number | null | undefined) =>
-  value == null ? "" : String(centavosToPesos(value));
+const numberOrNull = (value: string) => (value === "" ? null : Number(value));
 
-function TermsFields({
-  content,
+/** The pricing unit a base-plus-excess service is described in. */
+export const baseExcessUnit = (content: ServiceContent): "pax" | "hour" =>
+  content.rateUnit ??
+  (content.includedPax == null &&
+  content.extraPaxRateMinor == null &&
+  (content.includedMinutes != null || content.extraHourRateMinor != null)
+    ? "hour"
+    : "pax");
+
+function NumberField({
+  label,
+  value,
   onChange,
-  errors,
+  error,
+  unit,
+  money = false,
+  hours = false,
+  min = 1,
+  placeholder,
 }: {
-  content: ServiceContent;
-  onChange: (content: ServiceContent) => void;
-  errors: Record<string, string>;
+  label: string;
+  value: number | null | undefined;
+  onChange: (value: number | null) => void;
+  error?: ReactNode;
+  unit?: string;
+  /** Edits centavos as pesos. */
+  money?: boolean;
+  /** Edits minutes as hours. */
+  hours?: boolean;
+  min?: number;
+  placeholder?: string;
 }) {
-  const terms: ServiceTermsDraft = {
-    pricingMode: content.pricingMode ?? "base_excess",
-    basePriceMinor: content.basePriceMinor ?? null,
-    includedPax: content.includedPax ?? null,
-    includedMinutes: content.includedMinutes ?? null,
-    extraPaxRateMinor: content.extraPaxRateMinor ?? null,
-    extraHourRateMinor: content.extraHourRateMinor ?? null,
-    maximumPax: content.maximumPax ?? null,
-    maximumMinutes: content.maximumMinutes ?? null,
-  };
-
-  const setTerms = (patch: Partial<ServiceTermsDraft>) =>
-    onChange({ ...content, ...patch });
-
-  const baseExcess = terms.pricingMode === "base_excess";
+  const shown =
+    value == null
+      ? ""
+      : money
+        ? centavosToPesos(value)
+        : hours
+          ? value / 60
+          : value;
 
   return (
-    <>
-      <div className="full catalog-options">
-        <span>Pricing</span>
-        <Tabs
-          variant="segmented"
-          aria-label="Pricing mode"
-          active={terms.pricingMode}
-          items={[
-            { value: "fixed", label: "Fixed price" },
-            { value: "base_excess", label: "Base + excess" },
-          ]}
-          onChange={(mode) =>
-            setTerms({ pricingMode: mode as ServiceTermsDraft["pricingMode"] })
-          }
-        />
-      </div>
-      <FormField
-        label="Base price (PHP) *"
-        description={
-          baseExcess
-            ? "Charged once, before any excess guests or time."
-            : "Charged once per booking."
-        }
-        error={errors.basePriceMinor}
-      >
-        {(field) => (
+    <FormField label={label} error={error}>
+      {(field) => (
+        <InputGroup
+          leading={money ? <span>₱</span> : undefined}
+          trailing={unit ? <span>{unit}</span> : undefined}
+        >
           <Input
             {...field}
-            required
+            variant="plain"
             type="number"
-            min="0"
-            step="0.01"
-            value={minorInput(terms.basePriceMinor)}
-            onChange={(event) =>
-              setTerms({ basePriceMinor: minorOrNull(event.target.value) })
-            }
+            min={money ? 0 : hours ? 0 : min}
+            step={money ? "0.01" : hours ? "0.5" : "1"}
+            placeholder={placeholder}
+            value={shown}
+            onChange={(event) => {
+              const next = numberOrNull(event.target.value);
+
+              onChange(
+                next === null
+                  ? null
+                  : money
+                    ? pesosToCentavos(next)
+                    : hours
+                      ? Math.round(next * 60)
+                      : next,
+              );
+            }}
           />
+        </InputGroup>
+      )}
+    </FormField>
+  );
+}
+
+function PricingFields({
+  content,
+  onChange,
+}: {
+  content: ServiceContent;
+  onChange: Change;
+}) {
+  const errors = serviceTermsFieldErrors(content);
+  const mode = content.pricingMode ?? "base_excess";
+  const unit =
+    mode === "base_excess"
+      ? baseExcessUnit(content)
+      : (content.rateUnit ?? "pax");
+  const type: PricingType = mode === "fixed" ? "fixed" : unit;
+  const set = (patch: Partial<ServiceContent>) =>
+    onChange({ ...content, ...patch });
+
+  const choose = (nextType: PricingType, charge: "rate" | "base_excess") => {
+    if (nextType === "fixed") return set({ pricingMode: "fixed" });
+
+    set({
+      pricingMode: charge,
+      rateUnit: nextType,
+      // The other unit's amounts would keep affecting a base-plus-excess price.
+      ...(charge === "base_excess"
+        ? nextType === "pax"
+          ? { includedMinutes: null, extraHourRateMinor: null }
+          : { includedPax: null, extraPaxRateMinor: null }
+        : {}),
+    });
+  };
+
+  const terms = serviceTerms(content);
+  const excess = mode === "base_excess";
+
+  return (
+    <div className="form-grid">
+      <FormField label="Pricing type">
+        {(field) => (
+          <Select
+            {...field}
+            value={type}
+            onChange={(event) =>
+              choose(
+                event.target.value as PricingType,
+                mode === "base_excess" ? "base_excess" : "rate",
+              )
+            }
+          >
+            <option value="fixed">Fixed</option>
+            <option value="pax">Per pax</option>
+            <option value="hour">Per hour</option>
+          </Select>
         )}
       </FormField>
-      {baseExcess && (
+      {type !== "fixed" && (
+        <FormField label="How to charge">
+          {(field) => (
+            <Select
+              {...field}
+              value={excess ? "base_excess" : "rate"}
+              onChange={(event) =>
+                choose(type, event.target.value as "rate" | "base_excess")
+              }
+            >
+              <option value="rate">Rate only</option>
+              <option value="base_excess">Base + excess</option>
+            </Select>
+          )}
+        </FormField>
+      )}
+      <NumberField
+        money
+        label={
+          mode === "rate"
+            ? `Rate per ${unit === "pax" ? "pax" : "hour"}`
+            : excess
+              ? "Base price"
+              : "Price per booking"
+        }
+        value={content.basePriceMinor}
+        error={errors.basePriceMinor}
+        onChange={(basePriceMinor) => set({ basePriceMinor })}
+      />
+      {excess && (unit === "pax" || terms.includedPax != null) && (
         <>
-          <FormField label="Included pax">
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="1"
-                step="1"
-                value={terms.includedPax ?? ""}
-                onChange={(event) =>
-                  setTerms({ includedPax: numberOrNull(event.target.value) })
-                }
-              />
-            )}
-          </FormField>
-          <FormField label="Included minutes">
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="1"
-                step="1"
-                value={terms.includedMinutes ?? ""}
-                onChange={(event) =>
-                  setTerms({
-                    includedMinutes: numberOrNull(event.target.value),
-                  })
-                }
-              />
-            )}
-          </FormField>
-          <FormField
-            label="Excess pax rate (PHP)"
+          <NumberField
+            label="Included pax"
+            unit="guests"
+            value={content.includedPax}
+            error={errors.includedPax}
+            onChange={(includedPax) => set({ includedPax })}
+          />
+          <NumberField
+            money
+            label="Excess rate per guest"
+            value={content.extraPaxRateMinor}
             error={errors.extraPaxRateMinor}
-          >
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="0"
-                step="0.01"
-                value={minorInput(terms.extraPaxRateMinor)}
-                onChange={(event) =>
-                  setTerms({
-                    extraPaxRateMinor: minorOrNull(event.target.value),
-                  })
-                }
-              />
-            )}
-          </FormField>
-          <FormField
-            label="Excess hour rate (PHP)"
-            error={errors.extraHourRateMinor}
-          >
-            {(field) => (
-              <Input
-                {...field}
-                type="number"
-                min="0"
-                step="0.01"
-                value={minorInput(terms.extraHourRateMinor)}
-                onChange={(event) =>
-                  setTerms({
-                    extraHourRateMinor: minorOrNull(event.target.value),
-                  })
-                }
-              />
-            )}
-          </FormField>
+            onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
+          />
         </>
       )}
-      <FormField label="Maximum pax" error={errors.maximumPax}>
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min="1"
-            step="1"
-            value={terms.maximumPax ?? ""}
-            onChange={(event) =>
-              setTerms({ maximumPax: numberOrNull(event.target.value) })
-            }
+      {excess && (unit === "hour" || terms.includedMinutes != null) && (
+        <>
+          <NumberField
+            hours
+            label="Included time"
+            unit="hours"
+            value={content.includedMinutes}
+            error={errors.includedMinutes}
+            onChange={(includedMinutes) => set({ includedMinutes })}
           />
-        )}
-      </FormField>
-      <FormField label="Maximum minutes" error={errors.maximumMinutes}>
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min="1"
-            step="1"
-            value={terms.maximumMinutes ?? ""}
-            onChange={(event) =>
-              setTerms({ maximumMinutes: numberOrNull(event.target.value) })
-            }
+          <NumberField
+            money
+            label="Excess rate per hour"
+            value={content.extraHourRateMinor}
+            error={errors.extraHourRateMinor}
+            onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
           />
-        )}
-      </FormField>
-      {terms.maximumPax != null && terms.maximumMinutes != null && (
+        </>
+      )}
+      {mode === "rate" && unit === "pax" && (
+        <NumberField
+          label="Minimum pax"
+          unit="guests"
+          placeholder="Optional"
+          value={content.minimumPax}
+          onChange={(minimumPax) => set({ minimumPax })}
+        />
+      )}
+      <NumberField
+        label="Maximum pax"
+        unit="guests"
+        placeholder="Optional"
+        value={content.maximumPax}
+        error={errors.maximumPax}
+        onChange={(maximumPax) => set({ maximumPax })}
+      />
+      <NumberField
+        hours
+        label="Maximum time"
+        unit="hours"
+        placeholder="Optional"
+        value={content.maximumMinutes}
+        error={errors.maximumMinutes}
+        onChange={(maximumMinutes) => set({ maximumMinutes })}
+      />
+      {content.maximumPax != null && content.maximumMinutes != null && (
         <p className="full pe-field-note">
           The service ends when whichever maximum is reached first.
         </p>
       )}
-    </>
+    </div>
   );
 }
 
 export function ServiceDetailsFields({
   content,
   onChange,
+  photos,
 }: {
   content: ServiceContent;
-  onChange: (content: ServiceContent) => void;
+  onChange: Change;
+  photos: ReactNode;
 }) {
   const errors = serviceTermsFieldErrors(content);
+  const set = (patch: Partial<ServiceContent>) =>
+    onChange({ ...content, ...patch });
+  const unit = content.availableUnit ?? "";
 
   return (
-    <div className="form-grid">
-      <FormField label="Category">
-        {(field) => (
-          <Select
-            {...field}
-            value={content.category ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...content,
-                category: (event.target.value || null) as ServiceCategory | null,
-              })
-            }
-          >
-            <option value="">Uncategorized</option>
-            {SERVICE_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {CATEGORY_LABELS[category]}
-              </option>
-            ))}
-          </Select>
-        )}
-      </FormField>
-      <FormField label="Provider">
-        {(field) => (
-          <Select
-            {...field}
-            value={content.providerType ?? "in_house"}
-            onChange={(event) =>
-              onChange({
-                ...content,
-                providerType: event.target.value as "in_house" | "supplier",
-              })
-            }
-          >
-            {Object.entries(PROVIDER_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        )}
-      </FormField>
-      <FormField label="Available quantity">
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min="1"
-            step="1"
-            value={content.availableQuantity ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...content,
-                availableQuantity: numberOrNull(event.target.value),
-              })
-            }
+    <>
+      <section className="pes-section">
+        <h3>Service details</h3>
+        <div className="form-grid">
+          <FormField className="full" label="Service name">
+            {(field) => (
+              <Input
+                {...field}
+                data-editor-name
+                value={content.name}
+                onChange={(event) => set({ name: event.target.value })}
+              />
+            )}
+          </FormField>
+          <FormField label="Category">
+            {(field) => (
+              <Select
+                {...field}
+                value={content.category ?? ""}
+                onChange={(event) =>
+                  set({
+                    category: (event.target.value ||
+                      null) as ServiceCategory | null,
+                  })
+                }
+              >
+                <option value="">Uncategorized</option>
+                {SERVICE_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {CATEGORY_LABELS[category]}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FormField>
+          <FormField label="Provider">
+            {(field) => (
+              <Select
+                {...field}
+                value={content.providerType ?? "in_house"}
+                onChange={(event) =>
+                  set({
+                    providerType: event.target.value as "in_house" | "supplier",
+                  })
+                }
+              >
+                <option value="in_house">In-house</option>
+                <option value="supplier">Supplier</option>
+              </Select>
+            )}
+          </FormField>
+          <FormField label="Event type">
+            {(field) => (
+              <Select
+                {...field}
+                value={content.eventType ?? ""}
+                onChange={(event) =>
+                  set({
+                    eventType: (event.target.value || null) as EventType | null,
+                  })
+                }
+              >
+                <option value="">No event type</option>
+                {EVENT_TYPES.map((eventType) => (
+                  <option key={eventType} value={eventType}>
+                    {EVENT_TYPE_LABELS[eventType]}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FormField>
+          <FormField className="full" label="Description">
+            {(field) => (
+              <Textarea
+                {...field}
+                maxLength={MAX_CATALOG_TEXT_LENGTH}
+                value={content.description}
+                onChange={(event) => set({ description: event.target.value })}
+              />
+            )}
+          </FormField>
+        </div>
+      </section>
+      <section className="pes-section">
+        <h3>Pricing</h3>
+        <PricingFields content={content} onChange={onChange} />
+      </section>
+      <section className="pes-section">
+        <h3>Availability</h3>
+        <div className="form-grid">
+          <NumberField
+            label="Available quantity"
+            value={content.availableQuantity}
+            onChange={(availableQuantity) => set({ availableQuantity })}
           />
-        )}
-      </FormField>
-      <FormField
-        label="Available unit"
-        description="e.g. items, staff, vehicles"
-        error={errors.availableUnit}
-      >
-        {(field) => (
-          <Input
-            {...field}
-            maxLength={100}
-            value={content.availableUnit ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...content,
-                availableUnit: event.target.value || null,
-              })
-            }
-          />
-        )}
-      </FormField>
-      <FormField label="Minimum lead days">
-        {(field) => (
-          <Input
-            {...field}
-            type="number"
-            min="0"
-            step="1"
-            value={content.minimumLeadDays ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...content,
-                minimumLeadDays:
-                  event.target.value === ""
-                    ? undefined
-                    : Number(event.target.value),
-              })
-            }
-          />
-        )}
-      </FormField>
-      <TermsFields content={content} onChange={onChange} errors={errors} />
-      <FormField className="full" label="Description *">
-        {(field) => (
-          <Textarea
-            {...field}
-            required
-            maxLength={MAX_CATALOG_TEXT_LENGTH}
-            value={content.description}
-            onChange={(event) =>
-              onChange({ ...content, description: event.target.value })
-            }
-          />
-        )}
-      </FormField>
-      <EventTypeField
-        allowNull
-        options
-        value={content.eventType ?? null}
-        onChange={(eventType) => onChange({ ...content, eventType })}
-      />
-    </div>
+          <FormField label="Teams or units" error={errors.availableUnit}>
+            {(field) => (
+              <Select
+                {...field}
+                value={unit}
+                onChange={(event) =>
+                  set({ availableUnit: event.target.value || null })
+                }
+              >
+                <option value="">Not set</option>
+                {(!unit || UNIT_OPTIONS.includes(unit)
+                  ? UNIT_OPTIONS
+                  : [unit, ...UNIT_OPTIONS]
+                ).map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FormField>
+          <div className="full">
+            <NumberField
+              min={0}
+              label="Minimum booking lead time"
+              unit="days"
+              value={content.minimumLeadDays}
+              onChange={(days) => set({ minimumLeadDays: days ?? undefined })}
+            />
+          </div>
+        </div>
+      </section>
+      <section className="pes-section">
+        <h3>Service photos</h3>
+        {photos}
+      </section>
+    </>
   );
 }

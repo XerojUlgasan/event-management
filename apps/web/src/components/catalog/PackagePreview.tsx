@@ -9,7 +9,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PublicPackage } from "../../lib/data/catalog/packages";
-import { PackageCanvas } from "./CatalogContent";
+import { PackageDetail } from "./CatalogContent";
 import { CatalogDetailSurface } from "./CatalogDetailSurface";
 import { BookingRequestDialog } from "../booking-requests/BookingRequestDialog";
 
@@ -82,7 +82,7 @@ export function PackagePreview({
         </div>
       )}
       {item && (
-        <PackageCanvas
+        <PackageDetail
           item={item}
           organizerName={organizerName}
           bookingAction={

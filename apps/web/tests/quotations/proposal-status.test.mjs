@@ -485,7 +485,7 @@ for (const [status, salesMilestone, badge, editable] of [
     assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);
     assert.equal(!!button("Edit times"), editable);
-    assert.equal(button("Save times"), undefined);
+    assert.ok(!button("Save times"));
 
     if (editable) await click("Edit times");
 
@@ -566,7 +566,7 @@ test("admin cancellation requires a customer-visible reason and reveals the save
     reason,
   });
   assert.equal(writes().length, 1);
-  assert.equal(button("Change status"), undefined);
+  assert.ok(!button("Change status"));
   assert.equal(
     container.querySelector(".booking-request-status-row").textContent,
     "Cancelled",
@@ -579,7 +579,7 @@ test("admin cancellation requires a customer-visible reason and reveals the save
     container.querySelector(".booking-status-timeline li p").textContent,
     reason,
   );
-  assert.equal(button("Load older changes"), undefined);
+  assert.ok(!button("Load older changes"));
 });
 
 test("late quotation history cannot replace another booking scope", async () => {
@@ -638,7 +638,7 @@ test("closed booking preserves sent offer and selectable superseded history", as
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
   assert.match(container.textContent, /Earlier flowers/);
-  assert.equal(button("Revise quotation"), undefined);
+  assert.ok(!button("Revise quotation"));
   assert.equal(writes().length, 0);
 });
 
@@ -650,8 +650,8 @@ test("customer exact-version view uses the requested booking offer without admin
     quotationId: "quote-1",
   });
   assert.match(container.textContent, /Flowers/);
-  assert.equal(button("Revise quotation"), undefined);
-  assert.equal(button("Send quotation"), undefined);
+  assert.ok(!button("Revise quotation"));
+  assert.ok(!button("Send quotation"));
   assert.equal(
     new URLSearchParams(
       requests.find(({ path }) => path.endsWith("/quotations")).search,
@@ -748,8 +748,8 @@ test("customers can edit requested times and see the previous day after a confir
     dialog.textContent,
     /May 21, 2099.*Moved.*Replacement date · Jun 12, 2099/,
   );
-  assert.equal(button("Edit times"), undefined);
-  assert.equal(button("Save times"), undefined);
+  assert.ok(!button("Edit times"));
+  assert.ok(!button("Save times"));
   assert.equal(writes().length, 0);
 });
 
@@ -856,8 +856,8 @@ test("package editing closes when this day's booking becomes read-only", async (
     { id: "booking-1", admin: true, editable: false },
     false,
   );
-  assert.equal(document.querySelector("dialog[open]"), null);
-  assert.equal(button("Create custom package"), undefined);
+  assert.ok(!document.querySelector("dialog[open]"));
+  assert.ok(!button("Create custom package"));
   assert.deepEqual(writes(), []);
 });
 
@@ -909,7 +909,7 @@ test("customer exact version displays both saved days and amounts", async () => 
   assert.match(container.textContent, /Second day/);
   assert.match(container.textContent, /₱40/);
   assert.match(container.textContent, /−₱10/);
-  assert.equal(button("Revise quotation"), undefined);
+  assert.ok(!button("Revise quotation"));
   assert.deepEqual(writes(), []);
 });
 
@@ -1075,7 +1075,7 @@ test("scheduled event days prevent organizer quotation editing", async () => {
     ],
   });
   assert.match(container.textContent, /Whole booking/);
-  assert.equal(button("Revise quotation"), undefined);
+  assert.ok(!button("Revise quotation"));
   assert.deepEqual(writes(), []);
 });
 
@@ -1098,7 +1098,7 @@ test("stale daily package save requires booking refresh before retry", async () 
   assert.equal(writes().length, 1);
   assert.equal(JSON.parse(writes()[0].body).eventDayId, "day-1");
   assert.match(container.textContent, /Refresh the booking before retrying/);
-  assert.equal(button("Save private package"), undefined);
+  assert.ok(!button("Save private package"));
   scenario.conflict = false;
   await click("Refresh booking");
   assert.equal(refreshes, 1);

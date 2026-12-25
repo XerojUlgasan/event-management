@@ -1,0 +1,166 @@
+.catalog-detail {
+  container: catalog-detail / inline-size;
+  width: 100%;
+  min-width: 0;
+  color: var(--color-catalog-ink);
+  text-align: left;
+}
+.catalog-detail :is([id]) {
+  scroll-margin-top: 56px;
+}
+.catalog-detail-hero,
+.catalog-detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+  padding-block: clamp(24px, 4cqw, 56px);
+}
+.catalog-detail-body {
+  align-items: start;
+  border-top: 1px solid var(--color-catalog-line);
+}
+.catalog-detail-copy,
+.catalog-detail-main,
+.catalog-detail-stack {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.catalog-detail-main,
+.catalog-detail-stack {
+  gap: 40px;
+}
+.catalog-detail-aside {
+  min-width: 0;
+}
+.catalog-detail p {
+  margin: 0;
+}
+.catalog-detail-description,
+.catalog-detail-location,
+.catalog-detail-note {
+  color: var(--color-catalog-muted);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.catalog-detail-description .wmde-markdown {
+  background: var(--transparent);
+  color: inherit;
+  font-family: inherit;
+}
+.catalog-detail-location {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.catalog-detail-location svg {
+  flex: none;
+  color: var(--color-catalog-accent);
+}
+.catalog-detail p.catalog-detail-note {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.catalog-detail-price {
+  padding-top: 24px;
+  border-top: 1px solid var(--color-catalog-line);
+  color: var(--color-catalog-muted);
+  font-size: 14px;
+}
+.catalog-detail p.catalog-detail-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-block: 4px 8px;
+}
+.catalog-detail-amount strong {
+  color: var(--color-catalog-ink);
+  font-size: clamp(2rem, 6cqw, 2.875rem);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.catalog-detail-amount span {
+  font-size: 16px;
+}
+.catalog-detail-price strong {
+  color: var(--color-catalog-ink);
+}
+.catalog-detail-cta {
+  display: grid;
+  gap: 8px;
+}
+.catalog-detail-cta > * {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+}
+.catalog-detail-cta .button,
+.catalog-detail-aside .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 52px;
+}
+.catalog-detail-main :is(h2, h3) {
+  margin: 0 0 12px;
+  font-family: var(--font-serif);
+  font-size: clamp(1.625rem, 4cqw, 2.25rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+/* Outranks the storefront inquiry button's own colours. */
+.catalog-detail .catalog-detail-cta .button {
+  border-color: var(--color-catalog-accent);
+  color: var(--surface-base);
+  background: var(--color-catalog-accent);
+}
+.catalog-detail .catalog-detail-cta .button:hover {
+  border-color: var(--color-catalog-accent-hover);
+  background: var(--color-catalog-accent-hover);
+}
+.catalog-detail-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 20px 28px;
+  border-top: 1px solid var(--color-catalog-line);
+  color: var(--color-catalog-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.catalog-detail-crumbs a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@container catalog-detail (min-width: 760px) {
+  .catalog-detail:not(.catalog-detail-preview)
+    :is(.catalog-detail-hero, .catalog-detail-body) {
+    grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+    column-gap: clamp(32px, 7cqw, 88px);
+  }
+  .catalog-detail:not(.catalog-detail-preview) .catalog-detail-hero {
+    align-items: center;
+  }
+  .catalog-detail:not(.catalog-detail-preview) .catalog-detail-body-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.catalog-detail-preview .catalog-detail-hero,
+.catalog-detail-preview .catalog-detail-body {
+  gap: 24px;
+  padding-block: 16px;
+}
+.catalog-detail-storefront {
+  padding-inline: clamp(16px, 4vw, 48px);
+  background: var(--color-catalog-paper);
+}
+.catalog-detail-storefront > .catalog-detail {
+  max-width: 1216px;
+  margin-inline: auto;
+}
