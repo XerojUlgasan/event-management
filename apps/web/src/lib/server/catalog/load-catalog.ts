@@ -13,12 +13,10 @@ export function readCatalogFilters(
 ): CatalogFilters {
   const eventType = params.get("eventType");
   const requestedPricing = params.get("pricingType");
-  const normalizedPricing =
-    requestedPricing === "hourly" ? "base_excess" : requestedPricing;
   const pricingType =
     kind === "services" &&
-    (normalizedPricing === "fixed" || normalizedPricing === "base_excess")
-      ? normalizedPricing
+    (requestedPricing === "fixed" || requestedPricing === "base_excess")
+      ? requestedPricing
       : undefined;
   const priceRangeType = params.get("priceRangeType");
   // Native GET can submit the old price fields after the pricing select changes.

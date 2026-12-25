@@ -3,7 +3,10 @@ import {
   type NotificationContent,
 } from "@event-management/contracts/notifications";
 import { pesosToCentavos } from "@event-management/contracts/money";
-import { calculateServiceTotalMinor } from "@event-management/contracts/catalog-service-terms";
+import {
+  calculateServiceTotalMinor,
+  type ServiceRateUnit,
+} from "@event-management/contracts/catalog-service-terms";
 import {
   addUtcDays,
   insertIfNew,
@@ -309,6 +312,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
           const hours = requestedHours[position];
           const price = calculateServiceTotalMinor({
             pricingMode: service.pricing_mode,
+            rateUnit: service.rate_unit as ServiceRateUnit | null,
             basePriceMinor: BigInt(service.base_price_minor),
             pax: null,
             minutes: hours * 60,

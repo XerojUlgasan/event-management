@@ -128,13 +128,13 @@ test("native service GET drops stale bounds and cursor links retain only applied
   const nativeFilters = (query) =>
     readCatalogFilters("services", new URLSearchParams(query));
 
-  for (const type of ["", "hourly"]) {
+  for (const type of ["", "base_excess"]) {
     const filters = nativeFilters(
       `pricingType=${type}&priceRangeType=fixed&minPricePesos=0&maxPricePesos=5000`,
     );
     assert.equal(filters.minPricePesos, undefined);
     assert.equal(filters.maxPricePesos, undefined);
-    assert.equal(filters.pricingType, type ? "base_excess" : undefined);
+    assert.equal(filters.pricingType, type || undefined);
   }
 
   for (const marker of ["", "&priceRangeType=fixed"]) {
@@ -474,7 +474,12 @@ test("service listing prices read structured terms", async () => {
     price({ ...base, includedPax: 50, includedMinutes: 240 }),
     "₱6,000 for 50 guests or 4 hours",
   );
-  assert.equal(price({ ...base, extraHourRateMinor: 600000 }), "₱6,000 / hour");
+  assert.equal(
+    price({ pricingMode: "rate", rateUnit: "hour", basePriceMinor: 600000 }),
+    "₱6,000 / hour",
+  );
+  // The quote charges this flat, so the listing must not show it as hourly.
+  assert.equal(price({ ...base, extraHourRateMinor: 600000 }), "₱6,000");
   assert.equal(price(undefined), "Price on request");
 });
 

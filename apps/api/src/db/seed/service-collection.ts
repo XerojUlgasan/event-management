@@ -79,9 +79,10 @@ export const curatedServices = [
     name: "Live Acoustic Duo",
     description:
       "Hourly live vocals and acoustic guitar for arrival, dinner or a short feature set at a reception.",
+    rateUnit: "hour" as const,
     basePriceMinor: 550_000,
     includedMinutes: null,
-    extraHourRateMinor: 550_000,
+    extraHourRateMinor: null,
     images: [
       {
         file: "services/acoustic-wedding-duo.jpg",
@@ -98,9 +99,10 @@ export const curatedServices = [
     name: "Reception Emcee",
     description:
       "Hourly microphone hosting for names, entrances, toasts and transitions at family celebrations.",
+    rateUnit: "hour" as const,
     basePriceMinor: 280_000,
     includedMinutes: null,
-    extraHourRateMinor: 280_000,
+    extraHourRateMinor: null,
     images: [
       {
         file: "services/emcee-reception-mic.jpg",

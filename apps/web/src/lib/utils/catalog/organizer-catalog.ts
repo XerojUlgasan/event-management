@@ -68,15 +68,7 @@ export function serviceListingLabels(item: ServiceListing): {
     terms.includedMinutes != null && amount(terms.includedMinutes / 60, "hour"),
   ].filter(Boolean);
 
-  if (!included.length)
-    // An excess hour rate equal to the base means the service is hourly.
-    return {
-      price:
-        terms.extraHourRateMinor === terms.basePriceMinor
-          ? `${price} / hour`
-          : price,
-      excess: null,
-    };
+  if (!included.length) return { price, excess: null };
 
   const excess = [
     terms.extraPaxRateMinor != null &&

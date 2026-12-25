@@ -75,9 +75,11 @@ const catalogSelections = [
   eventType: EventType;
   packages: readonly (CatalogCopy & { price: number; guests: number })[];
   services: readonly (CatalogCopy & {
+    /** Hourly services charge the base price for each hour. */
+    rateUnit?: "hour";
     basePriceMinor: number;
     includedMinutes: number | null;
-    extraHourRateMinor: number;
+    extraHourRateMinor: number | null;
   })[];
   showcaseIndex: number;
 }[];
@@ -143,10 +145,14 @@ export async function seedRolloutCatalog(
       slug: catalogSlug(copy.name),
       name: copy.name,
       description: copy.description,
-      pricing_mode: "base_excess",
+      pricing_mode: copy.rateUnit ? "rate" : "base_excess",
+      rate_unit: copy.rateUnit ?? null,
       base_price_minor: BigInt(copy.basePriceMinor),
       included_minutes: copy.includedMinutes,
-      extra_hour_rate_minor: BigInt(copy.extraHourRateMinor),
+      extra_hour_rate_minor:
+        copy.extraHourRateMinor === null
+          ? null
+          : BigInt(copy.extraHourRateMinor),
       minimum_pax: 10,
       // Above every seeded guest count, so sample quotations stay valid.
       maximum_pax: largestParty,
