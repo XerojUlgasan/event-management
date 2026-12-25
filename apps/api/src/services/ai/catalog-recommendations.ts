@@ -71,9 +71,6 @@ async function readRecommendation(
     return {
       ...reference,
       type: "service",
-      fixedPricePesos: listing.fixed_price_pesos,
-      hourlyRatePesos: listing.hourly_rate_pesos,
-      includedHours: listing.included_hours,
       pricingMode: listing.pricing_mode,
       rateUnit: listing.rate_unit as "pax" | "hour" | null,
       minimumPax: listing.minimum_pax,
@@ -111,8 +108,6 @@ async function readRecommendation(
         ? [
             {
               name,
-              includedHours: null,
-              hourlyRatePesos: null,
               serviceId: inclusion.service_id,
               pax: inclusion.pax ?? null,
               minutes: inclusion.minutes ?? null,

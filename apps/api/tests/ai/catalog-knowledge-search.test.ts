@@ -158,92 +158,13 @@ test("rejects unauthorized and invalid requests before embedding", async () => {
 });
 
 test("returns the best current chunk while excluding stale, pending, incompatible, withdrawn and archived entries", async () => {
-  const photoId = randomUUID(),
-    photoWidget = randomUUID(),
-    textWidget = randomUUID();
-  await db!
-    .insertInto("media_assets")
-    .values({
-      id: photoId,
-      kind: "image",
-      source: "upload",
-      url: null,
-      storage_key: `catalog-media/${photoId}`,
-      mime_type: "image/png",
-      byte_size: 1,
-      created_by: null,
-    })
-    .execute();
-
-  const canvas = [
-    {
-      id: randomUUID(),
-      title: "Garden",
-      widgets: [
-        {
-          id: photoWidget,
-          type: "photo",
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 5,
-          markdown: "",
-          mediaId: photoId,
-          alt: "flowers",
-          caption: "",
-          autoplay: false,
-        },
-        ...Array.from({ length: 5 }, (_, index) => ({
-          id: randomUUID(),
-          type: "photo",
-          x: 0,
-          y: 30 + index * 5,
-          w: 6,
-          h: 5,
-          markdown: "",
-          mediaId: photoId,
-          alt: `Extra flowers ${index}`,
-          caption: "",
-          autoplay: false,
-        })),
-        {
-          id: textWidget,
-          type: "markdown",
-          x: 0,
-          y: 5,
-          w: 12,
-          h: 4,
-          markdown: "Garden text",
-          mediaId: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-        },
-        ...Array.from({ length: 3 }, (_, index) => ({
-          id: randomUUID(),
-          type: "markdown",
-          x: 0,
-          y: 9 + index * 4,
-          w: 12,
-          h: 4,
-          markdown: `More garden text ${index}`,
-          mediaId: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-        })),
-      ],
-    },
-  ];
-
   const service = await db!
     .insertInto("services")
     .values({
       name: "Garden",
       slug: "garden",
       description: "",
-      hourly_rate_pesos: 1,
-      canvas: sql`${JSON.stringify(canvas)}::jsonb`,
+      base_price_minor: "100",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -255,10 +176,7 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
     );
 
   for (const row of rows) {
-    const digest = row.media_id
-      ? "a".repeat(64)
-      : catalogKnowledgeDigest(row.content_markdown);
-    const fullHash = `${row.content_hash}:${digest}`;
+    const fullHash = `${row.content_hash}:${catalogKnowledgeDigest(row.content_markdown)}`;
     await db!
       .updateTable("catalog_knowledge")
       .set({ content_hash: fullHash })
@@ -266,12 +184,7 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
       .execute();
     await saveCatalogKnowledgeEmbeddingData(db!, row.id, fullHash, {
       model,
-      embedding:
-        row.chunk_key === "text"
-          ? vector(1, 0)
-          : row.chunk_key === `photo:${photoWidget}`
-            ? vector(0.8, 0.6)
-            : vector(0.7, 0.714142842),
+      embedding: vector(1, 0),
     });
   }
 
@@ -289,6 +202,7 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
     "markdown:old:0",
     "service:old",
     "package:old",
+    "photo:old",
   ]) {
     const withdrawn = await db!
       .insertInto("catalog_knowledge")
@@ -377,7 +291,7 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
       name: "Archived",
       slug: "archived",
       description: "",
-      hourly_rate_pesos: 1,
+      base_price_minor: "100",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -409,12 +323,7 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
   const result = await response.json();
   assert.equal(result.query, "garden");
   assert.equal(result.model, model);
-  assert.deepEqual(
-    result.results.map((r: { kind: string }) => r.kind),
-    ["photo"],
-  );
-  assert.equal(result.results[0].mediaUrl, `/v1/catalog-media/${photoId}`);
-  assert.equal(result.results[0].key, `photo:${photoWidget}`);
+  assert.deepEqual(result.results, []);
   await db!
     .updateTable("catalog_knowledge")
     .set({
@@ -422,16 +331,18 @@ test("returns the best current chunk while excluding stale, pending, incompatibl
     })
     .where("id", "=", original.id)
     .execute();
+  const second = await (await request({ query: "garden" }, adminCookie)).json();
+  assert.deepEqual(
+    second.results.map((r: { kind: string; key: string }) => [r.kind, r.key]),
+    [["text", "text"]],
+  );
   await db!
     .updateTable("catalog_knowledge")
     .set({ embedding_model: "other" })
-    .where("chunk_key", "=", `photo:${photoWidget}`)
+    .where("id", "=", original.id)
     .execute();
-  const second = await (await request({ query: "garden" }, adminCookie)).json();
-  assert.deepEqual(
-    second.results.map((r: { kind: string }) => r.kind),
-    ["text"],
-  );
+  const third = await (await request({ query: "garden" }, adminCookie)).json();
+  assert.deepEqual(third.results, []);
 });
 
 test("maps provider failures to a sanitized 503", async () => {
@@ -458,19 +369,12 @@ test("caps unique listings after removing stale high-scoring candidates", async 
     .select("id")
     .where("slug", "=", "garden")
     .executeTakeFirstOrThrow();
-  // The strongest text row is stale; six eligible photos for this owner still
-  // rank above the other listings and must consume only one result slot.
+  // The strongest row is stale, so it must not take a result slot.
   await db!
     .updateTable("catalog_knowledge")
-    .set({ content_hash: "stale" })
+    .set({ content_hash: "stale", embedding_model: model })
     .where("service_id", "=", garden.id)
     .where("chunk_key", "=", "text")
-    .execute();
-
-  await db!
-    .updateTable("catalog_knowledge")
-    .set({ embedding_model: model })
-    .where("media_id", "is not", null)
     .execute();
   await db!
     .insertInto("packages")
@@ -510,7 +414,7 @@ test("caps unique listings after removing stale high-scoring candidates", async 
         name: `Rank ${i}`,
         slug: `rank-${i}`,
         description: "",
-        hourly_rate_pesos: 1,
+        base_price_minor: "100",
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -542,8 +446,11 @@ test("caps unique listings after removing stale high-scoring candidates", async 
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.results.length, 5);
-  assert.equal(body.results[0].kind, "photo");
-  assert.equal(body.results[0].listing.name, "Garden");
+  assert.ok(
+    !body.results.some(
+      (item: { listing: { id: string } }) => item.listing.id === garden.id,
+    ),
+  );
   assert.equal(
     new Set(
       body.results.map(

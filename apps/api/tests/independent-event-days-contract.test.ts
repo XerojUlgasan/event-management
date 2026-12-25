@@ -350,8 +350,6 @@ const item = {
   name: "DJ",
   description: null,
   fixedPriceMinor: 500000,
-  includedHours: 4,
-  hourlyRateMinor: 50000,
   totalHours: 6,
   sortOrder: 0,
 };

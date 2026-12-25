@@ -1,4 +1,3 @@
-import { servicePricingSchema } from "@event-management/contracts/catalog-service-terms";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -37,7 +36,7 @@ export async function readBookingDraftCatalog(
   ].sort();
 
   const packageQuery = publishedPackages(trx, organizerId)
-    .select(["id", "name", "price", "max_guests", "updated_at", "canvas"])
+    .select(["id", "name", "price", "max_guests", "updated_at"])
     .select(utcTimestampSql("updated_at").as("revision"))
     .where("id", "in", packageIds)
     .orderBy("id");
@@ -79,9 +78,14 @@ export async function readPublishedBookingServices(
       "id",
       "name",
       "updated_at",
-      "hourly_rate_pesos",
-      "fixed_price_pesos",
-      "included_hours",
+      "pricing_mode",
+      "base_price_minor",
+      "rate_unit",
+      "minimum_pax",
+      "included_pax",
+      "included_minutes",
+      "extra_pax_rate_minor",
+      "extra_hour_rate_minor",
       "maximum_pax",
       "maximum_minutes",
     ])
@@ -95,25 +99,27 @@ export async function readPublishedBookingServices(
     : [];
 
   return new Map(
-    rows.map((row) => {
-      const pricing = servicePricingSchema.safeParse({
-        hourlyRatePesos: row.hourly_rate_pesos,
-        fixedPricePesos: row.fixed_price_pesos,
-        includedHours: row.included_hours,
-      });
-
-      return [
-        row.id,
-        {
-          ...row,
-          catalogPricing: pricing.data,
-          serviceTerms: {
-            maximumPax: row.maximum_pax,
-            maximumMinutes: row.maximum_minutes,
-          },
+    rows.map((row) => [
+      row.id,
+      {
+        ...row,
+        // Part of the review fingerprint, so a price change makes it stale.
+        catalogPricing: {
+          pricingMode: row.pricing_mode,
+          basePriceMinor: row.base_price_minor,
+          rateUnit: row.rate_unit,
+          minimumPax: row.minimum_pax,
+          includedPax: row.included_pax,
+          includedMinutes: row.included_minutes,
+          extraPaxRateMinor: row.extra_pax_rate_minor,
+          extraHourRateMinor: row.extra_hour_rate_minor,
         },
-      ] as const;
-    }),
+        serviceTerms: {
+          maximumPax: row.maximum_pax,
+          maximumMinutes: row.maximum_minutes,
+        },
+      },
+    ]),
   );
 }
 

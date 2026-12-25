@@ -17,8 +17,6 @@ const service: QuotationItemInput = {
   name: "DJ",
   description: null,
   fixedPriceMinor: 500000,
-  includedHours: 4,
-  hourlyRateMinor: 50000,
   totalHours: 6,
   sortOrder: 0,
 };
@@ -33,15 +31,12 @@ test("draft revision distinguishes microseconds and quotation identity", () => {
   assert.notEqual(draftRevision(service.id, timestamp), revision);
 });
 
-test("daily prices apply included hours independently and reject unsafe totals", () => {
-  assert.equal(quotationItemAmount(service), 600000);
-  assert.equal(quotationItemAmount({ ...service, totalHours: 3 }), 500000);
-  assert.equal(quotationItemAmount({ ...service, totalHours: null }), null);
+test("service prices ignore total hours and only service lines carry them", () => {
+  assert.equal(quotationItemAmount(service), 500000);
+  assert.equal(quotationItemAmount({ ...service, totalHours: null }), 500000);
+  assert.equal(quotationItemAmount({ ...service, type: "venue" }), null);
   assert.equal(
-    quotationItemAmount({
-      ...service,
-      fixedPriceMinor: Number.MAX_SAFE_INTEGER,
-    }),
+    quotationItemAmount({ ...service, fixedPriceMinor: null }),
     null,
   );
 });
@@ -61,8 +56,8 @@ test("public daily quote rejects obsolete booking-wide event scope", () => {
     updatedAt: timestamp,
     sentAt: timestamp,
     supersededAt: null,
-    items: [{ ...service, amountMinor: 600000 }],
-    totalAmountMinor: 600000,
+    items: [{ ...service, amountMinor: 500000 }],
+    totalAmountMinor: 500000,
   };
   assert.equal(quotationSchema.safeParse(quote).success, true);
   assert.equal(

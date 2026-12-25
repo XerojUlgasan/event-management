@@ -1474,7 +1474,7 @@ test("general conversation submits once and failed linking rolls back all intake
       name: "Rehearsal host",
       slug: "rollback-rehearsal-host",
       description: "Fixture",
-      hourly_rate_pesos: 400,
+      base_price_minor: "40000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1539,15 +1539,13 @@ test("manual daily service selections validate and persist atomically", async ()
         slug: "manual-daily-fixed",
         name: "Fixed",
         description: "Fixture",
-        fixed_price_pesos: 1000,
-        hourly_rate_pesos: 200,
-        included_hours: 3,
+        base_price_minor: "100000",
       },
       {
         slug: "manual-daily-hourly",
         name: "Hourly",
         description: "Fixture",
-        hourly_rate_pesos: 300,
+        base_price_minor: "30000",
       },
     ])
     .returningAll()
@@ -1561,28 +1559,6 @@ test("manual daily service selections validate and persist atomically", async ()
       name: "Daily package",
       max_guests: 50,
       price: 1000,
-      canvas: JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included",
-          widgets: [
-            {
-              id: randomUUID(),
-              type: "service",
-              x: 0,
-              y: 0,
-              w: 6,
-              h: 4,
-              markdown: "",
-              mediaId: null,
-              alt: "",
-              caption: "",
-              autoplay: false,
-              serviceId: fixed.id,
-            },
-          ],
-        },
-      ]),
       contents: JSON.stringify({
         inclusions: [{ type: "service", service_id: fixed.id }],
         exclusions: [],
@@ -1720,7 +1696,7 @@ test("manual daily service selections validate and persist atomically", async ()
   assert.ok(rows.rows.every(({ added_by }) => added_by === "customer"));
   await db
     .updateTable("services")
-    .set({ name: "Repriced service", hourly_rate_pesos: 999 })
+    .set({ name: "Repriced service", base_price_minor: "99900" })
     .where("id", "=", hourly.id)
     .execute();
   const current = (
@@ -1753,7 +1729,7 @@ test("conversational intake preserves partial corrections and rechecks public ca
       slug: "draft-included",
       name: "Draft fixture service",
       description: "Fixture",
-      hourly_rate_pesos: 100,
+      base_price_minor: "10000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1763,7 +1739,7 @@ test("conversational intake preserves partial corrections and rechecks public ca
       slug: "draft-included-second",
       name: "Draft fixture service two",
       description: "Fixture",
-      hourly_rate_pesos: 100,
+      base_price_minor: "10000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1774,28 +1750,10 @@ test("conversational intake preserves partial corrections and rechecks public ca
       name: "Draft fixture package",
       max_guests: 10,
       price: 2345,
-      canvas: JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included services",
-          widgets: [
-            {
-              id: randomUUID(),
-              type: "service",
-              x: 0,
-              y: 0,
-              w: 6,
-              h: 4,
-              markdown: "",
-              mediaId: null,
-              alt: "",
-              caption: "",
-              autoplay: false,
-              serviceId: service.id,
-            },
-          ],
-        },
-      ]),
+      contents: JSON.stringify({
+        inclusions: [{ type: "service", service_id: service.id }],
+        exclusions: [],
+      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1868,6 +1826,20 @@ test("conversational intake preserves partial corrections and rechecks public ca
   );
   assert.equal(result.days[0]!.selectedServices[0]!.requestedHours, 4);
   assert.equal(result.createInput?.requestedDays.length, 2);
+  // A price change makes the reviewed catalog fingerprint stale.
+  await db
+    .updateTable("services")
+    .set({ base_price_minor: "20000" })
+    .where("id", "=", service.id)
+    .execute();
+
+  const repriced = await db
+    .transaction()
+    .execute((trx) =>
+      resolveBookingDraft(trx, fields, true, undefined, submissionKey),
+    );
+
+  assert.notEqual(repriced.catalogFingerprint, result.catalogFingerprint);
   await db
     .updateTable("packages")
     .set({ archived_at: new Date() })
@@ -2011,7 +1983,7 @@ test("a guest can resume a partial multi-day draft and correct dates without los
       slug: `guest-music-${randomUUID()}`,
       name: "Acoustic duo",
       description: "Music",
-      hourly_rate_pesos: 100,
+      base_price_minor: "10000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();

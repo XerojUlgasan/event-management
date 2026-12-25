@@ -53,10 +53,13 @@ export async function getCatalogKnowledgeService(
       }
 
       const services = new Map(
-        (await listServiceReferencesData(trx, [...ids])).map(({ id, name }) => [
-          id,
-          name.trim().replace(/\s+/g, " "),
-        ]),
+        (
+          await listServiceReferencesData(
+            trx,
+            [...ids],
+            result.packages[0].organizer_id,
+          )
+        ).map(({ id, name }) => [id, name.trim().replace(/\s+/g, " ")]),
       );
 
       // Present saved and pending text with readable labels without changing the

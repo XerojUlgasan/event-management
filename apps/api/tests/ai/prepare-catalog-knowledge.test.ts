@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type {
-  CatalogSection,
-  CatalogWidget,
-} from "@event-management/contracts/catalog";
 import type { PrepareCatalogKnowledgeInput } from "../../src/services/ai/workflows/prepare-catalog-knowledge.js";
 import { prepareCatalogKnowledge } from "../../src/services/ai/workflows/prepare-catalog-knowledge.js";
 
@@ -31,6 +27,9 @@ const packageRecord = {
     ],
     exclusions: ["Venue rental", "Audio equipment"],
   },
+  addons: [
+    { id: "lights", label: "Fairy lights", unit: "item", priceMinor: 150000 },
+  ],
   package_type: "catalog",
   archived_at: null,
 } satisfies Extract<
@@ -74,42 +73,10 @@ const fixedServiceRecord = {
   maximum_minutes: null,
 };
 
-function widget(
-  type: CatalogWidget["type"],
-  id: string,
-  x: number,
-  y: number,
-  values: Partial<CatalogWidget> = {},
-): CatalogWidget {
-  return {
-    id,
-    type,
-    x,
-    y,
-    w: 1,
-    h: 1,
-    markdown: "",
-    media: null,
-    alt: "",
-    caption: "",
-    autoplay: false,
-    ...values,
-  };
-}
-
-function section(
-  title: string,
-  widgets: CatalogWidget[],
-  id = `section-${title}`,
-): CatalogSection {
-  return { id, title, widgets };
-}
-
 test("package overview uses peso units, capacity, and structured fields", () => {
   const [overview] = prepareCatalogKnowledge({
     kind: "package",
     record: packageRecord,
-    sections: [],
     venueNames: new Map([["venue-id", "Garden Terrace"]]),
   });
 
@@ -130,21 +97,23 @@ test("package contents serialize inclusions, items, notes, and exclusions", () =
   const text = prepareCatalogKnowledge({
     kind: "package",
     record: packageRecord,
-    sections: [],
     serviceNames,
     venueNames: new Map(),
   })[0].contentMarkdown;
 
-  assert.match(text, /Included service: Ceremony musicians — pax: 50 — minutes: 240/);
+  assert.match(
+    text,
+    /Included service: Ceremony musicians — pax: 50 — minutes: 240/,
+  );
   assert.match(text, /Included item: Chair covers — 80 item/);
   assert.match(text, /Note: Welcome drinks on arrival/);
   assert.match(text, /- Venue rental/);
   assert.match(text, /- Audio equipment/);
+  assert.match(text, /- Fairy lights: PHP 1500 per item/);
 
   const unresolved = prepareCatalogKnowledge({
     kind: "package",
     record: packageRecord,
-    sections: [],
   })[0].contentMarkdown;
   assert.match(
     unresolved,
@@ -156,7 +125,6 @@ test("structured field edits change the serialized text", () => {
   const input: PrepareCatalogKnowledgeInput = {
     kind: "package",
     record: packageRecord,
-    sections: [],
     serviceNames: new Map([
       ["11111111-1111-4111-8111-111111111111", "Ceremony musicians"],
     ]),
@@ -186,7 +154,6 @@ test("service overview describes base_excess dual limits and fixed pricing", () 
   const excess = prepareCatalogKnowledge({
     kind: "service",
     record: serviceRecord,
-    sections: [],
   })[0];
   const excessText = excess?.contentMarkdown ?? "";
   assert.match(excessText, /Pricing mode: base_excess/);
@@ -203,7 +170,6 @@ test("service overview describes base_excess dual limits and fixed pricing", () 
   const fixed = prepareCatalogKnowledge({
     kind: "service",
     record: fixedServiceRecord,
-    sections: [],
   })[0];
   const fixedText = fixed?.contentMarkdown ?? "";
   assert.match(fixedText, /Pricing mode: fixed/);
@@ -219,106 +185,23 @@ test("rate-mode service overviews state the rate unit and minimum pax", () => {
       rate_unit: "pax",
       minimum_pax: 30,
     },
-    sections: [],
   })[0]?.contentMarkdown;
   assert.match(text ?? "", /Rate: PHP 900 per pax\./);
   assert.match(text ?? "", /Minimum pax: 30\./);
   assert.doesNotMatch(text ?? "", /Included pax:|Base price:/);
 });
 
-test("each sample or uploaded photo keeps its context and media reference while videos are skipped", () => {
-  const chunks = prepareCatalogKnowledge({
-    kind: "service",
-    record: serviceRecord,
-    sections: [
-      section("Gallery", [
-        widget("photo", "uploaded-photo", 0, 0, {
-          media: {
-            id: "uploaded-media-id",
-            kind: "image",
-            source: "upload",
-            url: "/v1/catalog-media/uploaded-media-id",
-            mimeType: "image/jpeg",
-          },
-          alt: "Musician at the garden",
-          caption: "Ceremony performance",
-        }),
-        widget("photo", "sample-photo", 0, 2, {
-          media: {
-            id: "sample-media-id",
-            kind: "image",
-            source: "sample",
-            url: "/images/wedding.jpg",
-          },
-          alt: "Garden reception",
-          caption: "",
-        }),
-        widget("video", "video-widget", 0, 1, {
-          media: {
-            id: "video-media-id",
-            kind: "video",
-            source: "upload",
-            url: "/v1/catalog-media/video-media-id",
-            mimeType: "video/mp4",
-          },
-          caption: "VIDEO CAPTION MUST NOT BE INCLUDED",
-        }),
-      ]),
-    ],
-  });
-
-  const photos = chunks.filter((chunk) => chunk.chunkKey.startsWith("photo:"));
-
-  assert.deepEqual(
-    photos.map(({ chunkKey, mediaId }) => ({ chunkKey, mediaId })),
-    [
-      { chunkKey: "photo:uploaded-photo", mediaId: "uploaded-media-id" },
-      { chunkKey: "photo:sample-photo", mediaId: "sample-media-id" },
-    ],
-  );
-  assert.match(photos[0]?.contentMarkdown ?? "", /Catalog service: Live music/);
-  assert.match(photos[0]?.contentMarkdown ?? "", /Section: Gallery/);
-  assert.match(
-    photos[0]?.contentMarkdown ?? "",
-    /Alt text: Musician at the garden/,
-  );
-  assert.match(
-    photos[0]?.contentMarkdown ?? "",
-    /Caption: Ceremony performance/,
-  );
-  assert.match(photos[1]?.contentMarkdown ?? "", /Alt text: Garden reception/);
-  assert.doesNotMatch(photos[1]?.contentMarkdown ?? "", /Caption:/);
-  assert.ok(
-    photos.every(
-      (chunk) =>
-        !chunk.contentMarkdown.includes("/images/wedding.jpg") &&
-        !chunk.contentMarkdown.includes("/v1/catalog-media/") &&
-        !chunk.contentMarkdown.includes("VIDEO CAPTION MUST NOT BE INCLUDED"),
-    ),
-  );
-  assert.ok(chunks.every((chunk) => chunk.chunkKey !== "photo:video-widget"));
-});
-
 test("custom packages and archived catalog listings produce no chunks", () => {
-  const packageInput = {
-    kind: "package" as const,
-    record: packageRecord,
-    sections: [
-      section("Details", [
-        widget("markdown", "details", 0, 0, { markdown: "Text" }),
-      ]),
-    ],
-  };
   assert.deepEqual(
     prepareCatalogKnowledge({
-      ...packageInput,
+      kind: "package",
       record: { ...packageRecord, package_type: "custom" },
     }),
     [],
   );
   assert.deepEqual(
     prepareCatalogKnowledge({
-      ...packageInput,
+      kind: "package",
       record: { ...packageRecord, archived_at: new Date() },
     }),
     [],
@@ -327,26 +210,24 @@ test("custom packages and archived catalog listings produce no chunks", () => {
     prepareCatalogKnowledge({
       kind: "service",
       record: { ...serviceRecord, archived_at: new Date() },
-      sections: packageInput.sections,
     }),
     [],
   );
 });
 
-test("preparation leaves the source input unchanged", () => {
+test("preparation returns one text chunk and leaves the source unchanged", () => {
   const input: PrepareCatalogKnowledgeInput = {
     kind: "package",
     record: packageRecord,
-    sections: [
-      section("Details", [
-        widget("markdown", "later", 0, 2, { markdown: "Later." }),
-        widget("markdown", "first", 0, 0, { markdown: "First." }),
-      ]),
-    ],
   };
   const before = structuredClone(input);
 
-  prepareCatalogKnowledge(input);
-
+  assert.deepEqual(
+    prepareCatalogKnowledge(input).map(({ chunkKey, mediaId }) => [
+      chunkKey,
+      mediaId,
+    ]),
+    [["text", null]],
+  );
   assert.deepEqual(input, before);
 });

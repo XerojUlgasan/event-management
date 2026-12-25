@@ -22,7 +22,7 @@ export type CatalogResponseOptions = {
 
 const EMPTY_CONTENTS: PackageContents = { inclusions: [], exclusions: [] };
 
-const parseContents = (raw: unknown): PackageContents => {
+export const parseContents = (raw: unknown): PackageContents => {
   const parsed = packageContentsSchema.safeParse(raw);
 
   return parsed.success ? parsed.data : EMPTY_CONTENTS;

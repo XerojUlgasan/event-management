@@ -231,7 +231,6 @@ test("filters before ranking, deduplicates listings, excludes stale and private 
       description: "garden",
       max_guests: 60,
       price: 200,
-      canvas: sql`${JSON.stringify([{ id: randomUUID(), title: "Garden", widgets: [{ id: randomUUID(), type: "markdown", x: 0, y: 0, w: 12, h: 4, markdown: "Garden details", mediaId: null, alt: "", caption: "", autoplay: false }] }])}::jsonb`,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -487,54 +486,12 @@ test("service price filters use centavo bounds on the base price", async () => {
   assert.equal(excess.results[0]?.price.type, "base_excess");
 });
 
-async function photoCanvas(altLabels: string[], organizerId = testOrganizerId) {
-  const mediaId = randomUUID();
-
-  if (altLabels.length)
-    await db
-      .insertInto("media_assets")
-      .values({
-        id: mediaId,
-        organizer_id: organizerId,
-        kind: "image",
-        source: "upload",
-        url: null,
-        storage_key: `catalog-media/${mediaId}`,
-        mime_type: "image/png",
-        byte_size: 1,
-        created_by: null,
-      })
-      .execute();
-
-  const widgets = altLabels.map((alt, position) => ({
-    id: randomUUID(),
-    type: "photo",
-    x: 0,
-    y: position * 5,
-    w: 6,
-    h: 5,
-    markdown: "",
-    mediaId,
-    alt,
-    caption: "",
-    autoplay: false,
-  }));
-
-  const canvas = [{ id: randomUUID(), title: "Examples", widgets }];
-
-  return { canvas, widgets };
-}
-
-test("photo search embeds original PNG bytes and optional focus once, then selects the best fresh public photo per filtered package", async () => {
+test("photo search embeds original image bytes while text search ranks and pages fresh public packages", async () => {
   async function packageExample(
     slug: string,
-    photos: number[][],
+    embedding: number[],
     filters: { price?: number; guests?: number } = {},
   ) {
-    const { canvas, widgets } = await photoCanvas(
-      photos.map((_, position) => `${slug} photo ${position + 1}`),
-    );
-
     const { id } = await db
       .insertInto("packages")
       .values({
@@ -543,51 +500,29 @@ test("photo search embeds original PNG bytes and optional focus once, then selec
         description: "Fixture",
         max_guests: filters.guests ?? 60,
         price: filters.price ?? 300,
-        canvas: sql`${JSON.stringify(canvas)}::jsonb`,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-
-    const rows = await db
-      .transaction()
-      .execute((trx) => syncCatalogKnowledge(trx, { kind: "package", id }));
-
-    for (const row of rows) {
-      const position = widgets.findIndex(
-        (widget) => row.chunk_key === `photo:${widget.id}`,
-      );
-
-      await saveIndexedChunk(row, photos[position] ?? vector(1, 0));
-    }
+    await index("package", id, embedding);
 
     return id;
   }
 
-  await packageExample("photo-best", [vector(0.8, 0.6), vector(0.95, 0.31)]);
-  await packageExample("photo-second", [vector(0.6, 0.8)]);
-  await packageExample("photo-third", [vector(0.4, 0.92)]);
-  await packageExample("photo-fourth", [vector(0.2, 0.98)]);
-  await packageExample("photo-over-budget", [vector(1, 0)], { price: 301 });
-  await packageExample("photo-under-budget", [vector(1, 0)], { price: 299 });
-  await packageExample("photo-too-small", [vector(1, 0)], { guests: 49 });
-  await packageExample("photo-text-only", []);
-  const stale = await packageExample("photo-stale", [vector(1, 0)]);
-  const withdrawn = await packageExample("photo-withdrawn", [vector(1, 0)]);
-  const archived = await packageExample("photo-archived", [vector(1, 0)]);
-  const incompatible = await packageExample("photo-incompatible", [
-    vector(1, 0),
-  ]);
+  await packageExample("rank-best", vector(0.95, 0.31));
+  await packageExample("rank-second", vector(0.6, 0.8));
+  await packageExample("rank-third", vector(0.4, 0.92));
+  await packageExample("rank-fourth", vector(0.2, 0.98));
+  await packageExample("rank-over-budget", vector(1, 0), { price: 301 });
+  await packageExample("rank-under-budget", vector(1, 0), { price: 299 });
+  await packageExample("rank-too-small", vector(1, 0), { guests: 49 });
+  const stale = await packageExample("rank-stale", vector(1, 0));
+  const archived = await packageExample("rank-archived", vector(1, 0));
+  const incompatible = await packageExample("rank-incompatible", vector(1, 0));
 
   await db
     .updateTable("catalog_knowledge")
     .set({ content_hash: "stale" })
     .where("package_id", "=", stale)
-    .where("chunk_key", "like", "photo:%")
-    .execute();
-  await db
-    .updateTable("packages")
-    .set({ canvas: sql`'[]'::jsonb` })
-    .where("id", "=", withdrawn)
     .execute();
   await db
     .updateTable("packages")
@@ -598,7 +533,6 @@ test("photo search embeds original PNG bytes and optional focus once, then selec
     .updateTable("catalog_knowledge")
     .set({ embedding_model: "incompatible" })
     .where("package_id", "=", incompatible)
-    .where("chunk_key", "like", "photo:%")
     .execute();
 
   const bytes = await new Image(2, 2).fill(0xff0088ff).encodePNG();
@@ -646,93 +580,46 @@ test("photo search embeds original PNG bytes and optional focus once, then selec
     },
   });
   assert.equal(first.photoAttachmentId, photoAttachmentId);
-  assert.deepEqual(
-    first.results.map((result) => result.name),
-    ["photo-best", "photo-second", "photo-third"],
-  );
-  assert.equal(first.results[0]?.evidence[0]?.kind, "photo");
-  assert.match(
-    first.results[0]?.evidence[0]?.excerpt ?? "",
-    /photo-best photo 2/,
-  );
-  assert.ok(
-    (first.results[0]?.evidence[0]?.similarity ?? 0) >
-      (first.results[1]?.evidence[0]?.similarity ?? 1),
-  );
-  assert.ok(first.nextCursor);
+  // Listing photos are not indexed yet, so no photo evidence can match.
+  assert.deepEqual(first.results, []);
+  assert.equal(first.nextCursor, null);
 
-  for (const changed of [
-    { photoAttachmentId: randomUUID() },
-    { photoAttachmentId: undefined },
-    { query: "other detail" },
-    { maxPricePesos: 301 },
-  ])
+  const textInput = {
+    catalogType: "package" as const,
+    query: "floral arch",
+    pax: 50,
+    minPricePesos: 300,
+    maxPricePesos: 300,
+  };
+  const ranked = await searchPublicCatalogService({ db, input: textInput });
+  assert.deepEqual(
+    ranked.results.map((result) => result.name),
+    ["rank-best", "rank-second", "rank-third"],
+  );
+  assert.equal(ranked.results[0]?.evidence[0]?.kind, "text");
+  assert.ok(ranked.nextCursor);
+
+  for (const changed of [{ query: "other detail" }, { maxPricePesos: 301 }])
     await assert.rejects(
       searchPublicCatalogService({
-        ...options,
-        input: { ...input, ...changed, cursor: first.nextCursor },
+        db,
+        input: { ...textInput, ...changed, cursor: ranked.nextCursor },
       }),
       /Invalid pagination cursor/,
     );
 
-  assert.equal(reads, 1);
-  assert.equal(calls, priorCalls + 1);
-
-  const second = await searchPublicCatalogService({
-    ...options,
-    input: {
-      ...input,
-      photoAttachmentId,
-      query: "floral arch",
-      cursor: first.nextCursor,
-    },
+  const rest = await searchPublicCatalogService({
+    db,
+    input: { ...textInput, cursor: ranked.nextCursor },
   });
   assert.deepEqual(
-    second.results.map((result) => result.name),
-    ["photo-fourth"],
+    rest.results.map((result) => result.name),
+    ["rank-fourth"],
   );
-  assert.equal(second.nextCursor, null);
-  assert.equal(reads, 2);
-  assert.equal(calls, priorCalls + 2);
-
-  const webp = await new Image(2, 2).fill(0xff0088ff).encodeWebP();
-
-  const readWebp = async () => ({ bytes: webp, mimeType: "image/webp" });
-
-  const webpFirst = await searchPublicCatalogService({
-    db,
-    input,
-    readPhoto: readWebp,
-  });
-  assert.ok(webpFirst.nextCursor);
-
-  const requestImage = () =>
-    (
-      embeddingRequest as {
-        providerOptions: {
-          google: { content: { inlineData: { mimeType: string } }[][] };
-        };
-      }
-    ).providerOptions.google.content[0]![0]!.inlineData.mimeType;
-
-  await searchPublicCatalogService({
-    db,
-    input: { ...input, cursor: webpFirst.nextCursor },
-    readPhoto: readWebp,
-  });
-  assert.equal(requestImage(), "image/webp");
-  // Before native WebP search, photo cursors stored only the item ID and score.
-  await searchPublicCatalogService({
-    db,
-    input: { ...input, cursor: first.nextCursor },
-    readPhoto: readWebp,
-  });
-  assert.equal(requestImage(), "image/png");
+  assert.equal(rest.nextCursor, null);
 });
 
-test("photo-only service search embeds the original WebP, retains pricing type and filters, and permits an empty eligible corpus", async () => {
-  const { canvas } = await photoCanvas(["Fixture stage"]);
-
+test("photo-only service search embeds the original WebP and returns no matches while listing photos are unindexed", async () => {
   for (const [slug, fixed] of [
     ["photo-fixed", 500],
     ["photo-excess", null],
@@ -745,7 +632,6 @@ test("photo-only service search embeds the original WebP, retains pricing type a
         description: "",
         pricing_mode: fixed ? "fixed" : "base_excess",
         base_price_minor: fixed ? "50000" : "7500",
-        canvas: sql`${JSON.stringify(canvas)}::jsonb`,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -768,10 +654,7 @@ test("photo-only service search embeds the original WebP, retains pricing type a
   const page = await searchPublicCatalogService({ db, input, readPhoto });
   assert.equal(calls, priorCalls + 1);
   assert.equal(page.photoAttachmentId, photoAttachmentId);
-  assert.deepEqual(
-    page.results.map((result) => result.name),
-    ["photo-fixed"],
-  );
+  assert.deepEqual(page.results, []);
 
   const request = embeddingRequest as {
     values: string[];
@@ -788,12 +671,20 @@ test("photo-only service search embeds the original WebP, retains pricing type a
   assert.equal(image.mimeType, "image/webp");
   assert.equal(image.data, Buffer.from(webp).toString("base64"));
 
-  const empty = await searchPublicCatalogService({
+  const filtered = await searchPublicCatalogService({
     db,
-    input: { ...input, minPricePesos: 501, maxPricePesos: 501 },
-    readPhoto,
+    input: {
+      catalogType: "service",
+      query: "stage",
+      pricingType: "fixed",
+      minPricePesos: 500,
+      maxPricePesos: 500,
+    },
   });
-  assert.deepEqual(empty, { photoAttachmentId, results: [], nextCursor: null });
+  assert.deepEqual(
+    filtered.results.map((result) => [result.name, result.price.type]),
+    [["photo-fixed", "fixed"]],
+  );
 });
 
 test("photo search skips embedding on unavailable or invalid bytes and distinguishes provider failure", async () => {
@@ -864,7 +755,7 @@ test("organizer assistant search and details reuse published storefront eligibil
         name: archivedAt ? "Archived garden styling" : "Garden styling",
         slug,
         description: "Garden event styling with fresh flowers",
-        hourly_rate_pesos: 150,
+        base_price_minor: "15000",
         archived_at: archivedAt,
       })
       .returning("id")
@@ -907,12 +798,11 @@ test("organizer assistant search and details reuse published storefront eligibil
     input: { catalogType: "service", id: ours },
   });
   assert.match(item.markdown, /luna-search\/services\/luna-garden/);
-  async function makePhotoPackage(
+  async function makePackage(
     organizerId: string,
     slug: string,
     embedding: number[],
   ) {
-    const { canvas } = await photoCanvas(["Garden flowers"], organizerId);
     const { id } = await db
       .insertInto("packages")
       .values({
@@ -922,7 +812,6 @@ test("organizer assistant search and details reuse published storefront eligibil
         description: "Sample venue styling",
         price: 1000,
         max_guests: 100,
-        canvas: sql`${JSON.stringify(canvas)}::jsonb`,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -931,23 +820,21 @@ test("organizer assistant search and details reuse published storefront eligibil
     return id;
   }
 
-  const lunaPhoto = await makePhotoPackage(
+  const lunaPackage = await makePackage(
     luna.id,
     "luna-photo",
     vector(0.6, 0.8),
   );
-  await makePhotoPackage(other.id, "other-photo", vector(1, 0));
-  const bytes = await new Image(2, 2).fill(0xff0088ff).encodePNG();
+  await makePackage(other.id, "other-photo", vector(1, 0));
 
-  const photo = await searchPublicCatalogService({
+  const packages = await searchPublicCatalogService({
     db,
     organizerCatalog: luna,
-    input: { catalogType: "package", photoAttachmentId: randomUUID() },
-    readPhoto: async () => ({ bytes, mimeType: "image/png" }),
+    input: { catalogType: "package", query: "garden photography" },
   });
 
   assert.deepEqual(
-    photo.results.map(({ id }) => id),
-    [lunaPhoto],
+    packages.results.map(({ id }) => id),
+    [lunaPackage],
   );
 });

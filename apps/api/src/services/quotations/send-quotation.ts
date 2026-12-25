@@ -206,8 +206,6 @@ export async function sendQuotationService(
             return (
               !b ||
               i.fixedPriceMinor !== b.fixedPriceMinor ||
-              i.includedHours !== b.includedHours ||
-              i.hourlyRateMinor !== b.hourlyRateMinor ||
               i.totalHours !== b.totalHours
             );
           })
@@ -225,8 +223,6 @@ export async function sendQuotationService(
           i.name,
           i.description,
           i.fixedPriceMinor,
-          i.includedHours,
-          i.hourlyRateMinor,
           i.totalHours,
           i.sortOrder,
         ];

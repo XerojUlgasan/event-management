@@ -32,8 +32,7 @@ export function draftRevision(id: string, updatedAt: string) {
 const money = (value: number | null) =>
   value === null ? null : pesosToCentavos(value);
 
-const minor = (value: string | null) =>
-  value === null ? null : BigInt(value);
+const minor = (value: string | null) => (value === null ? null : BigInt(value));
 
 type ServiceBreakdown = {
   pricingMode: string;
@@ -274,9 +273,7 @@ export async function dailyBasis(
   const pkg = await pkgQuery.executeTakeFirst();
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
-  const contents = pkg
-    ? packageContentsSchema.safeParse(pkg.contents)
-    : null;
+  const contents = pkg ? packageContentsSchema.safeParse(pkg.contents) : null;
 
   const included = new Set(
     (contents?.success ? contents.data.inclusions : []).flatMap((item) =>
@@ -290,8 +287,6 @@ export async function dailyBasis(
     packageId: null,
     venueId: null,
     serviceId: null,
-    includedHours: null,
-    hourlyRateMinor: null,
     totalHours: null,
   };
 
@@ -330,9 +325,7 @@ export async function dailyBasis(
     const line = serviceLinePricing(service, pax, minutes);
     serviceLines.set(service.id, line);
     const hours =
-      service.requested_hours === null
-        ? null
-        : Number(service.requested_hours);
+      service.requested_hours === null ? null : Number(service.requested_hours);
     items.push({
       ...empty,
       id: randomUUID(),
@@ -342,9 +335,7 @@ export async function dailyBasis(
       description: service.description || null,
       fixedPriceMinor: line.ok ? line.amountMinor : null,
       totalHours:
-        hours !== null && Number.isInteger(hours) && hours > 0
-          ? hours
-          : null,
+        hours !== null && Number.isInteger(hours) && hours > 0 ? hours : null,
       sortOrder: items.length,
     });
   }
@@ -402,12 +393,9 @@ export async function dailyBasis(
       s.extra_hour_rate_minor,
       s.maximum_pax,
       s.maximum_minutes,
-      s.fixed_price_pesos,
-      s.included_hours,
-      s.hourly_rate_pesos,
+      s.rate_unit,
+      s.minimum_pax,
       s.archived_at,
-      // Appended only for rate lines so existing pricing revisions stay valid.
-      ...(s.pricing_mode === "rate" ? [s.rate_unit, s.minimum_pax] : []),
     ]),
   };
 
@@ -519,8 +507,6 @@ export function validateBasis(
     if (
       original &&
       (item.fixedPriceMinor !== original.fixedPriceMinor ||
-        item.includedHours !== original.includedHours ||
-        item.hourlyRateMinor !== original.hourlyRateMinor ||
         item.totalHours !== original.totalHours)
     )
       return serviceError(
@@ -528,19 +514,10 @@ export function validateBasis(
         400,
       );
 
-    if (
-      original?.fixedPriceMinor === null &&
-      item.fixedPriceMinor === 0 &&
-      item.hourlyRateMinor === null
-    )
+    if (original?.fixedPriceMinor === null && item.fixedPriceMinor === 0)
       return serviceError(`Set a price for ${item.name} before saving`, 400);
 
-    if (
-      item.type !== "service" &&
-      (item.includedHours !== null ||
-        item.hourlyRateMinor !== null ||
-        item.totalHours !== null)
-    )
+    if (item.type !== "service" && item.totalHours !== null)
       return serviceError(`Invalid pricing for ${item.name}`, 400);
   }
 
@@ -611,9 +588,7 @@ export async function writeDraft(
 
         const line = basis.serviceLines.get(item.serviceId);
 
-        return line?.ok
-          ? [[`service:${item.serviceId}`, line.breakdown]]
-          : [];
+        return line?.ok ? [[`service:${item.serviceId}`, line.breakdown]] : [];
       }),
     ),
   };
@@ -689,12 +664,6 @@ export async function writeDraft(
             name: original?.name ?? item.name,
             description: original ? original.description : item.description,
             fixed_price_minor: String(item.fixedPriceMinor!),
-            included_hours:
-              item.includedHours === null ? null : String(item.includedHours),
-            hourly_rate_minor:
-              item.hourlyRateMinor === null
-                ? null
-                : String(item.hourlyRateMinor),
             total_hours:
               item.totalHours === null ? null : String(item.totalHours),
             sort_order: item.sortOrder,
