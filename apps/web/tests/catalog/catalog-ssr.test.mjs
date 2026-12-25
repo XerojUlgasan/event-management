@@ -144,7 +144,7 @@ test("native service GET drops stale bounds and cursor links retain only applied
     );
     assert.equal(filters.minPricePesos, undefined);
     assert.equal(filters.maxPricePesos, undefined);
-    assert.equal(filters.pricingType, type || undefined);
+    assert.equal(filters.pricingType, type ? "base_excess" : undefined);
   }
 
   for (const marker of ["", "&priceRangeType=fixed"]) {
