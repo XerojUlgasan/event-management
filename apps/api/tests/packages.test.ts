@@ -3045,17 +3045,29 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     ),
     400,
   );
-  const foreignService = (
+  // An organizer with a pending owner keeps this single-organizer route open.
+  const foreign = (
     await pool.query(
-      `WITH owner AS (INSERT INTO organizers(slug,name) VALUES ($1,'Other') RETURNING id)
-       INSERT INTO services(organizer_id,slug,name,description)
-       SELECT id,'foreign','Foreign','Other organizer' FROM owner RETURNING id`,
-      [`other-${randomUUID()}`],
+      `WITH organizer AS (
+         INSERT INTO organizers(slug,name) VALUES ($1,'Other') RETURNING id
+       ), owner AS (
+         INSERT INTO users(email,password_hash,role)
+         VALUES ($2,'unused','customer') RETURNING id
+       ), membership AS (
+         INSERT INTO organizer_memberships(organizer_id,user_id,role)
+         SELECT organizer.id,owner.id,'owner' FROM organizer,owner
+       ), service AS (
+         INSERT INTO services(organizer_id,slug,name,description)
+         SELECT id,'foreign','Foreign','Other organizer' FROM organizer RETURNING id
+       )
+       SELECT organizer.id AS organizer, service.id AS service
+       FROM organizer,service`,
+      [`other-${randomUUID()}`, `other-${randomUUID()}@example.test`],
     )
-  ).rows[0].id;
+  ).rows[0];
 
-  for (const serviceId of [foreignService, randomUUID()])
-    await read(
+  for (const serviceId of [foreign.service, randomUUID()]) {
+    const rejected = await read(
       await call(
         `/admin/booking-requests/${booking.id}/custom-package`,
         "POST",
@@ -3070,6 +3082,14 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
       ),
       400,
     );
+    assert.equal(rejected.error, "An included service is unavailable");
+  }
+
+  await pool.query("DELETE FROM services WHERE id=$1", [foreign.service]);
+  await pool.query("DELETE FROM organizer_memberships WHERE organizer_id=$1", [
+    foreign.organizer,
+  ]);
+  await pool.query("DELETE FROM organizers WHERE id=$1", [foreign.organizer]);
 
   const saved = await read(
     await call(
