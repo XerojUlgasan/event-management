@@ -1,5 +1,3 @@
-import { CATALOG_COLUMNS } from "@event-management/contracts/catalog";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
@@ -9,11 +7,10 @@ import {
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import type { JsonValue } from "../types.js";
-import { canvasServiceIds } from "../../utils/catalog-reference.js";
 import { seedSampleShowcases } from "../seed-showcases.js";
 import { seedAssetUpload } from "./asset-upload.js";
 import { insertIfNew, scenarioId, type SeedDb } from "./context.js";
-import { buildCatalogCanvas, type CatalogCopy } from "./curated-catalog.js";
+import type { CatalogCopy } from "./curated-catalog.js";
 import { curatedPackages } from "./package-collection.js";
 import { curatedServices } from "./service-collection.js";
 import { seedVenue } from "./venues.js";
@@ -78,9 +75,9 @@ const catalogSelections = [
   eventType: EventType;
   packages: readonly (CatalogCopy & { price: number; guests: number })[];
   services: readonly (CatalogCopy & {
-    rate: number | null;
-    fixed: number | null;
-    hours: number | null;
+    basePriceMinor: number;
+    includedMinutes: number | null;
+    extraHourRateMinor: number;
   })[];
   showcaseIndex: number;
 }[];
@@ -146,22 +143,17 @@ export async function seedRolloutCatalog(
       slug: catalogSlug(copy.name),
       name: copy.name,
       description: copy.description,
-      fixed_price_pesos: copy.fixed,
-      hourly_rate_pesos: copy.rate,
-      included_hours: copy.hours,
-      pricing_mode:
-        copy.fixed !== null || copy.rate !== null ? "base_excess" : "fixed",
-      base_price_minor: BigInt((copy.fixed ?? copy.rate ?? 0) * 100),
-      included_minutes: copy.hours === null ? null : copy.hours * 60,
-      extra_hour_rate_minor:
-        copy.rate === null ? null : BigInt(copy.rate * 100),
+      pricing_mode: "base_excess",
+      base_price_minor: BigInt(copy.basePriceMinor),
+      included_minutes: copy.includedMinutes,
+      extra_hour_rate_minor: BigInt(copy.extraHourRateMinor),
       minimum_pax: 10,
       // Above every seeded guest count, so sample quotations stay valid.
       maximum_pax: largestParty,
     });
 
     if (inserted)
-      await addCanvas(db, "service", id, organizer.id, adminId, copy, position);
+      await addPhotos(db, "service", id, organizer.id, adminId, copy);
 
     services.push(
       await db
@@ -173,28 +165,9 @@ export async function seedRolloutCatalog(
     );
   }
 
-  for (const { id, copy, position } of newPackages)
-    await addCanvas(
-      db,
-      "package",
-      id,
-      organizer.id,
-      adminId,
-      copy,
-      position,
-      services[0].id,
-    );
+  for (const { id, copy } of newPackages)
+    await addPhotos(db, "package", id, organizer.id, adminId, copy);
 
-  const storedPackage = await db
-    .selectFrom("packages")
-    .selectAll()
-    .where("id", "=", packages[0].id)
-    .where("organizer_id", "=", organizer.id)
-    .where("package_type", "=", "catalog")
-    .executeTakeFirstOrThrow();
-  const includedServiceIds = canvasServiceIds(
-    storedSectionsSchema.parse(storedPackage.canvas),
-  );
   const venue = await seedVenue(db, {
     organizerId: organizer.id,
     now,
@@ -237,9 +210,18 @@ export async function seedRolloutCatalog(
   const seededPackage = await db
     .selectFrom("packages")
     .selectAll()
-    .where("id", "=", storedPackage.id)
+    .where("id", "=", packages[0].id)
     .where("organizer_id", "=", organizer.id)
+    .where("package_type", "=", "catalog")
     .executeTakeFirstOrThrow();
+
+  const includedServiceIds = new Set(
+    packageContentsSchema
+      .parse(seededPackage.contents)
+      .inclusions.flatMap((inclusion) =>
+        inclusion.type === "service" ? [inclusion.service_id] : [],
+      ),
+  );
 
   return {
     package: seededPackage,
@@ -327,15 +309,13 @@ const seedPackageAddons = (id: (part: string) => string, position: number) => [
     : []),
 ];
 
-async function addCanvas(
+async function addPhotos(
   db: SeedDb,
   kind: "package" | "service",
   id: string,
   organizerId: string,
   adminId: string,
   copy: CatalogCopy,
-  index: number,
-  includedServiceId?: string,
 ) {
   const mediaIds = [];
 
@@ -353,44 +333,9 @@ async function addCanvas(
       ),
     );
 
-  const sections = buildCatalogCanvas(
-    copy,
-    mediaIds,
-    (part) => scenarioId(`rollout:canvas:${id}:${part}`),
-    {
-      index,
-      title: kind === "package" ? "About this package" : "About this service",
-    },
-  );
-
-  if (includedServiceId) {
-    sections.push({
-      id: scenarioId(`rollout:canvas:${id}:included-services`),
-      title: "Included service",
-      columns: CATALOG_COLUMNS,
-      widgets: [
-        {
-          id: scenarioId(`rollout:canvas:${id}:included-service`),
-          type: "service",
-          x: 0,
-          y: 0,
-          w: 12,
-          h: 3,
-          mediaId: null,
-          markdown: "",
-          alt: "",
-          caption: "",
-          autoplay: false,
-          serviceId: includedServiceId,
-        },
-      ],
-    });
-  }
-
   await db
     .updateTable(kind === "package" ? "packages" : "services")
     .set({
-      canvas: sql`${JSON.stringify(sections)}::jsonb`,
       thumbnail_media_id: mediaIds[0],
       gallery_media_ids: mediaIds.slice(0, 4),
     })
