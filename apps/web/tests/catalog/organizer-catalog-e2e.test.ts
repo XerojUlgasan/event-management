@@ -1,19 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Response,
+} from "@playwright/test";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
-const thumbnailPath = fileURLToPath(
-  new URL("../../public/images/wedding.jpg", import.meta.url),
+const photoPaths = ["wedding.jpg", "dinner.jpg"].map((file) =>
+  fileURLToPath(new URL(`../../public/images/${file}`, import.meta.url)),
 );
 
 type Organizer = { id: string; slug: string; role: string; isPublic: boolean };
 
-async function signIn(page: Page) {
+async function signIn(page: Page, email: string) {
   await page.goto("/login");
-  await page
-    .getByLabel("Email address")
-    .fill(fixtures.organizerAdminEmails.amac);
+  await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
 
   const signInResponse = page.waitForResponse(
@@ -25,9 +29,13 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const login = await signInResponse;
   expect(login.ok()).toBe(true);
-
   await page.waitForURL((url) => url.pathname.startsWith("/app/"));
-  const api = new URL("../", login.url());
+
+  return new URL("../", login.url());
+}
+
+async function signInOrganizer(page: Page, email: string, slug: string) {
+  const api = await signIn(page, email);
   const session = await page.request.get(new URL("me", api).href);
   expect(session.ok()).toBe(true);
   const profile = (await session.json()) as {
@@ -35,192 +43,274 @@ async function signIn(page: Page) {
   };
 
   const organizer = profile.organizerMemberships.find(
-    ({ slug }) => slug === "styled-by-amac",
+    (membership) => membership.slug === slug,
   );
 
   expect(organizer?.role).toBe("admin");
+  // Public page assertions below need a published storefront.
+  expect(organizer?.isPublic).toBe(true);
 
   return { api, organizer: organizer! };
 }
 
+const logout = (page: Page, api: URL) =>
+  page.request.post(new URL("auth/logout", api).href).catch(() => {});
+
 const cardFor = (page: Page, name: string) =>
   page.locator("article").filter({ has: page.getByRole("heading", { name }) });
+
+const written = (page: Page, method: "POST" | "PUT" | "GET", path: string) =>
+  page.waitForResponse(
+    (response: Response) =>
+      response.request().method() === method &&
+      new URL(response.url()).pathname === path,
+  );
+
+/** Every photo must have decoded, so a broken media URL fails the check. */
+async function expectPhotosLoaded(gallery: Locator, count: number) {
+  await expect(gallery.locator("img")).not.toHaveCount(0);
+  await expect(
+    gallery.getByRole("button", { name: /^Show photo / }),
+  ).toHaveCount(count);
+
+  for (const image of await gallery.locator("img").all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  }
+}
+
+async function addPhotos(editor: Locator, name: string) {
+  await editor.getByLabel("Choose photos").setInputFiles(photoPaths);
+  const strip = editor.getByRole("group", { name: "Photos", exact: true });
+  await expect(
+    strip.getByRole("button", { name: `Photo 1: ${name} photo 1 (cover)` }),
+  ).toBeVisible();
+  await expect(
+    strip.getByRole("button", { name: `Photo 2: ${name} photo 2` }),
+  ).toBeVisible();
+}
 
 test("organizer creates, edits, cancels and recovers a package from Organizer Catalog", async ({
   page,
 }) => {
-  // The shared editor asks to confirm discarding unsaved changes.
-  page.on("dialog", (dialog) => void dialog.accept());
-  const { api, organizer } = await signIn(page);
+  test.setTimeout(150_000);
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.amac,
+    "styled-by-amac",
+  );
+  const headers = { "X-Organizer-Slug": organizer.slug };
   const catalogUrl = `/app/organizers/${organizer.id}/catalog`;
   const name = `Catalog test package ${randomUUID().slice(0, 8)}`;
   const cancelledName = `Cancelled package ${randomUUID().slice(0, 8)}`;
+  const createPath = "/v1/admin/organizer-catalog/packages";
 
   try {
+    const listed = await page.request.get(
+      new URL("admin/organizer-catalog", api).href,
+      { headers },
+    );
+    expect(listed.ok()).toBe(true);
+    const { items } = (await listed.json()) as {
+      items: { collection: string; id: string; name: string }[];
+    };
+
+    const service = items.find((item) => item.collection === "services")!;
+
+    const venue = items.find((item) => item.collection === "venues")!;
+
+    expect(service).toBeTruthy();
+    expect(venue).toBeTruthy();
+
     await page.goto(catalogUrl);
     const categories = page.getByRole("group", { name: "Catalog categories" });
-    const addPackage = page.getByRole("button", {
-      name: "Add package",
-      exact: true,
-    });
-    const addService = page.getByRole("button", {
-      name: "Add service",
-      exact: true,
-    });
-    const addVenue = page.getByRole("button", {
-      name: "Add venue",
-      exact: true,
-    });
+
+    const addButtons = ["Add package", "Add service", "Add venue"].map(
+      (label) => page.getByRole("button", { name: label, exact: true }),
+    );
+
+    const [addPackage, addService, addVenue] = addButtons;
 
     // Toolbar actions follow the active category: all three in All, and
     // only the matching create action in its own tab.
-    for (const label of ["Add package", "Add service", "Add venue"]) {
-      await expect(
-        page.getByRole("button", { name: label, exact: true }),
-      ).toBeEnabled();
-    }
+    for (const button of addButtons) await expect(button).toBeEnabled();
+
+    await categories.getByRole("button", { name: "Services" }).click();
+    await expect(addService!).toBeVisible();
+    await expect(addPackage!).toHaveCount(0);
+    await expect(addVenue!).toHaveCount(0);
+    await categories.getByRole("button", { name: "Showcases" }).click();
+
+    for (const button of addButtons) await expect(button).toHaveCount(0);
 
     await categories.getByRole("button", { name: "Packages" }).click();
-    await expect(addPackage).toBeVisible();
-    await expect(addService).toHaveCount(0);
-    await expect(addVenue).toHaveCount(0);
-    await categories.getByRole("button", { name: "Services" }).click();
-    await expect(addService).toBeVisible();
-    await expect(addPackage).toHaveCount(0);
-    await expect(addVenue).toHaveCount(0);
-    await categories.getByRole("button", { name: "Showcases" }).click();
-    await expect(addPackage).toHaveCount(0);
-    await expect(addService).toHaveCount(0);
-    await expect(addVenue).toHaveCount(0);
-    await categories.getByRole("button", { name: "All" }).click();
+    await expect(addService!).toHaveCount(0);
+    await expect(addVenue!).toHaveCount(0);
 
-    // Canceling setup creates no listing.
-    await addPackage.click();
-    const setup = page.getByRole("dialog", { name: "Create package" });
-    await setup.getByLabel("Package name").fill(cancelledName);
-    await setup.getByRole("button", { name: "Cancel" }).click();
-    await expect(setup).toBeHidden();
+    const editor = page.getByRole("dialog", { name: "Package editor" });
+    const save = editor.getByRole("button", { name: "Save changes" });
+
+    const tab = (label: string) =>
+      editor.getByRole("tab", { name: new RegExp(`^${label}`) });
+
+    // Canceling creates no listing.
+    await addPackage!.click();
+    await editor.getByLabel("Package name").fill(cancelledName);
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(editor).toBeHidden();
     await expect(
       page.getByRole("heading", { name: cancelledName }),
     ).toHaveCount(0);
 
-    // Create through the shared dialog and editor, with a thumbnail.
-    await addPackage.click();
-    await setup.getByLabel("Package name").fill(name);
-    await setup.getByLabel("Maximum guests").fill("80");
-    await setup.getByLabel("Total price (PHP)").fill("20000");
-    await setup
+    // Required price and photo are enforced before anything is written.
+    await addPackage!.click();
+    await editor.getByLabel("Package name").fill(name);
+    await save.click();
+    await expect(editor.getByRole("alert")).toHaveText(
+      "Enter a positive whole peso package price.",
+    );
+    await editor.getByLabel("Base price").fill("20000");
+    await save.click();
+    await expect(editor.getByRole("alert")).toHaveText(
+      "Add at least one photo.",
+    );
+    await expect(editor.getByLabel("Package name")).toHaveValue(name);
+
+    await addPhotos(editor, name);
+    await editor
       .getByLabel("Description")
       .fill("Reception package with venue coordination.");
-    await setup.getByRole("button", { name: "Continue to editor" }).click();
-    await expect(setup.getByRole("alert")).toHaveText(
-      "Add a card thumbnail to continue.",
-    );
-    await expect(setup.getByLabel("Package name")).toHaveValue(name);
-    await setup
-      .getByLabel("Choose card thumbnail")
-      .setInputFiles(thumbnailPath);
-    const preview = setup.getByRole("article");
+    await editor.getByLabel("Event type").selectOption("Wedding");
+    await editor.getByLabel("Guest limit").fill("80");
+    await editor.getByLabel("Duration").fill("4");
+    await editor.getByLabel("Required down payment").fill("5000");
+
+    await tab("Inclusions").click();
+    await editor
+      .getByRole("radiogroup", { name: "Venues" })
+      .getByRole("radio", { name: venue.name })
+      .check();
+    await editor
+      .getByRole("group", { name: "Services" })
+      .getByRole("checkbox", { name: service.name })
+      .check();
+    await editor.getByRole("button", { name: "Add item" }).click();
+    await editor.getByLabel("Item", { exact: true }).fill("Banquet chairs");
+    await editor.getByLabel("Quantity").fill("80");
+    await editor.getByRole("button", { name: "Add note" }).click();
+    await editor
+      .getByLabel("Note", { exact: true })
+      .fill("Setup crew arrives early.");
+
+    await tab("Exclusions").click();
+    await editor.getByRole("button", { name: "Add exclusion" }).click();
+    await editor.getByLabel("Exclusion 1", { exact: true }).fill("Corkage fee");
+
+    await tab("Add-ons").click();
+    await editor.getByRole("button", { name: "Add add-on" }).click();
+    await editor.getByLabel("Add-on", { exact: true }).fill("Extra guest");
+    await editor.getByLabel("Price", { exact: true }).fill("350");
+
+    const preview = editor.getByRole("complementary", { name: "Live preview" });
     await expect(preview.getByRole("heading", { name })).toBeVisible();
     await expect(preview).toContainText("₱20,000");
-    await expect(
-      preview.getByRole("button", { name: "Change image" }),
-    ).toBeVisible();
-    await setup.getByRole("button", { name: "Continue to editor" }).click();
+    await expect(preview).toContainText("Banquet chairs");
 
-    const editor = page.getByRole("dialog", { name: "Package editor" });
-    await editor.getByRole("button", { name: "Use thumbnail" }).click();
-    const save = editor.getByRole("button", { name: "Save" });
-
-    const createdResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname ===
-          "/v1/admin/organizer-catalog/packages",
-    );
-
+    const createdResponse = written(page, "POST", createPath);
     await save.click();
     const created = await createdResponse;
-    expect(created.status()).toBe(201);
+    expect(created.status(), await created.text()).toBe(201);
     expect(created.request().headers()["x-organizer-slug"]).toBe(
       organizer.slug,
     );
     const createdPackage = (await created.json()) as {
       id: string;
       slug: string;
-      name: string;
-      imageUrl: string | null;
-      maxGuests: number;
-      price: { amountMinor: number };
     };
     expect(createdPackage).toMatchObject({
       name,
       maxGuests: 80,
-      price: { amountMinor: 20000 * 100 },
+      durationMinutes: 240,
+      defaultDownPaymentMinor: 500000,
+      venueId: venue.id,
+      price: { amountMinor: 2000000 },
+      addons: [{ label: "Extra guest", unit: "guest", priceMinor: 35000 }],
     });
-    expect(createdPackage.imageUrl).toBeTruthy();
     await expect(editor).toBeHidden();
-    await expect(cardFor(page, name)).toBeVisible();
 
-    // View listing stays separate from Edit: a link only when the listing is
-    // public and the storefront is public; Edit is available either way.
+    // Saved listing survives a reload and opens on the public storefront.
     await page.reload();
     await categories.getByRole("button", { name: "Packages" }).click();
     const card = cardFor(page, name);
     await expect(card).toContainText("₱20,000");
     await expect(card).toContainText("80 guests");
+    await expect(card).toContainText("Published");
+
+    const listingPath = `/o/${organizer.slug}/packages/${createdPackage.slug}`;
     const viewListing = card.getByRole("link", { name: /View listing/ });
+    await expect(viewListing).toHaveAttribute("href", listingPath);
+    await viewListing.click();
+    await expect(page).toHaveURL((url) => url.pathname === listingPath);
 
-    if (organizer.isPublic) {
-      const listingPath = `/o/${organizer.slug}/packages/${createdPackage.slug}`;
-      await expect(viewListing).toHaveAttribute("href", listingPath);
-      await viewListing.click();
-      await expect(page).toHaveURL((url) => url.pathname === listingPath);
-      await expect(
-        page.getByRole("heading", { name, exact: true }),
-      ).toBeVisible();
-      await page.goto(catalogUrl);
-      await categories.getByRole("button", { name: "Packages" }).click();
-    } else {
-      await expect(viewListing).toHaveCount(0);
-      await expect(page.getByText("Your storefront is private")).toBeVisible();
-    }
+    const gallery = page.getByRole("group", { name: `${name} photos` });
 
-    await expect(
-      card.getByRole("button", { name: `Edit ${name}` }),
-    ).toBeEnabled();
+    const expectPublicPackage = async (price: string, guests: string) => {
+      await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+      await expectPhotosLoaded(gallery, 2);
+      const detail = page.locator(".catalog-detail");
 
-    const packageUrl = new URL(
-      `admin/organizer-catalog/packages/${createdPackage.id}`,
-      api,
-    );
+      for (const text of [
+        price,
+        `Up to ${guests} guests`,
+        "4 hours",
+        "₱5,000 down payment",
+        "Reception package with venue coordination.",
+        venue.name,
+        service.name,
+        "Banquet chairs",
+        "80 items",
+        "Setup crew arrives early.",
+        "Corkage fee",
+        "₱350 per guest",
+      ])
+        await expect(detail).toContainText(text);
+    };
+
+    await expectPublicPackage("₱20,000", "80");
+    const estimate = page.getByRole("region", { name: "Optional add-ons" });
+    await estimate
+      .getByRole("button", { name: "Increase Extra guest" })
+      .click();
+    await expect(estimate).toContainText("₱20,350");
+
+    const packagePath = `${createPath}/${createdPackage.id}`;
+    const packageUrl = new URL(packagePath.replace("/v1/", ""), api);
     const foreign = await page.request.get(packageUrl.href, {
       headers: { "X-Organizer-Slug": "dapithapon-coastal-events" },
     });
     expect([403, 404]).toContain(foreign.status());
 
-    // Edit in place: details and thumbnail load, a simulated failed save
-    // (page-scoped route) keeps values for recovery, then the retry saves.
+    // Edit in place: saved values load, a simulated failed save (page-scoped
+    // route) keeps them for recovery, then the retry saves.
+    await page.goto(catalogUrl);
     const edit = page.getByRole("button", { name: `Edit ${name}` });
-
-    const loaded = page.waitForResponse(
-      (response) =>
-        response.request().method() === "GET" &&
-        new URL(response.url()).pathname === packageUrl.pathname,
-    );
-
+    const loaded = written(page, "GET", packagePath);
     await edit.click();
     expect((await loaded).ok()).toBe(true);
-    await editor.getByRole("button", { name: "Package details" }).click();
-    const details = page.getByRole("dialog", { name: "Package details" });
-    await expect(details.getByLabel("Maximum guests")).toHaveValue("80");
-    await expect(details.getByLabel("Total price (PHP)")).toHaveValue("20000");
+    await expect(editor.getByLabel("Guest limit")).toHaveValue("80");
+    await expect(editor.getByLabel("Base price")).toHaveValue("20000");
     await expect(
-      details.getByRole("button", { name: "Change image" }),
-    ).toBeVisible();
-    await details.getByLabel("Maximum guests").fill("90");
-    await details.getByLabel("Total price (PHP)").fill("21000");
-    await details.getByRole("button", { name: "Done" }).click();
+      editor.getByRole("button", { name: /^Photo \d: / }),
+    ).toHaveCount(2);
+    await expect(tab("Inclusions")).toContainText("3");
+    await expect(tab("Exclusions")).toContainText("1");
+    await expect(tab("Add-ons")).toContainText("1");
+    await editor.getByLabel("Guest limit").fill("90");
+    await editor.getByLabel("Base price").fill("21000");
 
     const failingPut = "**/admin/organizer-catalog/packages/**";
     await page.route(failingPut, async (route) => {
@@ -235,37 +325,23 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
       });
     });
 
-    const failedResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" &&
-        new URL(response.url()).pathname === packageUrl.pathname,
-    );
-
+    const failedResponse = written(page, "PUT", packagePath);
     await save.click();
     expect((await failedResponse).status()).toBe(500);
-    await expect(
-      editor.getByRole("alert").and(editor.locator(".pe-error")),
-    ).toHaveText("Simulated save failure. Please retry.");
-    const saved = await page.request.get(packageUrl.href, {
-      headers: { "X-Organizer-Slug": organizer.slug },
-    });
-    expect(saved.ok()).toBe(true);
-    expect(await saved.json()).toMatchObject({
+    await expect(editor.getByRole("alert")).toHaveText(
+      "Simulated save failure. Please retry.",
+    );
+    await expect(editor.getByLabel("Base price")).toHaveValue("21000");
+    const unchanged = await page.request.get(packageUrl.href, { headers });
+    expect(unchanged.ok()).toBe(true);
+    expect(await unchanged.json()).toMatchObject({
       id: createdPackage.id,
       maxGuests: 80,
-      price: { amountMinor: 20000 * 100 },
+      price: { amountMinor: 2000000 },
     });
-    await editor.getByRole("button", { name: "Package details" }).click();
-    await expect(details.getByLabel("Total price (PHP)")).toHaveValue("21000");
-    await details.getByRole("button", { name: "Done" }).click();
     await page.unroute(failingPut);
 
-    const updatedResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" &&
-        new URL(response.url()).pathname === packageUrl.pathname,
-    );
-
+    const updatedResponse = written(page, "PUT", packagePath);
     await save.click();
     expect((await updatedResponse).status()).toBe(200);
     await expect(editor).toBeHidden();
@@ -277,33 +353,34 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await expect(cardFor(page, name)).toContainText("₱21,000");
 
     // Canceling an edit leaves the saved values intact.
-    await page.getByRole("button", { name: `Edit ${name}` }).click();
-    await editor.getByRole("button", { name: "Package details" }).click();
-    await expect(details.getByLabel("Total price (PHP)")).toHaveValue("21000");
-    await details.getByLabel("Total price (PHP)").fill("99999");
-    await details.getByRole("button", { name: "Done" }).click();
-    await editor.getByRole("button", { name: "Cancel" }).click();
+    await edit.click();
+    await editor.getByLabel("Base price").fill("99999");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toBeHidden();
+    await edit.click();
+    await expect(editor.getByLabel("Base price")).toHaveValue("21000");
+    await expect(editor.getByLabel("Guest limit")).toHaveValue("90");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
 
-    await page.getByRole("button", { name: `Edit ${name}` }).click();
-    await editor.getByRole("button", { name: "Package details" }).click();
-    await expect(details.getByLabel("Total price (PHP)")).toHaveValue("21000");
-    await expect(details.getByLabel("Maximum guests")).toHaveValue("90");
-    await details.getByRole("button", { name: "Done" }).click();
-    await editor.getByRole("button", { name: "Cancel" }).click();
-    await expect(editor).toBeHidden();
+    await page.goto(listingPath);
+    await expectPublicPackage("₱21,000", "90");
   } finally {
-    await page.request.post(new URL("auth/logout", api).href).catch(() => {});
+    await logout(page, api);
   }
 });
 
 test("organizer creates and edits an hourly service from Organizer Catalog", async ({
   page,
 }) => {
-  page.on("dialog", (dialog) => void dialog.accept());
-  const { api, organizer } = await signIn(page);
+  test.setTimeout(120_000);
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.amac,
+    "styled-by-amac",
+  );
   const catalogUrl = `/app/organizers/${organizer.id}/catalog`;
   const name = `Catalog test service ${randomUUID().slice(0, 8)}`;
+  const createPath = "/v1/admin/organizer-catalog/services";
 
   try {
     await page.goto(catalogUrl);
@@ -313,94 +390,198 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
       .getByRole("button", { name: "Add service", exact: true })
       .click();
 
-    const setup = page.getByRole("dialog", { name: "Create service" });
-    await setup.getByLabel("Service name").fill(name);
-    await setup
+    const editor = page.getByRole("dialog", { name: "Service editor" });
+    const save = editor.getByRole("button", { name: "Save changes" });
+    await editor.getByLabel("Service name").fill(name);
+    await editor
       .getByLabel("Description")
       .fill("On-the-day event coordination.");
-    await setup.getByLabel("Hourly rate (PHP)").fill("1500");
-    await setup.getByRole("button", { name: "Continue to editor" }).click();
-    await expect(setup.getByRole("alert")).toHaveText(
-      "Add a card thumbnail to continue.",
+    await editor.getByLabel("Pricing type").selectOption("hour");
+    await editor.getByLabel("How to charge").selectOption("rate");
+    await editor.getByLabel("Rate per hour").fill("1500");
+    await save.click();
+    await expect(editor.getByRole("alert")).toHaveText(
+      "Add at least one photo.",
     );
-    await setup
-      .getByLabel("Choose card thumbnail")
-      .setInputFiles(thumbnailPath);
-    await expect(
-      setup.getByRole("article").getByRole("heading", { name }),
-    ).toBeVisible();
-    await setup.getByRole("button", { name: "Continue to editor" }).click();
+    await addPhotos(editor, name);
 
-    const editor = page.getByRole("dialog", { name: "Service editor" });
-    await editor.getByRole("button", { name: "Use thumbnail" }).click();
-
-    const createdResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname ===
-          "/v1/admin/organizer-catalog/services",
-    );
-
-    await editor.getByRole("button", { name: "Save" }).click();
+    const createdResponse = written(page, "POST", createPath);
+    await save.click();
     const created = await createdResponse;
-    expect(created.status()).toBe(201);
+    expect(created.status(), await created.text()).toBe(201);
     expect(created.request().headers()["x-organizer-slug"]).toBe(
       organizer.slug,
     );
     const createdService = (await created.json()) as {
       id: string;
-      name: string;
-      basePriceMinor: number;
-      imageUrl: string | null;
+      slug: string;
     };
-    expect(createdService).toMatchObject({ name, basePriceMinor: 150000 });
-    expect(createdService.imageUrl).toBeTruthy();
+    expect(createdService).toMatchObject({
+      name,
+      pricingMode: "rate",
+      rateUnit: "hour",
+      basePriceMinor: 150000,
+    });
     await expect(editor).toBeHidden();
-    await expect(cardFor(page, name)).toContainText("1,500");
+    await expect(cardFor(page, name)).toContainText("₱1,500 / hour");
 
     await page.reload();
     await categories.getByRole("button", { name: "Services" }).click();
-    await expect(cardFor(page, name)).toBeVisible();
-
-    const loaded = page.waitForResponse(
-      (response) =>
-        response.request().method() === "GET" &&
-        new URL(response.url()).pathname ===
-          `/v1/admin/organizer-catalog/services/${createdService.id}`,
-    );
-
-    await page.getByRole("button", { name: `Edit ${name}` }).click();
-    expect((await loaded).ok()).toBe(true);
-    await editor.getByRole("button", { name: "Service details" }).click();
-    const details = page.getByRole("dialog", { name: "Service details" });
-    await expect(details.getByLabel("Hourly rate (PHP)")).toHaveValue("1500");
+    const listingPath = `/o/${organizer.slug}/services/${createdService.slug}`;
     await expect(
-      details.getByRole("button", { name: "Change image" }),
-    ).toBeVisible();
-    await details.getByLabel("Hourly rate (PHP)").fill("1750");
-    await details.getByRole("button", { name: "Done" }).click();
+      cardFor(page, name).getByRole("link", { name: /View listing/ }),
+    ).toHaveAttribute("href", listingPath);
 
-    const updatedResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" &&
-        new URL(response.url()).pathname ===
-          `/v1/admin/organizer-catalog/services/${createdService.id}`,
-    );
+    const gallery = page.getByRole("group", { name: `${name} photos` });
+    const estimate = page.getByRole("region", { name: "Estimate your total" });
 
-    await editor.getByRole("button", { name: "Save" }).click();
+    const expectPublicService = async (rate: string, threeHours: string) => {
+      await page.goto(listingPath);
+      await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+      await expectPhotosLoaded(gallery, 2);
+      await expect(page.locator(".catalog-detail-price")).toContainText(rate);
+      await expect(page.locator(".catalog-detail-price")).toContainText(
+        "per hour",
+      );
+      const increase = estimate.getByRole("button", {
+        name: "Increase Hours",
+      });
+      await increase.click();
+      await increase.click();
+      await expect(estimate).toContainText(`3 hours × ${rate}`);
+      await expect(estimate.locator(".ui-price-card-total dd")).toHaveText(
+        threeHours,
+      );
+    };
+
+    await expectPublicService("₱1,500", "₱4,500");
+
+    await page.goto(catalogUrl);
+    await categories.getByRole("button", { name: "Services" }).click();
+    const servicePath = `${createPath}/${createdService.id}`;
+    const edit = page.getByRole("button", { name: `Edit ${name}` });
+    const loaded = written(page, "GET", servicePath);
+    await edit.click();
+    expect((await loaded).ok()).toBe(true);
+    await expect(editor.getByLabel("Rate per hour")).toHaveValue("1500");
+    await expect(
+      editor.getByRole("button", { name: /^Photo \d: / }),
+    ).toHaveCount(2);
+    await editor.getByLabel("Rate per hour").fill("1750");
+    const updatedResponse = written(page, "PUT", servicePath);
+    await save.click();
     expect((await updatedResponse).status()).toBe(200);
     await expect(editor).toBeHidden();
 
     await page.reload();
     await categories.getByRole("button", { name: "Services" }).click();
     await expect(page.getByRole("heading", { name })).toHaveCount(1);
-    await page.getByRole("button", { name: `Edit ${name}` }).click();
-    await editor.getByRole("button", { name: "Service details" }).click();
-    await expect(details.getByLabel("Hourly rate (PHP)")).toHaveValue("1750");
-    await details.getByRole("button", { name: "Done" }).click();
-    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(cardFor(page, name)).toContainText("₱1,750 / hour");
+    await edit.click();
+    await expect(editor.getByLabel("Rate per hour")).toHaveValue("1750");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toBeHidden();
+
+    await expectPublicService("₱1,750", "₱5,250");
   } finally {
-    await page.request.post(new URL("auth/logout", api).href).catch(() => {});
+    await logout(page, api);
+  }
+});
+
+test("the seeded hourly service is labelled and quoted per hour", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  const serviceName = "Dapithapon Acoustic Duo";
+  const rateMinor = 550000;
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.dapithapon,
+    "dapithapon-coastal-events",
+  );
+  const customerContext = await browser.newContext({ baseURL });
+  const customer = await customerContext.newPage();
+
+  try {
+    await page.goto(`/app/organizers/${organizer.id}/catalog`);
+    const card = cardFor(page, serviceName);
+    await expect(card).toContainText("₱5,500 / hour");
+    const href = await card
+      .getByRole("link", { name: /View listing/ })
+      .getAttribute("href");
+
+    await page.goto(`/o/${organizer.slug}/services`);
+    await expect(cardFor(page, serviceName)).toContainText("₱5,500 / hour");
+    await page.goto(href!);
+    await expect(page.locator(".catalog-detail-price")).toContainText("₱5,500");
+    await expect(page.locator(".catalog-detail-price")).toContainText(
+      "per hour",
+    );
+
+    const customerApi = await signIn(customer, fixtures.customerEmails[2]!);
+    const listed = await page.request.get(
+      new URL("admin/organizer-catalog", api).href,
+      { headers: { "X-Organizer-Slug": organizer.slug } },
+    );
+    const { items } = (await listed.json()) as {
+      items: { id: string; name: string }[];
+    };
+
+    const serviceId = items.find((item) => item.name === serviceName)!.id;
+
+    for (const hours of [1, 3, 5]) {
+      // Plain booking requests belong to the default organizer, so this goes
+      // through Dapithapon's storefront inquiry.
+      const booked = await customer.request.post(
+        new URL(`organizers/${organizer.id}/inquiries`, customerApi).href,
+        {
+          data: {
+            submissionKey: randomUUID(),
+            eventType: `Hourly quote ${randomUUID().slice(0, 8)}`,
+            contactName: "Hourly Quote",
+            phoneNumber: "09171234567",
+            timeZone: "Asia/Manila",
+            requestedDays: [
+              {
+                date: "2099-08-09",
+                guestCount: 30,
+                services: [{ serviceId, requestedHours: hours }],
+              },
+            ],
+          },
+        },
+      );
+      expect(booked.status(), await booked.text()).toBe(201);
+      const { inquiryId } = (await booked.json()) as { inquiryId: string };
+      const inquiry = await customer.request.get(
+        new URL(`booking-requests/${inquiryId}`, customerApi).href,
+      );
+      expect(inquiry.ok(), await inquiry.text()).toBe(true);
+      const { bookingRequest } = (await inquiry.json()) as {
+        bookingRequest: { id: string; eventDays: { id: string }[] };
+      };
+      const prepared = await page.request.get(
+        new URL(
+          `organizer-operations/inquiries/${bookingRequest.id}/quotations/prepare?eventDayId=${bookingRequest.eventDays[0]!.id}`,
+          api,
+        ).href,
+        { headers: { "X-Organizer-Id": organizer.id } },
+      );
+      expect(prepared.ok(), await prepared.text()).toBe(true);
+      const { preparation } = (await prepared.json()) as {
+        preparation: {
+          items: { item: { serviceId?: string }; amountMinor: number }[];
+        };
+      };
+      expect(
+        preparation.items.find(({ item }) => item.serviceId === serviceId)
+          ?.amountMinor,
+      ).toBe(hours * rateMinor);
+    }
+  } finally {
+    await customerContext.close();
+    await logout(page, api);
   }
 });
