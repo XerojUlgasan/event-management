@@ -6,6 +6,8 @@ Task list: [tasks/catalog-redesign/todo.md](todo.md)
 
 > Note: `tasks/plan.md` / `tasks/todo.md` at the repo root hold the completed sign-in plan. This plan lives in `tasks/catalog-redesign/` to preserve that record.
 
+> **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
+
 ## Overview
 
 Replace the drag-and-drop catalog (canvas widgets + `react-grid-layout`) with structured catalog tables, organized editor/public pages, a corrected booking wizard (at-least-1-of-3 selection, per-service pax + duration), dual-limit `base_excess` pricing in quotations, updated AI search/knowledge indexing, and a gated final cleanup. Work proceeds module-by-module in the dependency order fixed by the capability map: `catalog-data` → (`catalog-pages`, `booking-intake`, `catalog-search`) → `quotations` → `canvas-cleanup`.

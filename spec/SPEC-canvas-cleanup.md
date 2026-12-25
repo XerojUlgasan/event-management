@@ -1,5 +1,7 @@
 # Spec: Drag-and-Drop & Legacy Canvas Cleanup (`canvas-cleanup`) — V1
 
+> **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
+
 ## Objective
 
 Safely remove `react-grid-layout`, the drag-and-drop catalog editor, the widget palette, the legacy `CatalogCanvas` renderer, and `.ui-catalog-canvas` styles **only after** `catalog-pages`, `booking-intake`, `quotations`, and `catalog-search` have zero active reads of canvas layouts. Extract and preserve non-canvas media helpers and protect all uploaded media references from accidental deletion.
@@ -83,10 +85,4 @@ Follow `/home/zxero/.codex/testing.md`.
 
 ## Out of Scope (Deferred)
 
-- **Physical SQL `DROP COLUMN canvas` migration** — Keep columns read-only/deprecated until a separate expand/contract migration confirms zero unmigrated media or rollback need.
 - **Destructive R2/storage garbage collection run** — Requires explicit user authorization and dry-run audit first.
-
-## Open Questions
-
-1. **Unmigrated canvas-only media:** If any production/dev `media_assets` row is currently referenced only inside `packages.canvas`, `services.canvas`, or `venues.canvas` (not as a thumbnail, message attachment, or showcase asset), confirm whether to keep `canvasContainsMedia` in `has-catalog-media-reference.ts` until those assets are attached to a structured gallery or archived.
-2. **Legacy SQL `canvas` columns:** Confirm whether the `canvas` JSONB columns and GIN indexes stay untouched during V1 for rollback safety, with column removal queued as a separate follow-up migration.

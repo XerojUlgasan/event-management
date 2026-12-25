@@ -1,5 +1,7 @@
 # Spec: Catalog Data & Dual-Limit Pricing (`catalog-data`) — V1
 
+> **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
+
 ## Objective
 
 Replace ad-hoc canvas-coupled catalog storage with typed database columns on `packages`, `services`, and `venues`, add `event_days_services.requested_pax` (Option B) so every selected service carries its own headcount and duration, and establish one shared, server-authoritative dual-limit pricing contract.
@@ -190,6 +192,5 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification against 
 
 ## Open Questions
 
-1. **Legacy service columns lifecycle:** Should `services.hourly_rate_pesos`, `services.fixed_price_pesos`, and `services.included_hours` remain nullable during rollout and be removed in a follow-up migration after `canvas-cleanup`, or be dropped in the same cycle once all readers switch?
-2. **`packages.venue_id` delete behavior:** Should deleting a venue referenced by a package be blocked (`ON DELETE RESTRICT`) or detach the link (`ON DELETE SET NULL` with `venue_is_optional = false`)?
-3. **Seeded `category` enum/list:** Should `services.category` be constrained by a fixed allow-list in SQL CHECK/enum or validated as a curated Zod list so new categories don't require migrations?
+1. **`packages.venue_id` delete behavior:** Should deleting a venue referenced by a package be blocked (`ON DELETE RESTRICT`) or detach the link (`ON DELETE SET NULL` with `venue_is_optional = false`)?
+2. **Seeded `category` enum/list:** Should `services.category` be constrained by a fixed allow-list in SQL CHECK/enum or validated as a curated Zod list so new categories don't require migrations?
