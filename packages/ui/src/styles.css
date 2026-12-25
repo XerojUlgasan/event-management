@@ -2288,6 +2288,7 @@ a.ui-listing-card-main:hover,
   --accent: var(--color-catalog-accent);
   --ink: var(--color-catalog-ink);
   --muted: var(--color-catalog-muted);
+  --font-serif: "Cormorant Garamond", "Playfair Display", serif;
 }
 .ui-catalog-theme .tab-row button {
   padding-block: 8px 14px;
