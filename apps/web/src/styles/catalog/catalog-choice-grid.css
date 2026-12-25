@@ -27,6 +27,7 @@
   accent-color: var(--brand-charcoal);
   width: 18px;
   height: 18px;
+  z-index: 1;
 }
 .choice-card-select {
   display: block;
