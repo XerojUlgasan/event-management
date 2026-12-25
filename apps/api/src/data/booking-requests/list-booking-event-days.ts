@@ -108,6 +108,7 @@ export async function listBookingEventDaysData(
     );
 
     const contents = packageContentsSchema.safeParse(row.contents);
+
     const included = new Set(
       (contents.success ? contents.data.inclusions : []).flatMap((item) =>
         item.type === "service" ? [item.service_id.toLowerCase()] : [],

@@ -193,7 +193,7 @@ dialog.pe-overlay.pe-studio-editor {
 .pe-field-note {
   margin: 0;
   font-size: 0.8rem;
-  color: var(--muted, #6b6459);
+  color: var(--muted);
 }
 
 /* Public structured detail blocks */
@@ -296,7 +296,7 @@ dialog.pe-overlay.pe-studio-editor {
   display: inline-block;
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--color-catalog-tint);
   font-size: 0.85rem;
 }
 

@@ -289,6 +289,7 @@ export function PackageDetail({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const name = item.name || "Untitled package";
   const resolved = item.details?.inclusions ?? [];
+
   const inclusions =
     item.contents?.inclusions ??
     resolved.map((entry) =>
@@ -296,6 +297,7 @@ export function PackageDetail({
         ? { ...entry, service_id: entry.serviceId }
         : entry,
     );
+
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
@@ -321,6 +323,7 @@ export function PackageDetail({
         (entry) =>
           entry.type === "service" && entry.serviceId === inclusion.service_id,
       );
+
       const service = match?.type === "service" ? match : undefined;
       const detail = [
         inclusion.pax != null && count(inclusion.pax, "guest"),
@@ -344,16 +347,20 @@ export function PackageDetail({
   const exclusions = item.contents?.exclusions ?? [];
   const addons = item.addons ?? [];
   const base = item.price?.amountMinor;
+
   const extras = addons.reduce(
     (total, addon) => total + addon.priceMinor * (quantities[addon.id] ?? 0),
     0,
   );
+
   const hasInclusions = rows.length > 0 || notes.length > 0;
+
   const sections = [
     hasInclusions && { id: `${id}inclusions`, label: "Inclusions" },
     exclusions.length > 0 && { id: `${id}exclusions`, label: "Exclusions" },
     addons.length > 0 && { id: `${id}addons`, label: "Add-ons" },
   ].filter((section): section is DetailSection => Boolean(section));
+
   const meta: MetaInlineItem[] = [];
 
   if (item.maxGuests)
@@ -535,6 +542,7 @@ export function ServiceDetail({
   const includedPax = mode === "base_excess" ? terms.includedPax : null;
   const includedMinutes = mode === "base_excess" ? terms.includedMinutes : null;
   const minimumPax = flat.minimumPax ?? null;
+
   const included = [
     includedPax != null && count(includedPax, "guest"),
     includedMinutes != null && duration(includedMinutes),
@@ -608,6 +616,7 @@ export function ServiceDetail({
   };
 
   const rows: DetailRow[] = [];
+
   const row = (rowId: string, label: string, value: string) =>
     rows.push({ id: rowId, label, value });
 
@@ -666,6 +675,7 @@ export function ServiceDetail({
     });
 
   const hasDetails = rows.length > 0 || Boolean(limit);
+
   const sections = [
     hasDetails && { id: `${id}details`, label: "Details" },
     result && { id: `${id}estimate`, label: "Estimate" },
@@ -795,10 +805,12 @@ export function VenueDetail({
   const rules = item.houseRules ?? [];
   const hasDetails = access.length > 0 || rules.length > 0;
   const estimates = base != null && overtime != null;
+
   const sections = [
     hasDetails && { id: `${id}details`, label: "Details" },
     estimates && { id: `${id}estimate`, label: "Estimate" },
   ].filter((section): section is DetailSection => Boolean(section));
+
   const meta: MetaInlineItem[] = [];
 
   if (item.maxGuests)

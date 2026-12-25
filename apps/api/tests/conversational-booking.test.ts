@@ -35,6 +35,7 @@ const liveGatewayKey = process.env.AI_GATEWAY_API_KEY;
 const database = `em_review_test_${randomUUID().replaceAll("-", "")}`;
 
 const duo = randomUUID();
+
 const hall = randomUUID();
 
 const requestedDates = ["2099-07-11", "2099-07-13"];

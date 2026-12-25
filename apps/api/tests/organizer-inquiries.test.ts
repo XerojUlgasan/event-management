@@ -1677,6 +1677,7 @@ function quotationDay<T extends { eventDayId: string }>(
   dayId: string,
 ): T {
   const day = quotation.days.find(({ eventDayId }) => eventDayId === dayId);
+
   assert.ok(day, `quotation day ${dayId} missing`);
 
   return day;
@@ -1825,6 +1826,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     expectedScopeRevision: "0".repeat(64),
   });
   const { draft } = await call("/quotations/draft", 200, draftInput);
+
   const sendBody = (expectedDraftRevision: string, requestId = randomUUID()) => ({
     requestId,
     days: [
@@ -1838,6 +1840,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     expiryDays: null,
     downPayment: null,
   });
+
   await call("/quotations/send", 409, sendBody(randomUUID()));
   await inquiryCaller(inquiryId, alphaId, alphaAdmin)(
     "/quotations/send",
@@ -1902,6 +1905,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   ).draft.revision;
   const reviews = await pendingReviews(originalDay.id);
   assert.equal(reviews.length, 1);
+
   const revisedBody = (
     expectedPendingReviewIds: string[],
     requestId = randomUUID(),
@@ -1918,6 +1922,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     expiryDays: null,
     downPayment: null,
   });
+
   await call("/quotations/send", 409, revisedBody([]));
   assert.equal((await call(historyPath, 200)).currentOffer.id, original.id);
   const updateRequestId = randomUUID();
@@ -2284,7 +2289,9 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   assert.notEqual(proposal.package?.id, replacement.id);
 
   const workflowNow = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+
   const freshDay = workflowNow.days.find(({ id }) => id === first.id)!;
+
   const freshSibling = workflowNow.days.find(({ id }) => id === sibling.id)!;
 
   await changeDayWorkflow(call, {

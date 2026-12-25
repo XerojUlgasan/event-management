@@ -266,6 +266,7 @@ async function savePlan(
 
   for (const selected of selectedServices) {
     const service = services.find(({ id }) => id === selected.serviceId);
+
     const limit = requestedServiceLimitError(
       service
         ? {

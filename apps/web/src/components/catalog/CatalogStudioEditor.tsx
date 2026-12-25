@@ -38,6 +38,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
   badge?: ReactNode;
 }) {
   const [content, setContent] = useState<T>(() => structuredClone(initial));
+
   const initialRef = useRef(initial);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
@@ -79,6 +80,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
 
     if (problem) {
       setError(problem);
+
       return;
     }
 

@@ -461,6 +461,7 @@ const tab = async (name) => {
   const target = [...document.querySelectorAll('[role="tab"]')].find((node) =>
     node.textContent.startsWith(name),
   );
+
   assert.ok(target, `Missing tab ${name}`);
   await act(async () => target.click());
 };

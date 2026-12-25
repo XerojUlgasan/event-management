@@ -139,6 +139,7 @@ function PricingFields({
       ? baseExcessUnit(content)
       : (content.rateUnit ?? "pax");
   const type: PricingType = mode === "fixed" ? "fixed" : unit;
+
   const set = (patch: Partial<ServiceContent>) =>
     onChange({ ...content, ...patch });
 
@@ -291,8 +292,10 @@ export function ServiceDetailsFields({
   photos: ReactNode;
 }) {
   const errors = serviceTermsFieldErrors(content);
+
   const set = (patch: Partial<ServiceContent>) =>
     onChange({ ...content, ...patch });
+
   const unit = content.availableUnit ?? "";
 
   return (

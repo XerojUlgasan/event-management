@@ -202,10 +202,13 @@ export function serviceTermsFieldErrors(item: {
   if (!positiveInt(terms.includedPax))
     if (terms.includedPax != null)
       errors.includedPax = "Must be a positive whole number.";
+
   if (!positiveInt(terms.maximumPax) && terms.maximumPax != null)
     errors.maximumPax = "Must be a positive whole number.";
+
   if (!positiveInt(terms.includedMinutes) && terms.includedMinutes != null)
     errors.includedMinutes = "Must be a positive whole number of minutes.";
+
   if (!positiveInt(terms.maximumMinutes) && terms.maximumMinutes != null)
     errors.maximumMinutes = "Must be a positive whole number of minutes.";
 

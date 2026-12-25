@@ -101,11 +101,13 @@ export async function getInquiryCatalogPreview(
         .executeTakeFirst()
     : null;
   const contents = packageContentsSchema.safeParse(pkg?.contents);
+
   const included = new Set(
     (contents.success ? contents.data.inclusions : []).flatMap((item) =>
       item.type === "service" ? [item.service_id.toLowerCase()] : [],
     ),
   );
+
   const ids = [...new Set([...included, ...serviceIds])];
   const rows = ids.length
     ? await selectCatalog(db, organizerId, "service")

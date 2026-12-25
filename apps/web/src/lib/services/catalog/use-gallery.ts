@@ -28,6 +28,7 @@ function savedGallery(source: GallerySource | undefined) {
   const mediaId =
     imageUrl.match(/\/v1\/catalog-media\/([a-f0-9-]{36})$/i)?.[1] ??
     EXTERNAL_COVER;
+
   const photos = stored.some(({ id }) => id === mediaId)
     ? stored
     : [{ id: mediaId, url: imageUrl }, ...stored];
@@ -38,6 +39,7 @@ function savedGallery(source: GallerySource | undefined) {
 /** Photos for one listing: uploads, ordering, cover choice and upload cleanup. */
 export function useGallery(source?: GallerySource, organizerSlug?: string) {
   const [saved] = useState(() => savedGallery(source));
+
   const [photos, setPhotos] = useState<GalleryPhoto[]>(saved.photos);
   const [coverId, setCoverId] = useState<string | undefined>(saved.cover);
   const [uploading, setUploading] = useState(false);
@@ -132,8 +134,10 @@ export function useGallery(source?: GallerySource, organizerSlug?: string) {
     );
 
   const ids = photos.flatMap(({ id }) => (id === EXTERNAL_COVER ? [] : [id]));
+
   const galleryChanged =
     ids.join() !== saved.stored.map(({ id }) => id).join();
+
   const dirty =
     coverId !== saved.cover ||
     photos.map(({ id }) => id).join() !==
