@@ -140,7 +140,9 @@ export function PackageDetailsFields({
               </InputGroup>
             )}
           </FormField>
-          <FormField label="Base price">
+          <FormField
+            label={privateProposal ? "Package price" : "Base price"}
+          >
             {(field) => (
               <InputGroup leading={<span>₱</span>}>
                 <Input

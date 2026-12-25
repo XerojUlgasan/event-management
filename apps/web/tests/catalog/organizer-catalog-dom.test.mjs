@@ -476,10 +476,8 @@ test("keeps private thumbnails and venue editing available from All and Venues",
       assert.equal(payload.expectedUpdatedAt, savedVenue.updatedAt);
       assert.equal(payload.fixedPricePesos, 12500);
       assert.equal(payload.thumbnailMediaId, undefined);
-      assert.deepEqual(
-        payload.sections.map(({ title }) => title),
-        ["Garden", "Hall"],
-      );
+      // Stored canvas sections go back exactly as they were.
+      assert.deepEqual(payload.sections, sections);
       savedVenue = { ...savedVenue, sections: payload.sections };
     }
 
@@ -497,16 +495,15 @@ test("keeps private thumbnails and venue editing available from All and Venues",
   // Edit from All tab
   await click(`Edit ${venue.name}`);
   await click("Save changes");
+  assert.equal(document.querySelector(".pe-error")?.textContent, undefined);
   assert.ok(!document.querySelector("dialog[open]"));
 
   // Switch to Venues tab and reopen
   await click("Venues");
   await click(`Edit ${venue.name}`);
-  assert.deepEqual(
-    [...document.querySelectorAll(".pe-section-bar input")].map(
-      ({ value }) => value,
-    ),
-    ["Garden", "Hall"],
+  assert.equal(
+    document.querySelector("input[data-editor-name]").value,
+    venue.name,
   );
 });
 
@@ -574,7 +571,8 @@ test("creates a package and a service via setup dialog and organizer endpoints a
       const body = JSON.parse(request.body);
       assert.equal(body.thumbnailMediaId, mediaId);
       assert.equal(body.name, "Acoustic Duo");
-      assert.equal(body.hourlyRatePesos, 3000);
+      assert.equal(body.basePriceMinor, 300000);
+      assert.ok(!("sections" in body));
       assert.equal(body.fixedPricePesos, null);
       assert.equal(body.includedHours, null);
       const created = {
@@ -609,7 +607,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   await click("Add package");
   const pkgDialog = document.querySelector("dialog");
   await typeField("Package name", "Sunset Package", pkgDialog);
-  await typeField("Maximum guests", "80", pkgDialog);
+  await typeField("Guest limit", "80", pkgDialog);
   await typeField("Base price", "25000", pkgDialog);
   await typeField("Description", "Golden hour celebration.", pkgDialog);
   await uploadThumbnail(pkgDialog);
@@ -626,6 +624,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   await typeField("Description", "Live duo for dinner.", svcDialog);
   await uploadThumbnail(svcDialog);
   await click("Save changes");
+  assert.equal(document.querySelector(".pe-error")?.textContent, undefined);
   assert.ok(!document.querySelector("dialog[open]"));
   assert.deepEqual(cardTitles(), ["Acoustic Duo"]);
 
