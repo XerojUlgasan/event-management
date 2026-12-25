@@ -475,7 +475,7 @@ test("service listing prices read structured terms", async () => {
     "₱6,000 for 50 guests or 4 hours",
   );
   assert.equal(price({ ...base, extraHourRateMinor: 600000 }), "₱6,000 / hour");
-  assert.equal(price(undefined), "Rate on request");
+  assert.equal(price(undefined), "Price on request");
 });
 
 test("catalog links, preview buttons, and management actions share the listing card", async () => {

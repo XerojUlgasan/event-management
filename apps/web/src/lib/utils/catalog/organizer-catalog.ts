@@ -50,7 +50,7 @@ export function serviceListingLabels(item: ServiceListing): {
 } {
   const terms = structuredTerms(item);
 
-  if (!terms) return { price: "Rate on request", excess: null };
+  if (!terms) return { price: "Price on request", excess: null };
 
   const price = pesos(terms.basePriceMinor);
 
