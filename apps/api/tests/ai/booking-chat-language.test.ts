@@ -72,6 +72,7 @@ test("a booking review keeps customer language and renders verified details", as
     services: "Servicios solicitados",
     oneHour: "[[hours]] hora",
     multipleHours: "[[hours]] horas",
+    servicePax: "[[pax]] personas",
     included: "Incluido en el paquete",
     capacityWarning:
       "El número de invitados supera la capacidad de [[capacity]]. AMAC revisará el caso.",

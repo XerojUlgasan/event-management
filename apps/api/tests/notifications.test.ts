@@ -154,7 +154,25 @@ const bookingInput = {
   specialRequests: "Private event details",
 };
 
+// Every requested day needs a package, venue, or service.
+async function openVenue() {
+  const { id } = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Notification venue",
+      slug: randomUUID(),
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
 async function createBooking(customer: Account, packageId?: string) {
+  const venueId = packageId ? undefined : await openVenue();
+
   const result = await expectStatus(
     await call("/booking-requests", customer, "POST", {
       ...bookingInput,
@@ -162,6 +180,7 @@ async function createBooking(customer: Account, packageId?: string) {
       requestedDays: bookingInput.requestedDays.map((day) => ({
         ...day,
         packageId,
+        venueId,
       })),
     }),
     201,

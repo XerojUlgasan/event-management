@@ -245,7 +245,6 @@ test("continuations retain Unicode text, stay bounded, and reject stale or forge
     globalThis.fetch = originalFetch;
   }
 
-  assert.match(result.markdown, /Price: PHP 50 per package/);
   const initialCursor = result.nextCursor;
   assert.ok(initialCursor);
   let document = result.markdown.replace(
@@ -270,6 +269,8 @@ test("continuations retain Unicode text, stay bounded, and reject stale or forge
   }
 
   assert.ok(document.includes(content));
+  // The long description comes before the price, pushing it to a later page.
+  assert.match(document, /Price: PHP 50 per package/);
   const parsedCursor = JSON.parse(
     Buffer.from(initialCursor, "base64url").toString("utf8"),
   );

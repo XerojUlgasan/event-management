@@ -253,7 +253,9 @@ test("removing canvas and hourly columns keeps records, stored line amounts and 
     );
   } finally {
     await pool?.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    // pool.end() can settle before its sockets close. FORCE would kill those
+    // sessions and fail the test with a late, unhandled error.
+    await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
     await admin.end();
   }
 });
