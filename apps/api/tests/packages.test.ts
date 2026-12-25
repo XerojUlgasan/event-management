@@ -688,6 +688,7 @@ test("service gallery uploads replace removed media and clean it up", async () =
       ),
       201,
     );
+
   const oldPhoto = await upload();
   const content = {
     name: "Uploaded service",
@@ -3409,8 +3410,10 @@ test("package inclusions hydrate services and protect them from removal", async 
     await call("/admin/packages", "POST", content, adminCookie),
     201,
   );
+
   const inclusion = async () =>
     (await read(await call(`/packages/${pkg.id}`), 200)).details.inclusions[0];
+
   assert.equal((await inclusion()).name, serviceInput.name);
   assert.equal((await inclusion()).imageUrl, null);
   await read(
@@ -3435,6 +3438,7 @@ test("package inclusions hydrate services and protect them from removal", async 
       undefined,
       adminCookie,
     );
+
   const archive = () =>
     call(
       `/admin/services/${service.id}/archive`,
@@ -3442,6 +3446,7 @@ test("package inclusions hydrate services and protect them from removal", async 
       undefined,
       adminCookie,
     );
+
   await read(await archive(), 409);
   assert.match((await read(await remove(), 409)).error, /active packages/);
 
@@ -3517,6 +3522,7 @@ test("only dedicated thumbnails override defaults across catalog reads and inclu
             ?.imageUrl,
           expected,
         );
+
         if (owner) {
           const linked = await read(
             await call(`/packages/${owner.id}`, "GET", undefined, cookie),
@@ -4754,8 +4760,10 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     new Set(ownCatalog.items.map(({ id }: { id: string }) => id)),
     new Set([created.id, linkedPackage.id, createdService.id]),
   );
+
   const card = (id: string) =>
     ownCatalog.items.find((item: { id: string }) => item.id === id);
+
   assert.equal(card(created.id).pricePesos, 3000);
   assert.equal(card(createdService.id).pricePesos, null);
   assert.equal(card(createdService.id).pricingMode, "base_excess");
