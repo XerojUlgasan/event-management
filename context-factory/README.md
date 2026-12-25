@@ -65,7 +65,7 @@ For repository edits, supply the map as JSON on standard input to `pnpm check:im
 | --- | --- |
 | Implement, refactor, fix a bug, change contracts, use TDD | [Implement](workflows/implement/SKILL.md) |
 | Review a diff, branch, PR, or proposed design | [Review](workflows/review/SKILL.md) |
-| Playwright browser tests, test accounts, authenticated API checks, SQL, single-table seeds, benchmarks | [QA](workflows/qa/SKILL.md) |
+| Playwright browser tests, DOM tests, test accounts, authenticated API checks, SQL, single-table seeds, benchmarks | [QA](workflows/qa/SKILL.md) |
 | Create or retire a worktree, run a local service, or delegate testing | [Local workspace resources](workflows/qa/references/local-workspaces.md) |
 | Write an implementation, bug, spike, or Epic ticket | [Tickets](workflows/tickets/SKILL.md) |
 | Prepare, split, stack, open, or land authorized PR work | [Pull requests](workflows/pull-requests/SKILL.md) |
