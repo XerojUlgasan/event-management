@@ -9,7 +9,6 @@ import { servicePricingTermsSchema } from "@event-management/contracts/catalog-s
 import { serviceAdminDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
-import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
@@ -61,22 +60,6 @@ export async function updateServiceService(
           400,
         );
 
-      const sections =
-        data.sections ??
-        (await readCatalogSectionsService(
-          trx,
-          { kind: "service", id },
-          organizerId,
-          organizerId ? { includeDrafts: true } : undefined,
-        ));
-
-      if (
-        !sections.some((s) =>
-          s.widgets.some((w) => w.type === "photo" && w.media),
-        )
-      )
-        return error("A service photo is required", 400);
-
       const title = catalogTitle(data.name);
 
       if (organizerId) title.slug = current.slug;
@@ -105,7 +88,7 @@ export async function updateServiceService(
             previousThumbnailId: current.thumbnail_media_id,
             previousGalleryIds: current.gallery_media_ids,
           },
-          { sections },
+          { sections: data.sections },
           actorId,
           undefined,
           organizerId ? { enforceOrganizerScope: true } : undefined,

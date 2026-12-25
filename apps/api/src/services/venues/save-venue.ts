@@ -66,14 +66,6 @@ export async function saveVenueService(
   if (!edit && !input.thumbnailMediaId)
     return serviceError("Choose a card thumbnail.", 400);
 
-  if (
-    input.published &&
-    !sections.some(({ widgets }) =>
-      widgets.some((widget) => widget.type === "photo" && widget.mediaId),
-    )
-  )
-    return serviceError("Add a photo before publishing this venue.", 400);
-
   try {
     const result = await db.transaction().execute(async (trx) => {
       const previous = edit

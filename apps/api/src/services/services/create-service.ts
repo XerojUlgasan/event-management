@@ -23,13 +23,6 @@ export async function createServiceService(
   actorId: string,
   organizerId?: string,
 ) {
-  if (
-    !data.sections?.some((s) =>
-      s.widgets.some((w) => w.type === "photo" && w.media),
-    )
-  )
-    return error("A service photo is required", 400);
-
   const pricing = servicePricingTermsSchema.safeParse(
     effectiveServicePricing(data),
   );
