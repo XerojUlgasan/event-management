@@ -11,8 +11,6 @@ export type {
   PackagePrice,
   PackageContent,
   CatalogMedia,
-  CatalogWidget,
-  CatalogSection,
 } from "@event-management/contracts/catalog";
 
 export type PublicPackage = CatalogPackage;

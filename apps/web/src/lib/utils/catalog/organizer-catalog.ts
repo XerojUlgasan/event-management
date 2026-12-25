@@ -1,17 +1,10 @@
-import type {
-  ServiceContent,
-  ServicePricing,
-} from "@event-management/contracts/catalog";
+import type { ServiceContent } from "@event-management/contracts/catalog";
 import type {
   OrganizerCatalog,
   OrganizerCatalogCollection,
   OrganizerCatalogItem,
 } from "@event-management/contracts/organizer-catalog";
-import {
-  centavosToPesos,
-  priceLabel,
-  servicePricingLabels,
-} from "../formatting/money";
+import { centavosToPesos, priceLabel } from "../formatting/money";
 
 type FlatTerms = Partial<
   Pick<
@@ -27,12 +20,7 @@ type FlatTerms = Partial<
 
 /** Listings nest terms in `pricing`; service and chat responses carry them flat. */
 type ServiceListing = FlatTerms &
-  Partial<
-    Pick<
-      OrganizerCatalogItem,
-      "pricing" | "pricePesos" | "hourlyRatePesos" | "includedHours"
-    >
-  > & { fixedPricePesos?: number | null };
+  Partial<Pick<OrganizerCatalogItem, "pricing">>;
 
 function structuredTerms(item: ServiceListing) {
   if (item.pricing) return item.pricing;
@@ -43,56 +31,6 @@ function structuredTerms(item: ServiceListing) {
   return pricingMode && basePriceMinor
     ? { ...item, pricingMode, basePriceMinor }
     : undefined;
-}
-
-const legacyPricing = (item: ServiceListing): ServicePricing => ({
-  fixedPricePesos: item.fixedPricePesos ?? item.pricePesos ?? null,
-  hourlyRatePesos: item.hourlyRatePesos ?? null,
-  includedHours: item.includedHours ?? null,
-});
-
-const wholePesos = (amountMinor: number | null | undefined) =>
-  amountMinor != null && amountMinor % 100 === 0
-    ? centavosToPesos(amountMinor)
-    : null;
-
-/**
- * Structured terms as the whole-peso shape used by included-service settings.
- * Amounts that shape cannot express stay unset.
- */
-export function serviceWholePesoPricing(item: ServiceListing): ServicePricing {
-  const terms = structuredTerms(item);
-
-  if (!terms) return legacyPricing(item);
-
-  const base = wholePesos(terms.basePriceMinor);
-  const none = {
-    fixedPricePesos: null,
-    hourlyRatePesos: null,
-    includedHours: null,
-  };
-
-  if (terms.pricingMode === "fixed")
-    return { ...none, fixedPricePesos: base };
-
-  if (terms.pricingMode === "rate")
-    return terms.rateUnit === "hour"
-      ? { ...none, hourlyRatePesos: base }
-      : none;
-
-  const hours =
-    terms.includedMinutes != null && terms.includedMinutes % 60 === 0
-      ? terms.includedMinutes / 60
-      : null;
-
-  return terms.includedMinutes == null &&
-    terms.extraHourRateMinor === terms.basePriceMinor
-    ? { ...none, hourlyRatePesos: base }
-    : {
-        fixedPricePesos: base,
-        hourlyRatePesos: wholePesos(terms.extraHourRateMinor),
-        includedHours: hours,
-      };
 }
 
 const pesos = (amountMinor: number) =>
@@ -106,14 +44,13 @@ const pesos = (amountMinor: number) =>
 const amount = (value: number, unit: string) =>
   `${value} ${unit}${value === 1 ? "" : "s"}`;
 
-/** Structured terms first; whole-peso legacy fields only when absent. */
 export function serviceListingLabels(item: ServiceListing): {
   price: string;
   excess: string | null;
 } {
   const terms = structuredTerms(item);
 
-  if (!terms) return servicePricingLabels(legacyPricing(item));
+  if (!terms) return { price: "Rate on request", excess: null };
 
   const price = pesos(terms.basePriceMinor);
 
@@ -128,12 +65,11 @@ export function serviceListingLabels(item: ServiceListing): {
 
   const included = [
     terms.includedPax != null && amount(terms.includedPax, "guest"),
-    terms.includedMinutes != null &&
-      amount(terms.includedMinutes / 60, "hour"),
+    terms.includedMinutes != null && amount(terms.includedMinutes / 60, "hour"),
   ].filter(Boolean);
 
   if (!included.length)
-    // Migrated hourly-only services repeat the base rate as the excess rate.
+    // An excess hour rate equal to the base means the service is hourly.
     return {
       price:
         terms.extraHourRateMinor === terms.basePriceMinor
@@ -157,12 +93,7 @@ export function serviceListingLabels(item: ServiceListing): {
 
 export function organizerListingPrice(
   item: Pick<OrganizerCatalogItem, "collection"> &
-    Partial<
-      Pick<
-        OrganizerCatalogItem,
-        "pricing" | "pricePesos" | "hourlyRatePesos" | "includedHours"
-      >
-    >,
+    Partial<Pick<OrganizerCatalogItem, "pricing" | "pricePesos">>,
 ) {
   if (
     (item.collection === "packages" || item.collection === "venues") &&

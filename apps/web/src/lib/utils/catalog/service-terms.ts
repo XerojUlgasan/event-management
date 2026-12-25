@@ -1,10 +1,5 @@
 import type { ServiceContent } from "@event-management/contracts/catalog";
-import {
-  centavosToPesos,
-  pesosToCentavos,
-  servicePricingLabels,
-} from "../formatting/money";
-import type { ServicePricing } from "@event-management/contracts/catalog";
+import { centavosToPesos } from "../formatting/money";
 
 /** Structured pricing/limit fields shown by the service editor and public page. */
 export type ServiceTermsDraft = {
@@ -20,11 +15,7 @@ export type ServiceTermsDraft = {
   maximumMinutes: number | null;
 };
 
-/**
- * Normalizes a service payload into structured terms. Legacy services only
- * carry whole-peso fields, so they map onto `base_excess` the same way the API
- * does in `effectiveServicePricing`.
- */
+/** Fills unset structured terms so editors and views read one complete shape. */
 export function serviceTerms(item: {
   pricingMode?: ServiceContent["pricingMode"];
   rateUnit?: ServiceContent["rateUnit"];
@@ -36,43 +27,18 @@ export function serviceTerms(item: {
   extraHourRateMinor?: number | null;
   maximumPax?: number | null;
   maximumMinutes?: number | null;
-  fixedPricePesos?: number | null;
-  hourlyRatePesos?: number | null;
-  includedHours?: number | null;
 }): ServiceTermsDraft {
-  if (item.pricingMode != null || item.basePriceMinor != null)
-    return {
-      pricingMode: item.pricingMode ?? "base_excess",
-      rateUnit: item.rateUnit ?? null,
-      minimumPax: item.minimumPax ?? null,
-      basePriceMinor: item.basePriceMinor ?? null,
-      includedPax: item.includedPax ?? null,
-      includedMinutes: item.includedMinutes ?? null,
-      extraPaxRateMinor: item.extraPaxRateMinor ?? null,
-      extraHourRateMinor: item.extraHourRateMinor ?? null,
-      maximumPax: item.maximumPax ?? null,
-      maximumMinutes: item.maximumMinutes ?? null,
-    };
-
-  const hourlyMinor =
-    item.hourlyRatePesos != null ? pesosToCentavos(item.hourlyRatePesos) : null;
-  const fixedMinor =
-    item.fixedPricePesos != null
-      ? pesosToCentavos(item.fixedPricePesos)
-      : null;
-
   return {
-    pricingMode: "base_excess",
-    rateUnit: null,
-    minimumPax: null,
-    basePriceMinor: fixedMinor ?? hourlyMinor,
-    includedPax: null,
-    includedMinutes:
-      item.includedHours != null ? item.includedHours * 60 : null,
-    extraPaxRateMinor: null,
-    extraHourRateMinor: hourlyMinor,
-    maximumPax: null,
-    maximumMinutes: null,
+    pricingMode: item.pricingMode ?? "base_excess",
+    rateUnit: item.rateUnit ?? null,
+    minimumPax: item.minimumPax ?? null,
+    basePriceMinor: item.basePriceMinor ?? null,
+    includedPax: item.includedPax ?? null,
+    includedMinutes: item.includedMinutes ?? null,
+    extraPaxRateMinor: item.extraPaxRateMinor ?? null,
+    extraHourRateMinor: item.extraHourRateMinor ?? null,
+    maximumPax: item.maximumPax ?? null,
+    maximumMinutes: item.maximumMinutes ?? null,
   };
 }
 
@@ -86,24 +52,10 @@ const pesos = (amountMinor: number) =>
 const whole = (value: number, unit: string) =>
   `${value} ${unit}${value === 1 ? "" : "s"}`;
 
-const legacyPricing = (item: {
-  hourlyRatePesos?: number | null;
-  fixedPricePesos?: number | null;
-  includedHours?: number | null;
-}): ServicePricing => ({
-  hourlyRatePesos: item.hourlyRatePesos ?? null,
-  fixedPricePesos: item.fixedPricePesos ?? null,
-  includedHours: item.includedHours ?? null,
-});
-
-const isStructured = (item: { pricingMode?: unknown; basePriceMinor?: unknown }) =>
-  item.pricingMode != null || item.basePriceMinor != null;
-
 /** Human-readable pricing summary for cards and public detail headers. */
-export function serviceTermsPriceLabel(item: Parameters<typeof serviceTerms>[0]) {
-  if (!isStructured(item))
-    return servicePricingLabels(legacyPricing(item)).price;
-
+export function serviceTermsPriceLabel(
+  item: Parameters<typeof serviceTerms>[0],
+) {
   const terms = serviceTerms(item);
 
   if (terms.basePriceMinor == null) return "Price on request";
@@ -121,9 +73,6 @@ export function serviceTermsPriceLabel(item: Parameters<typeof serviceTerms>[0])
 export function serviceTermsExcessLabel(
   item: Parameters<typeof serviceTerms>[0],
 ): string | null {
-  if (!isStructured(item))
-    return servicePricingLabels(legacyPricing(item)).excess ?? null;
-
   const terms = serviceTerms(item);
   const parts: string[] = [];
 
@@ -137,8 +86,7 @@ export function serviceTermsExcessLabel(
   if (terms.includedMinutes != null)
     included.push(`${Math.round(terms.includedMinutes / 60)} hours`);
 
-  if (included.length)
-    parts.push(`Includes ${included.join(" or ")}`);
+  if (included.length) parts.push(`Includes ${included.join(" or ")}`);
 
   if (terms.extraPaxRateMinor != null)
     parts.push(`${pesos(terms.extraPaxRateMinor)} / extra guest`);

@@ -120,7 +120,6 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
       maxGuests: 120,
     });
     expect(venue.imageUrl).toBeTruthy();
-    expect(venue.sections[0]?.widgets[0]?.media?.url).toBe(venue.imageUrl);
 
     const edit = page.getByRole("button", { name: `Edit ${name}` });
     await edit.click();
@@ -159,7 +158,6 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
       fixedPricePesos: 15000,
       maxGuests: 140,
       imageUrl: venue.imageUrl,
-      sections: venue.sections,
     });
     await details.getByRole("button", { name: "Done" }).click();
     await editor.getByRole("button", { name: "Cancel" }).click();

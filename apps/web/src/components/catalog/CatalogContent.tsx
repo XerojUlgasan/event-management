@@ -41,7 +41,6 @@ import {
   serviceTerms,
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
-import "../../styles/catalog/catalog-content.css";
 import "../../styles/catalog/catalog-detail.css";
 import { useCatalogNavigation } from "./catalog-navigation-context";
 
@@ -504,21 +503,10 @@ export function ServiceDetail({
     item.pricingMode == null && item.basePriceMinor == null && item.pricing
       ? { ...item, ...item.pricing }
       : item;
-  // Legacy hourly-only services predate pricing modes.
-  const legacyHourly =
-    flat.pricingMode == null &&
-    flat.basePriceMinor == null &&
-    flat.fixedPricePesos == null &&
-    flat.hourlyRatePesos != null;
   const terms = serviceTerms(flat);
-  const mode =
-    flat.pricingMode === "rate" || legacyHourly ? "rate" : terms.pricingMode;
-  const rateUnit = legacyHourly ? "hour" : (flat.rateUnit ?? null);
-  const base = legacyHourly
-    ? pesosToCentavos(flat.hourlyRatePesos ?? 0)
-    : mode === "rate"
-      ? (flat.basePriceMinor ?? null)
-      : terms.basePriceMinor;
+  const mode = terms.pricingMode;
+  const rateUnit = flat.rateUnit ?? null;
+  const base = terms.basePriceMinor;
   const { maximumPax, maximumMinutes, extraPaxRateMinor, extraHourRateMinor } =
     terms;
   const includedPax = mode === "base_excess" ? terms.includedPax : null;

@@ -17,14 +17,13 @@ let window,
   useState,
   useSyncExternalStore,
   createRoot,
-  Terms,
   PackageEditor,
   ServiceEditor,
   VenueEditor,
   CustomerCatalogPage,
   PublicCatalog,
   Provider;
-let root, container, requests, failReset;
+let root, container, requests;
 let uploadThumbnail;
 
 const service = {
@@ -33,10 +32,10 @@ const service = {
   name: "Photography",
   description: "Coverage",
   imageUrl: null,
-  fixedPricePesos: 5000,
-  includedHours: 4,
-  hourlyRatePesos: 900,
-  sections: [],
+  pricingMode: "base_excess",
+  basePriceMinor: 500000,
+  includedMinutes: 240,
+  extraHourRateMinor: 90000,
 };
 
 const second = {
@@ -46,28 +45,6 @@ const second = {
   slug: "music",
 };
 
-const widget = {
-  id: "22222222-2222-4222-8222-222222222222",
-  type: "service",
-  x: 0,
-  y: 0,
-  w: 6,
-  h: 5,
-  markdown: "",
-  media: null,
-  alt: "",
-  caption: "",
-  autoplay: false,
-  serviceId: service.id,
-  service: {
-    id: service.id,
-    slug: service.slug,
-    name: service.name,
-    description: service.description,
-    imageUrl: service.imageUrl,
-  },
-};
-
 const packageItem = {
   id: "33333333-3333-4333-8333-333333333333",
   slug: "package",
@@ -75,14 +52,6 @@ const packageItem = {
   description: "",
   maxGuests: 100,
   price: { kind: "fixed", currency: "PHP", amountMinor: 1000000 },
-  sections: [
-    {
-      id: "44444444-4444-4444-8444-444444444444",
-      title: "",
-      widgets: [widget],
-    },
-  ],
-  addonServices: [],
   imageUrl: null,
   updatedAt: "2026-01-01",
   packageType: "custom",
@@ -134,7 +103,7 @@ before(async () => {
       return uploadThumbnail();
 
     if (pathname.endsWith(`/admin/services/${service.id}`))
-      return failReset ? json({ error: "unavailable" }, 500) : json(service);
+      return json(service);
 
     if (pathname.endsWith(`/packages/${packageItem.id}`))
       return json(packageItem);
@@ -176,9 +145,6 @@ before(async () => {
     },
     logLevel: "silent",
   });
-  ({ ServiceTermsDialog: Terms } = await server.ssrLoadModule(
-    "/src/components/catalog/ServiceTermsDialog.tsx",
-  ));
   ({ PackageEditor } = await server.ssrLoadModule(
     "/src/components/catalog/PackageEditor.tsx",
   ));
@@ -227,7 +193,6 @@ async function flush() {
 
 async function render(component, props) {
   requests = [];
-  failReset = false;
   uploadThumbnail = undefined;
   container = document.createElement("div");
   document.body.append(container);
@@ -242,9 +207,7 @@ function button(name) {
   const found = [...document.querySelectorAll("button")].find(
     (node) =>
       node.textContent.trim() === name ||
-      ((["Photography", "Music"].includes(name)
-        ? node.classList.contains("pe-reference-option")
-        : ["Private package details", "Package details"].includes(name)) &&
+      (["Private package details", "Package details"].includes(name) &&
         node.textContent.includes(name)) ||
       node.getAttribute("aria-label") === name,
   );
@@ -381,60 +344,6 @@ test("shared overview keeps its separate preview action and forwards its button"
   assert.ok(opened[1] === trigger);
 });
 
-test("legacy included settings stay unspecified until saved; reset failure can retry and Escape restores focus", async () => {
-  let saved;
-  function Harness() {
-    const [open, setOpen] = useState(false);
-
-    return createElement(
-      "div",
-      null,
-      createElement(
-        "button",
-        { onClick: () => setOpen(true) },
-        "Open settings",
-      ),
-      open &&
-        createElement(Terms, {
-          serviceId: service.id,
-          terms: { includedHours: null, hourlyRatePesos: null },
-          onSave: (value) => {
-            saved = value;
-            setOpen(false);
-          },
-          onClose: () => setOpen(false),
-        }),
-    );
-  }
-  await render(Harness);
-  button("Open settings").focus();
-  await click("Open settings");
-  assert.equal(input("Included hours").value, "");
-  assert.equal(input("Excess hourly rate").value, "");
-  assert.equal(requests.length, 0);
-  failReset = true;
-  await click("Reset to defaults");
-  assert.match(document.body.textContent, /Could not load service defaults/);
-  assert.equal(input("Included hours").value, "");
-  failReset = false;
-  await click("Reset to defaults");
-  assert.equal(input("Included hours").value, "4");
-  assert.equal(input("Excess hourly rate").value, "900");
-  await change("Included hours", "0");
-  await click("Save settings");
-  assert.match(document.body.textContent, /positive whole numbers/);
-  assert.equal(saved, undefined);
-  await act(async () =>
-    document
-      .querySelector("dialog")
-      .dispatchEvent(
-        new window.Event("cancel", { bubbles: false, cancelable: true }),
-      ),
-  );
-  await flush();
-  assert.ok(document.activeElement === button("Open settings"));
-});
-
 async function choosePhoto(file) {
   const picker = document.querySelector('input[aria-label="Choose photos"]');
   assert.ok(picker);
@@ -538,7 +447,7 @@ test("new package needs a photo, holds details through a failed upload, and canc
   );
 });
 
-test("package saves contents, add-ons and the chosen cover, keeping the stored canvas", async () => {
+test("package saves contents, add-ons and the chosen cover, sending only structured fields", async () => {
   const saves = [];
   const first = uploadedImage();
   const second = uploadedImage();
@@ -610,11 +519,11 @@ test("package saves contents, add-ons and the chosen cover, keeping the stored c
   assert.deepEqual(content.contents.exclusions, ["Corkage"]);
   assert.equal(content.addons[0].priceMinor, 85000);
   assert.equal(content.addons[0].unit, "guest");
-  assert.deepEqual(content.sections, packageItem.sections);
+  assert.equal("sections" in content, false);
   assert.ok(!requests.some((url) => url.endsWith("/" + first.id)));
 });
 
-test("fixed service saves a maximum below hidden included values without canvas sections", async () => {
+test("fixed service saves a maximum below hidden included values", async () => {
   let saved;
   await render(ServiceEditor, {
     initial: null,
@@ -675,7 +584,6 @@ test("per-pax rate service saves its rate unit, minimum pax and availability", a
   assert.equal(saved.minimumPax, 20);
   assert.equal(saved.maximumMinutes, 240);
   assert.equal(saved.availableUnit, "Teams");
-  assert.equal(saved.hourlyRatePesos, null);
 });
 
 test("included values only constrain maximums for base-plus-excess pricing", async () => {
@@ -780,7 +688,7 @@ test("canceling during a venue upload discards its late result in the same organ
   ]);
 });
 
-test("venue uploads and saves in organizer scope, independently of the draft canvas", async (t) => {
+test("venue uploads and saves in organizer scope", async (t) => {
   const image = uploadedImage();
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -796,7 +704,7 @@ test("venue uploads and saves in organizer scope, independently of the draft can
     assert.equal(draft.thumbnailMediaId, image.id);
     assert.equal(draft.location, "Cavite");
     assert.equal(draft.fixedPricePesos, 12500);
-    assert.deepEqual(draft.sections, []);
+    assert.equal("sections" in draft, false);
     assert.deepEqual(draft.galleryMediaIds, [image.id]);
     assert.deepEqual(draft.houseRules, [
       { title: "Curfew", rule: "Music ends at 10 PM" },
@@ -885,8 +793,6 @@ test("an organizer listing edits details in the studio editor and persists in th
     assert.equal(updated.description, "Updated studio description.");
     assert.equal(updated.summary, "From ₱99,000");
     assert.equal(updated.image, listing.image);
-    assert.equal(updated.sections.length, 1);
-    assert.deepEqual(updated.sections[0].widgets, []);
     assert.deepEqual(requests, []);
 
     await click(`Edit ${updated.title}`);

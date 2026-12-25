@@ -104,7 +104,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
       page.getByRole("heading", { name: cancelledName }),
     ).toHaveCount(0);
 
-    // Create through the shared dialog and editor, with thumbnail and canvas.
+    // Create through the shared dialog and editor, with a thumbnail.
     await addPackage.click();
     await setup.getByLabel("Package name").fill(name);
     await setup.getByLabel("Maximum guests").fill("80");
@@ -152,7 +152,6 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
       imageUrl: string | null;
       maxGuests: number;
       price: { amountMinor: number };
-      sections: { widgets: { media?: { url?: string } | null }[] }[];
     };
     expect(createdPackage).toMatchObject({
       name,
@@ -160,9 +159,6 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
       price: { amountMinor: 20000 * 100 },
     });
     expect(createdPackage.imageUrl).toBeTruthy();
-    expect(createdPackage.sections[0]?.widgets[0]?.media?.url).toBe(
-      createdPackage.imageUrl,
-    );
     await expect(editor).toBeHidden();
     await expect(cardFor(page, name)).toBeVisible();
 
@@ -354,10 +350,10 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
     const createdService = (await created.json()) as {
       id: string;
       name: string;
-      hourlyRatePesos: number | null;
+      basePriceMinor: number;
       imageUrl: string | null;
     };
-    expect(createdService).toMatchObject({ name, hourlyRatePesos: 1500 });
+    expect(createdService).toMatchObject({ name, basePriceMinor: 150000 });
     expect(createdService.imageUrl).toBeTruthy();
     await expect(editor).toBeHidden();
     await expect(cardFor(page, name)).toContainText("1,500");

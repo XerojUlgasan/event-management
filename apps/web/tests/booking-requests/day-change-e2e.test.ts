@@ -116,26 +116,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
           fixedPricePesos: 15000,
           thumbnailMediaId: media.id,
           published: true,
-          sections: [
-            {
-              id: randomUUID(),
-              title: "",
-              widgets: [
-                {
-                  id: randomUUID(),
-                  type: "photo",
-                  x: 0,
-                  y: 0,
-                  w: 12,
-                  h: 6,
-                  markdown: "",
-                  media,
-                  alt: "Wedding fixture photo",
-                  caption: "",
-                },
-              ],
-            },
-          ],
         },
       }),
     );
