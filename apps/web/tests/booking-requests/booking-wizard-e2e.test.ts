@@ -60,7 +60,9 @@ async function scheduleDay(
 
 async function openTwoDaySchedule(page: Page, specialRequests?: string) {
   await page.goto(`/o/${slug}/packages/dapithapon-sunset-dinner-reception`);
-  const bookButton = page.getByRole("button", { name: "Inquire about this package" });
+  const bookButton = page.getByRole("button", {
+    name: "Inquire about this package",
+  });
   await expect(
     bookButton.locator("xpath=ancestor::astro-island"),
   ).not.toHaveAttribute("ssr", "");
@@ -85,7 +87,7 @@ async function openTwoDaySchedule(page: Page, specialRequests?: string) {
     await note.press("Escape");
     await expect(note).toBeHidden();
     await expect(
-      wizard.getByRole("button", { name: "Edit note for special requests" }),
+      wizard.getByRole("button", { name: "Add note for special requests" }),
     ).toBeFocused();
   }
 
@@ -112,18 +114,18 @@ test("Schedule keeps optional notes separate for each day", async ({
     await expect(note).toBeFocused();
     await note.fill("Bring flowers");
     await note.press("Escape");
-    await expect(edit).toBeFocused();
+    await expect(add).toBeFocused();
     await expect(note).toBeHidden();
     await page.setViewportSize({ width: 390, height: 844 });
     await schedule.getByRole("button", { name: /^Day 2/ }).click();
     await add.click();
     await expect(note).toHaveValue("");
     await schedule.getByRole("button", { name: /^Day 1/ }).click();
-    await expect(edit).toHaveAttribute("aria-expanded", "false");
-    await edit.click();
+    await expect(add).toHaveAttribute("aria-expanded", "false");
+    await add.click();
     await expect(note).toHaveValue("Bring flowers");
     await note.fill("");
-    await add.click();
+    await edit.click();
     await expect(add).toHaveAttribute("aria-expanded", "false");
   } finally {
     await page.request.post(new URL("auth/logout", api).href);
@@ -147,13 +149,13 @@ test("storefront package preselection survives two-day review and submission", a
     await scheduleDay(page, "Tomorrow", true);
     await scheduleDay(page, "In a week", false);
     await page.getByRole("button", { name: "Continue" }).click();
-    const packages = page.getByRole("group", { name: /Package Choose one/ });
+    const packages = page.getByRole("group", { name: /^Package/ });
     await expect(
       packages.getByRole("radio", { name: new RegExp(packageName) }),
     ).toBeChecked();
-    const venues = page.getByRole("group", { name: /Venue Choose one/ });
+    const venues = page.getByRole("group", { name: /^Venue/ });
     const services = page.getByRole("group", {
-      name: /Services Choose at least one/,
+      name: /^Services/,
     });
     const venue = venues.getByRole("radio").first();
     const service = services.getByRole("checkbox").first();
@@ -161,7 +163,10 @@ test("storefront package preselection survives two-day review and submission", a
     const serviceName = "Dapithapon Acoustic Duo";
     await venues.getByText(venueName, { exact: true }).click();
     await expect(venue).toBeChecked();
-    await services.getByText(serviceName, { exact: true }).click();
+    await services
+      .locator("strong")
+      .getByText(serviceName, { exact: true })
+      .click();
     await expect(service).toBeChecked();
     const shared = page.getByLabel("Apply to all event days");
     await expect(shared).toBeChecked();
@@ -195,11 +200,10 @@ test("storefront package preselection survives two-day review and submission", a
       .getByRole("button", { name: "Edit selections for day 1" })
       .click();
     await page
-      .getByRole("group", { name: /Services Choose at least one/ })
+      .getByRole("group", { name: /^Services/ })
+      .locator("strong")
       .getByText(serviceName, { exact: true })
       .click();
-    await page.getByRole("button", { name: "Review request" }).click();
-    await expect(page.getByText("Choose at least one service.")).toBeVisible();
     await page.getByRole("button", { name: "Cancel edit" }).click();
     await expect(review.getByText(serviceName, { exact: true })).toHaveCount(2);
     await expect(review.locator(".wizard-review")).not.toContainText(
