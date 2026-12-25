@@ -150,7 +150,7 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
       });
       await act(async () => link.dispatchEvent(modifiedClick));
       assert.equal(modifiedClick.defaultPrevented, false);
-      assert.equal(container.querySelector('[role="dialog"]'), null);
+      assert.ok(!container.querySelector('[role="dialog"]'));
       await act(async () =>
         link.dispatchEvent(
           new browser.MouseEvent("click", {
@@ -189,7 +189,7 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
           container.textContent,
           /Sign in as a customer to subscribe/,
         );
-        assert.equal(container.querySelector("a"), null);
+        assert.ok(!container.querySelector("a"));
       } else {
         const signedInLink = container.querySelector("a");
         assert.equal(signedInLink.getAttribute("href"), expected);

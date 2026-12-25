@@ -572,12 +572,12 @@ test("landing keeps unread, selection reads one conversation, and browser Back r
   const row = find("a", "Synthetic Customer");
   assert.equal(row.querySelector("time").dateTime, latest.createdAt);
   assert.equal(row.querySelector(".badge-counter").textContent, "2 unread");
-  assert.equal(container.querySelector("textarea"), null);
+  assert.ok(!container.querySelector("textarea"));
 
   await click("a", "Synthetic Customer");
   assert.equal(browser.location.search, "?conversation=linked");
   assert.equal(row.hasAttribute("aria-current"), true);
-  assert.equal(row.querySelector(".badge-counter"), null);
+  assert.ok(!row.querySelector(".badge-counter"));
   assert.equal(unread, 0);
   assert.equal(container.querySelectorAll("textarea").length, 1);
   assert.equal(
@@ -595,8 +595,8 @@ test("landing keeps unread, selection reads one conversation, and browser Back r
 
   await browserBack();
   assert.equal(browser.location.search, "");
-  assert.equal(container.querySelector("textarea"), null);
-  assert.equal(document.activeElement, row);
+  assert.ok(!container.querySelector("textarea"));
+  assert.ok(document.activeElement === row);
 
   await click("button", "Next");
   assert.match(container.textContent, /General conversation/);
@@ -646,7 +646,7 @@ test("deep link retains chronological history and retries a reply with the same 
   assert.deepEqual(posts[0].body, posts[1].body);
   assert.deepEqual(text(), [older.body, latest.body, reply.body]);
   assert.equal(textarea.value, "");
-  assert.equal(document.activeElement, textarea);
+  assert.ok(document.activeElement === textarea);
 
   await mount(conversationId);
   assert.deepEqual(text(), [latest.body, reply.body]);
@@ -658,7 +658,7 @@ test("missing conversations cannot expose a composer and an empty or failed list
   await mount("unavailable");
   assert.match(container.textContent, /Conversation not found/);
   assert.match(container.textContent, /Inbox offline/);
-  assert.equal(container.querySelector("textarea"), null);
+  assert.ok(!container.querySelector("textarea"));
   failInbox = false;
   empty = true;
   await act(async () => find("button", "Try again").click());
@@ -666,7 +666,7 @@ test("missing conversations cannot expose a composer and an empty or failed list
 
   await mount("");
   assert.match(container.textContent, /This conversation is unavailable/);
-  assert.equal(container.querySelector("textarea"), null);
+  assert.ok(!container.querySelector("textarea"));
   assert.equal(
     requests.filter(({ path }) => path !== "/conversation-inbox").length,
     1,
@@ -753,7 +753,7 @@ test("Event details shows day details and request information with accessible ta
   );
   const planningTab = tabList.querySelector("[aria-selected=true]");
   assert.equal(planningTab.textContent, "Planning");
-  assert.equal(document.activeElement, planningTab);
+  assert.ok(document.activeElement === planningTab);
   assert.equal(overview.hidden, true);
   const planning = document.getElementById(
     planningTab.getAttribute("aria-controls"),
@@ -764,7 +764,7 @@ test("Event details shows day details and request information with accessible ta
     dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
   );
   assert.equal(dialog.isConnected, false);
-  assert.equal(document.activeElement, opener);
+  assert.ok(document.activeElement === opener);
 });
 
 test("a cancelled booking takes precedence over its historical confirmation", async () => {
@@ -805,7 +805,7 @@ test("Messages links an accepted, unscheduled booking to its workspace preparati
         container.querySelector('dialog [role="tablist"]').textContent,
         /Booking|Quotes/,
       );
-      assert.equal(container.querySelector(".inquiry-confirmation"), null);
+      assert.ok(!container.querySelector(".inquiry-confirmation"));
       continue;
     }
 
@@ -826,7 +826,7 @@ test("A direct booking or planning link opens its panel", async () => {
       ?.textContent,
     "Overview",
   );
-  assert.equal(container.querySelector(".inquiry-confirmation"), null);
+  assert.ok(!container.querySelector(".inquiry-confirmation"));
   await mount(inquiryId, "inquiries", true, "&panel=booking");
   assert.equal(
     container.querySelector('dialog [role="tab"][aria-selected="true"]')
@@ -951,7 +951,7 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
   await act(async () => trigger.click());
   filters = document.getElementById(trigger.getAttribute("aria-controls"));
   assert.equal(filters.querySelector('[aria-pressed="true"]').value, "history");
-  assert.equal(container.querySelector('[aria-label="Inbox views"]'), null);
+  assert.ok(!container.querySelector('[aria-label="Inbox views"]'));
   assert.doesNotMatch(container.textContent, /Date not provided/);
   assert.match(container.textContent, /Latest message/);
   assert.match(container.textContent, /Call the venue/);
@@ -997,7 +997,7 @@ test("the same inquiry stays selected and keeps its draft across status filters"
   await changeFilter("needs_reply");
   assert.equal(find("a", "Wedding").getAttribute("aria-current"), "true");
   await click("a", "Wedding");
-  assert.equal(container.querySelector("textarea"), composer);
+  assert.ok(container.querySelector("textarea") === composer);
   assert.equal(composer.value, text);
   assert.equal(browser.location.search, "?conversation=linked");
 });
@@ -1005,7 +1005,7 @@ test("the same inquiry stays selected and keeps its draft across status filters"
 test("ordinary conversations still reply without inquiry actions or metadata", async () => {
   reset();
   await mount("general");
-  assert.equal(container.querySelector(".organizer-inquiry-context"), null);
+  assert.ok(!container.querySelector(".organizer-inquiry-context"));
   const composer = container.querySelector("textarea");
   await act(async () => {
     Object.getOwnPropertyDescriptor(
@@ -1054,9 +1054,9 @@ test("form requires catalog preview and retries the same scoped reply after refr
     container.querySelector('[aria-label="Catalog item preview"]').textContent,
     /Synthetic Organizer.*Garden Hall/,
   );
-  assert.equal(document.activeElement, find("button", "Attach to reply"));
+  assert.ok(document.activeElement === find("button", "Attach to reply"));
   await click("button", "Back to results");
-  assert.equal(document.activeElement, find("button", "Preview Garden Hall"));
+  assert.ok(document.activeElement === find("button", "Preview Garden Hall"));
   await click("button", "Preview Garden Hall");
   await click("button", "Attach to reply");
 
@@ -1108,7 +1108,7 @@ test("form requires catalog preview and retries the same scoped reply after refr
 
   await click("button", "Clear wait");
   assert.equal(waitingMessageId, null);
-  assert.equal(container.querySelector(".inquiry-wait"), null);
+  assert.ok(!container.querySelector(".inquiry-wait"));
   await act(async () => toggle.click());
 
   await click("button", "Share from catalog");

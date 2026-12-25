@@ -244,10 +244,7 @@ test("fixed charges are read only; multiple fees and discounts can be edited, re
   await change("Amount (₱)", "250", dialog);
   await click("Save", dialog);
   await click("Delete Transport");
-  assert.equal(
-    container.querySelector('[aria-label="Delete Transport"]'),
-    null,
-  );
+  assert.ok(!container.querySelector('[aria-label="Delete Transport"]'));
   await click("Undo");
   assert.match(container.textContent, /Transport/);
   await click("Confirm day 1");

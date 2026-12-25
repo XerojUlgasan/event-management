@@ -622,7 +622,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
           note: "Private staffing note",
           publicExplanation: "We cannot accept this request.",
         });
-        assert.equal(container.querySelector("dialog"), null);
+        assert.ok(!container.querySelector("dialog"));
         assert.match(planning().textContent, /Planning is read-only/);
       },
     );
@@ -708,7 +708,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.equal(endDate.value, plannedDay.endDate);
         assert.equal(checkbox("services").checked, true);
         assert.equal(checkbox("venue_and_setup").checked, false);
-        assert.equal(editor().querySelector('input[name="budget"]'), null);
+        assert.ok(!editor().querySelector('input[name="budget"]'));
         const previous = find(
           "details",
           checkbox("venue_and_setup").closest(".inquiry-inline-check"),
@@ -922,8 +922,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
         state.revision++;
         state.days = state.days.filter(({ id }) => id !== dayId);
         await render({ refreshVersion: 1 });
-        assert.equal(planning().querySelector(".planning-day-action"), null);
-        assert.equal(editor().closest("[hidden]"), null);
+        assert.ok(!planning().querySelector(".planning-day-action"));
+        assert.ok(!editor().closest("[hidden]"));
         assert.equal(find("h2 time", editor()).dateTime, "2099-03-07");
       },
     );
@@ -959,10 +959,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         );
         assert.doesNotMatch(planning().textContent, /\d+ of \d+ days ready/);
         assert.doesNotMatch(planning().textContent, /\d+ \/ \d+ checks/);
-        assert.equal(
-          planning().querySelector(".inquiry-inline-checklist"),
-          null,
-        );
+        assert.ok(!planning().querySelector(".inquiry-inline-checklist"));
         assert.match(
           find('[aria-label="Event days"]', planning()).textContent,
           /Planned/,

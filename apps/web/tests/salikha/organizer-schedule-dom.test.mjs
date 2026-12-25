@@ -205,7 +205,7 @@ test("grid stacks scheduled events and jumps within the loaded month", async (t)
   await act(async () =>
     button(/December 6, 2026, 2 scheduled event days/).click(),
   );
-  assert.equal(document.querySelector("dialog"), null);
+  assert.ok(!document.querySelector("dialog"));
   assert.equal(grid.querySelectorAll(".event-grid-event").length, 3);
   await act(async () => button(/^Today$/).click());
   assert.equal(requests.length, 1);
@@ -225,7 +225,7 @@ test("the opening month and Today share the Manila date at the month boundary", 
     button(/^Tuesday, December 1, 2026$/).getAttribute("aria-current"),
     "date",
   );
-  assert.equal(document.querySelector('[aria-pressed="true"]'), null);
+  assert.ok(!document.querySelector('[aria-pressed="true"]'));
 });
 
 test("changing months and organizer scope discards stale responses and supports retry", async (t) => {
@@ -239,7 +239,7 @@ test("changing months and organizer scope discards stale responses and supports 
   await act(async () => button(/^Next month$/).click());
   assert.equal(requests[1].month, "2027-01-01");
   assert.doesNotMatch(document.body.textContent, /Wedding|No events scheduled/);
-  assert.equal(document.querySelector('[aria-pressed="true"]'), null);
+  assert.ok(!document.querySelector('[aria-pressed="true"]'));
   await act(async () => button(/^Previous month$/).click());
   assert.equal(requests[2].month, "2026-12-01");
   assert.doesNotMatch(document.body.textContent, /Wedding/);
@@ -267,7 +267,7 @@ test("changing months and organizer scope discards stale responses and supports 
     document.body.textContent,
     /No events scheduled for December 2026/,
   );
-  assert.equal(document.querySelector("[data-next]"), null);
+  assert.ok(!document.querySelector("[data-next]"));
 });
 
 test("next marker advances at the scheduled start and clears when no future rows remain", async (t) => {
@@ -282,7 +282,7 @@ test("next marker advances at the scheduled start and clears when no future rows
   await act(async () =>
     t.mock.timers.tick(Date.parse(later.startsAt) - Date.now()),
   );
-  assert.equal(document.querySelector("[data-next]"), null);
+  assert.ok(!document.querySelector("[data-next]"));
 });
 
 test("event details show the exact inquiry and eligible timeline, with booking time zone", async (t) => {
@@ -305,7 +305,7 @@ test("event details show the exact inquiry and eligible timeline, with booking t
   );
   await act(async () => button(/^Close dialog$/).click());
   await act(async () => button(/^Reception,/).click());
-  assert.equal(document.querySelector('a[href*="/preparation/"]'), null);
+  assert.ok(!document.querySelector('a[href*="/preparation/"]'));
   assert.match(document.querySelector("dialog").textContent, /Asia\/Singapore/);
   assert.equal(requests.length, 1);
 });

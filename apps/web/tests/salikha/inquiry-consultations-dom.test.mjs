@@ -250,8 +250,8 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
     await act(async () => {
       escape();
     });
-    assert.equal(dialog(), null);
-    assert.equal(document.activeElement, add);
+    assert.ok(!dialog());
+    assert.ok(document.activeElement === add);
 
     await click(add);
     const date = field("date").value;
@@ -294,7 +294,7 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
       time: "09:25",
       location: scheduledCall.location,
     });
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     assert.equal(section().querySelectorAll("li").length, 2);
 
     await click(edit("Video call"));
@@ -341,7 +341,7 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
       consultationId: scheduledCall.id,
     });
     assert.match(section().textContent, /Cancelled/);
-    assert.equal(document.activeElement, add);
+    assert.ok(document.activeElement === add);
 
     await click(edit("Site visit"));
     await click(button(dialog(), "Record outcome"));
@@ -365,9 +365,9 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
     await click(add);
     state.terminalState = "confirmed";
     await act(async () => render());
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     assert.equal(section().querySelectorAll("button").length, 0);
-    assert.equal(document.activeElement, section().querySelector("h2"));
+    assert.ok(document.activeElement === section().querySelector("h2"));
     assert.equal(container.querySelector("dialog").open, true);
   } finally {
     await unmount?.();
