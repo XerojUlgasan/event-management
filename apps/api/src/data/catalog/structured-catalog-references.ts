@@ -27,6 +27,23 @@ export const findCatalogServicesData = (
     .where("id", "in", ids)
     .execute();
 
+const contentsIncludeService = (serviceId: string) =>
+  sql<boolean>`contents -> 'inclusions' @> ${JSON.stringify([
+    { type: "service", service_id: serviceId },
+  ])}::jsonb`;
+
+/** Includes archived packages, which still name the service. */
+export const findAnyServiceContentsReferenceData = (
+  db: Database,
+  serviceId: string,
+) =>
+  db
+    .selectFrom("packages")
+    .select("id")
+    .where(contentsIncludeService(serviceId))
+    .limit(1)
+    .executeTakeFirst();
+
 export const findServiceContentsReferencesData = (
   db: Database,
   serviceId: string,
@@ -35,10 +52,6 @@ export const findServiceContentsReferencesData = (
     .selectFrom("packages")
     .select("id")
     .where("archived_at", "is", null)
-    .where(
-      sql<boolean>`contents -> 'inclusions' @> ${JSON.stringify([
-        { type: "service", service_id: serviceId },
-      ])}::jsonb`,
-    )
+    .where(contentsIncludeService(serviceId))
     .limit(1)
     .executeTakeFirst();

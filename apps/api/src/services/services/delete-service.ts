@@ -16,6 +16,12 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
 
       if (!row) return error("Service not found", 404);
 
+      if (await findServiceContentsReferencesData(trx, row.id))
+        return error(
+          "Services included in active packages cannot be deleted; remove the inclusion first",
+          409,
+        );
+
       if (
         await hasCatalogListingReferenceData(trx, {
           kind: "service",
@@ -24,12 +30,6 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
       )
         return error(
           "Referenced services cannot be deleted; archive instead",
-          409,
-        );
-
-      if (await findServiceContentsReferencesData(trx, row.id))
-        return error(
-          "Services included in active packages cannot be deleted; remove the inclusion first",
           409,
         );
 
