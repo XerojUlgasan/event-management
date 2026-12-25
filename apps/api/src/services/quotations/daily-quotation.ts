@@ -5,8 +5,9 @@ import type {
   SaveQuotationDraftInput,
 } from "@event-management/contracts/quotations";
 import {
-  calculateBaseExcessTotalMinor,
+  calculateServiceTotalMinor,
   packageContentsSchema,
+  type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { sql, type Transaction } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
@@ -46,6 +47,9 @@ type ServiceBreakdown = {
   extraPaxRateMinor: number | null;
   extraHourRateMinor: number | null;
   amountMinor: number;
+  /** Present for `rate` lines, where `basePriceMinor` is the rate. */
+  rateUnit?: ServiceRateUnit;
+  billedPax?: number | null;
 };
 
 type ServiceLinePricing =
@@ -63,16 +67,12 @@ function serviceLinePricing(
     extra_hour_rate_minor: string | null;
     maximum_pax: number | null;
     maximum_minutes: number | null;
+    minimum_pax: number | null;
+    rate_unit: string | null;
   },
   pax: number | null,
   minutes: number | null,
 ): ServiceLinePricing {
-  if (service.pricing_mode === "rate")
-    return {
-      ok: false,
-      message: `${service.name} uses rate pricing, which is not supported for quotations yet`,
-    };
-
   const basePriceMinor = BigInt(service.base_price_minor);
   const extraPaxRateMinor = minor(service.extra_pax_rate_minor);
   const extraHourRateMinor = minor(service.extra_hour_rate_minor);
@@ -123,13 +123,11 @@ function serviceLinePricing(
     };
   }
 
-  if (service.pricing_mode !== "base_excess")
-    return {
-      ok: false,
-      message: `${service.name} uses unsupported pricing`,
-    };
-
-  const result = calculateBaseExcessTotalMinor({
+  const rateUnit = service.rate_unit as ServiceRateUnit | null;
+  const result = calculateServiceTotalMinor({
+    pricingMode: service.pricing_mode as "base_excess" | "rate",
+    rateUnit,
+    minimumPax: service.minimum_pax,
     basePriceMinor,
     pax,
     minutes,
@@ -142,14 +140,16 @@ function serviceLinePricing(
   });
 
   if (!result.ok) {
-    const message =
-      result.reason === "missing_rate"
-        ? `${service.name} is missing an excess rate`
-        : result.reason === "max_pax_exceeded"
-          ? `${service.name} exceeds the maximum of ${service.maximum_pax} pax`
-          : `${service.name} exceeds the maximum of ${service.maximum_minutes} minutes`;
+    const messages = {
+      missing_rate: `${service.name} is missing an excess rate`,
+      missing_rate_unit: `${service.name} is missing a rate unit`,
+      missing_pax: `${service.name} is priced per pax. Set the guest count first`,
+      missing_minutes: `${service.name} is priced per hour. Set the requested hours first`,
+      max_pax_exceeded: `${service.name} exceeds the maximum of ${service.maximum_pax} pax`,
+      max_minutes_exceeded: `${service.name} exceeds the maximum of ${service.maximum_minutes} minutes`,
+    };
 
-    return { ok: false, message };
+    return { ok: false, message: messages[result.reason] };
   }
 
   if (result.totalMinor > BigInt(Number.MAX_SAFE_INTEGER))
@@ -164,18 +164,27 @@ function serviceLinePricing(
     ok: true,
     amountMinor,
     breakdown: {
-      pricingMode: "base_excess",
+      pricingMode: service.pricing_mode,
+      ...(service.pricing_mode === "rate" && rateUnit
+        ? { rateUnit, billedPax: result.billedPax }
+        : {}),
       basePriceMinor: Number(basePriceMinor),
       pax,
       minutes,
-      includedPax: service.included_pax,
-      includedMinutes: service.included_minutes,
+      includedPax:
+        service.pricing_mode === "rate" ? null : service.included_pax,
+      includedMinutes:
+        service.pricing_mode === "rate" ? null : service.included_minutes,
       extraPax: result.extraPax,
       extraHours: result.extraHours,
       extraPaxRateMinor:
-        extraPaxRateMinor === null ? null : Number(extraPaxRateMinor),
+        service.pricing_mode === "rate" || extraPaxRateMinor === null
+          ? null
+          : Number(extraPaxRateMinor),
       extraHourRateMinor:
-        extraHourRateMinor === null ? null : Number(extraHourRateMinor),
+        service.pricing_mode === "rate" || extraHourRateMinor === null
+          ? null
+          : Number(extraHourRateMinor),
       amountMinor,
     },
   };
@@ -397,6 +406,8 @@ export async function dailyBasis(
       s.included_hours,
       s.hourly_rate_pesos,
       s.archived_at,
+      // Appended only for rate lines so existing pricing revisions stay valid.
+      ...(s.pricing_mode === "rate" ? [s.rate_unit, s.minimum_pax] : []),
     ]),
   };
 

@@ -11,7 +11,7 @@ type Filters = {
   minPricePesos?: number;
   maxPricePesos?: number;
   pax?: number;
-  pricingType?: "fixed" | "base_excess";
+  pricingType?: "fixed" | "base_excess" | "rate";
 };
 
 const pesos = (value: string | null) =>
@@ -69,6 +69,8 @@ export async function searchPublicCatalogData(
     "extra_hour_rate_minor",
     "maximum_pax",
     "maximum_minutes",
+    "minimum_pax",
+    "rate_unit",
   ]);
 
   if (input.pricingType !== undefined)
@@ -103,9 +105,20 @@ export async function searchPublicCatalogData(
     slug: row.slug,
     description: row.description,
     price: {
-      type: row.pricing_mode === "fixed" ? ("fixed" as const) : ("base_excess" as const),
+      type: row.pricing_mode,
       basePricePesos: pesos(row.base_price_minor),
       currency: "PHP" as const,
+      ...(row.pricing_mode === "rate"
+        ? {
+            unit:
+              row.rate_unit === "hour"
+                ? ("per hour" as const)
+                : ("per pax" as const),
+            minimumPax: row.minimum_pax,
+            maximumPax: row.maximum_pax,
+            maximumMinutes: row.maximum_minutes,
+          }
+        : {}),
       ...(row.pricing_mode === "base_excess"
         ? {
             includedPax: row.included_pax,

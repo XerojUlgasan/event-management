@@ -34,8 +34,9 @@ export function createSearchPublicCatalogTool({
     description:
       "Search customer-visible catalog packages or services. Choose catalogType. " +
       "Use package pax for the customer's guest count; each result's maximumGuestCapacity is its maximum, not a minimum number of guests. Use minPricePesos/maxPricePesos for package prices only when the customer explicitly says the budget is for the package. An event budget or 'my budget is PHP 80,000' is not necessarily a package budget: omit both price filters and ask which scope applies. " +
-      "For service price filters choose pricingType: fixed (one base price) " +
-      "or base_excess (base price plus per-pax and per-hour charges beyond the included pax and minutes, up to the maximum pax and minutes). " +
+      "For service price filters choose pricingType: fixed (one base price), " +
+      "base_excess (base price plus per-pax and per-hour charges beyond the included pax and minutes, up to the maximum pax and minutes) " +
+      "or rate (a price per pax or per hour, shown as the result's price unit; price filters compare the rate itself). " +
       "Pax filters packages by maximumGuestCapacity; for services it matches the service maximum pax, treating an unset maximum as unlimited. " +
       "For explicit visual matching, set photoAttachmentId to one eligible reference from the saved chat image observations. " +
       "Optional query focuses that photo search, or ranks text search when no photo is selected. Omit both fields for exact filters without embeddings. " +

@@ -336,6 +336,7 @@ async function sendDayQuotation(
 
   for (const dayId of activeDays) {
     const preparation = await prepareDay(dayId);
+
     const items: any[] = preparation.items.map(
       (entry: { item: any }) => entry.item,
     );
@@ -2126,6 +2127,276 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   await pool.query("delete from organizers where id = $1", [otherOrganizer]);
   await pool.query("delete from users where id = $1", [otherUser]);
 });
+test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+
+  const upload = async () =>
+    read(await uploadCanvas(png, "image/png"), 201);
+
+  const post = async (path: string, body: unknown, status = 201) =>
+    read(await call(path, "POST", body, adminCookie), status);
+
+  const update = async (path: string, body: unknown, method = "PATCH") =>
+    read(await call(path, method, body, adminCookie), 200);
+
+  const mediaExists = async (id: string) =>
+    (await pool.query("select 1 from media_assets where id = $1", [id]))
+      .rowCount === 1;
+
+  const [cover, first, second, servicePhoto] = [
+    await upload(),
+    await upload(),
+    await upload(),
+    await upload(),
+  ];
+  const sections = [
+    {
+      id: randomUUID(),
+      title: "",
+      widgets: [
+        {
+          id: randomUUID(),
+          type: "photo",
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 6,
+          markdown: "",
+          media: servicePhoto,
+          alt: "Service photo",
+          caption: "",
+        },
+      ],
+    },
+  ];
+  const serviceInput = {
+    name: `Rate service ${randomUUID()}`,
+    description: "Priced per guest",
+    fixedPricePesos: null,
+    includedHours: null,
+    sections,
+    eventType: "Christening",
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 25000,
+    minimumPax: 20,
+    maximumPax: 100,
+    galleryMediaIds: [first.id, servicePhoto.id, first.id],
+  };
+
+  for (const invalid of [
+    { rateUnit: null },
+    { rateUnit: "day" },
+    { minimumPax: 0 },
+    { maximumPax: 10 },
+  ])
+    await post("/admin/services", { ...serviceInput, ...invalid }, 400);
+
+  const service = await post("/admin/services", serviceInput);
+  assert.equal(service.pricingMode, "rate");
+  assert.equal(service.rateUnit, "pax");
+  assert.equal(service.minimumPax, 20);
+  assert.equal(service.eventType, "Christening");
+  assert.deepEqual(service.gallery, [
+    { id: first.id, url: `/v1/catalog-media/${first.id}` },
+    { id: servicePhoto.id, url: `/v1/catalog-media/${servicePhoto.id}` },
+  ]);
+
+  const publicService = await read(await call(`/services/${service.id}`), 200);
+  assert.deepEqual(publicService.gallery, service.gallery);
+  assert.equal(publicService.rateUnit, "pax");
+  const listed = await read(
+    await call(
+      "/services?pricingType=rate&minPricePesos=250&maxPricePesos=250&eventType=Christening",
+    ),
+    200,
+  );
+  assert.deepEqual(
+    listed.services.map((item: { id: string }) => item.id),
+    [service.id],
+  );
+  assert.equal((await app.request(service.gallery[0].url)).status, 200);
+
+  // Omitted new fields keep their stored values on update.
+  const { minimumPax, rateUnit, galleryMediaIds, ...olderClient } =
+    serviceInput;
+  const kept = await update(`/admin/services/${service.id}`, {
+    ...olderClient,
+    expectedUpdatedAt: service.updatedAt,
+  });
+  assert.equal(kept.rateUnit, rateUnit);
+  assert.equal(kept.minimumPax, minimumPax);
+  assert.equal(kept.gallery.length, new Set(galleryMediaIds).size);
+
+  // Fixed pricing ignores hidden included amounts above the maximums.
+  const fixed = await update(`/admin/services/${service.id}`, {
+    ...olderClient,
+    pricingMode: "fixed",
+    basePriceMinor: 500000,
+    includedPax: 500,
+    includedMinutes: 600,
+    maximumMinutes: 60,
+    expectedUpdatedAt: kept.updatedAt,
+  });
+  assert.equal(fixed.pricingMode, "fixed");
+  assert.equal(fixed.rateUnit, null);
+  assert.equal(fixed.includedPax, 500);
+
+  const foreignOrganizer = (
+    await pool.query(
+      "insert into organizers (slug, name) values ($1, 'Gallery other') returning id",
+      [`gallery-${randomUUID()}`],
+    )
+  ).rows[0].id;
+  const foreignMedia = randomUUID();
+  await pool.query(
+    "insert into media_assets (id, organizer_id, kind, source, storage_key, mime_type, byte_size) values ($1,$2,'image','upload',$3,'image/png',9)",
+    [foreignMedia, foreignOrganizer, `foreign/${foreignMedia}.png`],
+  );
+
+  // Legacy /admin/* routes need other organizers to stay unactivated drafts.
+  const foreignOwner = (
+    await pool.query(
+      "insert into users (email, password_hash, role) values ($1, 'unused', 'customer') returning id",
+      [`gallery-${randomUUID()}@example.test`],
+    )
+  ).rows[0].id;
+  await pool.query(
+    "insert into organizer_memberships (organizer_id, user_id, role) values ($1, $2, 'owner')",
+    [foreignOrganizer, foreignOwner],
+  );
+
+  const addons = [
+    { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
+    { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 0 },
+  ];
+  const packageInput = {
+    ...data,
+    name: `Gallery package ${randomUUID()}`,
+    thumbnailMediaId: cover.id,
+    galleryMediaIds: [second.id, cover.id],
+    addons,
+    eventType: "Graduation",
+  };
+
+  for (const invalid of [
+    { galleryMediaIds: [foreignMedia] },
+    { galleryMediaIds: [randomUUID()] },
+    { galleryMediaIds: [servicePhoto.id] },
+    { galleryMediaIds: Array.from({ length: 13 }, () => second.id) },
+    { addons: [{ ...addons[0], unit: "day" }] },
+    { addons: [{ ...addons[0], label: "x".repeat(81) }] },
+    { addons: [{ ...addons[0], priceMinor: -1 }] },
+    {
+      addons: Array.from({ length: 11 }, (_, i) => ({
+        ...addons[0],
+        id: `addon-${i}`,
+      })),
+    },
+  ])
+    await post("/admin/packages", { ...packageInput, ...invalid }, 400);
+
+  const pkg = await post("/admin/packages", packageInput);
+  assert.deepEqual(pkg.addons, addons);
+  assert.equal(pkg.eventType, "Graduation");
+  assert.deepEqual(
+    pkg.gallery.map((image: { id: string }) => image.id),
+    [second.id, cover.id],
+  );
+  const publicPackage = await read(await call(`/packages/${pkg.id}`), 200);
+  assert.deepEqual(publicPackage.addons, addons);
+  assert.deepEqual(publicPackage.gallery, pkg.gallery);
+  assert.equal((await app.request(pkg.gallery[0].url)).status, 200);
+  await read(
+    await call(
+      `/admin/catalog-media/${second.id}`,
+      "DELETE",
+      undefined,
+      adminCookie,
+    ),
+    409,
+  );
+
+  const emptied = await update(`/admin/packages/${pkg.id}`, {
+    ...packageInput,
+    galleryMediaIds: [],
+    addons: [],
+    expectedUpdatedAt: pkg.updatedAt,
+  });
+  assert.deepEqual(emptied.gallery, []);
+  assert.deepEqual(emptied.addons, []);
+  assert.equal(await mediaExists(second.id), false);
+  assert.equal(await mediaExists(cover.id), true);
+
+  const venuePhoto = await upload();
+  const venueCover = await upload();
+  const venueInput = {
+    name: `Gallery venue ${randomUUID()}`,
+    description: "Gallery venue",
+    location: "Manila",
+    maxGuests: 90,
+    published: false,
+    thumbnailMediaId: venueCover.id,
+    galleryMediaIds: [venuePhoto.id],
+    sections: [],
+  };
+  await post(
+    "/admin/venues",
+    { ...venueInput, galleryMediaIds: [foreignMedia] },
+    400,
+  );
+  const venue = await post("/admin/venues", venueInput);
+  assert.deepEqual(venue.gallery, [
+    { id: venuePhoto.id, url: `/v1/catalog-media/${venuePhoto.id}` },
+  ]);
+  assert.equal(await mediaExists(venuePhoto.id), true);
+  // An update that omits the gallery keeps it.
+  const { galleryMediaIds: _omitted, ...withoutGallery } = venueInput;
+  const renamed = await update(
+    `/admin/venues/${venue.id}`,
+    {
+      ...withoutGallery,
+      description: "Updated",
+      expectedUpdatedAt: venue.updatedAt,
+    },
+    "PUT",
+  );
+  assert.deepEqual(renamed.gallery, venue.gallery);
+});
+
+test("service totals cover rate units, rounding and hard caps", async () => {
+  const { calculateServiceTotalMinor } = await import(
+    "@event-management/contracts/catalog-service-terms"
+  );
+  const base = {
+    pricingMode: "rate" as const,
+    basePriceMinor: 101n,
+    pax: 5,
+    minutes: 30,
+    includedPax: null,
+    includedMinutes: null,
+    extraPaxRateMinor: null,
+    extraHourRateMinor: null,
+    maximumPax: 10,
+    maximumMinutes: 120,
+  };
+
+  const total = (override: object) => {
+    const result = calculateServiceTotalMinor({ ...base, ...override });
+
+    return result.ok ? result.totalMinor : result.reason;
+  };
+
+  assert.equal(total({ rateUnit: "pax" }), 505n);
+  assert.equal(total({ rateUnit: "pax", minimumPax: 8 }), 808n);
+  assert.equal(total({ rateUnit: "pax", pax: 11 }), "max_pax_exceeded");
+  assert.equal(total({ rateUnit: "pax", pax: null }), "missing_pax");
+  assert.equal(total({ rateUnit: "hour" }), 51n);
+  assert.equal(total({ rateUnit: "hour", minutes: 121 }), "max_minutes_exceeded");
+  assert.equal(total({ rateUnit: "hour", minutes: null }), "missing_minutes");
+  assert.equal(total({ rateUnit: null }), "missing_rate_unit");
+});
+
 test("public catalog pages batch repeated canvas references and preserve detail output", async (t) => {
   const otherOrganizerId = randomUUID();
   const linkedPackageId = randomUUID();
@@ -3969,7 +4240,9 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   const firstQuote = await sendDayQuotation(booking.id, dayId, 100000);
   const siblingQuote = await sendDayQuotation(booking.id, siblingId, 200000);
   assert.equal(firstQuote.totalAmountMinor, 100000);
-  assert.equal(siblingQuote.totalAmountMinor, 200000);
+  // The sibling day still selects the canvas service, which is not a contents
+  // inclusion, so its PHP 500 base price is charged as its own line.
+  assert.equal(siblingQuote.totalAmountMinor, 250000);
   assert.equal(firstQuote.items[0].packageId, custom.id);
   assert.equal(siblingQuote.items[0].packageId, custom.id);
   const siblingAfterQuotes = await read(
@@ -4165,9 +4438,11 @@ test("quotations do not retain removed package media or grant historical media a
   ).quotations;
   assert.equal(history[0].id, sent.id);
   assert.equal(history[0].totalAmountMinor, sent.totalAmountMinor);
+
   const sentDay = history[0].days.find(
     (day: { eventDayId: string }) => day.eventDayId === dayId,
   );
+
   assert.equal(sentDay.items[0].name, pkg.name);
   assert.equal(
     sentDay.items[0].fixedPriceMinor,

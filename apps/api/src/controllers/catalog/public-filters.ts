@@ -57,7 +57,7 @@ export const packageCatalogQuerySchema = paginationQuerySchema
 export const serviceCatalogQuerySchema = paginationQuerySchema
   .extend({
     ...bookingPicker,
-    pricingType: z.enum(["fixed", "base_excess"]).optional(),
+    pricingType: z.enum(["fixed", "base_excess", "rate"]).optional(),
     minPricePesos: price,
     maxPricePesos: price,
     eventType,

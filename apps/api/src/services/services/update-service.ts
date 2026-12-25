@@ -12,7 +12,7 @@ import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import {
   InvalidCatalogMedia,
-  validateCatalogThumbnail,
+  validateCatalogImages,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -41,8 +41,18 @@ export async function updateServiceService(
       if (current.updated_at.toISOString() !== data.expectedUpdatedAt)
         return error("Service changed. Refresh and try again", 409);
 
+      // Clients that omit these fields keep the stored values.
+      const content = {
+        ...data,
+        minimumPax:
+          data.minimumPax === undefined ? current.minimum_pax : data.minimumPax,
+        rateUnit:
+          data.rateUnit === undefined
+            ? (current.rate_unit as "pax" | "hour" | null)
+            : data.rateUnit,
+      };
       const pricing = servicePricingTermsSchema.safeParse(
-        effectiveServicePricing(data),
+        effectiveServicePricing(content),
       );
 
       if (!pricing.success)
@@ -75,11 +85,11 @@ export async function updateServiceService(
         return error("A service with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      await validateCatalogThumbnail(trx, actorId, data, current, organizerId);
+      await validateCatalogImages(trx, actorId, data, current, organizerId);
       const row = await updateServiceData(
         trx,
         id,
-        data,
+        content,
         title.slug,
         now,
         organizerId,
@@ -93,6 +103,7 @@ export async function updateServiceService(
             id,
             organizerId: current.organizer_id,
             previousThumbnailId: current.thumbnail_media_id,
+            previousGalleryIds: current.gallery_media_ids,
           },
           { sections },
           actorId,
@@ -102,6 +113,8 @@ export async function updateServiceService(
 
       if (current.thumbnail_media_id)
         previousMedia.push(current.thumbnail_media_id);
+
+      previousMedia.push(...current.gallery_media_ids);
 
       const chunks = await syncCatalogKnowledge(trx, { kind: "service", id });
 

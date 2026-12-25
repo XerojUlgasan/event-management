@@ -1,5 +1,6 @@
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
+  packageAddonsSchema,
   packageContentsSchema,
   type PackageContents,
 } from "@event-management/contracts/catalog-service-terms";
@@ -11,6 +12,7 @@ import type {
 } from "@event-management/contracts/catalog";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import type { Packages } from "../../db/types.js";
+import { galleryDto } from "../../utils/catalog-gallery.js";
 import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import type { Database } from "../../data/catalog-canvas/catalog-canvas-types.js";
 
@@ -27,6 +29,12 @@ const parseContents = (raw: unknown): PackageContents => {
   const parsed = packageContentsSchema.safeParse(raw);
 
   return parsed.success ? parsed.data : EMPTY_CONTENTS;
+};
+
+export const parseAddons = (raw: unknown) => {
+  const parsed = packageAddonsSchema.safeParse(raw);
+
+  return parsed.success ? parsed.data : [];
 };
 
 export async function resolvePackageDetails(
@@ -67,6 +75,7 @@ export async function resolvePackageDetails(
   ]);
 
   const byId = new Map(services.map((service) => [service.id, service]));
+
   const thumbnail = (id: string | null) =>
     id ? `/v1/catalog-media/${id}` : null;
 
@@ -167,6 +176,8 @@ export async function packageDto(
     venueId: row.venue_id,
     venueIsOptional: row.venue_is_optional,
     contents,
+    gallery: galleryDto(row.gallery_media_ids),
+    addons: parseAddons(row.addons),
     ...(details ? { details } : {}),
   } satisfies CatalogPackage;
 }

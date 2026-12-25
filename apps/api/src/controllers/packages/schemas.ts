@@ -17,8 +17,14 @@ const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
 import {
   packageAddonServicesSchema,
+  packageAddonsSchema,
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
+
+import {
+  catalogGalleryImageSchema,
+  galleryMediaIdsSchema,
+} from "@event-management/contracts/catalog-media";
 
 const text = z.string().trim().max(MAX_CATALOG_TEXT_LENGTH);
 
@@ -59,6 +65,8 @@ export const contentSchema = z
     venueId: z.string().uuid().nullable().optional(),
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
+    galleryMediaIds: galleryMediaIdsSchema.optional(),
+    addons: packageAddonsSchema.optional(),
   })
   .strict();
 
@@ -86,6 +94,8 @@ export const publicSchema = z.object({
   venueId: z.string().uuid().nullable(),
   venueIsOptional: z.boolean(),
   contents: packageContentsSchema,
+  gallery: z.array(catalogGalleryImageSchema),
+  addons: packageAddonsSchema,
   details: z
     .object({
       inclusions: z.array(
@@ -128,5 +138,7 @@ export const errorSchema = z.object({ error: z.string() });
 
 // Old audit records can contain package-owned add-ons; current packages cannot.
 export const packageHistorySnapshotSchema = publicSchema.extend({
+  gallery: publicSchema.shape.gallery.optional(),
+  addons: publicSchema.shape.addons.optional(),
   addonServices: packageAddonServicesSchema.optional(),
 });

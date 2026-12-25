@@ -55,6 +55,8 @@ const serviceRecord = {
   extra_hour_rate_minor: "25000",
   maximum_pax: 120,
   maximum_minutes: 600,
+  minimum_pax: null,
+  rate_unit: null,
   archived_at: null,
 } satisfies Extract<
   PrepareCatalogKnowledgeInput,
@@ -208,15 +210,20 @@ test("service overview describes base_excess dual limits and fixed pricing", () 
   assert.doesNotMatch(fixedText, /Included pax:/);
 });
 
-test("rate-mode services produce no chunks", () => {
-  assert.deepEqual(
-    prepareCatalogKnowledge({
-      kind: "service",
-      record: { ...serviceRecord, pricing_mode: "rate" },
-      sections: [],
-    }),
-    [],
-  );
+test("rate-mode service overviews state the rate unit and minimum pax", () => {
+  const text = prepareCatalogKnowledge({
+    kind: "service",
+    record: {
+      ...serviceRecord,
+      pricing_mode: "rate",
+      rate_unit: "pax",
+      minimum_pax: 30,
+    },
+    sections: [],
+  })[0]?.contentMarkdown;
+  assert.match(text ?? "", /Rate: PHP 900 per pax\./);
+  assert.match(text ?? "", /Minimum pax: 30\./);
+  assert.doesNotMatch(text ?? "", /Included pax:|Base price:/);
 });
 
 test("each sample or uploaded photo keeps its context and media reference while videos are skipped", () => {

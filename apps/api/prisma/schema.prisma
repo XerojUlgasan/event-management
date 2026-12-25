@@ -304,6 +304,8 @@ model Package {
   knowledge CatalogKnowledge[]
   canvas          Json              @default("[]") @db.JsonB
   thumbnailMediaId String?          @map("thumbnail_media_id") @db.Uuid
+  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
+  addons Json @default("[]") @db.JsonB
   eventType       CatalogEventType? @map("event_type")
   durationMinutes       Int?            @map("duration_minutes")
   defaultDownPaymentMinor BigInt?      @map("default_down_payment_minor")
@@ -315,6 +317,7 @@ model Package {
   thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "packages_canvas_idx")
+  @@index([galleryMediaIds], type: Gin, map: "packages_gallery_media_ids_idx")
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@unique([organizerId, customForBookingRequestId])
@@ -353,11 +356,15 @@ model Service {
   publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
   canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
+  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
+  minimumPax Int? @map("minimum_pax")
+  rateUnit String? @map("rate_unit")
   eventType CatalogEventType? @map("event_type")
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("ServiceThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
   knowledge CatalogKnowledge[]
   @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "services_canvas_idx")
+  @@index([galleryMediaIds], type: Gin, map: "services_gallery_media_ids_idx")
   @@unique([organizerId, slug])
   @@unique([organizerId, id])
   @@map("services")
@@ -384,6 +391,7 @@ model Venue {
   houseRules Json @default("[]") @db.JsonB
   canvas Json @default("[]") @db.JsonB
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
+  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 
@@ -394,6 +402,7 @@ model Venue {
   @@unique([organizerId, id])
   @@index([organizerId, thumbnailMediaId])
   @@index([canvas(ops: JsonbPathOps)], type: Gin, map: "venues_canvas_idx")
+  @@index([galleryMediaIds], type: Gin, map: "venues_gallery_media_ids_idx")
   @@map("venues")
 }
 
@@ -1117,6 +1126,9 @@ enum CatalogEventType {
   Wedding
   Debut
   Corporate
+  Christening
+  Graduation
+  Other
 
   @@map("catalog_event_type")
 }

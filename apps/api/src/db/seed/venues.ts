@@ -1,6 +1,7 @@
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import { sql } from "kysely";
 import { seedAssetUpload } from "./asset-upload.js";
+import type { JsonValue } from "../types.js";
 import { scenarioId, type SeedDb } from "./context.js";
 import { buildCatalogCanvas, type CatalogCopy } from "./curated-catalog.js";
 
@@ -107,6 +108,21 @@ export const seedVenueListings = [
   fixedPricePesos: number;
 })[];
 
+const seedHouseRules = [
+  {
+    title: "Music and noise",
+    rule: "Keep amplified music at a conversational level after 10 PM.",
+  },
+  {
+    title: "Decorations",
+    rule: "Use freestanding or removable decorations. No nails or open flames.",
+  },
+  {
+    title: "Suppliers",
+    rule: "Share supplier names and arrival times a week before the event.",
+  },
+];
+
 export async function seedVenue(
   db: SeedDb,
   {
@@ -134,6 +150,11 @@ export async function seedVenue(
       location: venue.location,
       max_guests: venue.maxGuests,
       fixed_price_pesos: venue.fixedPricePesos,
+      included_minutes: 8 * 60,
+      overtime_rate_minor: 250_000n,
+      setup_minutes: 120,
+      cleanup_minutes: 60,
+      house_rules: sql<JsonValue>`${JSON.stringify(seedHouseRules)}::jsonb`,
       published_at: now,
       created_at: now,
       updated_at: now,
@@ -191,6 +212,7 @@ export async function seedVenue(
     .set({
       canvas: sql`${JSON.stringify(canvas)}::jsonb`,
       thumbnail_media_id: mediaIds[0],
+      gallery_media_ids: mediaIds.slice(0, 4),
     })
     .where("id", "=", row.id)
     .where("organizer_id", "=", organizerId)

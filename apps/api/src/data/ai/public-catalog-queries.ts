@@ -3,6 +3,7 @@ import {
   publishedPackages,
   publishedServices,
 } from "../organizers/organizers.js";
+import { pricedService } from "../services/priced-service-filter.js";
 
 export function publicCatalogPackages(db: Database, organizerId?: string) {
   const packages = organizerId
@@ -29,9 +30,7 @@ export function publicCatalogServices(db: Database, organizerId?: string) {
     ? publishedServices(db, organizerId)
     : db.selectFrom("services").where("archived_at", "is", null);
 
-  return services
-    .where("pricing_mode", "!=", "rate")
-    .where((eb) =>
+  return services.where(pricedService()).where((eb) =>
     eb.exists(
       eb
         .selectFrom("organizers as public_organizer")

@@ -53,7 +53,7 @@ export const searchPublicCatalogInputSchema = z
       .max(MAX_CATALOG_FILTER_PRICE_PESOS)
       .optional(),
     pax: z.number().int().positive().max(MAX_CATALOG_FILTER_GUESTS).optional(),
-    pricingType: z.enum(["fixed", "base_excess"]).optional(),
+    pricingType: z.enum(["fixed", "base_excess", "rate"]).optional(),
     cursor: z.string().min(1).max(MAX_CURSOR_LENGTH).optional(),
   })
   .superRefine((input, ctx) => {

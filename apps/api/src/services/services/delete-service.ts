@@ -38,6 +38,8 @@ export async function deleteServiceService(db: Kysely<DB>, id: string) {
 
       if (row.thumbnail_media_id) media.push(row.thumbnail_media_id);
 
+      media.push(...row.gallery_media_ids);
+
       await deleteServiceData(trx, id);
 
       return null;

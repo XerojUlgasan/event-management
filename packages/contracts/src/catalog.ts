@@ -1,13 +1,20 @@
 import type { EventType } from "./catalog-filters.js";
+import type { CatalogGalleryImage } from "./catalog-media.js";
 import type {
+  PackageAddon,
   PackageContents,
   PackageInclusionUnit,
   ServiceCategory,
   ServicePricingTerms,
+  ServiceRateUnit,
 } from "./catalog-service-terms.js";
 
+export type { CatalogGalleryImage } from "./catalog-media.js";
 export type {
   HouseRule,
+  PackageAddon,
+  PackageAddonUnit,
+  ServiceRateUnit,
   PackageContents,
   PackageInclusion,
   PackageInclusionUnit,
@@ -132,7 +139,11 @@ export type ServiceContent = ServicePricing & {
   availableUnit?: string | null;
   minimumLeadDays?: number;
   pricing?: ServicePricingTerms;
-  pricingMode?: "fixed" | "base_excess";
+  pricingMode?: "fixed" | "base_excess" | "rate";
+  rateUnit?: ServiceRateUnit | null;
+  minimumPax?: number | null;
+  galleryMediaIds?: string[];
+  gallery?: CatalogGalleryImage[];
   basePriceMinor?: number | null;
   includedPax?: number | null;
   includedMinutes?: number | null;
@@ -161,6 +172,9 @@ export type PackageContent = {
   venueIsOptional?: boolean;
   contents?: PackageContents;
   details?: PackageDetails;
+  galleryMediaIds?: string[];
+  gallery?: CatalogGalleryImage[];
+  addons?: PackageAddon[];
 };
 
 export type CatalogPackage = PackageContent & {
@@ -187,4 +201,8 @@ export type CatalogPackage = PackageContent & {
   contents: PackageContents;
   /** Resolved inclusion names and linked venue for public rendering. */
   details?: PackageDetails;
+  /** Ordered gallery images. `imageUrl` remains the cover. */
+  gallery: CatalogGalleryImage[];
+  /** Optional priced extras. Quotations do not price these automatically. */
+  addons: PackageAddon[];
 };

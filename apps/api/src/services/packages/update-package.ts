@@ -5,7 +5,7 @@ import { lockPackageData } from "../../data/packages/lock-package.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   InvalidCatalogMedia,
-  validateCatalogThumbnail,
+  validateCatalogImages,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -60,13 +60,7 @@ export async function updatePackageService(
 
       if (referenceError) return referenceError;
 
-      await validateCatalogThumbnail(
-        trx,
-        actorId,
-        content,
-        current,
-        organizerId,
-      );
+      await validateCatalogImages(trx, actorId, content, current, organizerId);
       const row = await updatePackageData(
         trx,
         id,
@@ -82,6 +76,7 @@ export async function updatePackageService(
           id,
           organizerId: current.organizer_id,
           previousThumbnailId: current.thumbnail_media_id,
+          previousGalleryIds: current.gallery_media_ids,
         },
         content,
         actorId,
@@ -91,6 +86,8 @@ export async function updatePackageService(
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
+
+      previousMediaIds.push(...current.gallery_media_ids);
 
       const chunks = await syncCatalogKnowledge(trx, { kind: "package", id });
 

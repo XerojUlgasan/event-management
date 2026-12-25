@@ -35,6 +35,8 @@ export async function deletePackageService(db: Kysely<DB>, id: string) {
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
 
+      previousMediaIds.push(...current.gallery_media_ids);
+
       await deletePackageData(trx, id);
 
       return null;

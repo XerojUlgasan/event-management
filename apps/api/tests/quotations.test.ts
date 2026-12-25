@@ -1221,7 +1221,7 @@ test("rate pricing and hard caps block quotation drafts with clear errors", asyn
   const blockers = preparation.items.flatMap((entry) => entry.blockers);
 
   assert.ok(
-    blockers.some((text) => text.includes("rate pricing")),
+    blockers.some((text) => text.includes("missing a rate unit")),
     JSON.stringify(blockers),
   );
   assert.ok(
@@ -1283,4 +1283,96 @@ test("concurrent day edit and revision never lose a pending review", async () =>
     [currentDay.id],
   );
   assert.deepEqual(reviews.rows, [{ change_type: "setup", status: "pending" }]);
+});
+
+test("rate services price per pax with a minimum and per hour half-up", async () => {
+  const perPax = randomUUID();
+  const perHour = randomUUID();
+  const overPax = randomUUID();
+  const overHour = randomUUID();
+
+  for (const [id, unit, rate, minimumPax, maximumPax, maximumMinutes] of [
+    [perPax, "pax", 15000, 80, 200, null],
+    [perHour, "hour", 10001, null, null, 120],
+    [overPax, "pax", 100, null, 40, null],
+    [overHour, "hour", 100, null, null, 60],
+  ] as const)
+    await pool.query(
+      "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, rate_unit, minimum_pax, maximum_pax, maximum_minutes) values ($1,$2,$3,$3,'Rate','rate',$4,$5,$6,$7,$8)",
+      [
+        id,
+        testOrganizerId,
+        `rate-${unit}-${id}`,
+        rate,
+        unit,
+        minimumPax,
+        maximumPax,
+        maximumMinutes,
+      ],
+    );
+
+  async function book(rows: [string, number, number][]) {
+    const bookingId = randomUUID();
+    const dayId = randomUUID();
+    await pool.query(
+      "insert into booking_requests (id, organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at) values ($1,$2,$3,'Wedding','Asia/Manila','Customer','09123456789',now())",
+      [bookingId, testOrganizerId, customerId],
+    );
+    await pool.query(
+      "insert into event_days (id, booking_request_id, event_date, guest_count) values ($1,$2,'2099-03-01',50)",
+      [dayId, bookingId],
+    );
+    await pool.query(
+      "insert into conversations (organizer_id, booking_request_id, customer_id) values ($1,$2,$3)",
+      [testOrganizerId, bookingId, customerId],
+    );
+
+    for (const [serviceId, hours, pax] of rows)
+      await pool.query(
+        "insert into event_days_services (event_day_id, service_id, requested_hours, requested_pax, added_by) values ($1,$2,$3,$4,'customer')",
+        [dayId, serviceId, hours, pax],
+      );
+
+    return { bookingId, dayId };
+  }
+
+  const valid = await book([
+    [perPax, 1, 50],
+    [perHour, 1.5, 50],
+  ]);
+  const preparation = await prepare(valid.bookingId, valid.dayId);
+
+  const amounts = new Map(
+    preparation.items.map((entry) => [
+      entry.item.serviceId,
+      entry.amountMinor,
+    ]),
+  );
+
+  assert.deepEqual(preparation.blockers, []);
+  // 80 pax minimum x 15000, and 10001 x 90 / 60 = 15001.5 rounded up.
+  assert.equal(amounts.get(perPax), 1_200_000);
+  assert.equal(amounts.get(perHour), 15002);
+
+  await saveDay(valid.bookingId, valid.dayId);
+  const snapshot = (
+    await pool.query(
+      "select q.day_snapshot from event_days_quotations q join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1",
+      [valid.bookingId],
+    )
+  ).rows[0].day_snapshot;
+  const parsed = typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot;
+  assert.equal(parsed.servicePricing[`service:${perPax}`].billedPax, 80);
+  assert.equal(parsed.servicePricing[`service:${perHour}`].rateUnit, "hour");
+
+  const over = await book([
+    [overPax, 1, 41],
+    [overHour, 1.25, 10],
+  ]);
+  const blocked = await prepare(over.bookingId, over.dayId);
+
+  const blockers = blocked.items.flatMap((entry) => entry.blockers).join(" | ");
+
+  assert.match(blockers, /maximum of 40 pax/);
+  assert.match(blockers, /maximum of 60 minutes/);
 });

@@ -35,6 +35,8 @@ type ServiceRecord = Pick<
   | "available_unit"
   | "minimum_lead_days"
   | "pricing_mode"
+  | "minimum_pax"
+  | "rate_unit"
   | "base_price_minor"
   | "included_pax"
   | "included_minutes"
@@ -179,7 +181,16 @@ function serviceOverview(input: Extract<PrepareCatalogKnowledgeInput, { kind: "s
       : []),
     `Minimum lead days: ${record.minimum_lead_days}.`,
     `Pricing mode: ${record.pricing_mode}.`,
-    `Base price: PHP ${basePrice ?? "on request"}.`,
+    ...(record.pricing_mode === "rate"
+      ? [
+          `Rate: PHP ${basePrice ?? "on request"} per ${record.rate_unit ?? "unit"}.`,
+          `Maximum pax: ${record.maximum_pax ?? "no maximum"}.`,
+          `Maximum minutes: ${record.maximum_minutes ?? "no maximum"}.`,
+        ]
+      : [`Base price: PHP ${basePrice ?? "on request"}.`]),
+    ...(record.minimum_pax !== null
+      ? [`Minimum pax: ${record.minimum_pax}.`]
+      : []),
   ];
 
   if (record.pricing_mode === "base_excess") {
@@ -244,7 +255,10 @@ export function prepareCatalogKnowledge(
       input.record.archived_at !== null
     )
       return [];
-  } else if (input.record.archived_at !== null || input.record.pricing_mode === "rate")
+  } else if (
+    input.record.archived_at !== null ||
+    (input.record.pricing_mode === "rate" && !input.record.rate_unit)
+  )
     return [];
 
   const overview =

@@ -4,7 +4,10 @@ import type {
   CanvasOwner,
 } from "../catalog-canvas/catalog-canvas-types.js";
 import { findVenueMediaOwnersData } from "../venues/venue-queries.js";
-import { canvasContainsMedia } from "./canvas-reference.js";
+import {
+  canvasContainsMedia,
+  galleryContainsMedia,
+} from "./canvas-reference.js";
 
 export async function findMediaOwnersData(db: Database, id: string) {
   const packages = await db
@@ -14,6 +17,7 @@ export async function findMediaOwnersData(db: Database, id: string) {
       eb.or([
         canvasContainsMedia(sql.ref("p.canvas"), sql`${id}`),
         eb("p.thumbnail_media_id", "=", id),
+        galleryContainsMedia(sql.ref("p.gallery_media_ids"), sql`${id}`),
       ]),
     )
     .execute();
@@ -25,6 +29,7 @@ export async function findMediaOwnersData(db: Database, id: string) {
       eb.or([
         canvasContainsMedia(sql.ref("s.canvas"), sql`${id}`),
         eb("s.thumbnail_media_id", "=", id),
+        galleryContainsMedia(sql.ref("s.gallery_media_ids"), sql`${id}`),
       ]),
     )
     .execute();
@@ -45,6 +50,7 @@ export async function listOwnerMediaIdsData(
     WHERE m.source = 'upload' AND (
       ${canvasContainsMedia(sql.ref("o.canvas"), sql.ref("m.id"))}
       OR o.thumbnail_media_id = m.id
+      OR ${galleryContainsMedia(sql.ref("o.gallery_media_ids"), sql.ref("m.id"))}
     ) ORDER BY m.id
   `.execute(db);
 

@@ -13,7 +13,7 @@ export type BackgroundJobStatus = "completed" | "failed" | "pending" | "running"
 
 export type BookingStatus = "accepted" | "cancelled" | "declined" | "needs_details" | "under_review";
 
-export type CatalogEventType = "Birthday" | "Corporate" | "Debut" | "Wedding";
+export type CatalogEventType = "Birthday" | "Christening" | "Corporate" | "Debut" | "Graduation" | "Other" | "Wedding";
 
 export type CurrencyCode = "PHP";
 
@@ -538,6 +538,7 @@ export interface OrganizerSubscriptions {
 }
 
 export interface Packages {
+  addons: Generated<Json>;
   archived_at: Timestamp | null;
   canvas: Generated<Json>;
   contents: Generated<Json>;
@@ -547,6 +548,7 @@ export interface Packages {
   description: Generated<string>;
   duration_minutes: number | null;
   event_type: CatalogEventType | null;
+  gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
   max_guests: number;
   name: string;
@@ -574,6 +576,7 @@ export interface Services {
   extra_hour_rate_minor: Int8 | null;
   extra_pax_rate_minor: Int8 | null;
   fixed_price_pesos: number | null;
+  gallery_media_ids: Generated<string[]>;
   hourly_rate_pesos: number | null;
   id: Generated<string>;
   included_hours: number | null;
@@ -582,11 +585,13 @@ export interface Services {
   maximum_minutes: number | null;
   maximum_pax: number | null;
   minimum_lead_days: Generated<number>;
+  minimum_pax: number | null;
   name: string;
   organizer_id: Generated<string>;
   pricing_mode: Generated<ServicePricingMode>;
   provider_type: Generated<string>;
   published_at: Generated<Timestamp>;
+  rate_unit: string | null;
   slug: string;
   thumbnail_media_id: string | null;
   updated_at: Generated<Timestamp>;
@@ -662,6 +667,7 @@ export interface Venues {
   created_at: Generated<Timestamp>;
   description: Generated<string>;
   fixed_price_pesos: number | null;
+  gallery_media_ids: Generated<string[]>;
   house_rules: Generated<Json>;
   id: Generated<string>;
   included_minutes: number | null;

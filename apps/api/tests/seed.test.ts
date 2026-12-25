@@ -517,6 +517,28 @@ test("standard seed provisions and preserves the three-organizer rollout", async
 
     await runSeed(rolloutDatabase);
 
+    // Every seeded listing carries the structured data the public pages show.
+    const incomplete = (
+      await rolloutPool.query(`
+      SELECT slug FROM packages
+      WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
+        OR jsonb_array_length(addons) NOT BETWEEN 1 AND 2
+        OR jsonb_array_length(contents -> 'inclusions') = 0
+        OR jsonb_array_length(contents -> 'exclusions') = 0
+        OR venue_id IS NULL
+      UNION ALL
+      SELECT slug FROM services
+      WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
+        OR minimum_pax IS NULL OR maximum_pax IS NULL
+      UNION ALL
+      SELECT slug FROM venues
+      WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
+        OR jsonb_array_length(house_rules) = 0
+        OR setup_minutes IS NULL OR cleanup_minutes IS NULL
+    `)
+    ).rows;
+    assert.deepEqual(incomplete, []);
+
     assert.deepEqual(
       (
         await rolloutPool.query(

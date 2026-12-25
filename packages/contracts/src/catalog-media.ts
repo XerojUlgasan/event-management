@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_CATALOG_GALLERY_MEDIA } from "./limits/catalog.js";
 
 export const sampleCatalogPhotoPaths: readonly string[] = [
   "/images/wedding.jpg",
@@ -46,3 +47,15 @@ export function createMediaSchema(allowMissingUploadId: boolean) {
 }
 
 export const mediaSchema = createMediaSchema(false);
+
+/** Ordered gallery writes. The API deduplicates and checks organizer ownership. */
+export const galleryMediaIdsSchema = z
+  .array(z.string().uuid())
+  .max(MAX_CATALOG_GALLERY_MEDIA);
+
+export const catalogGalleryImageSchema = z.object({
+  id: z.string().uuid(),
+  url: z.string(),
+});
+
+export type CatalogGalleryImage = z.infer<typeof catalogGalleryImageSchema>;

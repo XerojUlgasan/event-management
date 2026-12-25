@@ -79,9 +79,11 @@ export async function getPublicCatalogItemService({
         const parsed = contents.success
           ? contents.data
           : { inclusions: [], exclusions: [] };
+
         const serviceIds = parsed.inclusions.flatMap((inclusion) =>
           inclusion.type === "service" ? [inclusion.service_id] : [],
         );
+
         const serviceNames = await listPublicServiceNamesData(
           trx,
           serviceIds,
@@ -142,7 +144,18 @@ export async function getPublicCatalogItemService({
 
         lines.push(
           `Pricing mode: ${item.pricing_mode}`,
-          `Base price: PHP ${basePrice ?? "on request"}`,
+          item.pricing_mode === "rate"
+            ? `Rate: PHP ${basePrice ?? "on request"} per ${item.rate_unit ?? "unit"}`
+            : `Base price: PHP ${basePrice ?? "on request"}`,
+          ...(item.minimum_pax !== null
+            ? [`Minimum pax: ${item.minimum_pax}`]
+            : []),
+          ...(item.pricing_mode === "rate"
+            ? [
+                `Maximum pax: ${item.maximum_pax ?? "no maximum"}`,
+                `Maximum minutes: ${item.maximum_minutes ?? "no maximum"}`,
+              ]
+            : []),
           `Category: ${item.category ?? "not specified"}`,
           `Provider type: ${item.provider_type}`,
           ...(item.available_quantity !== null || item.available_unit !== null

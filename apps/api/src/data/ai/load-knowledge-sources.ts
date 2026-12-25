@@ -37,7 +37,6 @@ export async function loadKnowledgeSourcesData(
           .selectFrom("services")
           .selectAll()
           .where("archived_at", "is", null)
-          .where("pricing_mode", "!=", "rate")
           .$if(!!owner, (q) => q.where("id", "=", owner!.id))
           .$if(!!candidates, (q) => q.where("id", "in", candidates!.ids))
           .execute(),

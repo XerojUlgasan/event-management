@@ -22,6 +22,7 @@ import {
   canvasMediaIds,
   storedCanvasWidget,
 } from "../../utils/catalog-canvas.js";
+import { galleryIds } from "../../utils/catalog-gallery.js";
 import { listCatalogMediaIdsService } from "./read-catalog-sections.js";
 import {
   findMediaOwnersData,
@@ -45,48 +46,80 @@ function canvasUploadIds(sections: z.infer<typeof sectionsSchema>) {
 }
 
 // Legacy package and service writes run under the initial organizer.
-export async function validateCatalogThumbnail(
+export async function validateCatalogImages(
   db: Transaction<DB>,
   actorId: string,
   content: {
     thumbnailMediaId?: string | null;
+    galleryMediaIds?: string[];
     sections?: z.infer<typeof sectionsSchema>;
   },
   current?: {
     organizer_id: string;
     thumbnail_media_id: string | null;
+    gallery_media_ids: string[];
     canvas: unknown;
   },
   organizerId?: string,
 ) {
-  const id = content.thumbnailMediaId?.toLowerCase();
+  const thumbnail = content.thumbnailMediaId?.toLowerCase();
+  const newThumbnail =
+    thumbnail && thumbnail !== current?.thumbnail_media_id
+      ? thumbnail
+      : undefined;
+  const gallery = galleryIds(content.galleryMediaIds) ?? [];
+  const previousGallery = current?.gallery_media_ids ?? [];
 
-  if (!id || id === current?.thumbnail_media_id) return;
+  const addedGallery = gallery.filter((id) => !previousGallery.includes(id));
 
-  // Lock all affected uploads in the same order before the thumbnail FK is written.
-  const previous = current
-    ? canvasMediaIds(storedSectionsSchema.parse(current.canvas))
-    : [];
-  const ids = [id, ...previous, ...canvasUploadIds(content.sections ?? [])];
+  if (!newThumbnail && !addedGallery.length) return;
 
-  if (current?.thumbnail_media_id) ids.push(current.thumbnail_media_id);
+  // Media this listing already holds can be reused as its cover or gallery.
+  const owned = new Set([
+    ...(current
+      ? canvasMediaIds(storedSectionsSchema.parse(current.canvas))
+      : []),
+    ...previousGallery,
+    ...(current?.thumbnail_media_id ? [current.thumbnail_media_id] : []),
+  ]);
 
+  // Lock all affected uploads in the same order before the listing is written.
   const assets = await lockCatalogMediaSetData(
     db,
-    ids,
+    [
+      ...new Set([
+        ...(thumbnail ? [thumbnail] : []),
+        ...gallery,
+        ...owned,
+        ...canvasUploadIds(content.sections ?? []),
+      ]),
+    ],
     organizerId ?? current?.organizer_id ?? initialOrganizerId,
   );
-  const asset = assets.get(id);
 
-  if (
-    !asset ||
-    asset.kind !== "image" ||
-    asset.source !== "upload" ||
-    (!previous.includes(id) &&
-      (asset.created_by !== actorId ||
-        (await hasCatalogMediaReferenceData(db, id))))
-  )
-    throw new InvalidCatalogMedia("Selected thumbnail is unavailable");
+  const requested = [
+    ...(newThumbnail
+      ? [{ id: newThumbnail, message: "Selected thumbnail is unavailable" }]
+      : []),
+    ...addedGallery.map((id) => ({
+      id,
+      message: "Selected gallery photo is unavailable",
+    })),
+  ];
+
+  for (const { id, message } of requested) {
+    const asset = assets.get(id);
+
+    if (
+      !asset ||
+      asset.kind !== "image" ||
+      asset.source !== "upload" ||
+      (!owned.has(id) &&
+        (asset.created_by !== actorId ||
+          (await hasCatalogMediaReferenceData(db, id))))
+    )
+      throw new InvalidCatalogMedia(message);
+  }
 }
 
 export type ReplaceCatalogSectionsOptions = {
@@ -95,7 +128,10 @@ export type ReplaceCatalogSectionsOptions = {
 
 export async function replaceCatalogSectionsService(
   db: Transaction<DB>,
-  owner: CanvasOwner & { previousThumbnailId?: string | null },
+  owner: CanvasOwner & {
+    previousThumbnailId?: string | null;
+    previousGalleryIds?: string[];
+  },
   content: {
     sections: z.infer<typeof sectionsSchema>;
   },
@@ -228,6 +264,7 @@ export async function replaceCatalogSectionsService(
     if (
       !previousMediaIds.includes(id) &&
       owner.previousThumbnailId !== id &&
+      !owner.previousGalleryIds?.includes(id) &&
       media.created_by !== actorId
     )
       throw new InvalidCatalogMedia(

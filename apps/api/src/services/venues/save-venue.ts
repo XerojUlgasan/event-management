@@ -12,6 +12,7 @@ import {
   storedCanvasWidget,
 } from "../../utils/catalog-canvas.js";
 import { serviceError } from "../../utils/service-result.js";
+import { galleryDto, galleryIds } from "../../utils/catalog-gallery.js";
 import { nextUpdate } from "../packages/package-rules.js";
 import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -27,6 +28,7 @@ export async function adminVenueDto(db: Database, venue: Selectable<Venues>) {
 
   return {
     ...catalogCard(venue),
+    gallery: galleryDto(venue.gallery_media_ids),
     fixedPricePesos: venue.fixed_price_pesos,
     includedMinutes: venue.included_minutes,
     overtimeRateMinor: minor(venue.overtime_rate_minor),
@@ -97,6 +99,8 @@ export async function saveVenueService(
       if (previous?.thumbnail_media_id)
         previousMedia.push(previous.thumbnail_media_id);
 
+      previousMedia.push(...(previous?.gallery_media_ids ?? []));
+
       const previousIds = new Set(previousMedia);
       const thumbnailId =
         input.thumbnailMediaId === undefined
@@ -105,6 +109,11 @@ export async function saveVenueService(
       const requestedIds = new Set(mediaIds);
 
       if (thumbnailId) requestedIds.add(thumbnailId);
+
+      const gallery =
+        galleryIds(input.galleryMediaIds) ?? previous?.gallery_media_ids ?? [];
+
+      for (const id of gallery) requestedIds.add(id);
 
       const ids = [...new Set([...previousIds, ...requestedIds])];
       const byId = await lockCatalogMediaSetData(trx, ids, organizerId);
@@ -123,7 +132,8 @@ export async function saveVenueService(
         if (
           !asset ||
           asset.source !== "upload" ||
-          (id === thumbnailId && asset.kind !== "image") ||
+          ((id === thumbnailId || gallery.includes(id)) &&
+            asset.kind !== "image") ||
           mismatchedKind
         )
           return serviceError("Selected media is unavailable.", 400);
@@ -168,6 +178,7 @@ export async function saveVenueService(
               : sql<JsonValue>`'[]'::jsonb`
             : sql<JsonValue>`${JSON.stringify(input.houseRules)}::jsonb`,
         thumbnail_media_id: thumbnailId,
+        gallery_media_ids: gallery,
         canvas: sql<JsonValue>`${JSON.stringify(sections)}::jsonb`,
         published_at: input.published
           ? (previous?.published_at ?? new Date())

@@ -47,6 +47,8 @@ export async function getPublicCatalogItemData(
       "hourly_rate_pesos",
       "included_hours",
       "pricing_mode",
+      "minimum_pax",
+      "rate_unit",
       "base_price_minor",
       "included_pax",
       "included_minutes",

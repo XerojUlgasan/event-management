@@ -74,27 +74,27 @@ async function readRecommendation(
       fixedPricePesos: listing.fixed_price_pesos,
       hourlyRatePesos: listing.hourly_rate_pesos,
       includedHours: listing.included_hours,
-      ...(listing.pricing_mode !== "rate"
-        ? {
-            pricingMode: listing.pricing_mode,
-            basePriceMinor: Number(listing.base_price_minor),
-            includedPax: listing.included_pax,
-            includedMinutes: listing.included_minutes,
-            extraPaxRateMinor: minor(listing.extra_pax_rate_minor),
-            extraHourRateMinor: minor(listing.extra_hour_rate_minor),
-            maximumPax: listing.maximum_pax,
-            maximumMinutes: listing.maximum_minutes,
-          }
-        : {}),
+      pricingMode: listing.pricing_mode,
+      rateUnit: listing.rate_unit as "pax" | "hour" | null,
+      minimumPax: listing.minimum_pax,
+      basePriceMinor: Number(listing.base_price_minor),
+      includedPax: listing.included_pax,
+      includedMinutes: listing.included_minutes,
+      extraPaxRateMinor: minor(listing.extra_pax_rate_minor),
+      extraHourRateMinor: minor(listing.extra_hour_rate_minor),
+      maximumPax: listing.maximum_pax,
+      maximumMinutes: listing.maximum_minutes,
     };
 
   const contents = packageContentsSchema.safeParse(listing.contents);
   const parsed = contents.success
     ? contents.data
     : { inclusions: [], exclusions: [] };
+
   const serviceIds = parsed.inclusions.flatMap((inclusion) =>
     inclusion.type === "service" ? [inclusion.service_id] : [],
   );
+
   const serviceNames = await listPublicServiceNamesData(
     db,
     serviceIds,

@@ -6,6 +6,7 @@ import {
   keysetPredicate,
   utcTimestampSql,
 } from "../../utils/sql-page.js";
+import { pricedService } from "./priced-service-filter.js";
 import type {
   CatalogListOptions,
   CatalogPosition,
@@ -33,19 +34,14 @@ export function listPublicServicesPageData(
     .selectAll()
     .select(utcTimestampSql("published_at").as("page_sort"));
 
-  query = query
-    .where("archived_at", "is", null)
-    .where("pricing_mode", "!=", "rate");
+  query = query.where("archived_at", "is", null).where(pricedService());
 
   if (bookingOrganizerId) query = query.where("organizer_id", "=", bookingOrganizerId);
 
   if (options.search) query = query.where(catalogTextMatch(options.search));
 
-  if (options.pricingType === "fixed")
-    query = query.where("pricing_mode", "=", "fixed");
-
-  if (options.pricingType === "base_excess")
-    query = query.where("pricing_mode", "=", "base_excess");
+  if (options.pricingType !== undefined)
+    query = query.where("pricing_mode", "=", options.pricingType);
 
   if (options.minPricePesos !== undefined)
     query = query.where(

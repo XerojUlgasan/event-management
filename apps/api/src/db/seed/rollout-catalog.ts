@@ -4,6 +4,11 @@ import { businessInformationSchema } from "@event-management/contracts/business-
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
+import {
+  packageAddonsSchema,
+  packageContentsSchema,
+} from "@event-management/contracts/catalog-service-terms";
+import type { JsonValue } from "../types.js";
 import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { seedSampleShowcases } from "../seed-showcases.js";
 import { seedAssetUpload } from "./asset-upload.js";
@@ -104,6 +109,11 @@ export async function seedRolloutCatalog(
   }[] = [];
   const services = [];
 
+  const largestParty = Math.max(
+    150,
+    ...selection.packages.map(({ guests }) => guests),
+  );
+
   for (const [position, copy] of selection.packages.entries()) {
     const id = scenarioId(`rollout:package:${organizer.id}:${position}`);
     const inserted = await insertIfNew(db, "packages", {
@@ -145,6 +155,9 @@ export async function seedRolloutCatalog(
       included_minutes: copy.hours === null ? null : copy.hours * 60,
       extra_hour_rate_minor:
         copy.rate === null ? null : BigInt(copy.rate * 100),
+      minimum_pax: 10,
+      // Above every seeded guest count, so sample quotations stay valid.
+      maximum_pax: largestParty,
     });
 
     if (inserted)
@@ -193,10 +206,43 @@ export async function seedRolloutCatalog(
     adminId,
   });
 
+  for (const { id, position } of newPackages)
+    await db
+      .updateTable("packages")
+      .set({
+        venue_id: venue.id,
+        // Sample quotations price the venue as its own line.
+        venue_is_optional: true,
+        contents: sql<JsonValue>`${JSON.stringify(
+          packageContentsSchema.parse(
+            seedPackageContents(services[position].id),
+          ),
+        )}::jsonb`,
+        addons: sql<JsonValue>`${JSON.stringify(
+          packageAddonsSchema.parse(
+            seedPackageAddons(
+              (part) => scenarioId(`rollout:addon:${id}:${part}`),
+              position,
+            ),
+          ),
+        )}::jsonb`,
+      })
+      .where("id", "=", id)
+      .where("organizer_id", "=", organizer.id)
+      .execute();
+
   const location = `${selection.city}, ${selection.province}`;
 
+  // Re-read so callers see the venue, contents and add-ons written above.
+  const seededPackage = await db
+    .selectFrom("packages")
+    .selectAll()
+    .where("id", "=", storedPackage.id)
+    .where("organizer_id", "=", organizer.id)
+    .executeTakeFirstOrThrow();
+
   return {
-    package: storedPackage,
+    package: seededPackage,
     includedServiceIds,
     eventType: selection.eventType,
     venue,
@@ -240,6 +286,46 @@ export async function seedRolloutCatalog(
     }),
   };
 }
+
+const seedPackageContents = (serviceId: string) => ({
+  inclusions: [
+    { type: "service", service_id: serviceId },
+    {
+      type: "item",
+      name: "Guest tables and chairs",
+      quantity: 1,
+      unit: "event",
+    },
+    { type: "item", name: "On-the-day coordinator", quantity: 1, unit: "team" },
+    {
+      type: "note",
+      text: "Final layout and timing are confirmed with you before the event.",
+    },
+  ],
+  exclusions: [
+    "Transport and lodging outside the service area",
+    "Permits and venue corkage fees",
+  ],
+});
+
+const seedPackageAddons = (id: (part: string) => string, position: number) => [
+  {
+    id: id("guest"),
+    label: "Additional guest",
+    unit: "guest",
+    priceMinor: 65_000,
+  },
+  ...(position === 0
+    ? [
+        {
+          id: id("hour"),
+          label: "Extra event hour",
+          unit: "hour",
+          priceMinor: 250_000,
+        },
+      ]
+    : []),
+];
 
 async function addCanvas(
   db: SeedDb,
@@ -306,6 +392,7 @@ async function addCanvas(
     .set({
       canvas: sql`${JSON.stringify(sections)}::jsonb`,
       thumbnail_media_id: mediaIds[0],
+      gallery_media_ids: mediaIds.slice(0, 4),
     })
     .where("id", "=", id)
     .where("organizer_id", "=", organizerId)

@@ -4,7 +4,7 @@ import type { Content } from "../../controllers/packages/schemas.js";
 import { createPackageData } from "../../data/packages/create-package.js";
 import {
   InvalidCatalogMedia,
-  validateCatalogThumbnail,
+  validateCatalogImages,
   replaceCatalogSectionsService,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { packageDto } from "./package-response.js";
@@ -46,7 +46,7 @@ export async function createPackageService(
 
       if (referenceError) return referenceError;
 
-      await validateCatalogThumbnail(
+      await validateCatalogImages(
         trx,
         actorId,
         content,

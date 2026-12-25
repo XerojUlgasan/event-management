@@ -1,6 +1,7 @@
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type { ServicePricingTerms } from "@event-management/contracts/catalog-service-terms";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
+import { galleryIds } from "../../utils/catalog-gallery.js";
 
 /**
  * Derives the structured pricing terms from the legacy whole-peso fields.
@@ -33,6 +34,8 @@ export function effectiveServicePricing(
           : null,
     maximumPax: v.maximumPax !== undefined ? v.maximumPax : null,
     maximumMinutes: v.maximumMinutes !== undefined ? v.maximumMinutes : null,
+    minimumPax: v.minimumPax ?? null,
+    rateUnit: v.pricingMode === "rate" ? (v.rateUnit ?? null) : null,
   };
 }
 
@@ -48,6 +51,9 @@ export const columns = (v: ServiceContent, slug: string) => {
     description: v.description,
     ...(v.thumbnailMediaId !== undefined
       ? { thumbnail_media_id: v.thumbnailMediaId ?? null }
+      : {}),
+    ...(v.galleryMediaIds !== undefined
+      ? { gallery_media_ids: galleryIds(v.galleryMediaIds) }
       : {}),
     ...(v.eventType !== undefined ? { event_type: v.eventType ?? null } : {}),
     ...(v.category !== undefined ? { category: v.category ?? null } : {}),
@@ -69,5 +75,7 @@ export const columns = (v: ServiceContent, slug: string) => {
     extra_hour_rate_minor: terms.extraHourRateMinor,
     maximum_pax: terms.maximumPax,
     maximum_minutes: terms.maximumMinutes,
+    ...(v.minimumPax !== undefined ? { minimum_pax: v.minimumPax } : {}),
+    rate_unit: terms.rateUnit,
   };
 };

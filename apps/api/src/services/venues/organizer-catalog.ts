@@ -9,6 +9,7 @@ import type { Selectable } from "kysely";
 import {
   servicePricingTermsSchema,
   type ServicePricingTerms,
+  type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import type {
   OrganizerCatalogCollection,
@@ -21,7 +22,13 @@ import { buildShowcaseDto } from "../showcase/showcase-dto.js";
 import { findAssetsForRecordsData } from "../../data/showcase-records/find-assets-for-records.js";
 import { findGalleryForRecordsData } from "../../data/showcase-records/find-gallery-for-records.js";
 import { resolveCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
-import { resolvePackageDetails } from "../packages/package-response.js";
+import {
+  parseAddons,
+  resolvePackageDetails,
+} from "../packages/package-response.js";
+import { pricedService } from "../../data/services/priced-service-filter.js";
+import { findListingGalleryData } from "../../data/catalog-media/find-listing-gallery.js";
+import { galleryDto } from "../../utils/catalog-gallery.js";
 
 type CanvasListing = Pick<
   Selectable<DB["venues"]>,
@@ -73,7 +80,7 @@ const servicesQuery = (db: Database, organizerId: string) =>
     .selectFrom("services")
     .where("organizer_id", "=", organizerId)
     .where("archived_at", "is", null)
-    .where("pricing_mode", "!=", "rate");
+    .where(pricedService());
 
 const showcasesQuery = (db: Database, organizerId: string) =>
   db.selectFrom("showcase_records").where("organizer_id", "=", organizerId);
@@ -112,10 +119,10 @@ const servicePricingTerms = (
     | "extra_hour_rate_minor"
     | "maximum_pax"
     | "maximum_minutes"
+    | "minimum_pax"
+    | "rate_unit"
   >,
 ): ServicePricingTerms | undefined => {
-  if (row.pricing_mode === "rate") return undefined;
-
   const minor = (value: string | null) =>
     value === null ? null : Number(value);
 
@@ -128,6 +135,8 @@ const servicePricingTerms = (
     extraHourRateMinor: minor(row.extra_hour_rate_minor),
     maximumPax: row.maximum_pax,
     maximumMinutes: row.maximum_minutes,
+    minimumPax: row.minimum_pax,
+    rateUnit: row.rate_unit,
   });
 
   return parsed.success ? parsed.data : undefined;
@@ -148,6 +157,8 @@ const serviceCard = (
       | "extra_hour_rate_minor"
       | "maximum_pax"
       | "maximum_minutes"
+      | "minimum_pax"
+      | "rate_unit"
     >,
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
@@ -156,6 +167,8 @@ const serviceCard = (
   hourlyRatePesos: row.hourly_rate_pesos,
   includedHours: row.included_hours,
   pricingMode: row.pricing_mode,
+  rateUnit: row.rate_unit as ServiceRateUnit | null,
+  minimumPax: row.minimum_pax,
   maximumPax: row.maximum_pax,
   maximumMinutes: row.maximum_minutes,
   pricing: servicePricingTerms(row),
@@ -252,6 +265,8 @@ export async function listOrganizerCatalog(
         "extra_hour_rate_minor",
         "maximum_pax",
         "maximum_minutes",
+        "minimum_pax",
+        "rate_unit",
       ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
@@ -293,6 +308,26 @@ export async function listOrganizerCatalog(
   ];
 }
 
+async function listingGallery(
+  db: Database,
+  organizerId: string,
+  ids: string[],
+) {
+  if (!ids.length) return [];
+
+  const assets = await findListingGalleryData(db, organizerId, ids);
+
+  const mimeTypes = new Map(
+    assets.map((asset) => [asset.id, asset.mime_type]),
+  );
+
+  return galleryDto(ids).map((image) => ({
+    ...image,
+    kind: "image" as const,
+    mimeType: mimeTypes.get(image.id) ?? "image/jpeg",
+  }));
+}
+
 export async function getPublicCatalogListing(
   db: Database,
   organizerId: string,
@@ -300,13 +335,13 @@ export async function getPublicCatalogListing(
   slug: string,
 ) {
   const detail = async (
-    row: { canvas: unknown },
+    row: { canvas: unknown; gallery_media_ids: string[] },
     item: OrganizerCatalogItem,
     extra: Record<string, unknown> = {},
   ) => ({
     ...item,
     sections: await resolveCatalogSectionsService(db, row.canvas, organizerId),
-    gallery: [],
+    gallery: await listingGallery(db, organizerId, row.gallery_media_ids),
     ...extra,
   });
 
@@ -338,6 +373,7 @@ export async function getPublicCatalogListing(
               ? null
               : Number(row.default_down_payment_minor),
           venueIsOptional: row.venue_is_optional,
+          addons: parseAddons(row.addons),
           ...resolved,
         },
       });
@@ -368,6 +404,8 @@ export async function getPublicCatalogListing(
           extraHourRateMinor: minor(row.extra_hour_rate_minor),
           maximumPax: row.maximum_pax,
           maximumMinutes: row.maximum_minutes,
+          minimumPax: row.minimum_pax,
+          rateUnit: row.rate_unit as ServiceRateUnit | null,
         },
       });
     }

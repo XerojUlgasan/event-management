@@ -7,11 +7,16 @@ export const canvasContainsMedia = (
 ) =>
   sql<boolean>`${canvas} @> jsonb_build_array(jsonb_build_object('widgets', jsonb_build_array(jsonb_build_object('mediaId', ${id}::text))))`;
 
+export const galleryContainsMedia = (
+  gallery: RawBuilder<unknown>,
+  id: RawBuilder<unknown>,
+) => sql<boolean>`${gallery} @> ARRAY[${id}]::uuid[]`;
+
 export const catalogOwnerContainsMedia = (
   alias: string,
   id: RawBuilder<unknown>,
 ) =>
-  sql<boolean>`(${canvasContainsMedia(sql.ref(`${alias}.canvas`), id)} OR ${sql.ref(`${alias}.thumbnail_media_id`)} = ${id}::uuid)`;
+  sql<boolean>`(${canvasContainsMedia(sql.ref(`${alias}.canvas`), id)} OR ${sql.ref(`${alias}.thumbnail_media_id`)} = ${id}::uuid OR ${galleryContainsMedia(sql.ref(`${alias}.gallery_media_ids`), id)})`;
 
 export const anyCatalogOwnerContainsMedia = (
   id: RawBuilder<unknown>,

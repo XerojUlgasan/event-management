@@ -2,9 +2,15 @@ import { z } from "zod";
 import { sectionsSchema } from "./catalog-canvas.js";
 import {
   houseRulesSchema,
+  packageAddonsSchema,
   serviceCategorySchema,
   servicePricingTermsSchema,
+  serviceRateUnitSchema,
 } from "./catalog-service-terms.js";
+import {
+  catalogGalleryImageSchema,
+  galleryMediaIdsSchema,
+} from "./catalog-media.js";
 import { MAX_CATALOG_TEXT_LENGTH } from "./limits/catalog.js";
 
 export const catalogCollections = {
@@ -45,6 +51,8 @@ export const organizerCatalogItemSchema = z.object({
   includedHours: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
   pricingMode: z.enum(["fixed", "base_excess", "rate"]).nullable().optional(),
+  rateUnit: serviceRateUnitSchema.nullable().optional(),
+  minimumPax: z.number().int().positive().nullable().optional(),
   maximumPax: z.number().int().positive().nullable().optional(),
   maximumMinutes: z.number().int().positive().nullable().optional(),
   pricing: servicePricingTermsSchema.optional(),
@@ -88,12 +96,15 @@ export const serviceDetailsSchema = z.object({
   extraHourRateMinor: structuredMinor,
   maximumPax: optionalStructuredInt,
   maximumMinutes: optionalStructuredInt,
+  minimumPax: optionalStructuredInt,
+  rateUnit: serviceRateUnitSchema.nullable(),
 });
 
 export const packageDetailsSchema = z.object({
   durationMinutes: z.number().int().positive().nullable(),
   defaultDownPaymentMinor: structuredMinor,
   venueIsOptional: z.boolean(),
+  addons: packageAddonsSchema,
   inclusions: z.array(
     z.discriminatedUnion("type", [
       z.object({
@@ -189,6 +200,7 @@ export const venueInputSchema = z
     houseRules: houseRulesSchema.optional(),
     published: z.boolean(),
     thumbnailMediaId: z.string().uuid().nullable().optional(),
+    galleryMediaIds: galleryMediaIdsSchema.optional(),
     sections: sectionsSchema,
   })
   .strict()
@@ -223,6 +235,7 @@ export const adminVenueSchema = z.object({
   setupMinutes: z.number().int().nullable().optional(),
   cleanupMinutes: z.number().int().nullable().optional(),
   houseRules: houseRulesSchema.optional(),
+  gallery: z.array(catalogGalleryImageSchema).optional(),
   updatedAt: z.string(),
   sections: sectionsSchema,
 });

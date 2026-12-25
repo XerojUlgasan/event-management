@@ -16,6 +16,7 @@ import { listOwnerMediaIdsData } from "../../data/catalog-media/catalog-media-ow
 import {
   InvalidCatalogMedia,
   replaceCatalogSectionsService,
+  validateCatalogImages,
 } from "../catalog-canvas/replace-catalog-sections.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
@@ -63,6 +64,7 @@ async function stageSourceMedia(
         ),
       ),
       ...(content.thumbnailMediaId ? [content.thumbnailMediaId] : []),
+      ...(content.galleryMediaIds ?? []),
     ]),
   ].filter((id) => sourceIds.includes(id));
 
@@ -108,6 +110,9 @@ async function stageSourceMedia(
     thumbnailMediaId: content.thumbnailMediaId
       ? (replacements.get(content.thumbnailMediaId) ?? content.thumbnailMediaId)
       : content.thumbnailMediaId,
+    galleryMediaIds: content.galleryMediaIds?.map(
+      (id) => replacements.get(id) ?? id,
+    ),
     sections: content.sections.map((section) => ({
       ...section,
       widgets: section.widgets.map((widget) => {
@@ -201,6 +206,7 @@ export async function saveCustomPackageService(
               input.thumbnailMediaId === undefined
                 ? source.thumbnail_media_id
                 : input.thumbnailMediaId,
+            galleryMediaIds: input.galleryMediaIds ?? source.gallery_media_ids,
           },
           actorId,
           stagedIds,
@@ -292,6 +298,15 @@ export async function saveCustomPackageService(
           409,
         );
 
+      await validateCatalogImages(
+        trx,
+        actorId,
+        // The cover keeps its existing database ownership check.
+        { ...content, thumbnailMediaId: undefined },
+        create || !current ? undefined : current,
+        currentBooking.organizer_id,
+      );
+
       const saved = create
         ? await createCustomPackageData(
             trx,
@@ -309,7 +324,11 @@ export async function saveCustomPackageService(
 
       previousMediaIds = await replaceCatalogSectionsService(
         trx,
-        { kind: "package", id: saved.id },
+        {
+          kind: "package",
+          id: saved.id,
+          previousGalleryIds: create ? undefined : current?.gallery_media_ids,
+        },
         content,
         actorId,
         create ? current?.id : undefined,
@@ -317,6 +336,9 @@ export async function saveCustomPackageService(
 
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
+
+      if (!create && current)
+        previousMediaIds.push(...current.gallery_media_ids);
 
       const result = await customPackageResult(trx, {
         bookingId: id,

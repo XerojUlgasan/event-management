@@ -5,7 +5,12 @@ import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 import {
   ACTIVE_SERVICE_PRICING_MODES,
   serviceCategorySchema,
+  serviceRateUnitSchema,
 } from "@event-management/contracts/catalog-service-terms";
+import {
+  catalogGalleryImageSchema,
+  galleryMediaIdsSchema,
+} from "@event-management/contracts/catalog-media";
 
 const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
@@ -64,6 +69,9 @@ export const contentSchema = z.object({
   extraHourRateMinor: optionalMinor,
   maximumPax: optionalPositiveInt,
   maximumMinutes: optionalPositiveInt,
+  minimumPax: optionalPositiveInt,
+  rateUnit: serviceRateUnitSchema.nullable().optional(),
+  galleryMediaIds: galleryMediaIdsSchema.optional(),
 });
 
 export type ServiceContent = z.infer<typeof contentSchema>;
@@ -117,6 +125,9 @@ export const adminSchema = z.object({
   extraHourRateMinor: z.number().int().nullable(),
   maximumPax: z.number().int().nullable(),
   maximumMinutes: z.number().int().nullable(),
+  minimumPax: z.number().int().nullable(),
+  rateUnit: serviceRateUnitSchema.nullable(),
+  gallery: z.array(catalogGalleryImageSchema),
   description: z.string(),
   imageUrl: z.string().nullable(),
   sections: sectionsSchema,

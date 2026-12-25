@@ -6,7 +6,9 @@ import type { CatalogResponseOptions } from "../packages/package-response.js";
 import {
   serviceCategorySchema,
   type ServiceCategory,
+  type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
+import { galleryDto } from "../../utils/catalog-gallery.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
 
@@ -61,6 +63,9 @@ export async function serviceAdminDto(
     extraHourRateMinor: minor(s.extra_hour_rate_minor),
     maximumPax: s.maximum_pax,
     maximumMinutes: s.maximum_minutes,
+    minimumPax: s.minimum_pax,
+    rateUnit: s.rate_unit as ServiceRateUnit | null,
+    gallery: galleryDto(s.gallery_media_ids),
     description: s.description,
     imageUrl: thumbnailUrl,
     sections,
