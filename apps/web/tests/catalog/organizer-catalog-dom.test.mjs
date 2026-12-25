@@ -20,8 +20,6 @@ const venue = {
   publishedAt: null,
   archivedAt: null,
   pricePesos: null,
-  hourlyRatePesos: null,
-  includedHours: null,
   location: "Davao City",
   maxGuests: 120,
 };
@@ -46,9 +44,17 @@ const serviceListing = {
   collection: "services",
   description: "Full audio and stage lighting.",
   publishedAt,
-  pricePesos: 8000,
-  hourlyRatePesos: 1500,
-  includedHours: 4,
+  pricePesos: null,
+  pricing: {
+    pricingMode: "base_excess",
+    basePriceMinor: 800000,
+    includedPax: null,
+    includedMinutes: 240,
+    extraPaxRateMinor: null,
+    extraHourRateMinor: 150000,
+    maximumPax: null,
+    maximumMinutes: null,
+  },
   location: null,
   maxGuests: null,
 };
@@ -78,33 +84,6 @@ const mediaId = "88888888-8888-4888-8888-888888888888";
 
 const mediaUrl = `/v1/catalog-media/${mediaId}`;
 
-const sections = [
-  { id: "33333333-3333-4333-8333-333333333333", title: "Hall", widgets: [] },
-  { id: "44444444-4444-4444-8444-444444444444", title: "Garden", widgets: [] },
-];
-
-const serviceSections = [
-  {
-    id: "33333333-3333-4333-8333-333333333333",
-    title: "Setup",
-    widgets: [
-      {
-        id: "99999999-9999-4999-8999-999999999999",
-        type: "photo",
-        x: 0,
-        y: 0,
-        w: 12,
-        h: 5,
-        markdown: "",
-        media: { id: mediaId, source: "upload", kind: "image", url: mediaUrl },
-        alt: "Lights photo",
-        caption: "",
-        autoplay: false,
-      },
-    ],
-  },
-];
-
 const packageWithServiceRecord = {
   id: packageListing.id,
   slug: packageListing.slug,
@@ -120,40 +99,12 @@ const packageWithServiceRecord = {
   createdAt: publishedAt,
   updatedAt: publishedAt,
   publishedAt,
-  sections: [
-    {
-      id: "33333333-3333-4333-8333-333333333333",
-      title: "Included",
-      columns: 24,
-      widgets: [
-        {
-          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-          type: "service",
-          x: 0,
-          y: 0,
-          w: 12,
-          h: 5,
-          markdown: "",
-          media: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-          serviceId: serviceListing.id,
-          service: {
-            id: serviceListing.id,
-            slug: serviceListing.slug,
-            name: serviceListing.name,
-            description: serviceListing.description,
-            imageUrl: serviceListing.imageUrl,
-          },
-          serviceTerms: {
-            includedHours: 2,
-            hourlyRatePesos: 1000,
-          },
-        },
-      ],
-    },
-  ],
+  contents: {
+    inclusions: [
+      { type: "service", service_id: serviceListing.id, minutes: 120 },
+    ],
+    exclusions: [],
+  },
 };
 
 let browser, cache, server, root, container;
@@ -460,7 +411,6 @@ test("keeps private thumbnails and venue editing available from All and Venues",
     ...venue,
     fixedPricePesos: 12500,
     updatedAt: publishedAt,
-    sections,
   };
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(request.headers["X-Organizer-Slug"], organizerSlug);
@@ -476,9 +426,7 @@ test("keeps private thumbnails and venue editing available from All and Venues",
       assert.equal(payload.expectedUpdatedAt, savedVenue.updatedAt);
       assert.equal(payload.fixedPricePesos, 12500);
       assert.equal(payload.thumbnailMediaId, undefined);
-      // Stored canvas sections go back exactly as they were.
-      assert.deepEqual(payload.sections, sections);
-      savedVenue = { ...savedVenue, sections: payload.sections };
+      assert.ok(!("sections" in payload));
     }
 
     return Response.json(savedVenue);
@@ -555,7 +503,6 @@ test("creates a package and a service via setup dialog and organizer endpoints a
       return Response.json({
         ...created,
         price: body.price,
-        sections: body.sections,
         eventType: null,
         packageType: "catalog",
         customForBookingRequestId: null,
@@ -573,8 +520,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
       assert.equal(body.name, "Acoustic Duo");
       assert.equal(body.basePriceMinor, 300000);
       assert.ok(!("sections" in body));
-      assert.equal(body.fixedPricePesos, null);
-      assert.equal(body.includedHours, null);
+      assert.equal(body.pricingMode, "base_excess");
       const created = {
         ...serviceListing,
         id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -583,14 +529,17 @@ test("creates a package and a service via setup dialog and organizer endpoints a
         description: body.description,
         imageUrl: mediaUrl,
         pricePesos: null,
-        hourlyRatePesos: body.hourlyRatePesos,
-        includedHours: null,
+        pricing: {
+          ...serviceListing.pricing,
+          basePriceMinor: body.basePriceMinor,
+          includedMinutes: null,
+          extraHourRateMinor: null,
+        },
       };
       items.push(created);
 
       return Response.json({
         ...created,
-        sections: body.sections,
         eventType: null,
         createdAt: publishedAt,
         updatedAt: publishedAt,
@@ -639,10 +588,9 @@ test("edits package and service, recovers inline on failed save, retries without
     name: serviceListing.name,
     description: serviceListing.description,
     imageUrl: mediaUrl,
-    hourlyRatePesos: 1500,
-    fixedPricePesos: 8000,
-    includedHours: 4,
-    sections: structuredClone(serviceSections),
+    ...serviceListing.pricing,
+    rateUnit: null,
+    minimumPax: null,
     eventType: null,
     archivedAt: null,
     createdAt: publishedAt,
@@ -694,7 +642,7 @@ test("edits package and service, recovers inline on failed save, retries without
         pkgRecord = {
           ...pkgRecord,
           name: payload.name,
-          sections: payload.sections,
+          contents: payload.contents,
           updatedAt: "2026-12-01T02:00:00.000Z",
         };
 
@@ -725,7 +673,7 @@ test("edits package and service, recovers inline on failed save, retries without
   await mount(false);
   assert.ok(!container.querySelector("a"));
 
-  // Edit package -> verify reference picker & service terms stay organizer-scoped
+  // Edit package -> its saved contents go back unchanged
   await click(`Edit ${packageListing.name}`);
   const pkgNameInput = document.querySelector("input[data-editor-name]");
   assert.equal(pkgNameInput.value, packageListing.name);
@@ -757,6 +705,7 @@ test("edits package and service, recovers inline on failed save, retries without
   await click("Save changes");
   assert.ok(!document.querySelector("dialog[open]"));
   assert.equal(putPackageCount, 2);
+  assert.deepEqual(pkgRecord.contents, packageWithServiceRecord.contents);
   assert.ok(cardByTitle("Updated Reception"));
 
   // Cancel service edit leaves saved card intact

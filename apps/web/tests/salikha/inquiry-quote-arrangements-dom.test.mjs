@@ -127,8 +127,6 @@ function item(type, name, fixedPriceMinor, fields = {}) {
     venueId: type === "venue" ? id : null,
     serviceId: type === "service" ? serviceId : null,
     fixedPriceMinor,
-    hourlyRateMinor: null,
-    includedHours: null,
     totalHours: null,
     sortOrder: 0,
     ...fields,
@@ -152,7 +150,6 @@ function preparedDay(day, estimates = []) {
           description: "Garden reception",
           imageUrl: "/test-media/garden-package.jpg",
           eventType: null,
-          sections: [],
           packageType: "catalog",
           updatedAt: inquiry.updatedAt,
         }
@@ -616,9 +613,7 @@ test("revision preserves the exact original customer version and the history dia
 
 test("each day's package, venue, hours and adjustments appear in its own sent total", async () => {
   const packageLine = item("package", "Garden package", 1500000);
-  const dj = item("service", "DJ", 500000, {
-    hourlyRateMinor: 50000,
-    includedHours: 4,
+  const dj = item("service", "DJ", 600000, {
     totalHours: 6,
     sortOrder: 2,
   });
@@ -630,7 +625,10 @@ test("each day's package, venue, hours and adjustments appear in its own sent to
   const next = preparedDay(nextDay, [
     [{ ...packageLine, id: randomUUID(), fixedPriceMinor: 1200000 }, 1200000],
     [item("venue", "Rooftop Hall", 450000, { sortOrder: 1 }), 450000],
-    [{ ...dj, id: randomUUID(), totalHours: 3 }, 500000],
+    [
+      { ...dj, id: randomUUID(), fixedPriceMinor: 500000, totalHours: 3 },
+      500000,
+    ],
   ]);
   first.sendResults.push({
     amounts: [1500000, 700000, 600000, 50000, 100000],
@@ -686,11 +684,11 @@ test("each day's package, venue, hours and adjustments appear in its own sent to
     sent.map(({ items }) => {
       const service = items.find(({ type }) => type === "service");
 
-      return [service.serviceId, service.includedHours, service.totalHours];
+      return [service.serviceId, service.fixedPriceMinor, service.totalHours];
     }),
     [
-      [serviceId, 4, 6],
-      [serviceId, 4, 3],
+      [serviceId, 600000, 6],
+      [serviceId, 500000, 3],
     ],
   );
   assert.deepEqual(

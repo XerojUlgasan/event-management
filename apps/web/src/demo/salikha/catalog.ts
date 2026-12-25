@@ -1,4 +1,3 @@
-import type { CatalogSection } from "@event-management/contracts/catalog";
 import type { DemoOrganizer } from "./organizers";
 
 export const storefrontCollections = {
@@ -16,7 +15,6 @@ export type DemoListing = {
   description: string;
   image: string;
   summary?: string;
-  sections?: CatalogSection[];
 };
 
 const catalogs: Record<string, Record<DemoCollection, DemoListing[]>> = {

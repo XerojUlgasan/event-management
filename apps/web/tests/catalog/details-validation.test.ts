@@ -14,16 +14,14 @@ const packageContent: PackageContent = {
   description: "",
   maxGuests: 100,
   price: { kind: "fixed", currency: "PHP", amountMinor: 2500000 },
-  sections: [],
 };
 
 const serviceContent: ServiceContent = {
   name: "Event host",
   description: "Hosting for your event.",
-  hourlyRatePesos: 500,
-  fixedPricePesos: null,
-  includedHours: null,
-  sections: [],
+  pricingMode: "rate",
+  rateUnit: "hour",
+  basePriceMinor: 50000,
 };
 
 test("package setup accepts an optional description and rejects missing essentials", () => {

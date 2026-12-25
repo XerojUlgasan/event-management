@@ -265,8 +265,7 @@ function VenueFields({
             }
             onChange={(hours) =>
               set({
-                includedMinutes:
-                  hours === null ? null : Math.round(hours * 60),
+                includedMinutes: hours === null ? null : Math.round(hours * 60),
               })
             }
           />
@@ -340,8 +339,6 @@ export function VenueEditor({
     cleanupMinutes: venue?.cleanupMinutes ?? undefined,
     houseRules: venue?.houseRules ?? [],
     published: Boolean(venue?.publishedAt),
-    // Required by the write schema; passed back exactly as stored.
-    sections: venue?.sections ?? [],
   }));
 
   const gallery = useGallery(venue, organizerSlug);

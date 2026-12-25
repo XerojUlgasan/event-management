@@ -180,29 +180,10 @@ function seedQuoteCatalog(
   const dj = { id: randomUUID(), name: `DJ ${suffix}` };
   const unpriced = { id: randomUUID(), name: `Unpriced ${suffix}` };
   const pkg = { id: randomUUID(), name: `Reception ${suffix}` };
-  const canvas = [
-    {
-      id: randomUUID(),
-      title: "Included services",
-      widgets: [
-        {
-          id: randomUUID(),
-          type: "service",
-          serviceId: host.id,
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 4,
-          markdown: "",
-          mediaId: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-          serviceTerms: { includedHours: 2, hourlyRatePesos: 750 },
-        },
-      ],
-    },
-  ];
+  const contents = {
+    inclusions: [{ type: "service", service_id: host.id, minutes: 120 }],
+    exclusions: [],
+  };
 
   // Global catalog writes are unavailable in the seeded multi-organizer room.
   // Seed catalog parents locally and exercise the inquiry/quote API below.
@@ -228,19 +209,20 @@ function seedQuoteCatalog(
       `--set=unpriced_name=${unpriced.name}`,
       `--set=package_id=${pkg.id}`,
       `--set=package_name=${pkg.name}`,
-      `--set=canvas=${JSON.stringify(canvas)}`,
+      `--set=contents=${JSON.stringify(contents)}`,
     ],
     {
       input: `
 BEGIN;
 INSERT INTO services
-  (id, organizer_id, name, slug, description, fixed_price_pesos, hourly_rate_pesos, included_hours)
+  (id, organizer_id, name, slug, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor)
 VALUES
-  (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 5000, 750, 2),
-  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 5000, 500, 4),
-  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', NULL, NULL, NULL);
-INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, canvas)
-VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 100, 15000, :'canvas'::jsonb);
+  (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 'base_excess', 500000, 120, 75000),
+  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 'base_excess', 500000, 240, 50000),
+  -- Requested hours exceed the included hour and no excess rate is set.
+  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', 'base_excess', 500000, 60, NULL);
+INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, contents)
+VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 100, 15000, :'contents'::jsonb);
 COMMIT;
 `,
     },
@@ -310,26 +292,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
             fixedPricePesos: price,
             thumbnailMediaId: media.id,
             published: true,
-            sections: [
-              {
-                id: randomUUID(),
-                title: "",
-                widgets: [
-                  {
-                    id: randomUUID(),
-                    type: "photo",
-                    x: 0,
-                    y: 0,
-                    w: 12,
-                    h: 6,
-                    markdown: "",
-                    media,
-                    alt: "Wedding fixture photo",
-                    caption: "",
-                  },
-                ],
-              },
-            ],
           },
         }),
       );

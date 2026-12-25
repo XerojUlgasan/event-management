@@ -31,7 +31,6 @@ const blank = (): PackageContent => ({
   description: "",
   maxGuests: 100,
   price: { kind: "fixed", currency: "PHP", amountMinor: 0 },
-  sections: [],
   eventType: null,
   contents: { inclusions: [], exclusions: [] },
   addons: [],
@@ -42,8 +41,6 @@ const toContent = (item: AdminPackage): PackageContent => ({
   description: item.description,
   maxGuests: item.maxGuests,
   price: item.price,
-  // Required by the write schema; passed back exactly as stored.
-  sections: item.sections,
   eventType: item.eventType ?? null,
   durationMinutes: item.durationMinutes ?? null,
   defaultDownPaymentMinor: item.defaultDownPaymentMinor ?? null,
@@ -67,9 +64,8 @@ const previewDetails = (
             type: "service" as const,
             serviceId: inclusion.service_id,
             name:
-              references?.services.find(
-                ({ id }) => id === inclusion.service_id,
-              )?.name ?? null,
+              references?.services.find(({ id }) => id === inclusion.service_id)
+                ?.name ?? null,
             slug: null,
             imageUrl: null,
             pax: inclusion.pax,
@@ -110,9 +106,7 @@ export function PackageCard({
         },
         { label: "Maximum guests", value: `Up to ${item.maxGuests} guests` },
       ]}
-      eventTypeBadge={
-        item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null
-      }
+      eventTypeBadge={item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null}
       action={action}
     />
   );
@@ -273,17 +267,11 @@ export function PackageEditor({
                   {...props}
                   privateProposal={!!saveCustom}
                   photos={
-                    <CatalogPhotosField
-                      gallery={gallery}
-                      name={content.name}
-                    />
+                    <CatalogPhotosField gallery={gallery} name={content.name} />
                   }
                 />
               ) : tab === "inclusions" ? (
-                <PackageInclusionsFields
-                  {...props}
-                  references={references}
-                />
+                <PackageInclusionsFields {...props} references={references} />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />
               ) : (

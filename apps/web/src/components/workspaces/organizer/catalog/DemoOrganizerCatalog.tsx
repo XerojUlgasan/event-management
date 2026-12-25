@@ -1,8 +1,6 @@
 import { useState } from "react";
 import {
   Button,
-  CatalogCanvas,
-  CatalogSections,
   FormField,
   Input,
   Panel,
@@ -11,7 +9,6 @@ import {
   Textarea,
   useNotifications,
 } from "@event-management/ui";
-import type { CatalogSection } from "@event-management/contracts/catalog";
 import {
   getDemoListings,
   storefrontCollections,
@@ -26,7 +23,6 @@ import {
 import { CatalogCard } from "../../../catalog/CatalogCard";
 import { CatalogCreateDialog } from "../../../catalog/CatalogCreateDialog";
 import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
-import { newCatalogSection } from "../../../catalog/catalog-section-utils";
 
 const categories = Object.keys(storefrontCollections) as DemoCollection[];
 
@@ -38,7 +34,6 @@ type ListingDraft = {
   description: string;
   image: string;
   summary: string;
-  sections: CatalogSection[];
 };
 
 type Edit = {
@@ -147,9 +142,6 @@ export function DemoOrganizerCatalog({
         description: listing?.description ?? "",
         image: listing?.image ?? organizer.image,
         summary: listing?.summary ?? "",
-        sections: listing?.sections?.length
-          ? listing.sections
-          : [newCatalogSection()],
       },
       stage: listing ? "editor" : "details",
     });
@@ -275,7 +267,6 @@ export function DemoOrganizerCatalog({
                 description: draft.description.trim(),
                 image: draft.image,
                 summary: draft.summary.trim() || undefined,
-                sections: draft.sections,
               },
               edit.slug,
             );
@@ -307,27 +298,17 @@ export function DemoOrganizerCatalog({
             </section>
           )}
           renderPreview={(draft) => (
-            <div className="demo-stack">
-              <CatalogCard
-                image={draft.image}
-                eyebrow={storefrontCollections[draft.collection]}
-                title={draft.name}
-                description={draft.description}
-                metadata={
-                  draft.summary
-                    ? [{ label: "Sample price", value: draft.summary }]
-                    : []
-                }
-              />
-              <CatalogCanvas>
-                <div className="catalog-detail-intro">
-                  <h2>{draft.name}</h2>
-                  <p>{draft.description}</p>
-                  {draft.summary && <p>{draft.summary}</p>}
-                </div>
-                <CatalogSections sections={draft.sections} />
-              </CatalogCanvas>
-            </div>
+            <CatalogCard
+              image={draft.image}
+              eyebrow={storefrontCollections[draft.collection]}
+              title={draft.name}
+              description={draft.description}
+              metadata={
+                draft.summary
+                  ? [{ label: "Sample price", value: draft.summary }]
+                  : []
+              }
+            />
           )}
         />
       )}

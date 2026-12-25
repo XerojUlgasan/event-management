@@ -48,8 +48,6 @@ const item = {
   name: "Flowers",
   description: "Flowers",
   fixedPriceMinor: 5000,
-  includedHours: null,
-  hourlyRateMinor: null,
   totalHours: null,
   sortOrder: 0,
   amountMinor: 5000,
@@ -337,8 +335,6 @@ test("package history shows names and falls back without exposing actor IDs", as
     name: "Package",
     maxGuests: 50,
     price: { amountMinor: 10000 },
-    sections: [],
-    addonServices: [],
   };
   scenario = {
     packageHistory: [

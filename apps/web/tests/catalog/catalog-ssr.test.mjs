@@ -14,11 +14,10 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 
 let server,
   cacheDir,
-  canvas,
+  content,
   publicDetails,
   publicPackage,
   publicCards,
-  ui,
   markdownUi,
   scrollLock;
 
@@ -46,7 +45,7 @@ before(async () => {
   scrollLock = await server.ssrLoadModule(
     "/src/components/catalog/catalog-scroll-lock.ts",
   );
-  canvas = await server.ssrLoadModule(
+  content = await server.ssrLoadModule(
     "/src/components/catalog/CatalogContent.tsx",
   );
   publicDetails = await server.ssrLoadModule(
@@ -62,15 +61,6 @@ before(async () => {
     await server.ssrLoadModule("/src/lib/server/catalog/load-catalog.ts"));
   publicCards = await server.ssrLoadModule(
     "/src/components/public/catalog/CatalogCards.tsx",
-  );
-  ui = await server.ssrLoadModule(
-    "/@fs" +
-      fileURLToPath(
-        new URL(
-          "../../../../packages/ui/src/organisms/CatalogCanvas.tsx",
-          import.meta.url,
-        ),
-      ),
   );
   markdownUi = await server.ssrLoadModule(
     "/@fs" +
@@ -164,73 +154,25 @@ test("native service GET drops stale bounds and cursor links retain only applied
   }
 });
 
-const video = (id, autoplay) => ({
-  id,
-  type: "video",
-  x: 0,
-  y: 5,
-  w: 6,
-  h: 5,
-  markdown: "",
-  media: { kind: "video", source: "upload", url: "/v1/catalog-media/video" },
-  alt: "",
-  caption: "Film caption",
-  autoplay,
-});
-
-const photo = {
-  id: "photo",
-  type: "photo",
-  x: 0,
-  y: 0,
-  w: 6,
-  h: 5,
-  markdown: "",
-  media: { kind: "image", source: "sample", url: "/images/wedding.jpg" },
-  alt: "Table setting",
-  caption: "Photo caption",
-  autoplay: false,
-};
-
 const markdown = {
-  id: "markdown",
-  type: "markdown",
-  x: 6,
-  y: 0,
-  w: 6,
-  h: 5,
-  media: null,
-  alt: "",
-  caption: "",
-  autoplay: false,
-  markdown:
+  source:
     "# Heading\n\n*italic* and **bold**\n\n- First item\n- Second item\n\n[Safe link](https://example.com)\n\n| Name | Value |\n| --- | --- |\n| One | Two |\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))",
 };
-
-const sections = [
-  {
-    id: "section",
-    title: "A section",
-    widgets: [photo, markdown, video("on", true), video("off", false)],
-  },
-];
 
 const packageItem = {
   name: "Celebration",
   description: "Package summary",
   maxGuests: 120,
   price: { kind: "fixed", currency: "PHP", amountMinor: 125000 },
-  sections,
   slug: "celebration",
 };
 
 const service = {
   name: "Catering",
   description: "Service **summary**",
-  hourlyRatePesos: 321,
-  fixedPricePesos: null,
-  includedHours: null,
-  sections,
+  pricingMode: "rate",
+  rateUnit: "hour",
+  basePriceMinor: 32100,
 };
 
 test("public package renders the structured detail with the booking action", () => {
@@ -245,7 +187,7 @@ test("public package renders the structured detail with the booking action", () 
   });
   assert.equal(
     actual,
-    render(canvas.PackageDetail, { item: packageItem, bookingAction: action }),
+    render(content.PackageDetail, { item: packageItem, bookingAction: action }),
   );
 
   for (const value of [
@@ -263,35 +205,13 @@ test("public service renders its structured detail and metadata", () => {
   const serviceHtml = render(publicDetails.PublicServiceDetail, {
     item: service,
   });
-  assert.equal(serviceHtml, render(canvas.ServiceDetail, { item: service }));
+  assert.equal(serviceHtml, render(content.ServiceDetail, { item: service }));
   assert.match(serviceHtml, /321/);
   assert.match(serviceHtml, /<strong>summary<\/strong>/);
 });
-test("catalog details never render legacy canvas sections", () => {
-  for (const [component, item] of [
-    [publicPackage.PublicPackageDetail, packageItem],
-    [publicDetails.PublicServiceDetail, service],
-  ]) {
-    const html = render(component, {
-      item: {
-        ...item,
-        sections: [
-          ...sections,
-          { id: "links", title: "Explore", widgets: [serviceWidget] },
-        ],
-      },
-    });
-
-    assert.doesNotMatch(
-      html,
-      /A section|Explore|Heading|Photo caption|Film caption|Photo booth|<video|ui-catalog-(canvas|section|widget)/,
-    );
-  }
-});
-
 test("SSR renders complete sanitized Markdown in the service description", () => {
   const html = render(publicDetails.PublicServiceDetail, {
-    item: { ...service, description: markdown.markdown },
+    item: { ...service, description: markdown.source },
   });
 
   for (const pattern of [
@@ -309,39 +229,8 @@ test("SSR renders complete sanitized Markdown in the service description", () =>
   assert.doesNotMatch(html, /<script|javascript:|onerror=/i);
 });
 
-test("shared videos keep controls and mute only when they autoplay", () => {
-  const [on, off] = ["on", "off"].map((id) =>
-    render(ui.CatalogWidgetContent, { widget: video(id, id === "on") }),
-  );
-
-  assert.match(on, /controls=""/);
-  assert.match(on, /autoPlay=""/);
-  assert.match(on, /muted=""/);
-  assert.match(on, /playsInline=""/);
-  assert.match(off, /controls=""/);
-  assert.doesNotMatch(off, /autoPlay=|muted=/);
-  assert.match(off, /playsInline=""/);
-});
-
-test("editing media retains caption and suppresses autoplay without suppressing controls", () => {
-  const html = render(ui.CatalogWidgetContent, {
-    widget: video("on", true),
-    editor: true,
-  });
-  assert.match(html, /controls=""/);
-  assert.match(html, /playsInline=""/);
-  assert.doesNotMatch(html, /autoPlay=|muted=/);
-  assert.match(html, /Film caption/);
-  const image = render(ui.CatalogWidgetContent, {
-    widget: photo,
-    editor: true,
-  });
-  assert.match(image, /alt="Table setting"/);
-  assert.match(image, /Photo caption/);
-});
-
-test("private package canvas retains description without a booking action", () => {
-  const html = render(canvas.PackageDetail, {
+test("private package detail retains description without a booking action", () => {
+  const html = render(content.PackageDetail, {
     item: packageItem,
   });
   assert.match(html, /Package summary/);
@@ -355,131 +244,35 @@ test("private package canvas retains description without a booking action", () =
 test("fixed service renders its price, included hours and excess billing terms", () => {
   const item = {
     ...service,
-    fixedPricePesos: 6000,
-    includedHours: 6,
-    hourlyRatePesos: 800,
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 600000,
+    includedMinutes: 360,
+    extraHourRateMinor: 80000,
   };
   const html = render(publicDetails.PublicServiceDetail, { item });
-  assert.equal(html, render(canvas.ServiceDetail, { item }));
+  assert.equal(html, render(content.ServiceDetail, { item }));
   assert.match(html, /<strong>₱6,000<\/strong><span>for 6 hours<\/span>/);
   assert.match(html, /Extra hour<\/dt><dd>₱800 per hour/);
   assert.match(html, /Estimate your total/);
   assert.doesNotMatch(html, /round up/);
-  const single = render(canvas.ServiceDetail, {
-    item: { ...item, includedHours: 1 },
+  const single = render(content.ServiceDetail, {
+    item: { ...item, includedMinutes: 60 },
   });
   assert.match(single, /for 1 hour</);
 });
 
-test("legacy null service rate renders safely", () => {
+test("unpriced service renders safely", () => {
   const serviceHtml = render(publicDetails.PublicServiceDetail, {
-    item: { ...service, hourlyRatePesos: null },
+    item: { ...service, basePriceMinor: null },
   });
-  assert.match(serviceHtml, /Rate on request/);
+  assert.match(serviceHtml, /Price on request/);
 });
 
-test("empty media has meaningful fallback and Markdown requests light mode", () => {
-  for (const [type, message] of [
-    ["photo", "Add a photo"],
-    ["video", "Add a video"],
-  ]) {
-    const html = render(ui.CatalogWidgetContent, {
-      widget: { ...photo, type, media: null },
-    });
-    assert.ok(html.includes(message));
-    assert.doesNotMatch(html, /<img|<video/);
-  }
-
+test("Markdown requests light mode", () => {
   const html = render(markdownUi.Markdown, { source: "**Light content**" });
   assert.match(html, /data-color-mode="light"/);
   assert.match(html, /<strong>Light content<\/strong>/);
-});
-
-test("an editor media chooser retains the shared caption", () => {
-  const html = render(ui.CatalogWidgetContent, {
-    widget: { ...photo, media: null },
-    editor: true,
-    mediaPlaceholder: createElement(
-      "button",
-      { type: "button", className: "ui-catalog-empty" },
-      "Choose photo",
-    ),
-  });
-  assert.match(html, /<button[^>]*>Choose photo<\/button>/);
-  assert.match(html, /Photo caption/);
-  assert.doesNotMatch(html, /<img/);
-});
-
-const serviceWidget = {
-  ...photo,
-  id: "service-widget",
-  type: "service",
-  media: null,
-  caption: "Ask us about a photo booth for your event.",
-  serviceId: "photo-booth",
-  service: {
-    id: "photo-booth",
-    slug: "photo-booth",
-    name: "Photo booth",
-    description: "Portraits for your guests",
-    imageUrl: "/images/wedding.jpg",
-  },
-};
-
-test("linked service cards keep their link, caption and image", () => {
-  const card = render(ui.CatalogWidgetContent, { widget: serviceWidget });
-  assert.match(card, /Photo booth/);
-  assert.match(card, /Portraits for your guests/);
-  assert.match(card, /href="\/services\/photo-booth"/);
-  assert.match(card, /Ask us about a photo booth for your event/);
-  assert.match(card, /src="\/images\/wedding.jpg"/);
-  assert.doesNotMatch(card, /₱|\b(?:PHP|hour|rate|price)\b/i);
-});
-
-test("service card uses one whole-card action for public and workspace contexts", () => {
-  const publicCard = render(ui.CatalogWidgetContent, { widget: serviceWidget });
-  assert.match(
-    publicCard,
-    /<a\b[^>]*href="\/services\/photo-booth"[^>]*>[\s\S]*<img[\s\S]*Photo booth[\s\S]*Portraits for your guests[\s\S]*Ask us about[\s\S]*<\/a>/,
-  );
-  assert.equal((publicCard.match(/<a\b/g) ?? []).length, 1);
-
-  const workspaceCard = render(ui.CatalogWidgetContent, {
-    widget: serviceWidget,
-    onOpenService: () => {},
-  });
-
-  assert.match(
-    workspaceCard,
-    /<button\b[^>]*type="button"[^>]*>[\s\S]*<img[\s\S]*Photo booth[\s\S]*Ask us about[\s\S]*<\/button>/,
-  );
-  assert.doesNotMatch(workspaceCard, /<a\b/);
-});
-
-test("service editor content has no nested link and preserves captions and unavailable states", () => {
-  const html = render(ui.CatalogWidgetContent, {
-    widget: serviceWidget,
-    editor: true,
-  });
-  assert.match(html, /Photo booth/);
-  assert.match(html, /Ask us about/);
-  assert.doesNotMatch(html, /<a\b|<button\b/);
-  const unavailable = render(ui.CatalogWidgetContent, {
-    widget: { ...serviceWidget, service: null },
-  });
-  assert.match(unavailable, /This service is unavailable/);
-  assert.doesNotMatch(unavailable, /Photo booth|<a\b|<button\b|<img\b/);
-  const empty = render(ui.CatalogWidgetContent, {
-    widget: { ...serviceWidget, service: null, serviceId: null },
-    editor: true,
-    servicePlaceholder: createElement(
-      "button",
-      { type: "button" },
-      "Choose a service",
-    ),
-  });
-  assert.match(empty, /<button[^>]*>Choose a service<\/button>/);
-  assert.match(empty, /Ask us about/);
 });
 
 test("stacked catalog scroll locks restore the original overflow in either close order", () => {
@@ -506,80 +299,6 @@ test("stacked catalog scroll locks restore the original overflow in either close
   }
 });
 
-const packageWidget = {
-  ...photo,
-  id: "package-widget",
-  type: "package",
-  media: null,
-  caption: "Explore this arrangement with our team.",
-  packageId: "celebration",
-  package: {
-    id: "celebration",
-    slug: "celebration",
-    name: "Celebration package",
-    description: "A thoughtful setting for your celebration",
-    imageUrl: "/images/wedding.jpg",
-  },
-};
-
-test("linked package cards keep their link without prices or inclusion claims", () => {
-  const card = render(ui.CatalogWidgetContent, { widget: packageWidget });
-  assert.match(card, /Celebration package/);
-  assert.match(card, /A thoughtful setting for your celebration/);
-  assert.match(card, /href="\/packages\/celebration"/);
-  assert.match(card, /Explore this arrangement with our team/);
-  assert.match(card, /src="\/images\/wedding.jpg"/);
-  assert.doesNotMatch(card, /Included|Optional|additional charge/);
-  assert.doesNotMatch(card, /₱|\b(?:PHP|hour|rate|price)\b/i);
-});
-test("package cards use a single whole-card action and inert editor or unavailable content", () => {
-  const publicCard = render(ui.CatalogWidgetContent, { widget: packageWidget });
-  assert.match(
-    publicCard,
-    /<a\b[^>]*href="\/packages\/celebration"[^>]*>[\s\S]*<img[\s\S]*Celebration package[\s\S]*Explore this arrangement[\s\S]*<\/a>/,
-  );
-  assert.equal((publicCard.match(/<a\b/g) ?? []).length, 1);
-
-  const workspace = render(ui.CatalogWidgetContent, {
-    widget: packageWidget,
-    onOpenPackage: () => {},
-  });
-
-  assert.match(
-    workspace,
-    /<button\b[^>]*aria-label="View package: Celebration package"/,
-  );
-  assert.doesNotMatch(workspace, /<a\b/);
-
-  const editor = render(ui.CatalogWidgetContent, {
-    widget: packageWidget,
-    editor: true,
-    onOpenPackage: () => {},
-  });
-
-  assert.doesNotMatch(editor, /<a\b|<button\b/);
-  const unavailable = render(ui.CatalogWidgetContent, {
-    widget: { ...packageWidget, package: null },
-  });
-  assert.match(unavailable, /This package is unavailable/);
-  assert.doesNotMatch(unavailable, /<a\b|<button\b/);
-  assert.match(
-    render(ui.CatalogWidgetContent, {
-      widget: { ...packageWidget, package: null, packageId: null },
-    }),
-    /Choose a package/,
-  );
-  assert.doesNotMatch(
-    render(ui.CatalogWidgetContent, {
-      widget: {
-        ...packageWidget,
-        package: { ...packageWidget.package, imageUrl: null },
-      },
-    }),
-    /<img/,
-  );
-});
-
 test("published storefront cards open their listing under the selected organizer", async () => {
   const { OrganizerCatalogCards } = await server.ssrLoadModule(
     "/src/components/catalog/OrganizerCatalogCards.tsx",
@@ -603,9 +322,18 @@ test("published storefront cards open their listing under the selected organizer
                 name: "Celebration",
                 description: "An outdoor celebration.",
                 imageUrl: "/images/hero.jpg",
-                pricePesos: 1500,
-                hourlyRatePesos: 1000,
-                includedHours: 2,
+                ...(collection === "services"
+                  ? {
+                      pricePesos: null,
+                      pricing: {
+                        pricingMode: "fixed",
+                        basePriceMinor: 150000,
+                        includedPax: null,
+                        includedMinutes: null,
+                        extraHourRateMinor: null,
+                      },
+                    }
+                  : { pricePesos: 1500 }),
                 maxGuests: 45,
                 location: "Davao City",
               },
@@ -715,18 +443,15 @@ test("discovery interleaves organizers, keeps successful catalogs, and skips rem
   );
 });
 
-test("service listing prices read structured terms before legacy fields", async () => {
+test("service listing prices read structured terms", async () => {
   const { organizerListingPrice } = await server.ssrLoadModule(
     "/src/lib/utils/catalog/organizer-catalog.ts",
   );
 
-  const price = (pricing, legacy) =>
+  const price = (pricing) =>
     organizerListingPrice({
       collection: "services",
       pricePesos: null,
-      hourlyRatePesos: null,
-      includedHours: null,
-      ...legacy,
       pricing: pricing && {
         includedPax: null,
         includedMinutes: null,
@@ -750,7 +475,6 @@ test("service listing prices read structured terms before legacy fields", async 
     "₱6,000 for 50 guests or 4 hours",
   );
   assert.equal(price({ ...base, extraHourRateMinor: 600000 }), "₱6,000 / hour");
-  assert.equal(price(undefined, { hourlyRatePesos: 800 }), "₱800 / hour");
   assert.equal(price(undefined), "Rate on request");
 });
 
@@ -848,15 +572,6 @@ test("public catalog thumbnails use the brand for absent images and retain dedic
     );
     assert.match(dedicated, /ui-catalog-thumbnail-brand/);
   }
-
-  const reference = render(ui.CatalogWidgetContent, {
-    widget: {
-      ...serviceWidget,
-      service: { ...serviceWidget.service, imageUrl: null },
-    },
-  });
-  assert.match(reference, /ui-catalog-thumbnail-brand/);
-  assert.doesNotMatch(reference, /data-catalog-thumbnail-image/);
 });
 
 test("public cards with matching slugs load each selected listing by ID", async (t) => {
@@ -944,7 +659,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
       { id: "g", label: "Extra guest", unit: "guest", priceMinor: 85000 },
     ],
   };
-  const html = render(canvas.PackageDetail, { item });
+  const html = render(content.PackageDetail, { item });
 
   for (const pattern of [
     /18th birthday package/,
@@ -974,14 +689,14 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   // The estimate action only exists when the page can actually book.
   assert.doesNotMatch(html, /Inquire with this estimate/);
   assert.match(
-    render(canvas.PackageDetail, {
+    render(content.PackageDetail, {
       item,
       bookingAction: createElement("a", { href: "/book" }, "Book now"),
     }),
     /Inquire with this estimate/,
   );
 
-  const preview = render(canvas.PackageDetail, { item, preview: true });
+  const preview = render(content.PackageDetail, { item, preview: true });
   assert.match(preview, /Dinner catering/);
   assert.doesNotMatch(
     preview,
@@ -990,7 +705,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
 });
 
 test("service detail estimates a per-guest rate from the minimum", () => {
-  const html = render(canvas.ServiceDetail, {
+  const html = render(content.ServiceDetail, {
     item: {
       ...service,
       category: "catering",
@@ -1016,7 +731,7 @@ test("service detail estimates a per-guest rate from the minimum", () => {
 });
 
 test("venue detail shows access, house rules and an overtime estimate", () => {
-  const html = render(canvas.VenueDetail, {
+  const html = render(content.VenueDetail, {
     item: {
       name: "The Grand Ballroom",
       description: "A bright hall",
@@ -1045,18 +760,4 @@ test("venue detail shows access, house rules and an overtime estimate", () => {
     /₱45,000 \+ 0 × ₱4,500 overtime/,
   ])
     assert.match(html, pattern);
-});
-
-test("unavailable shared service preserves package-owned included terms", () => {
-  const widget = {
-    ...serviceWidget,
-    service: null,
-    serviceTerms: { includedHours: 6, hourlyRatePesos: 1250 },
-  };
-  const html = render(ui.CatalogWidgetContent, {
-    widget,
-    includedService: true,
-  });
-  assert.match(html, /This service is unavailable/);
-  assert.match(html, /Included · 6 hours included · ₱1,250 \/ additional hour/);
 });

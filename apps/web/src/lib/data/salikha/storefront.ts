@@ -19,8 +19,6 @@ export type StorefrontListing = Pick<
       | "location"
       | "maxGuests"
       | "pricePesos"
-      | "hourlyRatePesos"
-      | "includedHours"
       | "includedServiceIds"
       | "pricingMode"
       | "pricing"

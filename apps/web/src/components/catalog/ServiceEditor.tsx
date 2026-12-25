@@ -17,50 +17,35 @@ import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import { ServiceDetail } from "./CatalogContent";
 import { CatalogPhotosField } from "./CatalogPhotosField";
-import {
-  baseExcessUnit,
-  ServiceDetailsFields,
-} from "./ServiceDetailsFields";
+import { baseExcessUnit, ServiceDetailsFields } from "./ServiceDetailsFields";
 
 const content = (version: AdminService | null): ServiceContent => ({
   name: version?.name ?? "",
   description: version?.description ?? "",
-  hourlyRatePesos: version?.hourlyRatePesos ?? null,
-  fixedPricePesos: version?.fixedPricePesos ?? null,
-  includedHours: version?.includedHours ?? null,
-  // The editor never writes canvas sections.
-  sections: [],
   eventType: version?.eventType ?? null,
   category: version?.category ?? null,
   providerType: version?.providerType ?? "in_house",
   availableQuantity: version?.availableQuantity ?? null,
   availableUnit: version?.availableUnit ?? null,
   minimumLeadDays: version?.minimumLeadDays,
-  // Legacy services carry only whole-peso rates; show them as structured terms.
   ...(version ? serviceTerms(version) : {}),
 });
 
-/** Request body: no canvas, and only the fields the chosen pricing uses. */
+/** Request body with only the fields the chosen pricing uses. */
 function writable(
   form: ServiceContent,
   galleryMediaIds: string[] | undefined,
 ): ServiceContent {
-  const { sections: _sections, ...fields } = form;
   const mode = form.pricingMode ?? "base_excess";
   const rateUnit = mode === "rate" ? (form.rateUnit ?? "pax") : null;
 
   return {
-    ...fields,
+    ...form,
     pricingMode: mode,
     rateUnit,
     minimumPax: rateUnit === "pax" ? (form.minimumPax ?? null) : null,
-    // Structured terms are authoritative; keep legacy mirrors clear so stale
-    // whole-peso rates cannot contradict the new pricing fields.
-    hourlyRatePesos: null,
-    fixedPricePesos: null,
-    includedHours: null,
     ...(galleryMediaIds ? { galleryMediaIds } : {}),
-  } as ServiceContent;
+  };
 }
 
 function serviceMetadata(item: ServiceContent) {
@@ -86,9 +71,7 @@ export function ServiceCard({
       title={item.name || "Untitled service"}
       description={item.description}
       metadata={serviceMetadata(item)}
-      eventTypeBadge={
-        item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null
-      }
+      eventTypeBadge={item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null}
       action={action}
     />
   );
@@ -148,7 +131,7 @@ export function ServiceEditor({
       renderPreview={(form) => (
         <ServiceDetail
           preview
-          item={{ ...writable(form, undefined), sections: [], ...gallery.preview }}
+          item={{ ...writable(form, undefined), ...gallery.preview }}
         />
       )}
     />
