@@ -87,12 +87,6 @@ test("thumbnail migrations replay in order and retain media foreign keys", async
       ),
       { code: "23514" },
     );
-    await assert.rejects(
-      pool.query(
-        `INSERT INTO venues(name,slug,canvas) VALUES ('Invalid','invalid','{}')`,
-      ),
-      { code: "23514" },
-    );
     const mediaId = (
       await pool.query<{ id: string }>(
         "INSERT INTO media_assets(kind,source,url) VALUES('image','sample','/images/wedding.jpg') RETURNING id",

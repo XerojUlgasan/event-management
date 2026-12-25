@@ -16,7 +16,6 @@ const organizers = [
     slug: "styled-by-amac",
     name: "Styled by AMAC",
     adminEmail: organizerAdminEmails.amac,
-    legacyAdminEmail: "amac-admin@salikha.example.test",
     adminName: "Isabel Navarro",
   },
   {
@@ -24,7 +23,6 @@ const organizers = [
     slug: "dapithapon-coastal-events",
     name: "Dapithapon Coastal Events",
     adminEmail: organizerAdminEmails.dapithapon,
-    legacyAdminEmail: "dapithapon-admin@salikha.example.test",
     adminName: "Rafael de Vera",
   },
   {
@@ -32,7 +30,6 @@ const organizers = [
     slug: "luntian-studio-events",
     name: "Luntian Studio Events",
     adminEmail: organizerAdminEmails.luntian,
-    legacyAdminEmail: "luntian-admin@salikha.example.test",
     adminName: "Mika Santos",
   },
 ];
@@ -56,9 +53,9 @@ const customerNames = [
   "Bea Ramos",
 ];
 
-async function seedAccount(db: SeedDb, account: Account, legacyEmail: string) {
-  // The original email is part of the stable ID referenced by fixture data.
-  const id = scenarioId(`rollout:account:${legacyEmail}`);
+async function seedAccount(db: SeedDb, account: Account) {
+  // The fixture email is part of the stable account ID.
+  const id = scenarioId(`rollout:account:${account.email}`);
   const columns = ["id", "email", "role", "display_name"] as const;
   const stored = await db
     .selectFrom("users")
@@ -70,23 +67,7 @@ async function seedAccount(db: SeedDb, account: Account, legacyEmail: string) {
     if (stored.role !== account.role)
       throw new Error(`Rollout account role has changed: ${account.email}`);
 
-    if (stored.email !== legacyEmail) return { ...stored, inserted: false };
-
-    // Upgrade only untouched legacy addresses. The unique email indexes
-    // reject collisions and the seed transaction rolls back.
-    const updated = await db
-      .updateTable("users")
-      .set({
-        email: account.email,
-        password_hash: await hashPassword(fixtures.password),
-      })
-      .where("id", "=", id)
-      .where("email", "=", legacyEmail)
-      .where("role", "=", account.role)
-      .returning(columns)
-      .executeTakeFirstOrThrow();
-
-    return { ...updated, inserted: false };
+    return { ...stored, inserted: false };
   }
 
   const password_hash = await hashPassword(fixtures.password);
@@ -112,29 +93,21 @@ export async function seedRollout(db: SeedDb) {
     db,
   );
 
-  const platformAdmin = await seedAccount(
-    db,
-    {
-      email: platformAdminEmail,
-      display_name: "SALIKHA Platform Admin",
-      role: "super_admin",
-    },
-    "super-admin@salikha.example.test",
-  );
+  const platformAdmin = await seedAccount(db, {
+    email: platformAdminEmail,
+    display_name: "SALIKHA Platform Admin",
+    role: "super_admin",
+  });
   const admins = [];
 
   // Check account/organizer collisions before committing any object writes.
   for (const organizer of organizers) {
     const { id, slug, name } = organizer;
-    const admin = await seedAccount(
-      db,
-      {
-        email: organizer.adminEmail,
-        display_name: organizer.adminName,
-        role: "admin",
-      },
-      organizer.legacyAdminEmail,
-    );
+    const admin = await seedAccount(db, {
+      email: organizer.adminEmail,
+      display_name: organizer.adminName,
+      role: "admin",
+    });
     await db
       .insertInto("organizers")
       .values({ id, slug, name, published_at: new Date() })
@@ -177,15 +150,11 @@ export async function seedRollout(db: SeedDb) {
 
   for (const [index, name] of customerNames.entries()) {
     customers.push(
-      await seedAccount(
-        db,
-        {
-          email: customerEmails[index],
-          display_name: name,
-          role: "customer",
-        },
-        `customer${String(index + 1).padStart(2, "0")}@salikha.example.test`,
-      ),
+      await seedAccount(db, {
+        email: customerEmails[index],
+        display_name: name,
+        role: "customer",
+      }),
     );
   }
 
