@@ -168,9 +168,8 @@ test("OrganizerSetupAuth opens AuthDialog in place, handles close/reopen, and co
           }),
         ),
       );
-      assert.equal(
-        container.querySelector('[role="dialog"]'),
-        null,
+      assert.ok(
+        !container.querySelector('[role="dialog"]'),
         `${item.name}: dialog should close`,
       );
       const reopen = container.querySelector("button");

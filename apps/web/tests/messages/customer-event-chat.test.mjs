@@ -384,8 +384,8 @@ test("Event details loads scoped preparation, discards late responses, and retri
   assert.doesNotMatch(document.body.textContent, /Previous chat/);
 
   await select(2);
-  assert.equal(customerPreparation(), null);
-  assert.equal(detailsButton(), null);
+  assert.ok(!customerPreparation());
+  assert.ok(!detailsButton());
   assert.deepEqual(calls, ["chat-0", "chat-1"]);
 
   await act(async () =>
@@ -399,7 +399,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
     "Event details",
   );
   await click(document.querySelector(".conversation-context-error button"));
-  assert.equal(document.activeElement, customerPreparation());
+  assert.ok(document.activeElement === customerPreparation());
   assert.deepEqual(
     [...customerPreparation().querySelectorAll("h4")].map(
       (section) => section.textContent,
@@ -413,7 +413,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
   assert.deepEqual(calls, ["chat-0", "chat-1", "chat-1", "chat-1"]);
 
   await click(document.querySelector('button[aria-label="Close panel"]'));
-  assert.equal(customerPreparation(), null);
+  assert.ok(!customerPreparation());
   await select(0);
   await click(detailsButton());
   const preparation = customerPreparation();
@@ -429,6 +429,6 @@ test("Event details loads scoped preparation, discards late responses, and retri
     [...preparation.querySelectorAll("h5 time")].map((date) => date.dateTime),
     ["2027-02-05", "2027-02-06"],
   );
-  assert.equal(preparation.querySelector("button"), null);
+  assert.ok(!preparation.querySelector("button"));
   assert.deepEqual(calls, ["chat-0", "chat-1", "chat-1", "chat-1", "chat-0"]);
 });

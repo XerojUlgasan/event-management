@@ -346,9 +346,9 @@ test("workspace sidebar and Back retain the unsaved business-information form", 
   await act(async () => window.history.back());
   await flush();
   assert.equal(window.location.pathname, "/app/business-information");
-  assert.equal(emailInput(), input, "Back reuses the same form");
+  assert.ok(emailInput() === input, "Back reuses the same form");
   assert.equal(emailInput().value, "unsaved@example.test");
-  assert.equal(input.closest("[hidden]"), null);
+  assert.ok(!input.closest("[hidden]"));
   assert.equal(
     requests.filter(
       (request) =>
@@ -470,7 +470,7 @@ test("editor shows only the simplified field set with no FAQ or link repeaters",
   );
 
   assert.equal(footerLink?.textContent.trim(), "View website footer");
-  assert.equal(document.querySelector('a[href="/about"]'), null);
+  assert.ok(!document.querySelector('a[href="/about"]'));
   assert.match(
     document.body.textContent,
     /Saved details appear in the website footer/,
@@ -545,7 +545,7 @@ test("load failure shows retry and recovers on try again", async () => {
     document.body.textContent,
     /Could not load business information/i,
   );
-  assert.equal(document.querySelector("form.business-information-form"), null);
+  assert.ok(!document.querySelector("form.business-information-form"));
 
   scenario.failLoad = false;
 

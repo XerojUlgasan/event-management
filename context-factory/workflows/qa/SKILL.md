@@ -30,6 +30,24 @@ Use for behavior checks and evidence. Confirm the actual checkout, process, API/
 4. Use headless Chromium with one worker by default. If needed, install it with `pnpm --dir apps/web exec playwright install --only-shell chromium`. Run `pnpm --dir apps/web run test:e2e tests/<domain>/<flow>-e2e.test.ts` from the repository root with the actual file path. Omit the path for the full suite before a major release.
 5. Check form errors, recovery, API responses, and database effects where applicable. For real-time flows use a target with Realtime enabled. Verify the subscription event and UI update without reloading, and check excluded users. The default room disables Realtime.
 
+## DOM tests
+
+**Required for every new or changed test that uses happy-dom.** A failed check that receives a page element can use gigabytes of memory in seconds, because Node prints the element and everything it links to, including the whole simulated browser.
+
+1. Never pass an element, or an object or array containing one, to `assert.equal`, `assert.deepEqual` or their `not` and `strict` variants. Compare a boolean, text or attribute instead.
+
+   | Check | Write | Avoid |
+   | --- | --- | --- |
+   | Element is absent | `assert.ok(!container.querySelector("dialog"))` | `assert.equal(container.querySelector("dialog"), null)` |
+   | Same element or focus | `assert.ok(document.activeElement === opener)` | `assert.equal(document.activeElement, opener)` |
+   | List of elements | Compare `length`, then each item with `===` | `assert.deepEqual([...buttons], [opener])` |
+   | Content | `assert.equal(title.textContent, "Saved")` | |
+
+   Apply this to variables and helpers that return elements, such as `button("Save")`.
+2. Give a new or changed DOM test script in `package.json` the same protection as `test:booking`: a `timeout` for the whole run, `--test-concurrency=1` and `--test-timeout=30000`.
+3. While editing, run only the affected test file. Run the full related script once before pushing.
+4. Treat a test run that hangs or runs out of memory as a failure. Check for this pattern before rerunning it or raising a limit.
+
 ## Local test suites
 
 - Run `pnpm --dir apps/web run test:booking` for the booking DOM tests on Linux. The command limits each test to 30 seconds and the whole run to 90 seconds.

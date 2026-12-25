@@ -775,13 +775,13 @@ test("catalog links, preview buttons, and management actions share the listing c
       "/services/photo-booth",
     );
     assert.equal(cards[0].querySelectorAll("a, button, summary").length, 1);
-    assert.equal(cards[0].querySelector(".ui-listing-card-description"), null);
+    assert.ok(!cards[0].querySelector(".ui-listing-card-description"));
     assert.match(
       cards[0].querySelector(".ui-listing-card-link-cue").textContent,
       /View service/,
     );
     assert.match(cards[1].querySelector("button").textContent, /View service/);
-    assert.equal(cards[1].querySelector("a"), null);
+    assert.ok(!cards[1].querySelector("a"));
     assert.equal(
       cards[1].querySelector(".ui-listing-card-description").textContent,
       service.description,
@@ -794,7 +794,7 @@ test("catalog links, preview buttons, and management actions share the listing c
       cards[2].querySelector(".ui-listing-card-actions").textContent,
       /Published.*Archive.*Edit/,
     );
-    assert.equal(cards[2].querySelector("a button"), null);
+    assert.ok(!cards[2].querySelector("a button"));
   } finally {
     await browser.happyDOM.close();
   }

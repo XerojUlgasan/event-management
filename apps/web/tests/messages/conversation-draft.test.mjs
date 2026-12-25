@@ -133,7 +133,7 @@ test("customer drafts survive inbox navigation and a failed first send", async (
     );
     assert.ok(back);
     await act(async () => back.click());
-    assert.equal(container.querySelector(".conversation-open"), null);
+    assert.ok(!container.querySelector(".conversation-open"));
     await act(async () => preview.closest("button").click());
     assert.ok(container.querySelector(".conversation-open"));
     assert.equal(textarea.value, "Hello");
@@ -198,9 +198,9 @@ test("customer drafts survive inbox navigation and a failed first send", async (
       { body: "Can you help with my event?", files: [welcomeFile] },
       { body: "Can you help with my event?", files: [welcomeFile] },
     ]);
-    assert.equal(container.querySelector(".messages-welcome"), null);
-    assert.equal(container.querySelector("textarea"), welcomeDraft);
-    assert.equal(window.document.activeElement, welcomeDraft);
+    assert.ok(!container.querySelector(".messages-welcome"));
+    assert.ok(container.querySelector("textarea") === welcomeDraft);
+    assert.ok(window.document.activeElement === welcomeDraft);
   } finally {
     await act(async () => root.unmount());
   }
@@ -385,14 +385,14 @@ test("mobile New chat returns to the general inbox", async (t) => {
   await clickButton("New chat");
   assert.ok(container.querySelector(".conversation-open .messages-welcome"));
   await clickButton("Back to conversations");
-  assert.equal(container.querySelector(".conversation-open"), null);
+  assert.ok(!container.querySelector(".conversation-open"));
   assert.ok(container.querySelector(".conversation-row"));
 });
 
 test("opening a booking after New chat replies to its conversation without creating another", async (t) => {
   const lookup = Promise.withResolvers();
   const { posts } = await renderCustomer(t, { bookingLookup: lookup.promise });
-  assert.equal(container.querySelector(".messages-layout-toolbar"), null);
+  assert.ok(!container.querySelector(".messages-layout-toolbar"));
   await clickButton("New chat");
   assert.ok(container.querySelector(".messages-welcome"));
 

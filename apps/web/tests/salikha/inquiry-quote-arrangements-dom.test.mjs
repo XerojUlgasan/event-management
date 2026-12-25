@@ -593,8 +593,8 @@ test("revision preserves the exact original customer version and the history dia
     // The browser dispatches cancel when Escape dismisses a native modal.
     dialog.dispatchEvent(new browser.Event("cancel", { cancelable: true }));
   });
-  assert.equal(document.querySelector("dialog[open]"), null);
-  assert.equal(document.activeElement, opener);
+  assert.ok(!document.querySelector("dialog[open]"));
+  assert.ok(document.activeElement === opener);
 
   await renderCustomer(firstDay, original);
   assert.match(document.body.textContent, /Version 1.*Superseded.*Jul 8, 2099/);
@@ -781,7 +781,7 @@ test("a package-only day sends one quoted item and shows its date in the read-on
   await renderOrganizer();
   const packageEditor = editor("Garden package");
   assert.match(packageEditor.textContent, /₱198,000.00/);
-  assert.equal(packageEditor.querySelector("input"), null);
+  assert.ok(!packageEditor.querySelector("input"));
   assert.ok(button("Edit charges"));
   assert.match(packageEditor.textContent, /Selected package/);
   assert.ok(button("Create private proposal", packageEditor));
@@ -790,8 +790,8 @@ test("a package-only day sends one quoted item and shows its date in the read-on
     packageEditor.querySelector("img")?.getAttribute("src"),
     "/test-media/garden-package.jpg",
   );
-  assert.equal(packageEditor.querySelector(".catalog-detail-intro"), null);
-  assert.equal(findButton("Manage private package"), undefined);
+  assert.ok(!packageEditor.querySelector(".catalog-detail-intro"));
+  assert.ok(!findButton("Manage private package"));
   assert.equal(document.querySelectorAll(".quotation-inline-editor").length, 1);
   await click("Send");
   assert.deepEqual(writes(calls, "send")[0].items, [packageLine]);
@@ -808,9 +808,9 @@ test("a package-only day sends one quoted item and shows its date in the read-on
     summary.querySelector(".quotation-summary-line img")?.getAttribute("src"),
     "/test-media/garden-package.jpg",
   );
-  assert.equal(findButton("Send"), undefined);
-  assert.equal(findButton("Save draft"), undefined);
-  assert.equal(findButton("Create private proposal"), undefined);
+  assert.ok(!findButton("Send"));
+  assert.ok(!findButton("Save draft"));
+  assert.ok(!findButton("Create private proposal"));
   assert.equal(writes(calls).length, 1);
 });
 
@@ -826,7 +826,7 @@ test("a package-free day recovers from empty and unpriced send rejections", asyn
   await renderOrganizer();
   assert.match(editor("No package selected").textContent, /Selected package/);
   assert.ok(button("Create private proposal"));
-  assert.equal(findButton("View package details"), undefined);
+  assert.ok(!findButton("View package details"));
   await click("Send");
   assert.match(
     document.querySelector('[role="alert"]').textContent,
