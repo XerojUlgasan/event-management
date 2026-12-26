@@ -1,3 +1,4 @@
+import { requireActiveInitialOrganizer } from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import {
@@ -29,7 +30,18 @@ import {
 
 const routes = new OpenAPIHono<HonoEnv>();
 
-routes.use("/admin/ai/documents/*", requireSession, requireSystemAdmin);
+routes.use(
+  "/admin/ai/documents",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/ai/documents/*",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
 routes.use(
   "/admin/ai/documents",
   bodyLimit({

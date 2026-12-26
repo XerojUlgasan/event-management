@@ -1,3 +1,4 @@
+import { requireActiveInitialOrganizer } from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import supportingDocumentRoutes from "../supporting-documents/index.js";
 import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
@@ -12,8 +13,18 @@ import {
 
 const routes = new OpenAPIHono<HonoEnv>();
 
-routes.use("/admin/ai/knowledge", requireSession, requireSystemAdmin);
-routes.use("/admin/ai/knowledge/*", requireSession, requireSystemAdmin);
+routes.use(
+  "/admin/ai/knowledge",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/ai/knowledge/*",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
 routes.openapi(listRoute, listRouteHandler);
 routes.openapi(searchRoute, searchRouteHandler);
 routes.openapi(indexPendingRoute, indexPendingRouteHandler);

@@ -1,3 +1,4 @@
+import { requireActiveInitialOrganizer } from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
@@ -47,10 +48,30 @@ import {
 const routes = new OpenAPIHono<HonoEnv>();
 
 // Admin guard — applied to all /admin/showcase* paths.
-routes.use("/admin/showcase-media", requireSession, requireSystemAdmin);
-routes.use("/admin/showcase-media/*", requireSession, requireSystemAdmin);
-routes.use("/admin/showcase-records", requireSession, requireSystemAdmin);
-routes.use("/admin/showcase-records/*", requireSession, requireSystemAdmin);
+routes.use(
+  "/admin/showcase-media",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/showcase-media/*",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/showcase-records",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/showcase-records/*",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
 
 // Admin routes.
 routes.openapi(uploadShowcaseMediaRoute, uploadShowcaseMediaRouteHandler);

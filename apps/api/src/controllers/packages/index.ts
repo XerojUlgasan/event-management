@@ -1,3 +1,7 @@
+import {
+  requireActiveInitialOrganizer,
+  requireActiveSubscription,
+} from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import {
   requireOrganizerAdmin,
@@ -70,17 +74,29 @@ const routes = new OpenAPIHono<HonoEnv>({
 
 const admin = requireSystemAdmin;
 
-routes.use("/admin/packages", requireSession, admin);
-routes.use("/admin/packages/*", requireSession, admin);
+routes.use(
+  "/admin/packages",
+  requireSession,
+  admin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/packages/*",
+  requireSession,
+  admin,
+  requireActiveInitialOrganizer,
+);
 routes.use(
   "/admin/organizer-catalog/packages",
   requireSession,
   requireOrganizerAdmin,
+  requireActiveSubscription,
 );
 routes.use(
   "/admin/organizer-catalog/packages/*",
   requireSession,
   requireOrganizerAdmin,
+  requireActiveSubscription,
 );
 
 routes.openapi(listPublicPackagesRoute, listPublicPackagesRouteHandler);

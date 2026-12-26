@@ -1,3 +1,4 @@
+import { requireActiveInitialOrganizer } from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
@@ -28,8 +29,18 @@ const routes = new OpenAPIHono<HonoEnv>({
   },
 });
 
-routes.use("/admin/business-information", requireSession, requireSystemAdmin);
-routes.use("/admin/business-information/*", requireSession, requireSystemAdmin);
+routes.use(
+  "/admin/business-information",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  "/admin/business-information/*",
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
 routes.openapi(getBusinessInformationRoute, getBusinessInformationRouteHandler);
 routes.openapi(
   getAdminBusinessInformationRoute,

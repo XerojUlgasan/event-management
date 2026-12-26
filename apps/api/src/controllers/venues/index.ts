@@ -1,3 +1,4 @@
+import { requireActiveSubscription } from "../../middleware/active-subscription.js";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   adminVenueSchema,
@@ -76,9 +77,24 @@ const venueListSchema = z.object({
   venues: z.array(adminVenueSchema.omit({ updatedAt: true })),
 });
 
-routes.use("/admin/venues", requireSession, requireOrganizerAdmin);
-routes.use("/admin/venues/*", requireSession, requireOrganizerAdmin);
-routes.use("/admin/organizer-catalog", requireSession, requireOrganizerAdmin);
+routes.use(
+  "/admin/venues",
+  requireSession,
+  requireOrganizerAdmin,
+  requireActiveSubscription,
+);
+routes.use(
+  "/admin/venues/*",
+  requireSession,
+  requireOrganizerAdmin,
+  requireActiveSubscription,
+);
+routes.use(
+  "/admin/organizer-catalog",
+  requireSession,
+  requireOrganizerAdmin,
+  requireActiveSubscription,
+);
 
 routes.openapi(
   createRoute({

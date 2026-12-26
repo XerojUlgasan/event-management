@@ -1,3 +1,4 @@
+import { requireActiveSubscription } from "../../middleware/active-subscription.js";
 import { registerOrganizerDayChangeRoutes } from "./day-change-requests.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
@@ -89,7 +90,11 @@ for (const path of [
   "supporting-documents",
   "supporting-documents/*",
 ])
-  routes.use(`/organizer-workspaces/:slug/${path}`, requireOrganizerAdmin);
+  routes.use(
+    `/organizer-workspaces/:slug/${path}`,
+    requireOrganizerAdmin,
+    requireActiveSubscription,
+  );
 
 routes.use("/organizer-workspaces/:slug/details", async (c, next) => {
   const selected = c.req.header("X-Organizer-Slug");

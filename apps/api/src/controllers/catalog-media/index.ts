@@ -1,3 +1,4 @@
+import { requireActiveSubscription } from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import {
@@ -27,8 +28,18 @@ const routes = new OpenAPIHono<HonoEnv>({
   },
 });
 
-routes.use("/admin/catalog-media", requireSession, requireOrganizerAdmin);
-routes.use("/admin/catalog-media/*", requireSession, requireOrganizerAdmin);
+routes.use(
+  "/admin/catalog-media",
+  requireSession,
+  requireOrganizerAdmin,
+  requireActiveSubscription,
+);
+routes.use(
+  "/admin/catalog-media/*",
+  requireSession,
+  requireOrganizerAdmin,
+  requireActiveSubscription,
+);
 
 routes.openapi(uploadCatalogMediaRoute, uploadCatalogMediaRouteHandler);
 routes.openapi(

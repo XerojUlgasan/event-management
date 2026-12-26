@@ -1,3 +1,4 @@
+import { requireActiveSubscription } from "../../middleware/active-subscription.js";
 import { registerInquiryConfirmationRoutes } from "./inquiry-confirmation.js";
 import {
   overviewQuery,
@@ -97,6 +98,8 @@ for (const path of [
 
 for (const path of ["overview", "schedule", "subscription", "subscription/*"])
   routes.use(`/organizer-operations/${path}`, requireOrganizerAdmin);
+
+routes.use("/organizer-operations/overview", requireActiveSubscription);
 
 routes.post(
   "/organizer-operations/conversations/:id/messages",

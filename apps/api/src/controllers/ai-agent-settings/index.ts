@@ -1,3 +1,4 @@
+import { requireActiveInitialOrganizer } from "../../middleware/active-subscription.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
@@ -28,8 +29,18 @@ const routes = new OpenAPIHono<HonoEnv>({
 
 const adminPath = "/admin/ai/agent-settings";
 
-routes.use(adminPath, requireSession, requireSystemAdmin);
-routes.use(`${adminPath}/*`, requireSession, requireSystemAdmin);
+routes.use(
+  adminPath,
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
+routes.use(
+  `${adminPath}/*`,
+  requireSession,
+  requireSystemAdmin,
+  requireActiveInitialOrganizer,
+);
 routes.openapi(getAgentSettingsRoute, getAgentSettingsRouteHandler);
 routes.openapi(saveAgentSettingsRoute, saveAgentSettingsRouteHandler);
 routes.openapi(previewAgentRoute, previewAgentRouteHandler);
