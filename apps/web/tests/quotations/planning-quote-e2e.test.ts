@@ -1444,6 +1444,14 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       secondId,
     ]);
     expect(replacement.days[0]!.totalAmountMinor).toBe(oldPrice + 50000);
+    expect(replacement.days[0]!.agreedAmountMinor).toBe(oldPrice);
+    const scheduledQuoteDay = details
+      .getByRole("region", { name: "Booking quotation", exact: true })
+      .locator("summary")
+      .first();
+
+    await expect(scheduledQuoteDay).toContainText("Agreed ₱5,000");
+    await expect(scheduledQuoteDay).toContainText("₱5,500");
     expect(await agreed()).toBe(oldPrice);
     await accept(replacement.id);
     expect(await agreed()).toBe(oldPrice);
@@ -1551,8 +1559,13 @@ test("declining requested days keeps the reason and closes the booking only afte
         name: "Decline day",
         exact: true,
       });
-      await expect(button).toBeDisabled();
+      await expect(button).toBeEnabled();
+      await button.press("Enter");
+      await expect(dialog.getByRole("alert")).toHaveText("Enter a reason.");
+
       const field = dialog.getByLabel("Reason", { exact: true });
+
+      await expect(field).toBeFocused();
       await expect(field).toHaveAttribute("maxlength", "500");
       await field.fill(reason);
 
