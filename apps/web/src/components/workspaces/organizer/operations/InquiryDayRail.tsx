@@ -61,6 +61,7 @@ export function InquiryDayRail({
   const requested = active.filter((day) => day.status === "requested");
 
   const scheduled = active.filter((day) => day.status === "scheduled").length;
+  const total = scheduled + requested.length;
 
   const list = (days: BookingEventDay[]) => (
     <ul className="planning-day-list">
@@ -167,7 +168,7 @@ export function InquiryDayRail({
       {requested.length > 0 && (
         <p className="planning-muted">
           {scheduled + requested.filter(({ id }) => confirmed.has(id)).length}{" "}
-          of {scheduled + requested.length} days confirmed
+          of {total} {total === 1 ? "day" : "days"} confirmed
         </p>
       )}
       {past.length > 0 && (

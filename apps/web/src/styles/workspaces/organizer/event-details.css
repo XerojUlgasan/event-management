@@ -3,6 +3,17 @@
   backdrop-filter: none;
 }
 
+/* The notification portal moves into the native dialog when feedback is shown. */
+.modal-backdrop:has(> .organizer-event-details)
+  > :has(> .ui-notification-stack) {
+  position: absolute;
+}
+
+.modal-backdrop:has(> .organizer-event-details) > div > .ui-notification-stack {
+  inset-inline-end: calc((100vw - min(1080px, 96vw)) / 2 + 84px);
+  width: min(420px, calc(96vw - 100px));
+}
+
 .modal.organizer-event-details {
   inline-size: min(1080px, 96vw);
   block-size: min(860px, 92dvh);

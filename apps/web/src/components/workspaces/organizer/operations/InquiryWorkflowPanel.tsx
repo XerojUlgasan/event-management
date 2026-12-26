@@ -45,6 +45,19 @@ type WorkflowProps = {
   }) => ReactNode;
 };
 
+const dayActionFeedback: Partial<
+  Record<InquiryWorkflowAction["kind"], string>
+> = {
+  confirm_day: "Day confirmed.",
+  decline_day: "Day declined.",
+  save_day: "Day saved.",
+  remove_day: "Day deleted.",
+  postpone_day: "Day postponed.",
+  move_day: "Day moved.",
+  cancel_day: "Day cancelled.",
+  cancel_booking: "Booking cancelled.",
+};
+
 function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
   if (!canPlanDays(state)) return false;
 
@@ -273,10 +286,7 @@ function WorkflowContent({
         }
       }
 
-      notify(
-        action.kind === "confirm_day" ? "Day confirmed." : "Workflow saved.",
-        "success",
-      );
+      notify(dayActionFeedback[action.kind] ?? "Workflow saved.", "success");
 
       onChange();
 

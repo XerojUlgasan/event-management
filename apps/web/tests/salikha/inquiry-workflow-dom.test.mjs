@@ -740,6 +740,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
           planning().textContent,
           /Needs decision.*Finish this day first.*Enter the start time/,
         );
+        assert.match(planning().textContent, /0 of 1 day confirmed/);
         assert.ok(button("Confirm day", planning()).disabled);
         await click("Decline", planning());
         const modal = dialog("Decline March 7?");
@@ -880,6 +881,10 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.ok(document.activeElement === more);
         assert.equal(details.open, false);
         assert.equal(requests.at(-1).action.kind, "postpone_day");
+        assert.match(
+          document.querySelector(".ui-notification-stack").textContent,
+          /Day postponed\./,
+        );
       },
     );
 

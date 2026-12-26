@@ -285,10 +285,22 @@
   min-height: 42px;
 }
 
-.planning-layout .button-icon,
-.planning-day-editor .button-icon,
-.planning-detail-actions .customer-day-menu summary {
+.planning-layout .button-size-icon,
+.planning-day-editor .button-size-icon {
   min-width: 42px;
+}
+
+.planning-detail-actions .customer-day-menu > summary {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-button);
+}
+
+.planning-detail-actions .customer-day-menu > summary > svg {
+  margin: 0;
 }
 
 .inquiry-planning-picker > .modal-intro {
@@ -338,18 +350,10 @@
   border-radius: 12px;
 }
 
-.inquiry-planning-picker-result
-  :is(.ui-catalog-thumbnail, .planning-picker-placeholder) {
+.inquiry-planning-picker-result .ui-catalog-thumbnail {
   width: 80px;
   height: 64px;
   border-radius: 8px;
-}
-
-.planning-picker-placeholder {
-  display: grid;
-  place-items: center;
-  background: var(--surface-muted);
-  color: var(--text-secondary);
 }
 
 .inquiry-planning-picker-result small {
@@ -412,9 +416,13 @@
     align-items: start;
   }
 
-  .planning-detail-actions .planning-detail-edit {
+  .planning-detail-actions :is(.planning-detail-edit, .button-size-icon) {
     width: 42px;
     padding: 0;
+  }
+
+  .planning-detail-actions > .button > svg {
+    flex: none;
   }
 
   .planning-detail-edit > span {
@@ -426,18 +434,22 @@
     flex-direction: column;
   }
 
+  .planning-decision-actions {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
   .planning-decision-actions > .button {
-    flex: 1;
+    justify-self: stretch;
     min-height: 44px;
+    padding-inline: 8px;
+    white-space: nowrap;
   }
 
   .planning-decision-actions-blocked {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .planning-decision-actions-blocked > .button {
-    inline-size: 100%;
+    grid-auto-flow: row;
   }
 
   .planning-decision-actions-blocked > :first-child {
@@ -472,9 +484,4 @@
 .inquiry-planning-picker-result strong {
   display: block;
   overflow-wrap: anywhere;
-}
-
-.planning-detail-actions .customer-day-menu summary {
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-button);
 }
