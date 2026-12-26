@@ -1935,7 +1935,7 @@ html:has(.public-site) {
   border-right: 0;
 }
 .calendar-day.muted {
-  color: var(--border-strong);
+  color: var(--text-secondary);
   background: var(--surface-subtle);
 }
 .calendar-day.today .day-number {
@@ -4284,9 +4284,9 @@ html:has(.public-site) {
   align-items: center;
   gap: 12px;
   padding: 14px;
-  background: var(--surface-muted);
-  color: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--status-danger-surface);
+  color: var(--status-danger-text);
+  border: 1px solid var(--status-danger-border);
   border-radius: 8px;
 }
 .auth-status-error button {
