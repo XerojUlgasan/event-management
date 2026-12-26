@@ -1,3 +1,5 @@
+import { themeColors } from "@event-management/theme/tokens";
+
 export type EmailContent = {
   brandName: string;
   subject: string;
@@ -13,21 +15,22 @@ export type EmailContent = {
   footer: string[];
 };
 
-// Email clients cannot read CSS variables. Text, muted, line and tone colours
-// are copies of packages/theme/src/theme.css and must be updated with it.
+// Email clients cannot read CSS variables, so these are inlined as values.
 const colors = {
-  page: "#faf8f1",
-  brand: "#233e31",
-  text: "#3a3937",
-  muted: "#71645a",
-  line: "#dedad7",
+  page: themeColors.surfaceSubtle,
+  card: themeColors.surfaceBase,
+  brand: themeColors.schedulePine,
+  onBrand: themeColors.surfaceBase,
+  text: themeColors.textPrimary,
+  muted: themeColors.textMuted,
+  line: themeColors.line,
 };
 
 const tones = {
-  success: "#1a5c47",
-  warning: "#7d5012",
-  danger: "#882e2e",
-  info: "#345d79",
+  success: themeColors.statusSuccessDark,
+  warning: themeColors.statusWarningDark,
+  danger: themeColors.statusDangerDark,
+  info: themeColors.statusInfoText,
 };
 
 const sans = "Arial,Helvetica,sans-serif";
@@ -141,7 +144,7 @@ export function renderEmail(content: EmailContent): {
               <td style="padding:0 0 16px;font:bold 19px/1.3 ${serif};color:${colors.brand}">${escapeHtml(content.brandName)}</td>
             </tr>
             <tr>
-              <td class="card" style="padding:28px;border:1px solid ${colors.line};border-radius:8px;background:#ffffff">
+              <td class="card" style="padding:28px;border:1px solid ${colors.line};border-radius:8px;background:${colors.card}">
             <p style="margin:0 0 8px;font:bold 14px/1.5 ${sans};color:${tones[content.status.tone]}">${escapeHtml(content.status.label)}</p>
             <h1 class="heading" style="margin:0 0 16px;font:bold 26px/1.25 ${serif};color:${colors.brand}">${escapeHtml(content.heading)}</h1>
             ${paragraphs.map((p) => `<p style="margin:0 0 14px;font:16px/1.55 ${sans};color:${colors.text}">${paragraphHtml(p)}</p>`).join("\n            ")}
@@ -150,7 +153,7 @@ export function renderEmail(content: EmailContent): {
             <table role="presentation" cellpadding="0" cellspacing="0">
               <tr>
                 <td bgcolor="${colors.brand}" style="border-radius:6px;background:${colors.brand}">
-                  <a href="${escapeHtml(url.href)}" style="display:inline-block;padding:12px 22px;font:bold 16px/1.5 ${sans};color:#ffffff;text-decoration:none">${escapeHtml(content.action.label)}</a>
+                  <a href="${escapeHtml(url.href)}" style="display:inline-block;padding:12px 22px;font:bold 16px/1.5 ${sans};color:${colors.onBrand};text-decoration:none">${escapeHtml(content.action.label)}</a>
                 </td>
               </tr>
             </table>

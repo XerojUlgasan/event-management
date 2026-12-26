@@ -9,6 +9,9 @@
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },
+  "dependencies": {
+    "@event-management/theme": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "^26.6.5",
     "tsx": "^4.23.15",

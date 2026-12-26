@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { themeColors } from "@event-management/theme/tokens";
 import * as mail from "../src/index.js";
 
 const common = {
@@ -292,22 +292,12 @@ test("change and consultation variants", () => {
   assert.ok(mail.consultationScheduled(common).text.includes("Site visit"));
 });
 
-test("shared colours match the theme", () => {
-  const theme = readFileSync(
-    new URL("../../theme/src/theme.css", import.meta.url),
-    "utf8",
-  );
-
-  const ownColors = ["#faf8f1", "#233e31", "#ffffff"];
-
+test("emails use only theme colours", () => {
   const used = new Set(
     cases.flatMap(([fn]) => fn(common).html.match(/#[0-9a-f]{6}\b/g) ?? []),
   );
 
-  assert.equal(used.size, 10);
-
-  for (const color of used)
-    assert.ok(ownColors.includes(color) || theme.includes(color), color);
+  assert.deepEqual([...used].sort(), Object.values(themeColors).sort());
 });
 
 test("message details and audience footers appear in both formats", () => {
