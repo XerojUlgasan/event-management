@@ -379,6 +379,32 @@ test("older booking notifications without an accessible booking still load", asy
   assert.deepEqual(persisted.payload, references[0]);
 });
 
+test("stored per-day confirmations remain readable in the notification list", async () => {
+  const viewer = await account("customer");
+  const payload = {
+    bookingRequestId: randomUUID(),
+    eventDayId: randomUUID(),
+    change: "confirmed" as const,
+    date: "2027-02-13",
+    previousDate: null,
+  };
+
+  await db.transaction().execute((trx) =>
+    createNotificationData(trx, { userId: viewer.id }, randomUUID(), {
+      type: "event_day_updated",
+      payload,
+    }),
+  );
+
+  for (const application of [app, edge]) {
+    const result = await notifications(viewer, undefined, application);
+
+    assert.equal(result.notifications.length, 1);
+    assert.equal(result.notifications[0]?.type, "event_day_updated");
+    assert.deepEqual(result.notifications[0]?.payload, payload);
+  }
+});
+
 test("Node and Edge paginate an account's own notifications and keep exact ordering for timestamp ties", async () => {
   const customer = await account("customer");
   const other = await account("customer");

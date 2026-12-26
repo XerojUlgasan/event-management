@@ -157,7 +157,7 @@ const confirmed = (f: Fixture): NotificationContent => ({
   },
 });
 
-test("notification contract uses booking confirmation for the whole booking", () => {
+test("notification contract reads historical day and whole-booking confirmations", () => {
   assert.equal(
     notificationContentSchema.safeParse({
       type: "event_day_updated",
@@ -169,7 +169,7 @@ test("notification contract uses booking confirmation for the whole booking", ()
         previousDate: null,
       },
     }).success,
-    false,
+    true,
   );
   assert.equal(
     notificationContentSchema.safeParse({

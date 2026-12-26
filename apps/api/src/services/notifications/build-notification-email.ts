@@ -249,6 +249,10 @@ export async function buildNotificationEmail(
 
     case "event_day_updated": {
       const { change, date, eventDayId, previousDate } = content.payload;
+
+      // Legacy confirmations remain visible in the notification list.
+      if (change === "confirmed") return null;
+
       const input = {
         ...customer,
         date: longDate(date),
