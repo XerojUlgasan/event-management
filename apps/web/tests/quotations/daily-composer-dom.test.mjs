@@ -451,3 +451,48 @@ test("scheduled pricing prefill keeps agreed fees and discounts exactly once", a
     ["service", "fee", "discount"],
   );
 });
+
+test("reopening a saved move-day draft preserves its lines and total when agreed pricing is prefilled", async () => {
+  const moved = preparation("day-1");
+  const agreedFee = {
+    id: "fee",
+    name: "Agreed delivery",
+    type: "fee",
+    fixedPriceMinor: 5000,
+    sortOrder: 1,
+  };
+  moved.items.push({ item: agreedFee, amountMinor: 5000, blockers: [] });
+  const movedDay = { ...days[0], status: "scheduled" };
+  const props = { days: [movedDay] };
+  const config = { preparations: { [movedDay.id]: moved } };
+
+  const totalText = () =>
+    container.querySelector(".quotation-send-summary .booking-summary-total")
+      .textContent;
+
+  await render(config, props);
+  await click("Delete Agreed delivery");
+  await add("fee", "Revised delivery", "91.25");
+  const savedTotal = totalText();
+  assert.equal(savedTotal, "₱1,291.25");
+  await click("Save draft");
+  const saved = JSON.parse(posts("/draft").at(-1).body);
+
+  await act(async () => root.unmount());
+  container.remove();
+
+  // The server still returns the agreed prefill. It can also contain a newly
+  // resolved catalog price, while the draft retains its own exact scope.
+  moved.items[0].item = { ...moved.items[0].item, fixedPriceMinor: 200000 };
+  moved.draft = { ...saved, revision: "saved-move", reviewedAt: null };
+  await render(config, props);
+
+  assert.equal(totalText(), savedTotal);
+  assert.equal(
+    container.querySelectorAll('[aria-label="Edit Revised delivery"]').length,
+    1,
+  );
+  assert.ok(!container.querySelector('[aria-label="Edit Agreed delivery"]'));
+  await click("Save draft");
+  assert.deepEqual(JSON.parse(posts("/draft").at(-1).body).items, saved.items);
+});

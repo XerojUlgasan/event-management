@@ -12,6 +12,10 @@ export function formatPesosFromMinor(amountMinor: number) {
   }).format(centavosToPesos(amountMinor));
 }
 
+export function formatQuotationMoney(amountMinor: number) {
+  return formatPesosFromMinor(amountMinor).replace(/\.00$/, "");
+}
+
 export function formatBudget(value: string | null) {
   const budget = value?.trim();
 

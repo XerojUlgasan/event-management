@@ -1195,3 +1195,20 @@ test("admin follows an undecided quotation day to the shared decision UI", async
     eventDayId: day.id,
   });
 });
+
+test("quotation editing reports its active stage and clears it when returning", async () => {
+  const stages = [];
+  scenario = { quote: quotation() };
+  await render(Quotations, {
+    admin: true,
+    bookingId: "booking-1",
+    organizerId: "org",
+    days: [{ id: "day-1", date: "2099-07-08", status: "scheduled" }],
+    onEditingChange: (editing) => stages.push(editing),
+  });
+  assert.equal(stages.at(-1), false);
+  await click("Revise quotation");
+  assert.equal(stages.at(-1), true);
+  await click("Back to sent quotation");
+  assert.equal(stages.at(-1), false);
+});

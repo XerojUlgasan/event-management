@@ -1,3 +1,4 @@
+import "../../styles/booking-requests/booking-flow-dialog.css";
 import {
   useEffect,
   useRef,
@@ -15,11 +16,13 @@ import type {
 } from "@event-management/contracts/quotations";
 import {
   MAX_QUOTATION_ITEMS,
+  MAX_QUOTATION_DESCRIPTION_LENGTH,
   MAX_QUOTATION_REASON_LENGTH,
 } from "@event-management/contracts/quotations";
 import {
   Button,
   Dialog,
+  FormField,
   Icon,
   Input,
   Textarea,
@@ -31,7 +34,8 @@ import {
   saveQuotationDraft,
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
-import { QuoteLine, quoteMoney as formatPesosFromMinor } from "./QuoteLine";
+import { formatQuotationMoney } from "../../lib/utils/formatting/money";
+import { QuoteLine } from "./QuoteLine";
 import {
   QuotationSendSummary,
   type QuotationSettings,
@@ -84,7 +88,7 @@ function minor(value: string): number | null {
 }
 
 function money(value: number | null) {
-  return value == null ? "" : (value / 100).toFixed(2);
+  return value == null ? "" : (value / 100).toFixed(2).replace(/\.00$/, "");
 }
 
 function total(items: QuotationItemInput[]) {
@@ -215,18 +219,19 @@ export function QuotationComposer({
         );
 
         const chargeSource =
-          preparation.draft?.items ??
-          (preparation.agreedAmountMinor != null
+          preparation.agreedAmountMinor != null
             ? prepared
-            : (previousItems ?? prepared));
+            : (previousItems ?? prepared);
 
         const isAdjustment = ({ type }: QuotationItemInput) =>
           type === "fee" || type === "discount";
 
-        const items = [
-          ...prepared.filter((item) => !isAdjustment(item)),
-          ...chargeSource.filter(isAdjustment),
-        ].map((item, sortOrder) => ({ ...item, sortOrder }));
+        const items = (
+          preparation.draft?.items ?? [
+            ...prepared.filter((item) => !isAdjustment(item)),
+            ...chargeSource.filter(isAdjustment),
+          ]
+        ).map((item, sortOrder) => ({ ...item, sortOrder }));
 
         return [
           day.id,
@@ -281,17 +286,13 @@ export function QuotationComposer({
 
   const state = states[selected];
 
-  const allReviewed =
-    days.length > 0 &&
-    days.every(({ id }) => {
-      const state = states[id];
+  const unpricedDay = days.find(({ id }) => {
+    const day = states[id];
 
-      return (
-        state?.reviewed &&
-        !state.dirty &&
-        state.preparation.blockers.length === 0
-      );
-    });
+    return !day?.reviewed || day.dirty || day.preparation.blockers.length > 0;
+  });
+
+  const allReviewed = days.length > 0 && !unpricedDay;
 
   const grandTotal = days.reduce(
     (sum, day) => sum + total(states[day.id]?.items ?? []),
@@ -528,74 +529,72 @@ export function QuotationComposer({
     setAdjustment({ type, name: "", amount: "" });
   };
 
+  const canSend =
+    !loading && allReviewed && decisionsReady && undecided.length === 0;
+
   return (
-    <section className="bq" aria-label="Booking quotation editor">
-      <header className="bq-row">
-        <h2>{currentOffer ? "Revise quotation" : "Prepare quotation"}</h2>
-        <small aria-live="polite">
-          {days.filter((d) => states[d.id]?.reviewed).length} of {days.length}{" "}
-          priced
-        </small>
-        <Button
-          variant="secondary"
-          icon="save"
-          disabled={busy || !state}
-          onClick={() => confirmDay(false)}
-        >
-          Save draft
-        </Button>
-      </header>
-      {currentOffer?.responseMessage && (
-        <p className="bq-note">
-          Customer’s message · {currentOffer.responseMessage}
-        </p>
-      )}
-      {loading && <p role="status">Preparing quotation…</p>}
-      {!decisionsReady &&
-        (loadedDecisions?.error ? (
-          <div role="alert">
-            <p>{loadedDecisions.error}</p>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setLoadedDecisions(undefined);
-                setDecisionAttempt((value) => value + 1);
-              }}
-            >
-              Retry
-            </Button>
-          </div>
-        ) : (
-          <p role="status">Checking day decisions…</p>
-        ))}
-      {decisionsReady && undecided.length > 0 && (
-        <ul
-          className="quotation-day-blockers"
-          aria-label="Day decisions needed"
-        >
-          {undecided.map(({ id, date }) => (
-            <li key={id}>
-              Decide on{" "}
-              {new Date(date).toLocaleDateString("en-PH", {
-                month: "short",
-                day: "numeric",
-                timeZone: "UTC",
-              })}{" "}
-              before sending.
-              {onOpenPlanning && (
-                <Button
-                  variant="link"
-                  onClick={() => requestLeave(() => onOpenPlanning(id))}
-                >
-                  Open Planning
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+    <section
+      className="bq quotation-composer"
+      aria-label="Booking quotation editor"
+    >
       <div className="booking-summary-layout quotation-composer-layout">
         <div className="quotation-composer-days">
+          <header className="bq-row">
+            <h2>{currentOffer ? "Revise quotation" : "Prepare quotation"}</h2>
+            <small aria-live="polite">
+              {days.filter((d) => states[d.id]?.reviewed).length} of{" "}
+              {days.length} priced
+            </small>
+          </header>
+          {currentOffer?.responseMessage && (
+            <p className="bq-note">
+              Customer’s message · {currentOffer.responseMessage}
+            </p>
+          )}
+          {loading && <p role="status">Preparing quotation…</p>}
+          {!decisionsReady &&
+            (loadedDecisions?.error ? (
+              <div role="alert">
+                <p>{loadedDecisions.error}</p>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setLoadedDecisions(undefined);
+                    setDecisionAttempt((value) => value + 1);
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <p role="status">Checking day decisions…</p>
+            ))}
+          {decisionsReady && undecided.length > 0 && (
+            <ul
+              className="quotation-day-blockers"
+              aria-label="Day decisions needed"
+            >
+              {undecided.map(({ id, date }) => (
+                <li key={id}>
+                  Decide on{" "}
+                  {new Date(date).toLocaleDateString("en-PH", {
+                    month: "short",
+                    day: "numeric",
+                    timeZone: "UTC",
+                  })}{" "}
+                  before sending.
+                  {onOpenPlanning && (
+                    <Button
+                      variant="link"
+                      onClick={() => requestLeave(() => onOpenPlanning(id))}
+                    >
+                      Open Planning
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
           {state && (
             <>
               <Tabs
@@ -624,15 +623,15 @@ export function QuotationComposer({
                 <div className="quotation-agreed-price">
                   <strong>
                     Scheduled · agreed{" "}
-                    {formatPesosFromMinor(state.preparation.agreedAmountMinor)}
+                    {formatQuotationMoney(state.preparation.agreedAmountMinor)}
                   </strong>
                   {state.preparation.agreedAmountMinor !==
                     total(state.items) && (
                     <span>
-                      {formatPesosFromMinor(
+                      {formatQuotationMoney(
                         state.preparation.agreedAmountMinor,
                       )}{" "}
-                      → {formatPesosFromMinor(total(state.items))}
+                      → {formatQuotationMoney(total(state.items))}
                     </span>
                   )}
                 </div>
@@ -744,7 +743,7 @@ export function QuotationComposer({
               <div className="bq-bill" aria-live="polite">
                 <div className="bq-row">
                   Day {number} subtotal
-                  <b>{formatPesosFromMinor(total(state.items))}</b>
+                  <b>{formatQuotationMoney(total(state.items))}</b>
                 </div>
               </div>
               <div className="bq-actions">
@@ -783,6 +782,24 @@ export function QuotationComposer({
               </div>
             </>
           )}
+          {state && (
+            <FormField label="Terms">
+              {(field) => (
+                <Textarea
+                  {...field}
+                  rows={3}
+                  maxLength={MAX_QUOTATION_DESCRIPTION_LENGTH}
+                  disabled={busy}
+                  value={terms}
+                  onChange={(event) => {
+                    const terms = event.target.value;
+                    setSettings((previous) => ({ ...previous, terms }));
+                    setSettingsDirty(true);
+                  }}
+                />
+              )}
+            </FormField>
+          )}
           {error && !adjustment && <p role="alert">{error}</p>}
           {onClose && (
             <Button variant="secondary" onClick={() => requestLeave(onClose)}>
@@ -790,24 +807,51 @@ export function QuotationComposer({
             </Button>
           )}
         </div>
-        <QuotationSendSummary
-          settings={settings}
-          dayCount={days.length}
-          total={grandTotal}
-          due={due}
-          busy={busy}
-          canSend={
-            !loading && allReviewed && decisionsReady && undecided.length === 0
-          }
-          onChange={(patch) => {
-            setSettings((previous) => ({ ...previous, ...patch }));
-            setSettingsDirty(true);
-          }}
-          onSend={() => void send()}
-        />
+        <div className="quotation-composer-side">
+          <QuotationSendSummary
+            settings={settings}
+            dayCount={days.length}
+            total={grandTotal}
+            due={due}
+            busy={busy}
+            pricingDate={
+              !loading &&
+              decisionsReady &&
+              !undecided.length &&
+              unpricedDay &&
+              states[unpricedDay.id]
+                ? bookingDate(unpricedDay.date)
+                : undefined
+            }
+            onChange={(patch) => {
+              setSettings((previous) => ({ ...previous, ...patch }));
+              setSettingsDirty(true);
+            }}
+          />
+          <div className="quotation-composer-actions">
+            <strong className="quotation-composer-mobile-total">
+              {formatQuotationMoney(grandTotal)}
+            </strong>
+            <Button
+              variant="secondary"
+              disabled={busy || !state}
+              onClick={() => confirmDay(false)}
+            >
+              Save draft
+            </Button>
+            <Button
+              pending={busy}
+              disabled={!canSend}
+              onClick={() => void send()}
+            >
+              Send quotation
+            </Button>
+          </div>
+        </div>
       </div>
       {leave && (
         <Dialog
+          className="booking-flow-dialog"
           title="Discard unsaved edits?"
           onClose={() => setLeave(undefined)}
           actions={
@@ -832,6 +876,7 @@ export function QuotationComposer({
       )}
       {adjustment && (
         <Dialog
+          className="booking-flow-dialog"
           title={`${adjustment.index == null ? "Add" : "Edit"} ${adjustment.type}`}
           onClose={() => {
             setAdjustment(null);

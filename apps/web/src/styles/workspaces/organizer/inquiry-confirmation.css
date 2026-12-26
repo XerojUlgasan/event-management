@@ -24,12 +24,6 @@
   list-style: none;
 }
 
-.booking-confirmation-days {
-  border: 1px solid var(--border-default);
-  border-radius: 12px;
-}
-
-.booking-confirmation-days li,
 .booking-confirmation-blockers li {
   display: flex;
   justify-content: space-between;
@@ -38,11 +32,12 @@
   padding: 12px;
 }
 
-.booking-confirmation-days li + li {
-  border-top: 1px solid var(--border-default);
-}
+@media (min-width: 741px) {
+  .booking-confirmation-main {
+    gap: 24px;
+  }
 
-.booking-confirmation-days li small {
-  display: block;
-  color: var(--text-secondary);
+  .booking-confirmation-blockers li {
+    padding: 16px;
+  }
 }

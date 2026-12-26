@@ -40,7 +40,6 @@
 .bq-row,
 .booking-quote-total,
 .bq-line,
-.bq-day summary,
 .bq-tools {
   display: flex;
   gap: 0.7rem;
@@ -94,36 +93,16 @@
 .bq-bill strong {
   font-size: 1.23rem;
 }
-.bq-day,
 .bq-line + .bq-line,
 .booking-quote-total + .booking-quote-total {
   border-top: 1px solid var(--border-subtle);
 }
-.bq-day:last-child {
-  border-bottom: 1px solid var(--border-subtle);
-}
-.bq-day summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 0.9rem 0.1rem;
-  font-weight: 600;
-  min-height: 3rem;
-}
-.bq-day summary::-webkit-details-marker {
-  display: none;
-}
-.bq-day summary strong,
+
 .bq-line strong {
   margin-left: auto;
   white-space: nowrap;
 }
-.bq-day summary > svg {
-  transition: transform 0.16s ease;
-}
-.bq-day[open] summary > svg {
-  transform: rotate(90deg);
-}
-.bq-calendar,
+
 .bq-tile {
   flex: none;
   display: grid;
@@ -134,17 +113,6 @@
   width: 2.6rem;
   height: 2.6rem;
 }
-.bq-calendar {
-  font-size: 0.7rem;
-  line-height: 1;
-  text-transform: uppercase;
-  padding: 0.4rem 0;
-  height: 3rem;
-}
-.bq-calendar b {
-  font-size: 1.13rem;
-  color: var(--text-primary);
-}
 .bq-line {
   padding: 0.85rem 0;
   gap: 0.7rem;
@@ -154,8 +122,7 @@
   min-width: 0;
   flex: 1;
 }
-.bq-line small,
-.bq-day small {
+.bq-line small {
   font-weight: 400;
   margin: 0.12rem 0;
 }
@@ -271,16 +238,12 @@
   .bq-line:has(.bq-tools) .bq-tile {
     display: none;
   }
-  .bq-day summary {
-    gap: 0.5rem;
-  }
   .bq-tools button {
     width: 2.45rem;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bq-line,
-  .bq-day[open] > .bq-line {
+  .bq-line {
     animation: bq-appear 0.15s ease-out;
   }
   @keyframes bq-appear {
@@ -288,11 +251,6 @@
       opacity: 0.2;
       transform: translateY(3px);
     }
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .bq-day summary > svg {
-    transition: none;
   }
 }
 .bq-tabs button > div {
@@ -318,7 +276,4 @@
 .bq .bq-row .button-secondary {
   color: var(--text-primary);
   background: var(--surface-base);
-}
-.bq-day summary > span:nth-child(2) {
-  flex: 1;
 }

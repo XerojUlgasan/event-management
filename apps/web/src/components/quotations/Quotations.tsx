@@ -1,3 +1,4 @@
+import "../../styles/booking-requests/booking-flow-dialog.css";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import {
   Badge,
@@ -19,17 +20,15 @@ import {
   getQuotations,
   respondToQuotation,
 } from "../../lib/data/quotations/quotations";
-import {
-  formatClockTime,
-  formatEnPhDateTime,
-} from "../../lib/utils/formatting/dates";
-import { localInput } from "../../lib/utils/event-days/event-day-time";
+import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
+import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 import { bookingEventDayStatusLabels } from "../booking-requests/BookingRequestDisplay";
 import {
   QuotationComposer,
   type QuotationDraftNavigation,
 } from "./QuotationComposer";
-import { QuoteLine, quoteMoney } from "./QuoteLine";
+import { QuotationDayRow } from "./QuotationDayRow";
+import { QuoteLine } from "./QuoteLine";
 import "../../styles/quotations/quotations.css";
 import "../../styles/quotations/booking-summary.css";
 
@@ -45,6 +44,7 @@ type Props = {
   planningRevision?: number;
   onQuotationSent?: () => void;
   onOpenPlanning?: (id?: string) => void;
+  onEditingChange?: (editing: boolean) => void;
   draftNavigationRef?: Ref<QuotationDraftNavigation>;
 };
 
@@ -74,6 +74,7 @@ function History({
   planningRevision,
   onQuotationSent,
   onOpenPlanning,
+  onEditingChange,
   draftNavigationRef,
 }: Props) {
   const [versions, setVersions] = useState<BookingQuotation[]>([]);
@@ -153,6 +154,14 @@ function History({
 
   const editable = admin && organizerId && !readOnly && active.length > 0;
 
+  const composing = !!(editable && editing);
+
+  useEffect(() => {
+    onEditingChange?.(composing);
+
+    return () => onEditingChange?.(false);
+  }, [composing, onEditingChange]);
+
   if (error)
     return (
       <div role="alert">
@@ -166,7 +175,7 @@ function History({
   if (loading && !versions.length)
     return <p role="status">Loading quotation…</p>;
 
-  if (editable && editing)
+  if (composing)
     return (
       <QuotationComposer
         key={planningRevision}
@@ -384,14 +393,6 @@ function Offer({
           </header>
           <div className="quotation-day-list">
             {q.days.map((d, index) => {
-              const date = new Date(d.eventDate + "T00:00:00Z");
-
-              const datePart = (options: Intl.DateTimeFormatOptions) =>
-                date.toLocaleDateString("en-PH", {
-                  ...options,
-                  timeZone: "UTC",
-                });
-
               const status = days?.find(
                 ({ id }) => id === d.eventDayId,
               )?.status;
@@ -403,23 +404,18 @@ function Offer({
                     ]
                   : "Quoted";
 
-              const time = (value: string) =>
-                formatClockTime(localInput(value, timeZone).slice(11));
-
               return (
                 <details
                   key={d.id}
                   className="bq-day"
                   open={index === 0 ? true : undefined}
                 >
-                  <summary>
-                    <time className="bq-calendar" dateTime={d.eventDate}>
-                      {datePart({ month: "short" })}
-                      <b>{datePart({ day: "numeric" })}</b>
-                    </time>
-                    <span className="quotation-day-copy">
-                      <span>
-                        Day {index + 1} · {datePart({ weekday: "long" })}{" "}
+                  <summary className="quotation-day-row">
+                    <QuotationDayRow
+                      day={d}
+                      timeZone={timeZone}
+                      number={index + 1}
+                      status={
                         <Badge
                           tone={
                             status === "scheduled"
@@ -431,19 +427,8 @@ function Offer({
                         >
                           {dayLabel}
                         </Badge>
-                      </span>
-                      <small>
-                        {[
-                          d.startsAt &&
-                            d.endsAt &&
-                            `${time(d.startsAt)} – ${time(d.endsAt)}`,
-                          d.guestCount && `${d.guestCount} guests`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                    </span>
-                    <strong>{quoteMoney(d.totalAmountMinor)}</strong>
+                      }
+                    />
                     <Icon name="chevron" size={17} />
                   </summary>
                   <div className="quotation-day-lines">
@@ -516,12 +501,14 @@ function Offer({
               value:
                 q.downPaymentMinor === null
                   ? "None required"
-                  : quoteMoney(q.downPaymentMinor),
+                  : formatQuotationMoney(q.downPaymentMinor),
             },
             {
               id: "balance",
               label: "Remaining balance",
-              value: quoteMoney(q.totalAmountMinor - (q.downPaymentMinor ?? 0)),
+              value: formatQuotationMoney(
+                q.totalAmountMinor - (q.downPaymentMinor ?? 0),
+              ),
             },
             {
               id: "validity",
@@ -560,12 +547,13 @@ function Offer({
           }
         >
           <strong className="booking-summary-total">
-            {quoteMoney(q.totalAmountMinor)}
+            {formatQuotationMoney(q.totalAmountMinor)}
           </strong>
         </PriceSummaryCard>
       </div>
       {action && (
         <Dialog
+          className="booking-flow-dialog"
           title={labels[action]}
           onClose={close}
           actions={
@@ -589,11 +577,11 @@ function Offer({
         >
           {action === "accepted" ? (
             <p>
-              Accept {quoteMoney(q.totalAmountMinor)} for all {q.days.length}{" "}
-              event days?{" "}
+              Accept {formatQuotationMoney(q.totalAmountMinor)} for all{" "}
+              {q.days.length} event days?{" "}
               {q.downPaymentMinor
                 ? "The required down payment is " +
-                  quoteMoney(q.downPaymentMinor) +
+                  formatQuotationMoney(q.downPaymentMinor) +
                   "."
                 : "No down payment is required."}{" "}
               This does not take payment or reserve dates.

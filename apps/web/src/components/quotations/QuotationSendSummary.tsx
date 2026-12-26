@@ -1,13 +1,10 @@
-import { MAX_QUOTATION_DESCRIPTION_LENGTH } from "@event-management/contracts/quotations";
 import {
-  Button,
   FormField,
   Input,
   PriceSummaryCard,
   Select,
-  Textarea,
 } from "@event-management/ui";
-import { quoteMoney } from "./QuoteLine";
+import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 
 export type QuotationSettings = {
   requiredPayment: boolean;
@@ -23,33 +20,27 @@ export function QuotationSendSummary({
   total,
   due,
   busy,
-  canSend,
+  pricingDate,
   onChange,
-  onSend,
 }: {
   settings: QuotationSettings;
   dayCount: number;
   total: number;
   due: number;
   busy: boolean;
-  canSend: boolean;
+  pricingDate?: string;
   onChange: (patch: Partial<QuotationSettings>) => void;
-  onSend: () => void;
 }) {
-  const { requiredPayment, paymentType, paymentValue, expiry, terms } =
-    settings;
+  const { requiredPayment, paymentType, paymentValue, expiry } = settings;
 
   return (
     <PriceSummaryCard
       title={`Booking total · ${dayCount} ${dayCount === 1 ? "day" : "days"}`}
       className="booking-side-summary quotation-send-summary"
-      action={
-        <Button pending={busy} disabled={!canSend} onClick={onSend}>
-          Send quotation
-        </Button>
-      }
     >
-      <strong className="booking-summary-total">{quoteMoney(total)}</strong>
+      <strong className="booking-summary-total">
+        {formatQuotationMoney(total)}
+      </strong>
       <fieldset disabled={busy} className="quotation-send-fields">
         <label className="booking-quote-check">
           <Input
@@ -104,10 +95,10 @@ export function QuotationSendSummary({
             </div>
             <div className="bq-bill" aria-live="polite">
               <div className="bq-row">
-                Down payment <b>{quoteMoney(due)}</b>
+                Down payment <b>{formatQuotationMoney(due)}</b>
               </div>
               <div className="bq-row">
-                Remaining balance <b>{quoteMoney(total - due)}</b>
+                Remaining balance <b>{formatQuotationMoney(total - due)}</b>
               </div>
             </div>
           </>
@@ -128,21 +119,10 @@ export function QuotationSendSummary({
             </Select>
           )}
         </FormField>
-        <FormField label="Terms">
-          {(field) => (
-            <Textarea
-              {...field}
-              rows={3}
-              maxLength={MAX_QUOTATION_DESCRIPTION_LENGTH}
-              value={terms}
-              onChange={(event) => onChange({ terms: event.target.value })}
-            />
-          )}
-        </FormField>
       </fieldset>
-      {canSend || (
+      {pricingDate && (
         <p className="planning-muted">
-          Confirm requested days and save pricing for every day before sending.
+          Review and save pricing for {pricingDate} before sending.
         </p>
       )}
     </PriceSummaryCard>

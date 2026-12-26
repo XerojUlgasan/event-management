@@ -13,6 +13,7 @@ export function InquiryQuotations({
   planningRevision,
   onOpenPlanning,
   draftNavigationRef,
+  onEditingChange,
 }: {
   inquiry: BookingRequest;
   organizerId: string;
@@ -22,6 +23,7 @@ export function InquiryQuotations({
   planningRevision: number;
   onOpenPlanning: (dayId?: string) => void;
   draftNavigationRef: Ref<QuotationDraftNavigation>;
+  onEditingChange: (editing: boolean) => void;
 }) {
   return (
     <Quotations
@@ -35,6 +37,7 @@ export function InquiryQuotations({
       planningRevision={planningRevision}
       onQuotationSent={onChange}
       draftNavigationRef={draftNavigationRef}
+      onEditingChange={onEditingChange}
       onOpenPlanning={onOpenPlanning}
     />
   );

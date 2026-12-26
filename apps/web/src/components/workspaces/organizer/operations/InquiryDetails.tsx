@@ -56,6 +56,7 @@ export function InquiryDetails({
   const [planningRevision, setPlanningRevision] = useState(0);
   const quotationDraft = useRef<QuotationDraftNavigation>(null);
   const dayEditor = useRef<DayEditorNavigation>(null);
+  const [composing, setComposing] = useState(false);
   const { bookingRequest } = inquiry;
   const terminal = inquiryTerminalState(bookingRequest);
   const customer = bookingRequest.inquiryDetails.contact.name;
@@ -169,7 +170,11 @@ export function InquiryDetails({
               .join(" · ") || "Customer name unavailable"}
           </p>
           <BookingProgress
-            step={bookingProgress(Date.now(), workflow, confirmation.data)}
+            step={
+              activeTab === "quotes" && composing
+                ? 2
+                : bookingProgress(Date.now(), workflow, confirmation.data)
+            }
           />
           <Tabs
             role="tablist"
@@ -227,6 +232,7 @@ export function InquiryDetails({
                     readOnly={!!terminal && terminal !== "confirmed"}
                     onOpenPlanning={openPlanning}
                     draftNavigationRef={quotationDraft}
+                    onEditingChange={setComposing}
                   />
                 </div>
               )}

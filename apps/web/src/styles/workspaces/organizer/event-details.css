@@ -48,11 +48,21 @@
 }
 
 .organizer-event-details > .event-drawer-panel:has(> .inquiry-workflow) {
-  padding-block-start: 20px;
+  padding-block-start: 24px;
 }
 
 .organizer-event-details > .event-drawer-panel:has(.planning-day-editor) {
   padding-block-end: 0;
+  scroll-padding-block-end: calc(57px + max(12px, env(safe-area-inset-bottom)));
+}
+
+.organizer-event-details > .event-drawer-panel:has(.booking-summary-layout) {
+  padding-block-start: 24px;
+}
+
+.organizer-event-details
+  :is(.bq[aria-label="Booking quotation"], .quotation-composer) {
+  padding-block: 0;
 }
 
 .organizer-event-details .event-drawer-panel h2 {

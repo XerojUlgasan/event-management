@@ -4,12 +4,10 @@ import {
   Button,
   PriceSummaryCard,
 } from "@event-management/ui";
-import {
-  bookingDate,
-  bookingEventDayTime,
-} from "../../../booking-requests/BookingRequestDisplay";
+import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
+import { QuotationDayRow } from "../../../quotations/QuotationDayRow";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
-import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
+import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import type { useBookingConfirmation } from "./use-booking-confirmation";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 import "../../../../styles/quotations/booking-summary.css";
@@ -119,21 +117,10 @@ export default function InquiryConfirmationPanel({
               </ul>
             )}
             {quotation && (
-              <ul className="booking-confirmation-days">
+              <ul className="booking-confirmation-days quotation-day-list">
                 {quotation.days.map((day) => (
-                  <li key={day.id}>
-                    <div>
-                      <strong>{bookingDate(day.eventDate)}</strong>
-                      <small>
-                        {bookingEventDayTime(
-                          { ...day, date: day.eventDate },
-                          data.timeZone,
-                        )}
-                      </small>
-                    </div>
-                    <strong>
-                      {formatPesosFromMinor(day.totalAmountMinor)}
-                    </strong>
+                  <li className="quotation-day-row" key={day.id}>
+                    <QuotationDayRow day={day} timeZone={data.timeZone} />
                   </li>
                 ))}
               </ul>
@@ -157,7 +144,7 @@ export default function InquiryConfirmationPanel({
           </div>
           {quotation && (
             <PriceSummaryCard
-              title="Booking total"
+              title={`Booking total · ${quotation.days.length} ${quotation.days.length === 1 ? "day" : "days"}`}
               className="booking-side-summary"
               items={[
                 {
@@ -166,7 +153,7 @@ export default function InquiryConfirmationPanel({
                   value:
                     quotation.downPaymentMinor === null
                       ? "None required"
-                      : formatPesosFromMinor(quotation.downPaymentMinor),
+                      : formatQuotationMoney(quotation.downPaymentMinor),
                 },
               ]}
               action={
@@ -191,7 +178,7 @@ export default function InquiryConfirmationPanel({
               }
             >
               <strong className="booking-summary-total">
-                {formatPesosFromMinor(quotation.totalAmountMinor)}
+                {formatQuotationMoney(quotation.totalAmountMinor)}
               </strong>
             </PriceSummaryCard>
           )}
