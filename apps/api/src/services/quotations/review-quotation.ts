@@ -5,7 +5,7 @@ import {
 } from "@event-management/contracts/quotations";
 import type { Kysely } from "kysely";
 import {
-  findLatestSentQuotation,
+  findLatestDeliveredQuotation,
   type findQuoteData,
 } from "../../data/quotations/find-quotation.js";
 import type { Database } from "../../data/quotations/quotation-revision.js";
@@ -34,7 +34,7 @@ export function quotationDto(row: Quote) {
 }
 
 async function comparison(db: Database, eventDayId: string) {
-  const quote = await findLatestSentQuotation(db, eventDayId);
+  const quote = await findLatestDeliveredQuotation(db, eventDayId);
 
   if (!quote) return null;
 
@@ -120,10 +120,10 @@ export async function keepQuotation(
 
     if (!day) return serviceError("Event day not found", 404);
 
-    const quote = await findLatestSentQuotation(trx, day.id);
+    const quote = await findLatestDeliveredQuotation(trx, day.id);
 
     if (
-      !quote ||
+      quote?.status !== "sent" ||
       quote.id !== input.quotationId ||
       quote.revision !== input.expectedQuotationUpdatedAt
     )
