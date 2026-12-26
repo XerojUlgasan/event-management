@@ -234,6 +234,8 @@ export const quotationPreparationSchema = z
     ...sourceFields,
     bookingRequestId: id,
     blockers: z.array(z.string()),
+    // Total the customer already accepted for a scheduled day.
+    agreedAmountMinor: amount.nullable(),
     draft: quotationDraftSchema.nullable(),
     items: z.array(quotationEstimateItemSchema),
   })
