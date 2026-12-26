@@ -611,6 +611,7 @@ model EventDayChangeRequest {
   proposedDate DateTime? @map("proposed_date") @db.Date
   status EventDayChangeStatus @default(pending)
   replacementDayId String? @map("replacement_day_id") @db.Uuid
+  declineReason String? @map("decline_reason")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   decidedAt DateTime? @map("decided_at") @db.Timestamptz(6)
   decidedBy String? @map("decided_by") @db.Uuid

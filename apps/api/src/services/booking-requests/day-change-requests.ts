@@ -21,11 +21,13 @@ import { localClockInstant, localParts } from "./requested-day-times.js";
 
 type SubmitChange = Pick<DayChangeRequest, "kind" | "proposedDate">;
 
-type DecideChange = {
-  decision: "approve" | "decline";
-  availabilityConfirmed?: boolean;
-  selections?: ReplacementSelections;
-};
+type DecideChange =
+  | {
+      decision: "approve";
+      availabilityConfirmed?: boolean;
+      selections?: ReplacementSelections;
+    }
+  | { decision: "decline"; declineReason: string };
 
 const conflict = (error: string) => ({ error, status: 409 as const });
 
@@ -218,8 +220,9 @@ export async function decideDayChangeRequest(
     const status = input.decision === "approve" ? "approved" : "declined";
 
     if (
+      input.decision === "approve" &&
       input.selections &&
-      (request.kind !== "reschedule" || status !== "approved")
+      request.kind !== "reschedule"
     )
       return {
         error: "Selections apply only to an approved move",
@@ -234,7 +237,7 @@ export async function decideDayChangeRequest(
 
     let replacementDayId: string | null = null;
 
-    if (status === "approved") {
+    if (input.decision === "approve") {
       const day = await lockDay(trx, booking.id, request.eventDayId);
 
       if (
@@ -340,6 +343,8 @@ export async function decideDayChangeRequest(
       .updateTable("event_day_change_requests")
       .set({
         status,
+        decline_reason:
+          input.decision === "decline" ? input.declineReason : null,
         replacement_day_id: replacementDayId,
         decided_at: sql<Date>`clock_timestamp()`,
         decided_by: actorId,
@@ -348,7 +353,7 @@ export async function decideDayChangeRequest(
       .execute();
 
     // An approval already notified the customer about the moved or cancelled day.
-    if (status === "declined" && booking.customer_id)
+    if (input.decision === "decline" && booking.customer_id)
       await createNotificationData(
         trx,
         { userId: booking.customer_id, organizerId },
@@ -357,6 +362,7 @@ export async function decideDayChangeRequest(
           type: "day_change_declined",
           payload: {
             bookingRequestId: booking.id,
+            reason: input.declineReason,
             kind: request.kind,
             date: request.date,
             proposedDate: request.proposedDate,

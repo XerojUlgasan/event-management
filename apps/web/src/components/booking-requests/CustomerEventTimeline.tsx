@@ -362,7 +362,7 @@ export function CustomerEventTimeline({
                 </ul>
               )}
               {history.length > 0 && (
-                <details>
+                <details className="customer-change-history">
                   <summary>Change request history</summary>
                   <ul>
                     {history.map((entry) => (
@@ -386,6 +386,9 @@ export function CustomerEventTimeline({
                             ? "Approved"
                             : "Declined"}
                         </Badge>
+                        {entry.declineReason && (
+                          <p>Reason: {entry.declineReason}</p>
+                        )}
                       </li>
                     ))}
                   </ul>

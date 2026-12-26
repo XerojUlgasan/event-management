@@ -1,3 +1,4 @@
+import { dayChangeDeclineReasonSchema } from "@event-management/contracts/booking-requests";
 import { replacementSelectionsSchema } from "@event-management/contracts/inquiry-workflow";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
@@ -53,11 +54,17 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
       request: {
         params: slugParams.extend({ requestId: z.uuid() }),
         body: body(
-          z.strictObject({
-            decision: z.enum(["approve", "decline"]),
-            availabilityConfirmed: z.boolean().optional(),
-            selections: replacementSelectionsSchema.optional(),
-          }),
+          z.discriminatedUnion("decision", [
+            z.strictObject({
+              decision: z.literal("approve"),
+              availabilityConfirmed: z.boolean().optional(),
+              selections: replacementSelectionsSchema.optional(),
+            }),
+            z.strictObject({
+              decision: z.literal("decline"),
+              declineReason: dayChangeDeclineReasonSchema,
+            }),
+          ]),
         ),
       },
       responses: { ...errors, 200: dayChangeResponse },

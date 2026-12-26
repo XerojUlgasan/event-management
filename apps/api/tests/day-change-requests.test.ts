@@ -18,7 +18,7 @@ const cancel = { kind: "cancel", proposedDate: null };
 
 const approve = { decision: "approve" };
 
-const decline = { decision: "decline" };
+const decline = { decision: "decline", declineReason: "  Unavailable  " };
 
 const confirmMove = { ...approve, availabilityConfirmed: true };
 
@@ -456,16 +456,50 @@ test("decline preserves the scheduled day and a new request can be submitted", a
     await call(f.submit, f.customer, cancel, true),
     201,
   );
+
+  for (const declineReason of ["", "   ", "x".repeat(501)]) {
+    await json(
+      await call(f.decision(pending.id), f.manager, {
+        decision: "decline",
+        declineReason,
+      }),
+      400,
+    );
+  }
+
+  await json(
+    await call(f.decision(pending.id), f.manager, { decision: "decline" }),
+    400,
+  );
+  await json(
+    await call(f.decision(pending.id), f.manager, {
+      decision: "approve",
+      declineReason: "No",
+    }),
+    400,
+  );
   const closed = await request(
     await call(f.decision(pending.id), f.manager, decline),
     200,
   );
   assert.equal(closed.status, "declined");
-  await request(await call(f.decision(pending.id), f.manager, decline), 200);
+  assert.equal(closed.declineReason, "Unavailable");
   assert.deepEqual(
-    (await notified(f.booking)).map(({ type }) => type),
+    await request(await call(f.decision(pending.id), f.manager, decline), 200),
+    closed,
+  );
+  const notifications = await notified(f.booking);
+  assert.deepEqual(
+    notifications.map(({ type }) => type),
     ["day_change_requested", "day_change_declined"],
   );
+  assert.deepEqual(notifications.at(-1), {
+    type: "day_change_declined",
+    kind: "cancel",
+    date: "2027-03-13",
+    proposedDate: null,
+    reason: "Unavailable",
+  });
   assert.deepEqual(await persistedDay(f.day), original);
   const next = await request(await call(f.submit, f.customer, cancel), 201);
   assert.notEqual(next.id, pending.id);
@@ -479,6 +513,21 @@ test("decline preserves the scheduled day and a new request can be submitted", a
   await json(await call(f.decision(next.id), f.manager, approve), 409);
   assert.equal((await persistedDay(f.day)).status, "scheduled");
   assert.deepEqual(await list(await call(f.queue, f.manager)), [next, closed]);
+});
+
+test("decline accepts the reason boundaries for an authorized organizer", async () => {
+  for (const declineReason of ["x", "x".repeat(500)]) {
+    const f = await fixture();
+    const pending = await request(await call(f.submit, f.customer, cancel), 201);
+    const decision = { decision: "decline", declineReason };
+
+    await json(await call(f.decision(pending.id), f.customer, decision), 403);
+    const closed = await request(
+      await call(f.decision(pending.id), f.manager, decision),
+      200,
+    );
+    assert.equal(closed.declineReason, declineReason);
+  }
 });
 
 test("move rolls back fully, then concurrent approvals create one replacement with its own selections", async () => {

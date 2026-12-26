@@ -240,7 +240,9 @@ export function eventDayCancelled(
 }
 
 export function dayChangeDeclined(
-  i: CustomerFields<"date" | "eventType" | "newDate" | "shortDate"> & {
+  i: CustomerFields<
+    "date" | "eventType" | "newDate" | "shortDate" | "reason"
+  > & {
     kind: "move" | "cancel";
   },
 ) {
@@ -262,6 +264,7 @@ export function dayChangeDeclined(
       row("Current date", i.date),
       ...(i.kind === "move" ? [row("Date you asked for", i.newDate)] : []),
     ],
+    quote: { label: "Reason", text: i.reason },
     button: booking,
     note: "To discuss other options, send a message in your booking chat.",
   });

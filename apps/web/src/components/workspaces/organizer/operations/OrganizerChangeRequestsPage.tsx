@@ -1,12 +1,17 @@
 import "../../../../styles/workspaces/organizer/change-requests.css";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import {
+  dayChangeDeclineReasonMaxLength,
+  dayChangeDeclineReasonSchema,
+} from "@event-management/contracts/booking-requests";
+import {
   Avatar,
   Button,
   Dialog,
   Icon,
   Input,
   Tabs,
+  Textarea,
 } from "@event-management/ui";
 import {
   decideDayChange,
@@ -48,6 +53,7 @@ export function OrganizerChangeRequestsPage({
   const [decision, setDecision] = useState<"approve" | "decline" | null>(null);
   const [selections, setSelections] = useState<Selections>();
   const [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
 
@@ -65,6 +71,7 @@ export function OrganizerChangeRequestsPage({
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
+      setReason("");
       setActionError("");
     }
   }
@@ -73,6 +80,8 @@ export function OrganizerChangeRequestsPage({
       !selected ||
       !decision ||
       busy ||
+      (decision === "decline" &&
+        !dayChangeDeclineReasonSchema.safeParse(reason).success) ||
       (decision === "approve" && selected.kind === "reschedule" && !confirmed)
     )
       return;
@@ -89,6 +98,7 @@ export function OrganizerChangeRequestsPage({
           ? confirmed
           : undefined,
         selections,
+        decision === "decline" ? reason.trim() : undefined,
       );
       setRequests((current) =>
         current.map((request) =>
@@ -99,6 +109,7 @@ export function OrganizerChangeRequestsPage({
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
+      setReason("");
     } catch {
       setActionError("Could not update this request. Please try again.");
     } finally {
@@ -271,6 +282,9 @@ export function OrganizerChangeRequestsPage({
                   variant={decision === "decline" ? "danger" : "primary"}
                   disabled={
                     busy ||
+                    (decision === "decline" &&
+                      !dayChangeDeclineReasonSchema.safeParse(reason)
+                        .success) ||
                     (decision === "approve" &&
                       selected.kind === "reschedule" &&
                       !confirmed)
@@ -317,7 +331,21 @@ export function OrganizerChangeRequestsPage({
               </label>
             </>
           )}
-          {decision === "decline" && <p>The original day will stay booked.</p>}
+          {decision === "decline" && (
+            <>
+              <p>The original day will stay booked.</p>
+              <label>
+                Reason for declining
+                <Textarea
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  maxLength={dayChangeDeclineReasonMaxLength}
+                  required
+                  disabled={busy}
+                />
+              </label>
+            </>
+          )}
           {decision === "approve" && selected.kind === "cancel" && (
             <p>This will release the booked slot for this day only.</p>
           )}

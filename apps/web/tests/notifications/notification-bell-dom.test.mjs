@@ -67,7 +67,12 @@ const cases = [
   [
     {
       type: "day_change_declined",
-      payload: { ...customer, ...change, kind: "reschedule" },
+      payload: {
+        ...customer,
+        ...change,
+        kind: "reschedule",
+        reason: "Unavailable",
+      },
     },
     "Date change request declined",
     booking,
@@ -193,6 +198,12 @@ test("the bell names each change and opens the page that handles it", async () =
         assert.match(
           item.querySelector(".notification-details").textContent,
           /6.* to .*13/,
+        );
+
+      if (title === "Date change request declined")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /Unavailable/,
         );
 
       await act(async () => item.click());

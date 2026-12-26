@@ -280,6 +280,10 @@
   padding-inline-start: var(--timeline-indent);
 }
 
+.customer-change-history {
+  overflow-wrap: anywhere;
+}
+
 .customer-booking-flag {
   position: relative;
   justify-self: start;

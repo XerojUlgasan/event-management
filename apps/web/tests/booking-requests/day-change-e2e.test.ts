@@ -383,6 +383,8 @@ test("organizer decisions affect only the requested event day", async ({
     await days.last().locator("summary").click();
     await expect(days.last().getByText("View quotation")).toBeVisible();
     await customer.keyboard.press("Escape");
+    const declineReason = `Not available. ${"x".repeat(480)}`;
+
     async function send(index: number, move = false) {
       await pencil(index).click();
       await expect(modal).toContainText("stays booked");
@@ -417,6 +419,13 @@ test("organizer decisions affect only the requested event day", async ({
         name: action,
         exact: true,
       });
+
+      if (action === "Decline") {
+        await expect(button).toBeDisabled();
+        await decision
+          .getByLabel("Reason for declining")
+          .fill(`  ${declineReason}  `);
+      }
 
       if (move) {
         await expect(button).toBeDisabled();
@@ -482,6 +491,11 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
       1,
     );
+    const reason = itinerary.getByText(`Reason: ${declineReason}`, {
+      exact: true,
+    });
+
+    await expect(reason).toBeVisible();
     await customer.setViewportSize({ width: 390, height: 844 });
     await organizer.setViewportSize({ width: 390, height: 844 });
     const moveId = await send(1, true);
@@ -495,6 +509,10 @@ test("organizer decisions affect only the requested event day", async ({
     );
     await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
       1,
+    );
+    await expect(reason).toBeVisible();
+    expect(await reason.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
+      await reason.evaluate((node) => node.clientWidth),
     );
     await expect(itinerary.getByText("Moved", { exact: true })).toHaveCount(0);
     await expect(days.nth(1)).toContainText("Confirmed");

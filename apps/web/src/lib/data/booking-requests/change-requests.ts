@@ -59,10 +59,13 @@ export async function decideDayChange(
   decision: "approve" | "decline",
   availabilityConfirmed?: boolean,
   selections?: ReplacementSelections,
+  declineReason?: string,
 ) {
   const result = await request<RequestResult>(
     `${organizerRequests(slug)}/${encodeURIComponent(requestId)}/decision`,
-    { decision, availabilityConfirmed, selections },
+    decision === "decline"
+      ? { decision, declineReason }
+      : { decision, availabilityConfirmed, selections },
   );
 
   return result.request;
