@@ -78,10 +78,7 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
         );
     }
 
-    return c.json(
-      { error: "Storefront not found", code: "storefront_closed" },
-      404,
-    );
+    return c.json({ error: "Storefront not found" }, 404);
   }
 
   const token = (await resolveGuestTokenData(db, presented))

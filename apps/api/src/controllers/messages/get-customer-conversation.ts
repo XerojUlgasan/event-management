@@ -62,11 +62,7 @@ export const getCustomerConversationRouteHandler: AppRouteHandler<
       .orderBy("c.id", "desc")
       .executeTakeFirst();
 
-    if (!existing)
-      return c.json(
-        { error: "Storefront not found", code: "storefront_closed" },
-        404,
-      );
+    if (!existing) return c.json({ error: "Storefront not found" }, 404);
 
     return c.json(
       await getConversationThreadService(

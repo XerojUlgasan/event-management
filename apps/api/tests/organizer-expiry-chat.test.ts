@@ -88,42 +88,39 @@ test("expired storefront resumes started chats, refuses new business, and recove
   await read(await guestSend(guestCookie, guestId, guestRequestId), 201);
   await f.setExpiry(f.alphaId, "-1 second");
   const before = await counts();
-  assert.equal(
-    (await read(await open(empty.cookie), 404)).code,
-    "storefront_closed",
+  // Expired storefronts must look the same as ones that never existed.
+  const notFound = await read(
+    await f.request("/guest/conversation", {
+      body: { organizerSlug: "never-existed" },
+    }),
+    404,
   );
-  assert.equal(
-    (await read(await open(other.cookie), 404)).code,
-    "storefront_closed",
-  );
-  assert.equal(
-    (
-      await read(
-        await f.request("/messages/conversations", {
-          cookie: started.cookie,
-          body: { organizerSlug: "alpha" },
-        }),
-        404,
-      )
-    ).code,
-    "storefront_closed",
+  assert.deepEqual(await read(await open(empty.cookie), 404), notFound);
+  assert.deepEqual(await read(await open(other.cookie), 404), notFound);
+  assert.deepEqual(
+    await read(
+      await f.request("/messages/conversations", {
+        cookie: started.cookie,
+        body: { organizerSlug: "alpha" },
+      }),
+      404,
+    ),
+    notFound,
   );
   const noGuest = await f.request("/guest/conversation", {
     body: { organizerSlug: "alpha" },
   });
-  assert.equal((await read(noGuest, 404)).code, "storefront_closed");
+  assert.deepEqual(await read(noGuest, 404), notFound);
   assert.equal(noGuest.headers.get("set-cookie"), null);
-  assert.equal(
-    (
-      await read(
-        await f.request("/guest/conversation", {
-          cookie: guestEmptyCookie,
-          body: { organizerSlug: "alpha" },
-        }),
-        404,
-      )
-    ).code,
-    "storefront_closed",
+  assert.deepEqual(
+    await read(
+      await f.request("/guest/conversation", {
+        cookie: guestEmptyCookie,
+        body: { organizerSlug: "alpha" },
+      }),
+      404,
+    ),
+    notFound,
   );
   assert.equal(
     (await read(await send(empty.cookie, blankId, randomUUID()), 409)).code,
