@@ -280,6 +280,7 @@ function MessageOptions({
     }
 
     document.addEventListener("pointerdown", dismiss);
+
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 

@@ -752,7 +752,8 @@ export function QuotationComposer({
               <strong>{formatPesosFromMinor(grandTotal)}</strong>
             </div>
             <label className="booking-quote-check">
-              <input
+              <Input
+                variant="plain"
                 type="checkbox"
                 checked={requiredPayment}
                 onChange={(e) => setRequiredPayment(e.target.checked)}
