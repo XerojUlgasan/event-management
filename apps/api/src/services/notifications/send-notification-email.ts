@@ -1,11 +1,23 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import {
   assertBackgroundJobLeaseData,
   type BackgroundJobLease,
 } from "../../data/background-jobs/assert-job-lease.js";
+import { canAdminAccessOrganizer } from "../../data/auth/can-admin-access-organizer.js";
 import type { DB } from "../../db/types.js";
 import { buildNotificationEmail } from "./build-notification-email.js";
 import { sendWithResend } from "./resend.js";
+
+// Access can end while an email waits in the queue.
+async function isManager(db: Kysely<DB>, organizerId: string, userId: string) {
+  const { allowed } = await db
+    .selectNoFrom(
+      canAdminAccessOrganizer(sql`${organizerId}::uuid`, userId).as("allowed"),
+    )
+    .executeTakeFirstOrThrow();
+
+  return allowed;
+}
 
 export async function sendNotificationEmailService(
   db: Kysely<DB>,
@@ -32,6 +44,7 @@ export async function sendNotificationEmailService(
       "notification.payload",
       "notification.source_event_id",
       "notification.organizer_id",
+      "notification.recipient_user_id",
       "organizer.name as organizer_name",
     ])
     .where("email.notification_id", "=", notificationId)
@@ -42,9 +55,17 @@ export async function sendNotificationEmailService(
   let resendEmailId: string | null;
 
   try {
-    const email = await buildNotificationEmail(db, row);
+    const built = await buildNotificationEmail(db, row);
 
-    if (!email) return;
+    if (!built) return;
+
+    const { audience, ...email } = built;
+
+    if (
+      audience === "organizer" &&
+      !(await isManager(db, row.organizer_id, row.recipient_user_id))
+    )
+      return;
 
     signal.throwIfAborted();
     resendEmailId = await sendWithResend(

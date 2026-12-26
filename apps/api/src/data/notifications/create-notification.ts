@@ -4,13 +4,10 @@ import {
 } from "@event-management/contracts/notifications";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import { enqueueNewBackgroundJobsService } from "../../services/background-jobs/enqueue-job.js";
+import type { BackgroundJobType } from "../../services/background-jobs/job-definitions.js";
 import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
 
-/**
- * Save the notification, its email record and its send job together.
- * Call it last in a transaction: enqueueing holds the shared queue lock until commit.
- */
+/** Save the notification, its email record and its send job together. */
 export async function createNotificationData(
   trx: Transaction<DB>,
   recipient:
@@ -111,10 +108,19 @@ export async function createNotificationData(
     .returning("notification_id")
     .execute();
 
-  await enqueueNewBackgroundJobsService(
-    trx,
-    "send_notification_email",
-    emails.map(({ notification_id }) => ({ notificationId: notification_id })),
-    created[0]!.organizer_id,
-  );
+  if (!emails.length) return;
+
+  // Skip the shared queue lock. These keys are new, so no other job can conflict,
+  // and a caller that holds its own job row would deadlock with that job's heartbeat.
+  await trx
+    .insertInto("background_jobs")
+    .values(
+      emails.map(({ notification_id }) => ({
+        type: "send_notification_email" satisfies BackgroundJobType,
+        dedupe_key: notification_id,
+        payload: { notificationId: notification_id },
+        organizer_id: created[0]!.organizer_id,
+      })),
+    )
+    .execute();
 }

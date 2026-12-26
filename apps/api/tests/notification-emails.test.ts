@@ -63,7 +63,7 @@ beforeEach(async () => {
   });
   await pool.query("delete from background_jobs");
   sent = [];
-  respond = () => Response.json({ id: `resend-${sent.length}` });
+  respond = () => Response.json({ id: `resend-${sent.at(-1)!.key}` });
   globalThis.fetch = async (input, init) => {
     assert.equal(String(input), "https://api.resend.com/emails");
     const headers = new Headers(init?.headers);
@@ -290,6 +290,67 @@ test("a rolled-back change leaves no notification, email or job", async () => {
   assert.deepEqual(await jobs(), []);
 });
 
+test("a busy queue does not block or roll back a notification", async () => {
+  const f = await fixture();
+  const worker = await pool.connect();
+
+  try {
+    // Heartbeats hold this lock, then wait for a job row the caller may own.
+    await worker.query("begin");
+    await worker.query("select pg_advisory_xact_lock(1129073994, 1)");
+    await notifyCustomer(f);
+    assert.deepEqual(await jobs(), [{ status: "pending", attempts: 0 }]);
+  } finally {
+    await worker.query("rollback");
+    worker.release();
+  }
+});
+
+test("a manager who lost access before sending is not emailed", async () => {
+  const f = await fixture();
+  const manager = await user("admin");
+  await db
+    .insertInto("organizer_memberships")
+    .values({ organizer_id: f.organizerId, user_id: manager.id, role: "admin" })
+    .execute();
+
+  const notify = () =>
+    db.transaction().execute((trx) =>
+      createNotificationData(
+        trx,
+        { role: "admin", organizerId: f.organizerId },
+        randomUUID(),
+        {
+          type: "booking_cancelled_by_customer",
+          payload: { bookingRequestId: f.id, organizerId: f.organizerId },
+        },
+      ),
+    );
+
+  await notify();
+  await work();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.to, manager.email);
+  assert.deepEqual(Object.keys(sent[0]!).sort(), [
+    "authorization",
+    "from",
+    "html",
+    "key",
+    "subject",
+    "text",
+    "to",
+  ]);
+
+  await notify();
+  await db
+    .deleteFrom("organizer_memberships")
+    .where("user_id", "=", manager.id)
+    .execute();
+  await work();
+  assert.equal(sent.length, 1);
+  assert.ok((await jobs()).every(({ status }) => status === "completed"));
+});
+
 test("the worker sends once through Resend and saves the receipt", async () => {
   const f = await fixture();
   await notifyCustomer(f);
@@ -315,7 +376,7 @@ test("the worker sends once through Resend and saves the receipt", async () => {
       `https://app\\.example\\.test/app/events\\?bookingRequest=${f.id}`,
     ),
   );
-  assert.equal(saved.resend_email_id, "resend-1");
+  assert.equal(saved.resend_email_id, `resend-${saved.notification_id}`);
   assert.ok(saved.sent_at);
   assert.deepEqual(await jobs(), [{ status: "completed", attempts: 1 }]);
 

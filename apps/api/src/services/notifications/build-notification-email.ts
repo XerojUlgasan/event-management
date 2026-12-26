@@ -92,11 +92,13 @@ export async function buildNotificationEmail(
 
   const toOrganizer = (email: ReturnType<typeof messages.renderEmail>) => ({
     ...email,
+    audience: "organizer" as const,
     senderName: "SALIKHA",
   });
 
   const toCustomer = (email: ReturnType<typeof messages.renderEmail>) => ({
     ...email,
+    audience: "customer" as const,
     senderName: `${organizerName} via SALIKHA`,
   });
 
