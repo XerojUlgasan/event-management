@@ -1,3 +1,4 @@
+import "../../../../styles/booking-requests/booking-flow-dialog.css";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   dayChangeDeclineReasonMaxLength,
@@ -106,6 +107,7 @@ export function InquiryDayActionDialog({
 
   return (
     <Dialog
+      className="booking-flow-dialog"
       title={copy[0]}
       intro={copy[1]}
       onClose={() => {

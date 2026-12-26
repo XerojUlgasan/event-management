@@ -141,6 +141,30 @@ test("day editor preserves that day's selections when changing its date", async 
       ),
     );
 
+    const setTime = (name, value) =>
+      act(async () => {
+        const input = host.querySelector(`input[name="${name}"]`);
+        Object.getOwnPropertyDescriptor(
+          browser.HTMLInputElement.prototype,
+          "value",
+        ).set.call(input, value);
+        input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+      });
+
+    await setTime("start", "12:00");
+    await setTime("end", "11:00");
+    assert.match(
+      host.querySelector('[role="alert"]').textContent,
+      /End must follow start/,
+    );
+    assert.equal(
+      host.querySelector('input[name="end"]').getAttribute("aria-invalid"),
+      "true",
+    );
+    await setTime("start", "");
+    await setTime("end", "");
+    assert.ok(!host.querySelector('[role="alert"]'));
+
     const choose = async (number) =>
       act(async () =>
         [...host.querySelectorAll('[role="grid"] button')]

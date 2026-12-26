@@ -55,7 +55,9 @@ export function InquiryDayDetails({
 
   return (
     <section className="planning-day-details" aria-label="Selected event day">
-      <header className="planning-detail-header">
+      <header
+        className={`planning-detail-header${editable ? " planning-detail-header-editable" : ""}`}
+      >
         <div>
           <h2>
             {formatEnPh(new Date(day.date), {
@@ -75,10 +77,12 @@ export function InquiryDayDetails({
             <Button
               variant="secondary"
               icon="edit"
+              className="planning-detail-edit"
+              aria-label="Edit"
               disabled={pending}
               onClick={() => command("edit")}
             >
-              Edit
+              <span>Edit</span>
             </Button>
             <Button
               variant="secondary"
@@ -160,6 +164,9 @@ export function InquiryDayDetails({
         confirming={confirming}
         canDecide={editable}
         feedback={feedback}
+        onEdit={() =>
+          onCommand({ kind: "edit", dayId: day.id, fromDecision: true })
+        }
         onConfirm={onConfirm}
         onDecline={() => command("decline")}
       />
@@ -208,7 +215,12 @@ export function InquiryDayDetails({
         </section>
       </div>
       <section>
-        <h3>Services{day.services.length > 0 && ` ${day.services.length}`}</h3>
+        <h3>
+          Services{" "}
+          {day.services.length > 0 && (
+            <small className="planning-muted">{day.services.length}</small>
+          )}
+        </h3>
         {day.services.length ? (
           <ul className="planning-service-cards">
             {day.services.map(

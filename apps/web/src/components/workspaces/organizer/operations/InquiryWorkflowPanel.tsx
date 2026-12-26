@@ -177,7 +177,9 @@ function WorkflowContent({
   function closeDayCommand() {
     const label =
       dayCommand?.kind === "edit"
-        ? "Edit"
+        ? dayCommand.fromDecision
+          ? "Edit day"
+          : "Edit"
         : dayCommand?.kind === "move"
           ? "Move day"
           : "Add day";

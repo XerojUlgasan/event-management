@@ -29,6 +29,11 @@ export function InquiryDaySchedule({
   zone: string;
 }) {
   const { start, end } = planningDayTimes(day, zone);
+  const nextDay =
+    start &&
+    end &&
+    Date.parse(end.date) - Date.parse(start.date) === 86_400_000;
+
   const minutes =
     day.startsAt && day.endsAt
       ? Math.round((Date.parse(day.endsAt) - Date.parse(day.startsAt)) / 60_000)
@@ -55,7 +60,13 @@ export function InquiryDaySchedule({
         {end && (
           <dd className="planning-muted">
             {bookingDate(end.date)}
-            {duration && ` · ${duration}`}
+            {nextDay ? (
+              <span className="planning-next-day">
+                Next day{duration && ` · ${duration}`}
+              </span>
+            ) : (
+              duration && ` · ${duration}`
+            )}
           </dd>
         )}
       </div>

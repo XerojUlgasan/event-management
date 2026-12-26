@@ -1,4 +1,5 @@
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
+import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
 import { InquiryDayDetails } from "./InquiryDayDetails";
 import { InquiryDayRail, isPastPlanningDay } from "./InquiryDayRail";
@@ -7,7 +8,7 @@ import "../../../../styles/workspaces/organizer/inquiry-planning.css";
 export type DayCommand =
   | { kind: "add" }
   | { kind: "cancel-booking" }
-  | { kind: "edit"; dayId: string }
+  | { kind: "edit"; dayId: string; fromDecision?: boolean }
   | { kind: "move"; dayId: string }
   | { kind: "remove"; dayId: string }
   | { kind: "postpone"; dayId: string }
@@ -47,6 +48,13 @@ export function InquiryPlanning({
       ? state.days
       : state.days.filter((item) => !isPastPlanningDay(item));
 
+  const canCancel =
+    state.canManageDays &&
+    (!state.terminalState || state.terminalState === "confirmed") &&
+    state.days.some(
+      ({ status }) => status === "scheduled" || status === "postponed",
+    );
+
   return (
     <div className="planning-layout">
       <InquiryDayRail
@@ -73,6 +81,17 @@ export function InquiryPlanning({
         />
       ) : (
         <p className="planning-muted">No event days yet.</p>
+      )}
+      {canCancel && (
+        <div className="planning-cancel-booking">
+          <Button
+            variant="link"
+            disabled={pending}
+            onClick={() => onDayCommand({ kind: "cancel-booking" })}
+          >
+            Cancel booking
+          </Button>
+        </div>
       )}
     </div>
   );

@@ -685,6 +685,32 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
 
     await t.test(
+      "a missing end stays unset and the blocker opens the editor",
+      async () => {
+        await reset({
+          days: [{ ...plannedDay, endsAt: null, endDate: null }],
+          dayDecisions: [decision(dayId, "Enter the end time.")],
+        });
+        assert.match(
+          find(".planning-day-choice").textContent,
+          /9:00 AM – Not set/,
+        );
+        assert.match(
+          find(".planning-schedule-summary").textContent,
+          /EndsNot set/,
+        );
+        assert.ok(button("Confirm day", planning()).disabled);
+        assert.ok(!button("Decline", planning()).disabled);
+        await click("Edit day", planning());
+        const form = find(".planning-day-editor");
+        assert.equal(document.activeElement.tagName, "H2");
+        assert.equal(find("input[name=end]", form).value, "");
+        await click("Cancel", form);
+        assert.equal(requests.length, 0);
+      },
+    );
+
+    await t.test(
       "a blocked final day can be declined with a required reason",
       async () => {
         await reset({

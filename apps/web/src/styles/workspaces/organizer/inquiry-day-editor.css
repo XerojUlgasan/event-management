@@ -35,22 +35,23 @@
   gap: 16px;
 }
 
-.planning-editor-zone {
-  align-content: start;
-  font-size: 13px;
+.planning-day-editor .ui-field {
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 550;
 }
 
-.planning-day-editor :is(input.ui-control, .planning-editor-zone span) {
-  min-height: 42px;
+.planning-day-editor :is(input.ui-control, .planning-editor-zone-value) {
+  min-height: 44px;
   min-width: 0;
   width: 100%;
 }
 
-.planning-editor-zone span {
+.planning-editor-zone-value {
   display: flex;
   align-items: center;
   color: var(--text-secondary);
-  padding-inline: 12px;
+  font-weight: 400;
 }
 
 .planning-duration {
@@ -60,9 +61,14 @@
 }
 
 .planning-duration > div {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.planning-duration .button {
+  min-inline-size: 62px;
+  padding-inline: 8px;
 }
 
 .planning-duration [aria-pressed="true"] {
@@ -103,11 +109,12 @@
 .planning-editor-services .planning-service-row {
   grid-template-columns: 64px minmax(0, 1fr) 112px 112px 42px;
   align-items: end;
+  padding: 16px;
   border: 0;
   border-radius: 0;
 }
 
-.planning-service-row + .planning-editor-services .planning-service-row {
+.planning-editor-services .planning-service-row + .planning-service-row {
   border-top: 1px solid var(--border-default);
 }
 
@@ -115,26 +122,46 @@
   display: contents;
 }
 
+.planning-editor-services .planning-service-row .ui-catalog-thumbnail,
+.planning-service-row .planning-service-remove {
+  height: 44px;
+}
+
 .planning-service-name {
   display: grid;
-  align-self: center;
-  justify-items: start;
+  align-content: center;
+  min-block-size: 44px;
 }
 
 .planning-service-note {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
+}
+
+.planning-service-note .ui-control {
+  field-sizing: content;
+  min-block-size: 44px;
+  max-block-size: 144px;
+}
+
+.planning-validation {
+  color: var(--status-danger-text);
+  font-size: 13px;
 }
 
 .planning-editor-footer {
   position: sticky;
   z-index: 1;
-  bottom: -1px;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   border-top: 1px solid var(--border-default);
-  padding-block: 12px;
+  padding-block: 12px max(12px, env(safe-area-inset-bottom));
   background: var(--surface-base);
+}
+
+.planning-editor-footer .button {
+  min-height: 44px;
 }
 
 @media (max-width: 700px) {
@@ -151,6 +178,10 @@
   .planning-service-row .planning-service-remove {
     grid-column: 3;
     grid-row: 1;
+  }
+
+  .planning-service-note {
+    grid-column: 1 / -1;
   }
 
   .planning-service-quantity {

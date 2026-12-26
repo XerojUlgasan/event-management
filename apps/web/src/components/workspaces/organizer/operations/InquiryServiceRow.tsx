@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId } from "react";
 import { Button, FormField, Input, Textarea } from "@event-management/ui";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
@@ -25,7 +25,7 @@ export function InquiryServiceRow({
   onChange: (patch: Partial<Service>) => void;
   onRemove: () => void;
 }) {
-  const [noteOpen, setNoteOpen] = useState(!!service.notes);
+  const nameId = useId();
 
   return (
     <li className="planning-service-row">
@@ -38,12 +38,7 @@ export function InquiryServiceRow({
         item={item}
       />
       <div className="planning-service-name">
-        <strong>{service.name}</strong>
-        {!noteOpen && (
-          <Button variant="link" onClick={() => setNoteOpen(true)}>
-            Add note
-          </Button>
-        )}
+        <strong id={nameId}>{service.name}</strong>
       </div>
       <div className="planning-service-quantity">
         <FormField label="Hours">
@@ -92,23 +87,18 @@ export function InquiryServiceRow({
         aria-label={`Remove ${service.name}`}
         onClick={onRemove}
       />
-      {noteOpen && (
-        <FormField
-          label={`Note for ${service.name}`}
-          className="planning-service-note"
-        >
-          {(field) => (
-            <Textarea
-              {...field}
-              autoFocus={!service.notes}
-              rows={2}
-              maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-              value={service.notes ?? ""}
-              onChange={(event) => onChange({ notes: event.target.value })}
-            />
-          )}
-        </FormField>
-      )}
+      <FormField label="Note (optional)" className="planning-service-note">
+        {(field) => (
+          <Textarea
+            {...field}
+            aria-labelledby={`${field["aria-labelledby"]} ${nameId}`}
+            rows={1}
+            maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+            value={service.notes ?? ""}
+            onChange={(event) => onChange({ notes: event.target.value })}
+          />
+        )}
+      </FormField>
     </li>
   );
 }

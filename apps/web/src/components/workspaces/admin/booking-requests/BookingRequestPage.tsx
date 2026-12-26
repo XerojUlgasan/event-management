@@ -176,6 +176,11 @@ function AdminDaySelection({
     </div>
   );
 
+  function editDay() {
+    setError("");
+    setEditing(true);
+  }
+
   return (
     <section aria-label="Day selections">
       {!workflow &&
@@ -198,6 +203,7 @@ function AdminDaySelection({
           confirming={confirming}
           canDecide={!!editable}
           feedback={declining ? null : feedback}
+          onEdit={editDay}
           onConfirm={() => {
             setConfirming(true);
             void save({ kind: "confirm_day", eventDayId: dayId }).finally(() =>
@@ -216,10 +222,7 @@ function AdminDaySelection({
           variant="secondary"
           icon="edit"
           disabled={busy || conflict}
-          onClick={() => {
-            setError("");
-            setEditing(true);
-          }}
+          onClick={editDay}
         >
           Edit day selections
         </Button>

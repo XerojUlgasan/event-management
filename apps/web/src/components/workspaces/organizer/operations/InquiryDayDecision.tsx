@@ -10,6 +10,7 @@ export function InquiryDayDecision({
   confirming,
   canDecide,
   feedback,
+  onEdit,
   onConfirm,
   onDecline,
 }: {
@@ -19,6 +20,7 @@ export function InquiryDayDecision({
   confirming: boolean;
   canDecide: boolean;
   feedback: ReactNode;
+  onEdit: () => void;
   onConfirm: () => void;
   onDecline: () => void;
 }) {
@@ -55,13 +57,21 @@ export function InquiryDayDecision({
           </p>
         </div>
         {canDecide && (
-          <div className="planning-decision-actions">
+          <div
+            className={`planning-decision-actions${blocked ? " planning-decision-actions-blocked" : ""}`}
+          >
+            {blocked && (
+              <Button icon="edit" disabled={pending} onClick={onEdit}>
+                Edit day
+              </Button>
+            )}
             <Button variant="secondary" disabled={pending} onClick={onDecline}>
               Decline
             </Button>
             {!confirmed && (
               <Button
                 icon="check"
+                variant={blocked ? "secondary" : "primary"}
                 disabled={pending || !decision || !!blocked}
                 pending={confirming}
                 onClick={onConfirm}

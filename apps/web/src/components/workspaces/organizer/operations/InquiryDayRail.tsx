@@ -24,22 +24,17 @@ export function InquiryDayRail({
   onCommand: (command: DayCommand) => void;
 }) {
   const rail = useRef<HTMLElement>(null);
+  const previous = useRef(selectedId);
 
   useLayoutEffect(() => {
-    const button = rail.current?.querySelector<HTMLElement>(
+    if (previous.current === selectedId) return;
+
+    previous.current = selectedId;
+    const selected = rail.current?.querySelector<HTMLElement>(
       '.planning-day-choice[aria-pressed="true"]',
     );
-    const list = button?.closest("ul");
 
-    if (!button || !list || list.scrollWidth <= list.clientWidth) return;
-
-    const card = button.getBoundingClientRect();
-    const viewport = list.getBoundingClientRect();
-
-    if (card.right > viewport.right)
-      list.scrollLeft += card.right - viewport.right + 4;
-    else if (card.left < viewport.left)
-      list.scrollLeft -= viewport.left - card.left + 4;
+    if (selected) revealDay(selected);
   }, [selectedId]);
 
   const active = state.days.filter((day) => !isPastPlanningDay(day));
@@ -55,13 +50,6 @@ export function InquiryDayRail({
   const requested = active.filter((day) => day.status === "requested");
 
   const scheduled = active.filter((day) => day.status === "scheduled").length;
-
-  const canCancel =
-    state.canManageDays &&
-    (!state.terminalState || state.terminalState === "confirmed") &&
-    active.some(
-      ({ status }) => status === "scheduled" || status === "postponed",
-    );
 
   const list = (days: BookingEventDay[]) => (
     <ul className="planning-day-list">
@@ -89,7 +77,10 @@ export function InquiryDayRail({
               className="planning-day-choice"
               aria-label={`${fullDate} · ${label}`}
               aria-pressed={selected}
-              onClick={() => onSelect(day.id)}
+              onClick={(event) => {
+                revealDay(event.currentTarget);
+                onSelect(day.id);
+              }}
             >
               <time className="booking-day-tile" dateTime={day.date}>
                 <span>
@@ -102,10 +93,22 @@ export function InquiryDayRail({
                   {formatEnPh(civil, { timeZone: "UTC", weekday: "long" })}
                 </strong>
                 <small>
-                  {time.start && time.end
-                    ? `${time.start.clock} – ${time.end.clock}`
-                    : "Time not set"}
+                  {time.start || time.end
+                    ? `${time.start?.clock ?? "Not set"} – ${time.end?.clock ?? "Not set"}`
+                    : "Not set"}
                 </small>
+                {time.start &&
+                  time.end &&
+                  time.end.date !== time.start.date && (
+                    <small>
+                      Ends{" "}
+                      {formatEnPh(new Date(time.end.date), {
+                        timeZone: "UTC",
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </small>
+                  )}
                 <Badge
                   className={
                     day.status === "scheduled"
@@ -164,17 +167,25 @@ export function InquiryDayRail({
           {list(past)}
         </details>
       )}
-      {canCancel && (
-        <div className="planning-cancel-booking">
-          <Button
-            variant="link"
-            disabled={pending}
-            onClick={() => onCommand({ kind: "cancel-booking" })}
-          >
-            Cancel booking
-          </Button>
-        </div>
-      )}
     </aside>
   );
+}
+
+function revealDay(button: HTMLElement) {
+  const list = button.closest("ul");
+
+  if (!list || list.scrollWidth <= list.clientWidth) return;
+
+  const gutter =
+    parseFloat(window.getComputedStyle(list).paddingInlineStart) || 0;
+  const viewport = list.getBoundingClientRect();
+  const card = button.getBoundingClientRect();
+
+  if (
+    card.left >= viewport.left + gutter &&
+    card.right <= viewport.right - gutter
+  )
+    return;
+
+  list.scrollLeft += card.left - viewport.left - gutter;
 }

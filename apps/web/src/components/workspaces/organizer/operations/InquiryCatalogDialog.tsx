@@ -85,6 +85,13 @@ export function InquiryCatalogDialog({
       ),
   );
 
+  const searchLabel =
+    kind === "service"
+      ? "Search services"
+      : kind === "venue"
+        ? "Search venues"
+        : "Search packages";
+
   const selectedCount =
     selectedServices.size + (serviceSelection?.customCount ?? 0);
   const canSelectMore = selectedCount < MAX_BOOKING_ADDON_SERVICES;
@@ -255,10 +262,9 @@ export function InquiryCatalogDialog({
             <>
               {daySelection ? (
                 <div className="planning-picker-search" ref={searchArea}>
-                  <span>Search {kind}s</span>
                   <SearchField
                     type="search"
-                    ariaLabel={`Search ${kind}s`}
+                    placeholder={searchLabel}
                     value={draft}
                     onChange={(event) => {
                       setDraft(
@@ -290,7 +296,14 @@ export function InquiryCatalogDialog({
                   </Button>
                 </form>
               )}
-              {!response && <p role="status">Loading catalog…</p>}
+              {!response && (
+                <p
+                  className={daySelection ? "planning-picker-empty" : undefined}
+                  role="status"
+                >
+                  Loading catalog…
+                </p>
+              )}
               {response?.error && (
                 <div role="alert">
                   <p>{response.error}</p>
@@ -332,12 +345,18 @@ export function InquiryCatalogDialog({
                                 }
                                 onClick={() => chooseItem(item)}
                               >
-                                <CatalogThumbnail
-                                  src={
-                                    item.photoUrl &&
-                                    catalogMediaSrc(item.photoUrl)
-                                  }
-                                />
+                                {item.photoUrl ? (
+                                  <CatalogThumbnail
+                                    src={catalogMediaSrc(item.photoUrl)}
+                                  />
+                                ) : (
+                                  <span
+                                    className="planning-picker-placeholder"
+                                    aria-hidden="true"
+                                  >
+                                    <Icon name="image" size={24} />
+                                  </span>
+                                )}
                                 <span>
                                   <strong>{item.name}</strong>
                                   {item.summary && (
@@ -373,7 +392,15 @@ export function InquiryCatalogDialog({
                       })}
                     </ul>
                   ) : (
-                    <p>No published listings match your search.</p>
+                    <p
+                      className={
+                        daySelection ? "planning-picker-empty" : undefined
+                      }
+                    >
+                      {daySelection && !search
+                        ? `No published ${kind}s yet.`
+                        : "No published listings match your search."}
+                    </p>
                   )}
                   {(page.page > 1 || response.data.nextCursor) && (
                     <Pagination

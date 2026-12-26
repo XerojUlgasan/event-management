@@ -1,3 +1,4 @@
+import "../../../../styles/booking-requests/booking-flow-dialog.css";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryDatePicker } from "../../../booking-requests/InquiryDatePicker";
@@ -8,6 +9,7 @@ import "../../../../styles/workspaces/organizer/inquiry-planning.css";
 import {
   useEffect,
   useImperativeHandle,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -89,6 +91,7 @@ export function InquiryDayEditor({
   navigationRef?: Ref<DayEditorNavigation>;
 }) {
   const zone = state.bookingTimeZone;
+  const timeErrorId = useId();
   const [venue, setVenue] = useState({
     id: day?.venueId ?? null,
     name: day?.venueName ?? "",
@@ -122,11 +125,19 @@ export function InquiryDayEditor({
   const [error, setError] = useState("");
   const [guests, setGuests] = useState(String(day?.guestCount ?? ""));
   const [dirty, setDirty] = useState(false);
+  const [dateRequired, setDateRequired] = useState(false);
+
   const [discard, setDiscard] = useState<{ proceed: () => void }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const calendarError = useRef<HTMLParagraphElement>(null);
+  const endField = useRef<HTMLInputElement>(null);
   const opener = useRef(
     typeof document === "undefined" ? null : document.activeElement,
   );
+
+  useLayoutEffect(() => {
+    if (dateRequired) calendarError.current?.focus();
+  }, [dateRequired]);
 
   function requestLeave(proceed: () => void) {
     if (pending) return;
@@ -195,6 +206,7 @@ export function InquiryDayEditor({
     if (reset || range || next <= date || !date) setDate(next);
 
     setEndDate(next);
+    setDateRequired(false);
     setDirty(true);
     setError("");
   }
@@ -239,12 +251,16 @@ export function InquiryDayEditor({
     setError("");
 
     if (!date) {
-      setError("Select an event date.");
+      setDateRequired(true);
 
       return;
     }
 
-    if (timeError) return;
+    if (timeError) {
+      endField.current?.focus();
+
+      return;
+    }
 
     const form = new FormData(event.currentTarget);
     const count = fieldText(form, "guestCount");
@@ -429,6 +445,16 @@ export function InquiryDayEditor({
                 }}
                 onChange={changeDates}
               />
+              {dateRequired && (
+                <p
+                  className="planning-validation"
+                  ref={calendarError}
+                  role="alert"
+                  tabIndex={-1}
+                >
+                  Select an event date.
+                </p>
+              )}
               <p className="planning-muted">
                 {range
                   ? "Select a date to start a new range."
@@ -460,14 +486,30 @@ export function InquiryDayEditor({
                   {(field) => (
                     <Input
                       {...field}
+                      ref={endField}
                       type="time"
                       name="end"
+                      aria-invalid={!!timeError}
+                      aria-describedby={
+                        [field["aria-describedby"], timeError && timeErrorId]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
                       value={end}
                       onChange={(event) => setEnd(event.target.value)}
                     />
                   )}
                 </FormField>
               </div>
+              {timeError && (
+                <p
+                  id={timeErrorId}
+                  className="planning-validation"
+                  role="alert"
+                >
+                  {timeError}
+                </p>
+              )}
               <div className="planning-duration">
                 <strong>Duration</strong>
                 <div role="group" aria-label="Set end time by duration">
@@ -510,9 +552,11 @@ export function InquiryDayEditor({
                     />
                   )}
                 </FormField>
-                <div className="planning-editor-zone">
-                  <strong>Time zone</strong>
-                  <span>{zone === "Asia/Manila" ? "Manila time" : zone}</span>
+                <div className="ui-field planning-editor-zone">
+                  <span>Time zone</span>
+                  <span className="planning-editor-zone-value">
+                    {zone === "Asia/Manila" ? "Manila time" : zone}
+                  </span>
                 </div>
               </div>
               <FormField label="Note (optional)">
@@ -526,7 +570,6 @@ export function InquiryDayEditor({
                   />
                 )}
               </FormField>
-              {timeError && <p role="alert">{timeError}</p>}
             </div>
           </div>
           <div className="planning-catalog-pair">
@@ -638,6 +681,7 @@ export function InquiryDayEditor({
       )}
       {discard && (
         <Dialog
+          className="booking-flow-dialog"
           title="Discard changes?"
           intro="Your unsaved day changes will be lost."
           onClose={() => setDiscard(undefined)}
