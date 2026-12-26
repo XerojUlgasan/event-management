@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { bookingStatusSchema } from "./booking-requests.js";
+import {
+  bookingStatusSchema,
+  dayChangeDeclineReasonSchema,
+} from "./booking-requests.js";
 
 const bookingPayload = {
   bookingRequestId: z.uuid(),
@@ -78,7 +81,11 @@ const dayChange = {
 
 const dayChangeDeclined = z.strictObject({
   type: z.literal("day_change_declined"),
-  payload: z.strictObject({ ...bookingPayload, ...dayChange }),
+  payload: z.strictObject({
+    ...bookingPayload,
+    ...dayChange,
+    reason: dayChangeDeclineReasonSchema,
+  }),
 });
 
 const dayChangeRequested = z.strictObject({

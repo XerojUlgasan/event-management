@@ -207,6 +207,15 @@ test("all 22 messages render facts and subjects", () => {
   }
 });
 
+test("booking cancellation does not say who cancelled", () => {
+  const { html, text } = mail.bookingCancelledByOrganizer(common);
+
+  assert.ok(text.includes("Your booking with Lumina Events was cancelled."));
+
+  for (const output of [html, text])
+    assert.doesNotMatch(output, /Lumina Events cancelled/);
+});
+
 test("nullable facts are omitted without broken output", () => {
   const input = {
     ...common,
@@ -280,8 +289,14 @@ test("rejects unsafe URLs and escapes data", () => {
 });
 
 test("change and consultation variants", () => {
-  const declined = mail.dayChangeDeclined({ ...common, kind: "cancel" });
+  const declined = mail.dayChangeDeclined({
+    ...common,
+    kind: "cancel",
+    reason: "<script>&",
+  });
   assert.equal(declined.subject, "Your cancellation request was declined");
+  assert.ok(declined.html.includes("&lt;script&gt;&amp;"));
+  assert.ok(!declined.html.includes("<script>"));
   assert.ok(!declined.text.includes("Date you asked for"));
   const requested = mail.dayChangeRequested({ ...common, kind: "cancel" });
   assert.ok(requested.text.includes("Cancel this day"));

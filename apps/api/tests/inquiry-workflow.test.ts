@@ -1376,6 +1376,46 @@ test("customer cancellation waiting on a confirmation sees the workflow committe
   );
 });
 
+test("customer cancellation of the last requested day leaves the booking for the organizer to cancel", async () => {
+  const business = await organizer("Requested day cancellation");
+  const owner = await account(business, "admin");
+  const customer = await account();
+  const { inquiryId } = await submitInquiry(business, customer);
+  const state = await readWorkflow(inquiryId, owner);
+  const day = state.days[0]!;
+  const before = await db
+    .selectFrom("booking_requests")
+    .select("status")
+    .where("id", "=", inquiryId)
+    .executeTakeFirstOrThrow();
+  const result = await call(
+    `/booking-requests/${inquiryId}/days/${day.id}/requested-change`,
+    200,
+    customer,
+    {
+      kind: "cancel",
+      proposedDate: null,
+      expectedUpdatedAt: state.bookingRevision,
+    },
+  );
+  assert.equal(result.bookingRequest.status, before.status);
+  const after = await readWorkflow(inquiryId, owner);
+  assert.equal(after.days[0]?.status, "cancelled");
+
+  const closed = await changeWorkflow(inquiryId, owner, after, {
+    kind: "cancel_booking",
+    reason: "Client cancelled",
+  });
+  assert.equal(closed.terminalState, "cancelled");
+  const history = await db
+    .selectFrom("booking_request_status_history")
+    .select("reason")
+    .where("booking_request_id", "=", inquiryId)
+    .where("status", "=", "cancelled")
+    .execute();
+  assert.deepEqual(history, [{ reason: "Client cancelled" }]);
+});
+
 test("day checks, quotation scope and confirmation remain independent across three days", async () => {
   const business = await organizer("Three day event");
   const owner = await account(business, "admin");
@@ -1556,10 +1596,36 @@ test("day checks, quotation scope and confirmation remain independent across thr
     eventDayId: first.id,
   });
   state = await changeWorkflow(inquiryId, owner, state, {
-    kind: "cancel_booking",
-    reason: "Client cancelled",
+    kind: "cancel_day",
+    eventDayId: original.replacementEventDayId!,
   });
+  assert.notEqual(state.terminalState, "cancelled");
+  const finalCancellation = actionPayload(
+    state.revision,
+    { kind: "cancel_day", eventDayId: first.id },
+    state.bookingRevision,
+  );
+  state = inquiryWorkflowSchema.parse(
+    await call(workflowPath(inquiryId), 200, owner, finalCancellation),
+  );
   assert.equal(state.terminalState, "cancelled");
+  await call(workflowPath(inquiryId), 200, owner, finalCancellation);
+  const cancellationMessages = await db
+    .selectFrom("messages")
+    .select("id")
+    .where("conversation_id", "=", conversationId)
+    .where("inquiry_milestone", "=", "booking_cancelled")
+    .execute();
+  assert.equal(cancellationMessages.length, 1);
+  const cancelledStatus = await db
+    .selectFrom("booking_request_status_history")
+    .select(["status", "reason"])
+    .where("booking_request_id", "=", inquiryId)
+    .where("status", "=", "cancelled")
+    .execute();
+  assert.deepEqual(cancelledStatus, [
+    { status: "cancelled", reason: "All event days were cancelled" },
+  ]);
   assert.deepEqual(
     (await customerNotifications(inquiryId)).map(({ type, payload }) => [
       type,
@@ -1574,11 +1640,37 @@ test("day checks, quotation scope and confirmation remain independent across thr
       ["event_day_updated", "moved", original.replacementEventDayId],
       ["event_day_updated", "cancelled", third.id],
       ["event_day_updated", "postponed", first.id],
+      ["event_day_updated", "cancelled", original.replacementEventDayId],
       ["booking_status_updated", "cancelled", undefined],
     ],
   );
   await call("/staff-timeline", 404, replacementLink);
   await call(`${path}/preparation`, 404, owner);
+
+  const { customer_id: customerId } = await db
+    .selectFrom("booking_requests")
+    .select("customer_id")
+    .where("id", "=", inquiryId)
+    .executeTakeFirstOrThrow();
+  const { getBookingDetailsService } =
+    await import("../src/services/ai/get-my-booking-facts.js");
+  const assistantFacts = await getBookingDetailsService({
+    db,
+    customerId: customerId!,
+    conversationId,
+  });
+  assert.ok(assistantFacts.status === "found");
+  assert.equal(assistantFacts.bookingRequest.status, "cancelled");
+  assert.equal(assistantFacts.latestChange?.status, "cancelled");
+  assert.equal(
+    assistantFacts.latestChange?.reason,
+    "All event days were cancelled",
+  );
+  assert.ok(
+    assistantFacts.bookingRequest.eventDays.every(({ status }) =>
+      ["cancelled", "moved"].includes(status),
+    ),
+  );
   const briefs = await db
     .selectFrom("inquiry_event_briefs")
     .select(["event_day_id", "quotation_id"])
@@ -1607,6 +1699,16 @@ test("day checks, quotation scope and confirmation remain independent across thr
   assert.equal(
     (await confirmation(inquiryId, second.id, owner)).brief?.quotation.id,
     revised.id,
+  );
+  const quotationHistory = await call(
+    `/booking-requests/${inquiryId}/quotations`,
+    200,
+    customer,
+  );
+  assert.ok(
+    quotationHistory.quotations.some(
+      ({ id }: { id: string }) => id === revised.bookingQuotationId,
+    ),
   );
   const customerBooking = await call(
     `/booking-requests/${inquiryId}`,

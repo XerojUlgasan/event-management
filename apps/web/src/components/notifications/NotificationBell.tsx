@@ -163,7 +163,11 @@ function presentation(content: Notification): NotificationPresentation {
           content.payload.kind === "cancel"
             ? "Cancellation request declined"
             : "Date change request declined",
-        details: [eventType, bookingDate(content.payload.date)]
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          content.payload.reason,
+        ]
           .filter(Boolean)
           .join(" · "),
         icon: "calendar",

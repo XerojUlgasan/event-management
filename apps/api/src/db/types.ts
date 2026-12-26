@@ -261,6 +261,7 @@ export interface EventDayChangeRequests {
   created_at: Generated<Timestamp>;
   decided_at: Timestamp | null;
   decided_by: string | null;
+  decline_reason: string | null;
   event_day_id: string;
   id: Generated<string>;
   kind: EventDayChangeKind;

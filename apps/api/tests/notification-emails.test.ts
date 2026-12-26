@@ -550,10 +550,13 @@ test("each notification rebuilds its approved email with the right sender and li
       customerLink,
     ],
     [
-      { type: "day_change_declined", payload: { ...booking, ...change } },
+      {
+        type: "day_change_declined",
+        payload: { ...booking, ...change, reason: "Unavailable" },
+      },
       "Your date change request was declined",
       customerLink,
-      /Saturday, February 20, 2027/,
+      /Saturday, February 20, 2027[\s\S]*Unavailable/,
     ],
     [
       { type: "day_change_requested", payload: { ...owned, ...change } },

@@ -280,6 +280,7 @@ function MessageOptions({
     }
 
     document.addEventListener("pointerdown", dismiss);
+
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
@@ -553,6 +554,10 @@ function InquiryDetails({
                   organizerId={organizerId}
                   inquiryId={inquiryId}
                   eventDayId={selectedDayId}
+                  cancelled={bookingRequest.eventDays.some(
+                    ({ id, status }) =>
+                      id === selectedDayId && status === "cancelled",
+                  )}
                   onOpenPlanning={openPlanning}
                   preparationHref={
                     canOpenPreparation &&

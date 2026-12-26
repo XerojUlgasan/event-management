@@ -280,6 +280,37 @@
   padding-inline-start: var(--timeline-indent);
 }
 
+.customer-change-history {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.customer-change-history summary {
+  padding-block: 12px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.customer-change-history ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-change-history li {
+  padding: 10px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.customer-change-history li p {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+}
+
 .customer-booking-flag {
   position: relative;
   justify-self: start;

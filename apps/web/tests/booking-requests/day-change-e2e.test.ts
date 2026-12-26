@@ -11,6 +11,7 @@ import {
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
+import { notificationPageSchema } from "@event-management/contracts/notifications";
 import {
   bookingQuotationSchema,
   quotationPreparationSchema,
@@ -122,8 +123,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   }
 
   const venue = await createVenue(`Day change venue ${suffix}`);
-  const newVenueName = `Garden hall ${suffix}`;
-  const newVenue = await createVenue(newVenueName);
 
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
@@ -307,8 +306,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
     eventDays: saved.eventDays,
     quotationId: quotation.id,
     venueId: venue.id,
-    newVenueName,
-    newVenueId: newVenue.id,
   };
 }
 
@@ -383,6 +380,11 @@ test("organizer decisions affect only the requested event day", async ({
     await days.last().locator("summary").click();
     await expect(days.last().getByText("View quotation")).toBeVisible();
     await customer.keyboard.press("Escape");
+    const declineReason = `Not available. ${"x".repeat(481)}`;
+    // The spaces fill the field to its 500-character limit.
+    const typedReason = `  ${declineReason}  `;
+    expect(typedReason).toHaveLength(500);
+
     async function send(index: number, move = false) {
       await pencil(index).click();
       await expect(modal).toContainText("stays booked");
@@ -418,28 +420,25 @@ test("organizer decisions affect only the requested event day", async ({
         exact: true,
       });
 
+      if (action === "Decline") {
+        await expect(button).toBeDisabled();
+        await decision.getByLabel("Reason for declining").fill(typedReason);
+      }
+
       if (move) {
         await expect(button).toBeDisabled();
-        await decision.getByText("Venue, package and services").click();
-        await decision.getByRole("button", { name: "Choose venue" }).click();
-        const picker = organizer.getByRole("dialog", {
-          name: "Choose a catalog venue",
-        });
-        await picker.getByRole("searchbox").fill(booking.newVenueName);
-        await picker
-          .getByRole("button", { name: "Search", exact: true })
-          .click();
-        await picker
-          .getByRole("button", { name: "Preview " + booking.newVenueName })
-          .click();
-        await picker.getByRole("button", { name: "Use this venue" }).click();
-        await expect(decision).toContainText(booking.newVenueName);
+        await expect(
+          decision.getByText("Venue, package and services"),
+        ).toHaveCount(0);
         await decision.getByRole("checkbox").check();
       }
 
       await button.click();
       await expect(decision).toHaveCount(0);
       await expect(requests).toHaveCount(0);
+      await expect(
+        organizer.getByRole("heading", { name: "Change requests", level: 1 }),
+      ).toBeFocused();
       await customer.reload();
     }
     const cancellationId = await send(1);
@@ -460,6 +459,16 @@ test("organizer decisions affect only the requested event day", async ({
       api,
     ).href;
     const headers = { "X-Organizer-Id": booking.organizerId };
+
+    async function readConfirmation(eventDayId: string) {
+      const url = new URL("confirmation", workflowUrl);
+      url.searchParams.set("eventDayId", eventDayId);
+
+      return confirmationStateSchema.parse(
+        await read<unknown>(await organizer.request.get(url.href, { headers })),
+      );
+    }
+
     const workflow = await read<InquiryWorkflow>(
       await organizer.request.get(workflowUrl, { headers }),
     );
@@ -476,14 +485,38 @@ test("organizer decisions affect only the requested event day", async ({
     expect(await bypass.text()).toContain("pending request");
     await decide("Decline");
     await expect(pencil(1)).toBeVisible();
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .click();
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
+    const reason = itinerary.getByText(`Reason: ${declineReason}`, {
+      exact: true,
+    });
+
+    await expect(reason).toBeVisible();
     await customer.setViewportSize({ width: 390, height: 844 });
     await organizer.setViewportSize({ width: 390, height: 844 });
+    const originalDayId = booking.eventDays[1]!.id;
+    const originalConfirmation = await readConfirmation(originalDayId);
+    expect(originalConfirmation.brief?.quotation.id).toBeDefined();
     const moveId = await send(1, true);
     await decide("Approve", true);
     await expect(days).toHaveCount(2);
-    await expect(itinerary.getByText("History", { exact: true })).toHaveCount(
-      0,
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .press("Enter");
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      1,
     );
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
+    await expect(reason).toBeVisible();
+    expect(
+      await reason.evaluate((node) => node.scrollWidth),
+    ).toBeLessThanOrEqual(await reason.evaluate((node) => node.clientWidth));
     await expect(itinerary.getByText("Moved", { exact: true })).toHaveCount(0);
     await expect(days.nth(1)).toContainText("Confirmed");
     const afterMove = await read<{ bookingRequest: unknown }>(
@@ -495,11 +528,19 @@ test("organizer decisions affect only the requested event day", async ({
       afterMove.bookingRequest,
     ).eventDays;
     expect(movedDays.find((day) => day.date === "2032-07-11")?.venueId).toBe(
-      booking.newVenueId,
+      booking.venueId,
     );
     expect(movedDays.find((day) => day.date === "2032-07-10")?.venueId).toBe(
       booking.venueId,
     );
+
+    const replacement = movedDays.find((day) => day.date === "2032-07-11")!;
+
+    expect((await readConfirmation(originalDayId)).brief).toEqual({
+      ...originalConfirmation.brief,
+      day: { ...originalConfirmation.brief!.day, status: "moved" },
+    });
+    expect((await readConfirmation(replacement.id)).brief).toBeNull();
     const repeat = await organizer.request.post(
       new URL(
         `organizers/${booking.organizerSlug}/change-requests/${moveId}/decision`,
@@ -515,6 +556,15 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(itinerary.getByText("Cancelled", { exact: true })).toHaveCount(
       0,
     );
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .press("Enter");
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      2,
+    );
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
     await organizer.getByRole("button", { name: "History" }).click();
     await expect(requests).toHaveCount(3);
     const finalWorkflow = await read<InquiryWorkflow>(
@@ -523,6 +573,153 @@ test("organizer decisions affect only the requested event day", async ({
     expect(
       finalWorkflow.history.slice(0, 2).map((entry) => entry.summary),
     ).toEqual(["Event day cancelled", "Event day moved"]);
+    await send(0);
+    await decide("Approve");
+    await expect(days).toHaveCount(0);
+    await expect(itinerary.getByText("No active event days")).toBeVisible();
+    await expect(
+      itinerary.getByText("Cancelled", { exact: true }),
+    ).toBeVisible();
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .press("Enter");
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      3,
+    );
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test("organizer cancelling the last planned day cancels the booking once", async ({
+  page: organizer,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({ baseURL });
+
+  try {
+    const customer = await context.newPage();
+    const api = await login(organizer, fixtures.organizerAdminEmails.amac);
+    await login(customer, fixtures.customerEmails[0]!);
+    const booking = await prepareChangeBooking(customer, organizer);
+    const url = `/app/organizers/${booking.organizerId}/messages?inquiry=${booking.bookingId}`;
+    const planning = organizer.getByRole("region", { name: "Event planning" });
+    const itinerary = customer
+      .locator(".customer-itinerary")
+      .filter({ hasText: booking.eventName });
+
+    async function openPlanning() {
+      await organizer.goto(url);
+      await organizer
+        .getByRole("button", { name: "Event details", exact: true })
+        .click();
+      await organizer
+        .getByRole("tab", { name: "Planning", exact: true })
+        .click();
+      await expect(planning).toBeVisible();
+    }
+    async function cancelDay(date: string, message: string) {
+      await planning.getByRole("button", { name: new RegExp(date) }).click();
+      await planning
+        .getByRole("button", { name: "Cancel day", exact: true })
+        .click();
+      const command = planning.locator(".planning-day-action");
+      await expect(command).toContainText(message);
+
+      const saving = organizer.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/workflow"),
+      );
+
+      await command
+        .getByRole("button", { name: "Cancel day", exact: true })
+        .click();
+      expect((await saving).ok()).toBe(true);
+      await expect(command).toHaveCount(0);
+    }
+
+    await customer.goto("/app/events");
+    await expect(itinerary.locator(".customer-day")).toHaveCount(2);
+    await openPlanning();
+    await cancelDay("July 9, 2032", "The other days stay as scheduled.");
+    await customer.reload();
+    await expect(itinerary.locator(".customer-day")).toHaveCount(1);
+    await expect(itinerary.getByText("Cancelled", { exact: true })).toHaveCount(
+      0,
+    );
+    await cancelDay("July 10, 2032", "The whole booking will be cancelled.");
+    await expect(
+      planning.getByText("Planning is read-only for cancelled inquiries."),
+    ).toBeVisible();
+    await openPlanning();
+    await expect(
+      planning.getByText("Planning is read-only for cancelled inquiries."),
+    ).toBeVisible();
+    await expect(
+      organizer.getByText("Cancelled", { exact: true }).first(),
+    ).toBeVisible();
+
+    const details = organizer.getByRole("dialog", { name: "Event details" });
+    await details.getByRole("tab", { name: "Quotes", exact: true }).click();
+    const quotation = details.getByRole("region", {
+      name: "Booking quotation",
+    });
+    await expect(quotation.getByRole("status")).toHaveText("Accepted");
+    await expect(
+      quotation.getByText(/confirms the booking separately/),
+    ).toHaveCount(0);
+
+    await details.getByRole("tab", { name: "Booking", exact: true }).click();
+    const confirmation = details.getByRole("region", {
+      name: "Day confirmation",
+    });
+    await expect(
+      confirmation.getByRole("heading", { name: "Day cancelled" }),
+    ).toBeVisible();
+    await expect(
+      confirmation.getByRole("heading", { name: "Previous confirmation" }),
+    ).toBeVisible();
+    await expect(confirmation.getByText("Day confirmed")).toHaveCount(0);
+    await customer.reload();
+    await expect(itinerary.locator(".customer-day")).toHaveCount(0);
+    await expect(
+      itinerary.getByText("Cancelled", { exact: true }),
+    ).toBeVisible();
+    const notifications = notificationPageSchema.parse(
+      await read<unknown>(
+        await customer.request.get(new URL("notifications", api).href),
+      ),
+    ).notifications;
+    expect(
+      notifications.filter(
+        (item) =>
+          item.type === "booking_status_updated" &&
+          item.payload.bookingRequestId === booking.bookingId &&
+          item.payload.status === "cancelled",
+      ),
+    ).toHaveLength(1);
+    expect(
+      notifications.filter(
+        (item) =>
+          item.type === "event_day_updated" &&
+          item.payload.bookingRequestId === booking.bookingId &&
+          item.payload.eventDayId === booking.eventDays[1]!.id &&
+          item.payload.change === "cancelled",
+      ),
+    ).toHaveLength(0);
+    await customer.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(
+      customer
+        .getByRole("dialog")
+        .getByText(booking.eventName, { exact: true })
+        .first(),
+    ).toBeVisible();
   } finally {
     await context.close();
   }

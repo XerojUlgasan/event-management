@@ -322,6 +322,7 @@ export async function buildNotificationEmail(
               ...customer,
               ...change,
               shortDate: shortDate(date),
+              reason: content.payload.reason,
             }),
           )
         : toOrganizer(

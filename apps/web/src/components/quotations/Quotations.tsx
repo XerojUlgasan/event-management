@@ -428,7 +428,7 @@ function Offer({
         <p>Only the latest version can receive a response.</p>
       ) : expired ? (
         <p>This offer has expired. A new version is needed.</p>
-      ) : q.customerResponse === "accepted" && !q.withdrawnAt ? (
+      ) : q.canWithdraw ? (
         <p>
           Quotation accepted. The organizer confirms the booking separately.
         </p>

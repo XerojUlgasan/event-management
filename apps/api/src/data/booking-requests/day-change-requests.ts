@@ -27,6 +27,7 @@ export function selectDayChangeRequests(db: Kysely<DB>) {
       "r.kind",
       sql<string | null>`r.proposed_date::text`.as("proposedDate"),
       "r.status",
+      "r.decline_reason as declineReason",
       "r.replacement_day_id as replacementDayId",
       "r.created_at as createdAt",
       "r.decided_at as decidedAt",

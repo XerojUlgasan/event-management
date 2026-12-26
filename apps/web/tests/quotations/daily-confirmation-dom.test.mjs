@@ -140,6 +140,63 @@ test("confirmation submits and displays the selected sent version", async () => 
   await act(async () => root.unmount());
   container.remove();
 });
+
+test("a cancelled day never reads as confirmed or offers confirmation", async () => {
+  const quote = {
+    id: "quote-2",
+    eventDayId: "day-2",
+    version: 2,
+    totalAmountMinor: 12300,
+  };
+  const brief = {
+    day: {
+      id: "day-2",
+      date: "2027-01-01",
+      startsAt: "2027-01-01T14:00:00Z",
+      endsAt: "2027-01-01T18:00:00Z",
+    },
+    timeZone: "Asia/Manila",
+    quotation: quote,
+    tasks: [],
+  };
+
+  for (const confirmed of [true, false]) {
+    payload = {
+      eventDayId: "day-2",
+      currentQuote: quote,
+      brief: confirmed ? brief : null,
+      blockers: [],
+      canConfirm: false,
+      readOnly: true,
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        React.createElement(Panel, {
+          organizerId: "org",
+          inquiryId: "inquiry",
+          eventDayId: "day-2",
+          cancelled: true,
+          onChange() {},
+        }),
+      );
+    });
+    assert.match(container.textContent, /Day cancelled/);
+    assert.doesNotMatch(
+      container.textContent,
+      /Day confirmed|Confirm event day|Confirm day/,
+    );
+    assert.equal(
+      /Previous confirmation.*Quote version 2/.test(container.textContent),
+      confirmed,
+    );
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 after(async () => {
   globalThis.fetch = originalFetch;
   await server.close();

@@ -746,6 +746,28 @@ export async function applyInquiryDayAction(
 
       await endEventDayData(trx, previous!.id, status, null);
 
+      if (status === "cancelled") {
+        const active = await trx
+          .selectFrom("event_days")
+          .select("id")
+          .where("booking_request_id", "=", booking.id)
+          .where("status", "in", ["requested", "scheduled", "postponed"])
+          .executeTakeFirst();
+
+        if (!active)
+          return applyInquiryDayAction(
+            trx,
+            booking,
+            state,
+            actorId,
+            {
+              kind: "cancel_booking",
+              reason: "All event days were cancelled",
+            },
+            at,
+          );
+      }
+
       return {
         summary: `Event day ${status}`,
         scope: [scopeDetail("Date", previous!.date)],
