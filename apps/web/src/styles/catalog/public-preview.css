@@ -40,8 +40,8 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  color: var(--ink);
-  background: var(--canvas);
+  color: var(--text-primary);
+  background: var(--surface-page);
   font-family: var(--font-sans);
 }
 .package-preview[open] {
@@ -58,8 +58,8 @@
   align-items: center;
   gap: 17px;
   padding: 10px clamp(20px, 4vw, 60px);
-  color: var(--surface-base);
-  background: var(--ink);
+  color: var(--text-on-accent);
+  background: var(--accent);
 }
 .package-preview-close {
   width: 44px;
@@ -69,9 +69,9 @@
   place-items: center;
   padding: 0 0 3px;
   border: 1px solid
-    color-mix(in srgb, var(--surface-base) 45%, var(--transparent));
+    color-mix(in srgb, var(--text-on-accent) 45%, var(--transparent));
   border-radius: 50%;
-  color: var(--surface-base);
+  color: var(--text-on-accent);
   background: var(--transparent);
   font-size: 28px;
   line-height: 1;
@@ -80,7 +80,7 @@
   background: color-mix(in srgb, var(--surface-base) 12%, var(--transparent));
 }
 .package-preview-close:focus-visible {
-  outline: 3px solid var(--cream);
+  outline: 3px solid var(--text-on-accent);
   outline-offset: 3px;
 }
 .package-preview-brand {
@@ -103,7 +103,7 @@
   border: 1px solid
     color-mix(in srgb, var(--surface-base) 40%, var(--transparent));
   border-radius: 99px;
-  color: var(--cream);
+  color: var(--text-on-accent);
   font-size: 12px;
 }
 .package-preview-scroll {
@@ -120,7 +120,7 @@
   max-width: 1200px;
   margin: 70px auto;
   padding: 0 30px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 16px;
 }
 .package-preview-main {
@@ -133,7 +133,7 @@
   justify-content: space-between;
   gap: 15px;
   margin-bottom: 27px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.09em;
@@ -153,7 +153,7 @@
   aspect-ratio: 1.6;
   object-fit: cover;
   border-radius: 16px;
-  background: var(--line);
+  background: var(--border-subtle);
 }
 .package-preview-summary {
   min-width: 0;
@@ -163,11 +163,11 @@
   padding: clamp(26px, 3vw, 44px);
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
-  background: var(--cream-soft);
+  background: var(--surface-muted);
 }
 .package-preview-overline {
   display: block;
-  color: var(--wine);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -193,7 +193,7 @@
   gap: 17px;
   margin-top: 28px;
   padding-top: 24px;
-  border-top: 1px solid var(--status-danger-border);
+  border-top: 1px solid var(--border-subtle);
 }
 .package-preview-summary-data div {
   display: flex;
@@ -205,7 +205,7 @@
   font-size: 12px;
 }
 .package-preview-summary-data strong {
-  color: var(--ink);
+  color: var(--text-primary);
   font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -213,7 +213,7 @@
 .package-preview-summary .package-preview-note {
   margin-top: 26px;
   padding-top: 18px;
-  border-top: 1px solid var(--status-danger-border);
+  border-top: 1px solid var(--border-subtle);
   font-size: 13px;
 }
 .package-preview-content {
@@ -241,7 +241,7 @@
 .package-preview-types span {
   padding: 7px 12px;
   border-radius: 99px;
-  color: var(--wine);
+  color: var(--accent);
   background: var(--accent-soft);
   font-size: 12px;
   font-weight: 700;
@@ -303,7 +303,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--wine);
+  background: var(--status-success-strong);
 }
 .package-preview-plain-list {
   padding-left: 21px;
@@ -406,10 +406,10 @@
   background: var(--surface-base);
   overflow: auto;
   box-shadow: 0 24px 80px
-    color-mix(in srgb, var(--overlay-black) 25%, var(--transparent));
+    color-mix(in srgb, var(--overlay) 25%, var(--transparent));
 }
 .booking-dialog::backdrop {
-  background: color-mix(in srgb, var(--overlay-black) 65%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 65%, var(--transparent));
 }
 .booking-dialog-body {
   padding: 28px;
@@ -457,7 +457,7 @@
   margin-top: 20px;
 }
 .booking-warning {
-  color: var(--status-warning-dark);
+  color: var(--status-warning-text);
   font-weight: 600;
 }
 .booking-review div {
@@ -523,7 +523,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
   color: var(--text-muted);
   font-size: 12px;
@@ -536,12 +536,12 @@
   height: 1.5rem;
   border-radius: 50%;
   font-size: 11px;
-  background: var(--surface-muted, var(--line));
+  background: var(--surface-muted, var(--border-subtle));
 }
 .booking-steps li[data-active="true"] {
   color: var(--text-primary);
-  border-color: color-mix(in srgb, var(--wine) 35%, var(--line));
-  background: color-mix(in srgb, var(--wine) 8%, var(--surface-base));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-base));
 }
 .booking-steps li[data-complete="true"] {
   color: var(--text-primary);
@@ -599,7 +599,7 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--cream-soft);
+  background: var(--surface-muted);
 }
 .booking-record h2 {
   margin: 12px 0 0;
@@ -627,7 +627,7 @@
 .booking-dialog select:focus-visible,
 .booking-dialog textarea:focus-visible,
 .booking-status-form :focus-visible {
-  outline: 3px solid var(--status-warning-muted);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 @media (max-width: 600px) {
@@ -662,12 +662,12 @@
   min-height: 80px;
   width: 100%;
   padding: 9px;
-  border: 1px solid var(--border-emphasis);
+  border: 1px solid var(--border-strong);
   border-radius: 5px;
   font: inherit;
 }
 .booking-cancel-confirm :focus-visible {
-  outline: 3px solid var(--status-warning-muted);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .booking-record .event-record-top p {
@@ -735,7 +735,7 @@
   width: 100%;
   min-height: 90px;
   padding: 9px;
-  border: 1px solid var(--border-emphasis);
+  border: 1px solid var(--border-strong);
   border-radius: 5px;
   font: inherit;
 }
@@ -773,7 +773,7 @@
 }
 .booking-table-head p {
   margin: 6px 0 14px;
-  color: var(--accent-violet-muted);
+  color: var(--text-muted);
   font-size: 13px;
 }
 .booking-table-scroll {
@@ -792,7 +792,7 @@
   white-space: nowrap;
 }
 .booking-table-panel th {
-  color: var(--accent-violet-text);
+  color: var(--text-muted);
   font-weight: 600;
 }
 .booking-table-panel tbody tr {
@@ -800,12 +800,12 @@
 }
 .booking-table-panel tbody tr:hover,
 .booking-table-panel tbody tr:focus-within {
-  background: var(--status-danger-subtle);
+  background: var(--status-danger-surface);
 }
 .booking-table-panel td small {
   display: block;
   margin-top: 3px;
-  color: var(--accent-violet-muted);
+  color: var(--text-muted);
 }
 .booking-row-button {
   padding: 0;
@@ -820,7 +820,7 @@
 }
 .booking-table-footer {
   padding-top: 16px;
-  color: var(--accent-violet-muted);
+  color: var(--text-muted);
   font-size: 12px;
 }
 .booking-details-note {
@@ -830,7 +830,7 @@
   font-size: 12px;
 }
 .booking-admin :focus-visible {
-  outline: 3px solid var(--status-warning-muted);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 @media (max-width: 700px) {

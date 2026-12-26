@@ -1,31 +1,10 @@
 .salikha-site {
-  --salikha-paper: color-mix(
-    in srgb,
-    var(--surface-subtle) 90%,
-    var(--status-warning-surface)
-  );
-  --salikha-accent: color-mix(
-    in srgb,
-    var(--ink) 55%,
-    var(--status-success-dark)
-  );
-  --salikha-accent-hover: color-mix(
-    in srgb,
-    var(--ink) 40%,
-    var(--status-success-dark)
-  );
-  --salikha-muted: color-mix(
-    in srgb,
-    var(--text-muted),
-    var(--status-success-muted)
-  );
-  --salikha-line: var(--border-subtle);
-  color: var(--salikha-accent);
-  background: var(--salikha-paper);
+  color: var(--accent);
+  background: var(--surface-subtle);
   min-height: 100vh;
 }
 .salikha-site :is(a, button, summary):focus-visible {
-  outline: 2px solid var(--salikha-accent-hover);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
 }
 .salikha-skip {
@@ -46,7 +25,7 @@
 .salikha-header {
   position: relative;
   z-index: 1;
-  border-bottom: 1px solid var(--salikha-line);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .salikha-header-inner {
   display: flex;
@@ -83,12 +62,12 @@
 }
 .salikha-site .salikha-primary {
   color: var(--surface-base);
-  background: var(--salikha-accent);
-  border-color: var(--salikha-accent);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .salikha-site .salikha-primary:hover {
-  background: var(--salikha-accent-hover);
-  border-color: var(--salikha-accent-hover);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .salikha-hero {
   display: grid;
@@ -116,7 +95,7 @@
   margin: 20px 0 0;
   font-size: clamp(16px, 1.4vw, 19px);
   line-height: 1.68;
-  color: var(--salikha-muted);
+  color: var(--text-muted);
 }
 .salikha-actions {
   display: flex;
@@ -142,14 +121,14 @@
   padding: 9px 14px;
   font-size: 13px;
   font-weight: 600;
-  background: var(--salikha-paper);
+  background: var(--surface-subtle);
 }
 .salikha-home-nav {
   display: flex;
   flex-wrap: wrap;
   gap: 0 24px;
   padding-block: 6px;
-  border-block: 1px solid var(--salikha-line);
+  border-block: 1px solid var(--border-subtle);
 }
 .salikha-home-nav a {
   display: inline-flex;
@@ -201,7 +180,7 @@
   gap: 12px 24px;
   margin-bottom: 24px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--salikha-line);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .salikha-card-grid,
 .salikha-plan-grid {
@@ -215,7 +194,7 @@
   text-transform: uppercase;
   font-size: 12px;
   font-weight: 700;
-  color: var(--salikha-muted);
+  color: var(--text-muted);
 }
 .salikha-card-price {
   margin: 10px 0;
@@ -233,11 +212,11 @@
 }
 .salikha-empty {
   padding-block: 20px;
-  color: var(--salikha-muted);
+  color: var(--text-muted);
 }
 .salikha-band {
-  color: var(--salikha-paper);
-  background: var(--salikha-accent);
+  color: var(--text-on-accent);
+  background: var(--accent);
 }
 .salikha-band-inner {
   display: grid;
@@ -252,7 +231,7 @@
   line-height: 1.6;
 }
 .salikha-band .salikha-primary {
-  color: var(--salikha-accent);
+  color: var(--accent);
   background: var(--surface-base);
   border-color: var(--surface-base);
 }
@@ -261,7 +240,7 @@
 }
 .salikha-footer {
   padding-block: 32px;
-  border-top: 1px solid var(--salikha-line);
+  border-top: 1px solid var(--border-subtle);
 }
 .salikha-footer-inner {
   display: flex;
@@ -273,7 +252,7 @@
 }
 .salikha-footer p {
   margin: 6px 0 0;
-  color: var(--salikha-muted);
+  color: var(--text-muted);
 }
 .salikha-footer nav {
   display: flex;
@@ -290,7 +269,7 @@
 }
 .salikha-steps li {
   padding: 18px 0 0;
-  border-top: 1px solid var(--salikha-line);
+  border-top: 1px solid var(--border-subtle);
 }
 .salikha-steps h3,
 .salikha-steps p {
@@ -298,7 +277,7 @@
 }
 .salikha-steps p,
 .salikha-plan > p {
-  color: var(--salikha-muted);
+  color: var(--text-muted);
 }
 
 .salikha-pricing {
@@ -313,7 +292,7 @@
 }
 
 .salikha-plan-price strong {
-  color: var(--ink);
+  color: var(--text-primary);
   font-size: clamp(1.75rem, 4vw, 2.5rem);
   font-variant-numeric: tabular-nums;
 }
@@ -344,7 +323,7 @@
 .salikha-note {
   margin: 0 0 20px;
   font-size: 14px;
-  color: var(--salikha-muted);
+  color: var(--text-muted);
 }
 .salikha-listing img {
   width: 100%;
@@ -357,15 +336,6 @@
 }
 .salikha-listing > div > .button {
   margin-top: 18px;
-}
-.salikha-storefront {
-  --salikha-accent: var(--ink);
-  --salikha-accent-hover: var(--brand-taupe-text);
-  color: var(--salikha-accent);
-}
-.salikha-storefront-luna {
-  --salikha-accent: color-mix(in srgb, var(--ink), var(--blue));
-  --salikha-accent-hover: var(--blue);
 }
 .salikha-storefront-brand {
   font: 600 clamp(21px, 2vw, 30px) / 1.1 var(--font-serif);
@@ -412,8 +382,8 @@
     top: 100%;
     min-width: 194px;
     padding: 8px;
-    border: 1px solid var(--salikha-line);
-    background: var(--salikha-paper);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-subtle);
   }
   .salikha-mobile-nav nav a {
     display: flex;
@@ -506,20 +476,10 @@
 }
 
 .organizer-storefront-footer {
-  --organizer-footer-muted: color-mix(
-    in srgb,
-    var(--salikha-paper) 85%,
-    var(--salikha-accent)
-  );
-  --organizer-footer-line: color-mix(
-    in srgb,
-    var(--salikha-paper) 38%,
-    var(--salikha-accent)
-  );
   padding-block: clamp(2rem, 5vw, 4rem) 1.5rem;
-  color: var(--salikha-paper);
-  background: var(--salikha-accent);
-  border-color: var(--organizer-footer-line);
+  color: var(--text-on-accent);
+  background: var(--accent);
+  border-color: var(--border-strong);
   overflow-wrap: anywhere;
 }
 
@@ -548,7 +508,7 @@
 .organizer-storefront-footer p {
   max-width: 42ch;
   margin-block-start: 0.5rem;
-  color: var(--organizer-footer-muted);
+  color: color-mix(in srgb, var(--text-on-accent) 85%, var(--accent));
   white-space: pre-wrap;
 }
 
@@ -567,7 +527,7 @@
 }
 
 .organizer-storefront-footer a {
-  color: var(--salikha-paper);
+  color: var(--text-on-accent);
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -580,7 +540,7 @@
   min-width: 2.75rem;
   min-height: 2.75rem;
   padding-inline: 0.75rem;
-  border: 1px solid var(--organizer-footer-line);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   font-size: 0.875rem;
   text-decoration: none;
@@ -591,19 +551,19 @@
 }
 
 .organizer-storefront-footer-social a:hover {
-  color: var(--salikha-accent);
-  background: var(--salikha-paper);
+  color: var(--accent);
+  background: var(--surface-subtle);
 }
 
 .organizer-storefront-footer :is(a, h2):focus-visible {
-  outline: 2px solid var(--salikha-paper);
+  outline: 2px solid var(--text-on-accent);
   outline-offset: 4px;
 }
 
 .organizer-storefront-footer-nav {
   margin-block-start: clamp(1.75rem, 4vw, 3rem);
   padding-block-start: 0.75rem;
-  border-block-start: 1px solid var(--organizer-footer-line);
+  border-block-start: 1px solid var(--border-strong);
 }
 
 .organizer-storefront-footer-nav a {
@@ -617,7 +577,7 @@
 @media (max-width: 34rem) {
   .organizer-storefront-footer-details > :not(:first-child) {
     padding-block-start: 1.25rem;
-    border-block-start: 1px solid var(--organizer-footer-line);
+    border-block-start: 1px solid var(--border-strong);
   }
 
   .organizer-storefront-footer-details {

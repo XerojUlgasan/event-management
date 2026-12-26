@@ -13,18 +13,18 @@
   cursor: pointer;
 }
 .choice-card:has(input:focus-visible) {
-  outline: 2px solid var(--brand-charcoal);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .choice-card.is-selected {
-  border-color: var(--brand-charcoal);
-  box-shadow: 0 0 0 1px var(--brand-charcoal);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .choice-card input {
   position: absolute;
   top: 9px;
   right: 9px;
-  accent-color: var(--brand-charcoal);
+  accent-color: var(--accent);
   width: 18px;
   height: 18px;
   z-index: 1;

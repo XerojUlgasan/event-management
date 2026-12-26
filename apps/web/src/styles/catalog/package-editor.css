@@ -57,7 +57,7 @@
   bottom: 20px;
 }
 .pe-error {
-  background: var(--accent-coral-surface);
+  background: var(--accent-soft);
   color: var(--accent-hover);
   margin: 0;
   padding: 10px 25px;
@@ -85,7 +85,7 @@ dialog.pe-overlay {
 dialog.pe-overlay::backdrop {
   background: color-mix(
     in srgb,
-    var(--overlay-black) 53.3333%,
+    var(--overlay) 53.3333%,
     var(--transparent)
   );
 }
@@ -126,7 +126,7 @@ dialog.pe-overlay::backdrop {
   border: 1px solid var(--border-default);
   border-radius: 7px;
   box-shadow: 0 4px 15px
-    color-mix(in srgb, var(--overlay-black) 13.3333%, var(--transparent));
+    color-mix(in srgb, var(--overlay) 13.3333%, var(--transparent));
   min-width: 120px;
   padding: 4px;
 }
@@ -153,7 +153,7 @@ dialog.pe-overlay::backdrop {
 }
 .pe-actions-menu summary:focus-visible,
 .pe-card-actions button:focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .pe-list-head > div {
@@ -207,8 +207,8 @@ dialog.pe-overlay::backdrop {
   font-weight: 500;
 }
 .catalog-options .segmented-tabs > button.active {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--surface-base);
 }
 @media (max-width: 680px) {
