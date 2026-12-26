@@ -572,6 +572,9 @@ test("organizer decisions affect only the requested event day", async ({
     await decide("Approve");
     await expect(days).toHaveCount(0);
     await expect(itinerary.getByText("No active event days")).toBeVisible();
+    await expect(
+      itinerary.getByText("Cancelled", { exact: true }),
+    ).toBeVisible();
     await itinerary
       .getByText("Change request history", { exact: true })
       .press("Enter");

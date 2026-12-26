@@ -489,7 +489,7 @@ function WorkflowContent({
                         ? "This removes the day and its checks from the plan."
                         : dayCommand.kind === "postpone"
                           ? "This takes the day off the active schedule until a replacement is set."
-                          : "This cancels only this day. The other days stay as scheduled."}
+                          : "This cancels this day. Other days stay as scheduled. If no other active days remain, the whole booking will be cancelled."}
                     </p>
                     {feedback("days")}
                     <div className="inquiry-workflow-actions">

@@ -169,6 +169,7 @@ async function fixture(
   start = "2027-03-14T04:30:00Z",
   end = "2027-03-14T08:30:00Z",
   date = "2027-03-13",
+  otherStatus: "requested" | "scheduled" | "postponed" = "scheduled",
 ) {
   const owner = await account();
   const tenant = await organizer();
@@ -204,7 +205,7 @@ async function fixture(
     .insertInto("event_days")
     .values({
       booking_request_id: booking.id,
-      status: "scheduled",
+      status: otherStatus,
       event_date: "2027-03-11",
       starts_at: "2027-03-11T17:00:00Z",
       ends_at: "2027-03-11T18:00:00Z",
@@ -448,6 +449,97 @@ test("only the booking customer submits and only the scoped manager decides; can
       previousDate: null,
     },
   ]);
+});
+
+test("approving the final cancellation closes the booking once", async () => {
+  const f = await fixture();
+  await db
+    .updateTable("event_days")
+    .set({ status: "cancelled" })
+    .where("id", "=", f.other)
+    .execute();
+  const pending = await request(await call(f.submit, f.customer, cancel), 201);
+  const originalDay = await persistedDay(f.day);
+  const beforeNotifications = await notified(f.booking);
+  await pool.query(`
+    ALTER TABLE event_day_change_requests ADD CONSTRAINT test_reject_final_approval CHECK (status <> 'approved') NOT VALID
+  `);
+
+  try {
+    await json(await call(f.decision(pending.id), f.manager, approve), 500);
+    assert.deepEqual(await persistedDay(f.day), originalDay);
+    const booking = await db
+      .selectFrom("booking_requests")
+      .select("status")
+      .where("id", "=", f.booking)
+      .executeTakeFirstOrThrow();
+    assert.equal(booking.status, "accepted");
+    const history = await db
+      .selectFrom("booking_request_status_history")
+      .select("id")
+      .where("booking_request_id", "=", f.booking)
+      .where("status", "=", "cancelled")
+      .execute();
+    assert.equal(history.length, 0);
+    assert.deepEqual(await notified(f.booking), beforeNotifications);
+    assert.deepEqual(await list(await call(f.queue, f.manager)), [pending]);
+  } finally {
+    await pool.query(
+      "ALTER TABLE event_day_change_requests DROP CONSTRAINT test_reject_final_approval",
+    );
+  }
+
+  const [first, second] = await Promise.all([
+    call(f.decision(pending.id), f.manager, approve).then((response) =>
+      request(response, 200),
+    ),
+    call(f.decision(pending.id), f.manager, approve).then((response) =>
+      request(response, 200),
+    ),
+  ]);
+
+  assert.deepEqual(first, second);
+  assert.equal((await persistedDay(f.day)).status, "cancelled");
+  const booking = await db
+    .selectFrom("booking_requests")
+    .select("status")
+    .where("id", "=", f.booking)
+    .executeTakeFirstOrThrow();
+  assert.equal(booking.status, "cancelled");
+  const history = await db
+    .selectFrom("booking_request_status_history")
+    .select(["status", "reason"])
+    .where("booking_request_id", "=", f.booking)
+    .where("status", "=", "cancelled")
+    .execute();
+  assert.deepEqual(history, [
+    { status: "cancelled", reason: "All event days were cancelled" },
+  ]);
+  assert.deepEqual(
+    (await notified(f.booking)).map(({ type }) => type),
+    ["day_change_requested", "booking_status_updated"],
+  );
+});
+
+test("a remaining active day keeps the booking open", async () => {
+  for (const status of ["requested", "scheduled", "postponed"] as const) {
+    const f = await fixture(undefined, undefined, undefined, status);
+    const pending = await request(
+      await call(f.submit, f.customer, cancel),
+      201,
+    );
+    await request(await call(f.decision(pending.id), f.manager, approve), 200);
+    const booking = await db
+      .selectFrom("booking_requests")
+      .select("status")
+      .where("id", "=", f.booking)
+      .executeTakeFirstOrThrow();
+    assert.notEqual(booking.status, "cancelled");
+    assert.deepEqual(
+      (await notified(f.booking)).map(({ type }) => type),
+      ["day_change_requested", "event_day_updated"],
+    );
+  }
 });
 
 test("decline preserves the scheduled day and a new request can be submitted", async () => {

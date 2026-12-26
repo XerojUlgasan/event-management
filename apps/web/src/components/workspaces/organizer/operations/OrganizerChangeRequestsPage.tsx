@@ -328,7 +328,10 @@ export function OrganizerChangeRequestsPage({
             </>
           )}
           {decision === "approve" && selected.kind === "cancel" && (
-            <p>This will release the booked slot for this day only.</p>
+            <p>
+              This will release the booked slot for this day. If no other active
+              days remain, the whole booking will be cancelled.
+            </p>
           )}
           {actionError && <p role="alert">{actionError}</p>}
         </Dialog>
