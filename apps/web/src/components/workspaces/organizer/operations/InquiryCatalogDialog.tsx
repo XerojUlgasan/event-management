@@ -24,6 +24,7 @@ import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
 import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
+import { catalogPlaceholderIcons } from "../../../../lib/utils/formatting/catalog-icons";
 
 const kinds = [
   { value: "package", label: "Packages" },
@@ -345,18 +346,15 @@ export function InquiryCatalogDialog({
                                 }
                                 onClick={() => chooseItem(item)}
                               >
-                                {item.photoUrl ? (
-                                  <CatalogThumbnail
-                                    src={catalogMediaSrc(item.photoUrl)}
-                                  />
-                                ) : (
-                                  <span
-                                    className="planning-picker-placeholder"
-                                    aria-hidden="true"
-                                  >
-                                    <Icon name="image" size={24} />
-                                  </span>
-                                )}
+                                <CatalogThumbnail
+                                  src={
+                                    item.photoUrl &&
+                                    catalogMediaSrc(item.photoUrl)
+                                  }
+                                  fallbackIcon={
+                                    catalogPlaceholderIcons[daySelection.kind]
+                                  }
+                                />
                                 <span>
                                   <strong>{item.name}</strong>
                                   {item.summary && (
