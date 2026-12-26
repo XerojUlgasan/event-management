@@ -52,6 +52,38 @@ const answer = (response) => ({
 });
 
 const cases = [
+  [
+    {
+      type: "event_day_declined",
+      payload: { ...day, reason: "The crew is unavailable." },
+    },
+    "Event day declined",
+    booking,
+  ],
+  [
+    {
+      type: "booking_confirmed",
+      payload: {
+        ...customer,
+        quotationId: id("5"),
+        dates: [day.date, "2027-02-20"],
+      },
+    },
+    "Booking confirmed",
+    booking,
+  ],
+  [
+    {
+      type: "booking_status_updated",
+      payload: {
+        ...customer,
+        status: "declined",
+        reason: "The last requested day is unavailable.",
+      },
+    },
+    "Booking request declined",
+    booking,
+  ],
   [eventDay("confirmed"), "Event day confirmed", booking],
   [eventDay("moved", "2027-02-06"), "Event day moved", booking],
   [eventDay("postponed"), "Event day postponed", booking],
@@ -157,15 +189,32 @@ test("the bell names each change and opens the page that handles it", async () =
 
     const notifications = cases.map(([content], index) => ({
       ...content,
-      id: id((index + 1).toString(16)),
+      id: `10000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
       createdAt: "2026-12-26T00:00:00.000Z",
-      readAt: "2026-12-26T01:00:00.000Z",
+      readAt: index < 3 ? null : "2026-12-26T01:00:00.000Z",
     }));
 
-    globalThis.fetch = async (input) => {
+    const marked = [];
+    globalThis.fetch = async (input, options) => {
+      const url = new URL(input);
+      if (options.method === "POST") {
+        const item = notifications.find(({ id }) =>
+          url.pathname.endsWith(`/notifications/${id}/read`),
+        );
+        assert.ok(item);
+        marked.push(item.type);
+        item.readAt = "2026-12-26T01:00:00.000Z";
+
+        return new Response(null, { status: 204 });
+      }
+
       assert.match(String(input), /\/notifications\?/);
 
-      return Response.json({ notifications, unreadCount: 0, nextCursor: null });
+      return Response.json({
+        notifications,
+        unreadCount: notifications.filter(({ readAt }) => !readAt).length,
+        nextCursor: null,
+      });
     };
 
     const { act, createElement } = await import("react");
@@ -206,11 +255,34 @@ test("the bell names each change and opens the page that handles it", async () =
           /Unavailable/,
         );
 
+      if (title === "Event day declined")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /Feb 13, 2027.*The crew is unavailable/,
+        );
+
+      if (title === "Booking confirmed")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /Feb 13, 2027.*Feb 20, 2027/,
+        );
+
+      if (title === "Booking request declined")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /The last requested day is unavailable/,
+        );
+
       await act(async () => item.click());
       const target = opened.at(-1);
       assert.equal(opened.length, index + 1, title);
       assert.equal(`${target.pathname}${target.search}`, path, title);
     }
+    assert.deepEqual(marked, [
+      "event_day_declined",
+      "booking_confirmed",
+      "booking_status_updated",
+    ]);
   } finally {
     await unmount?.();
     await server.close();
