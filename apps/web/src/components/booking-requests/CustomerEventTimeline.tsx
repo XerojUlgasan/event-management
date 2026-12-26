@@ -361,6 +361,16 @@ export function CustomerEventTimeline({
                   })}
                 </ul>
               )}
+              {(!days.length ||
+                days.some(({ status }) => status === "requested")) && (
+                <div className="customer-booking-status">
+                  <BookingStatusBadge
+                    status={item.status}
+                    milestone={item.salesMilestone}
+                    eventDays={item.eventDays}
+                  />
+                </div>
+              )}
               {history.length > 0 && (
                 <details className="customer-change-history">
                   <summary>Change request history</summary>
@@ -393,16 +403,6 @@ export function CustomerEventTimeline({
                     ))}
                   </ul>
                 </details>
-              )}
-              {(!days.length ||
-                days.some(({ status }) => status === "requested")) && (
-                <div className="customer-booking-status">
-                  <BookingStatusBadge
-                    status={item.status}
-                    milestone={item.salesMilestone}
-                    eventDays={item.eventDays}
-                  />
-                </div>
               )}
             </li>
           );
