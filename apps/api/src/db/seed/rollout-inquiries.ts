@@ -512,5 +512,16 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     confirmedAt,
   );
 
-  if (days.length > 1) await seedDay(1, secondDayAddedAt);
+  if (days.length > 1) {
+    await seedDay(1, secondDayAddedAt);
+    await db
+      .updateTable("booking_quotations")
+      .set({
+        status: "outdated",
+        expired_at: secondDayAddedAt,
+        updated_at: secondDayAddedAt,
+      })
+      .where("id", "=", quotationId)
+      .execute();
+  }
 }

@@ -104,7 +104,7 @@ export async function findQuoteData(db: Database, id: string) {
   return { ...row, items, total_amount_minor: Number(total) };
 }
 
-export async function findLatestSentQuotation(
+export async function findLatestDeliveredQuotation(
   db: Database,
   eventDayId: string,
 ) {
@@ -113,7 +113,8 @@ export async function findLatestSentQuotation(
     .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
     .select("q.id")
     .where("q.event_day_id", "=", eventDayId)
-    .where("bq.status", "=", "sent")
+    .where("bq.status", "in", ["sent", "outdated"])
+    .orderBy("bq.version", "desc")
     .executeTakeFirst();
 
   return row ? findQuoteData(db, row.id) : undefined;

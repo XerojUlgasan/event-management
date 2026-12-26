@@ -12,7 +12,10 @@ import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
-import { outdateEventDayQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
+import {
+  outdateBookingQuotationData,
+  outdateEventDayQuotationData,
+} from "../../data/quotations/outdate-event-day-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
@@ -734,6 +737,8 @@ ${action.reason}`,
 
       if ("unchanged" in result) return null;
 
+      await outdateBookingQuotationData(trx, booking.id);
+
       return {
         summary: previous ? "Event day updated" : "Event day added",
         scope: [scopeDetail("Date", action.day.date)],
@@ -757,6 +762,8 @@ ${action.reason}`,
         .where("booking_request_id", "=", booking.id)
         .where("id", "=", previous.id)
         .execute();
+
+      await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: "Event day removed",
@@ -782,6 +789,7 @@ ${action.reason}`,
       if ("unchanged" in result) return null;
 
       await endEventDayData(trx, previous.id, "moved", result.id);
+      await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: "Event day moved",

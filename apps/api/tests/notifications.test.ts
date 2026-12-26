@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { notificationPageSchema } from "@event-management/contracts/notifications";
+import {
+  notificationPageSchema,
+  type Notification,
+} from "@event-management/contracts/notifications";
 import { sql } from "kysely";
 import { Pool } from "pg";
 import { matchRouteFamily } from "../src/edge/match-route.js";
@@ -306,7 +309,14 @@ test("booking creation fans out private notifications and status changes notify 
     }),
     200,
   );
-  assert.deepEqual(await notifications(customer), customerPage);
+  const withNoActiveDate = (notice: Notification) => ({
+    ...notice,
+    booking: { eventType: bookingInput.eventType, preferredDate: null },
+  });
+  assert.deepEqual(await notifications(customer), {
+    ...customerPage,
+    notifications: customerPage.notifications.map(withNoActiveDate),
+  });
   await expectStatus(
     await call(`/booking-requests/${booking.id}/cancel`, customer, "PATCH", {
       reason: "Again",
@@ -319,7 +329,7 @@ test("booking creation fans out private notifications and status changes notify 
     bookingRequestId: booking.id,
     organizerId: testOrganizerId,
   });
-  assert.deepEqual(earlier, secondPage.notifications);
+  assert.deepEqual(earlier, secondPage.notifications.map(withNoActiveDate));
   assert.deepEqual(
     (await organizerNotifications(second)).map(({ type }) => type),
     ["booking_cancelled_by_customer"],

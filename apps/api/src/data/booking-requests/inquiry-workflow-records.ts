@@ -43,7 +43,8 @@ export async function recordDayQuotationReviews(
     .select("quote.id")
     .where("day.booking_request_id", "=", input.bookingId)
     .where("day.id", "=", input.eventDayId)
-    .where("header.status", "=", "sent")
+    .where("header.status", "in", ["sent", "outdated"])
+    .orderBy("header.version", "desc")
     .executeTakeFirst();
 
   if (!quote) return;

@@ -1200,15 +1200,20 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   assert.equal(saved.canConfirm, false);
   assert.equal(saved.readOnly, true);
   assert.equal(saved.confirmed, null);
-  assert.equal(saved.currentQuotation?.id, revised.bookingQuotationId);
+  assert.equal(saved.currentQuotation, null);
   const history = await call(
     `/booking-requests/${inquiryId}/quotations`,
     200,
     customer,
   );
   assert.deepEqual(
-    history.quotations.map(({ id }: { id: string }) => id),
-    [revised.bookingQuotationId, first.bookingQuotationId],
+    history.quotations.map(
+      ({ id, status }: { id: string; status: string }) => ({ id, status }),
+    ),
+    [
+      { id: revised.bookingQuotationId, status: "outdated" },
+      { id: first.bookingQuotationId, status: "superseded" },
+    ],
   );
 });
 
@@ -1447,8 +1452,8 @@ test("whole booking confirmation preserves operational history across three days
     siblingChecks,
   );
   const pending = await confirmation(inquiryId, owner);
-  assert.equal(pending.currentQuotation?.id, friday.bookingQuotationId);
-  assert.ok(pending.blockers.some(({ kind }) => kind === "review"));
+  assert.equal(pending.currentQuotation, null);
+  assert.ok(pending.blockers.some(({ kind }) => kind === "quote"));
   await call(`${path}/confirmation`, 409, owner, {
     quotationId: friday.bookingQuotationId,
   });
@@ -1457,6 +1462,10 @@ test("whole booking confirmation preserves operational history across three days
     200,
     owner,
   );
+
+  assert.equal(comparison.quotation.status, "outdated");
+  assert.equal(comparison.quotation.id, saturday.id);
+  assert.ok(comparison.reviews.length);
 
   const revised = await send(
     inquiryId,

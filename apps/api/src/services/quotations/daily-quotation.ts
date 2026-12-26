@@ -13,7 +13,7 @@ import { sql, type Transaction } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import {
   findAgreedQuotation,
-  findLatestSentQuotation,
+  findLatestDeliveredQuotation,
   findRetainedQuotationSelections,
   quotationItemAmount,
 } from "../../data/quotations/find-quotation.js";
@@ -422,7 +422,7 @@ export async function dailyBasis(
     ]),
   };
 
-  const offer = await findLatestSentQuotation(db, dayId);
+  const latestDelivered = await findLatestDeliveredQuotation(db, dayId);
   const agreed =
     day.status === "scheduled"
       ? await findAgreedQuotation(db, dayId)
@@ -510,7 +510,8 @@ export async function dailyBasis(
     catalogItems: items,
     serviceLines,
     agreed,
-    offer,
+    offer: latestDelivered?.status === "sent" ? latestDelivered : undefined,
+    latestDelivered,
     draft,
     scopeRevision: hash(scope),
     pricingRevision: hash(
@@ -639,7 +640,8 @@ export async function writeDraft(
       .selectFrom("booking_quotations")
       .select(["id", "version"])
       .where("booking_request_id", "=", basis.day.booking_request_id)
-      .where("status", "=", "sent")
+      .where("status", "in", ["sent", "outdated"])
+      .orderBy("version", "desc")
       .executeTakeFirst();
     const max = await trx
       .selectFrom("booking_quotations")

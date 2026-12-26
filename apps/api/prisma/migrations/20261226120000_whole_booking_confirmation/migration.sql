@@ -234,4 +234,44 @@ BEGIN
   RETURN NEW;
 END $$;
 
+CREATE OR REPLACE FUNCTION public.enforce_day_quotation_review_history() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE header_status public.quotation_status; owner_id uuid; day_id uuid; quote_version integer;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Quotation review history cannot be deleted' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT h.status, b.organizer_id, d.id, h.version INTO header_status, owner_id, day_id, quote_version
+  FROM public.event_days_quotations q
+  JOIN public.booking_quotations h ON h.id=q.booking_quotation_id
+  JOIN public.event_days d ON d.id = q.event_day_id
+  JOIN public.booking_requests b ON b.id = d.booking_request_id
+  WHERE q.id = NEW.quotation_id FOR NO KEY UPDATE OF h;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' OR header_status IS NULL
+      OR header_status NOT IN ('sent', 'outdated')
+      OR EXISTS (
+        SELECT FROM public.event_days_quotations q
+        JOIN public.booking_quotations h ON h.id = q.booking_quotation_id
+        WHERE q.event_day_id = day_id AND h.version > quote_version AND h.status <> 'draft'
+      ) THEN
+      RAISE EXCEPTION 'New reviews must be pending on the latest delivered quotation for the day' USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    IF OLD.status <> 'pending' OR NEW.status = 'pending'
+      OR ROW(NEW.id, NEW.quotation_id, NEW.change_type, NEW.previous_snapshot,
+        NEW.current_snapshot, NEW.changed_by, NEW.created_at) IS DISTINCT FROM
+        ROW(OLD.id, OLD.quotation_id, OLD.change_type, OLD.previous_snapshot,
+        OLD.current_snapshot, OLD.changed_by, OLD.created_at) THEN
+      RAISE EXCEPTION 'Only pending quotation reviews can be resolved and their snapshots are immutable' USING ERRCODE = '23514';
+    END IF;
+    IF NOT public.is_active_organizer_manager(owner_id, NEW.reviewed_by) THEN
+      RAISE EXCEPTION 'Quotation review requires an active organizer manager' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
 COMMIT;
