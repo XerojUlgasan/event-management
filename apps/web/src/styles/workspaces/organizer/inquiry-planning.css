@@ -423,12 +423,13 @@
 
   .planning-decision-row {
     align-items: stretch;
-    flex-direction: column;
+    flex-flow: column nowrap;
   }
 
   .planning-decision-actions > .button {
     flex: 1;
     min-height: 44px;
+    overflow-wrap: normal;
   }
 
   .planning-decision-actions-blocked {
