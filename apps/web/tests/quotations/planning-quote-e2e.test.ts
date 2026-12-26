@@ -643,26 +643,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await discountDialog.getByLabel("Amount (₱)").fill("1000");
     await discountDialog.getByRole("button", { name: "Save" }).click();
 
-    const firstDraft = page.waitForResponse(
-      (r) =>
-        r.request().method() === "POST" &&
-        new URL(r.url()).pathname.endsWith("/quotations/draft"),
-    );
-
-    await editor.getByRole("button", { name: "Save day pricing" }).click();
-    expect((await firstDraft).ok()).toBe(true);
-    await expect(
-      editor.getByRole("button", { name: "Save day pricing" }),
-    ).toBeVisible();
-
-    const secondDraft = page.waitForResponse(
-      (r) =>
-        r.request().method() === "POST" &&
-        new URL(r.url()).pathname.endsWith("/quotations/draft"),
-    );
-
-    await editor.getByRole("button", { name: "Save day pricing" }).click();
-    expect((await secondDraft).ok()).toBe(true);
     await editor.getByLabel("Require down payment").check();
     await editor.getByRole("textbox", { name: "Percentage (%)" }).fill("20");
     await expect(editor.getByLabel("Valid for")).toHaveValue("7");
@@ -815,20 +795,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await revisionEditor
       .getByLabel("Reason for this day’s revision")
       .fill("Venue changed");
-
-    const revisedDraft = page.waitForResponse(
-      (r) =>
-        r.request().method() === "POST" &&
-        new URL(r.url()).pathname.endsWith("/quotations/draft"),
-    );
-
-    await revisionEditor
-      .getByRole("button", { name: "Save day pricing" })
-      .click();
-    expect((await revisedDraft).ok()).toBe(true);
-    await revisionEditor
-      .getByRole("button", { name: "Save day pricing" })
-      .click();
 
     const issued = page.waitForResponse(
       (r) =>

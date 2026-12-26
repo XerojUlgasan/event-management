@@ -20,7 +20,7 @@ export function QuotationSendSummary({
   total,
   due,
   busy,
-  pricingDate,
+  blockers,
   onChange,
 }: {
   settings: QuotationSettings;
@@ -28,7 +28,7 @@ export function QuotationSendSummary({
   total: number;
   due: number;
   busy: boolean;
-  pricingDate?: string;
+  blockers: { date: string; reason: string }[];
   onChange: (patch: Partial<QuotationSettings>) => void;
 }) {
   const { requiredPayment, paymentType, paymentValue, expiry } = settings;
@@ -71,7 +71,7 @@ export function QuotationSendSummary({
                       });
                     }}
                   >
-                    <option value="percentage">Percentage (%)</option>
+                    <option value="percentage">Percentage</option>
                     <option value="fixed">Pesos (₱)</option>
                   </Select>
                 )}
@@ -120,10 +120,17 @@ export function QuotationSendSummary({
           )}
         </FormField>
       </fieldset>
-      {pricingDate && (
-        <p className="planning-muted">
-          Review and save pricing for {pricingDate} before sending.
-        </p>
+      {blockers.length > 0 && (
+        <ul
+          className="quotation-send-blockers planning-muted"
+          aria-label="Quotation blockers"
+        >
+          {blockers.map(({ date, reason }) => (
+            <li key={`${date}:${reason}`}>
+              <strong>{date}</strong> · {reason}
+            </li>
+          ))}
+        </ul>
       )}
     </PriceSummaryCard>
   );

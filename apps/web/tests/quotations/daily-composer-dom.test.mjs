@@ -83,31 +83,50 @@ before(async () => {
 
     if (options.method === "GET") {
       if (path.pathname.endsWith("/comparison"))
-        return response(scenario.comparison ?? null);
+        return response(
+          scenario.comparisons?.[path.searchParams.get("eventDayId")] ?? null,
+        );
 
       const day = path.searchParams.get("eventDayId");
 
+      const existing = scenario.preparations?.[day] ?? preparation(day);
+
       return response({
-        preparation: scenario.preparations?.[day] ?? preparation(day),
+        preparation: {
+          ...existing,
+          draft: scenario.saved.get(day) ?? existing.draft,
+        },
       });
     }
 
     if (path.pathname.endsWith("/draft")) {
+      const body = JSON.parse(options.body);
+
       if (scenario.draftStatus)
         return response({ error: "Draft changed" }, scenario.draftStatus);
 
-      const body = JSON.parse(options.body);
+      if (scenario.failDay === body.eventDayId)
+        return response({ error: "Try again" }, 503);
 
-      return response({
-        draft: {
-          eventDayId: body.eventDayId,
-          revision: `draft-${body.eventDayId}`,
-          reviewedAt: body.reviewed ? "2026-12-21T00:00:00Z" : null,
-          items: body.items,
-          terms: body.terms,
-          revisionReason: body.revisionReason,
-        },
-      });
+      const existing =
+        scenario.saved.get(body.eventDayId) ??
+        scenario.preparations?.[body.eventDayId]?.draft;
+      assert.equal(body.expectedDraftRevision, existing?.revision ?? null);
+      const draft = {
+        eventDayId: body.eventDayId,
+        revision: `draft-${body.eventDayId}-${posts("/draft").length}`,
+        reviewedAt: body.reviewed ? "2026-12-21T00:00:00Z" : null,
+        items: body.items,
+        terms: body.terms,
+        revisionReason: body.revisionReason,
+      };
+
+      scenario.saved.set(body.eventDayId, draft);
+
+      if (scenario.loseDay === body.eventDayId)
+        throw new Error("Connection lost");
+
+      return response({ draft });
     }
 
     if (path.pathname.endsWith("/send"))
@@ -155,7 +174,7 @@ after(async () => {
 });
 
 async function render(config = {}, overrides = {}) {
-  scenario = config;
+  scenario = { ...config, saved: new Map() };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -196,7 +215,9 @@ async function click(name, scope = document) {
 
 async function change(label, value, scope = document) {
   const field = [...scope.querySelectorAll("label")].find(
-    (el) => el.textContent.trim() === label,
+    (el) =>
+      el.querySelector("span")?.textContent.trim() === label ||
+      el.textContent.trim() === label,
   );
 
   assert.ok(field, `missing label ${label}`);
@@ -252,9 +273,9 @@ test("fixed charges are read only; multiple fees and discounts can be edited, re
   assert.ok(!container.querySelector('[aria-label="Delete Transport"]'));
   await click("Undo");
   assert.match(container.textContent, /Transport/);
-  await click("Save day pricing");
+  await click("Save draft");
   const payload = JSON.parse(posts("/draft")[0].body);
-  assert.equal(payload.reviewed, true);
+  assert.equal(payload.reviewed, false);
   assert.deepEqual(
     payload.items
       .filter((row) => row.type === "fee")
@@ -268,13 +289,11 @@ test("fixed charges are read only; multiple fees and discounts can be edited, re
     payload.items.find((row) => row.type === "discount").fixedPriceMinor,
     10000,
   );
-  assert.ok(button("Save day pricing"));
+  assert.ok(button("Send quotation"));
 });
 
-test("saving both days enables one send and uncertain send retries the same request", async () => {
+test("one click saves both untouched days and sends once with fresh revisions", async () => {
   await render();
-  await click("Save day pricing");
-  await click("Save day pricing");
   assert.match(container.textContent, /Booking total · 2 days/);
   assert.match(container.textContent, /Day 1/);
   assert.match(container.textContent, /Day 2/);
@@ -284,8 +303,25 @@ test("saving both days enables one send and uncertain send retries the same requ
     ).value,
     "7",
   );
+  const send = button("Send quotation");
+  await act(async () => {
+    send.click();
+    send.click();
+  });
+  assert.equal(posts("/send").length, 1);
+  assert.deepEqual(
+    posts("/draft").map(({ body }) => {
+      const draft = JSON.parse(body);
+
+      return [draft.eventDayId, draft.reviewed];
+    }),
+    [
+      ["day-1", true],
+      ["day-2", true],
+    ],
+  );
   await click("Send quotation");
-  await click("Send quotation");
+  assert.equal(posts("/draft").length, 2);
 
   const [first, second] = posts("/send").map((request) =>
     JSON.parse(request.body),
@@ -294,9 +330,9 @@ test("saving both days enables one send and uncertain send retries the same requ
   assert.equal(first.requestId, second.requestId);
   assert.deepEqual(
     first.days,
-    days.map((day) => ({
+    days.map((day, index) => ({
       eventDayId: day.id,
-      expectedDraftRevision: `draft-${day.id}`,
+      expectedDraftRevision: `draft-${day.id}-${index + 1}`,
       expectedPendingReviewIds: [],
     })),
   );
@@ -324,7 +360,7 @@ test("draft navigation asks before discarding unsaved adjustments", async () => 
 test("stale draft error keeps unsaved adjustments available for recovery", async () => {
   await render({ draftStatus: 409 });
   await add("fee", "Transport", "500");
-  await click("Save day pricing");
+  await click("Save draft");
   assert.match(
     container.querySelector('[role="alert"]').textContent,
     /Draft changed/,
@@ -337,33 +373,43 @@ test("stale draft error keeps unsaved adjustments available for recovery", async
     50000,
   );
   scenario.draftStatus = undefined;
-  await click("Save day pricing");
-  assert.ok(button("Save day pricing"));
+  await click("Save draft");
+  assert.ok(button("Send quotation"));
 });
 
 test("changed day requires its own revision reason and sends pending review IDs", async () => {
-  const previous = { ...item, id: "previous", amountMinor: 120000 };
+  const previous = {
+    ...item,
+    id: "previous",
+    fixedPriceMinor: 110000,
+    amountMinor: 110000,
+  };
   const currentOffer = {
     id: "booking-quote",
     terms: null,
     downPaymentMinor: null,
     expiryDays: 7,
-    days: [{ eventDayId: "day-1", items: [previous] }],
+    days: [{ eventDayId: "day-2", items: [previous] }],
   };
   const comparison = { reviews: [{ id: "review-1", status: "pending" }] };
-  await render({ comparison }, { currentOffer, days: [days[0]] });
-  await click("Save day pricing");
+  await render({ comparisons: { "day-2": comparison } }, { currentOffer });
+  await click("Send quotation");
   assert.match(container.textContent, /Enter a reason/);
   assert.equal(posts("/draft").length, 0);
+  assert.equal(posts("/send").length, 0);
+  assert.ok(
+    document.activeElement ===
+      container.querySelector('textarea[aria-invalid="true"]'),
+  );
+  assert.match(container.textContent, /Day 2 subtotal/);
   await change("Reason for this day’s revision", "Venue changed");
-  await click("Save day pricing");
+  await click("Send quotation");
   assert.equal(
-    JSON.parse(posts("/draft")[0].body).revisionReason,
+    JSON.parse(posts("/draft")[1].body).revisionReason,
     "Venue changed",
   );
-  await click("Send quotation");
   assert.deepEqual(
-    JSON.parse(posts("/send")[0].body).days[0].expectedPendingReviewIds,
+    JSON.parse(posts("/send")[0].body).days[1].expectedPendingReviewIds,
     ["review-1"],
   );
 });
@@ -384,8 +430,6 @@ test("show agreed pricing and block send if a requested day is undecided", async
   assert.match(container.textContent, /Decide on Jul 9 before sending/);
   await click("Open Planning");
   assert.equal(opened, "day-2");
-  await click("Save day pricing");
-  await click("Save day pricing");
   assert.ok(button("Send quotation").disabled);
   assert.equal(posts("/send").length, 0);
 });
@@ -409,8 +453,8 @@ test("scheduled pricing prefill keeps agreed fees and discounts exactly once", a
   };
   const scheduled = preparation("day-1");
   scheduled.items.push(
-    ...[fee, discount].map((item) => ({
-      item,
+    ...[fee, discount].map((item, index) => ({
+      item: { ...item, sortOrder: index + 1 },
       amountMinor: item.fixedPriceMinor,
       blockers: [],
     })),
@@ -444,7 +488,7 @@ test("scheduled pricing prefill keeps agreed fees and discounts exactly once", a
     container.querySelectorAll('[aria-label="Edit Loyalty"]').length,
     1,
   );
-  await click("Save day pricing");
+  await click("Send quotation");
   assert.equal(posts("/draft").length, 1);
   assert.deepEqual(
     JSON.parse(posts("/draft")[0].body).items.map(({ type }) => type),
@@ -493,7 +537,10 @@ test("reopening a saved move-day draft preserves its lines and total when agreed
     1,
   );
   assert.ok(!container.querySelector('[aria-label="Edit Agreed delivery"]'));
+  const writes = posts("/draft").length;
   await click("Save draft");
+  assert.equal(posts("/draft").length, writes);
+  await click("Send quotation");
   assert.deepEqual(JSON.parse(posts("/draft").at(-1).body).items, saved.items);
 });
 
@@ -527,11 +574,14 @@ test("the whole-booking draft keeps each day's fixed arrangements and adjustment
   assert.match(container.textContent, /Garden package/);
   assert.doesNotMatch(container.textContent, /Reception hall/);
   await add("fee", "Garden delivery", "100.75");
-  await click("Save day pricing");
+  await act(async () =>
+    container.querySelectorAll(".bq-tabs button")[1].click(),
+  );
   assert.match(container.textContent, /Reception hall/);
   assert.match(container.textContent, /3 hours/);
   assert.doesNotMatch(container.textContent, /Garden delivery/);
-  await click("Save day pricing");
+  await add("discount", "Hall rebate", "100.75");
+  await click("Save draft");
 
   const drafts = posts("/draft").map(({ body }) => JSON.parse(body));
 
@@ -553,6 +603,7 @@ test("the whole-booking draft keeps each day's fixed arrangements and adjustment
         [
           ["DJ", 120000],
           ["Reception hall", 100000],
+          ["Hall rebate", 10075],
         ],
       ],
     ],
@@ -560,7 +611,140 @@ test("the whole-booking draft keeps each day's fixed arrangements and adjustment
   assert.equal(
     container.querySelector(".quotation-send-summary .booking-summary-total")
       .textContent,
-    "₱4,300.75",
+    "₱4,200",
   );
+  assert.ok(drafts.every(({ reviewed }) => !reviewed));
+  assert.equal(posts("/send").length, 0);
   assert.equal(button("Send quotation").disabled, false);
+});
+
+test("retry after a mid-save failure skips the day that already saved", async () => {
+  await render({ failDay: "day-2" });
+  await click("Send quotation");
+  assert.match(
+    container.querySelector('[role="alert"]').textContent,
+    /Could not save Jul 9, 2099/,
+  );
+  assert.equal(posts("/send").length, 0);
+
+  scenario.failDay = undefined;
+  await click("Send quotation");
+  assert.deepEqual(
+    posts("/draft").map(({ body }) => JSON.parse(body).eventDayId),
+    ["day-1", "day-2", "day-2"],
+  );
+  assert.deepEqual(
+    JSON.parse(posts("/send")[0].body).days.map(
+      ({ expectedDraftRevision }) => expectedDraftRevision,
+    ),
+    ["draft-day-1-1", "draft-day-2-3"],
+  );
+});
+
+test("retry uses the saved revision if a draft response was lost", async () => {
+  await render({ loseDay: "day-2" });
+  await click("Send quotation");
+  assert.equal(posts("/draft").length, 2);
+  assert.equal(posts("/send").length, 0);
+
+  scenario.loseDay = undefined;
+  await click("Send quotation");
+  assert.equal(posts("/draft").length, 2);
+  assert.equal(
+    JSON.parse(posts("/send")[0].body).days[1].expectedDraftRevision,
+    "draft-day-2-2",
+  );
+});
+
+test("hard preparation blockers name the day and reason before any save", async () => {
+  const second = {
+    ...preparation("day-2"),
+    blockers: ["Reception hall is unavailable"],
+  };
+  await render({ preparations: { "day-2": second } });
+  assert.ok(button("Send quotation").disabled);
+  const summary = container.querySelector('[aria-label="Quotation blockers"]');
+  assert.match(
+    summary.textContent,
+    /Jul 9, 2099.*Reception hall is unavailable/,
+  );
+  assert.equal(posts("/draft").length, 0);
+});
+
+test("an untouched moved day preserves the prepared line order and needs no revision reason", async () => {
+  const moved = preparation("day-1");
+  const charge = {
+    id: "fee",
+    name: "Agreed delivery",
+    type: "fee",
+    fixedPriceMinor: 5000,
+    sortOrder: 1,
+  };
+  const replacement = {
+    ...item,
+    id: "new-service",
+    serviceId: "service-2",
+    name: "Lighting",
+    sortOrder: 2,
+  };
+  moved.items.push(
+    { item: charge, amountMinor: 5000, blockers: [] },
+    { item: replacement, amountMinor: 120000, blockers: [] },
+  );
+  await render({ preparations: { "day-1": moved } }, { days: [days[0]] });
+  await click("Send quotation");
+  assert.equal(posts("/send").length, 1);
+  const draft = JSON.parse(posts("/draft")[0].body);
+
+  assert.equal(draft.revisionReason, null);
+  assert.deepEqual(
+    draft.items.map(({ name }) => name),
+    ["DJ", "Agreed delivery", "Lighting"],
+  );
+});
+
+test("an unpriced line on the second day is focused before either draft is written", async () => {
+  const second = preparation("day-2");
+  second.items[0].item.fixedPriceMinor = null;
+  await render({ preparations: { "day-2": second } });
+  await click("Send quotation");
+
+  const feedback = container.querySelector('[role="alert"]');
+
+  assert.match(feedback.textContent, /Set a price for DJ/);
+  assert.ok(document.activeElement === feedback.parentElement);
+  assert.match(container.textContent, /Day 2 subtotal/);
+  assert.equal(posts("/draft").length, 0);
+  assert.equal(posts("/send").length, 0);
+});
+
+test("an existing discount above charges is focused before either draft is written", async () => {
+  const second = preparation("day-2");
+  const discount = {
+    id: "large-discount",
+    type: "discount",
+    name: "Venue credit",
+    fixedPriceMinor: 120001,
+    sortOrder: 1,
+  };
+  second.draft = {
+    eventDayId: "day-2",
+    items: [second.items[0].item, discount],
+    reviewedAt: null,
+    terms: null,
+    revisionReason: null,
+  };
+  await render({ preparations: { "day-2": second } });
+  await click("Send quotation");
+
+  const feedback = container.querySelector('[role="alert"]');
+
+  assert.match(
+    feedback.textContent,
+    /Discounts cannot exceed this day's charges/,
+  );
+  assert.ok(document.activeElement === feedback.parentElement);
+  assert.match(container.textContent, /Day 2 subtotal/);
+  assert.equal(posts("/draft").length, 0);
+  assert.equal(posts("/send").length, 0);
 });
