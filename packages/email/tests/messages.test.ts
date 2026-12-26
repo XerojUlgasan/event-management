@@ -74,10 +74,10 @@ const cases = [
     "Review quotation",
   ],
   [
-    mail.eventDayConfirmed,
-    "Confirmed: your Wedding on February 13, 2027",
-    "Your event day is confirmed",
-    "Event day confirmed",
+    mail.bookingConfirmed,
+    "Confirmed: your Wedding booking",
+    "Your booking is confirmed",
+    "Booking confirmed",
     "View booking",
   ],
   [

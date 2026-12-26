@@ -84,7 +84,6 @@ const cases = [
     "Booking request declined",
     booking,
   ],
-  [eventDay("confirmed"), "Event day confirmed", booking],
   [eventDay("moved", "2027-02-06"), "Event day moved", booking],
   [eventDay("postponed"), "Event day postponed", booking],
   [eventDay("cancelled"), "Event day cancelled", booking],
