@@ -5,7 +5,7 @@
 
 @layer base {
   body {
-    color: var(--ink);
+    color: var(--text-primary);
     font-family: var(--font-sans);
     background: var(--surface-base);
   }

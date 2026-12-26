@@ -80,7 +80,7 @@ export const OnDark: Story = {
         display: "flex",
         gap: 12,
         padding: 24,
-        background: "var(--wine)",
+        background: "var(--accent)",
         borderRadius: 12,
       }}
     >
