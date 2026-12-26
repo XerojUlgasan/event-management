@@ -945,6 +945,28 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         .getByRole("button", { name: /· Scheduled$/ }),
     ).toHaveCount(2);
 
+    await expect(
+      page
+        .getByRole("list", { name: "Booking progress" })
+        .locator("li[data-done=true]"),
+    ).toHaveCount(4);
+    const schedule = await read<{
+      eventDays: { id: string; inquiryId: string; status: string }[];
+    }>(
+      await page.request.get(
+        adminApi("organizer-operations/schedule?month=2099-07-01"),
+        { headers },
+      ),
+    );
+    expect(
+      schedule.eventDays
+        .filter(({ inquiryId }) => inquiryId === booking.id)
+        .map(({ id, status }) => ({ id, status })),
+    ).toEqual([
+      { id: firstId, status: "scheduled" },
+      { id: secondId, status: "scheduled" },
+    ]);
+
     const preparationPath = adminApi(`${path}/preparation`);
     const preparation = eventPreparationSchema.parse(
       await read<unknown>(await page.request.get(preparationPath, { headers })),
