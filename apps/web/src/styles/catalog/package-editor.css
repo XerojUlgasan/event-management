@@ -57,8 +57,8 @@
   bottom: 20px;
 }
 .pe-error {
-  background: var(--accent-soft);
-  color: var(--accent-hover);
+  background: var(--status-danger-surface);
+  color: var(--status-danger-text);
   margin: 0;
   padding: 10px 25px;
 }
