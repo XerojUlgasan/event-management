@@ -69,7 +69,7 @@ type Props = {
   organizerId: string;
   days: Day[];
   dayDecisions?: EventDayDecision[];
-  currentOffer: BookingQuotation | null;
+  referenceOffer: BookingQuotation | null;
   onSent: (quotation: BookingQuotation) => void;
 };
 
@@ -115,7 +115,7 @@ export function QuotationComposer({
   organizerId,
   days,
   dayDecisions,
-  currentOffer,
+  referenceOffer,
   onSent,
 }: Props) {
   const [loadedDecisions, setLoadedDecisions] = useState<{
@@ -172,16 +172,18 @@ export function QuotationComposer({
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [adjustment, setAdjustment] = useState<Adjustment | null>(null);
   const [settings, setSettings] = useState<QuotationSettings>({
-    requiredPayment: currentOffer
-      ? currentOffer.downPaymentMinor !== null
+    requiredPayment: referenceOffer
+      ? referenceOffer.downPaymentMinor !== null
       : true,
-    paymentType: currentOffer ? "fixed" : "percentage",
-    paymentValue: currentOffer ? money(currentOffer.downPaymentMinor) : "20",
-    expiry: currentOffer ? String(currentOffer.expiryDays ?? "") : "7",
-    terms: currentOffer?.terms ?? "",
+    paymentType: referenceOffer ? "fixed" : "percentage",
+    paymentValue: referenceOffer
+      ? money(referenceOffer.downPaymentMinor)
+      : "20",
+    expiry: referenceOffer ? String(referenceOffer.expiryDays ?? "") : "7",
+    terms: referenceOffer?.terms ?? "",
   });
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [savedTerms, setSavedTerms] = useState(currentOffer?.terms ?? null);
+  const [savedTerms, setSavedTerms] = useState(referenceOffer?.terms ?? null);
   const { requiredPayment, paymentType, paymentValue, expiry, terms } =
     settings;
   const [loading, setLoading] = useState(true);
@@ -228,7 +230,7 @@ export function QuotationComposer({
             "Quotation preparation does not match the event day.",
           );
 
-        const previous = currentOffer?.days.find(
+        const previous = referenceOffer?.days.find(
           (s) => s.eventDayId === day.id,
         );
 
@@ -607,11 +609,17 @@ export function QuotationComposer({
       <div className="booking-summary-layout quotation-composer-layout">
         <div className="quotation-composer-days">
           <header className="bq-row">
-            <h2>{currentOffer ? "Revise quotation" : "Prepare quotation"}</h2>
+            <h2>
+              {referenceOffer?.status === "outdated"
+                ? "Prepare new version"
+                : referenceOffer
+                  ? "Revise quotation"
+                  : "Prepare quotation"}
+            </h2>
           </header>
-          {currentOffer?.responseMessage && (
+          {referenceOffer?.responseMessage && (
             <p className="bq-note">
-              Customer’s message · {currentOffer.responseMessage}
+              Customer’s message · {referenceOffer.responseMessage}
             </p>
           )}
           {loading && <p role="status">Preparing quotation…</p>}

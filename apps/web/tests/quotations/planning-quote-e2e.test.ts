@@ -788,7 +788,8 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       .getByRole("button", { name: "Event details", exact: true })
       .click();
     await page.getByRole("tab", { name: "Quotes", exact: true }).click();
-    await page.getByRole("button", { name: "Revise quotation" }).click();
+    await expect(page.getByText("Outdated", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Prepare new version" }).click();
     const revisionEditor = page.getByRole("region", {
       name: "Booking quotation editor",
     });
