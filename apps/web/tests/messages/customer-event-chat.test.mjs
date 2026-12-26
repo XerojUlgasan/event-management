@@ -81,7 +81,17 @@ async function setupCustomerMessages(t) {
       ),
     );
 
-  return { window, document, act, mount, navigate };
+  return {
+    window,
+    document,
+    act,
+    mount,
+    navigate,
+    server,
+    root,
+    createElement,
+    NotificationProvider,
+  };
 }
 
 test("Open chat only opens the requested event, even with a cached inbox", async (t) => {
@@ -225,6 +235,8 @@ test("Event details loads scoped preparation, discards late responses, and retri
   );
 
   const slowPreparation = Promise.withResolvers();
+  const slowQuote = Promise.withResolvers();
+  let firstQuote = true;
   const calls = [];
   let firstWedding = true;
   let firstBirthday = true;
@@ -247,6 +259,26 @@ test("Event details loads scoped preparation, discards late responses, and retri
 
     if (conversation)
       return Response.json({ conversation, messages: [], nextCursor: null });
+
+    if (
+      pathname.startsWith("/v1/booking-requests/event-") &&
+      pathname.endsWith("/quotations")
+    ) {
+      const bookingRequestId = pathname.split("/").at(-2);
+
+      if (bookingRequestId === "event-0" && firstQuote) {
+        firstQuote = false;
+
+        return Response.json(await slowQuote.promise);
+      }
+
+      return Response.json({
+        bookingRequestId,
+        quotations: [],
+        currentOffer: null,
+        nextCursor: null,
+      });
+    }
 
     if (pathname.startsWith("/v1/booking-requests/event-")) {
       const bookingId = pathname.split("/").at(-1);
@@ -354,19 +386,39 @@ test("Event details loads scoped preparation, discards late responses, and retri
     "Event details",
   );
   assert.match(
-    document.querySelector(".conversation-details").textContent,
-    /Requested venue.*Garden/s,
+    document.querySelector(".customer-event-details").textContent,
+    /Garden.*Scheduled/s,
   );
 
+  assert.doesNotMatch(
+    document.querySelector(".customer-event-details").textContent,
+    /Your next step|Waiting for the organizer/,
+  );
   await select(1);
   await click(detailsButton());
+  await act(async () =>
+    slowQuote.resolve({
+      bookingRequestId: "event-0",
+      quotations: [],
+      currentOffer: {
+        bookingRequestId: "event-0",
+        canRespond: true,
+        totalAmountMinor: 7200000,
+        days: [{}, {}],
+      },
+    }),
+  );
+  assert.doesNotMatch(
+    document.querySelector(".customer-event-details").textContent,
+    /Review your quotation|72,000/,
+  );
   assert.match(
     document.querySelector(".conversation-context-error").textContent,
     /Unable to load event preparation/,
   );
   assert.match(
-    document.querySelector(".conversation-details").textContent,
-    /Birthday.*Requested venue.*Garden.*View in My Events/s,
+    document.querySelector(".customer-event-details").textContent,
+    /Birthday.*Garden.*View full details in My Events/s,
   );
   await act(async () =>
     slowPreparation.resolve({
@@ -400,16 +452,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
   );
   await click(document.querySelector(".conversation-context-error button"));
   assert.ok(document.activeElement === customerPreparation());
-  assert.deepEqual(
-    [...customerPreparation().querySelectorAll("h4")].map(
-      (section) => section.textContent,
-    ),
-    ["Customer Requirements", "Checklist", "Event Timeline"],
-  );
-  assert.match(
-    customerPreparation().textContent,
-    /No requirements shared yet.*No tasks shared yet.*No activities shared yet/s,
-  );
+  assert.match(customerPreparation().textContent, /No planning shared yet/);
   assert.deepEqual(calls, ["chat-0", "chat-1", "chat-1", "chat-1"]);
 
   await click(document.querySelector('button[aria-label="Close panel"]'));
@@ -431,4 +474,304 @@ test("Event details loads scoped preparation, discards late responses, and retri
   );
   assert.ok(!preparation.querySelector("button"));
   assert.deepEqual(calls, ["chat-0", "chat-1", "chat-1", "chat-1", "chat-0"]);
+});
+
+test("customer event next steps and quotation states", async (t) => {
+  const { document, act, server, root, createElement, NotificationProvider } =
+    await setupCustomerMessages(t);
+  const { ConversationContext } = await server.ssrLoadModule(
+    "/src/components/messages/ConversationContext.tsx",
+  );
+  const day = {
+    id: "day",
+    date: "2027-01-10",
+    status: "requested",
+    venueName: null,
+    services: [],
+  };
+  const requirement = {
+    requirement: "Guest list",
+    isRequired: true,
+    received: false,
+    dueAt: "2027-01-02T04:00:00Z",
+  };
+  const empty = {
+    timeZone: "Asia/Manila",
+    requirements: [],
+    tasks: [],
+    activities: [],
+  };
+  const offer = {
+    bookingRequestId: "event",
+    totalAmountMinor: 7200000,
+    version: 3,
+    days: [day],
+    canRespond: true,
+    customerResponse: null,
+    withdrawnAt: null,
+  };
+  let booking, quote, prep, failQuote, quoteGate, prepGate;
+  let views = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const { pathname } = new URL(input);
+
+    if (pathname.endsWith("/quotations") && failQuote) {
+      failQuote = false;
+
+      return new Response(null, { status: 503 });
+    }
+
+    if (pathname.endsWith("/quotations")) await quoteGate?.promise;
+
+    if (pathname.endsWith("/preparation")) await prepGate?.promise;
+
+    if (pathname.endsWith("/quotations"))
+      return Response.json({
+        bookingRequestId: "event",
+        quotations: quote ? [quote] : [],
+        currentOffer: quote,
+      });
+
+    if (pathname.endsWith("/preparation")) return Response.json(prep);
+
+    if (pathname.endsWith("/booking-requests/event"))
+      return Response.json({ bookingRequest: booking });
+
+    return new Response(null, { status: 404 });
+  });
+  let key = 0;
+
+  const render = async (config = {}) => {
+    booking = {
+      id: "event",
+      eventType: "Wedding",
+      timeZone: "Asia/Manila",
+      status:
+        config.status === "closed" ? "pending" : (config.status ?? "accepted"),
+      salesMilestone: config.status === "closed" ? "inquiry_closed" : undefined,
+      inquiryDetails: config.inquiry ?? {},
+      eventDays: config.days ?? [day],
+    };
+    quote = config.quote ?? null;
+    failQuote = config.failQuote ?? false;
+    quoteGate = config.quoteGate;
+    prepGate = config.prepGate;
+    prep = config.prep === undefined ? empty : config.prep;
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(ConversationContext, {
+            key: ++key,
+            bookingId: "event",
+            conversationId: "chat",
+            admin: false,
+            view: "details",
+            panelId: "panel",
+            onClose() {},
+            onViewQuotation: () => views++,
+          }),
+        ),
+      ),
+    );
+  };
+
+  const text = () =>
+    document.querySelector(".customer-event-details").textContent;
+
+  await render({
+    status: "needs_details",
+    quote: offer,
+    prep: { ...empty, requirements: [requirement] },
+  });
+  assert.match(text(), /Review your quotation/);
+  assert.doesNotMatch(
+    text(),
+    /Reply with more details|Guest list needed|Agreed total/,
+  );
+  await render({
+    status: "needs_details",
+    prep: { ...empty, requirements: [requirement] },
+  });
+  assert.match(text(), /Reply with more details/);
+  assert.doesNotMatch(text(), /Guest list needed/);
+  await render({
+    prep: {
+      ...empty,
+      requirements: [requirement, { ...requirement, requirement: "Menu" }],
+    },
+  });
+  assert.match(text(), /Guest list needed/);
+  assert.match(
+    text(),
+    /Due Jan 2, 2027\. Reply in this chat\. 1 more in Shared planning\./,
+  );
+  await render({
+    prep: { ...empty, requirements: [{ ...requirement, dueAt: null }] },
+  });
+  assert.match(text(), /Guest list neededReply in this chat/);
+  await render({
+    prep: {
+      ...empty,
+      requirements: [
+        { ...requirement, isRequired: false },
+        { ...requirement, received: true },
+      ],
+      tasks: [
+        { task: "Task", isRequired: true, completed: false, dueAt: null },
+      ],
+    },
+  });
+  assert.doesNotMatch(text(), /Your next step/);
+
+  for (const status of ["declined", "cancelled", "closed"]) {
+    await render({ status, quote: offer });
+    assert.doesNotMatch(text(), /Your next step/);
+  }
+
+  const accepted = {
+    ...offer,
+    canRespond: false,
+    customerResponse: "accepted",
+  };
+  await render({ quote: accepted });
+  assert.match(text(), /Waiting for the organizer to confirm Jan 10\./);
+  assert.match(text(), /Agreed total/);
+  await render({
+    quote: accepted,
+    days: [day, { ...day, id: "second", date: "2027-01-11" }],
+  });
+  assert.match(text(), /confirm 2 event days/);
+
+  for (const response of ["declined", "changes_requested", null]) {
+    await render({ quote: { ...accepted, customerResponse: response } });
+    assert.match(text(), /Quotation version 3/);
+    assert.doesNotMatch(text(), /Agreed total|Waiting for the organizer/);
+  }
+
+  await render({ quote: { ...accepted, withdrawnAt: "2027-01-01" } });
+  assert.match(text(), /Quotation version 3/);
+  assert.doesNotMatch(text(), /Agreed total|Waiting for the organizer/);
+  await render();
+  assert.doesNotMatch(text(), /Quotation version|Agreed total/);
+  await render({ status: "needs_details", quote: offer, failQuote: true });
+  assert.match(text(), /Unable to load quotation.*Reply with more details/s);
+
+  const retry = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Try again",
+  );
+
+  await act(async () => retry.click());
+  assert.ok(document.activeElement !== document.body);
+  assert.match(text(), /Review your quotation/);
+  await render({ quote: { ...offer, days: [day, day] } });
+  assert.match(text(), /₱72,000 for all event days/);
+  assert.doesNotMatch(text(), /Quotation version|Agreed total/);
+  await render({ quote: accepted, days: [{ ...day, status: "scheduled" }] });
+  assert.doesNotMatch(text(), /Waiting for the organizer/);
+  await render({ prep: null });
+  assert.doesNotMatch(text(), /No planning shared yet|Shared planning/);
+  await render({ prep: { ...empty, requirements: [requirement] } });
+  const planning = document.querySelector(".conversation-preparation details");
+  assert.equal(planning.open, false);
+  assert.match(planning.textContent, /Customer Requirements/);
+  assert.doesNotMatch(planning.textContent, /Checklist|Event Timeline/);
+
+  const press = (label) =>
+    act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === label)
+        .click(),
+    );
+
+  await render({ quote: offer });
+  await press("Review quotation");
+  await render({ quote: accepted });
+  await press("View quotation");
+  assert.equal(views, 2);
+
+  const pendingQuote = Promise.withResolvers();
+  await render({
+    status: "needs_details",
+    quote: offer,
+    quoteGate: pendingQuote,
+  });
+  assert.match(text(), /Wedding/);
+  assert.doesNotMatch(text(), /Your next step/);
+  await act(async () => pendingQuote.resolve());
+  assert.match(text(), /Review your quotation/);
+
+  const pendingPlanning = Promise.withResolvers();
+  await render({
+    quote: accepted,
+    prep: { ...empty, requirements: [requirement] },
+    prepGate: pendingPlanning,
+  });
+  assert.match(text(), /Agreed total/);
+  assert.doesNotMatch(text(), /Your next step|Waiting for the organizer/);
+  await act(async () => pendingPlanning.resolve());
+  assert.match(text(), /Guest list needed/);
+  assert.doesNotMatch(text(), /Waiting for the organizer/);
+
+  await render({
+    quote: { ...accepted, bookingRequestId: "another-event" },
+  });
+  assert.match(text(), /Unable to load quotation/);
+  assert.doesNotMatch(text(), /Agreed total/);
+
+  await render({
+    inquiry: { budget: "50000", notes: "Near the sea" },
+    days: [
+      { ...day, id: "late", date: "2027-01-12", status: "postponed" },
+      {
+        ...day,
+        id: "early",
+        date: "2027-01-09",
+        status: "moved",
+        venueName: "Garden",
+        guestCount: 22,
+        startsAt: "2027-01-09T08:00:00Z",
+        endsAt: "2027-01-09T12:00:00Z",
+        replacementEventDayId: "late",
+        packageName: "Garden package",
+        services: [
+          { name: "Acoustic Duo", requestedHours: 4 },
+          { name: "Grazing Table", requestedPax: 30 },
+        ],
+      },
+      { ...day, id: "half", startsAt: "2027-01-10T08:00:00Z", endsAt: null },
+    ],
+  });
+
+  const dayText = [...document.querySelectorAll(".customer-event-day")].map(
+    (section) => section.textContent,
+  );
+
+  assert.equal(dayText.length, 3);
+  assert.match(
+    dayText[0],
+    /January 9, 2027.*4:00 PM to 8:00 PM.*Garden · 22 guests.*Moved.*Replacement date · .*12.*Garden package.*Acoustic Duo · 4 h.*Grazing Table · 30 pax/is,
+  );
+  assert.match(
+    dayText[1],
+    /January 10, 2027.*Venue to be arranged.*Requested/s,
+  );
+  assert.doesNotMatch(
+    dayText[1],
+    /guests|AM|PM|Time to be arranged|Package and services/,
+  );
+  assert.match(dayText[2], /January 12, 2027.*Postponed/s);
+
+  const budget = document.querySelector(".customer-event-budget");
+  assert.equal(budget.open, false);
+  assert.match(budget.textContent, /Your budget: .*50,000.*Your note: Near/s);
+  assert.ok(
+    [...document.querySelectorAll(".customer-event-day details")].every(
+      (details) => !details.open,
+    ),
+  );
+  await render();
+  assert.ok(!document.querySelector(".customer-event-budget"));
+  assert.doesNotMatch(text(), /agreed/i);
 });

@@ -868,3 +868,144 @@
   color: inherit;
   text-decoration: underline;
 }
+
+.customer-event-details {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.customer-event-heading,
+.customer-event-day-heading,
+.customer-event-quote {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.customer-event-heading {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.customer-event-heading h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 27px;
+  font-weight: 500;
+}
+.customer-event-next {
+  padding: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-panel);
+}
+.customer-event-next small,
+.customer-event-next strong {
+  display: block;
+}
+.customer-event-next small {
+  color: var(--accent-hover);
+  font-size: 12px;
+  font-weight: 700;
+}
+.customer-event-next strong {
+  font-size: 15px;
+}
+.customer-event-next p {
+  margin: 4px 0 0;
+}
+.customer-event-next button {
+  width: 100%;
+  margin-top: 10px;
+}
+.customer-event-wait {
+  background: var(--surface-muted);
+  border-radius: var(--radius-panel);
+  padding: 10px 12px;
+}
+.customer-event-day,
+.customer-event-quote,
+.customer-event-budget,
+.customer-event-details > .conversation-preparation,
+.customer-event-details > .conversation-details-note {
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.customer-event-day-heading > :first-child {
+  min-width: 0;
+}
+.customer-event-heading .badge,
+.customer-event-day-heading .badge {
+  flex-shrink: 0;
+  overflow-wrap: normal;
+}
+.customer-event-quote {
+  align-items: baseline;
+}
+.customer-event-day .booking-overview-date {
+  align-items: flex-start;
+  gap: 12px;
+}
+.customer-event-day .booking-overview-date h4 {
+  font-size: 14px;
+}
+.customer-event-day p,
+.customer-event-budget p {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.customer-event-details summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  font-weight: 600;
+  list-style: none;
+}
+.customer-event-details summary::-webkit-details-marker {
+  display: none;
+}
+.customer-event-details summary svg {
+  transform: rotate(90deg);
+}
+.customer-event-details details[open] > summary svg {
+  transform: rotate(-90deg);
+}
+.customer-event-day details {
+  margin-left: calc(3.625rem + 12px);
+}
+.customer-event-day summary {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.customer-event-details > a {
+  margin-top: 18px;
+  font-size: 14px;
+}
+.customer-event-details summary:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+.customer-event-note {
+  white-space: pre-wrap;
+}
+
+.customer-event-details > .conversation-preparation {
+  margin-block-start: 14px;
+  gap: 0;
+}
+.customer-event-details .conversation-preparation .conversation-details-note {
+  margin: 0;
+}
+.customer-event-details > .conversation-preparation > details > summary svg,
+.customer-event-budget > summary svg {
+  margin-left: auto;
+}
+@media (max-width: 1099px) {
+  .customer-event-details button,
+  .customer-event-details summary {
+    min-height: 44px;
+  }
+}

@@ -1223,6 +1223,9 @@ export function MessagesWorkspace({
           organizerId={organizerWorkspace?.id}
           organizerName={organizerWorkspace?.name ?? active.organizerName}
           onClose={() => setContext(null)}
+          onViewQuotation={() =>
+            setContext({ conversationId: active.id, view: "quotation" })
+          }
         />
       )}
     </>
