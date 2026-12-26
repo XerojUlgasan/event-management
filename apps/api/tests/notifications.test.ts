@@ -537,6 +537,13 @@ test("booking quotation notifications correlate historical versions and exclude 
     }
 
     await pool.query(
+      `update event_days d set decision_at=now(), decision_by=q.created_by,
+        decision_snapshot=public.event_day_decision_scope(d.id)
+        from booking_quotations q join event_days_quotations s on s.booking_quotation_id=q.id
+        where q.id=$1 and d.id=s.event_day_id`,
+      [quote.id],
+    );
+    await pool.query(
       "update booking_quotations set status = 'sent', sent_at = now() where id = $1",
       [quote.id],
     );

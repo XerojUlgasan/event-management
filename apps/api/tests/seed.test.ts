@@ -691,19 +691,19 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     assert.deepEqual(integrity.rows, [
       {
         bookings: 11,
-        days: 12,
-        venues: 12,
-        packages: 12,
-        services: 24,
+        days: 13,
+        venues: 13,
+        packages: 13,
+        services: 26,
         history: 17,
         briefs: 3,
         scheduled: 3,
-        reviews: 1,
-        quotes: 4,
+        reviews: 0,
+        quotes: 3,
         headers: 3,
         accepted_headers: 3,
-        messages: 27,
-        notifications: 20,
+        messages: 26,
+        notifications: 23,
         linked_threads: 11,
         incomplete: 0,
         invalid_messages: 0,
@@ -804,11 +804,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `);
     const expectedTotals = new Map([
       ["styled-by-amac:scheduled", 24_650_000n],
-      ["styled-by-amac:requested", 24_990_000n],
       ["dapithapon-coastal-events:scheduled", 10_830_000n],
       ["luntian-studio-events:scheduled", 13_320_000n],
     ]);
-    assert.equal(amounts.rowCount, 4);
+    assert.equal(amounts.rowCount, 3);
 
     for (const quote of amounts.rows) {
       assert.equal(quote.item_count, 3);
@@ -883,27 +882,16 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `);
     assert.equal(pinnedSelections.rowCount, 3);
 
-    const mixed = await rolloutPool.query(`
-      SELECT planning.guest_count, review.previous_snapshot, review.current_snapshot FROM booking_requests b
-      JOIN event_days scheduled ON scheduled.booking_request_id = b.id AND scheduled.status = 'scheduled'
-      JOIN inquiry_event_briefs brief ON brief.event_day_id = scheduled.id
-      JOIN event_days_quotations confirmed ON confirmed.id = brief.quotation_id
-        AND confirmed.event_day_id = scheduled.id
-      JOIN booking_quotations header ON header.id = confirmed.booking_quotation_id
-        AND header.status = 'sent' AND header.customer_response = 'accepted'
-      JOIN event_days planning ON planning.booking_request_id = b.id AND planning.status = 'requested'
-      JOIN event_days_quotations pending_quote ON pending_quote.event_day_id = planning.id
-        AND pending_quote.booking_quotation_id = header.id
-      JOIN event_days_quotation_reviews review ON review.quotation_id = pending_quote.id AND review.status = 'pending'
-        AND review.change_type = 'guest_count' AND review.changed_by = b.customer_id
-        AND review.created_at > header.sent_at AND planning.event_date > scheduled.event_date
+    const { rows: multiDay } = await rolloutPool.query(`
+      SELECT count(*) FILTER (WHERE d.status = 'scheduled')::int AS scheduled,
+        count(*) FILTER (WHERE d.status = 'requested' AND d.decision_at IS NULL)::int AS undecided
+      FROM event_days d WHERE d.status IN ('requested', 'scheduled')
+      GROUP BY d.booking_request_id HAVING count(*) = 2
+      ORDER BY scheduled DESC
     `);
-    assert.deepEqual(mixed.rows, [
-      {
-        guest_count: 27,
-        previous_snapshot: { guestCount: 22 },
-        current_snapshot: { guestCount: 27 },
-      },
+    assert.deepEqual(multiDay, [
+      { scheduled: 1, undecided: 1 },
+      { scheduled: 0, undecided: 2 },
     ]);
 
     const snapshot = async () => {

@@ -149,7 +149,7 @@ async function fixture(withConversation = true) {
     [bookingId, testOrganizerId, customerId],
   );
   await pool.query(
-    "insert into event_days (id, booking_request_id, event_date) values ($1,$3,'2099-01-01'),($2,$3,'2099-01-02')",
+    "insert into event_days (id, booking_request_id, event_date, starts_at, ends_at) values ($1,$3,'2099-01-01','2099-01-01 08:00Z','2099-01-01 10:00Z'),($2,$3,'2099-01-02','2099-01-02 08:00Z','2099-01-02 10:00Z')",
     [friday, saturday, bookingId],
   );
   await pool.query(
@@ -214,6 +214,15 @@ async function sendInput(
   dayIds: string[],
   reviews: Record<string, string[]> = {},
 ) {
+  // The booking quotation suite exercises day confirmation through the API.
+  await pool.query(
+    `update event_days d set decision_at=now(), decision_by=(
+       select user_id from organizer_memberships where organizer_id=b.organizer_id and role='admin' limit 1
+     ), decision_snapshot=public.event_day_decision_scope(d.id)
+     from booking_requests b where b.id=d.booking_request_id and d.id=any($1::uuid[])
+       and d.status='requested' and d.decision_at is null`,
+    [dayIds],
+  );
   const days = await Promise.all(
     dayIds.map(async (eventDayId) => {
       const preparation = await prepare(bookingId, eventDayId);
