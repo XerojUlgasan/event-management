@@ -134,7 +134,9 @@ export function forgetLoginContinuation() {
   clearStoredLoginContinuation();
 }
 
-function isReloadNavigation() {
+// Only these revisits may reuse the stored destination. Login is always reached
+// by a document load, so any other visit would resume a stale destination.
+function isReturningNavigation() {
   try {
     if (
       typeof performance === "undefined" ||
@@ -145,7 +147,7 @@ function isReloadNavigation() {
     const entries = performance.getEntriesByType("navigation");
     const last = entries[entries.length - 1] as { type?: string } | undefined;
 
-    return last?.type === "reload";
+    return last?.type === "reload" || last?.type === "back_forward";
   } catch {
     return false;
   }
@@ -153,14 +155,26 @@ function isReloadNavigation() {
 
 export function initializeLoginContinuation(
   initial: string | null | undefined,
+  fragment = "",
 ) {
   if (initial) {
-    saveLoginContinuation(initial);
+    // The server never receives a fragment; the browser carries it to /login.
+    const destination =
+      fragment && !initial.includes("#")
+        ? (localPath(`${initial}${fragment}`) ?? initial)
+        : initial;
 
-    return initial;
+    saveLoginContinuation(destination);
+
+    return destination;
   }
 
-  // Don't clear on SPA navigation - only explicit forgetLoginContinuation() should clear
+  if (!isReturningNavigation()) {
+    clearStoredLoginContinuation();
+
+    return null;
+  }
+
   const stored = readStoredLoginContinuation();
 
   if (!stored) return null;
@@ -180,19 +194,40 @@ const LOGIN_CONTINUATION_CLICK_SCRIPT = [
   "(function () {",
   "  var cookieName = " + JSON.stringify(LOGIN_CONTINUATION_COOKIE) + ";",
   "  var maxAge = " + String(LOGIN_CONTINUATION_MAX_AGE) + ";",
+  "  function storeDestination(destination) {",
+  '    if (destination) document.cookie = cookieName + "=" + encodeURIComponent(destination) + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");',
+  "  }",
   "  function handleLoginContinuationClick(event) {",
-  "    if (event.defaultPrevented || event.button !== 0) return;",
+  '    var button = event.type === "auxclick" ? 1 : 0;',
+  "    if (event.defaultPrevented || event.button !== button) return;",
   "    var target = event.target;",
   '    if (!target || typeof target.closest !== "function") return;',
   "    var anchor = target.closest(\"a[href='/login']\");",
   "    if (!anchor) return;",
   '    var holder = target.closest("[data-login-destination]");',
-  "    if (!holder) return;",
-  '    var destination = holder.getAttribute("data-login-destination");',
-  "    if (!destination) return;",
-  '    document.cookie = cookieName + "=" + encodeURIComponent(destination) + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");',
+  '    var destination = holder && holder.getAttribute("data-login-destination");',
+  '    if (event.type === "click" && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && anchor.getAttribute("data-login-dialog") === "pending") {',
+  "      event.preventDefault();",
+  "      if (anchor.__loginPending) return;",
+  "      anchor.__loginPending = true;",
+  "      var attempts = 0;",
+  "      function waitForReady() {",
+  "        if (!document.contains(anchor)) return;",
+  "        if (++attempts >= 100) {",
+  "          storeDestination(destination);",
+  '          location.assign("/login");',
+  '        } else if (anchor.getAttribute("data-login-dialog") !== "pending") {',
+  "          anchor.__loginPending = false;",
+  "          anchor.click();",
+  "        } else window.setTimeout(waitForReady, 50);",
+  "      }",
+  "      window.setTimeout(waitForReady, 50);",
+  "      return;",
+  "    }",
+  "    storeDestination(destination);",
   "  }",
   '  window.addEventListener("click", handleLoginContinuationClick, false);',
+  '  window.addEventListener("auxclick", handleLoginContinuationClick, false);',
   "})();",
 ].join("\n");
 

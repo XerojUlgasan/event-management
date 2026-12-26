@@ -1,5 +1,5 @@
 import { NotificationProvider } from "@event-management/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
   appHome,
@@ -33,6 +33,8 @@ export function AccountLink({
 }: PublicAccountLinkProps) {
   const { profile } = useAuth();
   const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const accountHref =
     profile && customerHref && canUseCustomerWorkspace(profile)
       ? customerHref
@@ -46,7 +48,10 @@ export function AccountLink({
         className={className}
         href={accountHref}
         aria-haspopup={profile ? undefined : "dialog"}
-        data-login-destination={profile ? undefined : loginDestination}
+        data-login-dialog={profile ? undefined : ready ? "ready" : "pending"}
+        data-login-destination={
+          profile ? undefined : (loginDestination ?? customerHref)
+        }
         onClick={(event) => {
           if (
             profile ||

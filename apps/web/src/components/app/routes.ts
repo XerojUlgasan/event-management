@@ -236,6 +236,23 @@ export function workspaceReturnPath(
 
 export const starterLoginHref = LOGIN_PATH;
 
+// Stored for a Starter link opened without its dialog; never an address.
+export const starterLoginDestination = `${LOGIN_PATH}?starter=1`;
+
+export function guestLoginDestination(conversationId: string) {
+  return `${LOGIN_PATH}?guest=${encodeURIComponent(conversationId)}`;
+}
+
+export function guestLoginConversationId(
+  destination: string | null | undefined,
+) {
+  if (!destination?.startsWith(`${LOGIN_PATH}?`)) return null;
+
+  const { searchParams } = new URL(destination, "https://clemora.invalid");
+
+  return searchParams.size === 1 ? searchParams.get("guest") || null : null;
+}
+
 function isStarterLogin(params: URLSearchParams) {
   return params.size === 1 && params.get("starter") === "1";
 }
@@ -342,8 +359,15 @@ export function loginReturnPath(
   inheritedHash = "",
   workspace?: WorkspaceMode,
 ) {
-  if (search.startsWith("/"))
+  if (search.startsWith("/")) {
+    if (
+      search.startsWith(`${LOGIN_PATH}?`) &&
+      isStarterLogin(new URL(search, "https://clemora.invalid").searchParams)
+    )
+      return starterEntryPath(profile);
+
     return workspaceReturnPath(profile, search) ?? appHome(profile);
+  }
 
   if (workspace) {
     if (workspace === "organizer" && profile.role !== "super_admin")
@@ -402,32 +426,38 @@ export function loginReturnPath(
   return workspaceReturnPath(profile, next) ?? appHome(profile);
 }
 
-export function loginDestinationLabel(search: string): string | undefined {
-  const params = new URLSearchParams(search);
-  const next = params.get("next");
-
-  if (isStarterLogin(params)) return "your organizer workspace";
-
-  if (
-    !next ||
-    params.get("guest") ||
-    params.get("book") ||
-    params.get("booking") === "resume"
-  )
-    return undefined;
-
+export function loginDestinationLabel(destination: string): string {
   const fallback = "your requested page";
 
-  if (!next.startsWith("/app/") || next.includes("\\")) return fallback;
-
   try {
-    const url = new URL(next, "https://clemora.invalid");
+    if (
+      !destination.startsWith("/") ||
+      destination.startsWith("//") ||
+      destination.includes("\\")
+    )
+      return fallback;
+
+    const url = new URL(destination, "https://clemora.invalid");
 
     if (url.origin !== "https://clemora.invalid") return fallback;
+
+    if (url.pathname === LOGIN_PATH) {
+      if (isStarterLogin(url.searchParams)) return "your organizer workspace";
+
+      if (guestLoginConversationId(destination)) return "your conversation";
+
+      return fallback;
+    }
 
     const path = normalizePath(url.pathname);
 
     if (path === customerPaths.Home) return "Home";
+
+    if (
+      path === adminPaths.Bookings ||
+      path.startsWith(`${adminPaths.Bookings}/`)
+    )
+      return "Bookings";
 
     if (path === customerPaths["My events"]) return "My Events";
 

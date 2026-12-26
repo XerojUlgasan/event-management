@@ -1,4 +1,5 @@
 ---
+import { loginContinuationClickScript } from "../lib/navigation/login-continuation";
 import { PublicAccountLink } from "../components/auth/PublicAccountLink";
 import "../styles/app.css";
 import "../styles/catalog/public-catalog.css";
@@ -35,6 +36,7 @@ try {
     <link rel="canonical" href={Astro.url.href} />
     <link rel="icon" href="/salikha-mark.svg" type="image/svg+xml" />
     <title>{title}</title>
+    <script is:inline set:html={loginContinuationClickScript}></script>
     <script>
       // Public catalog cards are server-rendered, so React handlers do not run.
       const hideFailedThumbnail = (image: HTMLImageElement) => {
