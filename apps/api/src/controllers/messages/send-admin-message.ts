@@ -52,6 +52,7 @@ export const sendAdminMessageRouteHandler: AppRouteHandler<
   } catch (error) {
     if (error instanceof StorefrontClosedError)
       return c.json({ error: error.message, code: "storefront_closed" }, 409);
+
     if (
       error instanceof InquiryMessageError ||
       (error instanceof Error && error.message === "Message request conflict")

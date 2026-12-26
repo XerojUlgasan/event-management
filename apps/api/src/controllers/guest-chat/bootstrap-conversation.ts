@@ -48,10 +48,13 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
   const organizer = await findStorefrontOrganizer(db, organizerSlug);
 
   const presented = getCookie(c, GUEST_COOKIE);
+
   if (!organizer || resumeOnly) {
     const target =
       organizer ?? (await findExpiredPublishedOrganizer(db, organizerSlug));
+
     if (!target) return c.json({ error: "Storefront not found" }, 404);
+
     if (presented && (await resolveGuestTokenData(db, presented))) {
       const existing = await db
         .selectFrom("conversations as c")
@@ -67,12 +70,14 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
         .orderBy("c.updated_at", "desc")
         .orderBy("c.id", "desc")
         .executeTakeFirst();
+
       if (existing)
         return c.json(
           await getGuestChatService(db, existing.id, presented),
           200,
         );
     }
+
     return c.json(
       { error: "Storefront not found", code: "storefront_closed" },
       404,

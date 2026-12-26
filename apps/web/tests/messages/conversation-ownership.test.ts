@@ -167,6 +167,7 @@ test("resume-only guest access checks the server even with cached history", asyn
         organizerSlug: "organizer",
         resumeOnly: true,
       });
+
       return Response.json({
         conversation: {
           id: "existing",

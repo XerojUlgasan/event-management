@@ -1,3 +1,4 @@
+import { findBookingCatalogPhotoData } from "../../data/catalog-media/find-booking-catalog-photo.js";
 import type { Context } from "hono";
 import { findSentCatalogPhotoData } from "../../data/catalog-media/find-sent-catalog-photo.js";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -76,6 +77,45 @@ export const getSentCatalogPhotoRouteHandler: AppRouteHandler<
   const media =
     session && session.kind === "ok"
       ? await findSentCatalogPhotoData(db, id, messageId, session.session.user)
+      : undefined;
+  c.header("Cache-Control", "private, no-store");
+
+  return catalogMediaResponse(c, media, false);
+};
+
+export const getBookingCatalogPhotoRoute = createRoute({
+  method: "get",
+  path: "/catalog-media/bookings/{bookingId}/{kind}/{listingId}",
+  tags: ["Catalog media"],
+  request: {
+    params: z.object({
+      bookingId: z.uuid(),
+      listingId: z.uuid(),
+      kind: z.enum(["package", "service", "venue"]),
+    }),
+  },
+  responses: {
+    ...getCatalogMediaRoute.responses,
+    200: { description: "Private booking listing photo" },
+  },
+});
+
+export const getBookingCatalogPhotoRouteHandler: AppRouteHandler<
+  typeof getBookingCatalogPhotoRoute
+> = async (c) => {
+  const { bookingId, kind, listingId } = c.req.valid("param");
+  const db = c.get("db");
+  const token = getCookie(c, SESSION_COOKIE);
+  const session = token && (await resolveSessionService(db, token));
+  const media =
+    session && session.kind === "ok"
+      ? await findBookingCatalogPhotoData(
+          db,
+          bookingId,
+          kind,
+          listingId,
+          session.session.user,
+        )
       : undefined;
   c.header("Cache-Control", "private, no-store");
 

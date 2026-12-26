@@ -72,6 +72,7 @@ export const getMyConversation = (
   const query = new URLSearchParams();
 
   if (organizerSlug) query.set("organizerSlug", organizerSlug);
+
   if (resumeOnly) query.set("resumeOnly", "true");
 
   return request<ChatThread>(

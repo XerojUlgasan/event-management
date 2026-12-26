@@ -44,6 +44,7 @@ const routes = new OpenAPIHono<HonoEnv>({
 routes.onError((error, c) => {
   if (error instanceof StorefrontClosedError)
     return c.json({ error: error.message, code: "storefront_closed" }, 409);
+
   if (error instanceof GuestChatError)
     return c.json(
       { error: error.message, ...(error.code ? { code: error.code } : {}) },

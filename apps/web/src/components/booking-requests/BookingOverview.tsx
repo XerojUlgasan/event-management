@@ -1,47 +1,37 @@
 import { CatalogThumbnail, Icon } from "@event-management/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { BookingRequest } from "@event-management/contracts/booking-requests";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
-import { getPackage } from "../../lib/data/catalog/packages";
-import { getService } from "../../lib/data/catalog/services";
 import { formatBudget } from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
 function CatalogPhoto({
+  bookingId,
   id,
   kind,
 }: {
+  bookingId: string;
   id: string;
-  kind: "package" | "service";
+  kind: "package" | "service" | "venue";
 }) {
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const load = kind === "package" ? getPackage : getService;
-    // Only the artwork comes from the public catalog. Keep the submitted names.
-    void load(id).then(
-      ({ imageUrl }) => {
-        if (active && imageUrl) setPhoto(catalogMediaSrc(imageUrl));
-      },
-      () => {
-        // Archived entries can still be part of an older request.
-      },
-    );
+  if (failed) return null;
 
-    return () => {
-      active = false;
-    };
-  }, [kind, id]);
+  const src = catalogMediaSrc(
+    `/v1/catalog-media/bookings/${encodeURIComponent(bookingId)}/${kind}/${encodeURIComponent(id)}`,
+  );
 
-  return photo ? <CatalogThumbnail src={photo} /> : null;
+  return <CatalogThumbnail src={src} onImageError={() => setFailed(true)} />;
 }
 
 function ServiceGroup({
+  bookingId,
   title,
   items,
   showPlanningNotes,
 }: {
+  bookingId: string;
   title: string;
   showPlanningNotes: boolean;
   items: {
@@ -62,7 +52,7 @@ function ServiceGroup({
     ({ serviceId, name, requestedHours, requestedPax, notes }, index) => (
       <li key={`${serviceId ?? name}-${index}`}>
         {serviceId && index < previewCount && (
-          <CatalogPhoto kind="service" id={serviceId} />
+          <CatalogPhoto bookingId={bookingId} kind="service" id={serviceId} />
         )}
         <span>
           {name}
@@ -95,7 +85,7 @@ export function BookingOverview({
   item,
   showPlanningNotes = false,
 }: {
-  item: Pick<BookingRequest, "eventDays" | "inquiryDetails">;
+  item: Pick<BookingRequest, "id" | "eventDays" | "inquiryDetails">;
   showPlanningNotes?: boolean;
 }) {
   const budget = item.inquiryDetails.budget?.trim();
@@ -118,7 +108,16 @@ export function BookingOverview({
                 <dt>
                   <Icon name="location" size={18} /> Requested venue
                 </dt>
-                <dd>{day.venueName ?? "Not provided"}</dd>
+                <dd>
+                  {day.venueId && (
+                    <CatalogPhoto
+                      bookingId={item.id}
+                      kind="venue"
+                      id={day.venueId}
+                    />
+                  )}
+                  {day.venueName ?? "Not provided"}
+                </dd>
               </div>
               <div>
                 <dt>
@@ -138,6 +137,7 @@ export function BookingOverview({
                     {day.packageId && (
                       <CatalogPhoto
                         key={day.packageId}
+                        bookingId={item.id}
                         kind="package"
                         id={day.packageId}
                       />
@@ -149,11 +149,13 @@ export function BookingOverview({
                   </div>
                 )}
                 <ServiceGroup
+                  bookingId={item.id}
                   title="Included services"
                   items={included}
                   showPlanningNotes={showPlanningNotes}
                 />
                 <ServiceGroup
+                  bookingId={item.id}
                   title="Requested services"
                   items={requested}
                   showPlanningNotes={showPlanningNotes}

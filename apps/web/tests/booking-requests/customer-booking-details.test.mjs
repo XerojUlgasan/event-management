@@ -153,7 +153,6 @@ test("My events shows public day arrangements and restores focus after viewing d
       ],
     };
 
-    const previewRequests = [];
     const linked = {
       ...common,
       id: "linked",
@@ -210,12 +209,6 @@ test("My events shows public day arrangements and restores focus after viewing d
 
       if (url.pathname === "/v1/services/photography")
         return Response.json({ imageUrl: null });
-
-      if (url.pathname.startsWith("/v1/services/extra-")) {
-        previewRequests.push(url.pathname);
-
-        return Response.json({ imageUrl: null });
-      }
 
       switch (url.pathname) {
         case "/v1/packages/garden":
@@ -357,7 +350,18 @@ test("My events shows public day arrangements and restores focus after viewing d
       /Requested servicesString lightsPhoto booth/,
     );
     assert.doesNotMatch(catalog.textContent, /Renamed/);
-    assert.equal(catalog.querySelectorAll('img[src="/photo.jpg"]').length, 2);
+
+    const imagePaths = [
+      ...popup.querySelectorAll("img[data-catalog-thumbnail-image]"),
+    ].map((image) => new URL(image.src).pathname);
+
+    assert.deepEqual(imagePaths, [
+      "/v1/catalog-media/bookings/inquiry/venue/hall",
+      "/v1/catalog-media/bookings/inquiry/package/garden",
+      "/v1/catalog-media/bookings/inquiry/service/florals",
+      "/v1/catalog-media/bookings/inquiry/service/lights",
+      "/v1/catalog-media/bookings/inquiry/service/archived",
+    ]);
     assert.match(
       popup.querySelector(".booking-overview-note").textContent,
       /guest book/,
@@ -425,7 +429,12 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.match(reunion.textContent, /Negotiable/);
     const more = reunion.querySelector(".booking-overview-services details");
     assert.equal(more.open, false);
-    assert.equal(previewRequests.length, 4);
+    assert.equal(
+      reunion.querySelectorAll(
+        ".booking-overview-services img[data-catalog-thumbnail-image]",
+      ).length,
+      4,
+    );
     await act(async () => more.querySelector("summary").click());
     assert.equal(more.open, true);
     assert.match(more.textContent, /Extra 5/);

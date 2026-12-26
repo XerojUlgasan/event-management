@@ -34,6 +34,7 @@ export async function assertStorefrontConversationOpen(
     .where(subscriptionExpired("c.organizer_id"))
     .where(sql<boolean>`not ${startedConversation("c")}`)
     .executeTakeFirst();
+
   if (closed) throw new StorefrontClosedError();
 }
 

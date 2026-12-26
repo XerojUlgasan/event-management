@@ -54,6 +54,7 @@ export const sendCustomerMessageRouteHandler: AppRouteHandler<
   } catch (error) {
     if (error instanceof StorefrontClosedError)
       return c.json({ error: error.message, code: "storefront_closed" }, 409);
+
     if (error instanceof Error && error.message === "Conversation not found") {
       return jsonError(c, error.message, 404);
     }

@@ -7,6 +7,7 @@ import {
 } from "./helpers/expiry-fixture.js";
 
 let f: ExpiryFixture;
+
 before(async () => {
   f = await createExpiryFixture();
 });
@@ -20,12 +21,14 @@ async function counts() {
     (select count(*)::int from message_images) images,
     (select count(*)::int from notifications) notifications,
     (select count(*)::int from ai_tool_calls) tools`);
+
   return rows[0];
 }
 
 async function read(response: Response, status: number) {
   const body = await response.json();
   assert.equal(response.status, status, JSON.stringify(body));
+
   return body;
 }
 
@@ -41,8 +44,10 @@ test("expired storefront resumes started chats, refuses new business, and recove
     id: f.betaId,
     role: "owner",
   });
+
   const open = (cookie: string, slug = "alpha") =>
     f.request(`/messages/conversation?organizerSlug=${slug}`, { cookie });
+
   const first = await read(await open(started.cookie), 200);
   const blank = await read(await open(empty.cookie), 200);
   const id = first.conversation.id as string;
@@ -64,18 +69,22 @@ test("expired storefront resumes started chats, refuses new business, and recove
     [[id, blankId, guestId, guestEmptyId]],
   );
   const requestId = randomUUID();
+
   const send = (cookie: string, conversationId: string, rid: string) =>
     f.request("/messages/conversation/messages", {
       cookie,
       body: { conversationId, requestId: rid, body: "Hello" },
     });
+
   await read(await send(started.cookie, id, requestId), 201);
   const guestRequestId = randomUUID();
+
   const guestSend = (cookie: string, conversationId: string, rid: string) =>
     f.request(`/guest/conversations/${conversationId}/messages`, {
       cookie,
       body: { requestId: rid, body: "Hello" },
     });
+
   await read(await guestSend(guestCookie, guestId, guestRequestId), 201);
   await f.setExpiry(f.alphaId, "-1 second");
   const before = await counts();
@@ -147,6 +156,7 @@ test("expired storefront resumes started chats, refuses new business, and recove
   );
   const { Image } = await import("imagescript");
   const png = await new Image(1, 1).fill(0xff0000ff).encodePNG();
+
   for (const [path, cookie, conversationId] of [
     ["/messages/conversation/messages", empty.cookie, blankId],
     [
@@ -158,8 +168,13 @@ test("expired storefront resumes started chats, refuses new business, and recove
     const form = new FormData();
     form.set("body", "Image");
     form.set("requestId", randomUUID());
+
     if (conversationId) form.set("conversationId", conversationId);
-    form.append("images", new File([png], "photo.png", { type: "image/png" }));
+
+    form.append(
+      "images",
+      new File([new Uint8Array(png)], "photo.png", { type: "image/png" }),
+    );
     const response = await f.app.request(`/v1${path}`, {
       method: "POST",
       headers: { cookie },
@@ -167,6 +182,7 @@ test("expired storefront resumes started chats, refuses new business, and recove
     });
     assert.equal((await read(response, 409)).code, "storefront_closed");
   }
+
   assert.deepEqual(await counts(), before);
   assert.equal(
     (await read(await open(started.cookie), 200)).conversation.id,

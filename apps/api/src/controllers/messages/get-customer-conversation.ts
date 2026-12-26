@@ -50,7 +50,9 @@ export const getCustomerConversationRouteHandler: AppRouteHandler<
   if (organizerSlug && (!organizer || resumeOnly)) {
     const target =
       organizer ?? (await findExpiredPublishedOrganizer(db, organizerSlug));
+
     if (!target) return c.json({ error: "Storefront not found" }, 404);
+
     const existing = await selectConversationColumnsData(db)
       .where("c.organizer_id", "=", target.id)
       .where("c.customer_id", "=", c.get("session").user.id)
@@ -59,11 +61,13 @@ export const getCustomerConversationRouteHandler: AppRouteHandler<
       .orderBy("c.updated_at", "desc")
       .orderBy("c.id", "desc")
       .executeTakeFirst();
+
     if (!existing)
       return c.json(
         { error: "Storefront not found", code: "storefront_closed" },
         404,
       );
+
     return c.json(
       await getConversationThreadService(
         db,

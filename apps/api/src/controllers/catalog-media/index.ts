@@ -15,6 +15,8 @@ import {
   removePendingCatalogMediaRouteHandler,
 } from "./remove-pending-catalog-media.js";
 import {
+  getBookingCatalogPhotoRoute,
+  getBookingCatalogPhotoRouteHandler,
   getSentCatalogPhotoRoute,
   getSentCatalogPhotoRouteHandler,
   getCatalogMediaRoute,
@@ -49,5 +51,6 @@ routes.openapi(
 routes.openapi(getCatalogMediaRoute, getCatalogMediaRouteHandler);
 
 routes.openapi(getSentCatalogPhotoRoute, getSentCatalogPhotoRouteHandler);
+routes.openapi(getBookingCatalogPhotoRoute, getBookingCatalogPhotoRouteHandler);
 
 export default routes;

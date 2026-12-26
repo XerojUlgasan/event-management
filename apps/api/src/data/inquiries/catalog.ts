@@ -5,6 +5,7 @@ import type {
 } from "@event-management/contracts/inquiry-desk";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type CatalogKind = InquiryCatalogItem["kind"];
@@ -174,6 +175,7 @@ export async function lockInquiryCatalogItemData(
   { id, kind }: Pick<InquiryCatalogItem, "id" | "kind">,
 ) {
   const row = await selectCatalog(trx, organizerId, kind)
+    .where(publiclyVisibleOrganizer("organizer"))
     .select(listingSlugs.as("destination"))
     .where("listing.id", "=", id)
     .forShare(["listing", "organizer"])
@@ -194,7 +196,7 @@ export function sharedCatalogDestinationSelection(alias = "m") {
       join organizers organizer on organizer.id = thread.organizer_id
       where listing.id = (${snapshot}->>'id')::uuid
         and listing.organizer_id = thread.organizer_id
-        and organizer.published_at is not null
+        and ${publiclyVisibleOrganizer("organizer")}
         and ${published(kind, "listing")})
   `;
 
