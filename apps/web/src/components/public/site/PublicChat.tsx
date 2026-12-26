@@ -15,8 +15,13 @@ import {
   type MouseEvent,
 } from "react";
 import { AuthDialog } from "../../auth/AuthDialog";
-import { canUseCustomerWorkspace } from "../../app/routes";
-import { claimGuestChat } from "../../../lib/data/messages/guest";
+import { GuestChatRecovery } from "../../auth/GuestChatRecovery";
+import {
+  appHome,
+  canUseCustomerWorkspace,
+  guestLoginDestination,
+} from "../../app/routes";
+import { useAuth } from "../../../lib/auth/AuthProvider";
 import type { Profile } from "../../../lib/data/auth/session";
 import { LOGIN_PATH } from "../../../lib/navigation/login-continuation";
 import { getMe } from "../../../lib/data/auth/session";
@@ -45,6 +50,7 @@ import {
   openStorefrontGuestChat,
   prepareGuestSend,
 } from "../../../lib/services/messages/guest-thread";
+import { claimGuestChatDestination } from "../../../lib/services/messages/claim-guest-chat";
 import {
   MessageAttachments,
   MessageImages,
@@ -70,9 +76,20 @@ export default function PublicChat({
   organizerId: string;
   organizerName: string;
 }) {
+  const { signOut } = useAuth();
   const [open, setOpen] = useState(false);
-  const [signInHref, setSignInHref] = useState<string | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
   const [thread, setThread] = useState<GuestThread | null>(null);
+  const conversationId = thread?.conversation.id;
+  const [claimRecovery, setClaimRecovery] = useState<{
+    conversationId: string;
+    profile: Profile;
+    signOutError?: boolean;
+  } | null>(null);
+  const recovery =
+    claimRecovery?.conversationId === conversationId ? claimRecovery : null;
+  const guestAction = useRef(false);
+  const [guestActionPending, setGuestActionPending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [outbox, setOutbox] = useState<
     Record<
@@ -213,6 +230,10 @@ export default function PublicChat({
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    setClaimRecovery(null);
+  }, [conversationId]);
 
   useEffect(() => {
     if (!open || loading || !thread || expired) return;
@@ -592,41 +613,71 @@ export default function PublicChat({
       return;
 
     event.preventDefault();
-    setSignInHref(event.currentTarget.getAttribute("href"));
+
+    if (guestAction.current) return;
+
+    setClaimRecovery(null);
+    setSignInOpen(true);
   };
 
-  const guestSignInHref = thread ? LOGIN_PATH : undefined;
+  const signInDestination = conversationId
+    ? guestLoginDestination(conversationId)
+    : undefined;
 
-  const continueGuestConversation = (profile: Profile) => {
-    const conversation = threadRef.current?.conversation;
+  const continueGuestConversation = async (profile: Profile) => {
+    const id = threadRef.current?.conversation.id;
 
-    setSignInHref(null);
+    setSignInOpen(false);
 
-    if (!conversation) return;
+    if (!id || guestAction.current) return;
 
     if (!canUseCustomerWorkspace(profile)) {
-      setError(
-        "This conversation can only be continued with a customer account.",
-      );
+      setClaimRecovery({ conversationId: id, profile });
 
       return;
     }
 
-    setError("");
-    void claimGuestChat(conversation.id)
-      .then(({ conversationId, organizerSlug }) => {
-        window.location.assign(
-          storefrontCustomerPath(
-            customerConversationPath(conversationId),
-            organizerSlug,
-          ),
-        );
-      })
-      .catch(() => {
-        setError(
-          "You are signed in, but we could not attach this conversation. Retry, or continue to your workspace.",
-        );
-      });
+    guestAction.current = true;
+    setGuestActionPending(true);
+
+    try {
+      const destination = await claimGuestChatDestination(id);
+
+      if (threadRef.current?.conversation.id !== id) return;
+
+      setClaimRecovery(null);
+      window.location.assign(destination);
+    } catch {
+      if (threadRef.current?.conversation.id === id)
+        setClaimRecovery({ conversationId: id, profile });
+    } finally {
+      guestAction.current = false;
+      setGuestActionPending(false);
+    }
+  };
+
+  const switchGuestAccount = async () => {
+    if (!recovery || guestAction.current) return;
+
+    guestAction.current = true;
+    setGuestActionPending(true);
+    setClaimRecovery({ ...recovery, signOutError: false });
+
+    try {
+      await signOut();
+
+      if (threadRef.current?.conversation.id !== recovery.conversationId)
+        return;
+
+      setClaimRecovery(null);
+      setSignInOpen(true);
+    } catch {
+      if (threadRef.current?.conversation.id === recovery.conversationId)
+        setClaimRecovery({ ...recovery, signOutError: true });
+    } finally {
+      guestAction.current = false;
+      setGuestActionPending(false);
+    }
   };
 
   return (
@@ -635,7 +686,10 @@ export default function PublicChat({
         variant="plain"
         className="amac-text-link public-chat-trigger"
         aria-expanded={open}
-        onClick={() => void openChat()}
+        onClick={() => {
+          if (recovery || guestAction.current) setOpen(true);
+          else void openChat();
+        }}
       >
         Chat with us
       </Button>
@@ -687,11 +741,12 @@ export default function PublicChat({
             )}
             {!loading && !admin && thread && (
               <>
-                {!expired && (
+                {!expired && !recovery && !guestActionPending && (
                   <p>
                     <a
                       className="cl-action-link cl-action-link--text"
-                      href={guestSignInHref}
+                      href={LOGIN_PATH}
+                      data-login-destination={signInDestination}
                       aria-haspopup="dialog"
                       onClick={openGuestSignIn}
                     >
@@ -890,26 +945,51 @@ export default function PublicChat({
                     <AssistantTyping />
                   </div>
                 )}
-                {thread.guest.loginRequired && !expired && (
-                  <div className="chat-signin">
-                    <strong>Continue your conversation</strong>
-                    <p>
-                      Sign in or create an account to keep chatting. Your
-                      conversation will be waiting for you.
-                    </p>
-                    <a
-                      className="button button-primary"
-                      href={guestSignInHref}
-                      aria-haspopup="dialog"
-                      onClick={openGuestSignIn}
-                    >
-                      Sign in to continue
-                    </a>
-                  </div>
+                {thread.guest.loginRequired &&
+                  !expired &&
+                  !recovery &&
+                  !guestActionPending && (
+                    <div className="chat-signin">
+                      <strong>Continue your conversation</strong>
+                      <p>
+                        Sign in or create an account to keep chatting. Your
+                        conversation will be waiting for you.
+                      </p>
+                      <a
+                        className="button button-primary"
+                        href={LOGIN_PATH}
+                        data-login-destination={signInDestination}
+                        aria-haspopup="dialog"
+                        onClick={openGuestSignIn}
+                      >
+                        Sign in to continue
+                      </a>
+                    </div>
+                  )}
+                {recovery ? (
+                  <GuestChatRecovery
+                    busy={guestActionPending}
+                    signOutError={Boolean(recovery.signOutError)}
+                    onRetry={
+                      canUseCustomerWorkspace(recovery.profile)
+                        ? () => void continueGuestConversation(recovery.profile)
+                        : undefined
+                    }
+                    onContinue={() => {
+                      if (!guestAction.current)
+                        window.location.assign(appHome(recovery.profile));
+                    }}
+                    onSwitchAccount={() => void switchGuestAccount()}
+                  />
+                ) : (
+                  guestActionPending && (
+                    <p role="status">Continuing your conversation…</p>
+                  )
                 )}
                 {expired && (
                   <Button
                     variant="secondary"
+                    disabled={guestActionPending}
                     onClick={() => {
                       updateOutbox(() => ({}));
                       setThread(null);
@@ -1002,11 +1082,11 @@ export default function PublicChat({
             )}
         </section>
       )}
-      {signInHref && (
+      {signInOpen && (
         <AuthDialog
           title="Continue your conversation"
           intro="Sign in with a customer account to keep chatting."
-          onClose={() => setSignInHref(null)}
+          onClose={() => setSignInOpen(false)}
           onAuthenticated={continueGuestConversation}
         />
       )}

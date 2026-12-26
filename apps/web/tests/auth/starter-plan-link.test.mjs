@@ -89,6 +89,15 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
   const { StarterPlanLink } = await server.ssrLoadModule(
     "/src/components/public/site/StarterPlanLink.tsx",
   );
+  const { loginContinuationClickScript } = await server.ssrLoadModule(
+    "/src/lib/navigation/login-continuation.ts",
+  );
+  new Function("window", "document", "location", loginContinuationClickScript)(
+    browser,
+    browser.document,
+    browser.location,
+  );
+  const marker = /clemora-login-continuation=%2Flogin%3Fstarter%3D1/;
   const container = browser.document.createElement("div");
   browser.document.body.append(container);
   const root = createRoot(container);
@@ -142,6 +151,12 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
       );
       const link = container.querySelector("a");
       assert.equal(new URL(link.href).pathname, "/login");
+      assert.equal(
+        link.getAttribute("data-login-destination"),
+        "/login?starter=1",
+      );
+      browser.document.cookie =
+        "clemora-login-continuation=; Max-Age=0; Path=/; SameSite=Lax";
       const modifiedClick = new browser.MouseEvent("click", {
         bubbles: true,
         cancelable: true,
@@ -161,6 +176,30 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
         ),
       );
       assert.ok(container.querySelector('[role="dialog"]'));
+      // The ctrl-click stored it; a handled dialog click must not add one.
+      assert.match(browser.document.cookie, marker);
+      browser.document.cookie =
+        "clemora-login-continuation=; Max-Age=0; Path=/; SameSite=Lax";
+      await act(async () =>
+        link.dispatchEvent(
+          new browser.MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+          }),
+        ),
+      );
+      assert.doesNotMatch(browser.document.cookie, marker);
+      await act(async () =>
+        link.dispatchEvent(
+          new browser.MouseEvent("auxclick", {
+            bubbles: true,
+            cancelable: true,
+            button: 1,
+          }),
+        ),
+      );
+      assert.match(browser.document.cookie, marker);
       globalThis.window = {
         location: {
           assign: (href) => {
@@ -193,6 +232,7 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
       } else {
         const signedInLink = container.querySelector("a");
         assert.equal(signedInLink.getAttribute("href"), expected);
+        assert.equal(signedInLink.getAttribute("data-login-destination"), null);
         const expectedLabel = profile.organizerMemberships?.[0]?.setupRequired
           ? "Finish organizer setup"
           : profile.organizerMemberships?.length

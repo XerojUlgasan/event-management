@@ -77,9 +77,14 @@ test("public sign-in uses the selected workspace destination and preserves store
   });
 
   const { act, createElement } = await import("react");
+  const { renderToString } = await import("react-dom/server");
   const { createRoot } = await import("react-dom/client");
   const { AccountLink } = await server.ssrLoadModule(
     "/src/components/auth/PublicAccountLink.tsx",
+  );
+  assert.match(
+    renderToString(createElement(AccountLink)),
+    /data-login-dialog="pending"/,
   );
   const container = browser.document.createElement("div");
   browser.document.body.append(container);
@@ -141,6 +146,14 @@ test("public sign-in uses the selected workspace destination and preserves store
       customerHref: "/app/home?organizer=test",
     });
     assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
+    assert.equal(
+      container.querySelector("a").getAttribute("data-login-destination"),
+      "/app/home?organizer=test",
+    );
+    assert.equal(
+      container.querySelector("a").getAttribute("data-login-dialog"),
+      "ready",
+    );
     await authenticate({ role: "customer" });
     assert.equal(assigned, "/app/home?organizer=test");
     await authenticate({ role: "admin" });

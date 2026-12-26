@@ -1,7 +1,11 @@
 import { NotificationProvider } from "@event-management/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "../../../lib/auth/AuthProvider";
-import { starterEntryPath, starterLoginHref } from "../../app/routes";
+import {
+  starterEntryPath,
+  starterLoginDestination,
+  starterLoginHref,
+} from "../../app/routes";
 import { AuthDialog } from "../../auth/AuthDialog";
 
 export function StarterPlanLink() {
@@ -17,6 +21,8 @@ export function StarterPlanLink() {
 function StarterPlanAction() {
   const { profile } = useAuth();
   const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const organizer = profile?.organizerMemberships[0];
   const label = organizer?.setupRequired
     ? "Finish organizer setup"
@@ -33,6 +39,8 @@ function StarterPlanAction() {
         className="button button-primary salikha-primary"
         href={profile ? starterEntryPath(profile) : starterLoginHref}
         aria-haspopup={profile ? undefined : "dialog"}
+        data-login-dialog={profile ? undefined : ready ? "ready" : "pending"}
+        data-login-destination={profile ? undefined : starterLoginDestination}
         onClick={(event) => {
           if (
             profile ||

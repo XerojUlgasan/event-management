@@ -9,7 +9,9 @@ export function AuthPage({
   brandName,
   workspaceMode,
   onWorkspaceChange,
+  destinationLabel,
 }: {
+  destinationLabel?: string;
   onBack: () => void;
   brandName: string;
   workspaceMode?: WorkspaceMode;
@@ -63,6 +65,7 @@ export function AuthPage({
             </Button>
           </div>
           <AuthForm
+            destinationLabel={destinationLabel}
             showPageIntro
             organizerLogin={workspaceMode === "organizer"}
             onSubmittingChange={setSubmitting}

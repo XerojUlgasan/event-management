@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand, NotificationProvider } from "@event-management/ui";
 
 import { getPublicOrganizerCatalog } from "../../lib/data/catalog/public-discovery";
+import {
+  subscribeSignedOutElsewhere,
+  type Profile,
+} from "../../lib/data/auth/session";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
+import { claimGuestChatDestination } from "../../lib/services/messages/claim-guest-chat";
 import {
   interceptWorkspaceLink,
   navigateWorkspace,
@@ -17,6 +22,7 @@ import {
 import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
 import { AdminShell } from "../workspaces/admin/AdminShell";
 import { AuthPage } from "../auth/AuthPage";
+import { GuestChatRecovery } from "../auth/GuestChatRecovery";
 import { CustomerDashboard } from "../workspaces/customer/CustomerDashboard";
 import { CatalogNavigationProvider } from "../catalog/CatalogNavigationProvider";
 import {
@@ -27,9 +33,11 @@ import {
   appHome,
   canUseCustomerWorkspace,
   customerTab,
+  guestLoginConversationId,
   isCustomerWorkspacePath,
   isSystemAdmin,
   loginReturnPath,
+  loginDestinationLabel,
   normalizePath,
 } from "./routes";
 import {
@@ -128,7 +136,10 @@ export default function App({
   }, [location.path, location.hash]);
 
   const [loginContinuation] = useState(() =>
-    initializeLoginContinuation(initialLoginContinuation),
+    initializeLoginContinuation(
+      initialLoginContinuation,
+      normalizePath(initialPath) === LOGIN_PATH ? window.location.hash : "",
+    ),
   );
 
   return (
@@ -161,16 +172,28 @@ function Workspace({
 }) {
   const { status, profile, signOut } = useAuth();
   const path = normalizePath(pathname);
+  const guestId =
+    path === LOGIN_PATH ? guestLoginConversationId(loginContinuation) : null;
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("customer");
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
-    if (path === LOGIN_PATH && search) navigateWorkspace(LOGIN_PATH, true);
-  }, [path, search]);
+    if (path === LOGIN_PATH && (search || hash)) {
+      // Keep any attempt recorded on this entry when cleaning its address.
+      const state = window.history.state;
+
+      navigateWorkspace(LOGIN_PATH, true);
+
+      if (state?.guestChatClaim) window.history.replaceState(state, "");
+    }
+  }, [path, search, hash]);
 
   useEffect(() => {
     if (status !== "signed-in" || !profile) return;
 
     if (path === LOGIN_PATH) {
+      if (guestId) return;
+
       const returnPath = loginReturnPath(
         profile,
         loginContinuation ?? "",
@@ -190,14 +213,36 @@ function Workspace({
     if (path === "/app") navigateWorkspace(`${home}${search}${hash}`, true);
     else if (!allowedWorkspacePath(profile, path))
       navigateWorkspace(home, true);
-  }, [status, profile, path, loginContinuation, workspaceMode, search, hash]);
+  }, [
+    status,
+    profile,
+    path,
+    guestId,
+    loginContinuation,
+    workspaceMode,
+    search,
+    hash,
+  ]);
+
+  useEffect(() => {
+    if (path === LOGIN_PATH) return;
+
+    return subscribeSignedOutElsewhere(() => {
+      setSigningOut(true);
+      window.location.replace(LOGIN_PATH);
+    });
+  }, [path]);
 
   const handleSignOut = async () => {
+    // Auth reports signed-out before signOut() resolves.
+    setSigningOut(true);
+
     try {
       await signOut();
       window.location.assign(LOGIN_PATH);
     } catch {
       // Keep the current account visible until the API confirms logout.
+      setSigningOut(false);
     }
   };
 
@@ -212,8 +257,9 @@ function Workspace({
 
   if (status !== "signed-in" || !profile) {
     if (path !== LOGIN_PATH) {
-      const next = `${pathname}${search}${hash}`;
-      rememberLoginContinuation(next);
+      // A page left by signing out is not somewhere to resume.
+      if (!signingOut) rememberLoginContinuation(`${pathname}${search}${hash}`);
+
       window.location.replace(LOGIN_PATH);
 
       return (
@@ -227,12 +273,29 @@ function Workspace({
     return (
       <AuthPage
         brandName={brandName}
+        destinationLabel={
+          loginContinuation
+            ? loginDestinationLabel(loginContinuation)
+            : undefined
+        }
         workspaceMode={loginContinuation ? undefined : workspaceMode}
         onWorkspaceChange={setWorkspaceMode}
         onBack={() => {
           forgetLoginContinuation();
           window.location.assign("/");
         }}
+      />
+    );
+  }
+
+  if (guestId) {
+    return (
+      <GuestChatLogin
+        key={JSON.stringify([guestId, profile.id])}
+        conversationId={guestId}
+        profile={profile}
+        brandName={brandName}
+        signOut={signOut}
       />
     );
   }
@@ -294,5 +357,120 @@ function Workspace({
         onSignOut={handleSignOut}
       />
     </CatalogNavigationProvider>
+  );
+}
+
+function GuestChatLogin({
+  conversationId,
+  profile,
+  brandName,
+  signOut,
+}: {
+  conversationId: string;
+  profile: Profile;
+  brandName: string;
+  signOut: () => Promise<void>;
+}) {
+  const eligible = canUseCustomerWorkspace(profile);
+  const attemptKey = JSON.stringify([conversationId, profile.id]);
+  const active = useRef(false);
+  const started = useRef(false);
+  const working = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [claimFailed, setClaimFailed] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+
+  useEffect(() => {
+    active.current = true;
+
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
+  const claim = useCallback(async () => {
+    if (working.current) return;
+
+    working.current = true;
+    setBusy(true);
+    setSignOutError(false);
+    window.history.replaceState(
+      { ...window.history.state, guestChatClaim: attemptKey },
+      "",
+    );
+
+    try {
+      const destination = await claimGuestChatDestination(conversationId);
+
+      if (active.current) {
+        forgetLoginContinuation();
+        window.location.replace(destination);
+      }
+    } catch {
+      if (active.current) {
+        setClaimFailed(true);
+        setBusy(false);
+      }
+
+      working.current = false;
+    }
+  }, [attemptKey, conversationId]);
+
+  useEffect(() => {
+    if (!eligible || started.current) return;
+
+    started.current = true;
+
+    if (window.history.state?.guestChatClaim === attemptKey) {
+      setClaimFailed(true);
+
+      return;
+    }
+
+    void claim();
+  }, [attemptKey, claim, eligible]);
+
+  const switchAccount = async () => {
+    if (working.current) return;
+
+    working.current = true;
+    setBusy(true);
+    setSignOutError(false);
+
+    try {
+      await signOut();
+
+      if (window.history.state?.guestChatClaim === attemptKey)
+        window.history.replaceState(
+          { ...window.history.state, guestChatClaim: null },
+          "",
+        );
+    } catch {
+      setSignOutError(true);
+      setBusy(false);
+      working.current = false;
+    }
+  };
+
+  return (
+    <main className="auth-splash">
+      <Brand name={brandName} />
+      {claimFailed || !eligible ? (
+        <GuestChatRecovery
+          busy={busy}
+          signOutError={signOutError}
+          onRetry={eligible ? () => void claim() : undefined}
+          onContinue={() => {
+            if (working.current) return;
+
+            forgetLoginContinuation();
+            window.location.replace(appHome(profile));
+          }}
+          onSwitchAccount={() => void switchAccount()}
+        />
+      ) : (
+        <span role="status">Continuing your conversation…</span>
+      )}
+    </main>
   );
 }

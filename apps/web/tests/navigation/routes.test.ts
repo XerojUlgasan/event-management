@@ -9,6 +9,8 @@ import {
   appHome,
   customerPaths,
   customerTab,
+  guestLoginDestination,
+  guestLoginConversationId,
   isStorefrontInquiryLogin,
   loginDestinationLabel,
   loginReturnPath,
@@ -537,7 +539,10 @@ test("Starter intent preserves protected returns and existing login precedence",
     loginReturnPath(profile, `?next=${encodeURIComponent(setup)}`),
     setup,
   );
-  assert.equal(loginDestinationLabel("?starter=1"), "your organizer workspace");
+  assert.equal(
+    loginDestinationLabel("/login?starter=1"),
+    "your organizer workspace",
+  );
   assert.equal(showsWorkspaceLoginToggle("?starter=1"), false);
   assert.equal(loginReturnPath(profile, "?starter=1&starter=1"), "/app/events");
   assert.equal(loginReturnPath(profile, "?starter=unknown"), "/app/events");
@@ -571,5 +576,69 @@ test("Starter intent preserves protected returns and existing login precedence",
       "?next=%2Fapp%2Fhome%3Fcheckout%3Dstarter%26return%3Dpayment",
     ),
     "/app/organizers?setup=1&return=payment",
+  );
+});
+
+test("the Starter new tab marker resolves like the Starter dialog", () => {
+  const marker = "/login?starter=1";
+
+  for (const [profile, expected] of [
+    [{ role: "super_admin" }, "/app/platform"],
+    [
+      {
+        role: "customer",
+        organizerMemberships: [{ ...membership, setupRequired: true }],
+      },
+      `/app/organizers/${id}/setup`,
+    ],
+    [
+      { role: "customer", organizerMemberships: [membership] },
+      `/app/organizers/${id}/billing`,
+    ],
+    [{ role: "customer" }, "/app/organizers?setup=1&plan=starter"],
+    [admin, "/app/organizers?setup=1&plan=starter"],
+  ] as [Parameters<typeof loginReturnPath>[0], string][]) {
+    assert.equal(loginReturnPath(profile, marker), expected);
+  }
+
+  assert.equal(
+    loginReturnPath(customer, "/login?starter=1&starter=1"),
+    "/app/home",
+  );
+  assert.equal(loginReturnPath(customer, "/login"), "/app/home");
+});
+
+test("saved login destinations receive safe labels", () => {
+  assert.equal(
+    loginDestinationLabel("/login?guest=private-id"),
+    "your conversation",
+  );
+  assert.equal(loginDestinationLabel("/app/bookings"), "Bookings");
+  assert.equal(loginDestinationLabel("/private-id"), "your requested page");
+});
+
+test("guest login markers encode the conversation and receive a private label", () => {
+  const id = "private/id +&?#";
+  const destination = guestLoginDestination(id);
+
+  assert.equal(destination, "/login?guest=private%2Fid%20%2B%26%3F%23");
+  assert.equal(guestLoginConversationId(destination), id);
+  assert.equal(loginDestinationLabel(destination), "your conversation");
+
+  for (const other of [
+    "?guest=private",
+    "/app/messages?guest=private",
+    "/login?guest=",
+    "/login?guest=one&guest=two",
+    "/login?guest=private&next=%2Fapp%2Fhome",
+    "https://example.test/login?guest=private",
+  ]) {
+    assert.equal(guestLoginConversationId(other), null);
+    assert.notEqual(loginDestinationLabel(other), "your conversation");
+  }
+
+  assert.equal(
+    loginDestinationLabel("/app/messages?conversation=private"),
+    "Messages",
   );
 });
