@@ -192,7 +192,10 @@ function WorkflowContent({
       ? dayCommand
       : undefined;
 
-  function closeDayCommand(saved = false) {
+  function closeDayCommand(
+    saved = false,
+    terminal?: InquiryWorkflow["terminalState"],
+  ) {
     const opener = dayOpener.current;
     setDayCommand(undefined);
 
@@ -200,6 +203,16 @@ function WorkflowContent({
       const panel = planningRef.current;
 
       if (!panel || panel.closest("[hidden]")) return;
+
+      const heading = panel.querySelector<HTMLElement>(
+        ".planning-day-rail-header h2",
+      );
+
+      if (terminal === "declined" || terminal === "cancelled") {
+        focusPlanningControl(heading);
+
+        return;
+      }
 
       const selectedDay = panel.querySelector<HTMLElement>(
         "[data-planning-day]",
@@ -227,7 +240,7 @@ function WorkflowContent({
         panel.querySelector<HTMLElement>(
           '.planning-day-choice[aria-pressed="true"]',
         ),
-        panel.querySelector<HTMLElement>(".planning-day-rail-header h2"),
+        heading,
       );
     });
   }
@@ -267,7 +280,7 @@ function WorkflowContent({
       setState(next);
 
       if (dayWrite && dayCommand) {
-        closeDayCommand(true);
+        closeDayCommand(true, next.terminalState);
 
         if (action.kind === "save_day" && action.eventDayId === null) {
           const added = next.days.find(

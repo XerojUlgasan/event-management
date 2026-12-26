@@ -1612,6 +1612,11 @@ test("declining requested days keeps the reason and closes the booking only afte
       await button.click();
       expect((await saving).ok()).toBe(true);
       await expect(dialog).toHaveCount(0);
+
+      if (last)
+        await expect(
+          planning.getByRole("heading", { name: "Event days" }),
+        ).toBeFocused();
     }
 
     const reason = `The crew is unavailable. ${"X".repeat(475)}`;

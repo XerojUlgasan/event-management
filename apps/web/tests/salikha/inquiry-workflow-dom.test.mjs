@@ -305,6 +305,10 @@ test("inquiry Overview and Planning workflows", async (t) => {
           state.dayDecisions = state.dayDecisions.filter(
             ({ eventDayId }) => eventDayId !== day.id,
           );
+
+          if (state.days.every(({ status }) => status === "declined"))
+            state.terminalState = "declined";
+
           break;
         }
         case "save_day": {
@@ -774,7 +778,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         await afterFocus();
         assert.ok(
           document.activeElement ===
-            find('.planning-day-choice[aria-pressed="true"]', planning()),
+            find(".planning-day-rail-header h2", planning()),
         );
       },
     );
