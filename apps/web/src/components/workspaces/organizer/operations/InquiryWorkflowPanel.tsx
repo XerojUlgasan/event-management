@@ -8,6 +8,8 @@ import { InquiryDayEditor, type DayEditorNavigation } from "./InquiryDayEditor";
 import { InquiryDayActionDialog } from "./InquiryDayActionDialog";
 import { InquiryPlanning, type DayCommand } from "./InquiryPlanning";
 import { InquiryOverviewWorkflow } from "./InquiryOverviewWorkflow";
+import { canPlanDays } from "./planning-access";
+import { focusPlanningControl } from "./planning-focus";
 import {
   getInquiryWorkflow,
   updateInquiryWorkflow,
@@ -44,11 +46,9 @@ type WorkflowProps = {
 };
 
 function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
-  if (!state.canManageDays) return false;
+  if (!canPlanDays(state)) return false;
 
-  if (state.terminalState && state.terminalState !== "confirmed") return false;
-
-  if (command.kind === "add") return !state.terminalState;
+  if (command.kind === "add") return true;
 
   if (command.kind === "cancel-booking")
     return state.days.some(
@@ -62,7 +62,7 @@ function canOpenDayCommand(state: InquiryWorkflow, command: DayCommand) {
     command.kind === "remove" ||
     command.kind === "decline"
   )
-    return !state.terminalState && status === "requested";
+    return status === "requested";
 
   return (
     status === "scheduled" ||
@@ -94,6 +94,11 @@ function WorkflowContent({
 }: WorkflowProps) {
   const [dayCommand, setDayCommand] = useState<DayCommand>();
   const planningRef = useRef<HTMLElement>(null);
+  const dayOpener = useRef<{
+    trigger: HTMLElement;
+    menu?: HTMLElement | null;
+  } | null>(null);
+
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<InquiryWorkflow>();
   const [error, setError] = useState("");
@@ -174,50 +179,53 @@ function WorkflowContent({
       ? dayCommand
       : undefined;
 
-  function closeDayCommand() {
-    const label =
-      dayCommand?.kind === "edit"
-        ? dayCommand.fromDecision
-          ? "Edit day"
-          : "Edit"
-        : dayCommand?.kind === "move"
-          ? "Move day"
-          : "Add day";
+  function closeDayCommand(saved = false) {
+    const opener = dayOpener.current;
     setDayCommand(undefined);
 
-    if (editor) {
-      requestAnimationFrame(() => {
-        const panel = planningRef.current;
+    requestAnimationFrame(() => {
+      const panel = planningRef.current;
 
-        if (panel?.closest("[hidden]")) return;
+      if (!panel || panel.closest("[hidden]")) return;
 
-        const button = Array.from(panel?.querySelectorAll("button") ?? []).find(
-          (item) => item.textContent?.trim() === label,
-        );
+      const selectedDay = panel.querySelector<HTMLElement>(
+        "[data-planning-day]",
+      )?.dataset.planningDay;
+      const originalDay =
+        dayCommand && "dayId" in dayCommand ? dayCommand.dayId : undefined;
+      const sameDay = originalDay === undefined || originalDay === selectedDay;
+      const trigger = sameDay ? opener?.trigger : undefined;
+      const menu = sameDay ? opener?.menu : undefined;
+      const details = menu?.closest("details");
 
-        (
-          button ??
-          panel?.querySelector<HTMLButtonElement>("[aria-pressed=true]")
-        )?.focus();
-      });
-    }
+      if (details) details.open = false;
+
+      const action = trigger?.dataset.planningAction;
+      const replacement =
+        !saved && action
+          ? panel.querySelector<HTMLElement>(
+              `[data-planning-action="${action}"]`,
+            )
+          : null;
+
+      focusPlanningControl(
+        menu ?? trigger,
+        replacement,
+        panel.querySelector<HTMLElement>(
+          '.planning-day-choice[aria-pressed="true"]',
+        ),
+        panel.querySelector<HTMLElement>(".planning-day-rail-header h2"),
+      );
+    });
   }
 
   async function save(section: WorkflowSection, action: InquiryWorkflowAction) {
     if (!state || locked.current || historyBusy || refreshing) return;
 
     const dayWrite = section === "days";
-    const confirmedAction =
-      action.kind === "move_day" ||
-      action.kind === "postpone_day" ||
-      action.kind === "cancel_day" ||
-      action.kind === "cancel_booking";
+    const planningAction = dayWrite || section === "decision";
 
-    if (
-      ((dayWrite || section === "decision") && !state.canManageDays) ||
-      (!confirmedAction && state.terminalState)
-    )
-      return;
+    if (planningAction ? !canPlanDays(state) : state.terminalState) return;
 
     setErrorSection(section);
 
@@ -246,7 +254,7 @@ function WorkflowContent({
       setState(next);
 
       if (dayWrite && dayCommand) {
-        closeDayCommand();
+        closeDayCommand(true);
 
         if (action.kind === "save_day" && action.eventDayId === null) {
           const added = next.days.find(
@@ -419,9 +427,15 @@ function WorkflowContent({
           pending={pending}
           confirming={confirming}
           feedback={feedback("decision")}
-          onDayCommand={(command) => {
+          onDayCommand={(command, trigger) => {
             if (!canOpenDayCommand(state, command)) return;
 
+            dayOpener.current = {
+              trigger,
+              menu: trigger
+                .closest(".customer-day-menu")
+                ?.querySelector("summary"),
+            };
             setError("");
             setDayCommand(command);
           }}

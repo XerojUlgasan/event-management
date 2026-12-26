@@ -62,3 +62,50 @@ test("booking progress follows day decisions, the active quote, and final confir
     2,
   );
 });
+
+test("completion requires scheduled days with no requested or postponed days", () => {
+  const now = Date.parse("2026-12-26T00:00:00Z");
+  const state = {
+    currentQuotation: null,
+    blockers: [],
+    confirmed: { quotation: { id: "offer" } },
+  };
+  const scheduled = { id: "original", status: "scheduled" } as const;
+  const declined = { id: "declined", status: "declined" } as const;
+  const postponed = { id: "reschedule", status: "postponed" } as const;
+  const requested = { id: "added", status: "requested" } as const;
+
+  assert.equal(
+    bookingProgress(
+      now,
+      { days: [scheduled, declined], dayDecisions: [] },
+      state,
+    ),
+    5,
+  );
+  assert.equal(bookingProgress(now, { days: [], dayDecisions: [] }, state), 1);
+  assert.equal(
+    bookingProgress(now, { days: [declined], dayDecisions: [] }, state),
+    1,
+  );
+  assert.equal(
+    bookingProgress(
+      now,
+      { days: [scheduled, requested], dayDecisions: [] },
+      state,
+    ),
+    1,
+  );
+  assert.equal(
+    bookingProgress(
+      now,
+      { days: [scheduled, postponed], dayDecisions: [] },
+      state,
+    ),
+    "Reschedule the postponed day",
+  );
+  assert.equal(
+    bookingProgress(now, { days: [postponed], dayDecisions: [] }, state),
+    "Reschedule the postponed day",
+  );
+});

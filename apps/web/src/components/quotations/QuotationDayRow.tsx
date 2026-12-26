@@ -51,9 +51,13 @@ export function QuotationDayRow({
             ` · ${day.guestCount.toLocaleString("en-PH")} guests`}
         </small>
       </span>
-      <strong className="quotation-day-amount">
-        {formatQuotationMoney(day.totalAmountMinor)}
-      </strong>
+      <span className="quotation-day-amount">
+        <strong>{formatQuotationMoney(day.totalAmountMinor)}</strong>
+        {day.agreedAmountMinor != null &&
+          day.agreedAmountMinor !== day.totalAmountMinor && (
+            <small>Agreed {formatQuotationMoney(day.agreedAmountMinor)}</small>
+          )}
+      </span>
     </>
   );
 }

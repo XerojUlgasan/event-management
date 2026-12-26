@@ -38,6 +38,7 @@ import {
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+import { focusPlanningControl } from "./planning-focus";
 
 const durations = [2, 3, 4, 6];
 
@@ -122,6 +123,7 @@ export function InquiryDayEditor({
     {},
   );
   const [pickKind, setPickKind] = useState<"venue" | "service" | "package">();
+  const pickerOpener = useRef<HTMLElement | null>(null);
   const [error, setError] = useState("");
   const [guests, setGuests] = useState(String(day?.guestCount ?? ""));
   const [dirty, setDirty] = useState(false);
@@ -235,13 +237,30 @@ export function InquiryDayEditor({
     startsAt && endsAt && !timeError
       ? Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60000)
       : 0;
+  function openPicker(
+    kind: NonNullable<typeof pickKind>,
+    trigger: HTMLElement,
+  ) {
+    pickerOpener.current = trigger;
+    setPickKind(kind);
+  }
+
+  function closePicker() {
+    const trigger = pickerOpener.current;
+    setPickKind(undefined);
+
+    requestAnimationFrame(() => {
+      if (!focusPlanningControl(trigger)) heading.current?.focus();
+    });
+  }
+
   function remember(items: InquiryCatalogItem[]) {
     setCatalog((current) => ({
       ...current,
       ...Object.fromEntries(items.map((item) => [item.id, item])),
     }));
     setDirty(true);
-    setPickKind(undefined);
+    closePicker();
   }
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -345,7 +364,7 @@ export function InquiryDayEditor({
               size="icon"
               icon="edit"
               aria-label={`Replace ${kind} ${selected.name}`}
-              onClick={() => setPickKind(kind)}
+              onClick={(event) => openPicker(kind, event.currentTarget)}
             />
             <Button
               variant="secondary"
@@ -364,7 +383,7 @@ export function InquiryDayEditor({
             className="planning-add-catalog"
             icon="plus"
             aria-haspopup="dialog"
-            onClick={() => setPickKind(kind)}
+            onClick={(event) => openPicker(kind, event.currentTarget)}
           >
             Add {kind}
           </Button>
@@ -613,7 +632,7 @@ export function InquiryDayEditor({
               icon="plus"
               className="planning-add-catalog"
               aria-haspopup="dialog"
-              onClick={() => setPickKind("service")}
+              onClick={(event) => openPicker("service", event.currentTarget)}
             >
               Add services
             </Button>
@@ -638,7 +657,7 @@ export function InquiryDayEditor({
         <InquiryCatalogDialog
           {...context}
           dayLabel={dateLabel}
-          onClose={() => setPickKind(undefined)}
+          onClose={closePicker}
           daySelection={
             pickKind === "service"
               ? {

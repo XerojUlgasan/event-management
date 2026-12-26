@@ -3,12 +3,13 @@ import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
 import { InquiryDayDetails } from "./InquiryDayDetails";
 import { InquiryDayRail, isPastPlanningDay } from "./InquiryDayRail";
+import { canPlanDays } from "./planning-access";
 import "../../../../styles/workspaces/organizer/inquiry-planning.css";
 
 export type DayCommand =
   | { kind: "add" }
   | { kind: "cancel-booking" }
-  | { kind: "edit"; dayId: string; fromDecision?: boolean }
+  | { kind: "edit"; dayId: string }
   | { kind: "move"; dayId: string }
   | { kind: "remove"; dayId: string }
   | { kind: "postpone"; dayId: string }
@@ -35,7 +36,7 @@ export function InquiryPlanning({
   pending: boolean;
   confirming: boolean;
   feedback: ReactNode;
-  onDayCommand: (command: DayCommand) => void;
+  onDayCommand: (command: DayCommand, trigger: HTMLElement) => void;
   onConfirm: (id: string) => void;
 }) {
   const day =
@@ -49,8 +50,7 @@ export function InquiryPlanning({
       : state.days.filter((item) => !isPastPlanningDay(item));
 
   const canCancel =
-    state.canManageDays &&
-    (!state.terminalState || state.terminalState === "confirmed") &&
+    canPlanDays(state) &&
     state.days.some(
       ({ status }) => status === "scheduled" || status === "postponed",
     );
@@ -87,7 +87,9 @@ export function InquiryPlanning({
           <Button
             variant="link"
             disabled={pending}
-            onClick={() => onDayCommand({ kind: "cancel-booking" })}
+            onClick={(event) =>
+              onDayCommand({ kind: "cancel-booking" }, event.currentTarget)
+            }
           >
             Cancel booking
           </Button>

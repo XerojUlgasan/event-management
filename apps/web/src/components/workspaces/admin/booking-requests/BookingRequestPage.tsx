@@ -35,6 +35,8 @@ import {
 import { BookingOverview } from "../../../booking-requests/BookingOverview";
 import { InquiryDayDecision } from "../../organizer/operations/InquiryDayDecision";
 import { InquiryDayActionDialog } from "../../organizer/operations/InquiryDayActionDialog";
+import { canPlanDays } from "../../organizer/operations/planning-access";
+import { focusPlanningControl } from "../../organizer/operations/planning-focus";
 import { firstName } from "../../../../lib/utils/formatting/name";
 import {
   InquiryDayEditor,
@@ -62,6 +64,10 @@ function AdminDaySelection({
   const [workflow, setWorkflow] = useState<InquiryWorkflow>();
   const [editing, setEditing] = useState(false);
   const [declining, setDeclining] = useState(false);
+  const declineOpener = useRef<{
+    button: HTMLButtonElement;
+    tab: HTMLElement | null;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
@@ -103,6 +109,14 @@ function AdminDaySelection({
     setEditing(false);
     setError("");
     requestAnimationFrame(() => editButton.current?.focus());
+  }
+
+  function closeDecline() {
+    const opener = declineOpener.current;
+    setDeclining(false);
+    requestAnimationFrame(() =>
+      focusPlanningControl(opener?.button, opener?.tab),
+    );
   }
 
   async function save(action: InquiryWorkflowAction) {
@@ -147,7 +161,8 @@ function AdminDaySelection({
 
       if (editing) closeEditor();
 
-      setDeclining(false);
+      if (declining) closeDecline();
+
       onSaved();
     } catch (cause) {
       if (!generation.isCurrent(ticket)) return;
@@ -163,7 +178,8 @@ function AdminDaySelection({
 
   const day = workflow?.days.find(({ id }) => id === dayId);
 
-  const editable = workflow?.canManageDays && day?.status === "requested";
+  const editable =
+    workflow && canPlanDays(workflow) && day?.status === "requested";
 
   const feedback = error && (
     <div role="alert">
@@ -210,7 +226,14 @@ function AdminDaySelection({
               setConfirming(false),
             );
           }}
-          onDecline={() => {
+          onDecline={(button) => {
+            const tabId = button
+              .closest('[role="tabpanel"]')
+              ?.getAttribute("aria-labelledby");
+            declineOpener.current = {
+              button,
+              tab: tabId ? document.getElementById(tabId) : null,
+            };
             setError("");
             setDeclining(true);
           }}
@@ -259,7 +282,7 @@ function AdminDaySelection({
           onSave={(action) => void save(action)}
           onClose={() => {
             setError("");
-            setDeclining(false);
+            closeDecline();
           }}
         />
       )}
