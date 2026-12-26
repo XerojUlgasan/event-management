@@ -13,6 +13,7 @@ type Scope = {
   organizerId: string;
   inquiryId: string;
   eventDayId: string;
+  cancelled?: boolean;
   refreshVersion?: number;
   preparationHref?: string;
   onOpenPlanning?: (dayId?: string) => void;
@@ -30,6 +31,7 @@ function Confirmation({
   organizerId,
   inquiryId,
   eventDayId,
+  cancelled = false,
   preparationHref,
   refreshVersion,
   onOpenPlanning,
@@ -129,7 +131,7 @@ function Confirmation({
 
   return (
     <section className="inquiry-confirmation" aria-label="Day confirmation">
-      <h2>Confirm event day</h2>
+      <h2>{cancelled ? "Day cancelled" : "Confirm event day"}</h2>
       {loading && <p role="status">Loading confirmation…</p>}
       {error && (
         <p role="alert">
@@ -152,7 +154,7 @@ function Confirmation({
           )}
           {data.brief ? (
             <div>
-              <h3>Day confirmed</h3>
+              <h3>{cancelled ? "Previous confirmation" : "Day confirmed"}</h3>
               <p>
                 {data.brief.day.date} · Quote version{" "}
                 {data.brief.quotation.version} ·{" "}
@@ -173,7 +175,7 @@ function Confirmation({
                 </ul>
               )}
             </div>
-          ) : (
+          ) : cancelled ? null : (
             <>
               {data.currentQuote && (
                 <p>

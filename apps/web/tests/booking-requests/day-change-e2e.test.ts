@@ -436,6 +436,9 @@ test("organizer decisions affect only the requested event day", async ({
       await button.click();
       await expect(decision).toHaveCount(0);
       await expect(requests).toHaveCount(0);
+      await expect(
+        organizer.getByRole("heading", { name: "Change requests", level: 1 }),
+      ).toBeFocused();
       await customer.reload();
     }
     const cancellationId = await send(1);
@@ -663,6 +666,28 @@ test("organizer cancelling the last planned day cancels the booking once", async
     await expect(
       organizer.getByText("Cancelled", { exact: true }).first(),
     ).toBeVisible();
+
+    const details = organizer.getByRole("dialog", { name: "Event details" });
+    await details.getByRole("tab", { name: "Quotes", exact: true }).click();
+    const quotation = details.getByRole("region", {
+      name: "Booking quotation",
+    });
+    await expect(quotation.getByRole("status")).toHaveText("Accepted");
+    await expect(
+      quotation.getByText(/confirms the booking separately/),
+    ).toHaveCount(0);
+
+    await details.getByRole("tab", { name: "Booking", exact: true }).click();
+    const confirmation = details.getByRole("region", {
+      name: "Day confirmation",
+    });
+    await expect(
+      confirmation.getByRole("heading", { name: "Day cancelled" }),
+    ).toBeVisible();
+    await expect(
+      confirmation.getByRole("heading", { name: "Previous confirmation" }),
+    ).toBeVisible();
+    await expect(confirmation.getByText("Day confirmed")).toHaveCount(0);
     await customer.reload();
     await expect(itinerary.locator(".customer-day")).toHaveCount(0);
     await expect(

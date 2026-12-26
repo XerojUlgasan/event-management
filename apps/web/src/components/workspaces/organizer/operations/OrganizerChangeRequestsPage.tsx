@@ -1,5 +1,11 @@
 import "../../../../styles/workspaces/organizer/change-requests.css";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   dayChangeDeclineReasonMaxLength,
   dayChangeDeclineReasonSchema,
@@ -50,6 +56,16 @@ export function OrganizerChangeRequestsPage({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const decided = useRef(false);
+
+  // The decided row leaves the list, so its button cannot take focus back.
+  useEffect(() => {
+    if (selected || !decided.current) return;
+
+    decided.current = false;
+    heading.current?.focus();
+  }, [selected]);
 
   const pending = requests.filter((request) => request.status === "pending");
 
@@ -99,6 +115,7 @@ export function OrganizerChangeRequestsPage({
           request.id === updated.id ? updated : request,
         ),
       );
+      decided.current = true;
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
@@ -113,7 +130,9 @@ export function OrganizerChangeRequestsPage({
   return (
     <section className="change-requests">
       <header>
-        <h1>Change requests</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Change requests
+        </h1>
         <p>Review requests to cancel or reschedule an event day.</p>
       </header>
       <Tabs
