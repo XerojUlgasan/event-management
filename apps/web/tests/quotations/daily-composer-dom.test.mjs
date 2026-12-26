@@ -184,7 +184,7 @@ async function render(config = {}, overrides = {}) {
         bookingId: "inquiry-1",
         organizerId: "org",
         days,
-        currentOffer: null,
+        referenceOffer: null,
         dayDecisions: [
           { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
         ],
@@ -392,7 +392,10 @@ test("changed day requires its own revision reason and sends pending review IDs"
     days: [{ eventDayId: "day-2", items: [previous] }],
   };
   const comparison = { reviews: [{ id: "review-1", status: "pending" }] };
-  await render({ comparisons: { "day-2": comparison } }, { currentOffer });
+  await render(
+    { comparisons: { "day-2": comparison } },
+    { referenceOffer: currentOffer },
+  );
   await click("Send quotation");
   assert.match(container.textContent, /Enter a reason/);
   assert.equal(posts("/draft").length, 0);
@@ -478,7 +481,7 @@ test("scheduled pricing prefill keeps agreed fees and discounts exactly once", a
 
   await render(
     { preparations: { "day-1": scheduled } },
-    { currentOffer, days: [days[0]] },
+    { referenceOffer: currentOffer, days: [days[0]] },
   );
   assert.equal(
     container.querySelectorAll('[aria-label="Edit Delivery"]').length,

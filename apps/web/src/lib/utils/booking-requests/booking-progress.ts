@@ -50,6 +50,7 @@ export function bookingProgress(
     confirmation?.confirmed &&
     workflow?.days.some(({ status }) => status === "scheduled") &&
     workflow.days.every(({ status }) => status !== "requested") &&
+    !confirmation.blockers.length &&
     (!offer || offer.id === confirmation.confirmed.quotation.id)
   )
     return 5;

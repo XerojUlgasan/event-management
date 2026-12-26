@@ -41,6 +41,7 @@ type Props = {
   dayDecisions?: EventDayDecision[];
   timeZone?: string;
   readOnly?: boolean;
+  showHeading?: boolean;
   planningRevision?: number;
   onQuotationSent?: () => void;
   onOpenPlanning?: (id?: string) => void;
@@ -71,6 +72,7 @@ function History({
   dayDecisions,
   timeZone = "Asia/Manila",
   readOnly,
+  showHeading = true,
   planningRevision,
   onQuotationSent,
   onOpenPlanning,
@@ -144,9 +146,11 @@ function History({
   }
 
   const current = versions.find((q) => q.status === "sent") ?? null;
+  const latest = current ?? versions[0] ?? null;
+  const referenceOffer =
+    current ?? (latest?.status === "outdated" ? latest : null);
 
-  const quote =
-    versions.find((q) => q.id === selected) ?? current ?? versions[0] ?? null;
+  const quote = versions.find((q) => q.id === selected) ?? latest;
 
   const active = days
     .filter((d) => d.status === "requested" || d.status === "scheduled")
@@ -183,7 +187,7 @@ function History({
         organizerId={organizerId}
         days={active}
         dayDecisions={dayDecisions}
-        currentOffer={current}
+        referenceOffer={referenceOffer}
         navigationRef={draftNavigationRef}
         onOpenPlanning={onOpenPlanning}
         onClose={quote ? () => edit(false) : undefined}
@@ -199,7 +203,7 @@ function History({
   if (!quote) {
     return (
       <section className="bq" aria-label="Booking quotation">
-        <h2>Quotation</h2>
+        {showHeading && <h2>Quotation</h2>}
         <p>
           {editable
             ? "Confirm each requested day in Planning, then prepare one quotation for the booking."
@@ -220,6 +224,7 @@ function History({
         admin={admin}
         days={days}
         timeZone={timeZone}
+        showHeading={showHeading}
         versionControl={
           versions.length > 1 ? (
             <Select
@@ -230,7 +235,7 @@ function History({
               {versions.map((q) => (
                 <option value={q.id} key={q.id}>
                   Version {q.version}
-                  {q.status === "sent" ? " · Latest" : ""}
+                  {q.id === latest?.id ? " · Latest" : ""}
                 </option>
               ))}
             </Select>
@@ -239,13 +244,17 @@ function History({
           )
         }
         staffAction={
-          quote.status === "superseded" && current ? (
-            <Button onClick={() => select(current.id)}>
+          (quote.status === "superseded" || quote.status === "outdated") &&
+          latest &&
+          latest.id !== quote.id ? (
+            <Button onClick={() => select(latest.id)}>
               View latest version
             </Button>
           ) : editable ? (
             <Button icon="edit" onClick={() => edit(true)}>
-              Revise quotation
+              {latest?.status === "outdated"
+                ? "Prepare new version"
+                : "Revise quotation"}
             </Button>
           ) : undefined
         }
@@ -276,6 +285,7 @@ function Offer({
   admin,
   days,
   timeZone,
+  showHeading,
   versionControl,
   staffAction,
   onResponse,
@@ -284,6 +294,7 @@ function Offer({
   admin: boolean;
   days: Props["days"];
   timeZone: string;
+  showHeading: boolean;
   versionControl: ReactNode;
   staffAction: ReactNode;
   onResponse: (next: BookingQuotation) => void;
@@ -388,7 +399,7 @@ function Offer({
         <div className="quotation-offer-main">
           <header className="quotation-offer-header">
             <div>
-              <h2>Quotation</h2>
+              {showHeading && <h2>Quotation</h2>}
               <Badge tone={tone} role="status">
                 {state}
               </Badge>

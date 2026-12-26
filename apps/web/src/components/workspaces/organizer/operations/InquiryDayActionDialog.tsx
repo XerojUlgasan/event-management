@@ -74,7 +74,7 @@ export function InquiryDayActionDialog({
     ],
     "cancel-booking": [
       "Cancel booking?",
-      "This cancels all scheduled and postponed days. The customer will see the reason.",
+      "This cancels all active event days. The customer will see the reason.",
       "Cancel whole booking",
     ],
   }[kind];

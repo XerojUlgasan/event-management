@@ -83,6 +83,14 @@ test("completion requires scheduled days with no requested or postponed days", (
     ),
     5,
   );
+  assert.equal(
+    bookingProgress(
+      now,
+      { days: [scheduled, declined], dayDecisions: [] },
+      { ...state, blockers: [{ kind: "quote" }] },
+    ),
+    2,
+  );
   assert.equal(bookingProgress(now, { days: [], dayDecisions: [] }, state), 1);
   assert.equal(
     bookingProgress(now, { days: [declined], dayDecisions: [] }, state),
@@ -95,6 +103,23 @@ test("completion requires scheduled days with no requested or postponed days", (
       state,
     ),
     1,
+  );
+  assert.equal(
+    bookingProgress(
+      now,
+      {
+        days: [scheduled, requested],
+        dayDecisions: [
+          {
+            eventDayId: requested.id,
+            confirmedAt: "2026-12-25T00:00:00Z",
+            blockedReason: null,
+          },
+        ],
+      },
+      state,
+    ),
+    2,
   );
   assert.equal(
     bookingProgress(

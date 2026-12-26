@@ -21,6 +21,11 @@
   min-width: 0;
 }
 
+.booking-side-summary.ui-price-card > :is(h2, h3) {
+  margin: 0;
+  font: 650 1rem/1.4 var(--font-sans);
+}
+
 .booking-summary-total {
   font-size: 28px;
   line-height: 1.25;

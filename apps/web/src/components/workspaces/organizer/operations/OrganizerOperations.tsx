@@ -1276,6 +1276,7 @@ function OrganizerThreadContent({
             timeZone={inquiry?.bookingRequest.timeZone}
             organizerId={organizerId}
             admin
+            showHeading={false}
           />
         </Dialog>
       )}

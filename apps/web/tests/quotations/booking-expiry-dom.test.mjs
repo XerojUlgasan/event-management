@@ -19,7 +19,7 @@ const outdatedQuote = {
   currency: "PHP",
   totalAmountMinor: 150000,
   status: "outdated",
-  terms: null,
+  terms: "The remaining balance is due a week before the event.",
   previousQuotationId: null,
   createdAt,
   updatedAt: createdAt,
@@ -49,8 +49,8 @@ const outdatedQuote = {
       setup: null,
     },
   ],
-  downPaymentMinor: null,
-  expiryDays: null,
+  downPaymentMinor: 75000,
+  expiryDays: 14,
   expiresAt: null,
   customerResponse: null,
   responseMessage: null,
@@ -201,9 +201,14 @@ async function click(label) {
   });
 }
 
-test("outdated quote remains visible and replacement prepares only active days", async () => {
-  await render({ bookingId, admin: false });
+test("outdated quote remains visible and its replacement retains booking terms", async () => {
+  await render({ bookingId, admin: false, showHeading: false });
 
+  assert.ok(!document.querySelector(".quotation-offer-header h2"));
+  assert.match(
+    document.querySelector(".quotation-offer-header").textContent,
+    /Version 2/,
+  );
   assert.ok(
     [...document.querySelectorAll('[role="status"]')].some(
       (pill) => pill.textContent === "Outdated",
@@ -233,9 +238,22 @@ test("outdated quote remains visible and replacement prepares only active days",
       { id: "day-postponed", date: "2099-07-08", status: "postponed" },
     ],
   });
-  await click("Revise quotation");
+  assert.match(
+    document.querySelector(".quotation-offer-header h2").textContent,
+    /Quotation/,
+  );
+  await click("Prepare new version");
 
-  assert.match(document.body.textContent, /Prepare quotation/);
+  assert.match(document.body.textContent, /Prepare new version/);
+  assert.equal(document.querySelector("textarea").value, outdatedQuote.terms);
+  const fields = [...document.querySelectorAll(".quotation-send-fields input")];
+
+  assert.ok(fields.some((field) => Number(field.value) === 750));
+  const selects = [
+    ...document.querySelectorAll(".quotation-send-fields select"),
+  ];
+
+  assert.ok(selects.some((field) => field.value === "14"));
   assert.deepEqual(
     calls
       .filter((call) => call.path.endsWith("/quotations/prepare"))

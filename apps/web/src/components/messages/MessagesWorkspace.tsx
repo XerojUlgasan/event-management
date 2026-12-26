@@ -1196,6 +1196,7 @@ export function MessagesWorkspace({
             bookingId={active.bookingRequestId}
             organizerId={organizerWorkspace?.id}
             admin={!isTeam}
+            showHeading={false}
           />
         </Dialog>
       )}

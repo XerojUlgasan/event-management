@@ -849,7 +849,8 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       .getByRole("button", { name: "Event details", exact: true })
       .click();
     await page.getByRole("tab", { name: "Quotes", exact: true }).click();
-    await page.getByRole("button", { name: "Revise quotation" }).click();
+    await expect(page.getByText("Outdated", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Prepare new version" }).click();
     const revisionEditor = page.getByRole("region", {
       name: "Booking quotation editor",
     });
@@ -1427,7 +1428,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     await openDetails();
     await confirmDay();
     await tabs("Quotes").click();
-    await details.getByRole("button", { name: "Revise quotation" }).click();
+    await details.getByRole("button", { name: "Prepare new version" }).click();
     await editor.getByRole("button", { name: /^Day 1/ }).click();
     await expect(editor.getByText(/Scheduled · agreed/)).toBeVisible();
     await editor.getByRole("button", { name: "Add fee" }).click();

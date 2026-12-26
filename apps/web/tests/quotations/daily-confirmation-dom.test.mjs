@@ -194,12 +194,20 @@ test("booking blockers link to the exact planning day or Quotes", async () => {
     bookingRequestId: "inquiry-1",
     timeZone: "Asia/Manila",
     currentQuotation: null,
-    confirmed: null,
+    confirmed: {
+      quotation: quote,
+      confirmedAt: "2026-12-24T00:00:00Z",
+      tasks: [],
+    },
     canConfirm: false,
     readOnly: false,
     blockers: [
       { kind: "planning", eventDayId: "day-2", message: "Confirm Jan 10." },
-      { kind: "quote", eventDayId: null, message: "Send a quotation." },
+      {
+        kind: "quote",
+        eventDayId: null,
+        message: "Send the booking quotation.",
+      },
     ],
   };
   const links = [];
@@ -211,6 +219,9 @@ test("booking blockers link to the exact planning day or Quotes", async () => {
 
   try {
     assert.match(host.textContent, /Not ready to confirm/);
+    assert.match(host.textContent, /Send the booking quotation\./);
+    assert.ok(!host.querySelector(".booking-side-summary"));
+    assert.ok(!host.textContent.includes("Confirm booking"));
     await act(async () => {
       for (const button of host.querySelectorAll("button")) button.click();
     });
