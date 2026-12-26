@@ -35,9 +35,6 @@ export function localWorkerEnvironment(functionEnv, status, parentEnv = {}) {
   return {
     ...inherited,
     ...functionEnv,
-    // Demo accounts use real-looking addresses. Only a key passed in the shell may
-    // send; an empty value also stops dotenv from loading the saved one.
-    RESEND_API_KEY: parentEnv.RESEND_API_KEY ?? "",
     SUPABASE_DB_URL: status.DB_URL,
     DOTENV_CONFIG_PATH: functionEnvPath,
   };

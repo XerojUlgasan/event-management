@@ -50,16 +50,6 @@ test("local worker reads R2 settings from the same function environment as Edge"
   );
 });
 
-test("local worker sends email only with a key passed in the shell", () => {
-  const saved = { RESEND_API_KEY: "fixture-saved" };
-  assert.equal(localWorkerEnvironment(saved, status).RESEND_API_KEY, "");
-  assert.equal(
-    localWorkerEnvironment(saved, status, { RESEND_API_KEY: "fixture-shell" })
-      .RESEND_API_KEY,
-    "fixture-shell",
-  );
-});
-
 test("Edge development worker rejects a remote database", () => {
   assert.throws(() =>
     localWorkerEnvironment(

@@ -25,7 +25,7 @@ Apply the subscription migrations before deploying the Edge bundle. Configure `X
 
 For a new type, update the [notification contract](../../../../packages/contracts/src/notifications.ts), the database enum, the [bell](../../../../apps/web/src/components/notifications/NotificationBell.tsx), and [buildNotificationEmail](../../../../apps/api/src/services/notifications/build-notification-email.ts). Put `organizerId` in organizer payloads, because the bell filter and access rule depend on it. Deploy the web app before the API, because the bell rejects types it does not know.
 
-Sending needs `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `WEB_ORIGIN`. The local worker ignores the saved Resend key. Tests: [notification-emails.test.ts](../../../../apps/api/tests/notification-emails.test.ts)
+Sending needs `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `WEB_ORIGIN`. With a Resend key in `.env.functions`, the local worker sends real emails, including to demo accounts. Tests: [notification-emails.test.ts](../../../../apps/api/tests/notification-emails.test.ts)
 
 ## Route verification
 
