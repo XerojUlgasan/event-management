@@ -280,6 +280,7 @@ function MessageOptions({
     }
 
     document.addEventListener("pointerdown", dismiss);
+
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
@@ -373,14 +374,6 @@ function InquiryDetails({
     else proceed();
   }, []);
 
-  const selectDay = useCallback(
-    (dayId: string) => {
-      if (dayId !== selectedDayId)
-        leaveQuotation(() => setSelectedDayId(dayId));
-    },
-    [selectedDayId, leaveQuotation],
-  );
-
   useEffect(() => {
     if (!bookingRequest.eventDays.some(({ id }) => id === selectedDayId))
       setSelectedDayId(bookingRequest.eventDays[0]?.id);
@@ -416,15 +409,10 @@ function InquiryDetails({
   }
 
   function openPlanning(dayId?: string) {
-    const open = () => {
-      if (dayId) setSelectedDayId(dayId);
+    if (dayId) setSelectedDayId(dayId);
 
-      setPlanningRequest((request) => request + 1);
-      openLinkedTab("planning");
-    };
-
-    if (dayId && dayId !== selectedDayId) leaveQuotation(open);
-    else open();
+    setPlanningRequest((request) => request + 1);
+    openLinkedTab("planning");
   }
 
   function refreshConfirmation() {
@@ -438,7 +426,7 @@ function InquiryDetails({
       inquiryId={inquiryId}
       eventType={bookingRequest.eventType?.trim() || "Event inquiry"}
       selectedDayId={selectedDayId}
-      onSelectDay={selectDay}
+      onSelectDay={setSelectedDayId}
       planningActive={activeTab === "planning"}
       planningRequest={planningRequest}
       refreshVersion={`${workflowVersion}:${inquiryTerminalState(bookingRequest)}`}
@@ -493,7 +481,7 @@ function InquiryDetails({
                   {...field}
                   value={selectedDayId}
                   disabled={saving}
-                  onChange={(event) => selectDay(event.target.value)}
+                  onChange={(event) => setSelectedDayId(event.target.value)}
                 >
                   {bookingRequest.eventDays.map(
                     ({ id, date, status }, index) => (

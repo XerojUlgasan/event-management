@@ -27,6 +27,8 @@ type Props = {
   readOnly?: boolean;
   planningRevision?: number;
   onQuotationSent?: () => void;
+  /** Reloads the booking itself, so added or removed event days appear. */
+  onRefreshBooking?: () => void;
   onOpenPlanning?: (id?: string) => void;
   draftNavigationRef?: Ref<QuotationDraftNavigation>;
 };
@@ -54,6 +56,7 @@ function History({
   readOnly,
   planningRevision,
   onQuotationSent,
+  onRefreshBooking,
   onOpenPlanning,
   draftNavigationRef,
 }: Props) {
@@ -64,6 +67,8 @@ function History({
   const [loading, load] = useState(true);
   const [error, fail] = useState("");
   const [reload, retry] = useState(0);
+  const [revision, loaded] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
   useEffect(() => {
     let alive = true;
     load(true);
@@ -92,6 +97,11 @@ function History({
             : list,
         );
         setCursor(result.nextCursor);
+        loaded((v) => v + 1);
+
+        // An open editor stays open even if a quotation is sent elsewhere.
+        if (!result.currentOffer && !list.some((q) => q.status === "sent"))
+          edit(true);
       })
       .catch((e) => {
         if (alive) fail(e.message);
@@ -138,7 +148,25 @@ function History({
     active.length > 0 &&
     !days.some((d) => d.status === "scheduled");
 
-  if (error)
+  const composing = editable && (!current || editing);
+
+  const locked =
+    !admin || !organizerId || !days.length || editable
+      ? ""
+      : days.some((d) => d.status === "scheduled")
+        ? "This quotation is read-only because an event day has been scheduled."
+        : readOnly
+          ? "This booking is closed. Quotation changes are unavailable."
+          : "No event days are open for quotation.";
+
+  const lockNote = locked && (
+    <p>
+      {locked}
+      {unsaved && " Your unsaved changes were not saved."}
+    </p>
+  );
+
+  if (error && !(composing && revision))
     return (
       <div role="alert">
         {error}{" "}
@@ -148,20 +176,33 @@ function History({
       </div>
     );
 
-  if (loading && !versions.length)
+  if (loading && !versions.length && !editing)
     return <p role="status">Loading quotation…</p>;
 
-  if (editable && (!current || editing))
+  if (composing)
     return (
       <QuotationComposer
-        key={planningRevision}
         bookingId={bookingId}
         organizerId={organizerId}
         days={active}
         currentOffer={current}
+        revision={revision}
+        refreshError={error}
+        onRefresh={() => {
+          retry((v) => v + 1);
+          onRefreshBooking?.();
+        }}
+        onUnsavedChange={setUnsaved}
         navigationRef={draftNavigationRef}
         onOpenPlanning={onOpenPlanning}
-        onClose={current ? () => edit(false) : undefined}
+        onClose={
+          current
+            ? () => {
+                edit(false);
+                setUnsaved(false);
+              }
+            : undefined
+        }
         onSent={(q) => {
           edit(false);
           select(q.id);
@@ -171,7 +212,13 @@ function History({
       />
     );
 
-  if (!quote) return <p>No quotation has been sent for this booking.</p>;
+  if (!quote)
+    return (
+      <>
+        <p>No quotation has been sent for this booking.</p>
+        {lockNote}
+      </>
+    );
 
   return (
     <section className="bq" aria-label="Booking quotation">
@@ -204,12 +251,12 @@ function History({
       />
       {quote.status === "superseded" && current ? (
         <Button onClick={() => select(current.id)}>View latest version</Button>
+      ) : editable ? (
+        <Button icon="edit" onClick={() => edit(true)}>
+          Revise quotation
+        </Button>
       ) : (
-        editable && (
-          <Button icon="edit" onClick={() => edit(true)}>
-            Revise quotation
-          </Button>
-        )
+        lockNote
       )}
       {cursor && (
         <Button variant="ghost" pending={loading} onClick={older}>

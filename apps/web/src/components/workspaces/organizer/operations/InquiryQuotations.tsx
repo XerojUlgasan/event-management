@@ -40,6 +40,7 @@ export function InquiryQuotations({
         readOnly={readOnly || !!inquiryTerminalState(inquiry)}
         planningRevision={planningRevision}
         onQuotationSent={onChange}
+        onRefreshBooking={onChange}
         draftNavigationRef={draftNavigationRef}
         onOpenPlanning={onOpenPlanning}
       />

@@ -639,14 +639,156 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await expect(editor).toBeVisible();
     await editor.getByRole("button", { name: "Add fee" }).click();
     const feeDialog = page.getByRole("dialog", { name: "Add fee" });
+    await expect(feeDialog).toContainText("Day 1");
+    await expect(feeDialog).toContainText(/Jul(?:y)? 8, 2099/);
+    await feeDialog.getByRole("button", { name: "Add fee" }).click();
+    await expect(feeDialog.getByText("Enter a fee name.")).toBeVisible();
+    await expect(feeDialog.getByText("Enter an amount.")).toBeVisible();
+    await feeDialog.getByRole("button", { name: "Cancel" }).click();
+    await editor.getByRole("button", { name: "Add fee" }).click();
+    await expect(feeDialog.getByText("Enter a fee name.")).toHaveCount(0);
+    await expect(feeDialog.getByText("Enter an amount.")).toHaveCount(0);
     await feeDialog.getByLabel("Name").fill("Transport");
     await feeDialog.getByLabel("Amount (₱)").fill("500");
-    await feeDialog.getByRole("button", { name: "Save" }).click();
+    await feeDialog.getByRole("button", { name: "Add fee" }).click();
     await editor.getByRole("button", { name: "Add discount" }).click();
     const discountDialog = page.getByRole("dialog", { name: "Add discount" });
     await discountDialog.getByLabel("Name").fill("Discount");
     await discountDialog.getByLabel("Amount (₱)").fill("1000");
-    await discountDialog.getByRole("button", { name: "Save" }).click();
+    await discountDialog.getByRole("button", { name: "Add discount" }).click();
+
+    await expect(editor.getByText("Unsaved changes on Day 1")).toBeVisible();
+    await editor.getByRole("button", { name: "Save draft" }).click();
+    await expect(editor.getByText("Day 1 draft saved")).toBeVisible();
+    const drawer = page.getByRole("dialog", { name: /Event details/ });
+    await drawer
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    await expect(editor.getByText("Transport", { exact: true })).toBeVisible();
+    await expect(editor.getByText("Discount", { exact: true })).toBeVisible();
+    await expect(
+      editor.getByText("Day 1 subtotal").locator(".."),
+    ).toContainText("₱35,500");
+    await expect(editor.getByText("Booking total").locator("..")).toContainText(
+      "₱55,500",
+    );
+    await editor.getByRole("tab", { name: /Day 2/ }).click();
+    await expect(editor.getByText("Transport", { exact: true })).toHaveCount(0);
+    await expect(editor.getByText("Discount", { exact: true })).toHaveCount(0);
+    await editor.getByRole("tab", { name: /Day 1/ }).click();
+    await editor.getByRole("button", { name: "Add fee" }).click();
+    await feeDialog.getByLabel("Name").fill("Planning test fee");
+    await feeDialog.getByLabel("Amount (₱)").fill("100");
+    await feeDialog.getByRole("button", { name: "Add fee" }).click();
+    await page.getByRole("tab", { name: "Planning", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Edit day details" })
+      .first()
+      .click();
+    const dayEditor = page.locator("section.planning-day-action").filter({
+      has: page.getByRole("heading", { name: "Edit event day" }),
+    });
+    await dayEditor.getByLabel("Note (optional)").fill("Planning save test");
+
+    const planningSave = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname.endsWith("/workflow"),
+    );
+
+    await dayEditor.getByRole("button", { name: "Save changes" }).click();
+    expect((await planningSave).ok()).toBe(true);
+    await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    await expect(
+      editor.getByText("Planning test fee", { exact: true }),
+    ).toBeVisible();
+    await editor
+      .getByRole("button", { name: "Delete Planning test fee" })
+      .click();
+    await editor.getByRole("button", { name: "Save draft" }).click();
+    await expect(editor.getByText("Day 1 draft saved")).toBeVisible();
+    workflow = await read<InquiryWorkflow>(
+      await page.request.get(adminApi(`${path}/workflow`), { headers }),
+    );
+
+    const otherContext = await browser.newContext({ baseURL });
+    const otherPage = await otherContext.newPage();
+
+    try {
+      await login(otherPage, fixtures.organizerAdminEmails.amac);
+      await otherPage.goto(
+        `/app/organizers/${organizer.id}/messages?inquiry=${booking.id}`,
+      );
+      await otherPage
+        .getByRole("button", { name: "Event details", exact: true })
+        .click();
+      await otherPage.getByRole("tab", { name: "Quotes", exact: true }).click();
+      const otherEditor = otherPage.getByRole("region", {
+        name: "Booking quotation editor",
+      });
+      await expect(
+        otherEditor.getByText("Transport", { exact: true }),
+      ).toBeVisible();
+      await editor.getByRole("button", { name: "Add fee" }).click();
+      await feeDialog.getByLabel("Name").fill("Session A fee");
+      await feeDialog.getByLabel("Amount (₱)").fill("100");
+      await feeDialog.getByRole("button", { name: "Add fee" }).click();
+      await otherEditor.getByRole("button", { name: "Add fee" }).click();
+      const otherFee = otherPage.getByRole("dialog", { name: "Add fee" });
+      await otherFee.getByLabel("Name").fill("Session B fee");
+      await otherFee.getByLabel("Amount (₱)").fill("200");
+      await otherFee.getByRole("button", { name: "Add fee" }).click();
+      await otherEditor.getByRole("button", { name: "Save draft" }).click();
+      await expect(otherEditor.getByText("Day 1 draft saved")).toBeVisible();
+      await editor.getByRole("button", { name: "Save draft" }).click();
+      await expect(
+        editor.getByText(
+          "This quotation has changed. Your changes have not been saved.",
+        ),
+      ).toBeVisible();
+      await expect(
+        editor.getByText("Session A fee", { exact: true }),
+      ).toBeVisible();
+      await editor.getByRole("button", { name: "Refresh quotation" }).click();
+      const refresh = page
+        .getByRole("dialog")
+        .filter({ has: page.getByRole("button", { name: "Keep editing" }) });
+      await refresh.getByRole("button", { name: "Refresh quotation" }).click();
+      await expect(
+        editor.getByText("Session B fee", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        editor.getByText("Session A fee", { exact: true }),
+      ).toHaveCount(0);
+      await editor
+        .getByRole("button", { name: "Delete Session B fee" })
+        .click();
+      await editor.getByRole("button", { name: "Save draft" }).click();
+      await expect(editor.getByText("Day 1 draft saved")).toBeVisible();
+    } finally {
+      await otherPage.request.post(adminApi("auth/logout"));
+      await otherContext.close();
+    }
+
+    await editor.getByRole("button", { name: "Edit Transport" }).click();
+    const editFee = page.getByRole("dialog", { name: "Edit fee" });
+    await editFee.getByLabel("Amount (₱)").fill("750");
+    await editFee.getByRole("button", { name: "Save changes" }).click();
+    await editor.getByRole("button", { name: "Delete Discount" }).click();
+    await editor.getByRole("button", { name: "Save draft" }).click();
+    await expect(editor.getByText("Day 1 draft saved")).toBeVisible();
+    // Restore the original values for the existing sent-quotation assertions.
+    await editor.getByRole("button", { name: "Edit Transport" }).click();
+    await editFee.getByLabel("Amount (₱)").fill("500");
+    await editFee.getByRole("button", { name: "Save changes" }).click();
+    await editor.getByRole("button", { name: "Add discount" }).click();
+    await discountDialog.getByLabel("Name").fill("Discount");
+    await discountDialog.getByLabel("Amount (₱)").fill("1000");
+    await discountDialog.getByRole("button", { name: "Add discount" }).click();
 
     const firstDraft = page.waitForResponse(
       (r) =>
@@ -877,6 +1019,23 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       revision.quotation.id,
       first.quotation.id,
     ]);
+
+    const historical = (await history()).quotations.find(
+      ({ id }) => id === first.quotation.id,
+    );
+
+    expect(
+      historical?.days.map(({ items, totalAmountMinor }) => ({
+        items,
+        totalAmountMinor,
+      })),
+    ).toEqual(
+      first.quotation.days.map(({ items, totalAmountMinor }) => ({
+        items,
+        totalAmountMinor,
+      })),
+    );
+    expect(historical?.totalAmountMinor).toBe(first.quotation.totalAmountMinor);
 
     // The customer must accept the whole quotation before either day is confirmed.
     const blocked = confirmationStateSchema.parse(

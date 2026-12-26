@@ -15,6 +15,7 @@ import { MAX_QUOTATION_ITEMS } from "@event-management/contracts/quotations";
 import {
   Button,
   Dialog,
+  FormField,
   Icon,
   Input,
   Select,
@@ -28,6 +29,7 @@ import {
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
 import { QuoteLine, quoteMoney as formatPesosFromMinor } from "./QuoteLine";
+import { ApiError } from "../../lib/http/request";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 
 export type QuotationDraftNavigation = {
@@ -55,6 +57,11 @@ type Props = {
   organizerId: string;
   days: Day[];
   currentOffer: BookingQuotation | null;
+  /** Changes each time the parent has reloaded the booking's quotations. */
+  revision?: number;
+  refreshError?: string;
+  onRefresh?: () => void;
+  onUnsavedChange?: (unsaved: boolean) => void;
   onSent: (quotation: BookingQuotation) => void;
 };
 
@@ -63,6 +70,7 @@ type Adjustment = {
   index?: number;
   name: string;
   amount: string;
+  touched?: boolean;
 };
 
 function minor(value: string): number | null {
@@ -86,6 +94,38 @@ function total(items: QuotationItemInput[]) {
   );
 }
 
+/** Conflicts that reloading the saved quotation can resolve. */
+const staleMessages = new Set([
+  "The event day, quotation or draft changed. Refresh before continuing",
+  "The event day or pricing changed. Review the draft again",
+  "The quotation reviews changed. Refresh before sending",
+  "Quotation draft changed or is not reviewed",
+  "Quotation draft not found",
+  "Quotation items must match current pricing",
+  "All active event days must be reviewed",
+]);
+
+function isStale(cause: unknown) {
+  return (
+    cause instanceof ApiError &&
+    cause.status === 409 &&
+    staleMessages.has(cause.message)
+  );
+}
+
+/** What the server compares before it accepts a save or a send. */
+function basis({ preparation: p, pendingIds }: State) {
+  return JSON.stringify([
+    p.expectedScopeRevision,
+    p.expectedPricingRevision,
+    p.expectedDayUpdatedAt,
+    p.currentOffer?.id,
+    p.currentOffer?.updatedAt,
+    p.draft?.revision,
+    [...pendingIds].sort(),
+  ]);
+}
+
 export function QuotationComposer({
   navigationRef,
   onClose,
@@ -94,12 +134,24 @@ export function QuotationComposer({
   organizerId,
   days,
   currentOffer,
+  revision,
+  refreshError,
+  onRefresh,
+  onUnsavedChange,
   onSent,
 }: Props) {
   const [states, setStates] = useState<Record<string, State>>({});
   const [selected, setSelected] = useState(days[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [adjustmentError, setAdjustmentError] = useState<{
+    name?: string;
+    amount?: string;
+  }>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const [savedStatus, setSavedStatus] = useState("");
   const [adjustment, setAdjustment] = useState<Adjustment | null>(null);
   const [review, setReview] = useState(false);
   const [requiredPayment, setRequiredPayment] = useState(true);
@@ -110,7 +162,23 @@ export function QuotationComposer({
   const [expiry, setExpiry] = useState("7");
   const [terms, setTerms] = useState(currentOffer?.terms ?? "");
   const [loading, setLoading] = useState(true);
+  const [stale, setStale] = useState<"save" | "send">();
+  const [loadError, setLoadError] = useState("");
+  const [removedDays, setRemovedDays] = useState("");
+  const [confirmRefresh, setConfirmRefresh] = useState(false);
+  const [recheck, setRecheck] = useState(0);
   const flight = useRef(false);
+  const loaded = useRef(false);
+  const refreshing = useRef(false);
+  const recheckAfterSave = useRef(false);
+  const saves = useRef(0);
+  const termsEdited = useRef(false);
+  const latest = useRef({
+    states,
+    adjusting: "",
+    typing: false,
+    dates: days,
+  });
   const attempt = useRef<{ body: string; id: string } | null>(null);
 
   const [leave, setLeave] = useState<() => void>();
@@ -127,9 +195,70 @@ export function QuotationComposer({
   }
   useImperativeHandle(navigationRef, () => ({ requestLeave }));
   useEffect(() => {
+    latest.current = {
+      states,
+      adjusting: adjustment ? selected : "",
+      typing: !!adjustment?.touched,
+      // Keeps removed days nameable after they leave the booking.
+      dates: [
+        ...days,
+        ...latest.current.dates.filter(
+          (old) => !days.some((day) => day.id === old.id),
+        ),
+      ],
+    };
+  });
+
+  function finishRefresh() {
+    refreshing.current = false;
+    flight.current = false;
+    setBusy(false);
+  }
+
+  useEffect(() => {
+    if (refreshError && refreshing.current) finishRefresh();
+  }, [refreshError]);
+
+  // Drops removed days at once, so nothing can act on them while days reload.
+  useEffect(() => {
+    if (!loaded.current) return;
+
+    const { states: old, adjusting, typing, dates } = latest.current;
+
+    const isOpen = (id: string) => days.some((day) => day.id === id);
+
+    const removed = dates.filter(({ id }) => !isOpen(id) && old[id]);
+
+    if (!removed.length) return;
+
+    const lost = removed.filter(
+      ({ id }) => old[id].dirty || (typing && adjusting === id),
+    );
+
+    if (lost.length)
+      setRemovedDays(lost.map(({ date }) => bookingDate(date)).join(", "));
+
+    if (adjusting && !isOpen(adjusting)) {
+      setAdjustment(null);
+      setAdjustmentError({});
+    }
+
+    setStates((all) =>
+      Object.fromEntries(Object.entries(all).filter(([id]) => isOpen(id))),
+    );
+    // Prefer a day that is already loaded, so its edits stay reachable.
+    setSelected((id) =>
+      isOpen(id)
+        ? id
+        : ((days.find((day) => old[day.id]) ?? days[0])?.id ?? ""),
+    );
+  }, [JSON.stringify(days.map((day) => day.id))]);
+
+  useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
+    const savesAtStart = saves.current;
+    setLoading(!loaded.current);
+    setLoadError("");
     Promise.all(
       days.map(async (day) => {
         const [{ preparation }, comparison] = await Promise.all([
@@ -170,31 +299,86 @@ export function QuotationComposer({
                 .map((r) => r.id) ?? [],
             reviewed: !!preparation.draft?.reviewedAt,
             dirty: false,
-          },
+          } as State,
         ] as const;
       }),
     )
       .then((entries) => {
-        if (active) {
-          setStates(Object.fromEntries(entries));
-          setSelected(
-            entries.find(([, v]) => !v.reviewed)?.[0] ?? days[0]?.id ?? "",
-          );
+        if (!active) return;
+
+        if (!refreshing.current) {
+          // A save that overlapped this load makes its draft revisions old.
+          if (flight.current) {
+            recheckAfterSave.current = true;
+
+            return;
+          }
+
+          if (saves.current !== savesAtStart) {
+            setRecheck((n) => n + 1);
+
+            return;
+          }
+        }
+
+        const local = latest.current;
+        let outdated = false;
+
+        const next = entries.map(([id, fresh]) => {
+          const old = local.states[id];
+
+          if (
+            refreshing.current ||
+            !old ||
+            (!old.dirty && local.adjusting !== id)
+          )
+            return [id, fresh] as const;
+
+          if (basis(old) !== basis(fresh)) outdated = true;
+
+          return [id, old] as const;
+        });
+
+        const unreviewed =
+          next.find(([, day]) => !day.reviewed)?.[0] ?? days[0]?.id ?? "";
+
+        setStates(Object.fromEntries(next));
+        setStale(outdated ? "save" : undefined);
+        setSelected((id) =>
+          loaded.current && days.some((day) => day.id === id) ? id : unreviewed,
+        );
+
+        if (!termsEdited.current)
           setTerms(
             entries.find(([, v]) => v.preparation.draft)?.[1].preparation.draft
               ?.terms ??
               currentOffer?.terms ??
               "",
           );
+
+        if (refreshing.current) {
+          setUndo(undefined);
+          setSavedStatus("Quotation refreshed");
         }
+
+        // The review step needs every day confirmed on its current version.
+        if (refreshing.current || next.some(([, day]) => !day.reviewed))
+          setReview(false);
+
+        loaded.current = true;
+
+        if (refreshing.current) finishRefresh();
       })
       .catch((cause) => {
-        if (active)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Unable to prepare quotation.",
-          );
+        if (!active) return;
+
+        setLoadError(
+          cause instanceof Error
+            ? cause.message
+            : "Unable to prepare quotation.",
+        );
+
+        if (refreshing.current) finishRefresh();
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -203,7 +387,54 @@ export function QuotationComposer({
     return () => {
       active = false;
     };
-  }, [bookingId, organizerId, JSON.stringify(days.map((day) => day.id))]);
+  }, [
+    bookingId,
+    organizerId,
+    JSON.stringify(days.map((day) => day.id)),
+    revision,
+    recheck,
+  ]);
+
+  const dirtyDays = days.flatMap((day, i) =>
+    states[day.id]?.dirty ? [`Day ${i + 1}`] : [],
+  );
+
+  const unsaved = dirtyDays.length > 0 || !!adjustment?.touched;
+
+  useEffect(() => onUnsavedChange?.(unsaved), [unsaved]);
+
+  function refresh() {
+    if (flight.current) return;
+
+    setConfirmRefresh(false);
+    setError("");
+    refreshing.current = true;
+    flight.current = true;
+    setBusy(true);
+    onRefresh?.();
+  }
+
+  const refreshProblem = refreshError || loadError;
+
+  const refreshNotice = (stale || refreshProblem) && (
+    <div role="alert" className="bq-note">
+      {stale && (
+        <p>
+          {stale === "send"
+            ? "This quotation has changed. It was not sent."
+            : "This quotation has changed. Your changes have not been saved."}
+        </p>
+      )}
+      {refreshProblem && <p>{refreshProblem}</p>}
+      <Button
+        variant="secondary"
+        pending={busy}
+        onClick={() => (dirtyDays.length ? setConfirmRefresh(true) : refresh())}
+      >
+        Refresh quotation
+      </Button>
+    </div>
+  );
 
   const state = states[selected];
 
@@ -245,34 +476,52 @@ export function QuotationComposer({
       [selected]: { ...old[selected], ...patch, dirty: true, reviewed: false },
     }));
     setError("");
+    setSavedStatus("");
   }
   async function confirmDay(reviewed = true) {
     if (!state || flight.current) return;
 
-    if (
-      state.items.some(
-        (item) => !item.name.trim() || item.fixedPriceMinor == null,
-      )
-    ) {
-      setError("Enter a name and price for every charge.");
+    const itemProblems = state.preparation.items.flatMap((i) => i.blockers);
+
+    if (state.preparation.blockers.length) {
+      setError(
+        itemProblems.length
+          ? `${itemProblems.join(". ")}. Fix this in Planning before saving.`
+          : state.preparation.blockers.join(". "),
+      );
+
+      return;
+    }
+
+    const unpriced = state.items.find(
+      (item) => !item.name.trim() || item.fixedPriceMinor == null,
+    );
+
+    if (unpriced) {
+      setError(
+        `Set a price for ${unpriced.name || "every charge"} in Planning before saving.`,
+      );
 
       return;
     }
 
     if (total(state.items) < 0) {
-      setError("Discounts cannot exceed this day's charges.");
+      setError(
+        `Day ${number} discounts exceed charges by ${formatPesosFromMinor(-total(state.items))}.`,
+      );
 
       return;
     }
 
     if (reviewed && changed && !state.reason.trim()) {
-      setError("Enter a reason for this day's changes.");
+      setError(`Enter a reason for changing Day ${number}.`);
 
       return;
     }
 
     flight.current = true;
     setBusy(true);
+    setSaving(true);
     setError("");
 
     try {
@@ -312,19 +561,35 @@ export function QuotationComposer({
           (!states[day.id]?.reviewed || states[day.id]?.dirty),
       );
 
+      saves.current++;
+      termsEdited.current = false;
+      setRemovedDays("");
+
+      if (stale) setRecheck((n) => n + 1);
+
       setUndo(undefined);
+      setSavedStatus(`Day ${number} ${reviewed ? "confirmed" : "draft saved"}`);
 
       if (reviewed) {
         if (next) setSelected(next.id);
         else setReview(true);
       }
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to confirm day.",
-      );
+      if (isStale(cause)) setStale("save");
+      else
+        setError(
+          cause instanceof Error ? cause.message : "Unable to confirm day.",
+        );
     } finally {
       flight.current = false;
+
+      if (recheckAfterSave.current) {
+        recheckAfterSave.current = false;
+        setRecheck((n) => n + 1);
+      }
+
       setBusy(false);
+      setSaving(false);
     }
   }
   function saveAdjustment() {
@@ -332,10 +597,23 @@ export function QuotationComposer({
 
     const value = minor(adjustment.amount);
 
-    if (!adjustment.name.trim() || value == null || value <= 0) {
-      setError(
-        "Enter a name and a valid amount with up to two decimal places.",
-      );
+    const raw = adjustment.amount.trim();
+    const amountError = !raw
+      ? "Enter an amount."
+      : /^-?\d+(?:\.\d+)?$/.test(raw) && Number(raw) <= 0
+        ? "Enter an amount greater than ₱0."
+        : /^\d+\.\d{3,}$/.test(raw)
+          ? "Use up to two decimal places."
+          : value == null
+            ? "Enter a number such as 1500.00."
+            : "";
+    const nameError = adjustment.name.trim()
+      ? ""
+      : `Enter a ${adjustment.type} name.`;
+
+    if (nameError || amountError) {
+      setAdjustmentError({ name: nameError, amount: amountError });
+      (nameError ? nameRef : amountRef).current?.focus();
 
       return;
     }
@@ -348,7 +626,7 @@ export function QuotationComposer({
       serviceId: null,
       name: adjustment.name.trim(),
       description: null,
-      fixedPriceMinor: value,
+      fixedPriceMinor: value!,
       totalHours: null,
       sortOrder: state.items.length,
     } as QuotationItemInput;
@@ -363,11 +641,18 @@ export function QuotationComposer({
           );
 
     if (total(items) < 0) {
-      setError("Discounts cannot exceed this day's charges.");
+      setAdjustmentError({
+        amount:
+          adjustment.type === "discount"
+            ? `This discount exceeds the remaining charges for Day ${number}.`
+            : `This fee would leave Day ${number} below zero.`,
+      });
+      amountRef.current?.focus();
 
       return;
     }
 
+    setAdjustmentError({});
     update({ items });
     setAdjustment(null);
   }
@@ -424,11 +709,19 @@ export function QuotationComposer({
       setReview(false);
       onSent(quotation);
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to send quotation.",
-      );
+      if (isStale(cause)) setStale("send");
+      else
+        setError(
+          cause instanceof Error ? cause.message : "Unable to send quotation.",
+        );
     } finally {
       flight.current = false;
+
+      if (recheckAfterSave.current) {
+        recheckAfterSave.current = false;
+        setRecheck((n) => n + 1);
+      }
+
       setBusy(false);
     }
   }
@@ -445,7 +738,7 @@ export function QuotationComposer({
       : Number((BigInt(grandTotal) * BigInt(value) + 5000n) / 10000n);
 
   const add = (type: Adjustment["type"]) => {
-    setError("");
+    setAdjustmentError({});
     setAdjustment({ type, name: "", amount: "" });
   };
 
@@ -466,6 +759,13 @@ export function QuotationComposer({
           Save draft
         </Button>
       </header>
+      <p role="status">
+        {saving
+          ? "Saving draft…"
+          : dirtyDays.length
+            ? `Unsaved changes on ${dirtyDays.join(", ")}`
+            : savedStatus}
+      </p>
       {currentOffer?.responseMessage && (
         <p className="bq-note">
           Customer’s message · {currentOffer.responseMessage}
@@ -479,7 +779,7 @@ export function QuotationComposer({
             aria-label="Event days"
             items={days.map((day, i) => ({
               value: day.id,
-              disabled: busy,
+              disabled: busy || !states[day.id],
               label: (
                 <div>
                   Day {i + 1}{" "}
@@ -512,10 +812,7 @@ export function QuotationComposer({
               <p>No package, venue or service selected.</p>
             )}
             {onOpenPlanning && (
-              <Button
-                variant="link"
-                onClick={() => requestLeave(() => onOpenPlanning(selected))}
-              >
+              <Button variant="link" onClick={() => onOpenPlanning(selected)}>
                 View planning
               </Button>
             )}
@@ -543,7 +840,7 @@ export function QuotationComposer({
                       icon="edit"
                       aria-label={"Edit " + item.name}
                       onClick={() => {
-                        setError("");
+                        setAdjustmentError({});
                         setAdjustment({
                           index,
                           name: item.name,
@@ -626,7 +923,7 @@ export function QuotationComposer({
               title="Add fee"
               onClick={() => add("fee")}
             >
-              Fee
+              Add fee
             </Button>
             <Button
               variant="secondary"
@@ -636,12 +933,44 @@ export function QuotationComposer({
               title="Add discount"
               onClick={() => add("discount")}
             >
-              Discount
+              Add discount
             </Button>
           </div>
+          {state.items.length >= MAX_QUOTATION_ITEMS && (
+            <p>Day {number} has reached its item limit.</p>
+          )}
         </>
       )}
       {error && !review && !adjustment && <p role="alert">{error}</p>}
+      {!review && refreshNotice}
+      {removedDays && (
+        <p role="alert">
+          {removedDays} can no longer be quoted. Its unsaved changes were not
+          saved.
+        </p>
+      )}
+      {confirmRefresh && (
+        <Dialog
+          title="Refresh quotation?"
+          onClose={() => setConfirmRefresh(false)}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setConfirmRefresh(false)}
+              >
+                Keep editing
+              </Button>
+              <Button variant="danger" onClick={refresh}>
+                Refresh quotation
+              </Button>
+            </>
+          }
+        >
+          Your unsaved changes on {dirtyDays.join(", ")} will be replaced with
+          the latest saved quotation.
+        </Dialog>
+      )}
       {onClose && (
         <Button variant="secondary" onClick={() => requestLeave(onClose)}>
           Back to sent quotation
@@ -674,40 +1003,65 @@ export function QuotationComposer({
       {adjustment && (
         <Dialog
           title={`${adjustment.index == null ? "Add" : "Edit"} ${adjustment.type}`}
+          intro={`Day ${number} · ${bookingDate(days.find((day) => day.id === selected)?.date ?? "")}`}
+          initialFocus={nameRef}
           onClose={() => {
             setAdjustment(null);
-            setError("");
+            setAdjustmentError({});
           }}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setAdjustment(null)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setAdjustment(null);
+                  setAdjustmentError({});
+                }}
+              >
                 Cancel
               </Button>
-              <Button onClick={saveAdjustment}>Save</Button>
+              <Button onClick={saveAdjustment}>
+                {adjustment.index == null
+                  ? `Add ${adjustment.type}`
+                  : "Save changes"}
+              </Button>
             </>
           }
         >
           <div className="booking-quote-form">
-            <label>
-              Name
-              <Input
-                value={adjustment.name}
-                onChange={(e) =>
-                  setAdjustment({ ...adjustment, name: e.target.value })
-                }
-              />
-            </label>
-            <label>
-              Amount (₱)
-              <Input
-                inputMode="decimal"
-                value={adjustment.amount}
-                onChange={(e) =>
-                  setAdjustment({ ...adjustment, amount: e.target.value })
-                }
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
+            <FormField label="Name" error={adjustmentError.name}>
+              {(field) => (
+                <Input
+                  {...field}
+                  ref={nameRef}
+                  value={adjustment.name}
+                  onChange={(e) =>
+                    setAdjustment({
+                      ...adjustment,
+                      name: e.target.value,
+                      touched: true,
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            <FormField label="Amount (₱)" error={adjustmentError.amount}>
+              {(field) => (
+                <Input
+                  {...field}
+                  ref={amountRef}
+                  inputMode="decimal"
+                  value={adjustment.amount}
+                  onChange={(e) =>
+                    setAdjustment({
+                      ...adjustment,
+                      amount: e.target.value,
+                      touched: true,
+                    })
+                  }
+                />
+              )}
+            </FormField>
           </div>
         </Dialog>
       )}
@@ -726,7 +1080,10 @@ export function QuotationComposer({
               <Button
                 variant="secondary"
                 disabled={busy}
-                onClick={() => setReview(false)}
+                onClick={() => {
+                  setReview(false);
+                  setError("");
+                }}
               >
                 Back
               </Button>
@@ -743,7 +1100,7 @@ export function QuotationComposer({
                   Day {i + 1} · {bookingDate(day.date)}
                 </span>
                 <strong>
-                  {formatPesosFromMinor(total(states[day.id].items))}
+                  {formatPesosFromMinor(total(states[day.id]?.items ?? []))}
                 </strong>
               </div>
             ))}
@@ -815,10 +1172,14 @@ export function QuotationComposer({
               Terms
               <Textarea
                 value={terms}
-                onChange={(e) => setTerms(e.target.value)}
+                onChange={(e) => {
+                  termsEdited.current = true;
+                  setTerms(e.target.value);
+                }}
               />
             </label>
             {error && <p role="alert">{error}</p>}
+            {refreshNotice}
           </div>
         </Dialog>
       )}

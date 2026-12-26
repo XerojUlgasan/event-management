@@ -13,7 +13,7 @@
     "test:booking": "timeout --kill-after=5s 90s node --test --test-concurrency=1 --test-timeout=30000 tests/booking-requests/customer-booking-details.test.mjs tests/salikha/inquiry-consultations-dom.test.mjs tests/salikha/inquiry-workflow-dom.test.mjs tests/salikha/storefront-intent.test.mjs",
     "test:e2e": "playwright test",
     "test:catalog": "timeout --kill-after=5s 300s node --test --test-concurrency=1 --test-timeout=30000 --test-force-exit tests/catalog/catalog-ssr.test.mjs tests/catalog/package-service-dom.test.mjs tests/catalog/organizer-catalog-dom.test.mjs tests/catalog/details-validation.test.ts",
-    "test:proposal-status": "timeout --kill-after=5s 300s node --test --test-concurrency=1 --test-timeout=30000 --test-force-exit tests/quotations/proposal-status.test.mjs"
+    "test:proposal-status": "timeout --kill-after=5s 300s node --test --test-concurrency=1 --test-timeout=30000 --test-force-exit tests/quotations/proposal-status.test.mjs tests/quotations/daily-composer-dom.test.mjs tests/quotations/daily-wrapper-dom.test.mjs tests/quotations/admin-quotation-tabs-dom.test.mjs"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.11",
