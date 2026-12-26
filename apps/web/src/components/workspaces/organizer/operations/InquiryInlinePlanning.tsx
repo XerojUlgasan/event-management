@@ -7,7 +7,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Badge, Button, FormField, Input } from "@event-management/ui";
+import {
+  Badge,
+  Button,
+  FormField,
+  Input,
+  InputGroup,
+} from "@event-management/ui";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import {
   applicableInquiryDayChecks,
@@ -42,11 +48,16 @@ type Service = Day["services"][number];
 
 type Venue = { venueId: string | null; venueName: string | null };
 
+type DayPackage = { packageId: string | null; packageName: string | null };
+
+type PickerKind = "venue" | "service" | "package";
+
 type Clocks = { start: string; end: string };
 
 type DayFields = Partial<Clocks> & {
   endDate?: string;
   venue?: Venue;
+  package?: DayPackage;
   services?: Record<string, Service | null>;
 };
 
@@ -165,7 +176,7 @@ function dayPlan(day: Day, zone: string, fields: DayFields): EventDayPlan {
     date: day.date,
     ...resolveTimes(day, zone, fields),
     venueId: venue.venueId,
-    packageId: day.packageId,
+    packageId: (fields.package ?? day).packageId,
     guestCount: day.guestCount,
     setup: day.setup,
     notes: day.notes,
@@ -341,22 +352,25 @@ function ServiceHours({
     <FormField
       label={`Hours for ${service.name}`}
       error={error}
-      className="inquiry-inline-service-hours"
+      className="inquiry-inline-service-field"
     >
       {(props) => (
-        <Input
-          {...props}
-          type="number"
-          min="0"
-          max={MAX_BOOKING_ADDON_HOURS}
-          step="any"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-        />
+        <InputGroup trailing={<span>hrs</span>}>
+          <Input
+            {...props}
+            variant="plain"
+            type="number"
+            min="0"
+            max={MAX_BOOKING_ADDON_HOURS}
+            step="any"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+          />
+        </InputGroup>
       )}
     </FormField>
   );
@@ -375,9 +389,7 @@ function ServicePax({
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    setValue(
-      service.requestedPax == null ? "" : String(service.requestedPax),
-    );
+    setValue(service.requestedPax == null ? "" : String(service.requestedPax));
     setError(undefined);
   }, [service.requestedPax]);
 
@@ -407,22 +419,25 @@ function ServicePax({
     <FormField
       label={`Guests for ${service.name}`}
       error={error}
-      className="inquiry-inline-service-pax"
+      className="inquiry-inline-service-field"
     >
       {(props) => (
-        <Input
-          {...props}
-          type="number"
-          min="1"
-          max="2147483647"
-          step="1"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-        />
+        <InputGroup trailing={<span>guests</span>}>
+          <Input
+            {...props}
+            variant="plain"
+            type="number"
+            min="1"
+            max="2147483647"
+            step="1"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+          />
+        </InputGroup>
       )}
     </FormField>
   );
@@ -462,11 +477,12 @@ export function InquiryInlinePlanning({
   );
   const [picker, setPicker] = useState<{
     dayId: string;
-    kind: "venue" | "service";
+    kind: PickerKind;
   }>();
   const [catalog, setCatalog] = useState<Record<string, InquiryCatalogItem>>(
     {},
   );
+  const packageButton = useRef<HTMLButtonElement>(null);
   const venueButton = useRef<HTMLButtonElement>(null);
   const servicesButton = useRef<HTMLButtonElement>(null);
   const zone = state.bookingTimeZone;
@@ -577,8 +593,12 @@ export function InquiryInlinePlanning({
     onSavingChange?.(saving);
   }, [onSavingChange, saving]);
 
-  function focusPicker(kind: "venue" | "service") {
-    const opener = kind === "venue" ? venueButton : servicesButton;
+  function focusPicker(kind: PickerKind) {
+    const opener = {
+      package: packageButton,
+      venue: venueButton,
+      service: servicesButton,
+    }[kind];
 
     requestAnimationFrame(() => opener.current?.focus());
   }
@@ -659,11 +679,63 @@ export function InquiryInlinePlanning({
   function renderCatalog(item: Day, selectedVenue: Venue) {
     const venueName = selectedVenue.venueName;
 
-    const choose = (kind: "venue" | "service") =>
-      setPicker({ dayId: item.id, kind });
+    const { packageId, packageName } = draft?.fields.package ?? item;
+
+    const choose = (kind: PickerKind) => setPicker({ dayId: item.id, kind });
 
     return (
       <div className="inquiry-inline-catalog">
+        <section>
+          <header hidden={editable && !packageId}>
+            <h3>Package</h3>
+            {editable && packageId && (
+              <Button
+                variant="link"
+                size="small"
+                ref={packageButton}
+                aria-label="Change package"
+                aria-haspopup="dialog"
+                onClick={() => choose("package")}
+              >
+                Change
+              </Button>
+            )}
+          </header>
+          {packageId ? (
+            <div className="inquiry-inline-tile">
+              <InquiryCatalogThumbnail
+                key={`${item.id}:${packageId}`}
+                organizerId={organizerId}
+                inquiryId={inquiryId}
+                eventDayId={item.id}
+                id={packageId}
+                kind="package"
+                name={packageName ?? ""}
+                item={catalog[packageId]}
+              />
+              <strong>{packageName}</strong>
+            </div>
+          ) : editable ? (
+            <Button
+              variant="secondary"
+              className="inquiry-inline-empty-tile"
+              icon="plus"
+              ref={packageButton}
+              aria-haspopup="dialog"
+              onClick={() => choose("package")}
+            >
+              Add package
+              <CatalogExamples
+                organizerId={organizerId}
+                inquiryId={inquiryId}
+                kind="package"
+              />
+            </Button>
+          ) : (
+            <p>No package selected</p>
+          )}
+        </section>
+
         <section>
           <header hidden={editable && !venueName}>
             <h3>Venue</h3>
@@ -760,7 +832,10 @@ export function InquiryInlinePlanning({
               aria-label="Selected services"
             >
               {services.map((service) => (
-                <li key={serviceKey(service)} className="inquiry-inline-tile">
+                <li
+                  key={`${item.id}:${serviceKey(service)}`}
+                  className="inquiry-inline-tile inquiry-inline-service"
+                >
                   <InquiryCatalogThumbnail
                     organizerId={organizerId}
                     inquiryId={inquiryId}
@@ -785,6 +860,38 @@ export function InquiryInlinePlanning({
                     )}
                   </span>
                   {editable && (
+                    <div className="inquiry-inline-service-fields">
+                      <ServiceHours
+                        service={service}
+                        onChange={(hours) =>
+                          edit(item.id, {
+                            services: {
+                              ...draft?.fields.services,
+                              [serviceKey(service)]: {
+                                ...service,
+                                requestedHours: hours,
+                              },
+                            },
+                          })
+                        }
+                      />
+                      <ServicePax
+                        service={service}
+                        onChange={(pax) =>
+                          edit(item.id, {
+                            services: {
+                              ...draft?.fields.services,
+                              [serviceKey(service)]: {
+                                ...service,
+                                requestedPax: pax,
+                              },
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                  {editable && (
                     <Button
                       variant="plain"
                       size="icon"
@@ -799,38 +906,6 @@ export function InquiryInlinePlanning({
                         });
                         focusPicker("service");
                       }}
-                    />
-                  )}
-                  {editable && (
-                    <ServiceHours
-                      service={service}
-                      onChange={(hours) =>
-                        edit(item.id, {
-                          services: {
-                            ...draft?.fields.services,
-                            [serviceKey(service)]: {
-                              ...service,
-                              requestedHours: hours,
-                            },
-                          },
-                        })
-                      }
-                    />
-                  )}
-                  {editable && (
-                    <ServicePax
-                      service={service}
-                      onChange={(pax) =>
-                        edit(item.id, {
-                          services: {
-                            ...draft?.fields.services,
-                            [serviceKey(service)]: {
-                              ...service,
-                              requestedPax: pax,
-                            },
-                          },
-                        })
-                      }
                     />
                   )}
                 </li>
@@ -1199,24 +1274,37 @@ export function InquiryInlinePlanning({
                 dayLabel={dateLabel(day.date)}
                 onClose={() => setPicker(undefined)}
                 daySelection={
-                  picker.kind === "venue"
+                  picker.kind !== "service"
                     ? {
-                        kind: "venue",
-                        selectedId: venue.venueId,
+                        kind: picker.kind,
+                        selectedId:
+                          picker.kind === "venue"
+                            ? venue.venueId
+                            : (draft?.fields.package ?? day).packageId,
                         select: (item) => {
                           rememberItems([item]);
 
-                          if (venue.venueId !== item.id) {
+                          if (picker.kind === "venue") {
+                            if (venue.venueId !== item.id)
+                              edit(day.id, {
+                                venue: {
+                                  venueId: item.id,
+                                  venueName: item.name,
+                                },
+                              });
+                          } else if (
+                            (draft?.fields.package ?? day).packageId !== item.id
+                          ) {
                             edit(day.id, {
-                              venue: {
-                                venueId: item.id,
-                                venueName: item.name,
+                              package: {
+                                packageId: item.id,
+                                packageName: item.name,
                               },
                             });
                           }
 
                           setPicker(undefined);
-                          focusPicker("venue");
+                          focusPicker(picker.kind);
                         },
                       }
                     : {

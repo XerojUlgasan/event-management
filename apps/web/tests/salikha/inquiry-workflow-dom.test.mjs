@@ -16,6 +16,7 @@ const secondDayId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
 const addedDayId = "edc20133-eb68-40bf-8a98-a3d175a0416a";
 const venueId = "402e6d55-9d7e-41c5-adb2-c40783b92839";
 const serviceId = "743eca12-23a4-48de-b293-ba4ceaaccf09";
+const packageId = "b4a9302f-405c-4f05-b1c5-b8d14c716d19";
 const bookingRevision = "2026-12-06T02:00:00.000001Z";
 
 test("inquiry Overview and Planning workflows", async (t) => {
@@ -231,6 +232,14 @@ test("inquiry Overview and Planning workflows", async (t) => {
         photoUrl: null,
         summary: null,
       }),
+      package: inquiryCatalogItemSchema.parse({
+        id: packageId,
+        kind: "package",
+        name: "Lakeside Celebration",
+        organizerName: "Test organizer",
+        photoUrl: null,
+        summary: null,
+      }),
     };
 
     const requests = [];
@@ -252,7 +261,12 @@ test("inquiry Overview and Planning workflows", async (t) => {
           : null,
         replacementEventDayId: null,
         venueName: day.venueId === venueId ? "Lakeside Hall" : null,
-        packageName: null,
+        packageName:
+          day.packageId === packageId
+            ? "Lakeside Celebration"
+            : day.packageId === prior.packageId
+              ? prior.packageName
+              : null,
         packageMaxGuests: null,
         updatedAt: bookingRevision,
         services: (day.services ?? []).map((service) => ({
@@ -919,6 +933,150 @@ test("inquiry Overview and Planning workflows", async (t) => {
         );
         assert.equal(state.days[1].venueId, plannedDay.venueId);
         assert.equal(state.days[1].services.length, 1);
+      },
+    );
+
+    await t.test(
+      "the package and service rows follow the selected day",
+      async () => {
+        const packageDay = {
+          ...plannedDay,
+          packageId: "a4a9302f-405c-4f05-b1c5-b8d14c716d19",
+          packageName: "Garden Wedding Reception",
+        };
+        const plainDay = {
+          ...plannedDay,
+          id: secondDayId,
+          date: "2099-03-07",
+          startsAt: "2099-03-07T01:00:00Z",
+          endsAt: "2099-03-07T10:30:00Z",
+          endDate: "2099-03-07",
+          venueName: "Garden Hall Annex",
+        };
+
+        const field = (label) => {
+          const item = [...editor().querySelectorAll("label")].find((node) =>
+            node.textContent.startsWith(`${label} for On-site coordinator`),
+          );
+
+          assert.ok(item, `Missing ${label} field`);
+
+          return find("input", item);
+        };
+
+        const blur = (input) =>
+          act(async () =>
+            input.dispatchEvent(new Event("focusout", { bubbles: true })),
+          );
+
+        await reset({ days: [packageDay, plainDay] });
+        assert.match(editor().textContent, /Garden Wedding Reception/);
+        assert.equal(field("Hours").value, "4");
+
+        // An invalid entry stays with the day it was typed on.
+        await changeClock(field("Hours"), "-1");
+        await blur(field("Hours"));
+        assert.match(editor().textContent, /Enter hours above 0/);
+        await selectDay(plainDay.date);
+        assert.ok(button("Add package", editor()));
+        assert.match(editor().textContent, /Garden Hall Annex/);
+        assert.doesNotMatch(
+          editor().textContent,
+          /Garden Wedding Reception|Enter hours above 0/,
+        );
+        assert.equal(field("Hours").value, "4");
+
+        await changeClock(field("Hours"), "6");
+        await blur(field("Hours"));
+        await waitForAutoSave();
+        await changeClock(field("Guests"), "18");
+        await blur(field("Guests"));
+        await waitForAutoSave();
+        assert.equal(requests.length, 2);
+        assert.equal(requests.at(-1).action.eventDayId, secondDayId);
+        assert.deepEqual(requests.at(-1).action.day.services, [
+          {
+            serviceId: existingService.serviceId,
+            requestedHours: 6,
+            requestedPax: 18,
+          },
+        ]);
+
+        key++;
+        await render();
+        assert.equal(field("Hours").value, "4");
+        await selectDay(plainDay.date);
+        assert.equal(field("Hours").value, "6");
+        assert.equal(field("Guests").value, "18");
+
+        await reset({
+          terminalState: "closed",
+          closedAt: bookingRevision,
+          days: [packageDay, { ...plainDay, services: [] }],
+        });
+        assert.match(
+          editor().textContent,
+          /Garden Wedding Reception.*Garden Hall.*On-site coordinator4 hours/,
+        );
+        assert.ok(!editor().querySelector('input[type="number"]'));
+        await selectDay(plainDay.date);
+        assert.match(
+          editor().textContent,
+          /No package selected.*Services.*Not requested/,
+        );
+      },
+    );
+
+    await t.test(
+      "one tap adds or changes the package on the selected day and a failed save retries",
+      async () => {
+        const savedPackageId = "a4a9302f-405c-4f05-b1c5-b8d14c716d19";
+        await reset({
+          days: [
+            plannedDay,
+            {
+              ...plannedDay,
+              id: secondDayId,
+              date: "2099-03-07",
+              startsAt: "2099-03-07T01:00:00Z",
+              endsAt: "2099-03-07T10:30:00Z",
+              endDate: "2099-03-07",
+              packageId: savedPackageId,
+              packageName: "Garden Wedding Reception",
+            },
+          ],
+        });
+        await click("Add package", editor());
+        failNextWrite = true;
+        await click("Lakeside Celebration", dialog("Choose a package"));
+        assert.ok(!container.querySelector("dialog"));
+        await waitForAutoSave();
+        assert.match(editor().textContent, /Day changes are still unsaved/);
+        assert.match(editor().textContent, /Lakeside Celebration/);
+        assert.ok(document.activeElement === button("Change package"));
+        await click("Retry save", editor());
+        await waitForAutoSave();
+        assert.deepEqual(requests[0], requests[1]);
+        assert.deepEqual(requests[1].action, {
+          kind: "save_day",
+          eventDayId: dayId,
+          day: { ...plannedDayWrite, packageId },
+        });
+        assert.equal(state.days[1].packageId, savedPackageId);
+
+        await selectDay("2099-03-07");
+        assert.match(editor().textContent, /Garden Wedding Reception/);
+        await click("Change package", editor());
+        await click("Lakeside Celebration", dialog("Choose a package"));
+        await waitForAutoSave();
+        assert.equal(requests.length, 3);
+        assert.equal(requests[2].action.eventDayId, secondDayId);
+        assert.equal(requests[2].action.day.packageId, packageId);
+
+        await click("Change package", editor());
+        await click("Lakeside Celebration", dialog("Choose a package"));
+        await waitForAutoSave();
+        assert.equal(requests.length, 3);
       },
     );
 

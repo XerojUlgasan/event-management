@@ -5,7 +5,7 @@ import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalo
 import { ClockField, durations, CatalogExamples } from "./InquiryDayFields";
 import "../../../../styles/workspaces/organizer/inquiry-day-editor.css";
 import { useEffect, useState, type ReactNode, type SubmitEvent } from "react";
-import { Button, FormField, Input } from "@event-management/ui";
+import { Button, FormField, Input, InputGroup } from "@event-management/ui";
 import { BookingNoteField } from "../../../booking-requests/BookingNoteField";
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
@@ -510,58 +510,72 @@ export function InquiryDayEditor({
                     item={catalog[service.serviceId]}
                   />
                   <strong>{service.name}</strong>
-                  <FormField label="Hours">
-                    {(props) => (
-                      <Input
-                        {...props}
-                        type="number"
-                        min="0"
-                        step="any"
-                        max={MAX_BOOKING_ADDON_HOURS}
-                        value={service.requestedHours ?? ""}
-                        onChange={(event) => {
-                          const value =
-                            event.target.value === ""
-                              ? null
-                              : event.target.valueAsNumber;
-                          setServices((current) =>
-                            current.map((item) =>
-                              item.serviceId === service.serviceId
-                                ? { ...item, requestedHours: value }
-                                : item,
-                            ),
-                          );
-                          setVerified({});
-                        }}
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="Pax">
-                    {(props) => (
-                      <Input
-                        {...props}
-                        type="number"
-                        min="1"
-                        step="1"
-                        max="2147483647"
-                        value={service.requestedPax ?? ""}
-                        onChange={(event) => {
-                          const value =
-                            event.target.value === ""
-                              ? null
-                              : event.target.valueAsNumber;
-                          setServices((current) =>
-                            current.map((item) =>
-                              item.serviceId === service.serviceId
-                                ? { ...item, requestedPax: value }
-                                : item,
-                            ),
-                          );
-                          setVerified({});
-                        }}
-                      />
-                    )}
-                  </FormField>
+                  <div className="inquiry-inline-service-fields">
+                    <FormField
+                      label={`Hours for ${service.name}`}
+                      className="inquiry-inline-service-field"
+                    >
+                      {(props) => (
+                        <InputGroup trailing={<span>hrs</span>}>
+                          <Input
+                            {...props}
+                            variant="plain"
+                            type="number"
+                            min="0"
+                            step="any"
+                            max={MAX_BOOKING_ADDON_HOURS}
+                            value={service.requestedHours ?? ""}
+                            onChange={(event) => {
+                              const value =
+                                event.target.value === ""
+                                  ? null
+                                  : event.target.valueAsNumber;
+                              setServices((current) =>
+                                current.map((item) =>
+                                  item.serviceId === service.serviceId
+                                    ? { ...item, requestedHours: value }
+                                    : item,
+                                ),
+                              );
+                              setVerified({});
+                            }}
+                          />
+                        </InputGroup>
+                      )}
+                    </FormField>
+                    <FormField
+                      label={`Guests for ${service.name}`}
+                      className="inquiry-inline-service-field"
+                    >
+                      {(props) => (
+                        <InputGroup trailing={<span>guests</span>}>
+                          <Input
+                            {...props}
+                            variant="plain"
+                            type="number"
+                            min="1"
+                            step="1"
+                            max="2147483647"
+                            value={service.requestedPax ?? ""}
+                            onChange={(event) => {
+                              const value =
+                                event.target.value === ""
+                                  ? null
+                                  : event.target.valueAsNumber;
+                              setServices((current) =>
+                                current.map((item) =>
+                                  item.serviceId === service.serviceId
+                                    ? { ...item, requestedPax: value }
+                                    : item,
+                                ),
+                              );
+                              setVerified({});
+                            }}
+                          />
+                        </InputGroup>
+                      )}
+                    </FormField>
+                  </div>
                   <BookingNoteField
                     subject={service.name}
                     name={`service-note-${service.serviceId}`}

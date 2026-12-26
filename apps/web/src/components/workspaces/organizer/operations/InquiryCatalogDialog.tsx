@@ -32,7 +32,7 @@ const kinds = [
 
 type DaySelection =
   | {
-      kind: "venue";
+      kind: "venue" | "package";
       selectedId: string | null;
       select: (item: InquiryCatalogItem) => void;
     }
@@ -168,7 +168,7 @@ export function InquiryCatalogDialog({
   const response = result?.key === key ? result : undefined;
 
   function chooseItem(item: InquiryCatalogItem) {
-    if (daySelection?.kind === "venue") {
+    if (daySelection && daySelection.kind !== "service") {
       daySelection.select(item);
     } else if (serviceSelection) {
       setSelectedServices((previous) => {
@@ -190,9 +190,9 @@ export function InquiryCatalogDialog({
     <Dialog
       title={
         daySelection
-          ? daySelection.kind === "venue"
-            ? "Choose a venue"
-            : "Choose services"
+          ? daySelection.kind === "service"
+            ? "Choose services"
+            : `Choose a ${daySelection.kind}`
           : pickKind
             ? `Choose a catalog ${pickKind}`
             : "Share from catalog"
@@ -258,9 +258,7 @@ export function InquiryCatalogDialog({
                 <FormField
                   label={
                     daySelection
-                      ? daySelection.kind === "venue"
-                        ? "Search venues"
-                        : "Search services"
+                      ? `Search ${daySelection.kind}s`
                       : "Find a published listing"
                   }
                 >
@@ -307,7 +305,7 @@ export function InquiryCatalogDialog({
                     >
                       {response.data.items.map((item) => {
                         const selected =
-                          daySelection?.kind === "venue"
+                          daySelection && daySelection.kind !== "service"
                             ? daySelection.selectedId === item.id
                             : selectedServices.has(item.id);
 
@@ -341,9 +339,9 @@ export function InquiryCatalogDialog({
                                   name={
                                     selected
                                       ? "check"
-                                      : daySelection.kind === "venue"
-                                        ? "chevron"
-                                        : "plus"
+                                      : daySelection.kind === "service"
+                                        ? "plus"
+                                        : "chevron"
                                   }
                                   size={17}
                                 />
