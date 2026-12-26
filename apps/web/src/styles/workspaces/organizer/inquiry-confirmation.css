@@ -4,6 +4,15 @@
   justify-items: start;
 }
 
+.inquiry-confirmation
+  .booking-summary-layout:has(> .booking-confirmation-main:only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.booking-confirmation-main:has(> .booking-confirmation-blockers) {
+  gap: 10px;
+}
+
 .booking-confirmation-heading {
   display: flex;
   align-items: center;
@@ -30,6 +39,16 @@
   align-items: center;
   gap: 8px;
   padding: 12px;
+}
+
+.booking-confirmation-blockers .button {
+  flex: none;
+}
+
+@media (max-width: 570px) {
+  .booking-confirmation-blockers li {
+    flex-wrap: wrap;
+  }
 }
 
 @media (min-width: 741px) {

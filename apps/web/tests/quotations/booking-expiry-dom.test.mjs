@@ -215,8 +215,10 @@ test("outdated quote remains visible and its replacement retains booking terms",
     ),
   );
   assert.match(
-    document.body.textContent,
-    /This quotation no longer matches your booking/,
+    document.querySelector(
+      ".quotation-offer-header + .quotation-outdated-notice",
+    ).textContent,
+    /The organizer will send a new one/,
   );
   assert.doesNotMatch(document.body.textContent, /Expired/);
   assert.equal(

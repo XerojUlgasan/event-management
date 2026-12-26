@@ -222,6 +222,12 @@ test("booking blockers link to the exact planning day or Quotes", async () => {
     assert.match(host.textContent, /Send the booking quotation\./);
     assert.ok(!host.querySelector(".booking-side-summary"));
     assert.ok(!host.textContent.includes("Confirm booking"));
+    assert.equal(
+      host.querySelectorAll(
+        ".booking-confirmation-blockers.quotation-day-list > li > .button-secondary.button-size-small",
+      ).length,
+      2,
+    );
     await act(async () => {
       for (const button of host.querySelectorAll("button")) button.click();
     });

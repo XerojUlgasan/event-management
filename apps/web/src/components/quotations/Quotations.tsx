@@ -407,6 +407,13 @@ function Offer({
             </div>
             {versionControl}
           </header>
+          {outdated && (
+            <p className="quotation-changes-copy quotation-outdated-notice">
+              {admin
+                ? "The booking changed after this quotation was sent. Send an updated quotation."
+                : "The booking changed after this quotation was sent. The organizer will send a new one."}
+            </p>
+          )}
           <div className="quotation-day-list">
             {q.days.map((d, index) => {
               const status =
@@ -488,13 +495,7 @@ function Offer({
           )}
           {old ? (
             <p>Only the latest version can receive a response.</p>
-          ) : outdated ? (
-            <p>
-              {admin
-                ? "The booking changed after this quotation was sent. Send an updated quotation."
-                : "This quotation no longer matches your booking. Wait for an updated quotation from your organizer."}
-            </p>
-          ) : expired ? (
+          ) : outdated ? null : expired ? (
             <p>This quotation has expired. A new version is needed.</p>
           ) : q.canWithdraw ? (
             <p>

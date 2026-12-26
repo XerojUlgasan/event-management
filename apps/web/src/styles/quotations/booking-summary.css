@@ -179,6 +179,14 @@
   font-size: 13px;
 }
 
+.quotation-outdated-notice {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
 .quotation-changes-copy p,
 .quotation-offer-main .bq-terms p {
   margin: 4px 0 0;

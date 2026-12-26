@@ -93,7 +93,7 @@ export default function InquiryConfirmationPanel({
               ) : null}
             </header>
             {!booked && data.blockers.length > 0 && (
-              <ul className="booking-confirmation-blockers">
+              <ul className="booking-confirmation-blockers quotation-day-list">
                 {data.blockers.map((blocker, index) => {
                   const planning =
                     blocker.kind === "planning" || blocker.kind === "day";
@@ -102,7 +102,8 @@ export default function InquiryConfirmationPanel({
                     <li key={`${blocker.kind}:${blocker.eventDayId}:${index}`}>
                       <span>{blocker.message}</span>
                       <Button
-                        variant="link"
+                        variant="secondary"
+                        size="small"
                         onClick={() => {
                           if (planning)
                             onOpenPlanning(blocker.eventDayId ?? undefined);
