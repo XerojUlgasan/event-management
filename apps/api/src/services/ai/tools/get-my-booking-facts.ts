@@ -144,7 +144,7 @@ export function createGetBookingDetailsTool(context: BookingFactToolContext) {
     ...context,
     toolName: "getBookingDetails",
     description:
-      "Read the submitted booking details and latest customer-visible status change for the current conversation. Takes no arguments; the server supplies customer and conversation scope. Returns the current request, day-specific selections and the latest status change or null. Use getMyPackage for package details. no_linked_request is a normal outcome. Event days show the current plan and each day's status. Requested rows remain in planning. Use the booking_confirmed milestone to identify a confirmation. A cancelled status takes precedence over the previous confirmation.",
+      "Read the submitted booking details and latest customer-visible status change for the current conversation. Takes no arguments; the server supplies customer and conversation scope. Returns the current request, day-specific selections and the latest status change or null. Use getMyPackage for package details. no_linked_request is a normal outcome. Event days show the current plan and each day's status. Requested days remain in planning. Declined days include the organizer's reason. Scheduled days report their agreed quotation version and amount when available. Use the saved day status for the current schedule.",
     read: getBookingDetailsService,
     audit: (result) =>
       result.status === "found" && "latestChange" in result

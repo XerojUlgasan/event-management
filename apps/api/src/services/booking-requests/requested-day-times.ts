@@ -2,10 +2,6 @@ import {
   zonedFormat,
   zonedPartValues,
 } from "@event-management/contracts/calendar-date";
-import {
-  hasDayVenue,
-  type InquiryDayCheckGroup,
-} from "@event-management/contracts/inquiry-workflow";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 
 export function localParts(instant: Date, timeZone: string) {
@@ -132,11 +128,8 @@ export function submittedDayTimesError(
 }
 
 export function requestedDayReadinessError(
-  day: Pick<BookingEventDay, "date" | "startsAt" | "endsAt" | "venueId"> & {
-    services: readonly unknown[];
-  },
+  day: Pick<BookingEventDay, "date" | "startsAt" | "endsAt">,
   timeZone: string,
-  group: InquiryDayCheckGroup = "date_and_crew",
 ) {
   if (!day.startsAt) return "Enter the start time.";
 
@@ -150,11 +143,6 @@ export function requestedDayReadinessError(
   );
 
   if (invalidTimes) return `${invalidTimes}.`;
-
-  if (group === "venue_and_setup" && !hasDayVenue(day))
-    return "Choose a venue.";
-
-  if (group === "services" && !day.services.length) return "Choose a service.";
 
   return null;
 }

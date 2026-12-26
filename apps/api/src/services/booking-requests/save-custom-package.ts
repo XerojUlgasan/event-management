@@ -36,7 +36,6 @@ import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalo
 import { readCatalogMediaService } from "../catalog-media/read-catalog-media.js";
 import { putCatalogMedia } from "../../utils/catalog-media-storage.js";
 import { serviceError } from "../../utils/service-result.js";
-import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 
 const error = (message: string, status: 400 | 404 | 409 | 502) =>
   serviceError(message, status);
@@ -375,8 +374,6 @@ export async function saveCustomPackageService(
               ],
             });
           }
-
-          await refreshInquiryCheckStaleness(trx, id);
         }
       }
 

@@ -51,6 +51,16 @@ const confirmed = sql<boolean>`exists (
         and brief.booking_request_id = booking_requests.id
         and brief.organizer_id = booking_requests.organizer_id
     )))
+) and not exists (
+  select 1 from booking_quotations quote
+  where quote.booking_request_id = booking_requests.id
+    and quote.status = 'sent' and quote.customer_response = 'accepted'
+    and quote.withdrawn_at is null
+    and not exists (
+      select 1 from inquiry_event_briefs brief
+      join event_days_quotations section on section.id = brief.quotation_id
+      where section.booking_quotation_id = quote.id
+    )
 )`;
 
 export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {

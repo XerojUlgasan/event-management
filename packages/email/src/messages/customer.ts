@@ -354,3 +354,36 @@ export function consultationCancelled(
     note: "To arrange another time, send a message in your booking chat.",
   });
 }
+
+export function bookingConfirmed(i: CustomerFields<"date" | "eventType">) {
+  return customer(i, {
+    subject: `Confirmed: your ${event(i.eventType)} booking`,
+    previewText: `${i.organizerName} confirmed your booking.`,
+    status: { label: "Booking confirmed", tone: "success" },
+    heading: "Your booking is confirmed",
+    paragraphs: [
+      `${i.organizerName} scheduled the event days in your accepted quotation.`,
+    ],
+    details: [row("Event", i.eventType), row("Event days", i.date)],
+    button: booking,
+    note: "Open your booking to see the schedule for each day.",
+  });
+}
+
+export function eventDayDeclined(
+  i: CustomerFields<"date" | "eventType" | "reason" | "shortDate">,
+) {
+  return customer(i, {
+    subject: `Update on your ${event(i.eventType)} request for ${i.shortDate}`,
+    previewText: `${i.organizerName} declined this requested day.`,
+    status: { label: "Event day declined", tone: "danger" },
+    heading: "A requested event day was declined",
+    paragraphs: [
+      `${i.organizerName} is unable to take your booking on the date below.`,
+    ],
+    details: [row("Event", i.eventType), row("Declined date", i.date)],
+    quote: { label: "Reason", text: i.reason },
+    button: booking,
+    note: chat,
+  });
+}

@@ -41,9 +41,12 @@ function selections(category: Collection) {
     join ${sql.table(selection)} s on s.event_day_id = d.id
     join ${sql.table(category)} item on item.id = ${sql.ref("s." + key)}
       and item.organizer_id = b.organizer_id
-    left join inquiry_event_briefs brief on brief.event_day_id=d.id
+    left join lateral (
+      select * from inquiry_event_briefs history where history.event_day_id=d.id
+      order by history.confirmed_at desc, history.id desc limit 1
+    ) brief on true
       and brief.booking_request_id=b.id and brief.organizer_id=b.organizer_id
-    where d.status <> 'moved'`;
+    where d.status not in ('moved', 'declined')`;
 }
 
 export async function getOrganizerOverview(

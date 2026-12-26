@@ -12,6 +12,7 @@ import {
 import { sql, type Transaction } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import {
+  findAgreedQuotation,
   findLatestSentQuotation,
   quotationItemAmount,
 } from "../../data/quotations/find-quotation.js";
@@ -220,6 +221,7 @@ export async function dailyBasis(
     .select([
       "b.organizer_id",
       "b.customer_id",
+      "b.time_zone",
       "b.status as booking_status",
       "b.submitted_at",
       "w.closed_at as workflow_closed_at",
@@ -346,8 +348,8 @@ export async function dailyBasis(
     day: {
       id: day.id,
       date: day.event_date_text,
-      revision: day.revision,
-      status: day.status,
+      timeZone: day.time_zone,
+      notes: day.notes,
       guestCount: day.guest_count,
       setup: day.setup,
       startsAt: day.starts_at,
@@ -400,6 +402,10 @@ export async function dailyBasis(
   };
 
   const offer = await findLatestSentQuotation(db, dayId);
+  const agreed =
+    day.status === "scheduled"
+      ? await findAgreedQuotation(db, dayId)
+      : undefined;
 
   const draft = await db
     .selectFrom("event_days_quotations as q")
@@ -419,12 +425,16 @@ export async function dailyBasis(
     pkg,
     venue,
     services,
-    items,
+    items:
+      agreed?.items.map(({ amountMinor: _amountMinor, ...item }) => item) ??
+      items,
+    catalogItems: items,
     serviceLines,
+    agreed,
     offer,
     draft,
     scopeRevision: hash(scope),
-    pricingRevision: hash(pricing),
+    pricingRevision: hash(agreed ? { agreed: agreed.id } : pricing),
   };
 }
 
@@ -437,7 +447,7 @@ export function validateBasis(
   if (
     basis.day.workflow_closed_at !== null ||
     ["cancelled", "declined"].includes(basis.day.booking_status) ||
-    basis.day.status !== "requested"
+    !["requested", "scheduled"].includes(basis.day.status)
   )
     return serviceError("This event day is closed for quotation", 409);
 
@@ -457,22 +467,31 @@ export function validateBasis(
       409,
     );
 
-  if (
-    basis.pkg?.archived_at ||
-    basis.venue?.archived_at ||
-    basis.services.some((s) => s.archived_at)
-  )
+  return validateQuotationSelection(basis, input.items);
+}
+
+function unavailableQuotationSelection(basis: DailyBasis) {
+  return Boolean(
+    !basis.agreed &&
+    (basis.pkg?.archived_at ||
+      basis.venue?.archived_at ||
+      basis.services.some((service) => service.archived_at)),
+  );
+}
+
+export function validateQuotationSelection(
+  basis: DailyBasis,
+  items: QuotationItemInput[],
+) {
+  if (unavailableQuotationSelection(basis))
     return serviceError("A selected catalog item is unavailable", 409);
 
-  const key = (i: QuotationItemInput) =>
-    `${i.type}:${i.packageId ?? i.venueId ?? i.serviceId ?? ""}`;
-
-  const selected = basis.items.map(key).sort();
-
-  const supplied = input.items
-    .filter((i) => i.type !== "fee" && i.type !== "discount")
-    .map(key)
-    .sort();
+  const key = (item: QuotationItemInput) =>
+    `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId ?? ""}`;
+  const catalogLine = (item: QuotationItemInput) =>
+    item.type === "package" || item.type === "venue" || item.type === "service";
+  const selected = basis.items.filter(catalogLine).map(key).sort();
+  const supplied = items.filter(catalogLine).map(key).sort();
 
   if (JSON.stringify(selected) !== JSON.stringify(supplied))
     return serviceError(
@@ -480,45 +499,45 @@ export function validateBasis(
       400,
     );
 
-  for (const item of input.items) {
-    if (item.type === "service") {
-      const line = basis.serviceLines.get(item.serviceId);
-
-      if (line && !line.ok) return serviceError(line.message, 400);
-    }
-
-    if (
-      item.type === "service" &&
-      item.totalHours !== null &&
-      item.totalHours <= 0
-    )
-      return serviceError(`Enter positive whole hours for ${item.name}`, 400);
-
+  for (const item of items) {
     if (item.fixedPriceMinor === null)
       return serviceError(
         `Set a fixed price for ${item.name} before saving`,
         400,
       );
 
+    if (!catalogLine(item)) continue;
+
     const original = basis.items.find(
       (selected) => key(selected) === key(item),
     );
+    const matches = (line: QuotationItemInput | undefined) =>
+      line?.fixedPriceMinor === item.fixedPriceMinor &&
+      line?.totalHours === item.totalHours;
 
-    if (
-      original &&
-      (item.fixedPriceMinor !== original.fixedPriceMinor ||
-        item.totalHours !== original.totalHours)
-    )
-      return serviceError(
-        `Pricing for ${item.name} must match the selected event day`,
-        400,
+    if (matches(original)) continue;
+
+    if (basis.agreed) {
+      const current = basis.catalogItems.find(
+        (selected) => key(selected) === key(item),
       );
+      const archived =
+        (item.type === "package" && basis.pkg?.archived_at) ||
+        (item.type === "venue" && basis.venue?.archived_at) ||
+        basis.services.some(
+          ({ id, archived_at }) => id === item.serviceId && archived_at,
+        );
+      if (!archived && matches(current)) continue;
+    } else if (item.type === "service") {
+      const line = basis.serviceLines.get(item.serviceId);
 
-    if (original?.fixedPriceMinor === null && item.fixedPriceMinor === 0)
-      return serviceError(`Set a price for ${item.name} before saving`, 400);
+      if (line && !line.ok) return serviceError(line.message, 400);
+    }
 
-    if (item.type !== "service" && item.totalHours !== null)
-      return serviceError(`Invalid pricing for ${item.name}`, 400);
+    return serviceError(
+      `Pricing for ${item.name} must match the selected event day`,
+      400,
+    );
   }
 
   return null;
@@ -586,6 +605,23 @@ export async function writeDraft(
       input.items.flatMap((item) => {
         if (item.type !== "service") return [];
 
+        const agreedLine = basis.agreed?.items.find(
+          (line) =>
+            line.serviceId === item.serviceId &&
+            line.fixedPriceMinor === item.fixedPriceMinor,
+        );
+        const key = `service:${item.serviceId}`;
+
+        if (agreedLine) {
+          const pricing = basis.agreed?.day_snapshot as {
+            servicePricing?: Record<string, ServiceBreakdown>;
+          };
+
+          return pricing.servicePricing?.[key]
+            ? [[key, pricing.servicePricing[key]]]
+            : [];
+        }
+
         const line = basis.serviceLines.get(item.serviceId);
 
         return line?.ok ? [[`service:${item.serviceId}`, line.breakdown]] : [];
@@ -630,10 +666,12 @@ export async function writeDraft(
     .execute();
 
   const canonical = new Map(
-    basis.items.map((item) => [
-      `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
-      item,
-    ]),
+    basis.items
+      .filter((item) => item.type !== "fee" && item.type !== "discount")
+      .map((item) => [
+        `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
+        item,
+      ]),
   );
 
   if (input.items.length)
