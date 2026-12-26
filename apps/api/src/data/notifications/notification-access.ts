@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
 import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
@@ -34,5 +35,8 @@ export function visibleNotification(userId: string) {
           and inquiry.submitted_at is not null
           and ${hasBookingSubmissionSource("inquiry", "storefront")}
       )
+    when notifications.payload ? 'organizerId'
+    then notifications.payload->>'organizerId' = notifications.organizer_id::text
+      and ${canAdminAccessOrganizer(sql.ref("notifications.organizer_id"), userId)}
     else true end`;
 }

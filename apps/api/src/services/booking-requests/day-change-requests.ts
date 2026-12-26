@@ -13,6 +13,7 @@ import {
   sourceDayRevision,
 } from "../../data/booking-requests/day-change-requests.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import type { DB } from "../../db/types.js";
 import { applyInquiryDayAction } from "./inquiry-day-actions.js";
 import { recordApprovedChange } from "./inquiry-workflow.js";
@@ -74,7 +75,7 @@ export async function submitDayChangeRequest(
   return db.transaction().execute(async (trx) => {
     const booking = await trx
       .selectFrom("booking_requests")
-      .select("id")
+      .select(["id", "organizer_id"])
       .where("id", "=", bookingId)
       .where("customer_id", "=", customerId)
       .where("submitted_at", "is not", null)
@@ -123,6 +124,22 @@ export async function submitDayChangeRequest(
     const request = await selectDayChangeRequests(trx)
       .where("r.id", "=", id)
       .executeTakeFirstOrThrow();
+
+    await createNotificationData(
+      trx,
+      { role: "admin", organizerId: booking.organizer_id },
+      id,
+      {
+        type: "day_change_requested",
+        payload: {
+          bookingRequestId: bookingId,
+          organizerId: booking.organizer_id,
+          kind: request.kind,
+          date: request.date,
+          proposedDate: request.proposedDate,
+        },
+      },
+    );
 
     return { request: dayChangeResponse(request), status: 201 as const };
   });
@@ -329,6 +346,23 @@ export async function decideDayChangeRequest(
       })
       .where("id", "=", requestId)
       .execute();
+
+    // An approval already notified the customer about the moved or cancelled day.
+    if (status === "declined" && booking.customer_id)
+      await createNotificationData(
+        trx,
+        { userId: booking.customer_id, organizerId },
+        requestId,
+        {
+          type: "day_change_declined",
+          payload: {
+            bookingRequestId: booking.id,
+            kind: request.kind,
+            date: request.date,
+            proposedDate: request.proposedDate,
+          },
+        },
+      );
 
     return {
       request: dayChangeResponse(await query.executeTakeFirstOrThrow()),

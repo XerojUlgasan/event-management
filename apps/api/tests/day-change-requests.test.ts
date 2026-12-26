@@ -291,6 +291,27 @@ function persistedDay(id: string) {
     .executeTakeFirstOrThrow();
 }
 
+/** Saved notifications for a booking, each with its email record and send job. */
+async function notified(bookingId: string) {
+  const { rows } = await pool.query<{
+    type: string;
+    payload: Record<string, unknown>;
+  }>(
+    `select n.type, n.payload from notifications n
+      join notification_emails e on e.notification_id = n.id
+      join background_jobs j on j.type = 'send_notification_email'
+        and j.dedupe_key = n.id::text and j.organizer_id = n.organizer_id
+      where n.payload->>'bookingRequestId' = $1
+      order by n.created_at`,
+    [bookingId],
+  );
+
+  return rows.map(({ type, payload: { bookingRequestId: _id, ...rest } }) => ({
+    type,
+    ...rest,
+  }));
+}
+
 async function activeSchedule(manager: string) {
   const body = await json<{ eventDays: { id: string }[] }>(
     await call("/organizer-operations/schedule?month=2027-03-01", manager),
@@ -409,6 +430,23 @@ test("only the booking customer submits and only the scoped manager decides; can
   ]);
   assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
   assert.equal((await selections(f.booking)).length, 1);
+  // Repeated submits and approvals add nothing. Approval sends only the day change.
+  assert.deepEqual(await notified(f.booking), [
+    {
+      type: "day_change_requested",
+      organizerId: f.id,
+      kind: "cancel",
+      date: "2027-03-13",
+      proposedDate: null,
+    },
+    {
+      type: "event_day_updated",
+      eventDayId: f.day,
+      change: "cancelled",
+      date: "2027-03-13",
+      previousDate: null,
+    },
+  ]);
 });
 
 test("decline preserves the scheduled day and a new request can be submitted", async () => {
@@ -423,6 +461,11 @@ test("decline preserves the scheduled day and a new request can be submitted", a
     200,
   );
   assert.equal(closed.status, "declined");
+  await request(await call(f.decision(pending.id), f.manager, decline), 200);
+  assert.deepEqual(
+    (await notified(f.booking)).map(({ type }) => type),
+    ["day_change_requested", "day_change_declined"],
+  );
   assert.deepEqual(await persistedDay(f.day), original);
   const next = await request(await call(f.submit, f.customer, cancel), 201);
   assert.notEqual(next.id, pending.id);

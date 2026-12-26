@@ -435,6 +435,23 @@ const actionPayload = (
   action,
 });
 
+async function customerNotifications(bookingId: string) {
+  const { rows } = await pool.query<{
+    type: string;
+    payload: Record<string, unknown>;
+  }>(
+    `select n.type, n.payload from notifications n
+      join notification_emails e on e.notification_id = n.id
+      join booking_requests b on b.id = (n.payload->>'bookingRequestId')::uuid
+        and b.customer_id = n.recipient_user_id
+      where b.id = $1 and n.type <> 'quotation_sent'
+      order by n.created_at`,
+    [bookingId],
+  );
+
+  return rows;
+}
+
 test("workflow actions retain private scope and history, serialize retries and deliver public milestones", async () => {
   const business = await organizer("AMAC");
   const otherBusiness = await organizer("Luna Events");
@@ -695,6 +712,28 @@ test("workflow actions retain private scope and history, serialize retries and d
   });
   assert.equal(outcome.followUp?.action, "Confirm access");
   assert.equal(outcome.history[0]?.note, "Private decision");
+  // A replayed schedule and a recorded outcome notify nobody.
+  const consultations = await customerNotifications(inquiryId);
+  assert.deepEqual(
+    consultations.map(({ type, payload }) => [
+      type,
+      payload.change,
+      payload.time,
+      payload.previous,
+    ]),
+    [
+      ["consultation_updated", "scheduled", "10:00", null],
+      ["consultation_updated", "scheduled", "11:00", null],
+      [
+        "consultation_updated",
+        "rescheduled",
+        "15:00",
+        { date: "2099-12-02", time: "10:00" },
+      ],
+      ["consultation_updated", "cancelled", "15:00", null],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(consultations), /Private decision/);
   assert.ok(
     outcome.history[0]?.scope.some((entry) => entry.value === visit.location),
   );
@@ -1521,6 +1560,23 @@ test("day checks, quotation scope and confirmation remain independent across thr
     reason: "Client cancelled",
   });
   assert.equal(state.terminalState, "cancelled");
+  assert.deepEqual(
+    (await customerNotifications(inquiryId)).map(({ type, payload }) => [
+      type,
+      payload.change ?? payload.status,
+      payload.eventDayId,
+    ]),
+    [
+      ["event_day_updated", "confirmed", first.id],
+      ["event_day_updated", "confirmed", second.id],
+      ["event_day_updated", "confirmed", third.id],
+      ["event_day_updated", "postponed", second.id],
+      ["event_day_updated", "moved", original.replacementEventDayId],
+      ["event_day_updated", "cancelled", third.id],
+      ["event_day_updated", "postponed", first.id],
+      ["booking_status_updated", "cancelled", undefined],
+    ],
+  );
   await call("/staff-timeline", 404, replacementLink);
   await call(`${path}/preparation`, 404, owner);
   const briefs = await db

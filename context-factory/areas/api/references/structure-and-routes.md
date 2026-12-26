@@ -19,6 +19,14 @@ For billing changes, start with the [onboarding router](../../../../apps/api/src
 
 Apply the subscription migrations before deploying the Edge bundle. Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching environment. On Supabase, the Xendit callback path is `/functions/v1/api/v1/webhooks/xendit`. Checkout returns use the configured HTTPS `WEB_ORIGIN`. [API environment example](../../../../apps/api/.env.example) · [Callback handler](../../../../apps/api/src/controllers/webhooks/index.ts)
 
+### Notification emails
+
+[createNotificationData](../../../../apps/api/src/data/notifications/create-notification.ts) saves the notification, its email record, and a `send_notification_email` job in the caller's transaction. Call it last, because enqueueing holds the shared queue lock until commit. Organizer emails go only to active managers. Give each change its own source event ID, or the unique constraint drops the later one.
+
+For a new type, update the [notification contract](../../../../packages/contracts/src/notifications.ts), the database enum, the [bell](../../../../apps/web/src/components/notifications/NotificationBell.tsx), and [buildNotificationEmail](../../../../apps/api/src/services/notifications/build-notification-email.ts). Put `organizerId` in organizer payloads, because the bell filter and access rule depend on it. Deploy the web app before the API, because the bell rejects types it does not know.
+
+Sending needs `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `WEB_ORIGIN`. The local worker ignores the saved Resend key. Tests: [notification-emails.test.ts](../../../../apps/api/tests/notification-emails.test.ts)
+
 ## Route verification
 
 Check middleware on both the registering router and the affected operation, including nested routes. Use the [auth and sessions guide](auth-and-sessions.md) for permissions and [API and type synchronization](../../contracts/references/api-type-sync.md) for browser-facing changes. Compare actual success and error responses with OpenAPI.

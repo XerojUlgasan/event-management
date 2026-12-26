@@ -5,6 +5,9 @@ const bookingPayload = {
   bookingRequestId: z.uuid(),
 };
 
+// Organizer notifications name their organizer, so links open its workspace.
+const organizerPayload = { ...bookingPayload, organizerId: z.uuid() };
+
 const bookingRequestCreated = z.strictObject({
   type: z.literal("booking_request_created"),
   payload: z.strictObject({
@@ -33,7 +36,73 @@ const quotationSent = z.strictObject({
 
 const humanReviewRequested = z.strictObject({
   type: z.literal("human_review_requested"),
-  payload: z.strictObject({ conversationId: z.uuid() }),
+  payload: z.strictObject({
+    conversationId: z.uuid(),
+    organizerId: z.uuid().optional(),
+  }),
+});
+
+// Dates are saved with the notification because the booking can change again.
+const eventDayUpdated = z.strictObject({
+  type: z.literal("event_day_updated"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    eventDayId: z.uuid(),
+    change: z.enum(["confirmed", "moved", "postponed", "cancelled"]),
+    date: z.iso.date(),
+    previousDate: z.iso.date().nullable(),
+  }),
+});
+
+const consultationUpdated = z.strictObject({
+  type: z.literal("consultation_updated"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    change: z.enum(["scheduled", "rescheduled", "cancelled"]),
+    kind: z.enum(["call", "visit"]),
+    date: z.iso.date(),
+    time: z.string(),
+    timeZone: z.string(),
+    location: z.string(),
+    previous: z
+      .strictObject({ date: z.iso.date(), time: z.string() })
+      .nullable(),
+  }),
+});
+
+const dayChange = {
+  kind: z.enum(["cancel", "reschedule"]),
+  date: z.iso.date(),
+  proposedDate: z.iso.date().nullable(),
+};
+
+const dayChangeDeclined = z.strictObject({
+  type: z.literal("day_change_declined"),
+  payload: z.strictObject({ ...bookingPayload, ...dayChange }),
+});
+
+const dayChangeRequested = z.strictObject({
+  type: z.literal("day_change_requested"),
+  payload: z.strictObject({ ...organizerPayload, ...dayChange }),
+});
+
+const bookingCancelledByCustomer = z.strictObject({
+  type: z.literal("booking_cancelled_by_customer"),
+  payload: z.strictObject(organizerPayload),
+});
+
+const quotationResponded = z.strictObject({
+  type: z.literal("quotation_responded"),
+  payload: z.strictObject({
+    ...organizerPayload,
+    quotationId: z.uuid(),
+    response: z.enum([
+      "accepted",
+      "changes_requested",
+      "declined",
+      "withdrawn",
+    ]),
+  }),
 });
 
 export const notificationContentSchema = z.discriminatedUnion("type", [
@@ -41,6 +110,12 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   bookingStatusUpdated,
   quotationSent,
   humanReviewRequested,
+  eventDayUpdated,
+  consultationUpdated,
+  dayChangeDeclined,
+  dayChangeRequested,
+  bookingCancelledByCustomer,
+  quotationResponded,
 ]);
 
 const notificationFields = {
@@ -64,6 +139,12 @@ export const notificationSchema = z.discriminatedUnion("type", [
   bookingStatusUpdated.extend(bookingNotificationFields),
   quotationSent.extend(bookingNotificationFields),
   humanReviewRequested.extend(notificationFields),
+  eventDayUpdated.extend(bookingNotificationFields),
+  consultationUpdated.extend(bookingNotificationFields),
+  dayChangeDeclined.extend(bookingNotificationFields),
+  dayChangeRequested.extend(bookingNotificationFields),
+  bookingCancelledByCustomer.extend(bookingNotificationFields),
+  quotationResponded.extend(bookingNotificationFields),
 ]);
 
 export const notificationPageSchema = z.strictObject({

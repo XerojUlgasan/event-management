@@ -865,11 +865,14 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
     ),
     3,
   );
-  assert.equal(
-    Number(
-      (await pool.query("select count(*) from background_jobs")).rows[0].count,
-    ),
-    0,
+  // The two staff notifications send no email, and nothing else is queued.
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select type, count(*)::int from background_jobs group by type",
+      )
+    ).rows,
+    [{ type: "send_notification_email", count: 5 }],
   );
   assert.equal(
     Number(

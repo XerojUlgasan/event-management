@@ -1,0 +1,584 @@
+import "dotenv/config";
+import type { NotificationContent } from "@event-management/contracts/notifications";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { Pool } from "pg";
+import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
+import { createNotificationData } from "../src/data/notifications/create-notification.js";
+import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
+import { buildNotificationEmail } from "../src/services/notifications/build-notification-email.js";
+import { timeRange } from "../src/services/notifications/email-format.js";
+import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+
+const database = `em_notification_emails_${randomUUID().replaceAll("-", "")}`;
+
+const realFetch = globalThis.fetch;
+
+type SentEmail = {
+  key: string | null;
+  authorization: string | null;
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+};
+
+let db: typeof import("../src/db/client.js").db;
+let adminPool: Pool;
+let pool: Pool;
+let sent: SentEmail[];
+let respond: () => Response;
+
+before(async () => {
+  const url = new URL(testDatabaseUrl(process.env.DB_NAME ?? "postgres"));
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  adminPool = new Pool({ connectionString: url.href });
+  await adminPool.query(`CREATE DATABASE "${database}"`);
+  url.pathname = database;
+  pool = new Pool({ connectionString: url.href });
+  const migrations = new URL("../prisma/migrations/", import.meta.url);
+
+  for (const entry of (await readdir(migrations, { withFileTypes: true }))
+    .filter((item) => item.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name)))
+    await pool.query(
+      await readFile(
+        new URL(`${entry.name}/migration.sql`, migrations),
+        "utf8",
+      ),
+    );
+
+  setTestConfig({ SUPABASE_DB_URL: url.href });
+  ({ db } = await import("../src/db/client.js"));
+});
+
+beforeEach(async () => {
+  setTestConfig({
+    RESEND_API_KEY: "fixture-key",
+    RESEND_FROM_EMAIL: "Ignored <notify@example.test>",
+    WEB_ORIGIN: "https://app.example.test,https://other.example.test",
+  });
+  await pool.query("delete from background_jobs");
+  sent = [];
+  respond = () => Response.json({ id: `resend-${sent.length}` });
+  globalThis.fetch = async (input, init) => {
+    assert.equal(String(input), "https://api.resend.com/emails");
+    const headers = new Headers(init?.headers);
+    sent.push({
+      ...JSON.parse(String(init?.body)),
+      key: headers.get("idempotency-key"),
+      authorization: headers.get("authorization"),
+    });
+
+    return respond();
+  };
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+after(async () => {
+  await db?.destroy();
+  await pool?.end();
+
+  if (adminPool) {
+    try {
+      await adminPool.query(`DROP DATABASE IF EXISTS "${database}"`);
+    } finally {
+      await adminPool.end();
+    }
+  }
+});
+
+async function user(role: "admin" | "customer" | "super_admin" = "customer") {
+  return db
+    .insertInto("users")
+    .values({
+      role,
+      email: `${randomUUID()}@example.test`,
+      password_hash: "unused",
+    })
+    .returning(["id", "email"])
+    .executeTakeFirstOrThrow();
+}
+
+async function fixture() {
+  const organizer = await db
+    .insertInto("organizers")
+    .values({ slug: randomUUID(), name: 'Lumina "Best" Events' })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const customer = await user();
+  const booking = await db
+    .insertInto("booking_requests")
+    .values({
+      organizer_id: organizer.id,
+      customer_id: customer.id,
+      contact_name: "Maria Santos",
+      phone_number: "09170000000",
+      event_type: "Wedding",
+      budget: "₱200,000",
+      time_zone: "Asia/Manila",
+      submitted_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const day = await db
+    .insertInto("event_days")
+    .values({
+      booking_request_id: booking.id,
+      status: "scheduled",
+      event_date: "2027-02-13",
+      starts_at: "2027-02-13T06:00:00Z",
+      ends_at: "2027-02-13T14:00:00Z",
+      guest_count: 120,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return { organizerId: organizer.id, customer, id: booking.id, day: day.id };
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+const confirmed = (f: Fixture): NotificationContent => ({
+  type: "event_day_updated",
+  payload: {
+    bookingRequestId: f.id,
+    eventDayId: f.day,
+    change: "confirmed",
+    date: "2027-02-13",
+    previousDate: null,
+  },
+});
+
+const notifyCustomer = (f: Fixture) =>
+  db
+    .transaction()
+    .execute((trx) =>
+      createNotificationData(
+        trx,
+        { userId: f.customer.id, organizerId: f.organizerId },
+        randomUUID(),
+        confirmed(f),
+      ),
+    );
+
+async function work() {
+  await pool.query(
+    "update background_jobs set available_at = now() - interval '1 second' where status = 'pending'",
+  );
+
+  return runOneBackgroundJob(db, {
+    signal: new AbortController().signal,
+    jobTypes: edgeJobWorkers.emails.jobTypes,
+  });
+}
+
+const email = (f: Fixture) =>
+  db
+    .selectFrom("notification_emails as e")
+    .innerJoin("notifications as n", "n.id", "e.notification_id")
+    .selectAll("e")
+    .where("n.organizer_id", "=", f.organizerId)
+    .executeTakeFirstOrThrow();
+
+const jobs = async () =>
+  (await pool.query("select status, attempts from background_jobs")).rows;
+
+test("every member can be notified, but only managers get an email and a job", async () => {
+  const f = await fixture();
+  const [admin, owner, staff, platform] = await Promise.all([
+    user("admin"),
+    user(),
+    user(),
+    user("super_admin"),
+  ]);
+  await db
+    .insertInto("organizer_memberships")
+    .values(
+      [
+        { ...admin, role: "admin" as const, activated_at: null },
+        { ...owner, role: "owner" as const, activated_at: new Date() },
+        { ...staff, role: "customer" as const, activated_at: null },
+        { ...platform, role: "admin" as const, activated_at: null },
+      ].map(({ id, role, activated_at }) => ({
+        organizer_id: f.organizerId,
+        user_id: id,
+        role,
+        activated_at,
+      })),
+    )
+    .execute();
+
+  const notify = (source: string) =>
+    db.transaction().execute((trx) =>
+      createNotificationData(
+        trx,
+        { role: "member", organizerId: f.organizerId },
+        source,
+        {
+          type: "booking_request_created",
+          payload: { bookingRequestId: f.id, organizerId: f.organizerId },
+        },
+      ),
+    );
+
+  const source = randomUUID();
+  await notify(source);
+  await notify(source);
+
+  const rows = await db
+    .selectFrom("notifications as n")
+    .leftJoin("notification_emails as e", "e.notification_id", "n.id")
+    .select(["n.id", "n.recipient_user_id", "e.recipient_email"])
+    .where("n.source_event_id", "=", source)
+    .execute();
+  assert.equal(rows.length, 4);
+
+  const emailed = rows.filter(({ recipient_email }) => recipient_email);
+
+  assert.deepEqual(
+    emailed.map(({ recipient_email }) => recipient_email).sort(),
+    [admin.email, owner.email].sort(),
+  );
+  const queued = await pool.query<{ dedupe_key: string }>(
+    "select dedupe_key from background_jobs where organizer_id = $1",
+    [f.organizerId],
+  );
+  assert.deepEqual(
+    queued.rows.map(({ dedupe_key }) => dedupe_key).sort(),
+    emailed.map(({ id }) => id).sort(),
+  );
+
+  // An owner who has not activated the workspace is not emailed yet.
+  await db
+    .updateTable("organizer_memberships")
+    .set({ activated_at: null })
+    .where("user_id", "=", owner.id)
+    .execute();
+  const later = randomUUID();
+  await notify(later);
+  const laterEmails = await db
+    .selectFrom("notifications as n")
+    .innerJoin("notification_emails as e", "e.notification_id", "n.id")
+    .select("e.recipient_email")
+    .where("n.source_event_id", "=", later)
+    .execute();
+  assert.deepEqual(laterEmails, [{ recipient_email: admin.email }]);
+});
+
+test("a rolled-back change leaves no notification, email or job", async () => {
+  const f = await fixture();
+  await assert.rejects(
+    db.transaction().execute(async (trx) => {
+      await createNotificationData(
+        trx,
+        { userId: f.customer.id, organizerId: f.organizerId },
+        randomUUID(),
+        confirmed(f),
+      );
+      throw new Error("rollback");
+    }),
+    /rollback/,
+  );
+  await assert.rejects(email(f));
+  assert.deepEqual(await jobs(), []);
+});
+
+test("the worker sends once through Resend and saves the receipt", async () => {
+  const f = await fixture();
+  await notifyCustomer(f);
+  assert.equal(await work(), true);
+  const saved = await email(f);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.key, saved.notification_id);
+  assert.equal(sent[0]!.authorization, "Bearer fixture-key");
+  assert.equal(
+    sent[0]!.from,
+    '"Lumina  Best  Events via SALIKHA" <notify@example.test>',
+  );
+  assert.equal(sent[0]!.to, f.customer.email);
+  assert.equal(
+    sent[0]!.subject,
+    "Confirmed: your Wedding on February 13, 2027",
+  );
+  assert.match(sent[0]!.text, /Hi Maria,/);
+  assert.match(sent[0]!.text, /2:00 PM to 10:00 PM \(Asia\/Manila\)/);
+  assert.match(
+    sent[0]!.text,
+    new RegExp(
+      `https://app\\.example\\.test/app/events\\?bookingRequest=${f.id}`,
+    ),
+  );
+  assert.equal(saved.resend_email_id, "resend-1");
+  assert.ok(saved.sent_at);
+  assert.deepEqual(await jobs(), [{ status: "completed", attempts: 1 }]);
+
+  // A replayed job finds the saved receipt.
+  await pool.query(
+    "update background_jobs set status = 'pending', attempts = 0, completed_at = null",
+  );
+  await work();
+  assert.equal(sent.length, 1);
+  assert.equal(await work(), false);
+});
+
+test("a failed send retries with the same key, then stops as failed", async () => {
+  const f = await fixture();
+  await notifyCustomer(f);
+  respond = () =>
+    Response.json({ name: "rate_limit_exceeded" }, { status: 429 });
+  await work();
+  assert.deepEqual(await jobs(), [{ status: "pending", attempts: 1 }]);
+  assert.equal((await email(f)).sent_at, null);
+
+  respond = () => Response.json({ id: "resend-retry" });
+  await work();
+  assert.equal(new Set(sent.map(({ key }) => key)).size, 1);
+  assert.equal((await email(f)).resend_email_id, "resend-retry");
+
+  const other = await fixture();
+  await notifyCustomer(other);
+  await pool.query("delete from background_jobs where status = 'completed'");
+  respond = () => new Response("unavailable", { status: 503 });
+
+  for (let attempt = 0; attempt < 4; attempt++) await work();
+
+  assert.deepEqual(await jobs(), [{ status: "failed", attempts: 4 }]);
+  assert.equal((await email(other)).sent_at, null);
+});
+
+test("only a reused key counts as already sent; a parallel request retries", async () => {
+  const f = await fixture();
+  await notifyCustomer(f);
+  respond = () =>
+    Response.json({ name: "concurrent_idempotent_requests" }, { status: 409 });
+  await work();
+  assert.equal((await email(f)).sent_at, null);
+
+  respond = () =>
+    Response.json({ name: "invalid_idempotent_request" }, { status: 409 });
+  await work();
+  const saved = await email(f);
+  assert.ok(saved.sent_at);
+  assert.equal(saved.resend_email_id, null);
+  assert.deepEqual(await jobs(), [{ status: "completed", attempts: 2 }]);
+});
+
+test("nothing is requested while an email setting is missing", async () => {
+  for (const name of [
+    "RESEND_API_KEY",
+    "RESEND_FROM_EMAIL",
+    "WEB_ORIGIN",
+  ] as const) {
+    const f = await fixture();
+    await notifyCustomer(f);
+    setTestConfig({
+      RESEND_API_KEY: "fixture-key",
+      RESEND_FROM_EMAIL: "notify@example.test",
+      WEB_ORIGIN: "https://app.example.test",
+      [name]: "",
+    });
+    await work();
+    assert.equal((await email(f)).sent_at, null);
+    await pool.query("delete from background_jobs");
+  }
+
+  assert.equal(sent.length, 0);
+});
+
+test("each notification rebuilds its approved email with the right sender and link", async () => {
+  const f = await fixture();
+  const history = await db
+    .insertInto("booking_request_status_history")
+    .values({
+      booking_request_id: f.id,
+      status: "cancelled",
+      changed_by: f.customer.id,
+      reason: "Changed <plans>",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const booking = { bookingRequestId: f.id };
+  const owned = { ...booking, organizerId: f.organizerId };
+  const conversationId = randomUUID();
+  const workspace = `https://app.example.test/app/organizers/${f.organizerId}`;
+  const customerLink = `https://app.example.test/app/events?bookingRequest=${f.id}`;
+  const day = { eventDayId: f.day, date: "2027-02-13", previousDate: null };
+  const change = {
+    kind: "reschedule" as const,
+    date: "2027-02-13",
+    proposedDate: "2027-02-20",
+  };
+  const meeting = {
+    ...booking,
+    kind: "call" as const,
+    date: "2027-01-08",
+    time: "15:00",
+    timeZone: "Asia/Manila",
+    location: "https://meet.example.test/abc",
+    previous: null,
+  };
+
+  const cases: [NotificationContent, string, string, RegExp?][] = [
+    [
+      { type: "booking_request_created", payload: booking },
+      "New Wedding request from Maria Santos",
+      `${workspace}/messages?inquiry=${f.id}`,
+      /120[\s\S]*₱200,000/,
+    ],
+    ...(
+      [
+        ["needs_details", "needs more details for your Wedding"],
+        ["accepted", "accepted your Wedding request"],
+        ["declined", "Update on your Wedding request"],
+        ["cancelled", "Your Wedding booking was cancelled"],
+      ] as const
+    ).map(
+      ([status, subject]): [NotificationContent, string, string, RegExp] => [
+        {
+          type: "booking_status_updated",
+          payload: { ...booking, status },
+        },
+        subject,
+        customerLink,
+        status === "accepted" ? /not confirmed yet/ : /Changed <plans>/,
+      ],
+    ),
+    [
+      {
+        type: "human_review_requested",
+        payload: { conversationId, organizerId: f.organizerId },
+      },
+      "A customer chat needs your reply",
+      `${workspace}/messages?conversation=${conversationId}`,
+    ],
+    [
+      {
+        type: "event_day_updated",
+        payload: {
+          ...booking,
+          ...day,
+          change: "moved",
+          previousDate: "2027-02-06",
+        },
+      },
+      "New date for your Wedding: February 13, 2027",
+      customerLink,
+      /Saturday, February 13, 2027[\s\S]*Saturday, February 6, 2027/,
+    ],
+    [
+      {
+        type: "event_day_updated",
+        payload: { ...booking, ...day, change: "postponed" },
+      },
+      "Your Wedding on February 13, 2027 was postponed",
+      customerLink,
+    ],
+    [
+      {
+        type: "event_day_updated",
+        payload: { ...booking, ...day, change: "cancelled" },
+      },
+      "Your Wedding day on February 13, 2027 was cancelled",
+      customerLink,
+    ],
+    [
+      { type: "day_change_declined", payload: { ...booking, ...change } },
+      "Your date change request was declined",
+      customerLink,
+      /Saturday, February 20, 2027/,
+    ],
+    [
+      { type: "day_change_requested", payload: { ...owned, ...change } },
+      "Maria Santos asked to move their event day",
+      `${workspace}/change-requests`,
+      /Saturday, February 20, 2027/,
+    ],
+    [
+      { type: "booking_cancelled_by_customer", payload: owned },
+      "Maria Santos cancelled their Wedding booking",
+      `${workspace}/messages?inquiry=${f.id}`,
+      /Changed <plans>/,
+    ],
+    [
+      {
+        type: "consultation_updated",
+        payload: { ...meeting, change: "scheduled" },
+      },
+      "January 8, 3:00 PM",
+      customerLink,
+      /https:\/\/meet\.example\.test\/abc/,
+    ],
+    [
+      {
+        type: "consultation_updated",
+        payload: {
+          ...meeting,
+          change: "rescheduled",
+          previous: { date: "2027-01-07", time: "00:30" },
+        },
+      },
+      "New consultation time: January 8, 3:00 PM",
+      customerLink,
+      /Thursday, January 7, 12:30 AM/,
+    ],
+    [
+      {
+        type: "consultation_updated",
+        payload: { ...meeting, change: "cancelled" },
+      },
+      "Your January 8 consultation was cancelled",
+      customerLink,
+    ],
+  ];
+
+  for (const [content, subject, link, text] of cases) {
+    const built = await buildNotificationEmail(db, {
+      ...content,
+      source_event_id: history.id,
+      organizer_id: f.organizerId,
+      organizer_name: "Lumina Events",
+    });
+    const label = JSON.stringify(content);
+    assert.ok(built, label);
+    assert.ok(built.subject.includes(subject), `${label}: ${built.subject}`);
+    assert.ok(built.text.includes(link), `${label}: ${built.text}`);
+    assert.equal(
+      built.senderName,
+      link.startsWith(workspace) ? "SALIKHA" : "Lumina Events via SALIKHA",
+      label,
+    );
+    assert.doesNotMatch(built.html, /<plans>|undefined|null/);
+
+    if (text) assert.match(built.text, text, label);
+  }
+});
+
+test("an event that ends after midnight names the end date", () => {
+  assert.equal(
+    timeRange("2027-02-13T10:00:00Z", "2027-02-13T17:00:00Z", "Asia/Manila"),
+    "6:00 PM to February 14, 1:00 AM",
+  );
+});
+
+test("email records are closed to browser database roles", async () => {
+  const { rows } = await pool.query<{ relrowsecurity: boolean }>(
+    "select relrowsecurity from pg_class where oid = 'public.notification_emails'::regclass",
+  );
+  assert.equal(rows[0]?.relrowsecurity, true);
+
+  for (const role of ["anon", "authenticated"]) {
+    const grants = await pool.query<{ granted: boolean }>(
+      `select has_table_privilege($1, 'public.notification_emails',
+        'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as granted`,
+      [role],
+    );
+    assert.equal(grants.rows[0]?.granted, false, role);
+  }
+});
