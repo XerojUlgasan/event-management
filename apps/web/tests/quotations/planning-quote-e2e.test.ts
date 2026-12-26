@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIResponse,
+  type Page,
+  type Response,
+} from "@playwright/test";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
 import {
@@ -31,7 +37,7 @@ type Profile = {
   organizerMemberships: { id: string; slug: string; role: string }[];
 };
 
-async function read<T>(response: APIResponse): Promise<T> {
+async function read<T>(response: APIResponse | Response): Promise<T> {
   expect(response.ok(), await response.text()).toBe(true);
 
   return response.json() as Promise<T>;
@@ -816,6 +822,20 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       day: plan(firstId, newVenue.id),
     });
 
+    expect(
+      workflow.dayDecisions.find(({ eventDayId }) => eventDayId === firstId)
+        ?.confirmedAt,
+    ).toBeNull();
+    expect(
+      (await history()).quotations.find(({ id }) => id === first.quotation.id)
+        ?.status,
+    ).toBe("outdated");
+    const outdatedResponse = await customer.request.post(
+      buyerApi(`quotations/${first.quotation.id}/response`),
+      { data: { action: "accepted", message: null } },
+    );
+    expect(outdatedResponse.status()).toBe(409);
+
     await update({ kind: "confirm_day", eventDayId: firstId });
 
     await page.goto(
@@ -1188,8 +1208,8 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       guestCount: 30,
       services: [{ serviceId: dj.id, requestedHours: 4 }],
     });
-    const firstDate = "2099-08-18";
-    const secondDate = "2099-08-19";
+    const firstDate = manilaDay(3);
+    const secondDate = manilaDay(7);
     const booking = bookingRequestSchema.parse(
       (
         await read<{ bookingRequest: unknown }>(
@@ -1235,7 +1255,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
         .get(api("workflow"), { headers })
         .then(read<InquiryWorkflow>);
 
-    async function saveDay(eventDayId: string | null, date: string) {
+    async function saveDay(eventDayId: string, date: string) {
       const current = await workflow();
       return read<InquiryWorkflow>(
         await page.request.post(api("workflow"), {
@@ -1341,7 +1361,39 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     await confirmBooking();
 
     const oldPrice = first.days[0]!.totalAmountMinor;
-    const mixed = await saveDay(null, secondDate);
+    await expect(
+      details.getByRole("heading", { name: "Booking confirmed" }),
+    ).toBeVisible();
+    await tabs("Planning").click();
+    await details.getByRole("button", { name: "Add day", exact: true }).click();
+    const planning = details.getByRole("tabpanel", { name: "Planning" });
+    await planning
+      .getByRole("button", { name: "In a week", exact: true })
+      .click();
+    await planning.getByLabel("Start time", { exact: true }).fill("10:00");
+    await planning.getByLabel("End time", { exact: true }).fill("14:00");
+    await planning.getByLabel("Guests", { exact: true }).fill("30");
+    await planning
+      .getByRole("button", { name: "Add services", exact: true })
+      .click();
+    const picker = page.getByRole("dialog", {
+      name: "Choose services",
+      exact: true,
+    });
+    await picker.getByRole("searchbox").fill(dj.name);
+    await picker.getByRole("button", { name: new RegExp(dj.name) }).click();
+    await picker
+      .getByRole("button", { name: "Add services", exact: true })
+      .click();
+    const adding = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/workflow"),
+    );
+    await planning
+      .getByRole("button", { name: "Add day", exact: true })
+      .click();
+    const mixed = await read<InquiryWorkflow>(await adding);
     const secondId = mixed.days.find(({ date }) => date === secondDate)!.id;
     expect(mixed.days.map(({ status }) => status)).toEqual([
       "scheduled",
@@ -1383,6 +1435,10 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       "scheduled",
     ]);
   } finally {
+    await Promise.allSettled([
+      context.request.post("/v1/auth/logout"),
+      page.request.post("/v1/auth/logout"),
+    ]);
     await context.close();
   }
 });
@@ -1535,6 +1591,10 @@ test("declining requested days keeps the reason and closes the booking only afte
     ).toHaveCount(0);
     expect((await readBooking()).status).toBe("declined");
   } finally {
+    await Promise.allSettled([
+      context.request.post("/v1/auth/logout"),
+      page.request.post("/v1/auth/logout"),
+    ]);
     await context.close();
   }
 });

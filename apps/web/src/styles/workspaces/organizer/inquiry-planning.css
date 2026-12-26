@@ -426,8 +426,12 @@
     flex-flow: column nowrap;
   }
 
+  .planning-decision-actions {
+    inline-size: 100%;
+  }
+
   .planning-decision-actions > .button {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 44px;
     overflow-wrap: normal;
   }
