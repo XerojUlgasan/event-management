@@ -95,10 +95,9 @@ export async function prepareQuotationService(
           ? { id: basis.offer.id, updatedAt: basis.offer.revision }
           : null,
         blockers: [
-          ...(basis.day.workflow_closed_at
-            ? ["This event day is closed for quotation"]
-            : []),
-          ...(!["requested", "scheduled"].includes(basis.day.status)
+          ...(basis.day.workflow_closed_at ||
+          ["cancelled", "declined"].includes(basis.day.booking_status) ||
+          !["requested", "scheduled"].includes(basis.day.status)
             ? ["This event day is closed for quotation"]
             : []),
           ...items.flatMap((item) => item.blockers),

@@ -44,8 +44,15 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
     'notes', d.notes,
     'venue', (SELECT jsonb_build_array(venue_id, notes)
       FROM public.event_days_venue WHERE event_day_id = d.id),
-    'package', (SELECT jsonb_build_array(package_id, notes)
-      FROM public.event_days_package WHERE event_day_id = d.id),
+    'package', (SELECT jsonb_build_array(selection.package_id, selection.notes,
+        CASE WHEN package.package_type = 'custom' THEN jsonb_build_object(
+          'capacity', package.max_guests, 'contents', package.contents, 'addons', package.addons,
+          'duration', package.duration_minutes, 'venue', package.venue_id,
+          'venueOptional', package.venue_is_optional
+        ) END)
+      FROM public.event_days_package selection
+      JOIN public.packages package ON package.id = selection.package_id
+      WHERE selection.event_day_id = d.id),
     'services', (SELECT coalesce(jsonb_agg(
         jsonb_build_array(service_id, requested_hours, requested_pax, notes)
         ORDER BY service_id), '[]'::jsonb)
@@ -78,6 +85,12 @@ BEGIN
     WHERE d.booking_request_id = NEW.id AND d.status = 'requested'
       AND d.decision_snapshot IS NOT NULL
       AND d.decision_snapshot IS DISTINCT FROM public.event_day_decision_scope(d.id);
+  ELSIF TG_TABLE_NAME = 'packages' THEN
+    UPDATE public.event_days d SET decision_at = NULL, decision_by = NULL, decision_snapshot = NULL
+    FROM public.event_days_package selection
+    WHERE selection.package_id = NEW.id AND selection.event_day_id = d.id
+      AND d.status = 'requested' AND d.decision_snapshot IS NOT NULL
+      AND d.decision_snapshot IS DISTINCT FROM public.event_day_decision_scope(d.id);
   ELSE
     IF TG_TABLE_NAME = 'event_days' THEN
       day_id := NEW.id;
@@ -107,6 +120,10 @@ CREATE TRIGGER event_days_services_clear_decision
 CREATE TRIGGER booking_requests_clear_day_decisions
   AFTER UPDATE OF time_zone ON public.booking_requests
   FOR EACH ROW WHEN (OLD.time_zone IS DISTINCT FROM NEW.time_zone)
+  EXECUTE FUNCTION public.clear_changed_event_day_decisions();
+CREATE TRIGGER private_packages_clear_day_decisions
+  AFTER UPDATE OF max_guests, contents, addons, duration_minutes, venue_id, venue_is_optional ON public.packages
+  FOR EACH ROW WHEN (NEW.package_type = 'custom')
   EXECUTE FUNCTION public.clear_changed_event_day_decisions();
 
 CREATE OR REPLACE FUNCTION public.enforce_booking_quotation_history() RETURNS trigger

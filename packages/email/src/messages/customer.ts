@@ -95,7 +95,7 @@ export function quotationReady(
     status: { label: "Quotation ready", tone: "info" },
     heading: "Your quotation is ready to review",
     paragraphs: [
-      `${i.organizerName} prepared a quotation for your event. You can accept it, decline it or ask for changes.`,
+      `${i.organizerName} prepared one quotation for your booking. You can accept it, decline it or ask for changes.`,
     ],
     details: [
       row("Event", i.eventType),
@@ -121,7 +121,7 @@ export function quotationUpdated(
     status: { label: "Quotation updated", tone: "info" },
     heading: "You have an updated quotation",
     paragraphs: [
-      `${i.organizerName} sent a new version of your quotation. It replaces the previous one, so please review it again.`,
+      `${i.organizerName} sent a new version of your quotation. Please review the changes. Any scheduled days keep their agreed prices until you accept the new version and the organizer confirms it.`,
     ],
     details: [
       row("Event", i.eventType),
