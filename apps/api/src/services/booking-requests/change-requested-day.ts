@@ -159,6 +159,7 @@ export async function changeRequestedDayService(
       })
       .where("id", "=", dayId)
       .execute();
+
     if (input.kind === "reschedule") {
       await recordDayQuotationReviews(trx, {
         bookingId: id,

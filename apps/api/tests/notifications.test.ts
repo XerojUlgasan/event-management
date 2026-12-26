@@ -309,10 +309,12 @@ test("booking creation fans out private notifications and status changes notify 
     }),
     200,
   );
+
   const withNoActiveDate = (notice: Notification) => ({
     ...notice,
     booking: { eventType: bookingInput.eventType, preferredDate: null },
   });
+
   assert.deepEqual(await notifications(customer), {
     ...customerPage,
     notifications: customerPage.notifications.map(withNoActiveDate),

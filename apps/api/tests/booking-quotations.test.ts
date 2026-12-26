@@ -1299,6 +1299,7 @@ async function storedQuotationStatus(id: string) {
   } = await pool.query("select status from booking_quotations where id=$1", [
     id,
   ]);
+
   return row.status;
 }
 
@@ -1325,7 +1326,7 @@ for (const entryPoint of ["organizer", "customer"] as const) {
     const { bookingId, friday, saturday } = await fixture();
     const reason = "Plans changed";
     const quote = await deliver(bookingId);
-    let requestedIds = [friday, saturday];
+    let requestedIds: string[] = [friday, saturday];
 
     if (entryPoint === "organizer") {
       await answer(quote.id, "accepted");
@@ -1337,9 +1338,11 @@ for (const entryPoint of ["organizer", "customer"] as const) {
       const added = inquiryWorkflowSchema.parse(
         await addRequestedDay(bookingId),
       );
+
       const requestedDay = added.days.find(
         ({ status }) => status === "requested",
       )!;
+
       requestedIds = [requestedDay.id];
       await changeDay(bookingId, {
         kind: "confirm_day",
@@ -1364,6 +1367,7 @@ for (const entryPoint of ["organizer", "customer"] as const) {
     );
     assert.equal(rows.length, entryPoint === "organizer" ? 3 : 2);
     assert.ok(rows.every(({ status }) => status === "cancelled"));
+
     for (const { id, decision_at, decision_by, decision_snapshot } of rows) {
       if (requestedIds.includes(id))
         assert.deepEqual(
@@ -1371,6 +1375,7 @@ for (const entryPoint of ["organizer", "customer"] as const) {
           [null, null, null],
         );
     }
+
     assert.equal(await storedQuotationStatus(quote.id), "outdated");
     const {
       rows: [briefs],
@@ -1397,8 +1402,10 @@ test("restoring a requested day note cannot revive an accepted quotation", async
     notes: null,
     services: [{ serviceId, requestedHours: 6 }],
   };
+
   const save = (day: EventDayPlan) =>
     changeDay(bookingId, { kind: "save_day", eventDayId: friday, day });
+
   const before = await workflow(bookingId);
   assert.deepEqual((await save(plan)).dayDecisions, before.dayDecisions);
   assert.equal(await storedQuotationStatus(quote.id), "sent");
@@ -1445,6 +1452,7 @@ for (const edit of ["times", "date"] as const) {
     const quote = await deliver(bookingId);
     await answer(quote.id, "accepted");
     const bookingPath = `/booking-requests/${bookingId}`;
+
     const revision = async () =>
       (
         await read(
@@ -1540,6 +1548,7 @@ test("editing a selected private package outdates the quote and preserves the no
     },
   });
   const quote = await deliver(bookingId);
+
   const save = async (maxGuests: number, expectedUpdatedAt: string) =>
     read(
       await call(path, "PATCH", {
